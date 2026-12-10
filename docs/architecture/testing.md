@@ -57,6 +57,7 @@ compose command.
 | `DockerTestEnvironment` | Checks the images and the network, see above |
 | `TempRepo` | A git repository with one commit on `main`, used as a source for the mirror and workspace tests |
 | `HostIds` | `Uid` and `Gid` of the test process, read from `/proc/self/status`, for tests that compare them with the user inside the sandbox image |
+| `FixedClock` | A `TimeProvider` whose `GetUtcNow()` returns the value given to its constructor, so a test controls the time |
 | `TempDir` | A directory `apss-test-<guid>` in the system temp directory, deleted on `Dispose` |
 
 A Docker test names its container `apss-test-<guid>` and removes it in a `finally` block, so a failed assertion

@@ -96,17 +96,13 @@ enum is written as its name, for example `"outcome": "NoChanges"`.
 
 ### Files of a run
 
-A run keeps three files in one directory, `<DataRoot>/runs/<runId>/` (the path `ApssPaths.Runs` points to).
+Code fixes three things about the files of a run at this commit.
 
-| File | Written by |
-|---|---|
-| `record.json` | `RunRecordStore.Write`. The name is `RunRecordStore.FileName` |
-| `transcript.jsonl` | `AgentRunner`, one line per stdout line of the sandbox, noise included |
-| `stderr.log` | `AgentRunner`, one line per stderr line of the sandbox |
-
-`AgentRunner` writes the transcript and the stderr file to the paths in `AgentRunRequest`. Only the name
-`record.json` is fixed by code at this commit. The names `transcript.jsonl` and `stderr.log` and the directory
-are the layout the `run-once` command uses, and that command is not part of this commit.
+- `RunRecordStore.Write` writes `record.json` (`RunRecordStore.FileName`) into the directory the caller passes.
+- `AgentRunner` writes the transcript, one line per stdout line of the sandbox with noise included, and the stderr
+  file, one line per stderr line, to the paths the caller passes in `AgentRunRequest.TranscriptPath` and
+  `AgentRunRequest.StderrPath`.
+- `ApssPaths.Runs` is `<DataRoot>/runs`, the folder for run data.
 
 ### Pull request body
 
@@ -152,7 +148,8 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 |---|---|
 | A task file breaks a rule | `TaskFile.Load` throws `InvalidOperationException` naming the path and the rule |
 | The harness folder is outside a repository, the repository has no commit, or the folder is not committed | `HarnessSnapshot.Take` throws `InvalidOperationException` |
-| `record.json` is empty or `null` | `RunRecordStore.Read` throws `InvalidOperationException` |
+| `record.json` is empty or not valid JSON | `RunRecordStore.Read` throws `JsonException` |
+| `record.json` holds the JSON value `null` | `RunRecordStore.Read` throws `InvalidOperationException` naming the path |
 | The workspace's `.git` fails the checks of `OpenVerified` | `CommitSecretScan.Find` throws `InvalidOperationException` before it reads any file |
 | `commitSha` or the base commit is not in the workspace | `CommitSecretScan.Find` throws `InvalidOperationException` |
 

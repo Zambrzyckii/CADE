@@ -24,5 +24,5 @@ public static class RunRecordStore
 
     public static RunRecord Read(string path) =>
         JsonSerializer.Deserialize<RunRecord>(File.ReadAllText(path), Options)
-            ?? throw new InvalidOperationException($"Run record '{path}' is empty.");
+            ?? throw new InvalidOperationException($"Run record '{path}' holds a null document.");
 }
