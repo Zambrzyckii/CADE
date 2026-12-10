@@ -4,6 +4,12 @@ APSS (automatic problem solving system) is a self-hosted harness that runs Claud
 turns tasks into pull requests. The design is frozen in `design/`, and its key decisions and the stage 0
 decisions are recorded as ADRs in `decisions/`.
 
+## Architecture
+
+- [Sandbox image](architecture/sandbox-image.md)
+- [Managed settings](architecture/managed-settings.md)
+- [Harness](architecture/harness.md)
+
 ## Operations
 
 - [Setup](operations/setup.md)

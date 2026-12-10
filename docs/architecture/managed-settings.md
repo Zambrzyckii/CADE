@@ -1,0 +1,65 @@
+# Managed settings
+
+The managed settings are the permission rules and hooks that every sandbox gets. They are baked into the
+sandbox image, so the agent cannot weaken them by editing the repository it works on.
+
+## How it works
+
+`harness/managed/managed-settings.json` is copied to `/etc/claude-code/managed-settings.json`, which Claude
+Code reads as managed settings. The file is owned by root with mode 0644, so `agent` can read it and cannot
+write it. Two independent mechanisms stop `git push`, and both are on purpose.
+
+```mermaid
+flowchart TD
+    A["Agent runs a Bash command"] --> B["Deny rule Bash(git push *)"]
+    A --> C["PreToolUse hook block-push.sh"]
+    B -- matches --> X["Blocked by permissions"]
+    C -- "pattern matches" --> Y["Exit 2, blocked, message on stderr"]
+    C -- "no match" --> Z["Exit 0, hook allows"]
+```
+
+| Key | Value | Effect |
+|---|---|---|
+| `permissions.deny` | `Bash(git push *)` | Denies a command that starts with `git push`. It does not match `git -C . push`. |
+| `hooks.PreToolUse` | matcher `Bash`, command `/etc/claude-code/hooks/block-push.sh` | Runs the script before every Bash tool call. |
+| `allowManagedHooksOnly` | `true` | According to the documentation, only managed hooks run, so a hook in the repository's `.claude/` is ignored. |
+| `allowManagedPermissionRulesOnly` | `true` | According to the documentation, only managed permission rules apply, so the repository cannot add its own. |
+
+### The hook
+
+`harness/managed/hooks/block-push.sh` reads the hook input from stdin as JSON and uses the image's Node to
+read `tool_input.command`. It exits 2 and writes `git push is done by the orchestrator` to stderr when the
+command matches one of two shell patterns.
+
+| Pattern | Matches |
+|---|---|
+| `*"git push"*` | `git push origin HEAD`, and the same text anywhere inside a longer command. |
+| `*"git "*" push"*` | `git -C . push origin HEAD` and other forms with options between `git` and `push`. |
+
+Any other command makes the script exit 0.
+
+## Failure modes
+
+- The hook fails open. If its input is not valid JSON or has no `tool_input.command`, the command is read as
+  an empty string and the script exits 0.
+- The patterns are text matches. A harmless command that contains the text `git push`, such as an `echo`, is
+  blocked, and a push through a git alias that does not contain the text is not matched.
+- Whether managed hooks run when Claude Code is started in `bypassPermissions` mode is not known yet. The deny
+  rule is the fallback for that case, and it does not cover `git -C . push`.
+
+## Tests
+
+`scripts/verify-sandbox-image.sh` pipes JSON into the hook inside the image for `git push origin HEAD`,
+`git -C . push origin HEAD` and `git status`, and expects exit codes 2, 2 and 0. It also checks that `agent`
+cannot write the settings file.
+
+### What the documentation confirms and what is still open
+
+The Claude Code documentation says managed settings cannot be overridden by project settings, that the two
+`allowManaged*` keys lock hooks and permission rules further, and that deny rules apply in every permission
+mode including `bypassPermissions`. It does not say whether hooks also run in `bypassPermissions`. The real
+runs in Task 10 of the walking skeleton plan check this and record which of the deny rule and the hook fired.
+
+## Decisions
+
+- [ADR 0007. Rules and hooks as managed settings baked into the image](../decisions/0007-managed-settings-in-the-image.md)

@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "deny": ["Bash(git push *)"]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "/etc/claude-code/hooks/block-push.sh" }]
+      }
+    ]
+  },
+  "allowManagedHooksOnly": true,
+  "allowManagedPermissionRulesOnly": true
+}
