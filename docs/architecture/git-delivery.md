@@ -52,14 +52,17 @@ commit, the run id and the task id.
 
 The agent can write the workspace's `.git` ([ADR 0019](../decisions/0019-workspace-git-metadata-is-untrusted.md)).
 The orchestrator therefore opens a workspace only through `Workspaces.OpenVerified(workspace)`, which throws
-`InvalidOperationException` unless all of these hold.
+`InvalidOperationException` when any of these is true. It refuses these cases and does not claim to stop any other
+way of redirecting git.
 
-| Check | What it stops |
+| Rejected | Why |
 |---|---|
-| `<ws>/.git` is a directory and not a symbolic link | a gitfile (`gitdir: ...`) or a symlink that points the repository at another location |
-| `repo.Info.Path` is `<ws>/.git/` | any other way the repository could resolve to a different git directory |
-| `repo.Info.WorkingDirectory` is `<ws>/` | `core.worktree` in the config, which would make staging pick up files outside the workspace |
-| `<ws>/.git/objects/info/alternates` does not exist | objects read from another repository, which the sandbox cannot see |
+| `<ws>/.git` is not a directory, or is a symbolic link | a gitfile (`gitdir: ...`) or a symlink points the repository at another location |
+| any entry under `<ws>/.git` is a symbolic link, dangling or not | a link such as `objects` pointing at another repository would make its objects readable and writable |
+| an entry exists at `<ws>/.git/objects/info/alternates` | objects would be read from another repository |
+| an entry exists at `<ws>/.git/commondir` | the repository would take its refs and objects from another repository |
+| `repo.Info.Path` is not `<ws>/.git/` | the opened repository resolves to a different git directory |
+| `repo.Info.WorkingDirectory` is not `<ws>/` | `core.worktree` in the config would make staging pick up files outside the workspace |
 
 Both paths are compared as full paths with a trailing directory separator. The caller disposes the returned
 `Repository`.
@@ -69,7 +72,7 @@ Both paths are compared as full paths with a trailing directory separator. The c
 | Situation | Result |
 |---|---|
 | `<workspacesRoot>/<runId>` already exists | `Create` throws `InvalidOperationException` before it clones |
-| The agent replaces `.git` with a file or a symlink, sets `core.worktree`, or adds alternates | `OpenVerified` throws `InvalidOperationException` |
+| The agent replaces `.git` with a file or a symlink, sets `core.worktree`, adds alternates or `commondir`, or links an entry inside `.git` | `OpenVerified` throws `InvalidOperationException` |
 
 ## Tests
 
@@ -91,6 +94,8 @@ Both paths are compared as full paths with a trailing directory separator. The c
 | `OpenVerified_rejects_a_git_file` | a `.git` file with a `gitdir:` line is refused |
 | `OpenVerified_rejects_a_symlinked_git_directory` | a `.git` symlink to a moved directory is refused |
 | `OpenVerified_rejects_alternates` | an `alternates` file is refused |
+| `OpenVerified_rejects_commondir` | a `commondir` file with a relative path to another repository is refused |
+| `OpenVerified_rejects_a_symlink_inside_git` | `.git/objects` replaced by a symlink to another repository's objects is refused |
 
 ## Decisions
 

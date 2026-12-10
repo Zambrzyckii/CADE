@@ -142,4 +142,29 @@ public sealed class WorkspaceTests : IDisposable
 
         Assert.Throws<InvalidOperationException>(() => Workspaces.OpenVerified(ws));
     }
+
+    [Fact]
+    public void OpenVerified_rejects_commondir()
+    {
+        var ws = CreateWorkspace();
+        using var other = TempRepo.Create();
+        var gitPath = Path.Combine(ws.Path, ".git");
+        File.WriteAllText(
+            Path.Combine(gitPath, "commondir"),
+            Path.GetRelativePath(gitPath, Path.Combine(other.Path, ".git")) + "\n");
+
+        Assert.Throws<InvalidOperationException>(() => Workspaces.OpenVerified(ws));
+    }
+
+    [Fact]
+    public void OpenVerified_rejects_a_symlink_inside_git()
+    {
+        var ws = CreateWorkspace();
+        using var other = TempRepo.Create();
+        var objectsPath = Path.Combine(ws.Path, ".git", "objects");
+        Directory.Delete(objectsPath, recursive: true);
+        Directory.CreateSymbolicLink(objectsPath, Path.Combine(other.Path, ".git", "objects"));
+
+        Assert.Throws<InvalidOperationException>(() => Workspaces.OpenVerified(ws));
+    }
 }
