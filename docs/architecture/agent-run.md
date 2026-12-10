@@ -2,9 +2,10 @@
 
 ## Purpose
 
-This page describes how the output of Claude Code, which runs in the sandbox as `claude -p --output-format
-stream-json`, is turned into events the worker can use. The code is in `src/Apss.Worker/Agent/`. The sandbox
-runtime hands over raw lines ([Sandbox runtime](sandbox-runtime.md)) and the parser gives them a meaning.
+This page describes how the worker runs one Claude Code session in the sandbox and turns its output into events. The
+agent runs as `claude -p --output-format stream-json`. The code is in `src/Apss.Worker/Agent/`. `PromptRenderer`
+builds the prompt, `AgentRunner` starts the sandbox with it ([Sandbox runtime](sandbox-runtime.md)) and reads the
+lines, and `StreamJsonParser` gives each line a meaning.
 
 ## How it works
 
@@ -58,6 +59,137 @@ looks at the position of a line, so a caller finds the result by searching the p
 not by taking the last one. This follows section 6.6 of the design, which says the runner looks the result up by
 type and does not assume that it is the last line.
 
+### Prompt
+
+The prompt comes from the template `harness/prompts/task.md`. `PromptRenderer.Render(template, values)` replaces
+each placeholder of the form `{{name}}`, where `name` matches `[a-z_]+`, with the value of the same name.
+
+| Placeholder | Meaning |
+|---|---|
+| `{{repo}}` | The repository the agent works in |
+| `{{branch}}` | The branch of the workspace |
+| `{{project_instructions}}` | The project's rules, inlined from `harness/projects/<project>/CLAUDE.md` |
+| `{{task}}` | The text of the task |
+
+The renderer does not read files. The caller passes the template text and one value per placeholder. The rules of
+a project reach the agent as part of the prompt and not as a file in the workspace, as
+[ADR 0016](../decisions/0016-project-instructions-inlined-in-prompt.md) records.
+
+The renderer makes one pass over the template. Text inside a value is never scanned again, so a task that contains
+Angular's `{{title}}` reaches the agent unchanged. `Render` throws `InvalidOperationException` in two cases, a
+placeholder in the template without a value and a value whose placeholder is not in the template. Both mean that
+the template and the caller disagree, and a prompt with a hole in it must not start a run.
+
+### Runner
+
+`AgentRunner.RunAsync(AgentRunRequest, CancellationToken)` runs one session and returns an `AgentRunResult`. It
+uses `ISandboxRuntime` and does not know Docker.
+
+The runner starts the container with this command, where `MaxBudgetUsd` and `MaxTurns` are formatted with
+`CultureInfo.InvariantCulture`.
+
+```text
+claude -p <prompt> --output-format stream-json --verbose --model <Model> --max-turns <MaxTurns> --max-budget-usd <MaxBudgetUsd> --permission-mode bypassPermissions
+```
+
+| Setting | Value |
+|---|---|
+| Container name | `apss-run-<RunId>` |
+| Label | `apss.run-id=<RunId>` |
+| Environment | `CLAUDE_CODE_OAUTH_TOKEN`, `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy` and `http_proxy` (the last four are `ProxyUrl`), `NO_PROXY` and `no_proxy` (`localhost,127.0.0.1`) |
+| Workspace | `Workspace.Path`, mounted at `/workspace` |
+| Harness | `HarnessHostPath`, mounted at `/harness` read-only |
+| Network, memory, CPU | `Network`, `MemoryBytes` and `Cpus` of `AgentRunnerOptions` |
+
+The sandbox image adds `DISABLE_UPDATES` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` to the environment
+([Sandbox image](sandbox-image.md)).
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant A as AgentRunner
+    participant S as ISandboxRuntime
+    participant P as StreamJsonParser
+    C->>A: RunAsync(request)
+    A->>A: open transcript and stderr files
+    A->>S: StartAsync(spec)
+    loop each output line
+        S-->>A: OutputLine
+        alt stdout
+            A->>A: write the line to the transcript
+            A->>P: Parse(line)
+            P-->>A: events
+        else stderr
+            A->>A: write the line to the stderr file
+        end
+    end
+    A->>S: WaitAsync(handle)
+    S-->>A: exit code
+    A->>S: RemoveAsync(handle)
+    A-->>C: AgentRunResult
+```
+
+The transcript file gets every stdout line, including noise that is not JSON, and the stderr file gets every
+stderr line. Both writers flush after each line, so the files are complete up to the last line even when the worker
+stops. The runner writes a line before it parses it. An existing file at either path is overwritten, and the
+directory of both paths must exist.
+
+From the events the runner keeps the first `SessionStarted`, the last `RunFinished` and the number of `ToolCalled`
+events. The runner takes the result line by type and never assumes it is the last line of the stream.
+
+`AgentRunResult` holds these fields.
+
+| Field | Meaning |
+|---|---|
+| `Session` | The first `SessionStarted`, or `null` when none was seen |
+| `Finished` | The last `RunFinished`, or `null` when none was seen |
+| `ToolCalls` | The number of `ToolCalled` events |
+| `ExitCode` | The exit code of the container, or `null` after a timeout |
+| `TimedOut` | `true` when the run was stopped at `Timeout` |
+| `Duration` | Time from the start of `RunAsync` to its end, measured with the `TimeProvider` |
+
+#### Timeout and cleanup
+
+Starting the container, reading the output and waiting for the exit run under one token. It is linked to the
+caller's token and is cancelled after `AgentRunnerOptions.Timeout`. A cancellation counts as a timeout only when
+the timeout source is cancelled and the caller's token is not. The result then has `TimedOut` set and `ExitCode`
+`null`, and it keeps the session and tool count seen so far. When the caller's token is cancelled, the
+`OperationCanceledException` reaches the caller.
+
+`RemoveAsync` runs in a `finally` block after every run, a successful one included, and gets
+`CancellationToken.None`. Docker.DotNet throws at once for a token that is already cancelled, and the container of
+a timed-out run would stay behind.
+
+#### Configuration
+
+`AgentRunnerOptions` holds the settings that are the same for every run.
+
+| Field | Meaning |
+|---|---|
+| `Image` | Sandbox image reference, which must exist locally |
+| `Network` | Docker network of the sandbox |
+| `ProxyUrl` | Egress proxy, set in the four proxy variables |
+| `HarnessHostPath` | Host directory mounted at `/harness` |
+| `Model` | Value of `--model` |
+| `MaxTurns` | Value of `--max-turns` |
+| `MaxBudgetUsd` | Value of `--max-budget-usd` |
+| `MemoryBytes` | Memory limit in bytes |
+| `Cpus` | CPU limit |
+| `Timeout` | Time after which the run is stopped |
+
+`AgentRunRequest` holds what differs per run, which is `RunId`, `Prompt`, `Workspace`, `OAuthToken`,
+`TranscriptPath` and `StderrPath`.
+
+#### Failure modes
+
+| Situation | What happens |
+|---|---|
+| The agent runs past `Timeout` | The container is removed, and the result has `TimedOut` `true` and `ExitCode` `null`. |
+| The caller cancels | The container is removed and `OperationCanceledException` is thrown. |
+| The agent exits with a non-zero code | Not an error. `ExitCode` holds the code and `Finished` holds the result line when the agent printed one. |
+| The agent prints no result line | `Finished` is `null`. |
+| The image is missing or the network does not exist | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
+
 ## Tests
 
 `tests/Apss.Tests/Agent/StreamJsonParserTests.cs` needs no Docker and carries no trait, so it belongs to the
@@ -71,6 +203,27 @@ type and does not assume that it is the last line.
 | `Result_without_optional_fields_has_nulls` | a result without cost, duration and stop reason gives `null` for each |
 | `Noise_and_unknown_lines_yield_nothing` | an empty line, text, a cut-off line, an unknown type, a non-object root and a result without required fields give an empty list |
 
+`tests/Apss.Tests/Agent/PromptRendererTests.cs` needs no Docker either.
+
+| Test | What it proves |
+|---|---|
+| `Renders_all_placeholders` | every placeholder is replaced by its value |
+| `Values_are_not_expanded_again` | a `{{title}}` inside a value stays as it is |
+| `Placeholder_without_value_throws` | a placeholder with no value gives an `InvalidOperationException` |
+| `Value_without_placeholder_throws` | a value with no placeholder gives an `InvalidOperationException` |
+
+`tests/Apss.Tests/Agent/AgentRunnerTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
+`apss/fake-claude:test` ([Fake Claude](testing.md#fake-claude)), so no real token is used.
+
+| Test | What it proves |
+|---|---|
+| `Successful_run_returns_session_result_and_tool_count` | session id, result subtype, one tool call, exit code 0, no timeout, and the file the fake agent wrote is in the workspace |
+| `Transcript_keeps_every_stdout_line` | the transcript has all five stdout lines, the noise line included |
+| `Passes_exact_flags_and_environment_names` | the agent received the exact arguments above and all the environment variables named above, those of the image included |
+| `Hanging_agent_is_stopped_at_timeout_and_removed` | a hanging agent ends with `TimedOut`, a `null` exit code and the session seen, and the container is gone |
+| `Failing_agent_reports_exit_code_and_error_result` | exit code 1 and a `RunFinished` with `IsError` and subtype `error_during_execution` |
+
 ## Decisions
 
 - [ADR 0005. Unmodified `claude -p` with a subscription token](../decisions/0005-unmodified-claude-cli-in-print-mode.md)
+- [ADR 0016. Project instructions inlined into the prompt](../decisions/0016-project-instructions-inlined-in-prompt.md)

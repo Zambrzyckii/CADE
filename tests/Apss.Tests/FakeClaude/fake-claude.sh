@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -eu
+
+state=/workspace/.git/apss-fake
+mkdir -p "$state"
+printf '%s\n' "$@" > "$state/argv"
+compgen -e | LC_ALL=C sort > "$state/env"
+
+scenario=$(cat "$state/script" 2>/dev/null || echo success)
+
+case "$scenario" in
+  success)
+    cat /opt/fake-claude/success.jsonl
+    echo "changed by the fake agent" > /workspace/fake-change.txt
+    ;;
+  nochange)
+    cat /opt/fake-claude/success.jsonl
+    ;;
+  fail)
+    cat /opt/fake-claude/failure.jsonl
+    exit 1
+    ;;
+  hang)
+    head -n 1 /opt/fake-claude/success.jsonl
+    exec sleep 3600
+    ;;
+  *)
+    echo "unknown scenario: $scenario" >&2
+    exit 2
+    ;;
+esac

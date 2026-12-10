@@ -41,6 +41,7 @@ Docker tests start real containers. They never pull an image, because Docker.Dot
 |---|---|
 | Image `apss/sandbox:2.1.340` | `scripts/build-sandbox-image.sh` |
 | Images `alpine:3.25.0` and `curlimages/curl:8.24.0` | `scripts/build-test-images.sh` |
+| Image `apss/fake-claude:test` | `scripts/build-test-images.sh`, which needs `apss/sandbox:2.1.340` first |
 | Network `apss-sandbox` | `docker compose -f deploy/compose.yaml up -d` |
 
 Every Docker test begins with `DockerTestEnvironment.Require(...)`, which lists the images it uses. `Require`
@@ -54,11 +55,46 @@ compose command.
 | Class | Purpose |
 |---|---|
 | `DockerTestEnvironment` | Checks the images and the network, see above |
+| `TempRepo` | A git repository with one commit on `main`, used as a source for the mirror and workspace tests |
 | `HostIds` | `Uid` and `Gid` of the test process, read from `/proc/self/status`, for tests that compare them with the user inside the sandbox image |
 | `TempDir` | A directory `apss-test-<guid>` in the system temp directory, deleted on `Dispose` |
 
 A Docker test names its container `apss-test-<guid>` and removes it in a `finally` block, so a failed assertion
-leaves nothing behind.
+leaves nothing behind. `AgentRunnerTests` are the exception, because `AgentRunner` names the container
+`apss-run-<run id>` and removes it itself.
+
+### Fake Claude
+
+`AgentRunnerTests` run the agent runner against `apss/fake-claude:test`, so they use no real token and no network.
+The image is built by `scripts/build-test-images.sh` from `tests/Apss.Tests/FakeClaude/`.
+
+The `Dockerfile` starts `FROM apss/sandbox:2.1.340`, so the fake agent runs in the same environment as the real one.
+It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the two scenario
+files in `/opt/fake-claude/`. The script that builds the image checks first that `apss/sandbox:2.1.340` exists and
+exits with `run scripts/build-sandbox-image.sh first` when it does not. It builds with `--pull=false`, because the
+`apss` namespace on Docker Hub belongs to someone else and a missing local image must never be pulled.
+
+`fake-claude.sh` records what it received and then plays a scenario.
+
+| File in `/workspace/.git/apss-fake/` | Content |
+|---|---|
+| `argv` | The arguments of the call, one per line |
+| `env` | The sorted names of the environment variables, never the values |
+| `script` | Written by the test before the run. It names the scenario, and `success` is the default. |
+
+These files sit inside `.git`, so they never show up as changes of the working tree.
+
+| Scenario | Behaviour |
+|---|---|
+| `success` | Prints `success.jsonl`, writes `/workspace/fake-change.txt` and exits 0 |
+| `nochange` | Prints `success.jsonl` and exits 0 |
+| `fail` | Prints `failure.jsonl` and exits 1 |
+| `hang` | Prints the first line of `success.jsonl` and then sleeps for an hour |
+
+`success.jsonl` has five lines, which are an init line, an assistant line with one `tool_use`, a line of plain text
+that is not JSON, an assistant line with text and a successful result. `failure.jsonl` has the init line and a
+result with `is_error` `true` and subtype `error_during_execution`. Any other scenario name makes the script exit
+with code 2.
 
 ## Configuration
 
@@ -74,5 +110,6 @@ leaves nothing behind.
 - A missing image or network fails the test with the message from `Require` and not with a Docker error from
   inside the test.
 - A Docker daemon that is not reachable fails the first Docker call of the test with an `HttpRequestException`.
-- A test that is killed before its `finally` block can leave a container named `apss-test-<guid>`. List them with
-  `docker ps -a --filter name=apss-test-` and remove them by name.
+- A test that is killed before its `finally` block can leave a container named `apss-test-<guid>`, and an
+  `AgentRunnerTests` test that is killed can leave one named `apss-run-r<guid>`. List them with
+  `docker ps -a --filter name=apss-test-` or `docker ps -a --filter name=apss-run-` and remove them by name.

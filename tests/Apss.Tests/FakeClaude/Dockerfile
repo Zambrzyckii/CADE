@@ -1,0 +1,7 @@
+FROM apss/sandbox:2.1.340
+
+USER root
+RUN rm /home/agent/.local/bin/claude
+COPY --chmod=0755 fake-claude.sh /home/agent/.local/bin/claude
+COPY success.jsonl failure.jsonl /opt/fake-claude/
+USER agent
