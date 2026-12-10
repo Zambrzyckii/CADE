@@ -48,6 +48,8 @@ later Claude Code version does not break it.
 - Text, tool inputs and tool results inside assistant and user lines. Only the tool name is read.
 - Lines that are not JSON, are cut off, or whose root is not an object. Claude Code can write such noise, and
   `Parse` never throws on it.
+- Lines that are valid JSON but hold a string the parser cannot read, such as the escape `\ud800`, a lone
+  surrogate. The line yields no event and `Parse` does not throw.
 
 #### The result is found by type
 

@@ -23,7 +23,7 @@ public static class StreamJsonParser
                 _ => []
             };
         }
-        catch (JsonException)
+        catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException)
         {
             return [];
         }

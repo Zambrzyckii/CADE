@@ -47,6 +47,8 @@ public sealed class StreamJsonParserTests
     [InlineData("{\"type\":\"stream_event\"}")]
     [InlineData("[1,2]")]
     [InlineData("{\"type\":\"result\",\"subtype\":\"success\"}")]
+    [InlineData("{\"type\":\"\\ud800\"}")]
+    [InlineData("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"\\ud800\"}]}}")]
     public void Noise_and_unknown_lines_yield_nothing(string line)
     {
         Assert.Empty(StreamJsonParser.Parse(line));
