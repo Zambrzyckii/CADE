@@ -16,4 +16,4 @@
 | Agent ref | The branch `agent/<task-id>`. It is the only kind of ref the orchestrator pushes |
 | Task file | A Markdown file that describes one task and is the input of stage 0. Its heading becomes the commit title |
 | Controller | The main Claude session that executes a plan and hands tasks to implementer and reviewer subagents |
-| Stage 0 | The walking skeleton. One task file goes through a sandbox to a pull request, with no queue and no rules |
+| Stage 0 | The walking skeleton. One task file goes through a sandbox to a pull request, with no queue and no policy gate |

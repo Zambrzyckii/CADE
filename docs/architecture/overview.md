@@ -76,7 +76,7 @@ and `stderr.log`. See [Run records](run-records.md).
 | `CommitAll` returns `null` | `NoChanges` | deleted |
 | `CommitSecretScan.Find` returns a name | `OrchestratorError` with `secret found in commit: <name>`, nothing pushed | kept |
 | Push and pull request succeed | `PullRequestOpened` with the URL | deleted |
-| Any exception after the run directory step starts | `OrchestratorError` with the exception message | kept |
+| Any other exception after the run directory step starts, except a failed `RunRecordStore.Write` | `OrchestratorError` with the exception message | kept once it exists, so a failed mirror fetch or clone leaves none |
 
 Before the record is written, `RunOnce` renames the `.git` of every kept workspace to `.git.untrusted`, so no git
 command run there by mistake reads the agent's config. See [Git delivery](git-delivery.md).

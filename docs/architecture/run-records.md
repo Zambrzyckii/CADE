@@ -114,7 +114,7 @@ whole run, and `BaseCommit` is empty when the failure came before the workspace 
 
 ### Pull request body
 
-`PullRequestBody.Build(task, record)` returns the task body, a blank line, a line `---`, and a two-column table
+`PullRequestBody.Build(task, record)` returns the task body, a blank line, a line `---`, a blank line, and a two-column table
 with the header `| Field | Value |`.
 
 | Row | Value |

@@ -58,8 +58,22 @@ scripts/build-sandbox-image.sh
 
 The script resolves the repository root from its own path, so it runs from any directory. It needs a running
 Docker daemon and network access to `mcr.microsoft.com`, `nodejs.org`, `claude.ai` and the Ubuntu package
-mirrors. The tag `apss/sandbox:2.1.340` is fixed in the script. Changing the Claude Code version
-means changing the build argument default, the tag in the build script and the tag in the verify script together.
+mirrors. The tag `apss/sandbox:2.1.340` is fixed in the script. Changing the Claude Code version means changing
+the version in every one of these places together.
+
+| File | What holds the version |
+|---|---|
+| `harness/image/Dockerfile` | the default of the build argument `CLAUDE_CODE_VERSION` |
+| `scripts/build-sandbox-image.sh` | the tag passed to `docker build` |
+| `scripts/verify-sandbox-image.sh` | the image name and the expected prefix of the check `claude version` |
+| `scripts/build-test-images.sh` | the `docker image inspect` check before the fake Claude image is built |
+| `tests/Apss.Tests/FakeClaude/Dockerfile` | the `FROM` line |
+| `tests/Apss.Tests/Sandbox/DockerSandboxRuntimeTests.cs` | the constant `SandboxImage` |
+| `src/Apss.Worker/appsettings.json` | `Apss:Image` |
+
+The pages under `docs/` that name the tag need the same change. `grep -rn 2.1.340` over the repository finds them and
+also finds sample data that needs no change, such as `claude_code_version` in the fake agent's `.jsonl` files and in
+the parser and record tests.
 
 ## Failure modes
 

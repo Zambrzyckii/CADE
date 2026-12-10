@@ -22,7 +22,7 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
   `/home/agent/.local/bin`, which the agent can write, first on `PATH`.
 - Cause: the hook called a bare `node`. An environment variable such as `NODE_OPTIONS` could also reach it, which is an
   assumption and was not verified.
-- Fix: the hook starts Node as `/usr/bin/env -i /usr/local/bin/node` (`harness/managed/hooks/block-push.sh:2`), an
+- Fix: the hook starts Node as `/usr/bin/env -i /usr/local/bin/node` (`harness/managed/hooks/block-push.sh`), an
   absolute path with an empty environment. The check `hook ignores agent PATH and NODE_OPTIONS` in
   `scripts/verify-sandbox-image.sh` plants both and expects exit 2. See [Managed settings](../architecture/managed-settings.md).
 
@@ -31,15 +31,15 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
 - Symptom: the first draft of the check `managed settings read-only` printed `ok` with no image, because
   `test -w` also fails when `docker run` fails.
 - Fix: the check runs `test -f <file> && ! test -w <file>` and requires exit 0
-  (`scripts/verify-sandbox-image.sh:56`). With no image every check prints `FAIL` with exit 125 and the Docker message
+  (`scripts/verify-sandbox-image.sh`). With no image every check prints `FAIL` with exit 125 and the Docker message
   `No such image: apss/sandbox:2.1.340`.
 
 ### An `apss/*` image could be pulled from Docker Hub
 
 - Symptom: none yet, and the point is to keep it that way. The `apss` namespace on Docker Hub belongs to someone else,
   so a `docker run` or a `FROM` of a missing local `apss/sandbox` image could pull a stranger's image.
-- Fix: scripts pass `--pull=never` to `docker run` (`scripts/verify-sandbox-image.sh:8`) and `--pull=false` to
-  `docker build` (`scripts/build-test-images.sh:14`). `scripts/build-test-images.sh` first checks that
+- Fix: scripts pass `--pull=never` to `docker run` (`scripts/verify-sandbox-image.sh`) and `--pull=false` to
+  `docker build` (`scripts/build-test-images.sh`). `scripts/build-test-images.sh` first checks that
   `apss/sandbox:2.1.340` exists locally and otherwise prints `run scripts/build-sandbox-image.sh first` and exits 1.
   A bare `docker run apss/sandbox:2.1.340` typed by hand has no such protection.
 
@@ -48,7 +48,7 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
 - Symptom: the first build of `apss/fake-claude:test` wrote the fake script through the `claude` launcher symlink and
   replaced the real 296 MB binary under `.local/share/claude/versions/2.1.340` in that image.
 - Fix: the Dockerfile removes the symlink before it copies the script
-  (`tests/Apss.Tests/FakeClaude/Dockerfile:4`), so the launcher itself is replaced. The first build also left an
+  (`tests/Apss.Tests/FakeClaude/Dockerfile`), so the launcher itself is replaced. The first build also left an
   untagged image behind, which is only disk space.
 
 ## Network and proxy
@@ -58,7 +58,7 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
 - Symptom: a probe container on `apss-sandbox` read the banner of the host's sshd on port 22 through the bridge
   gateway address, although the network is `internal`.
 - Fix: `apss-sandbox` sets `com.docker.network.bridge.gateway_mode_ipv4: isolated`, so the bridge has no IPv4 address,
-  and a fixed bridge name `br-apss-sandbox` (`deploy/compose.yaml:17-18`). The sixth line of
+  and a fixed bridge name `br-apss-sandbox` (`driver_opts` of `apss-sandbox` in `deploy/compose.yaml`). The sixth line of
   `scripts/check-egress.sh`, `blocked host bridge`, asks the host for the bridge's IPv4 addresses. If it prints
   `allowed host bridge`, recreate the network with `docker compose -f deploy/compose.yaml down` (never `-v`) and `up -d`.
   See [Egress proxy](../architecture/egress-proxy.md).
@@ -67,7 +67,7 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
 
 - Symptom: found in review. Squid compares a destination by reverse lookup when the target is an IP address, so an IP
   whose PTR record names an allowed host could match.
-- Fix: `acl allowed_hosts dstdomain -n ...` in `deploy/squid.conf:2`. With `-n` only the host name from the request is
+- Fix: `acl allowed_hosts dstdomain -n ...` in `deploy/squid.conf`. With `-n` only the host name from the request is
   compared and a literal IP never matches.
 
 ### A probe without the proxy proves nothing
@@ -87,7 +87,7 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
 - Symptom: `StartContainerAsync` throws because the network `apss-sandbox` does not exist, and the container is already
   created. Its name stays taken and the caller has no handle to remove it.
 - Fix: `DockerSandboxRuntime.StartAsync` removes the container and rethrows when the start fails
-  (`src/Apss.Worker/Sandbox/DockerSandboxRuntime.cs:48-52`). Start the proxy first with
+  (`src/Apss.Worker/Sandbox/DockerSandboxRuntime.cs`). Start the proxy first with
   `docker compose -f deploy/compose.yaml up -d`, which creates the network. See [Sandbox runtime](../architecture/sandbox-runtime.md).
 
 ### NuGet restore floods the proxy log with denied requests
@@ -104,21 +104,21 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
 
 - Symptom: `Commands.Fetch` documents a remote name or URL, but it rejects a filesystem path as a name.
 - Fix: `BranchPusher` adds a remote named `workspace` that points at the workspace in a temporary bare repository and
-  fetches from that name (`src/Apss.Worker/Delivery/BranchPusher.cs:9`). The push never goes through the workspace's
+  fetches from that name (`src/Apss.Worker/Delivery/BranchPusher.cs`). The push never goes through the workspace's
   own repository. See [Git delivery](../architecture/git-delivery.md).
 
 ### libgit2 cannot push to a non-bare repository
 
 - Symptom: a local push fails with `local push doesn't (yet) support pushing to non-bare repos`.
 - Fix: a push target on the local disk must be bare. `RunOnceTests` seeds a repository, clones it with
-  `IsBare = true` (`tests/Apss.Tests/Runs/RunOnceTests.cs:105`) and points `CloneUrlTemplate` at the clone.
+  `IsBare = true` (`RunOnceTests.Run` in `tests/Apss.Tests/Runs/RunOnceTests.cs`) and points `CloneUrlTemplate` at the clone.
 
 ### `OpenVerified` accepts a `.git` that points to another repository
 
 - Symptom: found in review. A `.git/commondir` file naming another repository, or a `.git/objects` link to another
   repository's objects, was accepted.
 - Fix: `Workspaces.OpenVerified` also rejects any `commondir` entry and any symbolic link anywhere under the workspace's
-  `.git` (`src/Apss.Worker/Git/Workspaces.cs:49-57`). Tests `OpenVerified_rejects_commondir` and
+  `.git` (`src/Apss.Worker/Git/Workspaces.cs`). Tests `OpenVerified_rejects_commondir` and
   `OpenVerified_rejects_a_symlink_inside_git`. See [ADR 0019](../decisions/0019-workspace-git-metadata-is-untrusted.md).
   Stage 1 may replace these checks, see [Stage 0 findings](../findings/stage-0.md).
 
@@ -140,7 +140,7 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
 - Symptom: found in review. `repo.Commit` read `MERGE_HEAD` from the workspace's `.git`, so the agent could add a
   forged parent.
 - Fix: `WorkspaceCommitter` builds the tree from the index and the commit with
-  `repo.ObjectDatabase.CreateCommit(..., [baseCommit], ...)` (`src/Apss.Worker/Delivery/WorkspaceCommitter.cs:25`), so
+  `repo.ObjectDatabase.CreateCommit(..., [baseCommit], ...)` (`WorkspaceCommitter.CommitAll`), so
   the only parent is the base commit. Test `Merge_head_written_by_the_agent_adds_no_parent`.
 
 ### A push rejected by the remote returns normally
@@ -148,22 +148,25 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
 - Symptom: found in review. `Network.Push` returned with no exception when the remote refused a ref, for example when
   `refs/heads/agent/<task-id>.lock` existed, so a failed push looked like a successful one.
 - Fix: `BranchPusher` collects the `OnPushStatusError` results and throws `InvalidOperationException` naming the ref
-  and the message (`src/Apss.Worker/Delivery/BranchPusher.cs:30-35`). Test `Rejected_push_throws`.
+  and the message (`BranchPusher.Push`). Test `Rejected_push_throws`.
 
 ### The test for the agent ref guard passes without the guard
 
 - Symptom: found in review. `Push_outside_agent_refs_throws_before_any_network_call` still passed after the guard was
   removed.
 - Fix: the test uses a real workspace with its branch set and a local bare remote, and asserts that the remote has no
-  refs (`tests/Apss.Tests/Delivery/BranchPusherTests.cs:40`).
+  refs (`tests/Apss.Tests/Delivery/BranchPusherTests.cs`).
 
 ### `run-once` exits with 3 after a pull request was opened
 
 - Symptom: exit code 3 and a message on stderr, but a pull request exists and `record.json` is missing.
 - Cause: exit 3 covers two cases, an input check that failed before anything ran and a failed write of the record
   after the run (`RunRecordStore.Write`), so a container may have run.
-- Fix: read the message on stderr. For a failed record write, look at GitHub for the pull request, check that the
-  data root is writable, and look in `<DataRoot>/workspaces/<runId>/` for what the agent left. The exit codes are in
+- Fix: read the message on stderr. For a failed record write, look at GitHub for the pull request and check that the
+  data root is writable. The workspace is gone after a pull request, because `DeliverAsync` deletes it before
+  `RunRecordStore.Write` runs. `transcript.jsonl` and `stderr.log` were written during the run, so
+  `<DataRoot>/runs/<runId>/` may still hold them. Only a run that kept its workspace (`AgentFailed`, `TimedOut` or
+  `OrchestratorError`) has a directory left in `<DataRoot>/workspaces/<runId>/`. The exit codes are in
   [Setup](setup.md#run-one-task).
 
 ## Configuration and tests
@@ -175,22 +178,22 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
 - Fix: judge a step by the exit code and the test counts, not by the wording. The locale is not changed for
   `dotnet test`, so a culture bug shows up in the tests. Text that APSS passes on, such as `--max-turns` and
   `--max-budget-usd`, is formatted with `CultureInfo.InvariantCulture`
-  (`src/Apss.Worker/Agent/AgentRunner.cs:80-81`).
+  (`AgentRunner.BuildSpec`).
 
 ### Build error CA1416 on the file mode calls
 
 - Symptom: `File.GetUnixFileMode` and `File.SetUnixFileMode` raise CA1416 (not supported on Windows), and
   `TreatWarningsAsErrors` in `Directory.Build.props` makes the build fail.
 - Fix: `SecretsFile.Load` checks `OperatingSystem.IsWindows()` before it reads the mode
-  (`src/Apss.Worker/Config/SecretsFile.cs:19`). The test classes that use Unix modes carry
-  `[SupportedOSPlatform("linux")]` (`tests/Apss.Tests/Config/SecretsFileTests.cs:6`).
+  (`src/Apss.Worker/Config/SecretsFile.cs`). The test classes that use Unix modes carry
+  `[SupportedOSPlatform("linux")]` (`tests/Apss.Tests/Config/SecretsFileTests.cs`).
 
 ### The parser throws on a valid line with an escaped lone surrogate
 
 - Symptom: found in review. `StreamJsonParser.Parse` threw `InvalidOperationException` for valid JSON with an escaped
   lone surrogate in a string, instead of returning no events.
 - Fix: the `catch` filter covers `JsonException`, `InvalidOperationException` and `ArgumentException`
-  (`src/Apss.Worker/Agent/StreamJsonParser.cs:26`), and the tests have two lone surrogate cases. One unreadable string
+  (`src/Apss.Worker/Agent/StreamJsonParser.cs`), and the tests have two lone surrogate cases. One unreadable string
   now drops the whole line.
 
 ## Real runs

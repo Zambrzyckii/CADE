@@ -65,7 +65,7 @@ A failing check prints `FAIL <check>: <reason>`.
 
 ## Start the proxy
 
-The sandbox network `apss-sandbox` has no route out and no address on the host, and the proxy `apss-proxy` is the only way through. Start
+The sandbox network `apss-sandbox` has no route out and no IPv4 address on the host, and the proxy `apss-proxy` is the only way through. Start
 both from the repository root and then run the check.
 
 ```bash
@@ -74,8 +74,8 @@ scripts/check-egress.sh
 ```
 
 The first start pulls `ubuntu/squid:7.2-26.04_stable` and the check pulls `curlimages/curl:8.24.0`. The check
-waits up to 30 seconds for the proxy to answer, prints one line per probe and exits 1 unless the output is
-this.
+waits for the proxy to answer, for about 30 seconds and up to about 40 when a probe is still running at the
+deadline. It then prints one line per probe and exits 1 unless the output is this.
 
 ```
 allowed https://api.anthropic.com
@@ -128,9 +128,11 @@ A push that is already running is not interrupted. SIGKILL cannot be handled, an
 running until you remove it with `docker rm -f apss-run-<runId>`.
 
 The run directory is `<DataRoot>/runs/<runId>/`, by default `~/.local/share/apss/runs/<runId>/`. It holds
-`record.json`, `transcript.jsonl` and `stderr.log`, described in [Run records](../architecture/run-records.md). A run
-that ends in `AgentFailed`, `TimedOut` or `OrchestratorError` keeps its workspace in `<DataRoot>/workspaces/<runId>/`,
-so you can look at what the agent left. Before it writes the record, the worker renames the workspace's `.git` entry to
+`record.json`, `transcript.jsonl` and `stderr.log`, described in [Run records](../architecture/run-records.md). The
+record is missing only when `RunRecordStore.Write` itself fails, which exits with 3. A run that ends in `AgentFailed`
+or `TimedOut` keeps its workspace in `<DataRoot>/workspaces/<runId>/`, so you can look at what the agent left. An
+`OrchestratorError` keeps it only when the workspace already existed, so a failed mirror fetch or clone leaves none.
+Before it writes the record, the worker renames the workspace's `.git` entry to
 `.git.untrusted`, so the agent's git config and hooks cannot run on its own.
 
 Never run git in a kept workspace, and never open one in an IDE or a shell prompt that runs git. The agent wrote the

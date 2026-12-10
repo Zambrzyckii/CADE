@@ -3,7 +3,7 @@
 ## Purpose
 
 The egress proxy is the only way out of the sandbox. Sandbox containers sit on a network with no route to the
-outside and no address on the host, and the proxy forwards only the hosts on an allowlist. A compromised agent
+outside and no IPv4 address on the host, and the proxy forwards only the hosts on an allowlist. A compromised agent
 can then reach the Claude API and the package registries and nothing else.
 
 ## How it works
@@ -13,7 +13,7 @@ networks. The proxy is attached to both. Nothing is published on the host, becau
 
 | Network | Type | Who is attached |
 |---|---|---|
-| `apss-sandbox` | internal, bridge without an address on the host | the proxy and every sandbox container |
+| `apss-sandbox` | internal, bridge without an IPv4 address on the host | the proxy and every sandbox container |
 | `apss-egress` | ordinary bridge | the proxy only |
 
 Three settings on `apss-sandbox` in `deploy/compose.yaml` keep a container off the host and off the internet.
@@ -22,7 +22,7 @@ Three settings on `apss-sandbox` in `deploy/compose.yaml` keep a container off t
 |---|---|
 | `internal: true` | Docker adds no route to the outside, so a request to an outside address fails. |
 | `com.docker.network.bridge.gateway_mode_ipv4: isolated` | The host bridge of the network gets no IPv4 address. Without it the host holds the gateway address of the network and its own services, such as sshd, answer a container on the network. |
-| `com.docker.network.bridge.name: br-apss-sandbox` | A fixed bridge name, so `scripts/check-egress.sh` can ask the host for the bridge's addresses. |
+| `com.docker.network.bridge.name: br-apss-sandbox` | A fixed bridge name, so `scripts/check-egress.sh` can ask the host for the bridge's IPv4 addresses. |
 
 A container on `apss-sandbox` can therefore reach the other containers on it, by container name, and nothing
 else. The proxy is the one container that also sits on `apss-egress`, and that network has a route to the
@@ -105,7 +105,17 @@ restarted with `docker compose -f deploy/compose.yaml restart apss-proxy` after 
 ## Failure modes
 
 - The proxy needs a few seconds after `docker compose up` before it answers. `scripts/check-egress.sh` repeats
-  its first probe every 2 seconds for at most 30 seconds before it reports anything.
+  its first probe every 2 seconds. It checks the 30 second deadline only between probes, and one probe may take up
+  to 10 seconds, so the wait can reach about 40 seconds before the script reports anything.
+- The bridge `br-apss-sandbox` has no IPv4 address, but it has an IPv6 link-local address (`fe80::`), which Docker
+  assigns on its own. `scripts/check-egress.sh` asks the host only for IPv4 addresses. A sandbox container cannot use
+  that address while IPv6 is disabled on its `eth0`. On this PC the command
+  `docker run --rm --pull=never --label apss.role=probe --network apss-sandbox --entrypoint cat apss/sandbox:2.1.340 /proc/sys/net/ipv6/conf/all/disable_ipv6`
+  prints `0`, but `all` is not what decides. The file for `eth0` reads `1`, `/proc/net/if_inet6` lists only the
+  loopback address `::1`, and `docker network inspect apss-sandbox` shows `EnableIPv6` as `false`. The isolation of
+  host services from the sandbox therefore depends on Docker leaving IPv6 off for a network that does not enable it
+  (an observation on this PC, and the reason is an assumption). A host service that listens on `::` would be
+  reachable on the link-local address if a sandbox ever got an IPv6 address on this bridge.
 - A sandbox started without the proxy variables cannot reach any host, including the allowed ones.
 - The proxy filters by destination host name and does not inspect the traffic. Inside an allowed host the
   agent can send anything, which is the residual risk recorded in ADR 0006.
@@ -127,7 +137,7 @@ probe and exits 1 unless the output is exactly these six lines.
 | `blocked https://example.com` | a host that is not on the list is refused by the proxy |
 | `blocked https://example.com (no proxy)` | a sandbox that ignores the proxy cannot resolve a host name, so the request fails at name resolution |
 | `blocked https://1.1.1.1 (no proxy)` | a sandbox that ignores the proxy and uses a literal IP address still has no route out |
-| `blocked host bridge` | `ip -4 -o addr show dev br-apss-sandbox` succeeds on the host and prints nothing, so the bridge has no address and no host service is reachable from the network. Any address on the bridge, or a missing bridge, prints `allowed host bridge` |
+| `blocked host bridge` | `ip -4 -o addr show dev br-apss-sandbox` succeeds on the host and prints nothing, so the bridge has no IPv4 address and no host service is reachable from the network over IPv4. Any IPv4 address on the bridge, or a missing bridge, prints `allowed host bridge` |
 
 ## Decisions
 
