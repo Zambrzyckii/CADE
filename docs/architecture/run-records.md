@@ -96,6 +96,20 @@ enum is written as its name, for example `"outcome": "NoChanges"`.
 
 ### Files of a run
 
+`RunOnce` ([Overview](overview.md)) creates one directory per run, `<DataRoot>/runs/<runId>/`, before it starts the
+agent.
+
+| File | Written by |
+|---|---|
+| `record.json` | `RunRecordStore.Write`, at the end of every run that got past the input checks |
+| `transcript.jsonl` | `AgentRunner`, every stdout line of the sandbox |
+| `stderr.log` | `AgentRunner`, every stderr line of the sandbox |
+
+A run that fails in the input checks (secrets file, task file, harness files, image id) creates no directory and no
+record. In the record, `Runtime` is `docker`, `ClaudeVersion` is the version from the init line or else the tag of
+the image, and `Model` is the model from the init line or else the configured one. `Duration` is the time of the
+whole run, and `BaseCommit` is empty when the failure came before the workspace existed.
+
 Code fixes three things about the files of a run at this commit.
 
 - `RunRecordStore.Write` writes `record.json` (`RunRecordStore.FileName`) into the directory the caller passes.

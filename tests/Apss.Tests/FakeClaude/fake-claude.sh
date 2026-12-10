@@ -6,7 +6,7 @@ mkdir -p "$state"
 printf '%s\n' "$@" > "$state/argv"
 compgen -e | LC_ALL=C sort > "$state/env"
 
-scenario=$(cat "$state/script" 2>/dev/null || echo success)
+scenario=$(cat "$state/script" 2>/dev/null || cat /workspace/.apss-fake-script 2>/dev/null || echo success)
 
 case "$scenario" in
   success)
@@ -14,6 +14,10 @@ case "$scenario" in
     echo "changed by the fake agent" > /workspace/fake-change.txt
     ;;
   nochange)
+    cat /opt/fake-claude/success.jsonl
+    ;;
+  leak)
+    printf '%s\n' "$CLAUDE_CODE_OAUTH_TOKEN" > /workspace/leak.txt
     cat /opt/fake-claude/success.jsonl
     ;;
   fail)

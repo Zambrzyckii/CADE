@@ -9,8 +9,9 @@ secrets file. The settings are in `src/Apss.Worker/appsettings.json` under the s
 
 `appsettings.json` is copied to the output directory by `src/Apss.Worker/Apss.Worker.csproj`. Any key can be
 overridden with an environment variable that has the prefix `Apss__`, for example `Apss__MaxBudgetUsd=0.01`. This
-is the standard .NET configuration naming. `Program.cs` does not load the configuration yet at this commit, so
-nothing binds the section to `ApssOptions` until the `run-once` command is added.
+is the standard .NET configuration naming. `Program.cs` builds the configuration with `Host.CreateApplicationBuilder`, with the content root set to
+`AppContext.BaseDirectory` so that `appsettings.json` is found next to the program, and binds the section `Apss` to
+`ApssOptions`. It then calls `ApssPaths.Resolve` with the process environment and the current directory.
 
 | Key | Default | Meaning |
 |---|---|---|

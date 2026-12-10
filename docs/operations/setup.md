@@ -89,3 +89,50 @@ blocked host bridge
 Leave the proxy running, because later steps start their sandboxes on `apss-sandbox`. Stop it with
 `docker compose -f deploy/compose.yaml stop`. Do not use `down -v`, which deletes the access log volume. What
 the proxy allows and how to read its log is in [Egress proxy](../architecture/egress-proxy.md).
+
+## Run one task
+
+A run needs the pieces from the sections above. That means a passing `scripts/preflight.sh`, the images
+`apss/sandbox:2.1.340` (`scripts/build-sandbox-image.sh`), a running proxy, and the secrets file. Run the command from
+the repository root, because `HarnessPath` is `harness` and is resolved against the current directory.
+
+```bash
+dotnet run --project src/Apss.Worker -- run-once --repo Zambrzyckii/Claushh --task tasks/stage-0/list-web-scripts.md --base main
+```
+
+All three options are required. Any other form prints `usage: apss run-once --repo <owner/name> --task <file> --base <branch>`
+on stderr and exits with 2. The task id is the file name without `.md`, so this run pushes the branch
+`agent/list-web-scripts`. The project instructions come from `harness/projects/claushh/CLAUDE.md`, because the
+project is the repository name in lower case.
+
+The command prints these lines on stdout, and the second one only when a pull request exists.
+
+```
+outcome: PullRequestOpened
+pull request: https://github.com/Zambrzyckii/Claushh/pull/1
+record: /home/<user>/.local/share/apss/runs/list-web-scripts-20261210120000/record.json
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | `PullRequestOpened` or `NoChanges` |
+| 1 | `AgentFailed`, `TimedOut` or `OrchestratorError`, see [Overview](../architecture/overview.md) for each |
+| 2 | The options are missing, repeated or unknown |
+| 3 | The inputs are invalid, so nothing ran. The message is on stderr. This covers the secrets file, the task file, the repository name, the harness files and Docker not naming the image |
+
+The run directory is `<DataRoot>/runs/<runId>/`, by default `~/.local/share/apss/runs/<runId>/`. It holds
+`record.json`, `transcript.jsonl` and `stderr.log`, described in [Run records](../architecture/run-records.md). A run
+that ends in `AgentFailed`, `TimedOut` or `OrchestratorError` keeps its workspace in `<DataRoot>/workspaces/<runId>/`,
+so you can look at what the agent left.
+
+To check a transcript for a token before you publish it, run `scripts/scan-transcript.sh <file>`. It reads the secrets
+file, prints `secret found: <KEY>` or `secret found: sk-ant- pattern` and exits with 1, and it prints `clean <file>`
+and exits with 0 otherwise. It never prints a value.
+
+To measure the memory of a sandbox, start `scripts/sample-memory.sh <output-file>` before the run. It waits up to 120
+seconds for a container labelled `apss.role=sandbox` and then reads `memory.peak` and the `oom_kill` count of its
+cgroup every second until the container is gone. It writes one line,
+`peak_bytes=<n> peak_mib=<n> oom_kill=<n> container=<name>`, to the output file. A non-zero `oom_kill` is the signal
+that the memory limit was hit. With `Init = true` the kernel usually kills the largest process of the container and
+not the whole container, so the exit code 137 is not a reliable signal. The script reads the cgroup v2 files under
+`/sys/fs/cgroup/system.slice/docker-<container id>.scope/`, which is the layout of the systemd cgroup driver.

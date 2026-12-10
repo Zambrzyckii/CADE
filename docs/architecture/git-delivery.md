@@ -76,7 +76,9 @@ Both paths are compared as full paths with a trailing directory separator. The c
 
 `WorkspaceCommitter.CommitAll(workspace, message, author)` turns the workspace into one commit. It runs after the
 sandbox container is removed (`AgentRunner` removes it in a `finally` block). `OpenVerified` is verify-then-open,
-so its checks hold only while nothing else can write the workspace.
+so its checks hold only while nothing else can write the workspace. `RunOnce` is the caller. It calls `CommitAll`,
+then `CommitSecretScan.Find`, then `BranchPusher.Push` only after `AgentRunner.RunAsync` has returned, and it opens the
+workspace in no other way.
 
 1. `Workspaces.OpenVerified(workspace)` opens the repository, or throws `InvalidOperationException` and nothing
    is changed.

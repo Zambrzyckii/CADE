@@ -59,15 +59,17 @@ compose command.
 | `HostIds` | `Uid` and `Gid` of the test process, read from `/proc/self/status`, for tests that compare them with the user inside the sandbox image |
 | `FixedClock` | A `TimeProvider` whose `GetUtcNow()` returns the value given to its constructor, so a test controls the time |
 | `TempDir` | A directory `apss-test-<guid>` in the system temp directory, deleted on `Dispose` |
+| `SpyRuntime` | An `ISandboxRuntime` that records the name of every call and throws `InvalidOperationException` on each one. `StartCalls` counts the starts, so a test proves that no container was started |
+| `RecordingOpener` | An `IPullRequestOpener` that keeps every `PullRequestDraft` it receives in `Drafts` and returns `https://example.invalid/pr/1`, so a test needs no GitHub |
 
 A Docker test names its container `apss-test-<guid>` and removes it in a `finally` block, so a failed assertion
-leaves nothing behind. `AgentRunnerTests` are the exception, because `AgentRunner` names the container
-`apss-run-<run id>` and removes it itself.
+leaves nothing behind. `AgentRunnerTests` and `RunOnceTests` are the exception, because `AgentRunner` names the
+container `apss-run-<run id>` and removes it itself. In `RunOnceTests` the run id is `<task id>-<UTC yyyyMMddHHmmss>`.
 
 ### Fake Claude
 
-`AgentRunnerTests` run the agent runner against `apss/fake-claude:test`, so they use no real token and make no
-outbound calls. The containers still join the network `apss-sandbox`. The image is built by
+`AgentRunnerTests` and `RunOnceTests` run the agent against `apss/fake-claude:test`, so they use no real token and make
+no outbound calls. The containers still join the network `apss-sandbox`. The image is built by
 `scripts/build-test-images.sh` from `tests/Apss.Tests/FakeClaude/`.
 
 The `Dockerfile` starts `FROM apss/sandbox:2.1.340`, so the fake agent runs in the same environment as the real one.
@@ -82,14 +84,21 @@ exits with `run scripts/build-sandbox-image.sh first` when it does not. It build
 |---|---|
 | `argv` | The arguments of the call, one per line |
 | `env` | The sorted names of the environment variables, never the values |
-| `script` | Written by the test before the run. It names the scenario, and `success` is the default. |
+| `script` | Written by the test before the run. It names the scenario. |
 
 These files sit inside `.git`, so they never show up as changes of the working tree.
+
+The scenario comes from `/workspace/.git/apss-fake/script` first. When that file does not exist, it comes from
+`/workspace/.apss-fake-script`, and when that does not exist either, it is `success`. The second file exists because
+`RunOnce` creates the workspace itself, so `RunOnceTests` cannot write into its `.git` before the run. They commit
+`.apss-fake-script` to the source repository instead, and the clone brings it into the workspace. It is tracked in the
+base commit, so it never counts as a change.
 
 | Scenario | Behaviour |
 |---|---|
 | `success` | Prints `success.jsonl`, writes `/workspace/fake-change.txt` and exits 0 |
 | `nochange` | Prints `success.jsonl` and exits 0 |
+| `leak` | Writes the value of `$CLAUDE_CODE_OAUTH_TOKEN` to `/workspace/leak.txt`, prints `success.jsonl` and exits 0. It makes the secret scan find a token in the commit |
 | `fail` | Prints `failure.jsonl` and exits 1 |
 | `hang` | Prints the first line of `success.jsonl` and then sleeps for an hour |
 
@@ -97,6 +106,30 @@ These files sit inside `.git`, so they never show up as changes of the working t
 that is not JSON, an assistant line with text and a successful result. `failure.jsonl` has the init line and a
 result with `is_error` `true` and subtype `error_during_execution`. Any other scenario name makes the script exit
 with code 2.
+
+### CI
+
+`.github/workflows/ci.yml` runs on every push to `main` and on every pull request, with the permission
+`contents: read` and a limit of 40 minutes. One job, `Tests`, runs on `ubuntu-latest` and does these steps in order.
+
+| Step | Why |
+|---|---|
+| `actions/checkout` and `actions/setup-dotnet` for `10.0.x` | the source and the SDK |
+| `scripts/build-sandbox-image.sh` | builds `apss/sandbox:2.1.340` |
+| `scripts/verify-sandbox-image.sh` | runs the checks on the image, such as the managed settings and the push hook |
+| `scripts/build-test-images.sh` | pulls `alpine` and `curl`, then builds `apss/fake-claude:test` from the sandbox image |
+| `docker compose -f deploy/compose.yaml up -d` | starts the proxy and creates the network `apss-sandbox` |
+| `scripts/check-egress.sh` | checks that the sandbox network reaches only the allowlisted hosts |
+| `dotnet test` | runs every test, the Docker tests included |
+
+CI has no secrets. Every test uses the fake Claude image, `RecordingOpener` and local repositories, so no test talks
+to Anthropic or GitHub, and the secrets file of a test holds fake values.
+
+`scripts/check-egress.sh` needs a Docker Engine that supports the network option
+`com.docker.network.bridge.gateway_mode_ipv4: isolated`, which `deploy/compose.yaml` sets. Docker lists that mode as
+new in Engine 28.0.0, under "Port publishing in bridge networks" in the
+[Docker Engine 28 release notes](https://docs.docker.com/engine/release-notes/28/). The workflow does not pin the Docker
+Engine of the runner. On the development PC the check was verified with Docker 29.9.2.
 
 ## Configuration
 
@@ -113,5 +146,6 @@ with code 2.
   inside the test.
 - A Docker daemon that is not reachable fails the first Docker call of the test with an `HttpRequestException`.
 - A test that is killed before its `finally` block can leave a container named `apss-test-<guid>`, and an
-  `AgentRunnerTests` test that is killed can leave one named `apss-run-r<guid>`. List them with
+  `AgentRunnerTests` or `RunOnceTests` test that is killed can leave one named `apss-run-r<guid>` or
+  `apss-run-<task id>-<timestamp>`. List them with
   `docker ps -a --filter name=apss-test-` or `docker ps -a --filter name=apss-run-` and remove them by name.

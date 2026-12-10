@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: scripts/build-sandbox-image.sh
+      - run: scripts/verify-sandbox-image.sh
+      - run: scripts/build-test-images.sh
+      - run: docker compose -f deploy/compose.yaml up -d
+      - run: scripts/check-egress.sh
+      - run: dotnet test

@@ -24,6 +24,19 @@ without a `harness/` prefix.
 not to run `dotnet test` because the API tests need Docker and the sandbox has none, to leave every change
 uncommitted and to change only what the task asks for.
 
+### How `run-once` uses the harness
+
+`RunOnce` reads two files from the folder named by `HarnessPath` before it creates a run directory.
+`harness/projects/<project>/CLAUDE.md` is chosen by the repository name in lower case, so `Zambrzyckii/Claushh` uses
+`harness/projects/claushh/CLAUDE.md`. `harness/prompts/task.md` is the template. Both must exist, and a missing file
+throws `InvalidOperationException` before any container starts. The project file is inlined into the prompt as
+`{{project_instructions}}`, see [Agent run](agent-run.md).
+
+`HarnessPath` is also the host folder that `AgentRunner` mounts at `/harness` in the sandbox, read-only
+(`DockerSandboxRuntime` adds the bind `<HarnessPath>:/harness:ro`). The agent can read the harness and cannot change
+it. `HarnessSnapshot.Take` records the commit and tree hash of the folder in the run record, see
+[Run records](run-records.md).
+
 ## Decisions
 
 - [ADR 0013. One repository, harness in `harness/` versioned by tree hash](../decisions/0013-one-repository-with-harness-folder.md)

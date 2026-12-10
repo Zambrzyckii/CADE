@@ -71,6 +71,15 @@ each placeholder of the form `{{name}}`, where `name` matches `[a-z_]+`, with th
 | `{{project_instructions}}` | The project's rules, inlined from `harness/projects/<project>/CLAUDE.md` |
 | `{{task}}` | The text of the task |
 
+`RunOnce` ([Overview](overview.md)) fills them like this.
+
+| Placeholder | Value |
+|---|---|
+| `{{repo}}` | `<owner>/<name>` exactly as given in `--repo` |
+| `{{branch}}` | `AgentRefs.ForTask(task.Id)`, which is `agent/<task id>` |
+| `{{project_instructions}}` | The whole text of `harness/projects/<project>/CLAUDE.md`, where `<project>` is the repository name in lower case |
+| `{{task}}` | `TaskFile.Body`, which is the whole task file including its title line |
+
 The renderer does not read files. The caller passes the template text and one value per placeholder. The rules of
 a project reach the agent as part of the prompt and not as a file in the workspace, as
 [ADR 0016](../decisions/0016-project-instructions-inlined-in-prompt.md) records.

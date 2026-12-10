@@ -6,6 +6,7 @@ decisions are recorded as ADRs in `decisions/`.
 
 ## Architecture
 
+- [Overview](architecture/overview.md)
 - [Sandbox image](architecture/sandbox-image.md)
 - [Managed settings](architecture/managed-settings.md)
 - [Harness](architecture/harness.md)
