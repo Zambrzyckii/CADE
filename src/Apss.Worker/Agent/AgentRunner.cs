@@ -20,10 +20,11 @@ public sealed class AgentRunner(ISandboxRuntime runtime, AgentRunnerOptions opti
         var timedOut = false;
         await using var transcript = new StreamWriter(request.TranscriptPath) { AutoFlush = true };
         await using var stderr = new StreamWriter(request.StderrPath) { AutoFlush = true };
+        var spec = BuildSpec(request);
         SandboxHandle? handle = null;
         try
         {
-            handle = await runtime.StartAsync(BuildSpec(request), linked.Token);
+            handle = await runtime.StartAsync(spec, linked.Token);
             await foreach (var line in runtime.ReadOutputAsync(handle, linked.Token))
             {
                 if (line.Stream == OutputStream.StdErr)
@@ -58,10 +59,7 @@ public sealed class AgentRunner(ISandboxRuntime runtime, AgentRunnerOptions opti
         }
         finally
         {
-            if (handle is not null)
-            {
-                await runtime.RemoveAsync(handle, CancellationToken.None);
-            }
+            await runtime.RemoveAsync(handle ?? new SandboxHandle(spec.Name), CancellationToken.None);
         }
 
         return new AgentRunResult(session, finished, toolCalls, exitCode, timedOut, clock.GetElapsedTime(started));

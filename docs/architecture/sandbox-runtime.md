@@ -16,7 +16,7 @@ The port has four methods.
 | `StartAsync(SandboxSpec)` | Creates and starts the container, returns a `SandboxHandle` with the container id. |
 | `ReadOutputAsync(SandboxHandle)` | Yields `OutputLine` values from the start of the container until it exits. |
 | `WaitAsync(SandboxHandle)` | Returns a `SandboxExit` with the exit code. |
-| `RemoveAsync(SandboxHandle)` | Force removes the container. It is not an error when the container is already gone. |
+| `RemoveAsync(SandboxHandle)` | Force removes the container. It is not an error when the container is already gone. `ContainerId` may hold the container name, because Docker accepts either. |
 
 An `OutputLine` is an `OutputStream` (`StdOut` or `StdErr`) and the text of one line. The runtime does not parse
 or filter the lines. What a line means is the business of the caller, so another adapter, such as the Kubernetes

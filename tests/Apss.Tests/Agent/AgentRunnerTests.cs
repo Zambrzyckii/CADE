@@ -97,6 +97,19 @@ public sealed class AgentRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task Cancelled_run_removes_the_container_and_throws()
+    {
+        using var docker = new DockerClientBuilder().Build();
+        using var cts = new CancellationTokenSource();
+        cts.CancelAfter(TimeSpan.FromSeconds(3));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Run("hang", ct: cts.Token));
+
+        await Assert.ThrowsAsync<DockerContainerNotFoundException>(
+            () => docker.Containers.InspectContainerAsync("apss-run-" + _runId));
+    }
+
+    [Fact]
     public async Task Failing_agent_reports_exit_code_and_error_result()
     {
         var result = await Run("fail");
@@ -106,7 +119,7 @@ public sealed class AgentRunnerTests : IDisposable
         Assert.Equal("error_during_execution", result.Finished?.Subtype);
     }
 
-    private async Task<AgentRunResult> Run(string scenario, TimeSpan? timeout = null)
+    private async Task<AgentRunResult> Run(string scenario, TimeSpan? timeout = null, CancellationToken ct = default)
     {
         DockerTestEnvironment.Require(FakeClaudeImage);
         using var docker = new DockerClientBuilder().Build();
@@ -127,6 +140,6 @@ public sealed class AgentRunnerTests : IDisposable
 
         return await runner.RunAsync(
             new AgentRunRequest(_runId, "Do the thing.", _workspace, "test-token", TranscriptPath, StderrPath),
-            CancellationToken.None);
+            ct);
     }
 }

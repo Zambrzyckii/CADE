@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Apss.Worker.Config;
 using Apss.Worker.Delivery;
 using Apss.Worker.Git;
@@ -16,6 +17,18 @@ if (request is null)
     Console.Error.WriteLine(Usage);
     return 2;
 }
+
+using var cancellation = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    cancellation.Cancel();
+};
+using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
+{
+    context.Cancel = true;
+    cancellation.Cancel();
+});
 
 try
 {
@@ -40,7 +53,7 @@ try
         async (name, ct) => (await docker.Images.InspectImageAsync(name, ct)).ID,
         TimeProvider.System);
 
-    var record = await new RunOnce(context).ExecuteAsync(request, CancellationToken.None);
+    var record = await new RunOnce(context).ExecuteAsync(request, cancellation.Token);
 
     Console.WriteLine($"outcome: {record.Outcome}");
     if (record.PullRequest is not null)

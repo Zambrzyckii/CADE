@@ -167,7 +167,18 @@ the timeout source is cancelled and the caller's token is not. The result then h
 
 `RemoveAsync` runs in a `finally` block after every run, a successful one included, and gets
 `CancellationToken.None`. Docker.DotNet throws at once for a token that is already cancelled, and the container of
-a timed-out run would stay behind.
+a timed-out or cancelled run would stay behind.
+
+When `StartAsync` throws, the runner has no `SandboxHandle`. The cancellation may have hit `CreateContainerAsync`
+after the daemon created `apss-run-<RunId>` and before the call returned, so the container exists and nobody holds
+its id. The runner then removes the container by its name, which Docker accepts in place of the id, and
+`DockerSandboxRuntime.RemoveAsync` ignores a container that does not exist. A container whose creation was still in
+flight at the daemon when the removal arrived is not covered, and the name `apss-run-<RunId>` then shows it in
+`docker ps -a`.
+
+`Program` passes the token of a `CancellationTokenSource` that `Console.CancelKeyPress` (Ctrl+C) and SIGTERM cancel.
+Both handlers keep the process alive, so the `finally` block above runs, the container is removed and `RunOnce`
+writes a record with `OrchestratorError`.
 
 ## Configuration
 
@@ -194,7 +205,7 @@ a timed-out run would stay behind.
 | Situation | What happens |
 |---|---|
 | The agent runs past `Timeout` | The container is removed, and the result has `TimedOut` `true` and `ExitCode` `null`. |
-| The caller cancels | The container is removed and `OperationCanceledException` is thrown. |
+| The caller cancels | The container is removed, by name when `StartAsync` returned no handle, and `OperationCanceledException` is thrown. |
 | The agent exits with a non-zero code | Not an error. `ExitCode` holds the code and `Finished` holds the result line when the agent printed one. |
 | The agent prints no result line | `Finished` is `null`. |
 | The image is missing or the network does not exist | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
@@ -221,6 +232,13 @@ a timed-out run would stay behind.
 | `Placeholder_without_value_throws` | a placeholder with no value gives an `InvalidOperationException` |
 | `Value_without_placeholder_throws` | a value with no placeholder gives an `InvalidOperationException` |
 
+`tests/Apss.Tests/Agent/AgentRunnerCleanupTests.cs` needs no Docker. It uses a runtime whose `StartAsync` throws
+`OperationCanceledException`.
+
+| Test | What it proves |
+|---|---|
+| `Run_cancelled_during_create_removes_the_container_by_name_with_a_live_token` | with no handle, `RemoveAsync` gets `apss-run-<runId>` and a token that is not cancelled |
+
 `tests/Apss.Tests/Agent/AgentRunnerTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
 `apss/fake-claude:test` ([Fake Claude](testing.md#fake-claude)), so no real token is used.
 
@@ -230,6 +248,7 @@ a timed-out run would stay behind.
 | `Transcript_keeps_every_stdout_line` | the transcript has all five stdout lines, the noise line included |
 | `Passes_exact_flags_and_environment_names` | the agent received the exact arguments above and all the environment variables named above, those of the image included |
 | `Hanging_agent_is_stopped_at_timeout_and_removed` | a hanging agent ends with `TimedOut`, a `null` exit code and the session seen, and the container is gone |
+| `Cancelled_run_removes_the_container_and_throws` | cancelling the caller's token during a hanging run throws `OperationCanceledException` and the container is gone |
 | `Failing_agent_reports_exit_code_and_error_result` | exit code 1 and a `RunFinished` with `IsError` and subtype `error_during_execution` |
 
 ## Decisions

@@ -122,6 +122,11 @@ record: /home/<user>/.local/share/apss/runs/document-agent-branches-202612101200
 | 2 | The options are missing, repeated or unknown |
 | 3 | An exception stopped the command, and its message is on stderr. Either an input check failed and nothing ran (the secrets file, the task file, the repository name, the harness files, Docker not naming the image, the configuration), or `RunRecordStore.Write` failed after the run started, so a container may have run, a pull request may exist and `record.json` is missing |
 
+Ctrl+C and SIGTERM stop a run cleanly. The worker removes the container `apss-run-<runId>`, hides the workspace's
+`.git` and writes a record with `OrchestratorError` and the message `The operation was canceled.`, then exits with 1.
+A push that is already running is not interrupted. SIGKILL cannot be handled, and after it the container keeps
+running until you remove it with `docker rm -f apss-run-<runId>`.
+
 The run directory is `<DataRoot>/runs/<runId>/`, by default `~/.local/share/apss/runs/<runId>/`. It holds
 `record.json`, `transcript.jsonl` and `stderr.log`, described in [Run records](../architecture/run-records.md). A run
 that ends in `AgentFailed`, `TimedOut` or `OrchestratorError` keeps its workspace in `<DataRoot>/workspaces/<runId>/`,
