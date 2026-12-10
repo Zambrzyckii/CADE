@@ -38,7 +38,7 @@ anything. The numbers in the list below are the order of the code.
 ### The parts
 
 **Task file.** A markdown file whose name is the task id and whose first line is the title. `TaskFile.Load` checks
-both before anything else runs, and the id check is what keeps the branch name `agent/<id>` safe to use in a refspec.
+both before anything is created, and the id check is what keeps the branch name `agent/<id>` safe to use in a refspec.
 See [Run records](run-records.md).
 
 **Secrets.** `SecretsFile.Load` reads the two tokens from a file that only the owner can access. The Claude token goes
@@ -86,6 +86,7 @@ shows the output.
 | Situation | Result |
 |---|---|
 | The secrets file, the task file or a harness file is invalid, or Docker cannot name the image | `ExecuteAsync` throws, `Program` prints the message on stderr and exits with 3. No container, run id or record exists. |
+| `RunRecordStore.Write` throws (for example `IOException` or `UnauthorizedAccessException`) after the run started | It is the only exception that escapes `ExecuteAsync` after the run directory step starts. `Program` prints the message on stderr and exits with 3, although a container may have run and a pull request may exist. `record.json` is missing, so check `<DataRoot>/runs/<runId>/` and the remote |
 | The repository argument is not `<owner>/<name>` | `ExecuteAsync` throws `InvalidOperationException`, with the same result |
 | An exception after the run directory step starts | The record has `OrchestratorError` and the message, with both tokens replaced by `***` |
 | The remote refuses the push | `BranchPusher.Push` throws, so the record has `OrchestratorError` and the workspace stays |

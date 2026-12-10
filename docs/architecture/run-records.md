@@ -97,26 +97,20 @@ enum is written as its name, for example `"outcome": "NoChanges"`.
 ### Files of a run
 
 `RunOnce` ([Overview](overview.md)) creates one directory per run, `<DataRoot>/runs/<runId>/`, before it starts the
-agent.
+agent. `ApssPaths.Runs` is `<DataRoot>/runs`. `RunRecordStore.Write` gets the directory and adds the file name
+`RunRecordStore.FileName`. The runner gets the two other paths in `AgentRunRequest.TranscriptPath` and
+`AgentRunRequest.StderrPath`.
 
 | File | Written by |
 |---|---|
-| `record.json` | `RunRecordStore.Write`, at the end of every run that got past the input checks |
-| `transcript.jsonl` | `AgentRunner`, every stdout line of the sandbox |
-| `stderr.log` | `AgentRunner`, every stderr line of the sandbox |
+| `record.json` | `RunRecordStore.Write`, at the end of every run that got past the input checks, unless the write itself throws |
+| `transcript.jsonl` | `AgentRunner`, one line per stdout line of the sandbox, noise included |
+| `stderr.log` | `AgentRunner`, one line per stderr line of the sandbox |
 
 A run that fails in the input checks (secrets file, task file, harness files, image id) creates no directory and no
 record. In the record, `Runtime` is `docker`, `ClaudeVersion` is the version from the init line or else the tag of
 the image, and `Model` is the model from the init line or else the configured one. `Duration` is the time of the
 whole run, and `BaseCommit` is empty when the failure came before the workspace existed.
-
-Code fixes three things about the files of a run at this commit.
-
-- `RunRecordStore.Write` writes `record.json` (`RunRecordStore.FileName`) into the directory the caller passes.
-- `AgentRunner` writes the transcript, one line per stdout line of the sandbox with noise included, and the stderr
-  file, one line per stderr line, to the paths the caller passes in `AgentRunRequest.TranscriptPath` and
-  `AgentRunRequest.StderrPath`.
-- `ApssPaths.Runs` is `<DataRoot>/runs`, the folder for run data.
 
 ### Pull request body
 

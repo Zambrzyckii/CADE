@@ -97,20 +97,22 @@ A run needs the pieces from the sections above. That means a passing `scripts/pr
 the repository root, because `HarnessPath` is `harness` and is resolved against the current directory.
 
 ```bash
-dotnet run --project src/Apss.Worker -- run-once --repo Zambrzyckii/Claushh --task tasks/stage-0/list-web-scripts.md --base main
+dotnet run --project src/Apss.Worker -- run-once --repo Zambrzyckii/Claushh --task tasks/stage-0/document-agent-branches.md --base main
 ```
 
 All three options are required. Any other form prints `usage: apss run-once --repo <owner/name> --task <file> --base <branch>`
 on stderr and exits with 2. The task id is the file name without `.md`, so this run pushes the branch
-`agent/list-web-scripts`. The project instructions come from `harness/projects/claushh/CLAUDE.md`, because the
+`agent/document-agent-branches`. The project instructions come from `harness/projects/claushh/CLAUDE.md`, because the
 project is the repository name in lower case.
 
-The command prints these lines on stdout, and the second one only when a pull request exists.
+The task changes a file, so the run ends with a pull request. The command prints these lines on stdout, and the second
+one only when a pull request exists. A task that changes nothing, such as `tasks/stage-0/list-web-scripts.md`, ends with
+`outcome: NoChanges`, no pull request line and no push.
 
 ```
 outcome: PullRequestOpened
 pull request: https://github.com/Zambrzyckii/Claushh/pull/1
-record: /home/<user>/.local/share/apss/runs/list-web-scripts-20261210120000/record.json
+record: /home/<user>/.local/share/apss/runs/document-agent-branches-20261210120000/record.json
 ```
 
 | Exit code | Meaning |
@@ -118,7 +120,7 @@ record: /home/<user>/.local/share/apss/runs/list-web-scripts-20261210120000/reco
 | 0 | `PullRequestOpened` or `NoChanges` |
 | 1 | `AgentFailed`, `TimedOut` or `OrchestratorError`, see [Overview](../architecture/overview.md) for each |
 | 2 | The options are missing, repeated or unknown |
-| 3 | The inputs are invalid, so nothing ran. The message is on stderr. This covers the secrets file, the task file, the repository name, the harness files and Docker not naming the image |
+| 3 | An exception stopped the command, and its message is on stderr. Either an input check failed and nothing ran (the secrets file, the task file, the repository name, the harness files, Docker not naming the image, the configuration), or `RunRecordStore.Write` failed after the run started, so a container may have run, a pull request may exist and `record.json` is missing |
 
 The run directory is `<DataRoot>/runs/<runId>/`, by default `~/.local/share/apss/runs/<runId>/`. It holds
 `record.json`, `transcript.jsonl` and `stderr.log`, described in [Run records](../architecture/run-records.md). A run
