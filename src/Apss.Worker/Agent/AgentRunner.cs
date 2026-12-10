@@ -59,7 +59,21 @@ public sealed class AgentRunner(ISandboxRuntime runtime, AgentRunnerOptions opti
         }
         finally
         {
-            await runtime.RemoveAsync(handle ?? new SandboxHandle(spec.Name), CancellationToken.None);
+            if (handle is not null)
+            {
+                await runtime.RemoveAsync(handle, CancellationToken.None);
+            }
+            else
+            {
+                try
+                {
+                    await runtime.RemoveAsync(new SandboxHandle(spec.Name), CancellationToken.None);
+                }
+                catch
+                {
+                    // StartAsync is already failing and its exception must reach the caller.
+                }
+            }
         }
 
         return new AgentRunResult(session, finished, toolCalls, exitCode, timedOut, clock.GetElapsedTime(started));

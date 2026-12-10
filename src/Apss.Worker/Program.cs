@@ -19,12 +19,13 @@ if (request is null)
 }
 
 using var cancellation = new CancellationTokenSource();
-Console.CancelKeyPress += (_, e) =>
+ConsoleCancelEventHandler onCancelKey = (_, e) =>
 {
     e.Cancel = true;
     cancellation.Cancel();
 };
-using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
+Console.CancelKeyPress += onCancelKey;
+var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
 {
     context.Cancel = true;
     cancellation.Cancel();
@@ -77,6 +78,11 @@ catch (Exception exception)
 {
     Console.Error.WriteLine(exception.Message);
     return 3;
+}
+finally
+{
+    Console.CancelKeyPress -= onCancelKey;
+    terminate.Dispose();
 }
 
 static RunOnceRequest? ParseRunOnce(string[] args)

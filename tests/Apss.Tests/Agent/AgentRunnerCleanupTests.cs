@@ -24,6 +24,19 @@ public sealed class AgentRunnerCleanupTests : IDisposable
         Assert.False(runtime.RemoveTokenWasCancelled);
     }
 
+    [Fact]
+    public async Task Failing_removal_without_a_handle_does_not_replace_the_original_exception()
+    {
+        var runtime = new CancelledCreateRuntime { FailRemoval = true };
+        var runner = new AgentRunner(runtime, Options(), TimeProvider.System);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(Request("r2"), cts.Token));
+
+        Assert.Equal(["apss-run-r2"], runtime.Removed);
+    }
+
     private AgentRunRequest Request(string runId) => new(
         runId, "Do the thing.", new Workspace("/nonexistent", "agent/t1", "abc", runId, "t1"), "test-token",
         Path.Combine(_output.Path, "transcript.jsonl"), Path.Combine(_output.Path, "stderr.log"));
@@ -37,6 +50,8 @@ public sealed class AgentRunnerCleanupTests : IDisposable
         public List<string> Removed { get; } = [];
 
         public bool RemoveTokenWasCancelled { get; private set; }
+
+        public bool FailRemoval { get; init; }
 
         public Task<SandboxHandle> StartAsync(SandboxSpec spec, CancellationToken ct)
         {
@@ -54,7 +69,7 @@ public sealed class AgentRunnerCleanupTests : IDisposable
         {
             Removed.Add(handle.ContainerId);
             RemoveTokenWasCancelled = ct.IsCancellationRequested;
-            return Task.CompletedTask;
+            return FailRemoval ? Task.FromException(new IOException("The Docker socket is gone.")) : Task.CompletedTask;
         }
     }
 }

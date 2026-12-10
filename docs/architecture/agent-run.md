@@ -172,13 +172,15 @@ a timed-out or cancelled run would stay behind.
 When `StartAsync` throws, the runner has no `SandboxHandle`. The cancellation may have hit `CreateContainerAsync`
 after the daemon created `apss-run-<RunId>` and before the call returned, so the container exists and nobody holds
 its id. The runner then removes the container by its name, which Docker accepts in place of the id, and
-`DockerSandboxRuntime.RemoveAsync` ignores a container that does not exist. A container whose creation was still in
+`DockerSandboxRuntime.RemoveAsync` ignores a container that does not exist. Any other failure of this removal, such as
+a daemon or socket error, is ignored too, so the exception of `StartAsync` is the one the caller sees. A container whose creation was still in
 flight at the daemon when the removal arrived is not covered, and the name `apss-run-<RunId>` then shows it in
 `docker ps -a`.
 
 `Program` passes the token of a `CancellationTokenSource` that `Console.CancelKeyPress` (Ctrl+C) and SIGTERM cancel.
 Both handlers keep the process alive, so the `finally` block above runs, the container is removed and `RunOnce`
-writes a record with `OrchestratorError`.
+writes a record with `OrchestratorError`. `Program` removes both handlers before the source is disposed, so a late
+signal never reaches a disposed source.
 
 ## Configuration
 
@@ -238,6 +240,7 @@ writes a record with `OrchestratorError`.
 | Test | What it proves |
 |---|---|
 | `Run_cancelled_during_create_removes_the_container_by_name_with_a_live_token` | with no handle, `RemoveAsync` gets `apss-run-<runId>` and a token that is not cancelled |
+| `Failing_removal_without_a_handle_does_not_replace_the_original_exception` | when that removal throws `IOException`, the caller still gets `OperationCanceledException` |
 
 `tests/Apss.Tests/Agent/AgentRunnerTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
 `apss/fake-claude:test` ([Fake Claude](testing.md#fake-claude)), so no real token is used.
