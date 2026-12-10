@@ -122,14 +122,17 @@ record: /home/<user>/.local/share/apss/runs/document-agent-branches-202612101200
 | 2 | The options are missing, repeated or unknown |
 | 3 | An exception stopped the command, and its message is on stderr. Either an input check failed and nothing ran (the secrets file, the task file, the repository name, the harness files, Docker not naming the image, the configuration), or `RunRecordStore.Write` failed after the run started, so a container may have run, a pull request may exist and `record.json` is missing |
 
-Ctrl+C and SIGTERM cancel the run, and the run stops at only three places. A cancel during the input checks (the image
-id) exits with 3 and writes no record. A cancel while the agent runs, or before it starts, removes the container
-`apss-run-<runId>`, hides the workspace's `.git` and writes a record with `OrchestratorError`, then exits with 1. The
-message of the record is `The operation was canceled.` The mirror fetch and the clone take no token, so a cancel during
-them takes effect when the agent would start. The commit, the secret scan and the push take no token either, so a cancel
-after the agent exited still pushes the `agent/` branch and fails only at the pull request request. That ends with the
-same record and exit 1, a pushed branch and no pull request. SIGKILL cannot be handled, and after it the container keeps
-running until you remove it with `docker rm -f apss-run-<runId>`. The same cases are in the failure modes table of
+Ctrl+C and SIGTERM cancel the run, but the run checks for a cancel at only three places. A cancel during the input
+checks (the image id) exits with 3 and writes no record. A cancel while the agent runs, or before it starts, removes the
+container `apss-run-<runId>`, hides the workspace's `.git` and writes a record with `OrchestratorError` and the message
+`The operation was canceled.`, then exits with 1. The mirror fetch and the clone take no token, so a cancel during them
+takes effect when the agent would start. After the agent exits, a cancel is ignored until the pull request request. A
+run that ends as `TimedOut`, `AgentFailed`, `NoChanges` or with a secret found ends as if no cancel had come. A run that
+reaches delivery still commits and pushes the `agent/` branch, and the cancel stops it only while it waits for GitHub
+to answer the pull request request. That writes a record with `OrchestratorError` and the message
+`A task was canceled.`, then exits with 1. The request may already have reached GitHub, so check the repository for a
+pull request on the branch. SIGKILL cannot be handled, and after it the container keeps running until you remove it
+with `docker rm -f apss-run-<runId>`. The same cases are in the failure modes table of
 [Overview](../architecture/overview.md).
 
 The run directory is `<DataRoot>/runs/<runId>/`, by default `~/.local/share/apss/runs/<runId>/`. It holds
