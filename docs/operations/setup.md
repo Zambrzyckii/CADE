@@ -122,13 +122,15 @@ record: /home/<user>/.local/share/apss/runs/document-agent-branches-202612101200
 | 2 | The options are missing, repeated or unknown |
 | 3 | An exception stopped the command, and its message is on stderr. Either an input check failed and nothing ran (the secrets file, the task file, the repository name, the harness files, Docker not naming the image, the configuration), or `RunRecordStore.Write` failed after the run started, so a container may have run, a pull request may exist and `record.json` is missing |
 
-Ctrl+C and SIGTERM cancel the run. Once the run directory exists, the worker removes the container
-`apss-run-<runId>`, hides the workspace's `.git` and writes a record with `OrchestratorError` and the message
-`The operation was canceled.`, then exits with 1. A mirror fetch, a clone and a push are not interrupted, so the cancel
-takes effect at the next step. A cancel after the push leaves the pushed `agent/` branch and no pull request. A cancel
-during the input checks (the image id) exits with 3 and writes no record. SIGKILL cannot be handled, and after it the
-container keeps running until you remove it with `docker rm -f apss-run-<runId>`. The same cases are in the failure
-modes table of [Overview](../architecture/overview.md).
+Ctrl+C and SIGTERM cancel the run, and the run stops at only three places. A cancel during the input checks (the image
+id) exits with 3 and writes no record. A cancel while the agent runs, or before it starts, removes the container
+`apss-run-<runId>`, hides the workspace's `.git` and writes a record with `OrchestratorError`, then exits with 1. The
+message of the record is `The operation was canceled.` The mirror fetch and the clone take no token, so a cancel during
+them takes effect when the agent would start. The commit, the secret scan and the push take no token either, so a cancel
+after the agent exited still pushes the `agent/` branch and fails only at the pull request request. That ends with the
+same record and exit 1, a pushed branch and no pull request. SIGKILL cannot be handled, and after it the container keeps
+running until you remove it with `docker rm -f apss-run-<runId>`. The same cases are in the failure modes table of
+[Overview](../architecture/overview.md).
 
 The run directory is `<DataRoot>/runs/<runId>/`, by default `~/.local/share/apss/runs/<runId>/`. It holds
 `record.json`, `transcript.jsonl` and `stderr.log`, described in [Run records](../architecture/run-records.md). The

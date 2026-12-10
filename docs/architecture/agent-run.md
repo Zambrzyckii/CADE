@@ -169,20 +169,19 @@ the timeout source is cancelled and the caller's token is not. The result then h
 `CancellationToken.None`. Docker.DotNet throws at once for a token that is already cancelled, and the container of
 a timed-out or cancelled run would stay behind.
 
-When `StartAsync` throws, the runner has no `SandboxHandle`. The cancellation may have hit `CreateContainerAsync`
-after the daemon created `apss-run-<RunId>` and before the call returned, so the container exists and nobody holds
-its id. The runner then removes the container by its name, which Docker accepts in place of the id, and
-`DockerSandboxRuntime.RemoveAsync` ignores a container that does not exist. Any other failure of this removal, such as
-a daemon or socket error, is ignored too while the run did not time out, so the exception of `StartAsync` is the one the
+When `StartAsync` throws, the runner has no `SandboxHandle`. The cancellation may have hit `CreateContainerAsync` after
+the daemon created `apss-run-<RunId>` and before the call returned, so the container exists and nobody holds its id. The
+runner then removes the container by its name, which Docker accepts in place of the id, and
+`DockerSandboxRuntime.RemoveAsync` ignores a container that does not exist. Any other failure of this removal, such as a
+daemon or socket error, is ignored too while the run did not time out, so the exception of `StartAsync` is the one the
 caller sees. After a timeout during `StartAsync` the run returns a `TimedOut` result and nothing else would report the
-failure, so a removal failure is thrown then. A container whose creation was still in
-flight at the daemon when the removal arrived is not covered, and the name `apss-run-<RunId>` then shows it in
-`docker ps -a`.
+failure, so a removal failure is thrown then. A container whose creation was still in flight at the daemon when the
+removal arrived is not covered, and the name `apss-run-<RunId>` then shows it in `docker ps -a`.
 
 `Program` passes the token of a `CancellationTokenSource` that `Console.CancelKeyPress` (Ctrl+C) and SIGTERM cancel.
-Both handlers keep the process alive, so the `finally` block above runs, the container is removed and `RunOnce`
-writes a record with `OrchestratorError`. `Program` removes both handlers before the source is disposed, and a handler that is already running ignores
-`ObjectDisposedException`, so a late signal never breaks the process.
+Both handlers keep the process alive, so the `finally` block above runs, the container is removed and `RunOnce` writes a
+record with `OrchestratorError`. `Program` removes both handlers before the source is disposed, and a handler that is
+already running ignores `ObjectDisposedException`, so a late signal never breaks the process.
 
 ## Configuration
 
