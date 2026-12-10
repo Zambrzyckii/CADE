@@ -29,6 +29,7 @@ decisions are recorded as ADRs in `decisions/`.
 - [0017. Data under XDG paths, secrets file with mode 600](decisions/0017-xdg-paths-and-private-secrets-file.md)
 - [0018. Documentation tree by component, design frozen](decisions/0018-documentation-by-component.md)
 - [0019. The agent-written `.git` is untrusted](decisions/0019-workspace-git-metadata-is-untrusted.md)
+- [0020. Kafka as the run event stream from stage 2](decisions/0020-kafka-as-run-event-stream.md)
 
 ## Design
 
