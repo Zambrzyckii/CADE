@@ -173,14 +173,16 @@ When `StartAsync` throws, the runner has no `SandboxHandle`. The cancellation ma
 after the daemon created `apss-run-<RunId>` and before the call returned, so the container exists and nobody holds
 its id. The runner then removes the container by its name, which Docker accepts in place of the id, and
 `DockerSandboxRuntime.RemoveAsync` ignores a container that does not exist. Any other failure of this removal, such as
-a daemon or socket error, is ignored too, so the exception of `StartAsync` is the one the caller sees. A container whose creation was still in
+a daemon or socket error, is ignored too while the run did not time out, so the exception of `StartAsync` is the one the
+caller sees. After a timeout during `StartAsync` the run returns a `TimedOut` result and nothing else would report the
+failure, so a removal failure is thrown then. A container whose creation was still in
 flight at the daemon when the removal arrived is not covered, and the name `apss-run-<RunId>` then shows it in
 `docker ps -a`.
 
 `Program` passes the token of a `CancellationTokenSource` that `Console.CancelKeyPress` (Ctrl+C) and SIGTERM cancel.
 Both handlers keep the process alive, so the `finally` block above runs, the container is removed and `RunOnce`
-writes a record with `OrchestratorError`. `Program` removes both handlers before the source is disposed, so a late
-signal never reaches a disposed source.
+writes a record with `OrchestratorError`. `Program` removes both handlers before the source is disposed, and a handler that is already running ignores
+`ObjectDisposedException`, so a late signal never breaks the process.
 
 ## Configuration
 
@@ -241,6 +243,7 @@ signal never reaches a disposed source.
 |---|---|
 | `Run_cancelled_during_create_removes_the_container_by_name_with_a_live_token` | with no handle, `RemoveAsync` gets `apss-run-<runId>` and a token that is not cancelled |
 | `Failing_removal_without_a_handle_does_not_replace_the_original_exception` | when that removal throws `IOException`, the caller still gets `OperationCanceledException` |
+| `Failing_removal_after_a_timeout_during_create_is_not_swallowed` | when the timeout fires during `StartAsync` and the removal throws `IOException`, the caller gets the `IOException` |
 
 `tests/Apss.Tests/Agent/AgentRunnerTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
 `apss/fake-claude:test` ([Fake Claude](testing.md#fake-claude)), so no real token is used.

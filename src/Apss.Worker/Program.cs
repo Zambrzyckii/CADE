@@ -19,16 +19,27 @@ if (request is null)
 }
 
 using var cancellation = new CancellationTokenSource();
+void Cancel()
+{
+    try
+    {
+        cancellation.Cancel();
+    }
+    catch (ObjectDisposedException)
+    {
+    }
+}
+
 ConsoleCancelEventHandler onCancelKey = (_, e) =>
 {
     e.Cancel = true;
-    cancellation.Cancel();
+    Cancel();
 };
 Console.CancelKeyPress += onCancelKey;
 var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
 {
     context.Cancel = true;
-    cancellation.Cancel();
+    Cancel();
 });
 
 try

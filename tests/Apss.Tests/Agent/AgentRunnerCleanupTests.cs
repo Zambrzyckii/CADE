@@ -37,13 +37,22 @@ public sealed class AgentRunnerCleanupTests : IDisposable
         Assert.Equal(["apss-run-r2"], runtime.Removed);
     }
 
+    [Fact]
+    public async Task Failing_removal_after_a_timeout_during_create_is_not_swallowed()
+    {
+        var runtime = new CancelledCreateRuntime { FailRemoval = true, WaitForCancellation = true };
+        var runner = new AgentRunner(runtime, Options(TimeSpan.FromMilliseconds(100)), TimeProvider.System);
+
+        await Assert.ThrowsAsync<IOException>(() => runner.RunAsync(Request("r3"), CancellationToken.None));
+    }
+
     private AgentRunRequest Request(string runId) => new(
         runId, "Do the thing.", new Workspace("/nonexistent", "agent/t1", "abc", runId, "t1"), "test-token",
         Path.Combine(_output.Path, "transcript.jsonl"), Path.Combine(_output.Path, "stderr.log"));
 
-    private static AgentRunnerOptions Options() => new(
+    private static AgentRunnerOptions Options(TimeSpan? timeout = null) => new(
         "apss/fake-claude:test", "apss-sandbox", "http://apss-proxy:3128", "/nonexistent", "claude-sonnet-5-5",
-        30, 2m, 536870912, 1, TimeSpan.FromSeconds(60));
+        30, 2m, 536870912, 1, timeout ?? TimeSpan.FromSeconds(60));
 
     private sealed class CancelledCreateRuntime : ISandboxRuntime
     {
@@ -53,8 +62,15 @@ public sealed class AgentRunnerCleanupTests : IDisposable
 
         public bool FailRemoval { get; init; }
 
-        public Task<SandboxHandle> StartAsync(SandboxSpec spec, CancellationToken ct)
+        public bool WaitForCancellation { get; init; }
+
+        public async Task<SandboxHandle> StartAsync(SandboxSpec spec, CancellationToken ct)
         {
+            if (WaitForCancellation)
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+
             ct.ThrowIfCancellationRequested();
             throw new InvalidOperationException("The token should have been cancelled.");
         }

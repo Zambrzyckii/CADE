@@ -69,9 +69,10 @@ public sealed class AgentRunner(ISandboxRuntime runtime, AgentRunnerOptions opti
                 {
                     await runtime.RemoveAsync(new SandboxHandle(spec.Name), CancellationToken.None);
                 }
-                catch
+                catch when (!timedOut)
                 {
-                    // StartAsync is already failing and its exception must reach the caller.
+                    // StartAsync is already failing and its exception must reach the caller. After a timeout the
+                    // run returns normally, so a removal failure is not swallowed.
                 }
             }
         }

@@ -113,7 +113,8 @@ public sealed partial class RunOnce(RunOnceContext context)
         catch (Exception exception)
         {
             var failure = $"could not hide the workspace git directory: {exception.Message}";
-            return record with { Error = string.IsNullOrEmpty(record.Error) ? failure : $"{record.Error}. Also {failure}" };
+            var earlier = record.Error is { } error && error.EndsWith('.') ? error[..^1] : record.Error;
+            return record with { Error = string.IsNullOrEmpty(earlier) ? failure : $"{earlier}. Also {failure}" };
         }
     }
 
