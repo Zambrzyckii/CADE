@@ -49,8 +49,9 @@ Any other command makes the script exit 0.
   an empty string and the script exits 0.
 - The patterns are text matches. A harmless command that contains the text `git push`, such as an `echo`, is
   blocked, and a push through a git alias that does not contain the text is not matched.
-- Whether managed hooks run when Claude Code is started in `bypassPermissions` mode is not known yet. The deny
-  rule is the fallback for that case, and it does not cover `git -C . push`.
+- Managed hooks run when Claude Code is started in `bypassPermissions` mode. In the stage 0 push probe the hook
+  blocked `git push origin HEAD` and `git -C . push origin HEAD` before git ran, so the deny rule showed no message
+  of its own ([Stage 0 findings](../findings/stage-0.md)). The deny rule does not cover `git -C . push`.
 
 ## Tests
 
@@ -61,12 +62,12 @@ Any other command makes the script exit 0.
 code 2. A separate check confirms that `agent` cannot write the settings file. The script has ten checks in
 total, and the five others are listed in [Sandbox image](sandbox-image.md).
 
-### What the documentation confirms and what is still open
+### What the documentation confirms and what the runs showed
 
 The Claude Code documentation says managed settings cannot be overridden by project settings, that the two
 `allowManaged*` keys lock hooks and permission rules further, and that deny rules apply in every permission
-mode including `bypassPermissions`. It does not say whether hooks also run in `bypassPermissions`. The real
-runs in Task 10 of the walking skeleton plan check this and record which of the deny rule and the hook fired.
+mode including `bypassPermissions`. It does not say whether hooks also run in `bypassPermissions`. The stage 0
+push probe showed that they do, as recorded in [Stage 0 findings](../findings/stage-0.md).
 
 ## Decisions
 

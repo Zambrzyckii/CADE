@@ -21,6 +21,7 @@ decisions are recorded as ADRs in `decisions/`.
 
 - [Setup](operations/setup.md)
 - [Configuration](operations/configuration.md)
+- [Troubleshooting](operations/troubleshooting.md)
 
 ## Decisions
 
@@ -44,6 +45,10 @@ decisions are recorded as ADRs in `decisions/`.
 - [0018. Documentation tree by component, design frozen](decisions/0018-documentation-by-component.md)
 - [0019. The agent-written `.git` is untrusted](decisions/0019-workspace-git-metadata-is-untrusted.md)
 - [0020. Kafka as the run event stream from stage 2](decisions/0020-kafka-as-run-event-stream.md)
+
+## Findings
+
+- [Stage 0 findings](findings/stage-0.md)
 
 ## Design
 
