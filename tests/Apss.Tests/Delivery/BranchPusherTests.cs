@@ -39,10 +39,20 @@ public sealed class BranchPusherTests : IDisposable
     [InlineData("agentx/1")]
     public void Push_outside_agent_refs_throws_before_any_network_call(string branch)
     {
-        var workspace = new Workspace("/nonexistent", branch, "0000000", "r1", "t1");
+        using var remote = TempRepo.Create(bare: true);
+        using (var repo = new Repository(_workspace.Path))
+        {
+            if (repo.Branches[branch] is null)
+            {
+                repo.CreateBranch(branch);
+            }
+        }
 
         Assert.Throws<InvalidOperationException>(() =>
-            new BranchPusher(null).Push(workspace, "https://invalid.invalid/x.git"));
+            new BranchPusher(null).Push(_workspace with { Branch = branch }, remote.Path));
+
+        using var remoteRepo = new Repository(remote.Path);
+        Assert.Empty(remoteRepo.Refs);
     }
 
     [Fact]
@@ -85,5 +95,16 @@ public sealed class BranchPusherTests : IDisposable
         Assert.Equal(_workspace.BaseCommit, RemoteBranchSha(real.Path));
         using var decoyRepo = new Repository(decoy.Path);
         Assert.Empty(decoyRepo.Refs);
+    }
+
+    [Fact]
+    public void Rejected_push_throws()
+    {
+        using var remote = TempRepo.Create(bare: true);
+        var lockFile = Path.Combine(remote.Path, "refs", "heads", "agent", "t1.lock");
+        Directory.CreateDirectory(Path.GetDirectoryName(lockFile)!);
+        File.WriteAllText(lockFile, "");
+
+        Assert.Throws<InvalidOperationException>(() => new BranchPusher(null).Push(_workspace, remote.Path));
     }
 }

@@ -139,4 +139,24 @@ public sealed class WorkspaceCommitterTests : IDisposable
         Assert.NotNull(tree["a.txt"]);
         Assert.Null(tree["bin/x"]);
     }
+
+    [Fact]
+    public void Merge_head_written_by_the_agent_adds_no_parent()
+    {
+        string forgedSha;
+        using (var repo = new Repository(_workspace.Path))
+        {
+            File.WriteAllText(FullPath("forged.txt"), "forged");
+            Commands.Stage(repo, "forged.txt");
+            forgedSha = repo.Commit("forged", Author, Author).Sha;
+            File.WriteAllText(Path.Combine(_workspace.Path, ".git", "MERGE_HEAD"), forgedSha + "\n");
+        }
+
+        File.WriteAllText(FullPath("README.md"), "changed");
+
+        WorkspaceCommitter.CommitAll(_workspace, "Do the task", Author);
+
+        using var check = new Repository(_workspace.Path);
+        Assert.Equal([_workspace.BaseCommit], check.Head.Tip.Parents.Select(p => p.Sha));
+    }
 }

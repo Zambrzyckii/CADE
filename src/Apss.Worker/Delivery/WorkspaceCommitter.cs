@@ -16,11 +16,14 @@ public static class WorkspaceCommitter
         repo.Refs.Add("HEAD", branchRef, allowOverwrite: true);
 
         Commands.Stage(repo, "*");
-        if (!repo.Diff.Compare<TreeChanges>(baseCommit.Tree, DiffTargets.Index).Any())
+        var tree = repo.ObjectDatabase.CreateTree(repo.Index);
+        if (tree.Sha == baseCommit.Tree.Sha)
         {
             return null;
         }
 
-        return repo.Commit(message, author, author).Sha;
+        var commit = repo.ObjectDatabase.CreateCommit(author, author, message, tree, [baseCommit], prettifyMessage: true);
+        repo.Refs.Add(branchRef, commit.Id, allowOverwrite: true);
+        return commit.Sha;
     }
 }

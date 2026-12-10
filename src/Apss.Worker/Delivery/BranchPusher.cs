@@ -23,7 +23,17 @@ public sealed class BranchPusher(CredentialsHandler? credentials)
             repo.Network.Remotes.Add(SourceName, workspace.Path);
             Commands.Fetch(repo, SourceName, [refspec], new FetchOptions(), null);
             var remote = repo.Network.Remotes.Add(TargetName, remoteUrl);
-            repo.Network.Push(remote, refspec, new PushOptions { CredentialsProvider = credentials });
+            var rejections = new List<string>();
+            var options = new PushOptions
+            {
+                CredentialsProvider = credentials,
+                OnPushStatusError = error => rejections.Add($"{error.Reference}: {error.Message}")
+            };
+            repo.Network.Push(remote, refspec, options);
+            if (rejections.Count > 0)
+            {
+                throw new InvalidOperationException($"The remote rejected the push ({string.Join(", ", rejections)}).");
+            }
         }
         finally
         {

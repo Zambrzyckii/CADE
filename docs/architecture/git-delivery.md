@@ -84,9 +84,12 @@ so its checks hold only while nothing else can write the workspace.
    is pointed at it. The index and the working tree are not touched. This folds every commit the agent made, and it
    undoes a checkout of another branch, because the files stay as the agent left them.
 3. `Commands.Stage(repo, "*")` stages every change that git does not ignore, deletions included.
-4. When the index has no difference from the tree of the base commit, `CommitAll` returns `null` and `HEAD` stays at
-   the base commit. Otherwise `repo.Commit(message, author, author)` makes the commit with the same signature as author
-   and committer, and the method returns its sha.
+4. A tree is written from the index. When it equals the tree of the base commit, `CommitAll` returns `null` and
+   `HEAD` stays at the base commit. Otherwise `repo.ObjectDatabase.CreateCommit` makes a commit with the base commit
+   as its only parent and the same signature as author and committer, `refs/heads/<workspace.Branch>` is moved to it,
+   and the method returns its sha. The commit is built from the tree and the parent list directly, not with
+   `repo.Commit`, because `repo.Commit` reads repository state such as `.git/MERGE_HEAD` and would add a parent the
+   agent wrote there.
 
 The author comes from `GitIdentity.Read(repositoryPath, when)`. It builds the signature from the repository's
 effective git config, local first and then global, and throws `InvalidOperationException` with
@@ -109,7 +112,10 @@ is why step 1 comes first ([ADR 0019](../decisions/0019-workspace-git-metadata-i
 4. The remote `origin` is added with `remoteUrl`, and the same refspec is pushed with the leading `+`, so the push is
    forced. Forcing is safe because the branch belongs to the agent, and a rerun of a task replaces its earlier
    commit.
-5. The temporary directory is deleted in a `finally` block.
+5. libgit2 reports a ref the remote refused only through `PushOptions.OnPushStatusError`, and `Push` itself returns
+   normally. The pusher collects each reference with its message and throws `InvalidOperationException` naming them
+   when any arrived.
+6. The temporary directory is deleted in a `finally` block.
 
 The push never goes through the workspace's own repository, because the agent can write its `.git/config`. A
 `url.<base>.insteadOf` entry there would redirect the push, and the GitHub token with it, to another host. The
@@ -145,6 +151,8 @@ branch. The token is the owner's fine-grained token ([ADR 0009](../decisions/000
 | `CommitAll` finds no difference from the base commit | it returns `null` and `HEAD` stays at the base commit |
 | The agent commits, deletes `agent/<taskId>` or checks out another branch | `CommitAll` resets the branch to the base commit and commits once on it |
 | `user.name` or `user.email` is not set | `GitIdentity.Read` throws `InvalidOperationException` |
+| The agent writes `.git/MERGE_HEAD` | the commit still has the base commit as its only parent |
+| The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `Push` throws `InvalidOperationException` naming the reference and the message |
 | The branch is not under `agent/`, or is exactly `agent/` | `AgentRefs.EnsureAgentRef` throws `InvalidOperationException` before any network call |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the temporary repository |
 
@@ -179,8 +187,10 @@ the "everything else" category of [Testing](testing.md).
 | `No_changes_returns_null_and_leaves_head_at_base` | an untouched workspace gives `null` and `HEAD` at the base commit |
 | `Commit_lands_on_the_agent_branch_after_the_agent_checked_out_another` | after a checkout of another branch the commit is on `agent/t1` and `HEAD` points at it |
 | `Commit_rejects_core_worktree_in_the_workspace_config` | `core.worktree` makes `CommitAll` throw and `agent/t1` stays at the base commit |
+| `Merge_head_written_by_the_agent_adds_no_parent` | a `.git/MERGE_HEAD` naming an agent commit does not become a second parent |
 | `Ignored_files_are_not_committed` | a file under an ignored `bin/` is left out and a plain file is committed |
-| `Push_outside_agent_refs_throws_before_any_network_call` | `main`, `feature/x` and `agentx/1` throw before any fetch or push |
+| `Push_outside_agent_refs_throws_before_any_network_call` | with `main`, `feature/x` and `agentx/1` existing in the workspace, each push throws and the remote has no refs |
+| `Rejected_push_throws` | a `refs/heads/agent/t1.lock` file in the remote makes the push throw |
 | `Agent_branch_is_force_pushed_to_a_local_bare_remote` | a push and a push after an amend both leave the remote branch at the workspace `HEAD` |
 | `Push_ignores_remote_redirects_in_the_workspace_config` | an `insteadOf` entry in the workspace config does not move the push to the decoy repository |
 
