@@ -9,6 +9,7 @@ decisions are recorded as ADRs in `decisions/`.
 - [Sandbox image](architecture/sandbox-image.md)
 - [Managed settings](architecture/managed-settings.md)
 - [Harness](architecture/harness.md)
+- [Egress proxy](architecture/egress-proxy.md)
 
 ## Operations
 

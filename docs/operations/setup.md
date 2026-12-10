@@ -62,3 +62,28 @@ A failing check prints `FAIL <check>: <reason>`.
 | `disk` | at least 20 GB are free on the filesystem of the data root, measured on its nearest existing ancestor |
 | `secrets file` | the file exists and its mode is `600` or `400` |
 | `secrets keys` | the file has a non-empty `CLAUDE_CODE_OAUTH_TOKEN` line and a non-empty `APSS_GITHUB_TOKEN` line |
+
+## Start the proxy
+
+The sandbox network `apss-sandbox` has no route out, and the proxy `apss-proxy` is the only way through. Start
+both from the repository root and then run the check.
+
+```bash
+docker compose -f deploy/compose.yaml up -d
+scripts/check-egress.sh
+```
+
+The first start pulls `ubuntu/squid:7.2-26.04_stable` and the check pulls `curlimages/curl:8.24.0`. The check
+waits up to 30 seconds for the proxy to answer, prints one line per probe and exits 1 unless the output is
+this.
+
+```
+allowed https://api.anthropic.com
+allowed https://registry.npmjs.org
+blocked https://example.com
+blocked https://example.com (no proxy)
+```
+
+Leave the proxy running, because later steps start their sandboxes on `apss-sandbox`. Stop it with
+`docker compose -f deploy/compose.yaml stop`. Do not use `down -v`, which deletes the access log volume. What
+the proxy allows and how to read its log is in [Egress proxy](../architecture/egress-proxy.md).

@@ -1,0 +1,26 @@
+name: apss
+services:
+  apss-proxy:
+    image: ubuntu/squid:7.2-26.04_stable
+    container_name: apss-proxy
+    volumes:
+      - ./squid.conf:/etc/squid/squid.conf:ro
+      - apss-squid-logs:/var/log/squid
+    networks: [apss-sandbox, apss-egress]
+    labels:
+      apss.role: proxy
+networks:
+  apss-sandbox:
+    name: apss-sandbox
+    internal: true
+    labels:
+      apss.role: sandbox-network
+  apss-egress:
+    name: apss-egress
+    labels:
+      apss.role: egress-network
+volumes:
+  apss-squid-logs:
+    name: apss-squid-logs
+    labels:
+      apss.role: proxy-logs

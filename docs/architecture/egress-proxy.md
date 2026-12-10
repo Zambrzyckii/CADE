@@ -1,0 +1,116 @@
+# Egress proxy
+
+## Purpose
+
+The egress proxy is the only way out of the sandbox. Sandbox containers sit on a network with no route to the
+outside, and the proxy forwards only the hosts on an allowlist. A compromised agent can then reach the Claude
+API and the package registries and nothing else.
+
+## How it works
+
+`deploy/compose.yaml` defines the proxy container `apss-proxy` (image `ubuntu/squid:7.2-26.04_stable`) and two
+networks. The proxy is attached to both. Nothing is published on the host, because the file has no `ports`.
+
+| Network | Type | Who is attached |
+|---|---|---|
+| `apss-sandbox` | internal, no route out | the proxy and every sandbox container |
+| `apss-egress` | ordinary bridge | the proxy only |
+
+Docker gives an internal network no gateway, so a container on `apss-sandbox` can reach only the other
+containers on it. The proxy is the one container that also sits on `apss-egress`, and that network has a route
+to the internet. A sandbox gets the proxy by setting `HTTPS_PROXY` and `https_proxy` to
+`http://apss-proxy:3128`. A request that does not use the proxy has nowhere to go.
+
+```mermaid
+flowchart LR
+    S["Sandbox container"] -- "apss-sandbox, internal" --> P["apss-proxy, Squid"]
+    P -- "allowed host" --> I["Internet through apss-egress"]
+    P -- "any other host" --> D["403, TCP_DENIED"]
+    S -. "no proxy, no route" .-> X["Connection fails"]
+```
+
+### Allowlist
+
+`deploy/squid.conf` allows a request only when its destination matches the `allowed_hosts` list.
+
+| Host | Reason |
+|---|---|
+| `api.anthropic.com` | Claude API, listed on the Claude Code network-config page |
+| `claude.ai` | Sign-in and token refresh, listed on the same page |
+| `platform.claude.com` | Sign-in and token refresh, listed on the same page |
+| `.nuget.org` | NuGet. The leading dot covers `api.nuget.org` and its CDN host, so the host is not listed twice, because Squid rejects a list that names a domain and its parent |
+| `registry.npmjs.org` | npm |
+
+The rest of the file keeps the proxy narrow. `Safe_ports` limits requests to ports 80 and 443, `CONNECT` is
+allowed only to port 443, and `http_access deny all` ends the rules. `cache deny all` turns caching off, so the
+proxy only forwards.
+
+### Access log
+
+Squid writes `/var/log/squid/access.log` into the named volume `apss-squid-logs`, so the log survives a
+restart of the container. To list the denied requests run this.
+
+```bash
+docker exec apss-proxy grep TCP_DENIED /var/log/squid/access.log
+```
+
+A line has the fields time, elapsed milliseconds, client address, `result/status`, bytes, method, target, user,
+hierarchy and content type. A denied HTTPS request looks like this.
+
+```
+1796927449.456      0 172.24.0.3 TCP_DENIED/403 1600 CONNECT example.com:443 - HIER_NONE/- text/html
+```
+
+`TCP_DENIED/403` means the proxy refused the request and `CONNECT example.com:443` names the host. An allowed
+request is logged as `TCP_TUNNEL/200` with the host it was forwarded to.
+
+### Adding a host
+
+A host is added to `deploy/squid.conf` only when a run failed without it and the host is one of these.
+
+- A host on the Claude Code network-config page, namely `api.anthropic.com`, `claude.ai`, `claude.com`,
+  `platform.claude.com`, `downloads.claude.ai`, `mcp-proxy.anthropic.com`,
+  `http-intake.logs.us5.datadoghq.com` and `browser-intake-us5-datadoghq.com`.
+- A NuGet or npm registry host.
+
+Any other host needed by a failed run is the owner's decision. Every host added later gets a line in the
+Allowlist table above, naming the run that needed it. Squid reads the file at start, so the proxy is
+restarted with `docker compose -f deploy/compose.yaml restart apss-proxy` after a change.
+
+## Configuration
+
+| Item | Value | Where |
+|---|---|---|
+| Image | `ubuntu/squid:7.2-26.04_stable` | `deploy/compose.yaml` |
+| Container name | `apss-proxy` | `deploy/compose.yaml` |
+| Proxy URL for sandboxes | `http://apss-proxy:3128` | `http_port 3128` in `deploy/squid.conf` |
+| Log volume | `apss-squid-logs`, mounted at `/var/log/squid` | `deploy/compose.yaml` |
+| Resource labels | `apss.role` is `proxy`, `sandbox-network`, `egress-network` or `proxy-logs` | `deploy/compose.yaml` |
+
+`deploy/squid.conf` is mounted read-only at `/etc/squid/squid.conf`. How to start the proxy is in
+[Setup](../operations/setup.md).
+
+## Failure modes
+
+- The proxy needs a few seconds after `docker compose up` before it answers. `scripts/check-egress.sh` repeats
+  its first probe every 2 seconds for at most 30 seconds before it reports anything.
+- A sandbox started without the proxy variables cannot reach any host, including the allowed ones.
+- The proxy filters by destination host name and does not inspect the traffic. Inside an allowed host the
+  agent can send anything, which is the residual risk recorded in ADR 0006.
+
+## Tests
+
+`scripts/check-egress.sh` starts four short-lived `curlimages/curl:8.24.0` containers on `apss-sandbox`, each
+with `--rm` and the label `apss.role=probe`. It prints one line per probe and exits 1 unless the output is
+exactly these four lines.
+
+| Line | What it proves |
+|---|---|
+| `allowed https://api.anthropic.com` | an allowlisted host works through the proxy |
+| `allowed https://registry.npmjs.org` | a second allowlisted host works through the proxy |
+| `blocked https://example.com` | a host that is not on the list is refused by the proxy |
+| `blocked https://example.com (no proxy)` | the sandbox network has no route out without the proxy |
+
+## Decisions
+
+- [ADR 0006. Container as the isolation boundary, egress through an allowlisting proxy](../decisions/0006-container-boundary-and-egress-proxy.md)
