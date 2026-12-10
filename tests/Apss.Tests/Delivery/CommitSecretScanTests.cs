@@ -53,6 +53,23 @@ public sealed class CommitSecretScanTests : IDisposable
     }
 
     [Fact]
+    public void Token_value_in_a_file_name_is_found()
+    {
+        var sha = CommitFile("notes-test-github-token.txt", "clean content");
+
+        Assert.Equal("APSS_GITHUB_TOKEN", CommitSecretScan.Find(_workspace, sha, Secrets));
+    }
+
+    [Fact]
+    public void Token_value_in_a_directory_name_is_found()
+    {
+        Directory.CreateDirectory(Path.Combine(_workspace.Path, "test-claude-token"));
+        var sha = CommitFile(Path.Combine("test-claude-token", "notes.txt"), "clean content");
+
+        Assert.Equal("CLAUDE_CODE_OAUTH_TOKEN", CommitSecretScan.Find(_workspace, sha, Secrets));
+    }
+
+    [Fact]
     public void Clean_commit_returns_null()
     {
         var sha = CommitFile("README.md", "changed");

@@ -26,18 +26,39 @@ public static class CommitSecretScan
 
         foreach (var change in repo.Diff.Compare<TreeChanges>(baseCommit.Tree, commit.Tree))
         {
-            if (change.Status == ChangeKind.Deleted || commit.Tree[change.Path]?.Target is not Blob blob)
+            if (change.Status == ChangeKind.Deleted)
             {
                 continue;
             }
 
-            var content = Read(blob);
-            foreach (var (name, needle) in needles)
+            var inPath = Match(needles, Encoding.UTF8.GetBytes(change.Path))
+                ?? (change.Status == ChangeKind.Renamed ? Match(needles, Encoding.UTF8.GetBytes(change.OldPath)) : null);
+            if (inPath is not null)
             {
-                if (needle.Length > 0 && content.AsSpan().IndexOf(needle) >= 0)
-                {
-                    return name;
-                }
+                return inPath;
+            }
+
+            if (commit.Tree[change.Path]?.Target is not Blob blob)
+            {
+                continue;
+            }
+
+            if (Match(needles, Read(blob)) is { } inContent)
+            {
+                return inContent;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? Match((string Name, byte[] Needle)[] needles, byte[] haystack)
+    {
+        foreach (var (name, needle) in needles)
+        {
+            if (needle.Length > 0 && haystack.AsSpan().IndexOf(needle) >= 0)
+            {
+                return name;
             }
         }
 

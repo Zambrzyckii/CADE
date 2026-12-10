@@ -140,11 +140,12 @@ token is readable inside the sandbox, so an agent that was talked into writing i
 pushed to a public repository.
 
 1. It opens the workspace with `Workspaces.OpenVerified`.
-2. It compares the tree of `workspace.BaseCommit` with the tree of `commitSha` and takes every added or modified
-   file. Binary files are included.
-3. It reads the full content of each file and searches its bytes for the UTF-8 bytes of the Claude token, then of
-   the GitHub token, then of the text `sk-ant-`.
-4. It returns the name of the first match, which is `CLAUDE_CODE_OAUTH_TOKEN`, `APSS_GITHUB_TOKEN` or
+2. It compares the tree of `workspace.BaseCommit` with the tree of `commitSha` and takes every added, modified or
+   renamed file. Binary files are included.
+3. For each of them it searches the UTF-8 bytes of the path, and of the old path of a rename, for the UTF-8 bytes of
+   the Claude token, then of the GitHub token, then of the text `sk-ant-`. A directory name is part of the path.
+4. It reads the full content of each file and runs the same search on its bytes.
+5. It returns the name of the first match, which is `CLAUDE_CODE_OAUTH_TOKEN`, `APSS_GITHUB_TOKEN` or
    `sk-ant- pattern`, and returns `null` when nothing matches. It never returns or writes a value.
 
 The scan looks for the exact bytes of the values. It does not see a value that the agent encoded, split or
@@ -181,6 +182,8 @@ None of these tests needs Docker or the network. The tests of the secrets file a
 | `Body_has_task_text_and_run_table` | the body starts with the task and has the table rows, with the cost as `0.12` under the `pl-PL` culture |
 | `Missing_cost_shows_not_reported` | a `null` cost shows `not reported` |
 | `Token_value_in_a_new_file_is_found` | a new file with the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
+| `Token_value_in_a_file_name_is_found` | a new file whose name holds the GitHub token gives `APSS_GITHUB_TOKEN` |
+| `Token_value_in_a_directory_name_is_found` | a new file in a directory named like the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
 | `Sk_ant_pattern_in_a_modified_file_is_found` | a tracked file that gains `sk-ant-abc` gives `sk-ant- pattern` |
 | `Clean_commit_returns_null` | a commit without a secret gives `null` |
 
