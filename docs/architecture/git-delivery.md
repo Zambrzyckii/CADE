@@ -53,6 +53,14 @@ commit, the run id and the task id.
 
 `Workspaces.Delete(workspace)` removes the directory with everything in it.
 
+`Workspaces.HideAgentGit(workspace)` renames the workspace's `.git` entry to `.git.untrusted`. `RunOnce` calls it for
+every workspace it keeps, that is after `TimedOut`, `AgentFailed` and `OrchestratorError` while the directory still
+exists. A kept workspace is meant to be read by the owner, and a git command there would run the `core.fsmonitor`,
+`core.pager` or hook the agent wrote into `.git/config`. The entry is renamed without following it, so a directory,
+a gitfile and a symbolic link are moved as they are, a dangling link included. An entry the agent left at
+`.git.untrusted` is deleted first, without following a link. A rename that fails does not change the outcome. It is
+written to `Error` of the record, and only when `Error` is empty.
+
 #### Opening a workspace after the agent ran
 
 The agent can write the workspace's `.git` ([ADR 0019](../decisions/0019-workspace-git-metadata-is-untrusted.md)).
@@ -157,6 +165,8 @@ branch. The token is the owner's fine-grained token ([ADR 0009](../decisions/000
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `Push` throws `InvalidOperationException` naming the reference and the message |
 | The branch is not under `agent/`, or is exactly `agent/` | `AgentRefs.EnsureAgentRef` throws `InvalidOperationException` before any network call |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the temporary repository |
+| A run keeps its workspace | `.git` is renamed to `.git.untrusted`. Never run git in a kept workspace, because git there would run the agent's `core.fsmonitor`, `core.pager` or hooks on the host. A `.git` the agent created in a subfolder is not renamed |
+| The rename of `.git` fails | the outcome is unchanged and `Error` of the record names the failure, unless `Error` already has a message |
 
 ## Tests
 
@@ -194,6 +204,12 @@ the "everything else" category of [Testing](testing.md).
 | `Push_outside_agent_refs_throws_before_any_network_call` | with `main`, `feature/x` and `agentx/1` existing in the workspace, each push throws and the remote has no refs |
 | `Rejected_push_throws` | a `refs/heads/agent/t1.lock` file in the remote makes the push throw |
 | `Agent_branch_is_force_pushed_to_a_local_bare_remote` | a push and a push after an amend both leave the remote branch at the workspace `HEAD` |
+| `HideAgentGit_renames_a_git_directory` | `.git` is gone and `.git.untrusted/HEAD` exists |
+| `HideAgentGit_renames_a_git_file_without_reading_it` | a gitfile is moved to `.git.untrusted` |
+| `HideAgentGit_renames_a_symlink_without_following_it` | a symlink to a directory is moved as a link and its target is untouched |
+| `HideAgentGit_renames_a_dangling_symlink` | a link to a missing target is moved as a link |
+| `HideAgentGit_replaces_an_entry_the_agent_left_at_the_target_name` | a non-empty `.git.untrusted` directory made by the agent is replaced by the real `.git` |
+| `HideAgentGit_does_nothing_without_a_git_entry` | no `.git` means no change and no error |
 | `Push_ignores_remote_redirects_in_the_workspace_config` | an `insteadOf` entry in the workspace config does not move the push to the decoy repository |
 
 `GitHubPullRequestOpener` has no automated test, because it talks to GitHub.

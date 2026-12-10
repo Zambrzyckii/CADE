@@ -10,7 +10,7 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
 |---|---|
 | Sandbox image | 4 |
 | Network and proxy | 6 |
-| Git and delivery | 7 |
+| Git and delivery | 8 |
 | Configuration and tests | 3 |
 | Real runs | 5 |
 
@@ -121,6 +121,19 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
   `.git` (`src/Apss.Worker/Git/Workspaces.cs:49-57`). Tests `OpenVerified_rejects_commondir` and
   `OpenVerified_rejects_a_symlink_inside_git`. See [ADR 0019](../decisions/0019-workspace-git-metadata-is-untrusted.md).
   Stage 1 may replace these checks, see [Stage 0 findings](../findings/stage-0.md).
+
+### Git in a kept workspace runs the agent's configuration
+
+- Symptom: none yet, and the point is to keep it that way. A failed run keeps its workspace, and the agent wrote the
+  `.git/config` there. A `git status`, a git-aware shell prompt or an IDE opened in that directory would run its
+  `core.fsmonitor`, `core.pager` or a hook as you, where the secrets file is readable.
+- Fix: `RunOnce` calls `Workspaces.HideAgentGit` for every kept workspace, which renames the `.git` entry (a
+  directory, a file or a symlink, and it never follows a link) to `.git.untrusted`. If the rename fails, the outcome
+  stays and the message is in `Error` of the record, when `Error` is otherwise empty. Never run git in a kept
+  workspace or in `.git.untrusted`, and delete the workspace after you looked at it. Tests
+  `Failed_agent_keeps_workspace_and_records_AgentFailed`, `Commit_with_a_secret_is_not_pushed` and the
+  `HideAgentGit_*` tests. A `.git` directory in a subfolder that the agent created is not renamed, so the same warning
+  covers the whole workspace.
 
 ### An agent-written `MERGE_HEAD` adds a second parent to the commit
 

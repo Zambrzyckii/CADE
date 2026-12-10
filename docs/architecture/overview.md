@@ -78,6 +78,9 @@ and `stderr.log`. See [Run records](run-records.md).
 | Push and pull request succeed | `PullRequestOpened` with the URL | deleted |
 | Any exception after the run directory step starts | `OrchestratorError` with the exception message | kept |
 
+Before the record is written, `RunOnce` renames the `.git` of every kept workspace to `.git.untrusted`, so no git
+command run there by mistake reads the agent's config. See [Git delivery](git-delivery.md).
+
 The command exits with 0 for `PullRequestOpened` and `NoChanges` and with 1 for the rest. [Setup](../operations/setup.md)
 shows the output.
 
@@ -106,8 +109,8 @@ because `RecordingOpener` stands in for GitHub. Both classes share `RunOnceFixtu
 | `Missing_project_harness_fails_before_any_container_starts` | a repository whose project has no `CLAUDE.md` throws with the same result |
 | `Fake_success_ends_with_a_pull_request_and_a_record` | the outcome is `PullRequestOpened`, one draft goes out with the agent branch and the base `main`, the remote has `agent/<id>` with one commit over `main` by the given author, `record.json` reads back equal, the transcript has 5 lines and the workspace is gone |
 | `Agent_without_changes_opens_no_pull_request` | `NoChanges`, no draft, no agent branch on the remote, workspace deleted |
-| `Failed_agent_keeps_workspace_and_records_AgentFailed` | `AgentFailed` with exit code 1, no draft, workspace and `record.json` present |
-| `Commit_with_a_secret_is_not_pushed` | `OrchestratorError` naming `CLAUDE_CODE_OAUTH_TOKEN` and not its value, no draft, nothing pushed, workspace kept |
+| `Failed_agent_keeps_workspace_and_records_AgentFailed` | `AgentFailed` with exit code 1, no draft, `record.json` present, the workspace kept with `.git` renamed to `.git.untrusted` |
+| `Commit_with_a_secret_is_not_pushed` | `OrchestratorError` naming `CLAUDE_CODE_OAUTH_TOKEN` and not its value, no draft, nothing pushed, workspace kept with `.git` renamed to `.git.untrusted` |
 
 ## Decisions
 

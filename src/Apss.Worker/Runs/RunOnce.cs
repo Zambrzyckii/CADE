@@ -91,8 +91,31 @@ public sealed partial class RunOnce(RunOnceContext context)
             record = Record(RunOutcome.OrchestratorError, error: Redact(exception.Message, p.Secrets));
         }
 
+        record = HideKeptGit(workspace, record);
         RunRecordStore.Write(runDirectory, record);
         return record;
+    }
+
+    private static RunRecord HideKeptGit(Workspace? workspace, RunRecord record)
+    {
+        if (workspace is null
+            || record.Outcome is RunOutcome.PullRequestOpened or RunOutcome.NoChanges
+            || !Directory.Exists(workspace.Path))
+        {
+            return record;
+        }
+
+        try
+        {
+            Workspaces.HideAgentGit(workspace);
+            return record;
+        }
+        catch (Exception exception)
+        {
+            return string.IsNullOrEmpty(record.Error)
+                ? record with { Error = $"could not hide the workspace git directory: {exception.Message}" }
+                : record;
+        }
     }
 
     private async Task<RunRecord> DeliverAsync(

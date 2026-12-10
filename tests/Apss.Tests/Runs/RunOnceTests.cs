@@ -77,7 +77,7 @@ public sealed class RunOnceTests : IDisposable
         Assert.Equal(RunOutcome.AgentFailed, record.Outcome);
         Assert.Equal(1, record.ExitCode);
         Assert.Empty(_fixture.Opener.Drafts);
-        Assert.True(Directory.Exists(Path.Combine(_fixture.Paths.Workspaces, record.RunId)));
+        AssertWorkspaceKeptWithGitHidden(record);
         Assert.True(File.Exists(Path.Combine(_fixture.RunDirectory(record), RunRecordStore.FileName)));
     }
 
@@ -91,7 +91,15 @@ public sealed class RunOnceTests : IDisposable
         Assert.DoesNotContain(RunOnceFixture.ClaudeToken, record.Error);
         Assert.Empty(_fixture.Opener.Drafts);
         Assert.False(SourceHasAgentBranch());
-        Assert.True(Directory.Exists(Path.Combine(_fixture.Paths.Workspaces, record.RunId)));
+        AssertWorkspaceKeptWithGitHidden(record);
+    }
+
+    private void AssertWorkspaceKeptWithGitHidden(RunRecord record)
+    {
+        var workspace = Path.Combine(_fixture.Paths.Workspaces, record.RunId);
+        Assert.True(Directory.Exists(workspace));
+        Assert.False(Directory.Exists(Path.Combine(workspace, ".git")));
+        Assert.True(Directory.Exists(Path.Combine(workspace, ".git.untrusted")));
     }
 
     private async Task<RunRecord> Run(string? scenario = null)

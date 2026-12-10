@@ -4,6 +4,8 @@ namespace Apss.Worker.Git;
 
 public static class Workspaces
 {
+    public const string HiddenGitName = ".git.untrusted";
+
     private const string OriginName = "origin";
 
     public static Workspace Create(string mirrorPath, string workspacesRoot, string taskId, string baseBranch, string runId)
@@ -29,6 +31,38 @@ public static class Workspaces
         if (Directory.Exists(workspace.Path))
         {
             Directory.Delete(workspace.Path, recursive: true);
+        }
+    }
+
+    public static void HideAgentGit(Workspace workspace)
+    {
+        var root = Path.GetFullPath(workspace.Path);
+        var source = new FileInfo(Path.Combine(root, ".git"));
+        var target = new FileInfo(Path.Combine(root, HiddenGitName));
+        if (!EntryExists(source.FullName))
+        {
+            return;
+        }
+
+        if (EntryExists(target.FullName))
+        {
+            if (target.LinkTarget is null && Directory.Exists(target.FullName))
+            {
+                Directory.Delete(target.FullName, recursive: true);
+            }
+            else
+            {
+                target.Delete();
+            }
+        }
+
+        if (Directory.Exists(source.FullName))
+        {
+            Directory.Move(source.FullName, target.FullName);
+        }
+        else
+        {
+            File.Move(source.FullName, target.FullName);
         }
     }
 

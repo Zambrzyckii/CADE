@@ -167,4 +167,86 @@ public sealed class WorkspaceTests : IDisposable
 
         Assert.Throws<InvalidOperationException>(() => Workspaces.OpenVerified(ws));
     }
+
+    [Fact]
+    public void HideAgentGit_renames_a_git_directory()
+    {
+        var ws = CreateWorkspace();
+
+        Workspaces.HideAgentGit(ws);
+
+        Assert.False(Directory.Exists(Path.Combine(ws.Path, ".git")));
+        Assert.True(File.Exists(Path.Combine(ws.Path, Workspaces.HiddenGitName, "HEAD")));
+    }
+
+    [Fact]
+    public void HideAgentGit_renames_a_git_file_without_reading_it()
+    {
+        var ws = CreateWorkspace();
+        var gitPath = Path.Combine(ws.Path, ".git");
+        Directory.Delete(gitPath, recursive: true);
+        File.WriteAllText(gitPath, "gitdir: /nonexistent\n");
+
+        Workspaces.HideAgentGit(ws);
+
+        Assert.False(File.Exists(gitPath));
+        Assert.True(File.Exists(Path.Combine(ws.Path, Workspaces.HiddenGitName)));
+    }
+
+    [Fact]
+    public void HideAgentGit_renames_a_symlink_without_following_it()
+    {
+        var ws = CreateWorkspace();
+        using var elsewhere = new TempDir();
+        var gitPath = Path.Combine(ws.Path, ".git");
+        Directory.Delete(gitPath, recursive: true);
+        Directory.CreateSymbolicLink(gitPath, elsewhere.Path);
+
+        Workspaces.HideAgentGit(ws);
+
+        var hidden = new FileInfo(Path.Combine(ws.Path, Workspaces.HiddenGitName));
+        Assert.Null(new FileInfo(gitPath).LinkTarget);
+        Assert.Equal(elsewhere.Path, hidden.LinkTarget);
+        Assert.True(Directory.Exists(elsewhere.Path));
+    }
+
+    [Fact]
+    public void HideAgentGit_renames_a_dangling_symlink()
+    {
+        var ws = CreateWorkspace();
+        var gitPath = Path.Combine(ws.Path, ".git");
+        Directory.Delete(gitPath, recursive: true);
+        File.CreateSymbolicLink(gitPath, "/nonexistent-apss-target");
+
+        Workspaces.HideAgentGit(ws);
+
+        Assert.Null(new FileInfo(gitPath).LinkTarget);
+        Assert.Equal("/nonexistent-apss-target", new FileInfo(Path.Combine(ws.Path, Workspaces.HiddenGitName)).LinkTarget);
+    }
+
+    [Fact]
+    public void HideAgentGit_replaces_an_entry_the_agent_left_at_the_target_name()
+    {
+        var ws = CreateWorkspace();
+        var squatter = Path.Combine(ws.Path, Workspaces.HiddenGitName);
+        Directory.CreateDirectory(Path.Combine(squatter, "inner"));
+        File.WriteAllText(Path.Combine(squatter, "inner", "file"), "x");
+
+        Workspaces.HideAgentGit(ws);
+
+        Assert.False(Directory.Exists(Path.Combine(ws.Path, ".git")));
+        Assert.True(File.Exists(Path.Combine(squatter, "HEAD")));
+        Assert.False(Directory.Exists(Path.Combine(squatter, "inner")));
+    }
+
+    [Fact]
+    public void HideAgentGit_does_nothing_without_a_git_entry()
+    {
+        var ws = CreateWorkspace();
+        Directory.Delete(Path.Combine(ws.Path, ".git"), recursive: true);
+
+        Workspaces.HideAgentGit(ws);
+
+        Assert.False(Path.Exists(Path.Combine(ws.Path, Workspaces.HiddenGitName)));
+    }
 }

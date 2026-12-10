@@ -125,7 +125,13 @@ record: /home/<user>/.local/share/apss/runs/document-agent-branches-202612101200
 The run directory is `<DataRoot>/runs/<runId>/`, by default `~/.local/share/apss/runs/<runId>/`. It holds
 `record.json`, `transcript.jsonl` and `stderr.log`, described in [Run records](../architecture/run-records.md). A run
 that ends in `AgentFailed`, `TimedOut` or `OrchestratorError` keeps its workspace in `<DataRoot>/workspaces/<runId>/`,
-so you can look at what the agent left.
+so you can look at what the agent left. Before it writes the record, the worker renames the workspace's `.git` entry to
+`.git.untrusted`, so the agent's git config and hooks cannot run on its own.
+
+Never run git in a kept workspace, and never open one in an IDE or a shell prompt that runs git. The agent wrote the
+`.git` there, and `core.fsmonitor`, `core.pager` or a hook in it would run on your machine, where the secrets file is
+readable. Inspect the files with a plain viewer, and delete the workspace when you are done. The renamed
+`.git.untrusted` is still agent-written content, so run no git command on it either.
 
 To check a transcript for a token before you publish it, run `scripts/scan-transcript.sh <file>`. It reads the secrets
 file, prints `secret found: <KEY>` or `secret found: sk-ant- pattern` and exits with 1, and it prints `clean <file>`
