@@ -15,9 +15,8 @@ to check everything with `scripts/preflight.sh`.
 
 ## Secrets
 
-APSS reads two secrets from `~/.config/apss/secrets.env` (or `$XDG_CONFIG_HOME/apss/secrets.env`). The
-orchestrator and the scripts that open the file never print a value, and `scripts/preflight.sh` is one of them.
-Do not paste a token into a chat, a command line or a commit. The decision is recorded in
+APSS reads two secrets from `~/.config/apss/secrets.env` (or `$XDG_CONFIG_HOME/apss/secrets.env`).
+`scripts/preflight.sh` opens the file and never prints a value. Do not paste a token into a chat, a command line or a commit. The decision is recorded in
 [ADR 0017](../decisions/0017-xdg-paths-and-private-secrets-file.md).
 
 1. Run `claude setup-token`. Store the token in the file as `CLAUDE_CODE_OAUTH_TOKEN=<token>`.
