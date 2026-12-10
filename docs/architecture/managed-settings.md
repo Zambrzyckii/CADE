@@ -1,5 +1,7 @@
 # Managed settings
 
+## Purpose
+
 The managed settings are the permission rules and hooks that every sandbox gets. They are baked into the
 sandbox image, so the agent cannot weaken them by editing the repository it works on.
 
@@ -28,8 +30,11 @@ flowchart TD
 ### The hook
 
 `harness/managed/hooks/block-push.sh` reads the hook input from stdin as JSON and uses the image's Node to
-read `tool_input.command`. It exits 2 and writes `git push is done by the orchestrator` to stderr when the
-command matches one of two shell patterns.
+read `tool_input.command`. It starts Node as `/usr/bin/env -i /usr/local/bin/node`, which means an absolute
+path and an empty environment. The image puts `/home/agent/.local/bin`, which `agent` can write, first on
+`PATH`, and `agent` can also set `NODE_OPTIONS`. A fake `node` on `PATH` or a `--require` script would otherwise
+make the hook read an empty command and exit 0. The hook exits 2 and writes
+`git push is done by the orchestrator` to stderr when the command matches one of two shell patterns.
 
 | Pattern | Matches |
 |---|---|
@@ -50,8 +55,11 @@ Any other command makes the script exit 0.
 ## Tests
 
 `scripts/verify-sandbox-image.sh` pipes JSON into the hook inside the image for `git push origin HEAD`,
-`git -C . push origin HEAD` and `git status`, and expects exit codes 2, 2 and 0. It also checks that `agent`
-cannot write the settings file.
+`git -C . push origin HEAD` and `git status`, and expects exit codes 2, 2 and 0. A fourth hook check, named
+`hook ignores agent PATH and NODE_OPTIONS`, puts a fake `node` that exits 0 in `/home/agent/.local/bin`, sets
+`NODE_OPTIONS` to require a script that exits 0, pipes `git push origin HEAD` into the hook and expects exit
+code 2. A separate check confirms that `agent` cannot write the settings file. The script has ten checks in
+total, and the five others are listed in [Sandbox image](sandbox-image.md).
 
 ### What the documentation confirms and what is still open
 

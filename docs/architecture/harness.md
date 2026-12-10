@@ -1,7 +1,9 @@
 # Harness
 
+## Purpose
+
 The `harness/` folder holds everything that shapes a sandbox run and is not orchestrator code. It is part of
-the APSS repository, and its version in a run record is the tree hash of the folder.
+the APSS repository.
 
 ## How it works
 
@@ -15,34 +17,6 @@ the APSS repository, and its version in a run record is the tree hash of the fol
 
 The image is built with `harness/` as its build context, which is why the Dockerfile copies `managed/...`
 without a `harness/` prefix.
-
-### Prompt template
-
-`harness/prompts/task.md` has four placeholders that the orchestrator replaces before a run.
-
-| Placeholder | Replaced with |
-|---|---|
-| `{{repo}}` | The repository the task runs against. |
-| `{{branch}}` | The branch checked out in `/workspace`. |
-| `{{project_instructions}}` | The text of `harness/projects/<project>/CLAUDE.md`. |
-| `{{task}}` | The text of the task file. |
-
-The project instructions are inlined into the prompt and are not placed in the workspace, so the repository
-under change cannot edit them. The cost is that the prompt grows with the instructions. The rendering is done
-by the orchestrator, which does not exist yet at this commit.
-
-```mermaid
-flowchart LR
-    T["harness/prompts/task.md"] --> R["orchestrator renders prompt"]
-    P["harness/projects/claushh/CLAUDE.md"] --> R
-    K["task file"] --> R
-    R --> C["claude -p in the sandbox"]
-```
-
-### Mount
-
-The folder is meant to be mounted read-only at `/harness` inside a sandbox, next to the writable
-`/workspace`. The mount is part of the sandbox runtime, which does not exist yet at this commit.
 
 ### Project instructions for Claushh
 

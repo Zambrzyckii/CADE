@@ -1,5 +1,7 @@
 # Sandbox image
 
+## Purpose
+
 The sandbox image `apss/sandbox:2.1.340` is the container image that Claude Code runs in. It holds the .NET 10
 SDK, Node, git, the pinned Claude Code CLI and the managed settings, and it runs as the non-root user `agent`.
 
@@ -70,7 +72,7 @@ means changing the build argument default, the tag in the build script and the t
 ## Tests
 
 `scripts/verify-sandbox-image.sh` starts a short-lived container per check, with `--rm`, `--pull=never` and the
-label `apss.role=probe`. It prints `ok <check>` or `FAIL <check>: <got>` and exits 1 if any check failed.
+label `apss.role=probe`. It runs ten checks, prints `ok <check>` or `FAIL <check>: <got>` per check, and exits 1 if any check failed.
 
 | Check | Passes when |
 |---|---|
@@ -82,6 +84,7 @@ label `apss.role=probe`. It prints `ok <check>` or `FAIL <check>: <got>` and exi
 | `hook blocks git push` | The hook exits 2 for `git push origin HEAD`. |
 | `hook blocks git -C push` | The hook exits 2 for `git -C . push origin HEAD`. |
 | `hook allows git status` | The hook exits 0 for `git status`. |
+| `hook ignores agent PATH and NODE_OPTIONS` | The hook still exits 2 for `git push origin HEAD` when `agent` has put a fake `node` on `PATH` and set `NODE_OPTIONS`. |
 
 ## Decisions
 

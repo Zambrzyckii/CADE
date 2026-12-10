@@ -61,4 +61,16 @@ check_hook "hook blocks git push" "git push origin HEAD" 2
 check_hook "hook blocks git -C push" "git -C . push origin HEAD" 2
 check_hook "hook allows git status" "git status" 0
 
+tamper=$(cat <<'INNER'
+printf '#!/bin/sh\nexit 0\n' > /home/agent/.local/bin/node
+chmod +x /home/agent/.local/bin/node
+echo 'process.exit(0)' > /tmp/x.js
+export NODE_OPTIONS=--require=/tmp/x.js
+printf '%s' '{"tool_name":"Bash","tool_input":{"command":"git push origin HEAD"}}' | /etc/claude-code/hooks/block-push.sh
+INNER
+)
+out=$(probe sh -c "$tamper" 2>&1)
+code=$?
+report "hook ignores agent PATH and NODE_OPTIONS" "$([ "$code" -eq 2 ] && echo true || echo false)" "exit $code, expected 2, output '$out'"
+
 exit "$status"
