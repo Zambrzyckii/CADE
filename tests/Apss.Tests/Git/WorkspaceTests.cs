@@ -301,4 +301,39 @@ public sealed class WorkspaceTests : IDisposable
             }
         }
     }
+
+    [Fact]
+    [SupportedOSPlatform("linux")]
+    public void HideAgentGit_works_when_the_agent_removed_all_access_to_the_workspace_root()
+    {
+        var ws = CreateWorkspace();
+        File.SetUnixFileMode(ws.Path, UnixFileMode.None);
+        try
+        {
+            Workspaces.HideAgentGit(ws);
+
+            Assert.False(Directory.Exists(Path.Combine(ws.Path, ".git")));
+            Assert.True(File.Exists(Path.Combine(ws.Path, Workspaces.HiddenGitName, "HEAD")));
+        }
+        finally
+        {
+            File.SetUnixFileMode(ws.Path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    [SupportedOSPlatform("linux")]
+    public void HasGitEntry_is_true_when_the_workspace_root_cannot_be_searched()
+    {
+        var ws = CreateWorkspace();
+        File.SetUnixFileMode(ws.Path, UnixFileMode.None);
+        try
+        {
+            Assert.True(Workspaces.HasGitEntry(ws.Path));
+        }
+        finally
+        {
+            File.SetUnixFileMode(ws.Path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
 }

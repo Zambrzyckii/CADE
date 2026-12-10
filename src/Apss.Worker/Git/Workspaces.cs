@@ -39,12 +39,12 @@ public static class Workspaces
         var root = Path.GetFullPath(workspace.Path);
         var source = new FileInfo(Path.Combine(root, ".git"));
         var target = new FileInfo(Path.Combine(root, HiddenGitName));
+        AllowOwnerAccess(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         if (!EntryExists(source.FullName))
         {
             return;
         }
 
-        AllowOwnerAccess(root, UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         if (EntryExists(target.FullName))
         {
             if (target.LinkTarget is null && Directory.Exists(target.FullName))
@@ -68,7 +68,8 @@ public static class Workspaces
         }
     }
 
-    public static bool HasGitEntry(string workspacePath) => EntryExists(Path.Combine(workspacePath, ".git"));
+    public static bool HasGitEntry(string workspacePath) =>
+        !CanSearch(workspacePath) || EntryExists(Path.Combine(workspacePath, ".git"));
 
     public static Repository OpenVerified(Workspace workspace)
     {
@@ -105,6 +106,9 @@ public static class Workspaces
 
         return repo;
     }
+
+    private static bool CanSearch(string directory) =>
+        OperatingSystem.IsWindows() || (File.GetUnixFileMode(directory) & UnixFileMode.UserExecute) != 0;
 
     private static void AllowOwnerAccess(string directory, UnixFileMode required)
     {

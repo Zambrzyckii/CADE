@@ -59,13 +59,16 @@ exists. A kept workspace is meant to be read by the owner, and a git command the
 `core.pager` or hook the agent wrote into `.git/config`. The rename removes only that most obvious trigger. The agent
 can plant a bare repository layout (`HEAD`, `objects/`, `refs/`, `config`) at the workspace root or in any folder, and
 host git discovers it and reads its config. The protection is the rule never to run git or open a git-aware tool
-anywhere in a kept workspace. The entry is renamed without following it, so a directory,
-a gitfile and a symbolic link are moved as they are, a dangling link included. The agent runs as the host user, so it can make the workspace root read-only. `HideAgentGit` first gives the owner write
-and execute permission on the root. An entry the agent left at `.git.untrusted` is deleted first, without following a
-link, and when it is a directory the owner gets read, write and execute permission on it and on every directory inside
-it before the delete. A rename that still fails does not change the outcome. The failure is written to `Error` of the
-record, appended to the message that is already there. `Program` also prints a warning on stderr that names the
-workspace when a kept workspace still has a `.git` entry.
+anywhere in a kept workspace. The entry is renamed without following it, so a directory, a gitfile and a symbolic link
+are moved as they are, a dangling link included.
+
+The agent runs as the host user, so it can remove access to the workspace root, for example with mode 555 or 000.
+Before it looks for `.git`, `HideAgentGit` gives the owner read, write and execute permission on the root. An entry
+the agent left at `.git.untrusted` is deleted first, without following a link, and when it is a directory the owner
+gets read, write and execute permission on it and on every directory inside it before the delete. A rename that still
+fails does not change the outcome. The failure is written to `Error` of the record, appended to the message that is
+already there. `Program` also prints a warning on stderr that names the workspace when a kept workspace still has a
+`.git` entry. `Workspaces.HasGitEntry` answers yes when the root cannot be searched, because it cannot see inside.
 
 #### Opening a workspace after the agent ran
 
@@ -216,6 +219,8 @@ the "everything else" category of [Testing](testing.md).
 | `HideAgentGit_renames_a_dangling_symlink` | a link to a missing target is moved as a link |
 | `HideAgentGit_replaces_an_entry_the_agent_left_at_the_target_name` | a non-empty `.git.untrusted` directory made by the agent is replaced by the real `.git` |
 | `HideAgentGit_works_when_the_agent_made_the_workspace_root_read_only` | a workspace root with mode 555 is hidden |
+| `HideAgentGit_works_when_the_agent_removed_all_access_to_the_workspace_root` | a workspace root with mode 000 that holds `.git` is hidden |
+| `HasGitEntry_is_true_when_the_workspace_root_cannot_be_searched` | a root with mode 000 counts as having a `.git` entry |
 | `HideAgentGit_replaces_a_squatter_that_contains_a_read_only_directory` | a squatter `.git.untrusted` with read-only subdirectories is removed and `.git` is hidden |
 | `HideAgentGit_does_nothing_without_a_git_entry` | no `.git` means no change and no error |
 | `Push_ignores_remote_redirects_in_the_workspace_config` | an `insteadOf` entry in the workspace config does not move the push to the decoy repository |
