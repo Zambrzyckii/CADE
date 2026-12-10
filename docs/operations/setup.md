@@ -65,7 +65,7 @@ A failing check prints `FAIL <check>: <reason>`.
 
 ## Start the proxy
 
-The sandbox network `apss-sandbox` has no route out, and the proxy `apss-proxy` is the only way through. Start
+The sandbox network `apss-sandbox` has no route out and no address on the host, and the proxy `apss-proxy` is the only way through. Start
 both from the repository root and then run the check.
 
 ```bash
@@ -82,6 +82,8 @@ allowed https://api.anthropic.com
 allowed https://registry.npmjs.org
 blocked https://example.com
 blocked https://example.com (no proxy)
+blocked https://1.1.1.1 (no proxy)
+blocked host bridge
 ```
 
 Leave the proxy running, because later steps start their sandboxes on `apss-sandbox`. Stop it with

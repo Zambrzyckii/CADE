@@ -3,8 +3,8 @@
 ## Purpose
 
 The egress proxy is the only way out of the sandbox. Sandbox containers sit on a network with no route to the
-outside, and the proxy forwards only the hosts on an allowlist. A compromised agent can then reach the Claude
-API and the package registries and nothing else.
+outside and no address on the host, and the proxy forwards only the hosts on an allowlist. A compromised agent
+can then reach the Claude API and the package registries and nothing else.
 
 ## How it works
 
@@ -13,13 +13,21 @@ networks. The proxy is attached to both. Nothing is published on the host, becau
 
 | Network | Type | Who is attached |
 |---|---|---|
-| `apss-sandbox` | internal, no route out | the proxy and every sandbox container |
+| `apss-sandbox` | internal, bridge without an address on the host | the proxy and every sandbox container |
 | `apss-egress` | ordinary bridge | the proxy only |
 
-Docker gives an internal network no gateway, so a container on `apss-sandbox` can reach only the other
-containers on it. The proxy is the one container that also sits on `apss-egress`, and that network has a route
-to the internet. A sandbox gets the proxy by setting `HTTPS_PROXY` and `https_proxy` to
-`http://apss-proxy:3128`. A request that does not use the proxy has nowhere to go.
+Three settings on `apss-sandbox` in `deploy/compose.yaml` keep a container off the host and off the internet.
+
+| Setting | Effect |
+|---|---|
+| `internal: true` | Docker adds no route to the outside, so a request to an outside address fails. |
+| `com.docker.network.bridge.gateway_mode_ipv4: isolated` | The host bridge of the network gets no IPv4 address. Without it the host holds the gateway address of the network and its own services, such as sshd, answer a container on the network. |
+| `com.docker.network.bridge.name: br-apss-sandbox` | A fixed bridge name, so `scripts/check-egress.sh` can ask the host for the bridge's addresses. |
+
+A container on `apss-sandbox` can therefore reach the other containers on it, by container name, and nothing
+else. The proxy is the one container that also sits on `apss-egress`, and that network has a route to the
+internet. A sandbox gets the proxy by setting `HTTPS_PROXY` and `https_proxy` to `http://apss-proxy:3128`. A
+request that does not use the proxy has nowhere to go.
 
 ```mermaid
 flowchart LR
@@ -41,7 +49,10 @@ flowchart LR
 | `.nuget.org` | NuGet. The leading dot covers `api.nuget.org` and its CDN host, so the host is not listed twice, because Squid rejects a list that names a domain and its parent |
 | `registry.npmjs.org` | npm |
 
-The rest of the file keeps the proxy narrow. `Safe_ports` limits requests to ports 80 and 443, `CONNECT` is
+The `-n` option makes `dstdomain` compare only the host name from the request. Without it Squid does a reverse
+DNS lookup when the target is an IP address, and an IP whose PTR record names an allowed host would pass. With
+it, a request to a literal IP address never matches the list and is denied. The rest of the file keeps the
+proxy narrow. `Safe_ports` limits requests to ports 80 and 443, `CONNECT` is
 allowed only to port 443, and `http_access deny all` ends the rules. `cache deny all` turns caching off, so the
 proxy only forwards.
 
@@ -85,6 +96,7 @@ restarted with `docker compose -f deploy/compose.yaml restart apss-proxy` after 
 | Container name | `apss-proxy` | `deploy/compose.yaml` |
 | Proxy URL for sandboxes | `http://apss-proxy:3128` | `http_port 3128` in `deploy/squid.conf` |
 | Log volume | `apss-squid-logs`, mounted at `/var/log/squid` | `deploy/compose.yaml` |
+| Sandbox bridge | `br-apss-sandbox` with no IPv4 address | `deploy/compose.yaml` |
 | Resource labels | `apss.role` is `proxy`, `sandbox-network`, `egress-network` or `proxy-logs` | `deploy/compose.yaml` |
 
 `deploy/squid.conf` is mounted read-only at `/etc/squid/squid.conf`. How to start the proxy is in
@@ -100,16 +112,18 @@ restarted with `docker compose -f deploy/compose.yaml restart apss-proxy` after 
 
 ## Tests
 
-`scripts/check-egress.sh` starts four short-lived `curlimages/curl:8.24.0` containers on `apss-sandbox`, each
-with `--rm` and the label `apss.role=probe`. It prints one line per probe and exits 1 unless the output is
-exactly these four lines.
+`scripts/check-egress.sh` starts five short-lived `curlimages/curl:8.24.0` containers on `apss-sandbox`, each
+with `--rm` and the label `apss.role=probe`, and then asks the host about the bridge. It prints one line per
+probe and exits 1 unless the output is exactly these six lines.
 
 | Line | What it proves |
 |---|---|
 | `allowed https://api.anthropic.com` | an allowlisted host works through the proxy |
 | `allowed https://registry.npmjs.org` | a second allowlisted host works through the proxy |
 | `blocked https://example.com` | a host that is not on the list is refused by the proxy |
-| `blocked https://example.com (no proxy)` | the sandbox network has no route out without the proxy |
+| `blocked https://example.com (no proxy)` | a sandbox that ignores the proxy cannot resolve a host name, so the request fails at name resolution |
+| `blocked https://1.1.1.1 (no proxy)` | a sandbox that ignores the proxy and uses a literal IP address still has no route out |
+| `blocked host bridge` | `ip -4 -o addr show dev br-apss-sandbox` succeeds on the host and prints nothing, so the bridge has no address and no host service is reachable from the network. Any address on the bridge, or a missing bridge, prints `allowed host bridge` |
 
 ## Decisions
 

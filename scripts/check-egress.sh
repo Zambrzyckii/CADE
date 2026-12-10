@@ -31,12 +31,20 @@ actual="$(
   report "https://registry.npmjs.org" yes
   report "https://example.com" yes
   report "https://example.com" no
+  report "https://1.1.1.1" no
+  if bridge_addr="$(ip -4 -o addr show dev br-apss-sandbox 2>/dev/null)" && [ -z "$bridge_addr" ]; then
+    echo "blocked host bridge"
+  else
+    echo "allowed host bridge"
+  fi
 )"
 
 expected="allowed https://api.anthropic.com
 allowed https://registry.npmjs.org
 blocked https://example.com
-blocked https://example.com (no proxy)"
+blocked https://example.com (no proxy)
+blocked https://1.1.1.1 (no proxy)
+blocked host bridge"
 
 echo "$actual"
 [ "$actual" = "$expected" ]
