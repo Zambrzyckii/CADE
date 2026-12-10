@@ -86,10 +86,10 @@ shows the output.
 | Situation | Result |
 |---|---|
 | The secrets file, the task file or a harness file is invalid, or Docker cannot name the image | `ExecuteAsync` throws, `Program` prints the message on stderr and exits with 3. No container, run id or record exists. |
-| `RunRecordStore.Write` throws (for example `IOException` or `UnauthorizedAccessException`) after the run started | It is the only exception that escapes `ExecuteAsync` after the run directory step starts. `Program` prints the message on stderr and exits with 3, although a container may have run and a pull request may exist. `record.json` is missing, so check `<DataRoot>/runs/<runId>/` and the remote |
-| The repository argument is not `<owner>/<name>` | `ExecuteAsync` throws `InvalidOperationException`, with the same result |
-| An exception after the run directory step starts | The record has `OrchestratorError` and the message, with both tokens replaced by `***` |
+| The repository argument is not `<owner>/<name>` | `ExecuteAsync` throws `InvalidOperationException` before anything is created. `Program` prints the message on stderr and exits with 3. No container, run id or record exists. |
+| Any other exception after the run directory step starts, such as a failed mirror fetch | The record has `OrchestratorError` and the message, with both tokens replaced by `***`. The workspace stays once it exists. |
 | The remote refuses the push | `BranchPusher.Push` throws, so the record has `OrchestratorError` and the workspace stays |
+| `RunRecordStore.Write` throws (for example `IOException` or `UnauthorizedAccessException`) after the run started | It is the only exception that escapes `ExecuteAsync` after the run directory step starts. `Program` prints the message on stderr and exits with 3, although a container may have run and a pull request may exist. `record.json` is missing, so check `<DataRoot>/runs/<runId>/` and the remote |
 
 ## Tests
 
