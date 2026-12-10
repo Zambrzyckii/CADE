@@ -13,7 +13,8 @@ runs in all, and opened two pull requests. What was checked, and what stage 1 sh
 ## Quick start
 
 Everything runs on Linux from the repository root. [Setup](docs/operations/setup.md) has the details and the
-expected output of every step.
+expected output of the checks, the proxy and the run, and [Sandbox image](docs/architecture/sandbox-image.md) has
+those of the image build.
 
 1. Install Docker with the compose plugin, the .NET 10 SDK, a global git identity and a logged-in GitHub CLI.
 2. Create `~/.config/apss/secrets.env` with mode 600, holding `CLAUDE_CODE_OAUTH_TOKEN` and `APSS_GITHUB_TOKEN`, as
@@ -38,8 +39,9 @@ expected output of every step.
    scripts/check-egress.sh
    ```
 
-6. Run one task. The target repository needs a folder `harness/projects/<name>/` with its `CLAUDE.md`, where
-   `<name>` is the repository name in lower case, as [Harness](docs/architecture/harness.md) describes.
+6. Run one task. APSS needs the file `harness/projects/<name>/CLAUDE.md` with the rules for the target repository,
+   where `<name>` is that repository's name in lower case, as [Harness](docs/architecture/harness.md) describes.
+   `harness/projects/claushh/` is the one for Claushh.
 
    ```bash
    dotnet run --project src/Apss.Worker -- run-once --repo <owner>/<name> --task <task file> --base main
