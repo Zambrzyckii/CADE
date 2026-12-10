@@ -107,8 +107,8 @@ restarted with `docker compose -f deploy/compose.yaml restart apss-proxy` after 
 - The proxy needs a few seconds after `docker compose up` before it answers. `scripts/check-egress.sh` repeats
   its first probe every 2 seconds. It checks the 30 second deadline only between probes, and one probe may take up
   to 10 seconds, so the wait can reach about 40 seconds before the script reports anything.
-- The bridge `br-apss-sandbox` has no IPv4 address, but it has an IPv6 link-local address (`fe80::`), which Docker
-  assigns on its own. `scripts/check-egress.sh` asks the host only for IPv4 addresses. A sandbox container cannot use
+- The bridge `br-apss-sandbox` has no IPv4 address, but it has an IPv6 link-local address (`fe80::`), which the
+  kernel assigns on its own. `scripts/check-egress.sh` asks the host only for IPv4 addresses. A sandbox container cannot use
   that address while IPv6 is disabled on its `eth0`. On this PC the command
   `docker run --rm --pull=never --label apss.role=probe --network apss-sandbox --entrypoint cat apss/sandbox:2.1.340 /proc/sys/net/ipv6/conf/all/disable_ipv6`
   prints `0`, but `all` is not what decides. The file for `eth0` reads `1`, `/proc/net/if_inet6` lists only the
@@ -120,9 +120,9 @@ restarted with `docker compose -f deploy/compose.yaml restart apss-proxy` after 
 - The proxy filters by destination host name and does not inspect the traffic. Inside an allowed host the
   agent can send anything, which is the residual risk recorded in ADR 0006.
 - `registry.npmjs.org` is both the restore host and the publish channel of npm, and the proxy cannot tell a download
-  from a `PUT` inside the tunnel. A compromised agent that holds an npm token could publish a package. APSS passes
-  no npm token into the sandbox, so the agent would first have to find one in the target repository. This stays a residual risk
-  until the sandbox restores through a read-only registry mirror.
+  from a `PUT` inside the tunnel. An injected agent can be given an npm token of the attacker's own, and then `npm publish`
+  sends data out of the sandbox to an account the attacker controls. The risk is exfiltration. This stays a residual
+  risk until the sandbox restores through a read-only registry mirror.
 
 ## Tests
 

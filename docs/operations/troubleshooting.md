@@ -127,13 +127,14 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
 - Symptom: none yet, and the point is to keep it that way. A failed run keeps its workspace, and the agent wrote the
   `.git/config` there. A `git status`, a git-aware shell prompt or an IDE opened in that directory would run its
   `core.fsmonitor`, `core.pager` or a hook as you, where the secrets file is readable.
-- Fix: `RunOnce` calls `Workspaces.HideAgentGit` for every kept workspace, which renames the `.git` entry (a
-  directory, a file or a symlink, and it never follows a link) to `.git.untrusted`. If the rename fails, the outcome
-  stays and the message is added to `Error` of the record and `Program` prints a warning on stderr. Never run git in a kept
-  workspace or in `.git.untrusted`, and delete the workspace after you looked at it. Tests
-  `Failed_agent_keeps_workspace_and_records_AgentFailed`, `Commit_with_a_secret_is_not_pushed` and the
-  `HideAgentGit_*` tests. A `.git` directory in a subfolder that the agent created is not renamed, so the same warning
-  covers the whole workspace.
+- Fix: `RunOnce` calls `Workspaces.HideAgentGit` for every kept workspace, which renames the top-level `.git` entry
+  (a directory, a file or a symlink, and it never follows a link) to `.git.untrusted`. That removes only the most
+  obvious trigger. The agent can plant a bare repository layout (`HEAD`, `objects/`, `refs/`, `config`) at the
+  workspace root or in any folder, and host git reads its config. The protection is the rule never to run git or
+  open a git-aware tool anywhere in a kept workspace, and to delete the workspace after you looked at it. If the
+  rename fails, the outcome stays, the message is added to `Error` of the record and `Program` prints a warning on
+  stderr with the workspace path. Tests `Failed_agent_keeps_workspace_and_records_AgentFailed`,
+  `Commit_with_a_secret_is_not_pushed` and the `HideAgentGit_*` tests.
 
 ### An agent-written `MERGE_HEAD` adds a second parent to the commit
 

@@ -56,7 +56,10 @@ commit, the run id and the task id.
 `Workspaces.HideAgentGit(workspace)` renames the workspace's `.git` entry to `.git.untrusted`. `RunOnce` calls it for
 every workspace it keeps, that is after `TimedOut`, `AgentFailed` and `OrchestratorError` while the directory still
 exists. A kept workspace is meant to be read by the owner, and a git command there would run the `core.fsmonitor`,
-`core.pager` or hook the agent wrote into `.git/config`. The entry is renamed without following it, so a directory,
+`core.pager` or hook the agent wrote into `.git/config`. The rename removes only that most obvious trigger. The agent
+can plant a bare repository layout (`HEAD`, `objects/`, `refs/`, `config`) at the workspace root or in any folder, and
+host git discovers it and reads its config. The protection is the rule never to run git or open a git-aware tool
+anywhere in a kept workspace. The entry is renamed without following it, so a directory,
 a gitfile and a symbolic link are moved as they are, a dangling link included. The agent runs as the host user, so it can make the workspace root read-only. `HideAgentGit` first gives the owner write
 and execute permission on the root. An entry the agent left at `.git.untrusted` is deleted first, without following a
 link, and when it is a directory the owner gets read, write and execute permission on it and on every directory inside
@@ -168,7 +171,7 @@ branch. The token is the owner's fine-grained token ([ADR 0009](../decisions/000
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `Push` throws `InvalidOperationException` naming the reference and the message |
 | The branch is not under `agent/`, or is exactly `agent/` | `AgentRefs.EnsureAgentRef` throws `InvalidOperationException` before any network call |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the temporary repository |
-| A run keeps its workspace | `.git` is renamed to `.git.untrusted`. Never run git in a kept workspace, because git there would run the agent's `core.fsmonitor`, `core.pager` or hooks on the host. A `.git` the agent created in a subfolder is not renamed |
+| A run keeps its workspace | the top-level `.git` is renamed to `.git.untrusted`, which removes only the most obvious trigger. The agent can plant a bare repository layout at the root or in any folder, and host git reads its config. Never run git or open a git-aware tool anywhere in a kept workspace, because it would run the agent's `core.fsmonitor`, `core.pager` or hooks on the host |
 | The rename of `.git` fails | the outcome is unchanged, `Error` of the record names the failure (after an earlier message, if there is one) and `Program` prints a warning on stderr with the workspace path |
 
 ## Tests

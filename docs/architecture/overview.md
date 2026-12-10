@@ -78,8 +78,10 @@ and `stderr.log`. See [Run records](run-records.md).
 | Push and pull request succeed | `PullRequestOpened` with the URL | deleted |
 | Any other exception after the run directory step starts, except a failed `RunRecordStore.Write` | `OrchestratorError` with the exception message | kept once it exists, so a failed mirror fetch or clone leaves none |
 
-Before the record is written, `RunOnce` renames the `.git` of every kept workspace to `.git.untrusted`, so no git
-command run there by mistake reads the agent's config. See [Git delivery](git-delivery.md).
+Before the record is written, `RunOnce` renames the top-level `.git` of every kept workspace to `.git.untrusted`. That
+removes only the most obvious trigger, because the agent can plant a bare repository layout anywhere in the
+workspace. The protection is the rule never to run git or open a git-aware tool in a kept workspace. If the rename
+fails, `Program` prints a warning on stderr. See [Git delivery](git-delivery.md).
 
 The command exits with 0 for `PullRequestOpened` and `NoChanges` and with 1 for the rest. [Setup](../operations/setup.md)
 shows the output.
@@ -91,7 +93,7 @@ shows the output.
 | The secrets file, the task file or a harness file is invalid, or Docker cannot name the image | `ExecuteAsync` throws, `Program` prints the message on stderr and exits with 3. No container, run id or record exists. |
 | The repository argument is not `<owner>/<name>` | `ExecuteAsync` throws `InvalidOperationException` before anything is created. `Program` prints the message on stderr and exits with 3. No container, run id or record exists. |
 | Any other exception after the run directory step starts, such as a failed mirror fetch | The record has `OrchestratorError` and the message, with both tokens replaced by `***`. The workspace stays once it exists. |
-| Ctrl+C or SIGTERM while the command runs | `Program` cancels the token passed to `ExecuteAsync`. `AgentRunner` removes the container, the record has `OrchestratorError` with `The operation was canceled.` and the command exits with 1. Before the run directory step, the cancellation instead reaches `Program` and exits with 3. |
+| Ctrl+C or SIGTERM while the command runs | `Program` cancels the token passed to `ExecuteAsync`. `AgentRunner` removes the container, the record has `OrchestratorError` with `The operation was canceled.` and the command exits with 1. A cancel during the input checks (the image id) reaches `Program`, which exits with 3 and writes no record. A mirror fetch, a clone and a push are not interrupted, so a cancel during them takes effect at the next step. A cancel after the push leaves the pushed `agent/` branch and no pull request. |
 | The remote refuses the push | `BranchPusher.Push` throws, so the record has `OrchestratorError` and the workspace stays |
 | `RunRecordStore.Write` throws (for example `IOException` or `UnauthorizedAccessException`) after the run started | It is the only exception that escapes `ExecuteAsync` after the run directory step starts. `Program` prints the message on stderr and exits with 3, although a container may have run and a pull request may exist. `record.json` is missing, so check `<DataRoot>/runs/<runId>/` and the remote |
 

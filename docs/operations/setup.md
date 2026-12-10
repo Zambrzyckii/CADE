@@ -122,23 +122,29 @@ record: /home/<user>/.local/share/apss/runs/document-agent-branches-202612101200
 | 2 | The options are missing, repeated or unknown |
 | 3 | An exception stopped the command, and its message is on stderr. Either an input check failed and nothing ran (the secrets file, the task file, the repository name, the harness files, Docker not naming the image, the configuration), or `RunRecordStore.Write` failed after the run started, so a container may have run, a pull request may exist and `record.json` is missing |
 
-Ctrl+C and SIGTERM stop a run cleanly. The worker removes the container `apss-run-<runId>`, hides the workspace's
-`.git` and writes a record with `OrchestratorError` and the message `The operation was canceled.`, then exits with 1.
-A push that is already running is not interrupted. SIGKILL cannot be handled, and after it the container keeps
-running until you remove it with `docker rm -f apss-run-<runId>`.
+Ctrl+C and SIGTERM cancel the run. Once the run directory exists, the worker removes the container
+`apss-run-<runId>`, hides the workspace's `.git` and writes a record with `OrchestratorError` and the message
+`The operation was canceled.`, then exits with 1. A mirror fetch, a clone and a push are not interrupted, so the cancel
+takes effect at the next step. A cancel after the push leaves the pushed `agent/` branch and no pull request. A cancel
+during the input checks (the image id) exits with 3 and writes no record. SIGKILL cannot be handled, and after it the
+container keeps running until you remove it with `docker rm -f apss-run-<runId>`. The same cases are in the failure
+modes table of [Overview](../architecture/overview.md).
 
 The run directory is `<DataRoot>/runs/<runId>/`, by default `~/.local/share/apss/runs/<runId>/`. It holds
 `record.json`, `transcript.jsonl` and `stderr.log`, described in [Run records](../architecture/run-records.md). The
 record is missing only when `RunRecordStore.Write` itself fails, which exits with 3. A run that ends in `AgentFailed`
 or `TimedOut` keeps its workspace in `<DataRoot>/workspaces/<runId>/`, so you can look at what the agent left. An
 `OrchestratorError` keeps it only when the workspace already existed, so a failed mirror fetch or clone leaves none.
-Before it writes the record, the worker renames the workspace's `.git` entry to
-`.git.untrusted`, so the agent's git config and hooks cannot run on its own.
+Before it writes the record, the worker renames the workspace's top-level `.git` entry to
+`.git.untrusted`. That removes only the most obvious trigger.
 
-Never run git in a kept workspace, and never open one in an IDE or a shell prompt that runs git. The agent wrote the
-`.git` there, and `core.fsmonitor`, `core.pager` or a hook in it would run on your machine, where the secrets file is
-readable. Inspect the files with a plain viewer, and delete the workspace when you are done. The renamed
-`.git.untrusted` is still agent-written content, so run no git command on it either.
+Never run git in a kept workspace, and never open one in an IDE or a shell prompt that runs git, at the root or in any
+folder. The agent wrote the files there, and it can plant a bare repository layout (`HEAD`, `objects/`, `refs/` and
+`config`) that host git discovers and reads. A `core.fsmonitor`, `core.pager` or hook in its config would run on your
+machine, where the secrets file is readable. Inspect the files with a plain viewer, and delete the workspace when you
+are done. The renamed `.git.untrusted` is agent-written content too, so run no git command on it either. If the
+rename fails, the worker prints `warning: the kept workspace '<path>' still has a .git entry` on stderr, and the
+failure is in `Error` of the record. Treat that workspace the same way.
 
 To check a transcript for a token before you publish it, run `scripts/scan-transcript.sh <file>`. It reads the secrets
 file, prints `secret found: <KEY>` or `secret found: sk-ant- pattern` and exits with 1, and it prints `clean <file>`
