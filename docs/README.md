@@ -11,6 +11,7 @@ decisions are recorded as ADRs in `decisions/`.
 - [Harness](architecture/harness.md)
 - [Egress proxy](architecture/egress-proxy.md)
 - [Sandbox runtime](architecture/sandbox-runtime.md)
+- [Agent run](architecture/agent-run.md)
 - [Testing](architecture/testing.md)
 
 ## Operations
