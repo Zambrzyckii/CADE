@@ -46,8 +46,8 @@ flowchart LR
 | `api.anthropic.com` | Claude API, listed on the Claude Code network-config page |
 | `claude.ai` | Sign-in and token refresh, listed on the same page |
 | `platform.claude.com` | Sign-in and token refresh, listed on the same page |
-| `.nuget.org` | NuGet. The leading dot covers `api.nuget.org` and its CDN host, so the host is not listed twice, because Squid rejects a list that names a domain and its parent |
-| `registry.npmjs.org` | npm |
+| `api.nuget.org` | NuGet restore. It is the only NuGet host that run F used. `www.nuget.org`, the push endpoint, is not on the list, so a compromised agent cannot publish a package there. A leading dot is not used for the same reason, because `.nuget.org` would allow `www.nuget.org` too |
+| `registry.npmjs.org` | npm restore, which stage 0 needs. The same host takes `npm publish`, see the residual risk below |
 
 The `-n` option makes `dstdomain` compare only the host name from the request. Without it Squid does a reverse
 DNS lookup when the target is an IP address, and an IP whose PTR record names an allowed host would pass. With
@@ -82,7 +82,7 @@ A host is added to `deploy/squid.conf` only when a run failed without it and the
 - A host on the Claude Code network-config page, namely `api.anthropic.com`, `claude.ai`, `claude.com`,
   `platform.claude.com`, `downloads.claude.ai`, `mcp-proxy.anthropic.com`,
   `http-intake.logs.us5.datadoghq.com` and `browser-intake-us5-datadoghq.com`.
-- A NuGet or npm registry host.
+- A NuGet or npm host that restore needs. The push endpoint of a registry (`www.nuget.org` for NuGet) is never added.
 
 Any other host needed by a failed run is the owner's decision. Every host added later gets a line in the
 Allowlist table above, naming the run that needed it. Squid reads the file at start, so the proxy is
@@ -109,6 +109,10 @@ restarted with `docker compose -f deploy/compose.yaml restart apss-proxy` after 
 - A sandbox started without the proxy variables cannot reach any host, including the allowed ones.
 - The proxy filters by destination host name and does not inspect the traffic. Inside an allowed host the
   agent can send anything, which is the residual risk recorded in ADR 0006.
+- `registry.npmjs.org` is both the restore host and the publish channel of npm, and the proxy cannot tell a download
+  from a `PUT` inside the tunnel. A compromised agent that holds an npm token could publish a package. APSS passes
+  no npm token into the sandbox, so the agent would first have to find one in the target repository. This stays a residual risk
+  until the sandbox restores through a read-only registry mirror.
 
 ## Tests
 
