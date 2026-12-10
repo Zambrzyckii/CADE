@@ -12,6 +12,7 @@ decisions are recorded as ADRs in `decisions/`.
 - [Egress proxy](architecture/egress-proxy.md)
 - [Sandbox runtime](architecture/sandbox-runtime.md)
 - [Agent run](architecture/agent-run.md)
+- [Git delivery](architecture/git-delivery.md)
 - [Testing](architecture/testing.md)
 
 ## Operations
