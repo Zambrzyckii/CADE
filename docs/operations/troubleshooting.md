@@ -129,7 +129,7 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
   `core.fsmonitor`, `core.pager` or a hook as you, where the secrets file is readable.
 - Fix: `RunOnce` calls `Workspaces.HideAgentGit` for every kept workspace, which renames the `.git` entry (a
   directory, a file or a symlink, and it never follows a link) to `.git.untrusted`. If the rename fails, the outcome
-  stays and the message is in `Error` of the record, when `Error` is otherwise empty. Never run git in a kept
+  stays and the message is added to `Error` of the record and `Program` prints a warning on stderr. Never run git in a kept
   workspace or in `.git.untrusted`, and delete the workspace after you looked at it. Tests
   `Failed_agent_keeps_workspace_and_records_AgentFailed`, `Commit_with_a_secret_is_not_pushed` and the
   `HideAgentGit_*` tests. A `.git` directory in a subfolder that the agent created is not renamed, so the same warning

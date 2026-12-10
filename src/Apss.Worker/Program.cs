@@ -55,6 +55,15 @@ try
 
     var record = await new RunOnce(context).ExecuteAsync(request, cancellation.Token);
 
+    var keptWorkspace = Path.Combine(paths.Workspaces, record.RunId);
+    if (record.Outcome is not (RunOutcome.PullRequestOpened or RunOutcome.NoChanges)
+        && Directory.Exists(keptWorkspace)
+        && Workspaces.HasGitEntry(keptWorkspace))
+    {
+        Console.Error.WriteLine(
+            $"warning: the kept workspace '{keptWorkspace}' still has a .git entry. Never run git or open a git-aware tool there.");
+    }
+
     Console.WriteLine($"outcome: {record.Outcome}");
     if (record.PullRequest is not null)
     {

@@ -112,9 +112,8 @@ public sealed partial class RunOnce(RunOnceContext context)
         }
         catch (Exception exception)
         {
-            return string.IsNullOrEmpty(record.Error)
-                ? record with { Error = $"could not hide the workspace git directory: {exception.Message}" }
-                : record;
+            var failure = $"could not hide the workspace git directory: {exception.Message}";
+            return record with { Error = string.IsNullOrEmpty(record.Error) ? failure : $"{record.Error}. Also {failure}" };
         }
     }
 

@@ -57,9 +57,12 @@ commit, the run id and the task id.
 every workspace it keeps, that is after `TimedOut`, `AgentFailed` and `OrchestratorError` while the directory still
 exists. A kept workspace is meant to be read by the owner, and a git command there would run the `core.fsmonitor`,
 `core.pager` or hook the agent wrote into `.git/config`. The entry is renamed without following it, so a directory,
-a gitfile and a symbolic link are moved as they are, a dangling link included. An entry the agent left at
-`.git.untrusted` is deleted first, without following a link. A rename that fails does not change the outcome. It is
-written to `Error` of the record, and only when `Error` is empty.
+a gitfile and a symbolic link are moved as they are, a dangling link included. The agent runs as the host user, so it can make the workspace root read-only. `HideAgentGit` first gives the owner write
+and execute permission on the root. An entry the agent left at `.git.untrusted` is deleted first, without following a
+link, and when it is a directory the owner gets read, write and execute permission on it and on every directory inside
+it before the delete. A rename that still fails does not change the outcome. The failure is written to `Error` of the
+record, appended to the message that is already there. `Program` also prints a warning on stderr that names the
+workspace when a kept workspace still has a `.git` entry.
 
 #### Opening a workspace after the agent ran
 
@@ -166,7 +169,7 @@ branch. The token is the owner's fine-grained token ([ADR 0009](../decisions/000
 | The branch is not under `agent/`, or is exactly `agent/` | `AgentRefs.EnsureAgentRef` throws `InvalidOperationException` before any network call |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the temporary repository |
 | A run keeps its workspace | `.git` is renamed to `.git.untrusted`. Never run git in a kept workspace, because git there would run the agent's `core.fsmonitor`, `core.pager` or hooks on the host. A `.git` the agent created in a subfolder is not renamed |
-| The rename of `.git` fails | the outcome is unchanged and `Error` of the record names the failure, unless `Error` already has a message |
+| The rename of `.git` fails | the outcome is unchanged, `Error` of the record names the failure (after an earlier message, if there is one) and `Program` prints a warning on stderr with the workspace path |
 
 ## Tests
 
@@ -209,6 +212,8 @@ the "everything else" category of [Testing](testing.md).
 | `HideAgentGit_renames_a_symlink_without_following_it` | a symlink to a directory is moved as a link and its target is untouched |
 | `HideAgentGit_renames_a_dangling_symlink` | a link to a missing target is moved as a link |
 | `HideAgentGit_replaces_an_entry_the_agent_left_at_the_target_name` | a non-empty `.git.untrusted` directory made by the agent is replaced by the real `.git` |
+| `HideAgentGit_works_when_the_agent_made_the_workspace_root_read_only` | a workspace root with mode 555 is hidden |
+| `HideAgentGit_replaces_a_squatter_that_contains_a_read_only_directory` | a squatter `.git.untrusted` with read-only subdirectories is removed and `.git` is hidden |
 | `HideAgentGit_does_nothing_without_a_git_entry` | no `.git` means no change and no error |
 | `Push_ignores_remote_redirects_in_the_workspace_config` | an `insteadOf` entry in the workspace config does not move the push to the decoy repository |
 

@@ -44,10 +44,12 @@ public static class Workspaces
             return;
         }
 
+        AllowOwnerAccess(root, UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         if (EntryExists(target.FullName))
         {
             if (target.LinkTarget is null && Directory.Exists(target.FullName))
             {
+                AllowOwnerAccessRecursively(new DirectoryInfo(target.FullName));
                 Directory.Delete(target.FullName, recursive: true);
             }
             else
@@ -65,6 +67,8 @@ public static class Workspaces
             File.Move(source.FullName, target.FullName);
         }
     }
+
+    public static bool HasGitEntry(string workspacePath) => EntryExists(Path.Combine(workspacePath, ".git"));
 
     public static Repository OpenVerified(Workspace workspace)
     {
@@ -100,6 +104,32 @@ public static class Workspaces
         }
 
         return repo;
+    }
+
+    private static void AllowOwnerAccess(string directory, UnixFileMode required)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var mode = File.GetUnixFileMode(directory);
+        if ((mode & required) != required)
+        {
+            File.SetUnixFileMode(directory, mode | required);
+        }
+    }
+
+    private static void AllowOwnerAccessRecursively(DirectoryInfo directory)
+    {
+        AllowOwnerAccess(directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        foreach (var child in directory.EnumerateDirectories())
+        {
+            if (child.LinkTarget is null)
+            {
+                AllowOwnerAccessRecursively(child);
+            }
+        }
     }
 
     private static bool EntryExists(string path) =>

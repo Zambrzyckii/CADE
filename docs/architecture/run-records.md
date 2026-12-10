@@ -79,7 +79,7 @@ enum is written as its name, for example `"outcome": "NoChanges"`.
 | `Duration` | How long the run took, written as a `TimeSpan` string |
 | `Outcome` | One of the outcomes below |
 | `PullRequest` | The URL of the pull request, or `null` |
-| `Error` | The error message when the outcome is `OrchestratorError`, or `null`. For a kept workspace whose `.git` could not be renamed, it holds that failure when nothing else is set. It never holds a secret value |
+| `Error` | The error message when the outcome is `OrchestratorError`, or `null`. For a kept workspace whose `.git` could not be renamed, it holds that failure, after an earlier message when there is one. It never holds a secret value |
 
 `SessionId`, `Subtype`, `IsError`, `NumTurns` and `TotalCostUsd` have the same meaning as the fields of
 `SessionStarted` and `RunFinished` in [Agent run](agent-run.md).

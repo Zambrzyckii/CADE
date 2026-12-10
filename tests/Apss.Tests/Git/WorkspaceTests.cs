@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.Versioning;
 using Apss.Worker.Git;
 using LibGit2Sharp;
 
@@ -248,5 +249,56 @@ public sealed class WorkspaceTests : IDisposable
         Workspaces.HideAgentGit(ws);
 
         Assert.False(Path.Exists(Path.Combine(ws.Path, Workspaces.HiddenGitName)));
+    }
+
+    [Fact]
+    [SupportedOSPlatform("linux")]
+    public void HideAgentGit_works_when_the_agent_made_the_workspace_root_read_only()
+    {
+        var ws = CreateWorkspace();
+        const UnixFileMode readOnly = UnixFileMode.UserRead | UnixFileMode.UserExecute
+            | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+        File.SetUnixFileMode(ws.Path, readOnly);
+        try
+        {
+            Workspaces.HideAgentGit(ws);
+
+            Assert.False(Directory.Exists(Path.Combine(ws.Path, ".git")));
+            Assert.True(File.Exists(Path.Combine(ws.Path, Workspaces.HiddenGitName, "HEAD")));
+        }
+        finally
+        {
+            File.SetUnixFileMode(ws.Path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    [SupportedOSPlatform("linux")]
+    public void HideAgentGit_replaces_a_squatter_that_contains_a_read_only_directory()
+    {
+        var ws = CreateWorkspace();
+        var squatter = Path.Combine(ws.Path, Workspaces.HiddenGitName);
+        var inner = Path.Combine(squatter, "inner", "deep");
+        Directory.CreateDirectory(inner);
+        File.WriteAllText(Path.Combine(inner, "file"), "x");
+        const UnixFileMode readOnly = UnixFileMode.UserRead | UnixFileMode.UserExecute;
+        File.SetUnixFileMode(inner, readOnly);
+        File.SetUnixFileMode(Path.Combine(squatter, "inner"), readOnly);
+        File.SetUnixFileMode(squatter, readOnly);
+        try
+        {
+            Workspaces.HideAgentGit(ws);
+
+            Assert.False(Directory.Exists(Path.Combine(ws.Path, ".git")));
+            Assert.True(File.Exists(Path.Combine(squatter, "HEAD")));
+            Assert.False(Directory.Exists(Path.Combine(squatter, "inner")));
+        }
+        finally
+        {
+            foreach (var path in new[] { inner, Path.Combine(squatter, "inner"), squatter }.Where(Directory.Exists))
+            {
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
     }
 }
