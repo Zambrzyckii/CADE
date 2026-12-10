@@ -160,7 +160,7 @@ the timeout source is cancelled and the caller's token is not. The result then h
 `CancellationToken.None`. Docker.DotNet throws at once for a token that is already cancelled, and the container of
 a timed-out run would stay behind.
 
-#### Configuration
+## Configuration
 
 `AgentRunnerOptions` holds the settings that are the same for every run.
 
@@ -180,7 +180,7 @@ a timed-out run would stay behind.
 `AgentRunRequest` holds what differs per run, which is `RunId`, `Prompt`, `Workspace`, `OAuthToken`,
 `TranscriptPath` and `StderrPath`.
 
-#### Failure modes
+## Failure modes
 
 | Situation | What happens |
 |---|---|

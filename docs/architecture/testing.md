@@ -65,8 +65,9 @@ leaves nothing behind. `AgentRunnerTests` are the exception, because `AgentRunne
 
 ### Fake Claude
 
-`AgentRunnerTests` run the agent runner against `apss/fake-claude:test`, so they use no real token and no network.
-The image is built by `scripts/build-test-images.sh` from `tests/Apss.Tests/FakeClaude/`.
+`AgentRunnerTests` run the agent runner against `apss/fake-claude:test`, so they use no real token and make no
+outbound calls. The containers still join the network `apss-sandbox`. The image is built by
+`scripts/build-test-images.sh` from `tests/Apss.Tests/FakeClaude/`.
 
 The `Dockerfile` starts `FROM apss/sandbox:2.1.340`, so the fake agent runs in the same environment as the real one.
 It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the two scenario
