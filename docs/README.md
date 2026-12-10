@@ -13,11 +13,13 @@ decisions are recorded as ADRs in `decisions/`.
 - [Sandbox runtime](architecture/sandbox-runtime.md)
 - [Agent run](architecture/agent-run.md)
 - [Git delivery](architecture/git-delivery.md)
+- [Run records](architecture/run-records.md)
 - [Testing](architecture/testing.md)
 
 ## Operations
 
 - [Setup](operations/setup.md)
+- [Configuration](operations/configuration.md)
 
 ## Decisions
 
