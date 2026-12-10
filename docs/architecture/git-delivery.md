@@ -4,7 +4,8 @@
 
 This page describes the host-side git pieces of a run. A bare mirror keeps a local copy of the target repository,
 and a fresh workspace is cloned from it for each run. The sandbox mounts that workspace and the agent edits files
-in it. The code is in `src/Apss.Worker/Git/`. Committing and pushing the result are not part of this page.
+in it. After the sandbox is gone, the orchestrator turns the workspace into one commit, pushes the agent branch and
+opens or reuses a pull request. The code is in `src/Apss.Worker/Git/` and `src/Apss.Worker/Delivery/`.
 
 ## How it works
 
@@ -14,6 +15,10 @@ flowchart LR
     M -->|file:// clone| W[Workspace]
     W -->|mounted at /workspace| S[Sandbox]
     W -->|OpenVerified| O[Orchestrator]
+    O -->|CommitAll| C[One commit]
+    C -->|fetch| T[Temporary bare repository]
+    T -->|force push| R[Remote agent branch]
+    R -->|OpenOrReuseAsync| P[Pull request]
 ```
 
 ### Mirror
@@ -67,18 +72,87 @@ way of redirecting git.
 Both paths are compared as full paths with a trailing directory separator. The caller disposes the returned
 `Repository`.
 
+### Commit
+
+`WorkspaceCommitter.CommitAll(workspace, message, author)` turns the workspace into one commit. It runs after the
+sandbox container is removed (`AgentRunner` removes it in a `finally` block). `OpenVerified` is verify-then-open,
+so its checks hold only while nothing else can write the workspace.
+
+1. `Workspaces.OpenVerified(workspace)` opens the repository, or throws `InvalidOperationException` and nothing
+   is changed.
+2. `refs/heads/<workspace.Branch>` is set to `workspace.BaseCommit`, creating it when the agent deleted it, and `HEAD`
+   is pointed at it. The index and the working tree are not touched. This folds every commit the agent made, and it
+   undoes a checkout of another branch, because the files stay as the agent left them.
+3. `Commands.Stage(repo, "*")` stages every change that git does not ignore, deletions included.
+4. When the index has no difference from the tree of the base commit, `CommitAll` returns `null` and `HEAD` stays at
+   the base commit. Otherwise `repo.Commit(message, author, author)` makes the commit with the same signature as author
+   and committer, and the method returns its sha.
+
+The author comes from `GitIdentity.Read(repositoryPath, when)`. It builds the signature from the repository's
+effective git config, local first and then global, and throws `InvalidOperationException` with
+`git user.name and user.email must be set` when either value is missing. The sandbox holds no identity, so the one
+commit of a run carries the owner's name ([ADR 0014](../decisions/0014-orchestrator-makes-the-only-commit.md),
+[ADR 0009](../decisions/0009-owner-identity-and-fine-grained-token.md)). The agent's own `.git` is untrusted, which
+is why step 1 comes first ([ADR 0019](../decisions/0019-workspace-git-metadata-is-untrusted.md)).
+
+### Push
+
+`BranchPusher.Push(workspace, remoteUrl)` publishes the agent branch. The constructor takes an optional LibGit2Sharp
+`CredentialsHandler`.
+
+1. `AgentRefs.EnsureAgentRef(workspace.Branch)` throws `InvalidOperationException` unless the branch starts with
+   `agent/` and has at least one character after it. This runs before anything else, so a push outside `agent/`
+   never reaches the network ([ADR 0008](../decisions/0008-orchestrator-pushes.md)).
+2. `Workspaces.OpenVerified(workspace)` runs once more and its repository is disposed at once.
+3. A temporary bare repository is created with `Directory.CreateTempSubdirectory("apss-push-")`. It gets the remote
+   `workspace` with the workspace path and fetches `+refs/heads/<branch>:refs/heads/<branch>` from it.
+4. The remote `origin` is added with `remoteUrl`, and the same refspec is pushed with the leading `+`, so the push is
+   forced. Forcing is safe because the branch belongs to the agent, and a rerun of a task replaces its earlier
+   commit.
+5. The temporary directory is deleted in a `finally` block.
+
+The push never goes through the workspace's own repository, because the agent can write its `.git/config`. A
+`url.<base>.insteadOf` entry there would redirect the push, and the GitHub token with it, to another host. The
+temporary repository has a config that only the orchestrator wrote, so nothing from the workspace plays a part in
+the push ([ADR 0019](../decisions/0019-workspace-git-metadata-is-untrusted.md)). LibGit2Sharp runs no git hooks,
+filter drivers or `core.fsmonitor`, so the worker never starts the `git` CLI on a workspace.
+
+`AgentRefs.ForTask(taskId)` builds the branch name `agent/<taskId>`, and `AgentRefs.Prefix` is `agent/`. The
+credentials handler is passed to `PushOptions.CredentialsProvider`, and `null` means no credentials, which is enough
+for a local remote.
+
+### Pull request
+
+`IPullRequestOpener.OpenOrReuseAsync(draft, ct)` returns the URL of a pull request. `PullRequestDraft` carries the
+owner, the repository, the head branch, the base branch, the title and the body. `GitHubPullRequestOpener(token)` is
+the implementation, and it uses Octokit with the `apss` product header and the token as credentials.
+
+1. It lists open pull requests with `PullRequest.GetAllForRepository(owner, repo, request)`. The request filters on
+   state `Open`, on the head `<owner>:<head>` and on the base branch.
+2. When the list is not empty, it returns the `HtmlUrl` of the first pull request, and nothing is created.
+3. Otherwise it calls `PullRequest.Create(owner, repo, new NewPullRequest(title, head, base) { Body = body })` and
+   returns the `HtmlUrl` of the new pull request.
+
+Reuse by head and base keeps a rerun of a task on the same pull request, because the force push already updated its
+branch. The token is the owner's fine-grained token ([ADR 0009](../decisions/0009-owner-identity-and-fine-grained-token.md)).
+
 ## Failure modes
 
 | Situation | Result |
 |---|---|
 | `<workspacesRoot>/<runId>` already exists | `Create` throws `InvalidOperationException` before it clones |
 | The agent replaces `.git` with a file or a symlink, sets `core.worktree`, adds alternates or `commondir`, or links an entry inside `.git` | `OpenVerified` throws `InvalidOperationException` |
+| `CommitAll` finds no difference from the base commit | it returns `null` and `HEAD` stays at the base commit |
+| The agent commits, deletes `agent/<taskId>` or checks out another branch | `CommitAll` resets the branch to the base commit and commits once on it |
+| `user.name` or `user.email` is not set | `GitIdentity.Read` throws `InvalidOperationException` |
+| The branch is not under `agent/`, or is exactly `agent/` | `AgentRefs.EnsureAgentRef` throws `InvalidOperationException` before any network call |
+| The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the temporary repository |
 
 ## Tests
 
-`tests/Apss.Tests/Git/` needs no Docker and no network. Every test builds its repositories with `TempRepo` in
-`tests/Apss.Tests/Support/` under a temporary directory, so these tests belong to the "everything else" category of
-[Testing](testing.md).
+`tests/Apss.Tests/Git/` and `tests/Apss.Tests/Delivery/` need no Docker and no network. Every test builds its
+repositories with `TempRepo` in `tests/Apss.Tests/Support/` under a temporary directory, so these tests belong to
+the "everything else" category of [Testing](testing.md).
 
 | Test | What it proves |
 |---|---|
@@ -96,7 +170,25 @@ Both paths are compared as full paths with a trailing directory separator. The c
 | `OpenVerified_rejects_alternates` | an `alternates` file is refused |
 | `OpenVerified_rejects_commondir` | a `commondir` file with a relative path to another repository is refused |
 | `OpenVerified_rejects_a_symlink_inside_git` | `.git/objects` replaced by a symlink to another repository's objects is refused |
+| `Reads_identity_from_repository_config` | `GitIdentity.Read` returns the local `user.name` and `user.email` |
+| `Non_agent_branches_are_rejected` | `main`, `feature/x`, `agentx/1` and `agent/` are refused |
+| `Agent_branch_is_accepted` | `agent/t1` passes `EnsureAgentRef` |
+| `ForTask_builds_the_agent_branch` | `ForTask("t1")` is `agent/t1` |
+| `All_changes_become_one_commit_by_the_given_author` | a changed and a new file make one commit on the base commit with the given author, committer and message |
+| `Agent_commits_are_folded_into_one_commit` | two commits made in the workspace end as one commit on the base commit |
+| `No_changes_returns_null_and_leaves_head_at_base` | an untouched workspace gives `null` and `HEAD` at the base commit |
+| `Commit_lands_on_the_agent_branch_after_the_agent_checked_out_another` | after a checkout of another branch the commit is on `agent/t1` and `HEAD` points at it |
+| `Commit_rejects_core_worktree_in_the_workspace_config` | `core.worktree` makes `CommitAll` throw and `agent/t1` stays at the base commit |
+| `Ignored_files_are_not_committed` | a file under an ignored `bin/` is left out and a plain file is committed |
+| `Push_outside_agent_refs_throws_before_any_network_call` | `main`, `feature/x` and `agentx/1` throw before any fetch or push |
+| `Agent_branch_is_force_pushed_to_a_local_bare_remote` | a push and a push after an amend both leave the remote branch at the workspace `HEAD` |
+| `Push_ignores_remote_redirects_in_the_workspace_config` | an `insteadOf` entry in the workspace config does not move the push to the decoy repository |
+
+`GitHubPullRequestOpener` has no automated test, because it talks to GitHub.
 
 ## Decisions
 
+- [ADR 0008. Only the orchestrator pushes, only `agent/` refs](../decisions/0008-orchestrator-pushes.md)
+- [ADR 0009. Owner identity on commits and PRs, fine-grained token without workflows](../decisions/0009-owner-identity-and-fine-grained-token.md)
+- [ADR 0014. The orchestrator makes the only commit of a run](../decisions/0014-orchestrator-makes-the-only-commit.md)
 - [ADR 0019. The agent-written `.git` is untrusted](../decisions/0019-workspace-git-metadata-is-untrusted.md)
