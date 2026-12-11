@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -u
 
-data_root="${XDG_DATA_HOME:-$HOME/.local/share}/apss"
-secrets_file="${XDG_CONFIG_HOME:-$HOME/.config}/apss/secrets.env"
+data_root="${XDG_DATA_HOME:-$HOME/.local/share}/cade"
+secrets_file="${XDG_CONFIG_HOME:-$HOME/.config}/cade/secrets.env"
 min_free_bytes=20000000000
 failed=0
 
@@ -46,7 +46,7 @@ if [ ! -f "$secrets_file" ]; then
 else
   missing=""
   grep -Eq '^CLAUDE_CODE_OAUTH_TOKEN=.+' "$secrets_file" 2>/dev/null || missing="CLAUDE_CODE_OAUTH_TOKEN"
-  grep -Eq '^APSS_GITHUB_TOKEN=.+' "$secrets_file" 2>/dev/null || missing="${missing:+$missing, }APSS_GITHUB_TOKEN"
+  grep -Eq '^CADE_GITHUB_TOKEN=.+' "$secrets_file" 2>/dev/null || missing="${missing:+$missing, }CADE_GITHUB_TOKEN"
   if [ -z "$missing" ]; then pass "secrets keys"; else fail "secrets keys" "missing or empty key $missing"; fi
 fi
 

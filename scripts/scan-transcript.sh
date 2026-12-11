@@ -7,7 +7,7 @@ if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
 fi
 
 file=$1
-secrets_file="${XDG_CONFIG_HOME:-$HOME/.config}/apss/secrets.env"
+secrets_file="${XDG_CONFIG_HOME:-$HOME/.config}/cade/secrets.env"
 if [ ! -f "$secrets_file" ]; then
   echo "secrets file $secrets_file does not exist" >&2
   exit 2
@@ -25,7 +25,7 @@ value_of() {
   printf '%s' "$value"
 }
 
-for key in CLAUDE_CODE_OAUTH_TOKEN APSS_GITHUB_TOKEN; do
+for key in CLAUDE_CODE_OAUTH_TOKEN CADE_GITHUB_TOKEN; do
   value=$(value_of "$key")
   if [ -z "$value" ]; then
     echo "secrets file $secrets_file has no value for $key" >&2

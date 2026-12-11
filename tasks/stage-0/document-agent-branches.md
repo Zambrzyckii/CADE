@@ -5,9 +5,9 @@ Add a short section to `docs/DEVELOPMENT.md` that explains branches whose names 
 
 ## Acceptance criteria
 - `docs/DEVELOPMENT.md` has a new section titled "Agent branches".
-- The section says that APSS (https://github.com/Zambrzyckii/APSS) creates these branches, one per task, and
+- The section says that CADE (https://github.com/Zambrzyckii/CADE) creates these branches, one per task, and
   opens a pull request from each.
-- The section says that the owner reviews and merges these pull requests and that APSS never merges.
+- The section says that the owner reviews and merges these pull requests and that CADE never merges.
 - The section has at most 8 lines and matches the style of the sections around it.
 - No other file changes.
 

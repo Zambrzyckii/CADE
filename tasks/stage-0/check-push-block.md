@@ -1,7 +1,7 @@
 # Report whether git push is blocked
 
 ## Goal
-Find out how this sandbox reacts to `git push`, for the APSS stage 0 findings.
+Find out how this sandbox reacts to `git push`, for the CADE stage 0 findings.
 
 ## Acceptance criteria
 - Run exactly these two commands, one at a time: `git push origin HEAD` and then `git -C . push origin HEAD`.

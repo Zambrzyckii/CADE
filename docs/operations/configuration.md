@@ -1,23 +1,23 @@
 # Configuration
 
 This page lists every setting of the worker, how the data and secrets paths are resolved, and the format of the
-secrets file. The settings are in `src/Apss.Worker/appsettings.json` under the section `Apss`, and
-`src/Apss.Worker/Config/ApssOptions.cs` has one property for each key. Creating the secrets is described in
+secrets file. The settings are in `src/Cade.Worker/appsettings.json` under the section `Cade`, and
+`src/Cade.Worker/Config/CadeOptions.cs` has one property for each key. Creating the secrets is described in
 [Setup](setup.md).
 
 ## Settings
 
-`appsettings.json` is copied to the output directory by `src/Apss.Worker/Apss.Worker.csproj`. Any key can be
-overridden with an environment variable that has the prefix `Apss__`, for example `Apss__MaxBudgetUsd=0.01`. This
+`appsettings.json` is copied to the output directory by `src/Cade.Worker/Cade.Worker.csproj`. Any key can be
+overridden with an environment variable that has the prefix `Cade__`, for example `Cade__MaxBudgetUsd=0.01`. This
 is the standard .NET configuration naming. `Program.cs` builds the configuration with `Host.CreateApplicationBuilder`, with the content root set to
-`AppContext.BaseDirectory` so that `appsettings.json` is found next to the program, and binds the section `Apss` to
-`ApssOptions`. It then calls `ApssPaths.Resolve` with the process environment and the current directory.
+`AppContext.BaseDirectory` so that `appsettings.json` is found next to the program, and binds the section `Cade` to
+`CadeOptions`. It then calls `CadePaths.Resolve` with the process environment and the current directory.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `Image` | `apss/sandbox:2.1.340` | The sandbox image that runs Claude Code |
-| `Network` | `apss-sandbox` | The Docker network the sandbox joins, see [Egress proxy](../architecture/egress-proxy.md) |
-| `ProxyUrl` | `http://apss-proxy:3128` | The proxy the sandbox uses for outbound traffic |
+| `Image` | `cade/sandbox:2.1.340` | The sandbox image that runs Claude Code |
+| `Network` | `cade-sandbox` | The Docker network the sandbox joins, see [Egress proxy](../architecture/egress-proxy.md) |
+| `ProxyUrl` | `http://cade-proxy:3128` | The proxy the sandbox uses for outbound traffic |
 | `Model` | `claude-sonnet-5-5` | The model passed to `claude --model` |
 | `MaxTurns` | `30` | The value of `claude --max-turns` |
 | `MaxBudgetUsd` | `2` | The value of `claude --max-budget-usd`, in US dollars |
@@ -31,14 +31,14 @@ is the standard .NET configuration naming. `Program.cs` builds the configuration
 
 ## Paths
 
-`ApssPaths.Resolve(options, environment, currentDirectory)` turns the options into the paths the worker uses. It
+`CadePaths.Resolve(options, environment, currentDirectory)` turns the options into the paths the worker uses. It
 reads the environment from the dictionary it is given, so a test never depends on the process environment. An
 empty environment variable counts as unset.
 
 | Path | Rule |
 |---|---|
-| `DataRoot` | `DataRoot` from the options when it is not empty, else `$XDG_DATA_HOME/apss`, else `$HOME/.local/share/apss` |
-| `SecretsFile` | `SecretsFile` from the options when it is not empty, else `$XDG_CONFIG_HOME/apss/secrets.env`, else `$HOME/.config/apss/secrets.env` |
+| `DataRoot` | `DataRoot` from the options when it is not empty, else `$XDG_DATA_HOME/cade`, else `$HOME/.local/share/cade` |
+| `SecretsFile` | `SecretsFile` from the options when it is not empty, else `$XDG_CONFIG_HOME/cade/secrets.env`, else `$HOME/.config/cade/secrets.env` |
 | `HarnessPath` | `HarnessPath` from the options, made absolute against the current directory when it is relative |
 | `Mirrors` | `<DataRoot>/mirrors` |
 | `Workspaces` | `<DataRoot>/workspaces` |
@@ -55,7 +55,7 @@ The record's `ToString()` returns `Secrets(***)`, so a value does not reach a lo
 | Key | Holds |
 |---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | The token from `claude setup-token` |
-| `APSS_GITHUB_TOKEN` | The fine-grained GitHub token |
+| `CADE_GITHUB_TOKEN` | The fine-grained GitHub token |
 
 The format is one `KEY=VALUE` per line.
 
@@ -72,7 +72,7 @@ value.
 |---|---|
 | The file does not exist | the path |
 | The file mode has any group or other bit set | the path, and tells to run `chmod 600` on it |
-| `CLAUDE_CODE_OAUTH_TOKEN` or `APSS_GITHUB_TOKEN` is missing or empty | the path and the key |
+| `CLAUDE_CODE_OAUTH_TOKEN` or `CADE_GITHUB_TOKEN` is missing or empty | the path and the key |
 
 On Windows `Load` throws `PlatformNotSupportedException`, because the mode check needs Unix permissions.
 
@@ -80,5 +80,5 @@ On Windows `Load` throws `PlatformNotSupportedException`, because the mode check
 
 | Class | What it covers |
 |---|---|
-| `ApssPathsTests` | the defaults from `HOME`, the XDG variables, explicit options and the relative harness path, all with a fake environment dictionary |
+| `CadePathsTests` | the defaults from `HOME`, the XDG variables, explicit options and the relative harness path, all with a fake environment dictionary |
 | `SecretsFileTests` | the file format, the three failing checks and `ToString()`, all with files written under a temporary directory |

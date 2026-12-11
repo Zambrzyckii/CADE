@@ -3,7 +3,7 @@
 ## Purpose
 
 This page describes how the worker runs one Claude Code session in the sandbox and turns its output into events. The
-agent runs as `claude -p --output-format stream-json`. The code is in `src/Apss.Worker/Agent/`. `PromptRenderer`
+agent runs as `claude -p --output-format stream-json`. The code is in `src/Cade.Worker/Agent/`. `PromptRenderer`
 builds the prompt, `AgentRunner` starts the sandbox with it ([Sandbox runtime](sandbox-runtime.md)) and reads the
 lines, and `StreamJsonParser` gives each line a meaning.
 
@@ -102,8 +102,8 @@ claude -p <prompt> --output-format stream-json --verbose --model <Model> --max-t
 
 | Setting | Value |
 |---|---|
-| Container name | `apss-run-<RunId>` |
-| Label | `apss.run-id=<RunId>` |
+| Container name | `cade-run-<RunId>` |
+| Label | `cade.run-id=<RunId>` |
 | Environment | `CLAUDE_CODE_OAUTH_TOKEN`, `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy` and `http_proxy` (the last four are `ProxyUrl`), `NO_PROXY` and `no_proxy` (`localhost,127.0.0.1`) |
 | Workspace | `Workspace.Path`, mounted at `/workspace` |
 | Harness | `HarnessHostPath`, mounted at `/harness` read-only |
@@ -169,13 +169,13 @@ the timeout source is cancelled and the caller's token is not. The result then h
 a timed-out or cancelled run would stay behind.
 
 When `StartAsync` throws, the runner has no `SandboxHandle`. The cancellation may have hit `CreateContainerAsync` after
-the daemon created `apss-run-<RunId>` and before the call returned, so the container exists and nobody holds its id. The
+the daemon created `cade-run-<RunId>` and before the call returned, so the container exists and nobody holds its id. The
 runner then removes the container by its name, which Docker accepts in place of the id, and
 `DockerSandboxRuntime.RemoveAsync` ignores a container that does not exist. Any other failure of this removal, such as a
 daemon or socket error, is ignored too while the run did not time out, so the exception of `StartAsync` is the one the
 caller sees. After a timeout during `StartAsync` the run returns a `TimedOut` result and nothing else would report the
 failure, so a removal failure is thrown then. A container whose creation was still in flight at the daemon when the
-removal arrived is not covered, and the name `apss-run-<RunId>` then shows it in `docker ps -a`.
+removal arrived is not covered, and the name `cade-run-<RunId>` then shows it in `docker ps -a`.
 
 `Program` passes the token of a `CancellationTokenSource` that `Console.CancelKeyPress` (Ctrl+C) and SIGTERM cancel.
 Both handlers keep the process alive, so the `finally` block above runs, the container is removed and `RunOnce` writes a
@@ -214,7 +214,7 @@ already running ignores `ObjectDisposedException`, so a late signal never breaks
 
 ## Tests
 
-`tests/Apss.Tests/Agent/StreamJsonParserTests.cs` needs no Docker and carries no trait, so it belongs to the
+`tests/Cade.Tests/Agent/StreamJsonParserTests.cs` needs no Docker and carries no trait, so it belongs to the
 "everything else" category of [Testing](testing.md).
 
 | Test | What it proves |
@@ -225,7 +225,7 @@ already running ignores `ObjectDisposedException`, so a late signal never breaks
 | `Result_without_optional_fields_has_nulls` | a result without cost, duration and stop reason gives `null` for each |
 | `Noise_and_unknown_lines_yield_nothing` | an empty line, text, a cut-off line, an unknown type, a non-object root and a result without required fields give an empty list |
 
-`tests/Apss.Tests/Agent/PromptRendererTests.cs` needs no Docker either.
+`tests/Cade.Tests/Agent/PromptRendererTests.cs` needs no Docker either.
 
 | Test | What it proves |
 |---|---|
@@ -234,17 +234,17 @@ already running ignores `ObjectDisposedException`, so a late signal never breaks
 | `Placeholder_without_value_throws` | a placeholder with no value gives an `InvalidOperationException` |
 | `Value_without_placeholder_throws` | a value with no placeholder gives an `InvalidOperationException` |
 
-`tests/Apss.Tests/Agent/AgentRunnerCleanupTests.cs` needs no Docker. It uses a runtime whose `StartAsync` throws
+`tests/Cade.Tests/Agent/AgentRunnerCleanupTests.cs` needs no Docker. It uses a runtime whose `StartAsync` throws
 `OperationCanceledException`.
 
 | Test | What it proves |
 |---|---|
-| `Run_cancelled_during_create_removes_the_container_by_name_with_a_live_token` | with no handle, `RemoveAsync` gets `apss-run-<runId>` and a token that is not cancelled |
+| `Run_cancelled_during_create_removes_the_container_by_name_with_a_live_token` | with no handle, `RemoveAsync` gets `cade-run-<runId>` and a token that is not cancelled |
 | `Failing_removal_without_a_handle_does_not_replace_the_original_exception` | when that removal throws `IOException`, the caller still gets `OperationCanceledException` |
 | `Failing_removal_after_a_timeout_during_create_is_not_swallowed` | when the timeout fires during `StartAsync` and the removal throws `IOException`, the caller gets the `IOException` |
 
-`tests/Apss.Tests/Agent/AgentRunnerTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
-`apss/fake-claude:test` ([Fake Claude](testing.md#fake-claude)), so no real token is used.
+`tests/Cade.Tests/Agent/AgentRunnerTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
+`cade/fake-claude:test` ([Fake Claude](testing.md#fake-claude)), so no real token is used.
 
 | Test | What it proves |
 |---|---|

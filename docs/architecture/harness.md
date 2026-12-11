@@ -3,7 +3,7 @@
 ## Purpose
 
 The `harness/` folder holds everything that shapes a sandbox run and is not orchestrator code. It is part of
-the APSS repository.
+the CADE repository.
 
 ## How it works
 

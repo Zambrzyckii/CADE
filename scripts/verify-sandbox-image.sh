@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -u
 
-image=apss/sandbox:2.1.340
+image=cade/sandbox:2.1.340
 status=0
 
 probe() {
-  docker run --rm -i --pull=never --label apss.role=probe "$image" "$@"
+  docker run --rm -i --pull=never --label cade.role=probe "$image" "$@"
 }
 
 report() {

@@ -1,6 +1,6 @@
-# APSS
+# CADE
 
-APSS (automatic problem solving system) is a self-hosted harness that runs Claude Code in Docker sandboxes and
+CADE (Controlled Agent Development Engine) is a self-hosted harness that runs Claude Code in Docker sandboxes and
 turns tasks into pull requests. It gives the agent a fresh copy of the target repository behind an egress proxy,
 then pushes the result as an `agent/<task>` branch with a pull request that a person reviews and merges.
 
@@ -16,7 +16,7 @@ expected output of the checks, the proxy and the run, and [Sandbox image](docs/a
 those of the image build.
 
 1. Install Docker with the compose plugin, the .NET 10 SDK, a global git identity and a logged-in GitHub CLI.
-2. Create `~/.config/apss/secrets.env` with mode 600, holding `CLAUDE_CODE_OAUTH_TOKEN` and `APSS_GITHUB_TOKEN`, as
+2. Create `~/.config/cade/secrets.env` with mode 600, holding `CLAUDE_CODE_OAUTH_TOKEN` and `CADE_GITHUB_TOKEN`, as
    [Setup](docs/operations/setup.md#secrets) describes.
 3. Check the PC.
 
@@ -38,12 +38,12 @@ those of the image build.
    scripts/check-egress.sh
    ```
 
-6. Run one task. APSS needs the file `harness/projects/<name>/CLAUDE.md` with the rules for the target repository,
+6. Run one task. CADE needs the file `harness/projects/<name>/CLAUDE.md` with the rules for the target repository,
    where `<name>` is that repository's name in lower case, as [Harness](docs/architecture/harness.md) describes.
    `harness/projects/claushh/` is the one for Claushh.
 
    ```bash
-   dotnet run --project src/Apss.Worker -- run-once --repo <owner>/<name> --task <task file> --base main
+   dotnet run --project src/Cade.Worker -- run-once --repo <owner>/<name> --task <task file> --base main
    ```
 
    It prints the outcome, the pull request URL when one was opened, and the path of the run record.

@@ -1,6 +1,6 @@
-# APSS documentation
+# CADE documentation
 
-APSS (automatic problem solving system) is a self-hosted harness that runs Claude Code in Docker sandboxes and
+CADE (Controlled Agent Development Engine) is a self-hosted harness that runs Claude Code in Docker sandboxes and
 turns tasks into pull requests.
 
 ## Architecture

@@ -4,8 +4,8 @@
 
 This page describes what the worker stores about one run and how a run is identified. A run record is a JSON file
 with the outcome of the run and the versions of everything that took part, so a result can be traced back to the
-task, the image, the model and the harness. The code is in `src/Apss.Worker/Runs/`, `src/Apss.Worker/Tasks/` and
-`src/Apss.Worker/Git/HarnessSnapshot.cs`.
+task, the image, the model and the harness. The code is in `src/Cade.Worker/Runs/`, `src/Cade.Worker/Tasks/` and
+`src/Cade.Worker/Git/HarnessSnapshot.cs`.
 
 ## How it works
 
@@ -13,7 +13,7 @@ task, the image, the model and the harness. The code is in `src/Apss.Worker/Runs
 
 `RunIds.Create(taskId, clock)` returns `<taskId>-<UTC yyyyMMddHHmmss>`, for example `t1-20261210080910`. The
 timestamp comes from the `TimeProvider` it is given and is formatted with `CultureInfo.InvariantCulture`. The run
-id names the workspace directory (`Workspaces.Create`) and the container, `apss-run-<runId>` (`AgentRunner`).
+id names the workspace directory (`Workspaces.Create`) and the container, `cade-run-<runId>` (`AgentRunner`).
 
 ### Task file
 
@@ -60,8 +60,8 @@ enum is written as its name, for example `"outcome": "NoChanges"`.
 | `Repo` | The target repository as `<owner>/<name>` |
 | `BaseBranch` | The branch the workspace was cloned from |
 | `BaseCommit` | The commit of that branch the run started from |
-| `RepoCommit` | The commit of the APSS repository, from `HarnessSnapshot` |
-| `RepoDirty` | Whether the APSS repository had uncommitted changes |
+| `RepoCommit` | The commit of the CADE repository, from `HarnessSnapshot` |
+| `RepoDirty` | Whether the CADE repository had uncommitted changes |
 | `HarnessTree` | The tree hash of `harness/`, from `HarnessSnapshot` |
 | `HarnessDirty` | Whether `harness/` had uncommitted changes |
 | `ClaudeVersion` | The Claude Code version |
@@ -97,7 +97,7 @@ enum is written as its name, for example `"outcome": "NoChanges"`.
 ### Files of a run
 
 `RunOnce` ([Overview](overview.md)) creates one directory per run, `<DataRoot>/runs/<runId>/`, before it starts the
-agent. `ApssPaths.Runs` is `<DataRoot>/runs`. `RunRecordStore.Write` gets the directory and adds the file name
+agent. `CadePaths.Runs` is `<DataRoot>/runs`. `RunRecordStore.Write` gets the directory and adds the file name
 `RunRecordStore.FileName`. The runner gets the two other paths in `AgentRunRequest.TranscriptPath` and
 `AgentRunRequest.StderrPath`.
 
@@ -121,7 +121,7 @@ with the header `| Field | Value |`.
 |---|---|
 | Run | `RunId` |
 | Base commit | `BaseCommit` |
-| APSS commit | `RepoCommit`, followed by ` (dirty)` when `RepoDirty` is true |
+| CADE commit | `RepoCommit`, followed by ` (dirty)` when `RepoDirty` is true |
 | Harness tree | `HarnessTree`, followed by ` (dirty)` when `HarnessDirty` is true |
 | Claude Code | `ClaudeVersion` |
 | Model | `Model` |
@@ -145,7 +145,7 @@ pushed to a public repository.
 3. For each of them it searches the UTF-8 bytes of the path, and of the old path of a rename, for the UTF-8 bytes of
    the Claude token, then of the GitHub token, then of the text `sk-ant-`. A directory name is part of the path.
 4. It reads the full content of each file and runs the same search on its bytes.
-5. It returns the name of the first match, which is `CLAUDE_CODE_OAUTH_TOKEN`, `APSS_GITHUB_TOKEN` or
+5. It returns the name of the first match, which is `CLAUDE_CODE_OAUTH_TOKEN`, `CADE_GITHUB_TOKEN` or
    `sk-ant- pattern`, and returns `null` when nothing matches. It never returns or writes a value.
 
 The scan looks for the exact bytes of the values. It does not see a value that the agent encoded, split or
@@ -182,7 +182,7 @@ None of these tests needs Docker or the network. The tests of the secrets file a
 | `Body_has_task_text_and_run_table` | the body starts with the task and has the table rows, with the cost as `0.12` under the `pl-PL` culture |
 | `Missing_cost_shows_not_reported` | a `null` cost shows `not reported` |
 | `Token_value_in_a_new_file_is_found` | a new file with the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
-| `Token_value_in_a_file_name_is_found` | a new file whose name holds the GitHub token gives `APSS_GITHUB_TOKEN` |
+| `Token_value_in_a_file_name_is_found` | a new file whose name holds the GitHub token gives `CADE_GITHUB_TOKEN` |
 | `Token_value_in_a_directory_name_is_found` | a new file in a directory named like the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
 | `Sk_ant_pattern_in_a_modified_file_is_found` | a tracked file that gains `sk-ant-abc` gives `sk-ant- pattern` |
 | `Clean_commit_returns_null` | a commit without a secret gives `null` |

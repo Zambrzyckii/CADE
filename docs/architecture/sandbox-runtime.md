@@ -3,7 +3,7 @@
 ## Purpose
 
 The sandbox runtime starts one container for one run, hands back its output as lines, reports its exit code and
-removes it. The port is `ISandboxRuntime` in `src/Apss.Worker/Sandbox/` and `DockerSandboxRuntime` is its Docker
+removes it. The port is `ISandboxRuntime` in `src/Cade.Worker/Sandbox/` and `DockerSandboxRuntime` is its Docker
 adapter. The runtime knows nothing about Claude Code. It runs any image with any command, so the agent logic
 stays outside it.
 
@@ -52,12 +52,12 @@ sequenceDiagram
 |---|---|
 | Mount `/workspace` | `SandboxSpec.WorkspaceHostPath`, read-write |
 | Mount `/harness` | `SandboxSpec.HarnessHostPath`, read-only, only when the path is set |
-| Network | `SandboxSpec.Network`, in practice `apss-sandbox` (see [Egress proxy](egress-proxy.md)) |
+| Network | `SandboxSpec.Network`, in practice `cade-sandbox` (see [Egress proxy](egress-proxy.md)) |
 | Memory | `MemoryBytes`, and the swap limit is set to the same value, so the container cannot use swap |
 | CPU | `Cpus` converted to `NanoCPUs` (`Cpus` times one billion) |
 | Init process | on, so a Docker init process runs as PID 1 and reaps child processes |
 | Environment | each `SandboxSpec.Environment` entry as `KEY=VALUE` |
-| Labels | `SandboxSpec.Labels` plus `apss.role=sandbox` |
+| Labels | `SandboxSpec.Labels` plus `cade.role=sandbox` |
 | Name | `SandboxSpec.Name` |
 | TTY | off, so the daemon keeps stdout and stderr apart |
 
@@ -97,7 +97,7 @@ resolves the endpoint like the `docker` CLI does, from `DOCKER_HOST` first and t
 
 | Situation | What happens |
 |---|---|
-| The image is not on the host | `StartAsync` throws `DockerImageNotFoundException`. The adapter never pulls, which keeps a missing `apss/*` image from being replaced by a stranger's image of the same name. |
+| The image is not on the host | `StartAsync` throws `DockerImageNotFoundException`. The adapter never pulls, which keeps a missing `cade/*` image from being replaced by a stranger's image of the same name. |
 | The network does not exist | The container is created, and `StartContainerAsync` fails with a `DockerContainerNotFoundException` whose message names the network. The adapter removes the created container and rethrows. |
 | The Docker daemon is not reachable | `StartAsync` throws `HttpRequestException`. |
 | The command exits with a non-zero code | Not an error. `WaitAsync` returns the code and the caller decides. |
@@ -106,7 +106,7 @@ resolves the endpoint like the `docker` CLI does, from `DOCKER_HOST` first and t
 
 ## Tests
 
-`tests/Apss.Tests/Sandbox/DockerSandboxRuntimeTests.cs` runs real containers. The class carries
+`tests/Cade.Tests/Sandbox/DockerSandboxRuntimeTests.cs` runs real containers. The class carries
 `[Trait("Category", "Docker")]`, and [Testing](testing.md) says what it needs.
 
 | Test | What it proves |
@@ -114,5 +114,5 @@ resolves the endpoint like the `docker` CLI does, from `DOCKER_HOST` first and t
 | `Runs_command_and_streams_stdout_and_stderr_lines` | stdout and stderr lines arrive on the right stream, in order, and the exit code is 0 |
 | `Runs_with_given_limits_and_never_as_root` | the sandbox image reports the host's uid, and the container has the requested memory and CPU limits |
 | `Mounts_workspace_writable_and_harness_read_only` | a file written to `/workspace` appears on the host, and a write to `/harness` fails |
-| `Applies_labels_and_name` | the container has the given name, the given label and `apss.role=sandbox` |
+| `Applies_labels_and_name` | the container has the given name, the given label and `cade.role=sandbox` |
 | `Remove_stops_a_running_container_and_can_repeat` | a running container is removed and a second `RemoveAsync` does not throw |

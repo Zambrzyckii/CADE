@@ -10,7 +10,7 @@ output=$1
 deadline=$((SECONDS + 120))
 id=""
 while [ -z "$id" ]; do
-  id=$(docker ps -q --no-trunc --filter label=apss.role=sandbox | head -n 1)
+  id=$(docker ps -q --no-trunc --filter label=cade.role=sandbox | head -n 1)
   if [ -z "$id" ]; then
     if [ "$SECONDS" -ge "$deadline" ]; then
       echo "no sandbox container appeared within 120 seconds" >&2

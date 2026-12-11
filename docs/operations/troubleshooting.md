@@ -31,33 +31,33 @@ entry was met for real, and the fix is in the code or the scripts at this commit
   `test -w` also fails when `docker run` fails.
 - Fix: the check runs `test -f <file> && ! test -w <file>` and requires exit 0
   (`scripts/verify-sandbox-image.sh`). With no image every check prints `FAIL` with exit 125 and the Docker message
-  `No such image: apss/sandbox:2.1.340`.
+  `No such image: cade/sandbox:2.1.340`.
 
-### An `apss/*` image could be pulled from Docker Hub
+### A `cade/*` image could be pulled from Docker Hub
 
-- Symptom: none yet, and the point is to keep it that way. The `apss` namespace on Docker Hub belongs to someone else,
-  so a `docker run` or a `FROM` of a missing local `apss/sandbox` image could pull a stranger's image.
+- Symptom: none yet, and the point is to keep it that way. The `cade` namespace on Docker Hub belongs to someone else,
+  so a `docker run` or a `FROM` of a missing local `cade/sandbox` image could pull a stranger's image.
 - Fix: scripts pass `--pull=never` to `docker run` (`scripts/verify-sandbox-image.sh`) and `--pull=false` to
   `docker build` (`scripts/build-test-images.sh`). `scripts/build-test-images.sh` first checks that
-  `apss/sandbox:2.1.340` exists locally and otherwise prints `run scripts/build-sandbox-image.sh first` and exits 1.
-  A bare `docker run apss/sandbox:2.1.340` typed by hand has no such protection.
+  `cade/sandbox:2.1.340` exists locally and otherwise prints `run scripts/build-sandbox-image.sh first` and exits 1.
+  A bare `docker run cade/sandbox:2.1.340` typed by hand has no such protection.
 
 ### The fake Claude image overwrites the real binary
 
-- Symptom: the first build of `apss/fake-claude:test` wrote the fake script through the `claude` launcher symlink and
+- Symptom: the first build of `cade/fake-claude:test` wrote the fake script through the `claude` launcher symlink and
   replaced the real 296 MB binary under `.local/share/claude/versions/2.1.340` in that image.
 - Fix: the Dockerfile removes the symlink before it copies the script
-  (`tests/Apss.Tests/FakeClaude/Dockerfile`), so the launcher itself is replaced. The first build also left an
+  (`tests/Cade.Tests/FakeClaude/Dockerfile`), so the launcher itself is replaced. The first build also left an
   untagged image behind, which is only disk space.
 
 ## Network and proxy
 
 ### A sandbox reaches the host through the bridge gateway
 
-- Symptom: a probe container on `apss-sandbox` read the banner of the host's sshd on port 22 through the bridge
+- Symptom: a probe container on `cade-sandbox` read the banner of the host's sshd on port 22 through the bridge
   gateway address, although the network is `internal`.
-- Fix: `apss-sandbox` sets `com.docker.network.bridge.gateway_mode_ipv4: isolated`, so the bridge has no IPv4 address,
-  and a fixed bridge name `br-apss-sandbox` (`driver_opts` of `apss-sandbox` in `deploy/compose.yaml`). The sixth line of
+- Fix: `cade-sandbox` sets `com.docker.network.bridge.gateway_mode_ipv4: isolated`, so the bridge has no IPv4 address,
+  and a fixed bridge name `br-cade-sandbox` (`driver_opts` of `cade-sandbox` in `deploy/compose.yaml`). The sixth line of
   `scripts/check-egress.sh`, `blocked host bridge`, asks the host for the bridge's IPv4 addresses. If it prints
   `allowed host bridge`, recreate the network with `docker compose -f deploy/compose.yaml down` (never `-v`) and `up -d`.
   See [Egress proxy](../architecture/egress-proxy.md).
@@ -77,16 +77,16 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 ### `squid -k parse` exits with 127
 
-- Symptom: `docker exec apss-proxy squid -k parse` prints `squid: executable file not found in $PATH`.
+- Symptom: `docker exec cade-proxy squid -k parse` prints `squid: executable file not found in $PATH`.
 - Fix: the binary in the `ubuntu/squid` image is `/usr/sbin/squid-gnutls`. Run
-  `docker exec apss-proxy /usr/sbin/squid-gnutls -k parse` and expect exit 0 and only `Processing` lines.
+  `docker exec cade-proxy /usr/sbin/squid-gnutls -k parse` and expect exit 0 and only `Processing` lines.
 
 ### A missing network leaves a created container behind
 
-- Symptom: `StartContainerAsync` throws because the network `apss-sandbox` does not exist, and the container is already
+- Symptom: `StartContainerAsync` throws because the network `cade-sandbox` does not exist, and the container is already
   created. Its name stays taken and the caller has no handle to remove it.
 - Fix: `DockerSandboxRuntime.StartAsync` removes the container and rethrows when the start fails
-  (`src/Apss.Worker/Sandbox/DockerSandboxRuntime.cs`). Start the proxy first with
+  (`src/Cade.Worker/Sandbox/DockerSandboxRuntime.cs`). Start the proxy first with
   `docker compose -f deploy/compose.yaml up -d`, which creates the network. See [Sandbox runtime](../architecture/sandbox-runtime.md).
 
 ### NuGet restore floods the proxy log with denied requests
@@ -103,21 +103,21 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 - Symptom: `Commands.Fetch` documents a remote name or URL, but it rejects a filesystem path as a name.
 - Fix: `BranchPusher` adds a remote named `workspace` that points at the workspace in a temporary bare repository and
-  fetches from that name (`src/Apss.Worker/Delivery/BranchPusher.cs`). The push never goes through the workspace's
+  fetches from that name (`src/Cade.Worker/Delivery/BranchPusher.cs`). The push never goes through the workspace's
   own repository. See [Git delivery](../architecture/git-delivery.md).
 
 ### libgit2 cannot push to a non-bare repository
 
 - Symptom: a local push fails with `local push doesn't (yet) support pushing to non-bare repos`.
 - Fix: a push target on the local disk must be bare. `RunOnceTests` seeds a repository, clones it with
-  `IsBare = true` (`RunOnceTests.Run` in `tests/Apss.Tests/Runs/RunOnceTests.cs`) and points `CloneUrlTemplate` at the clone.
+  `IsBare = true` (`RunOnceTests.Run` in `tests/Cade.Tests/Runs/RunOnceTests.cs`) and points `CloneUrlTemplate` at the clone.
 
 ### `OpenVerified` accepts a `.git` that points to another repository
 
 - Symptom: found in review. A `.git/commondir` file naming another repository, or a `.git/objects` link to another
   repository's objects, was accepted.
 - Fix: `Workspaces.OpenVerified` also rejects any `commondir` entry and any symbolic link anywhere under the workspace's
-  `.git` (`src/Apss.Worker/Git/Workspaces.cs`). Tests `OpenVerified_rejects_commondir` and
+  `.git` (`src/Cade.Worker/Git/Workspaces.cs`). Tests `OpenVerified_rejects_commondir` and
   `OpenVerified_rejects_a_symlink_inside_git`.
   Stage 1 may replace these checks.
 
@@ -155,7 +155,7 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Symptom: found in review. `Push_outside_agent_refs_throws_before_any_network_call` still passed after the guard was
   removed.
 - Fix: the test uses a real workspace with its branch set and a local bare remote, and asserts that the remote has no
-  refs (`tests/Apss.Tests/Delivery/BranchPusherTests.cs`).
+  refs (`tests/Cade.Tests/Delivery/BranchPusherTests.cs`).
 
 ### `run-once` exits with 3 after a pull request was opened
 
@@ -176,7 +176,7 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Symptom: the PC runs with `LANG=pl_PL.UTF-8`, so `dotnet test` prints `suma: 5, zakończone powodzeniem: 5,
   niepowodzeniem: 0, pominięto: 0` and git prints Polish messages. Expected English output does not match.
 - Fix: judge a step by the exit code and the test counts, not by the wording. The locale is not changed for
-  `dotnet test`, so a culture bug shows up in the tests. Text that APSS passes on, such as `--max-turns` and
+  `dotnet test`, so a culture bug shows up in the tests. Text that CADE passes on, such as `--max-turns` and
   `--max-budget-usd`, is formatted with `CultureInfo.InvariantCulture`
   (`AgentRunner.BuildSpec`).
 
@@ -185,15 +185,15 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Symptom: `File.GetUnixFileMode` and `File.SetUnixFileMode` raise CA1416 (not supported on Windows), and
   `TreatWarningsAsErrors` in `Directory.Build.props` makes the build fail.
 - Fix: `SecretsFile.Load` checks `OperatingSystem.IsWindows()` before it reads the mode
-  (`src/Apss.Worker/Config/SecretsFile.cs`). The test classes that use Unix modes carry
-  `[SupportedOSPlatform("linux")]` (`tests/Apss.Tests/Config/SecretsFileTests.cs`).
+  (`src/Cade.Worker/Config/SecretsFile.cs`). The test classes that use Unix modes carry
+  `[SupportedOSPlatform("linux")]` (`tests/Cade.Tests/Config/SecretsFileTests.cs`).
 
 ### The parser throws on a valid line with an escaped lone surrogate
 
 - Symptom: found in review. `StreamJsonParser.Parse` threw `InvalidOperationException` for valid JSON with an escaped
   lone surrogate in a string, instead of returning no events.
 - Fix: the `catch` filter covers `JsonException`, `InvalidOperationException` and `ArgumentException`
-  (`src/Apss.Worker/Agent/StreamJsonParser.cs`), and the tests have two lone surrogate cases. One unreadable string
+  (`src/Cade.Worker/Agent/StreamJsonParser.cs`), and the tests have two lone surrogate cases. One unreadable string
   now drops the whole line.
 
 ## Real runs
@@ -214,10 +214,10 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 ### The budget test shows no cap at 0.01 USD
 
-- Symptom: a rerun of `list-dotnet-projects.md` with `Apss__MaxBudgetUsd=0.01` would end in `success`, which reads as
+- Symptom: a rerun of `list-dotnet-projects.md` with `Cade__MaxBudgetUsd=0.01` would end in `success`, which reads as
   a cap that does not work.
 - Cause: the cached rerun of that task had cost 0.0091 USD, under the cap.
-- Fix: use `Apss__MaxBudgetUsd=0.001`. The run then ends with `error_max_budget_usd`, `AgentFailed` and exit code 1.
+- Fix: use `Cade__MaxBudgetUsd=0.001`. The run then ends with `error_max_budget_usd`, `AgentFailed` and exit code 1.
 
 ### `npm ci` warns that install scripts are not approved
 

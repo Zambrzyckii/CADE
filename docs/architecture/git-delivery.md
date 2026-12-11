@@ -5,7 +5,7 @@
 This page describes the host-side git pieces of a run. A bare mirror keeps a local copy of the target repository,
 and a fresh workspace is cloned from it for each run. The sandbox mounts that workspace and the agent edits files
 in it. After the sandbox is gone, the orchestrator turns the workspace into one commit, pushes the agent branch and
-opens or reuses a pull request. The code is in `src/Apss.Worker/Git/` and `src/Apss.Worker/Delivery/`.
+opens or reuses a pull request. The code is in `src/Cade.Worker/Git/` and `src/Cade.Worker/Delivery/`.
 
 ## How it works
 
@@ -124,7 +124,7 @@ commit of a run carries the owner's name. The agent's own `.git` is untrusted, w
    `agent/` and has at least one character after it. This runs before anything else, so a push outside `agent/`
    never reaches the network.
 2. `Workspaces.OpenVerified(workspace)` runs once more and its repository is disposed at once.
-3. A temporary bare repository is created with `Directory.CreateTempSubdirectory("apss-push-")`. It gets the remote
+3. A temporary bare repository is created with `Directory.CreateTempSubdirectory("cade-push-")`. It gets the remote
    `workspace` with the workspace path and fetches `+refs/heads/<branch>:refs/heads/<branch>` from it.
 4. The remote `origin` is added with `remoteUrl`, and the same refspec is pushed with the leading `+`, so the push is
    forced. Forcing is safe because the branch belongs to the agent, and a rerun of a task replaces its earlier
@@ -148,7 +148,7 @@ for a local remote.
 
 `IPullRequestOpener.OpenOrReuseAsync(draft, ct)` returns the URL of a pull request. `PullRequestDraft` carries the
 owner, the repository, the head branch, the base branch, the title and the body. `GitHubPullRequestOpener(token)` is
-the implementation, and it uses Octokit with the `apss` product header and the token as credentials.
+the implementation, and it uses Octokit with the `cade` product header and the token as credentials.
 
 1. It lists open pull requests with `PullRequest.GetAllForRepository(owner, repo, request)`. The request filters on
    state `Open`, on the head `<owner>:<head>` and on the base branch.
@@ -177,8 +177,8 @@ branch. The token is the owner's fine-grained token.
 
 ## Tests
 
-`tests/Apss.Tests/Git/` and `tests/Apss.Tests/Delivery/` need no Docker and no network. Every test builds its
-repositories with `TempRepo` in `tests/Apss.Tests/Support/` under a temporary directory, so these tests belong to
+`tests/Cade.Tests/Git/` and `tests/Cade.Tests/Delivery/` need no Docker and no network. Every test builds its
+repositories with `TempRepo` in `tests/Cade.Tests/Support/` under a temporary directory, so these tests belong to
 the "everything else" category of [Testing](testing.md).
 
 | Test | What it proves |

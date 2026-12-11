@@ -32,4 +32,4 @@ ENV PATH=/home/agent/.local/bin:$PATH \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 \
     DOTNET_NOLOGO=1
 WORKDIR /workspace
-LABEL apss.role=sandbox-image
+LABEL cade.role=sandbox-image

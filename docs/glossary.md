@@ -7,7 +7,7 @@
 | Handoff | A file in which a run records its state for the next run or the reviewer |
 | Policy gate | Deterministic rules applied to a run's diff before delivery |
 | Golden set | Past tasks with known success criteria, replayed to test harness changes |
-| APSS | Automatic problem solving system. The self-hosted harness in this repository that runs Claude Code in Docker sandboxes and turns tasks into pull requests |
+| CADE | Controlled Agent Development Engine. The self-hosted harness in this repository that runs Claude Code in Docker sandboxes and turns tasks into pull requests |
 | Run | One end-to-end execution of a task, from the task file to the delivered pull request or to a recorded outcome |
 | Run id | The identifier of a run, written `<task-id>-<UTC yyyyMMddHHmmss>` |
 | Run record | The stored result of a run, with its outcome and the data needed to reproduce it |

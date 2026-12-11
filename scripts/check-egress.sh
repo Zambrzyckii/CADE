@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -u
 
-proxy="http://apss-proxy:3128"
+proxy="http://cade-proxy:3128"
 image="curlimages/curl:8.24.0"
 
 probe() {
@@ -10,7 +10,7 @@ probe() {
   if [ "$use_proxy" = "yes" ]; then
     env_args=(-e "HTTPS_PROXY=$proxy" -e "https_proxy=$proxy")
   fi
-  docker run --rm --label apss.role=probe --network apss-sandbox "${env_args[@]}" \
+  docker run --rm --label cade.role=probe --network cade-sandbox "${env_args[@]}" \
     "$image" -s -o /dev/null --max-time 10 "$url" >/dev/null 2>&1
 }
 
@@ -32,7 +32,7 @@ actual="$(
   report "https://example.com" yes
   report "https://example.com" no
   report "https://1.1.1.1" no
-  if bridge_addr="$(ip -4 -o addr show dev br-apss-sandbox 2>/dev/null)" && [ -z "$bridge_addr" ]; then
+  if bridge_addr="$(ip -4 -o addr show dev br-cade-sandbox 2>/dev/null)" && [ -z "$bridge_addr" ]; then
     echo "blocked host bridge"
   else
     echo "allowed host bridge"

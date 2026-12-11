@@ -3,7 +3,7 @@
 ## Purpose
 
 This page follows one task through the `run-once` command and links the page of each part. `RunOnce` in
-`src/Apss.Worker/Runs/RunOnce.cs` wires the parts together, and `src/Apss.Worker/Program.cs` is the command line in
+`src/Cade.Worker/Runs/RunOnce.cs` wires the parts together, and `src/Cade.Worker/Program.cs` is the command line in
 front of it. Stage 0 runs one task file at a time and has no queue.
 
 ## How it works
@@ -99,15 +99,15 @@ shows the output.
 
 ## Tests
 
-`tests/Apss.Tests/Runs/RunOnceGuardTests.cs` uses `SpyRuntime`, which throws when a container is started, so it needs
-no Docker. `tests/Apss.Tests/Runs/RunOnceTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
-`apss/fake-claude:test`. It pushes to a bare repository in a temporary directory and opens no real pull request,
+`tests/Cade.Tests/Runs/RunOnceGuardTests.cs` uses `SpyRuntime`, which throws when a container is started, so it needs
+no Docker. `tests/Cade.Tests/Runs/RunOnceTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
+`cade/fake-claude:test`. It pushes to a bare repository in a temporary directory and opens no real pull request,
 because `RecordingOpener` stands in for GitHub. Both classes share `RunOnceFixture`, which is declared in
 `RunOnceGuardTests.cs`.
 
 | Test | What it proves |
 |---|---|
-| `Invalid_secrets_fail_before_any_container_starts` | a secrets file without `APSS_GITHUB_TOKEN` throws, no container starts and `<DataRoot>/runs` stays empty |
+| `Invalid_secrets_fail_before_any_container_starts` | a secrets file without `CADE_GITHUB_TOKEN` throws, no container starts and `<DataRoot>/runs` stays empty |
 | `Invalid_task_title_fails_before_any_container_starts` | a one word title throws with the same result |
 | `Missing_project_harness_fails_before_any_container_starts` | a repository whose project has no `CLAUDE.md` throws with the same result |
 | `Fake_success_ends_with_a_pull_request_and_a_record` | the outcome is `PullRequestOpened`, one draft goes out with the agent branch and the base `main`, the remote has `agent/<id>` with one commit over `main` by the given author, `record.json` reads back equal, the transcript has 5 lines and the workspace is gone |
