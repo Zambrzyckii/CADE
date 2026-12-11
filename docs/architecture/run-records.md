@@ -85,7 +85,7 @@ enum is written as its name, for example `"outcome": "NoChanges"`.
 | `Duration` | How long the run took, written as a `TimeSpan` string |
 | `Outcome` | One of the outcomes below |
 | `PullRequest` | The URL of the pull request, or `null` |
-| `Error` | The error message when the outcome is `OrchestratorError`, or `null`. For a kept workspace whose `.git` could not be renamed, it holds that failure, after an earlier message when there is one. It never holds a secret value |
+| `Error` | The error message when the outcome is `OrchestratorError`, or `null`. For a kept workspace whose `.git` could not be renamed, it holds that failure, after an earlier message when there is one. `RunOnce` passes the message of an exception through `SecretSet.Redact`, which replaces every loaded secret value with `***`. It never holds a secret value |
 
 `SessionId`, `Subtype`, `IsError`, `NumTurns` and `TotalCostUsd` have the same meaning as the fields of
 `SessionStarted` and `RunFinished` in [Agent run](agent-run.md).
@@ -141,18 +141,21 @@ is known.
 
 ### Secret scan
 
-`CommitSecretScan.Find(workspace, commitSha, secrets)` checks the agent's commit before it is pushed. The Claude
+`CommitSecretScan.Find(workspace, commitSha, needles)` checks the agent's commit before it is pushed. The Claude
 token is readable inside the sandbox, so an agent that was talked into writing it to a file would otherwise get it
-pushed to a public repository.
+pushed to a public repository. `RunOnce` builds the needles with `SecretScanPolicy.NeedlesFor(secrets)`. It gives one
+`SecretNeedle` for each loaded secret, in the order of `SecretSet.All`, with the key name as label, and then the text
+`sk-ant-` with the label `sk-ant- pattern`.
 
 1. It opens the workspace with `Workspaces.OpenVerified`.
 2. It compares the tree of `workspace.BaseCommit` with the tree of `commitSha` and takes every added, modified or
    renamed file. Binary files are included.
 3. For each of them it searches the UTF-8 bytes of the path, and of the old path of a rename, for the UTF-8 bytes of
-   the Claude token, then of the GitHub token, then of the text `sk-ant-`. A directory name is part of the path.
+   each needle in order. A directory name is part of the path.
 4. It reads the full content of each file and runs the same search on its bytes.
-5. It returns the name of the first match, which is `CLAUDE_CODE_OAUTH_TOKEN`, `CADE_GITHUB_TOKEN` or
-   `sk-ant- pattern`, and returns `null` when nothing matches. It never returns or writes a value.
+5. It returns the first matching `SecretNeedle`, whose label is `CLAUDE_CODE_OAUTH_TOKEN`, `CADE_GITHUB_TOKEN` or
+   `sk-ant- pattern`, and returns `null` when nothing matches. `RunOnce` writes only the label, as
+   `secret found in commit: <label>`. The `ToString()` of a `SecretNeedle` returns the label.
 
 The scan looks for the exact bytes of the values. It does not see a value that the agent encoded, split or
 transformed, so it is a last check and not a replacement for keeping the tokens out of reach.
@@ -170,8 +173,8 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 
 ## Tests
 
-None of these tests needs Docker or the network. The tests of the secrets file and the paths are listed in
-[Configuration](../operations/configuration.md).
+None of these tests needs Docker or the network. The tests of the secret types, the secrets file and the paths are listed in
+[Configuration](../operations/configuration.md) and [Testing](testing.md).
 
 | Test | What it proves |
 |---|---|

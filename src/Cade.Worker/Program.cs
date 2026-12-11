@@ -1,4 +1,7 @@
 using System.Runtime.InteropServices;
+using Cade.Adapters.ClaudeCode;
+using Cade.Adapters.GitHub;
+using Cade.Adapters.Local.Secrets;
 using Cade.Worker.Config;
 using Cade.Worker.Delivery;
 using Cade.Worker.Git;
@@ -57,6 +60,7 @@ try
     var context = new RunOnceContext(
         options,
         paths,
+        new SecretsFileStore(paths.SecretsFile, [new(ClaudeCodeSecretKeys.OAuthToken), new(GitHubSecretKeys.Token)]),
         new DockerSandboxRuntime(docker),
         token => new GitHubPullRequestOpener(token),
         when => GitIdentity.Read(

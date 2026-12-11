@@ -208,9 +208,9 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 - Symptom: `File.GetUnixFileMode` and `File.SetUnixFileMode` raise CA1416 (not supported on Windows), and
   `TreatWarningsAsErrors` in `Directory.Build.props` makes the build fail.
-- Fix: `SecretsFile.Load` checks `OperatingSystem.IsWindows()` before it reads the mode
-  (`src/Cade.Worker/Config/SecretsFile.cs`). The test classes that use Unix modes carry
-  `[SupportedOSPlatform("linux")]` (`tests/Cade.Tests/Config/SecretsFileTests.cs`).
+- Fix: `SecretsFileStore.Load` checks `OperatingSystem.IsWindows()` before it reads the mode
+  (`src/Cade.Adapters.Local/Secrets/SecretsFileStore.cs`). The test classes that use Unix modes carry
+  `[SupportedOSPlatform("linux")]` (`tests/Cade.Tests/Adapters/Local/SecretsFileStoreTests.cs`).
 
 ### The parser throws on a valid line with an escaped lone surrogate
 
@@ -227,9 +227,9 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Symptom: with `CLAUDE_CODE_OAUTH_TOKEN = "<token>"` (spaces around `=`, quoted value) in a file with mode `700`,
   `scripts/preflight.sh` printed `FAIL secrets file` and `FAIL secrets keys` while the worker loaded the file without error.
 - Cause: the script accepted only mode `600` or `400` and matched keys with a `grep` pattern that wanted `KEY=` at
-  the start of the line, while `SecretsFile` rejects only group or other bits and trims and unquotes.
-- Fix: `scripts/lib/secrets.sh` holds `read_secret` and `is_private_file`, which follow `SecretsFile.Parse` and
-  `SecretsFile.Load`. `scripts/preflight.sh` and `scripts/scan-transcript.sh` use them. The same file now gives `ok`
+  the start of the line, while `SecretsFileStore` rejects only group or other bits and `SecretsFileParser` trims and unquotes.
+- Fix: `scripts/lib/secrets.sh` holds `read_secret` and `is_private_file`, which follow `SecretsFileParser.Parse` and
+  `SecretsFileStore.Load`. `scripts/preflight.sh` and `scripts/scan-transcript.sh` use them. The same file now gives `ok`
   from the preflight and a normal load in the worker.
 
 ### Preflight fails on `secrets file` and `secrets keys`

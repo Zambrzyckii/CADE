@@ -1,5 +1,5 @@
 using System.Text;
-using Cade.Worker.Config;
+using Cade.Application.Delivery;
 using Cade.Worker.Git;
 using LibGit2Sharp;
 
@@ -7,9 +7,7 @@ namespace Cade.Worker.Delivery;
 
 public static class CommitSecretScan
 {
-    private const string AnthropicKeyPattern = "sk-ant-";
-
-    public static string? Find(Workspace workspace, string commitSha, Secrets secrets)
+    public static SecretNeedle? Find(Workspace workspace, string commitSha, IReadOnlyList<SecretNeedle> needles)
     {
         using var repo = Workspaces.OpenVerified(workspace);
         var baseCommit = repo.Lookup<Commit>(workspace.BaseCommit)
@@ -17,12 +15,7 @@ public static class CommitSecretScan
         var commit = repo.Lookup<Commit>(commitSha)
             ?? throw new InvalidOperationException($"Commit '{commitSha}' is missing from the workspace.");
 
-        (string Name, byte[] Needle)[] needles =
-        [
-            ("CLAUDE_CODE_OAUTH_TOKEN", Encoding.UTF8.GetBytes(secrets.ClaudeOAuthToken)),
-            ("CADE_GITHUB_TOKEN", Encoding.UTF8.GetBytes(secrets.GitHubToken)),
-            ("sk-ant- pattern", Encoding.UTF8.GetBytes(AnthropicKeyPattern)),
-        ];
+        var encoded = needles.Select(needle => (Needle: needle, Bytes: Encoding.UTF8.GetBytes(needle.Text))).ToArray();
 
         foreach (var change in repo.Diff.Compare<TreeChanges>(baseCommit.Tree, commit.Tree))
         {
@@ -31,8 +24,8 @@ public static class CommitSecretScan
                 continue;
             }
 
-            var inPath = Match(needles, Encoding.UTF8.GetBytes(change.Path))
-                ?? (change.Status == ChangeKind.Renamed ? Match(needles, Encoding.UTF8.GetBytes(change.OldPath)) : null);
+            var inPath = Match(encoded, Encoding.UTF8.GetBytes(change.Path))
+                ?? (change.Status == ChangeKind.Renamed ? Match(encoded, Encoding.UTF8.GetBytes(change.OldPath)) : null);
             if (inPath is not null)
             {
                 return inPath;
@@ -43,7 +36,7 @@ public static class CommitSecretScan
                 continue;
             }
 
-            if (Match(needles, Read(blob)) is { } inContent)
+            if (Match(encoded, Read(blob)) is { } inContent)
             {
                 return inContent;
             }
@@ -52,13 +45,13 @@ public static class CommitSecretScan
         return null;
     }
 
-    private static string? Match((string Name, byte[] Needle)[] needles, byte[] haystack)
+    private static SecretNeedle? Match((SecretNeedle Needle, byte[] Bytes)[] needles, byte[] haystack)
     {
-        foreach (var (name, needle) in needles)
+        foreach (var (needle, bytes) in needles)
         {
-            if (needle.Length > 0 && haystack.AsSpan().IndexOf(needle) >= 0)
+            if (bytes.Length > 0 && haystack.AsSpan().IndexOf(bytes) >= 0)
             {
-                return name;
+                return needle;
             }
         }
 

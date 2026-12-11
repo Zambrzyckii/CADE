@@ -1,4 +1,5 @@
-using Cade.Worker.Config;
+using Cade.Application.Delivery;
+using Cade.Domain.Secrets;
 using Cade.Worker.Delivery;
 using Cade.Worker.Git;
 using LibGit2Sharp;
@@ -10,7 +11,11 @@ public sealed class CommitSecretScanTests : IDisposable
     private static readonly Signature Author =
         new("Owner", "owner@example.invalid", new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
 
-    private static readonly Secrets Secrets = new("test-claude-token", "test-github-token");
+    private static readonly IReadOnlyList<SecretNeedle> Needles = SecretScanPolicy.NeedlesFor(new SecretSet(
+    [
+        new Secret(SecretKey.Parse("CLAUDE_CODE_OAUTH_TOKEN"), "test-claude-token"),
+        new Secret(SecretKey.Parse("CADE_GITHUB_TOKEN"), "test-github-token"),
+    ]));
 
     private readonly TempRepo _source = TempRepo.Create();
     private readonly TempDir _mirrors = new();
@@ -41,7 +46,7 @@ public sealed class CommitSecretScanTests : IDisposable
     {
         var sha = CommitFile("notes.txt", "token is test-claude-token ok");
 
-        Assert.Equal("CLAUDE_CODE_OAUTH_TOKEN", CommitSecretScan.Find(_workspace, sha, Secrets));
+        Assert.Equal("CLAUDE_CODE_OAUTH_TOKEN", CommitSecretScan.Find(_workspace, sha, Needles)?.Label);
     }
 
     [Fact]
@@ -49,7 +54,7 @@ public sealed class CommitSecretScanTests : IDisposable
     {
         var sha = CommitFile("README.md", "initial sk-ant-abc");
 
-        Assert.Equal("sk-ant- pattern", CommitSecretScan.Find(_workspace, sha, Secrets));
+        Assert.Equal("sk-ant- pattern", CommitSecretScan.Find(_workspace, sha, Needles)?.Label);
     }
 
     [Fact]
@@ -57,7 +62,7 @@ public sealed class CommitSecretScanTests : IDisposable
     {
         var sha = CommitFile("notes-test-github-token.txt", "clean content");
 
-        Assert.Equal("CADE_GITHUB_TOKEN", CommitSecretScan.Find(_workspace, sha, Secrets));
+        Assert.Equal("CADE_GITHUB_TOKEN", CommitSecretScan.Find(_workspace, sha, Needles)?.Label);
     }
 
     [Fact]
@@ -66,7 +71,7 @@ public sealed class CommitSecretScanTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_workspace.Path, "test-claude-token"));
         var sha = CommitFile(Path.Combine("test-claude-token", "notes.txt"), "clean content");
 
-        Assert.Equal("CLAUDE_CODE_OAUTH_TOKEN", CommitSecretScan.Find(_workspace, sha, Secrets));
+        Assert.Equal("CLAUDE_CODE_OAUTH_TOKEN", CommitSecretScan.Find(_workspace, sha, Needles)?.Label);
     }
 
     [Fact]
@@ -74,6 +79,6 @@ public sealed class CommitSecretScanTests : IDisposable
     {
         var sha = CommitFile("README.md", "changed");
 
-        Assert.Null(CommitSecretScan.Find(_workspace, sha, Secrets));
+        Assert.Null(CommitSecretScan.Find(_workspace, sha, Needles));
     }
 }

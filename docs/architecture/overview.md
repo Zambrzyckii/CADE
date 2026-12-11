@@ -57,12 +57,16 @@ would end up in a path, a refspec or a clone URL.
 | `AgentBranch` | `agent/` followed by at least one character. `AgentBranch.For` builds it from a `TaskId` |
 | `RunId` | `<task id>-<UTC yyyyMMddHHmmss>`, see [Run records](run-records.md) |
 
-`tests/Cade.Tests/Domain` holds one test class for each value object and for `TaskSpec`. `RepositoryIdTests` includes `Rejects_names_that_leave_the_mirror_root`,
+`tests/Cade.Tests/Domain` holds one test class for each identifier value object and for `TaskSpec`, and `SecretTests` and
+`SecretSetTests` for the secret types. `RepositoryIdTests` includes `Rejects_names_that_leave_the_mirror_root`,
 which refuses `.`, `..`, `test/.`, `test/..`, `a/b/c`, a name with a trailing newline, an empty owner or name, a space
 in the owner and `_` in the owner.
 
-**Secrets.** `SecretsFile.Load` reads the two tokens from a file that only the owner can access. The Claude token goes
-into the sandbox environment, the GitHub token is used by the orchestrator only. See
+**Secrets.** `SecretsFileStore` in `src/Cade.Adapters.Local/Secrets` implements the port `ISecretStore`. It reads the
+keys that `Program.cs` registers from a file that only the owner can access and returns them as a `SecretSet`.
+`RunOnce` takes the Claude token from the set with `ClaudeCodeSecretKeys.OAuthToken` and the GitHub token with
+`GitHubSecretKeys.Token`. The Claude token goes into the sandbox environment, the GitHub token is used by the
+orchestrator only. See
 [Configuration](../operations/configuration.md) and [Setup](../operations/setup.md).
 
 **Mirror and workspace.** `RepoMirror` keeps a bare copy of the target repository and `Workspaces.Create` clones a

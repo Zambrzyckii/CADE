@@ -54,27 +54,33 @@ the worker and both scripts to the same files.
 
 ## Secrets file
 
-`SecretsFile.Load(path)` reads the file and returns a `Secrets` record with `ClaudeOAuthToken` and `GitHubToken`.
-The record's `ToString()` returns `Secrets(***)`, so a value does not reach a log through string formatting.
+`ISecretStore.Load()` returns a `SecretSet` with one `Secret` for each key that was registered. `SecretsFileStore` in
+`Cade.Adapters.Local` implements the port for a file. Its constructor takes the path and the list of `RequiredSecret`,
+and `Program.cs` registers the two keys below. The key names are held by `ClaudeCodeSecretKeys` in
+`Cade.Adapters.ClaudeCode` and `GitHubSecretKeys` in `Cade.Adapters.GitHub`. A `SecretKey` accepts uppercase ASCII
+letters, digits and `_`, and starts with a letter. A `Secret` never has an empty value.
 
-| Key | Holds |
-|---|---|
-| `CLAUDE_CODE_OAUTH_TOKEN` | The token from `claude setup-token` |
-| `CADE_GITHUB_TOKEN` | The fine-grained GitHub token |
+The `ToString()` of a `Secret` returns `<KEY>(***)` and the one of a `SecretSet` returns `SecretSet(***)`, so a value
+does not reach a log through string formatting. `SecretSet.Redact` replaces every value in a text with `***`.
+
+| Key | Held by | Holds |
+|---|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | `ClaudeCodeSecretKeys.OAuthToken` | The token from `claude setup-token` |
+| `CADE_GITHUB_TOKEN` | `GitHubSecretKeys.Token` | The fine-grained GitHub token |
 
 The format is one `KEY=VALUE` per line.
 
 - Blank lines and lines that start with `#` are skipped, and so is a line without `=`.
 - The key is trimmed. The value is everything after the first `=`, trimmed, with one pair of surrounding double
   quotes removed.
-- Keys other than the two above are ignored.
+- Keys that were not registered are ignored.
 - When a key appears twice, the later line wins, also when the later value is empty.
 
 `scripts/preflight.sh` and `scripts/scan-transcript.sh` read the file through `read_secret` in
 `scripts/lib/secrets.sh`, which applies the same rules line by line, so the scripts and the worker accept and reject
 the same files. A value that is missing or empty counts as missing.
 
-`Load` throws `InvalidOperationException` when a check fails. The message names the file or the key and never a
+`Load` throws `InvalidInputException` when a check fails. The message names the file or the key and never a
 value.
 
 | Check | Message names |
@@ -93,4 +99,4 @@ On Windows `Load` throws `PlatformNotSupportedException`, because the mode check
 | Class | What it covers |
 |---|---|
 | `CadePathsTests` | the defaults from `HOME`, the XDG variables, explicit options and the relative harness path, all with a fake environment dictionary |
-| `SecretsFileTests` | the file format, the three failing checks and `ToString()`, all with files written under a temporary directory |
+| `SecretsFileStoreTests` | the file format, the three failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |

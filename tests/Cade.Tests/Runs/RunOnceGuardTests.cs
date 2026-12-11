@@ -1,4 +1,7 @@
 using System.Runtime.Versioning;
+using Cade.Adapters.ClaudeCode;
+using Cade.Adapters.GitHub;
+using Cade.Adapters.Local.Secrets;
 using Cade.Domain.Errors;
 using Cade.Worker.Config;
 using Cade.Worker.Runs;
@@ -54,6 +57,7 @@ internal sealed class RunOnceFixture : IDisposable
         Subject = new RunOnce(new RunOnceContext(
             options,
             Paths,
+            new SecretsFileStore(secretsFile, [new(ClaudeCodeSecretKeys.OAuthToken), new(GitHubSecretKeys.Token)]),
             runtime,
             token =>
             {
@@ -107,7 +111,7 @@ public sealed class RunOnceGuardTests : IDisposable
     {
         _fixture = new RunOnceFixture(_runtime, secrets: "CLAUDE_CODE_OAUTH_TOKEN=test-claude-token\n");
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+        var error = await Assert.ThrowsAsync<InvalidInputException>(
             () => _fixture.Subject.ExecuteAsync(_fixture.Request(), CancellationToken.None));
 
         Assert.Contains("CADE_GITHUB_TOKEN", error.Message);

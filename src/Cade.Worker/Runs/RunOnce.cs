@@ -1,6 +1,10 @@
 using System.Globalization;
+using Cade.Adapters.ClaudeCode;
+using Cade.Adapters.GitHub;
+using Cade.Application.Delivery;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
+using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Worker.Agent;
 using Cade.Worker.CommandLine;
@@ -21,7 +25,7 @@ public sealed class RunOnce(RunOnceContext context)
 
     private sealed record Prepared(
         TaskSpec Task,
-        Secrets Secrets,
+        SecretSet Secrets,
         RepositoryId Repository,
         BranchName BaseBranch,
         string ProjectInstructions,
@@ -31,7 +35,7 @@ public sealed class RunOnce(RunOnceContext context)
 
     public async Task<RunRecord> ExecuteAsync(RunOnceRequest request, CancellationToken ct)
     {
-        var secrets = SecretsFile.Load(context.Paths.SecretsFile);
+        var secrets = context.SecretStore.Load();
         var task = TaskFile.Read(request.TaskFilePath);
         var repository = RepositoryId.Parse(request.Repo);
         var baseBranch = BranchName.Parse(request.BaseBranch);
@@ -82,7 +86,7 @@ public sealed class RunOnce(RunOnceContext context)
 
             agent = await new AgentRunner(context.Runtime, AgentOptions(), context.Clock).RunAsync(
                 new AgentRunRequest(
-                    runId.Value, prompt, workspace, p.Secrets.ClaudeOAuthToken,
+                    runId.Value, prompt, workspace, p.Secrets.Get(ClaudeCodeSecretKeys.OAuthToken).Value,
                     Path.Combine(runDirectory, TranscriptFile), Path.Combine(runDirectory, StderrFile)),
                 ct);
 
@@ -90,7 +94,7 @@ public sealed class RunOnce(RunOnceContext context)
         }
         catch (Exception exception)
         {
-            record = Record(RunOutcome.OrchestratorError, error: Redact(exception.Message, p.Secrets));
+            record = Record(RunOutcome.OrchestratorError, error: p.Secrets.Redact(exception.Message));
         }
 
         record = HideKeptGit(workspace, record);
@@ -140,18 +144,18 @@ public sealed class RunOnce(RunOnceContext context)
             return record(RunOutcome.NoChanges);
         }
 
-        if (CommitSecretScan.Find(workspace, sha, p.Secrets) is { } secretName)
+        if (CommitSecretScan.Find(workspace, sha, SecretScanPolicy.NeedlesFor(p.Secrets)) is { } needle)
         {
-            return record(RunOutcome.OrchestratorError, error: $"secret found in commit: {secretName}");
+            return record(RunOutcome.OrchestratorError, error: $"secret found in commit: {needle.Label}");
         }
 
-        new BranchPusher((_, _, _) => new UsernamePasswordCredentials { Username = p.Repository.Owner, Password = p.Secrets.GitHubToken })
+        new BranchPusher((_, _, _) => new UsernamePasswordCredentials { Username = p.Repository.Owner, Password = p.Secrets.Get(GitHubSecretKeys.Token).Value })
             .Push(workspace, cloneUrl);
 
         var interim = record(RunOutcome.PullRequestOpened);
         var draft = new PullRequestDraft(
             p.Repository.Owner, p.Repository.Name, branch.Value, p.BaseBranch.Value, p.Task.Title.Value, PullRequestBody.Build(p.Task, interim));
-        var pullRequest = await context.OpenerFor(p.Secrets.GitHubToken).OpenOrReuseAsync(draft, ct);
+        var pullRequest = await context.OpenerFor(p.Secrets.Get(GitHubSecretKeys.Token).Value).OpenOrReuseAsync(draft, ct);
 
         Workspaces.Delete(workspace);
         return record(RunOutcome.PullRequestOpened, pullRequest);
@@ -179,9 +183,4 @@ public sealed class RunOnce(RunOnceContext context)
         var colon = image.LastIndexOf(':');
         return colon > image.LastIndexOf('/') ? image[(colon + 1)..] : image;
     }
-
-    private static string Redact(string message, Secrets secrets) =>
-        message
-            .Replace(secrets.ClaudeOAuthToken, "***", StringComparison.Ordinal)
-            .Replace(secrets.GitHubToken, "***", StringComparison.Ordinal);
 }
