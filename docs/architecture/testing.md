@@ -41,7 +41,7 @@ Docker tests start real containers. They never pull an image, because Docker.Dot
 | Needed | Created by |
 |---|---|
 | Image `cade/sandbox:2.1.340` | `scripts/build-sandbox-image.sh` |
-| Images `alpine:3.25.0` and `curlimages/curl:8.24.0` | `scripts/build-test-images.sh` |
+| Image `alpine:3.25.0` | `scripts/build-test-images.sh` |
 | Image `cade/fake-claude:test` | `scripts/build-test-images.sh`, which needs `cade/sandbox:2.1.340` first |
 | Network `cade-sandbox` | `docker compose -f deploy/compose.yaml up -d` |
 
@@ -50,6 +50,9 @@ inspects each image and the network `cade-sandbox`. When one is missing it throw
 that names the script above that creates it. An image whose name starts with `cade/sandbox` points to
 `scripts/build-sandbox-image.sh`, any other image to `scripts/build-test-images.sh`, and the network to the
 compose command.
+
+The image `curlimages/curl:8.24.0` is not used by any Docker test. Only `scripts/check-egress.sh` needs it, and
+`scripts/build-test-images.sh` pulls it for that script, which starts it with `--pull=never`.
 
 ### Support classes
 

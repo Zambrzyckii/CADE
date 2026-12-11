@@ -106,7 +106,8 @@ restarted with `docker compose -f deploy/compose.yaml restart cade-proxy` after 
 
 - The proxy needs a few seconds after `docker compose up` before it answers. `scripts/check-egress.sh` repeats
   its first probe every 2 seconds. It checks the 30 second deadline only between probes, and one probe may take up
-  to 10 seconds, so the wait can reach about 40 seconds before the script reports anything.
+  to 10 seconds, so the wait can reach about 40 seconds. At the deadline it prints
+  `the proxy did not answer within 30 seconds` on stderr and still runs every row of the table.
 - The bridge `br-cade-sandbox` has no IPv4 address, but it has an IPv6 link-local address (`fe80::`), which the kernel
   assigns on its own. `scripts/check-egress.sh` asks the host only for IPv4 addresses. A sandbox container cannot use
   that address while IPv6 is disabled on its `eth0`. On this PC the command `docker run --rm --pull=never --label
@@ -127,9 +128,29 @@ restarted with `docker compose -f deploy/compose.yaml restart cade-proxy` after 
 
 ## Tests
 
-`scripts/check-egress.sh` starts five short-lived `curlimages/curl:8.24.0` containers on `cade-sandbox`, each
-with `--rm` and the label `cade.role=probe`, and then asks the host about the bridge. It prints one line per
-probe and exits 1 unless the output is exactly these six lines.
+`scripts/check-egress.sh` runs one row per line of a table in `main`, and each row holds a URL, whether the probe uses
+the proxy, and the expected verdict. A probe is a short-lived `curlimages/curl:8.24.0` container on `cade-sandbox`
+with `--rm` and the label `cade.role=probe`. There are five probes, one container each, plus one more container for
+each attempt of the wait loop, which is one when the proxy already answers. The sixth row asks the host about the
+bridge. The script prints one line per row and exits 1 when any line differs from its expected verdict.
+
+A proxied probe sets the six variables the worker sets in a sandbox, `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy` and
+`http_proxy` to the proxy URL, and `NO_PROXY` and `no_proxy` to `localhost,127.0.0.1`. A probe without the proxy
+sets none of them. The image is started with `--pull=never`, so it must exist locally. `scripts/build-test-images.sh`
+pulls it.
+
+The verdict comes from the exit code of the container.
+
+| Exit code | Line |
+|---|---|
+| 0 | `allowed` |
+| 6, 7, 28 or 56 | `blocked`, for a host name that did not resolve, a failed connection (which includes the 403 the proxy gives a host off the list), a timeout and a reset connection |
+| any other, such as 125 when `docker run` fails | `error <url>: probe exited <code>`, with ` (no proxy)` after the URL for a probe without the proxy |
+
+An `error` line is never `blocked`, so a missing network, a missing image or a stopped Docker daemon cannot pass as a
+working proxy. Every line that differs from its expected verdict is also printed as `FAIL <line>` on stderr.
+
+The check passes when the output is exactly these six lines.
 
 | Line | What it proves |
 |---|---|
@@ -138,4 +159,4 @@ probe and exits 1 unless the output is exactly these six lines.
 | `blocked https://example.com` | a host that is not on the list is refused by the proxy |
 | `blocked https://example.com (no proxy)` | a sandbox that ignores the proxy cannot resolve a host name, so the request fails at name resolution |
 | `blocked https://1.1.1.1 (no proxy)` | a sandbox that ignores the proxy and uses a literal IP address still has no route out |
-| `blocked host bridge` | `ip -4 -o addr show dev br-cade-sandbox` succeeds on the host and prints nothing, so the bridge has no IPv4 address and no host service is reachable from the network over IPv4. Any IPv4 address on the bridge, or a missing bridge, prints `allowed host bridge` |
+| `blocked host bridge` | `ip -4 -o addr show dev br-cade-sandbox` succeeds on the host and prints nothing, so the bridge has no IPv4 address and no host service is reachable from the network over IPv4. Any IPv4 address on the bridge, or a missing bridge, prints `allowed host bridge`. The command runs on the machine that runs the script, which must be the Docker host |

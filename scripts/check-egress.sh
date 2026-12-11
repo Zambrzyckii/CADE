@@ -1,50 +1,98 @@
 #!/usr/bin/env bash
-set -u
+# Checks that the sandbox network reaches only the allowlisted hosts and that its bridge has no host IPv4 address.
+# Called by hand and by CI after docker compose -f deploy/compose.yaml up -d.
+# Exit codes: 0 every line matched, 1 a line differed or the shared values failed.
+set -uo pipefail
 
-proxy="http://cade-proxy:3128"
-image="curlimages/curl:8.24.0"
+# shellcheck source=scripts/lib/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=scripts/lib/docker.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/docker.sh"
 
-probe() {
-  local url="$1" use_proxy="$2"
-  local env_args=()
-  if [ "$use_proxy" = "yes" ]; then
-    env_args=(-e "HTTPS_PROXY=$proxy" -e "https_proxy=$proxy")
-  fi
-  docker run --rm --label cade.role=probe --network cade-sandbox "${env_args[@]}" \
-    "$image" -s -o /dev/null --max-time 10 "$url" >/dev/null 2>&1
+# Same value as NoProxy in src/Cade.Worker/Agent/AgentRunner.cs.
+readonly NO_PROXY_HOSTS="localhost,127.0.0.1"
+readonly CURL_TIMEOUT_SECONDS=10
+
+# The six variables the worker sets in a sandbox, so a proxied probe takes the same route as the agent.
+PROXY_ENV=()
+
+# run_curl_probe <docker-args...> -- <curl-args...>
+run_curl_probe() {
+  run_probe_container "$CURL_IMAGE" "$@"
 }
 
-report() {
-  local url="$1" use_proxy="$2" suffix=""
-  [ "$use_proxy" = "no" ] && suffix=" (no proxy)"
-  if probe "$url" "$use_proxy"; then echo "allowed $url$suffix"; else echo "blocked $url$suffix"; fi
+# Returns the exit code of the probe container, which is the exit code of curl when the container started.
+probe_exit_code() {
+  local url=$1 use_proxy=$2
+  local docker_args=(--network "$SANDBOX_NETWORK")
+  [ "$use_proxy" = yes ] && docker_args+=("${PROXY_ENV[@]}")
+  run_curl_probe "${docker_args[@]}" -- -s -o /dev/null --max-time "$CURL_TIMEOUT_SECONDS" "$url" >/dev/null 2>&1
 }
 
-deadline=$((SECONDS + 30))
-until probe "https://api.anthropic.com" yes; do
-  if [ "$SECONDS" -ge "$deadline" ]; then break; fi
-  sleep 2
-done
+probe_line() {
+  local url=$1 use_proxy=$2 label=$1 code
+  [ "$use_proxy" = no ] && label="$url (no proxy)"
+  probe_exit_code "$url" "$use_proxy"
+  code=$?
+  case $code in
+    0) echo "allowed $label" ;;
+    # 6 the host name did not resolve, 7 the connection failed, which includes the 403 the proxy
+    # gives a CONNECT to a host off the list, 28 the request timed out, 56 the connection was reset
+    # while receiving. Any other code, such as 125 from docker when the container never started,
+    # says nothing about the network, so it must not read as blocked.
+    6 | 7 | 28 | 56) echo "blocked $label" ;;
+    *) echo "error $label: probe exited $code" ;;
+  esac
+}
 
-actual="$(
-  report "https://api.anthropic.com" yes
-  report "https://registry.npmjs.org" yes
-  report "https://example.com" yes
-  report "https://example.com" no
-  report "https://1.1.1.1" no
-  if bridge_addr="$(ip -4 -o addr show dev br-cade-sandbox 2>/dev/null)" && [ -z "$bridge_addr" ]; then
+bridge_line() {
+  local addresses
+  # ip runs on this machine, so this machine must be the Docker host. Elsewhere it reads another bridge.
+  # When ip fails, for example because the bridge does not exist, the check cannot show that host
+  # ports are out of reach, so the line says allowed.
+  if addresses=$(ip -4 -o addr show dev "$SANDBOX_BRIDGE" 2>/dev/null) && [ -z "$addresses" ]; then
     echo "blocked host bridge"
   else
     echo "allowed host bridge"
   fi
-)"
+}
 
-expected="allowed https://api.anthropic.com
-allowed https://registry.npmjs.org
-blocked https://example.com
-blocked https://example.com (no proxy)
-blocked https://1.1.1.1 (no proxy)
-blocked host bridge"
+main() {
+  load_shared_values
+  PROXY_ENV=(
+    -e "HTTPS_PROXY=$PROXY_URL" -e "HTTP_PROXY=$PROXY_URL"
+    -e "https_proxy=$PROXY_URL" -e "http_proxy=$PROXY_URL"
+    -e "NO_PROXY=$NO_PROXY_HOSTS" -e "no_proxy=$NO_PROXY_HOSTS"
+  )
 
-echo "$actual"
-[ "$actual" = "$expected" ]
+  # url|proxy|expected verdict. The proxy column is yes, no, or host for the row that reads the bridge.
+  local rows=(
+    "https://api.anthropic.com|yes|allowed"
+    "https://registry.npmjs.org|yes|allowed"
+    "https://example.com|yes|blocked"
+    "https://example.com|no|blocked"
+    "https://1.1.1.1|no|blocked"
+    "host bridge|host|blocked"
+  )
+
+  local row url use_proxy expected line failed=0
+  IFS='|' read -r url use_proxy _ <<<"${rows[0]}"
+  wait_until 30 2 probe_exit_code "$url" "$use_proxy" || echo "the proxy did not answer within 30 seconds" >&2
+
+  for row in "${rows[@]}"; do
+    IFS='|' read -r url use_proxy expected <<<"$row"
+    if [ "$use_proxy" = host ]; then
+      line=$(bridge_line)
+    else
+      line=$(probe_line "$url" "$use_proxy")
+    fi
+    echo "$line"
+    if [ "${line%% *}" != "$expected" ]; then
+      echo "FAIL $line" >&2
+      failed=1
+    fi
+  done
+  return "$failed"
+}
+
+main "$@"

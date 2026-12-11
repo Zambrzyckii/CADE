@@ -74,7 +74,8 @@ docker compose -f deploy/compose.yaml up -d
 scripts/check-egress.sh
 ```
 
-The first start pulls `ubuntu/squid:7.2-26.04_stable` and the check pulls `curlimages/curl:8.24.0`. The check
+The first start pulls `ubuntu/squid:7.2-26.04_stable`. The check does not pull an image, so
+`curlimages/curl:8.24.0` must exist locally, and `scripts/build-test-images.sh` pulls it. The check
 waits for the proxy to answer, for about 30 seconds and up to about 40 when a probe is still running at the
 deadline. It then prints one line per probe and exits 1 unless the output is this.
 
@@ -159,9 +160,12 @@ number of arguments prints the usage line, a transcript that does not exist prin
 a missing secrets file or an empty value prints a message that names the file and the key. All three exit with 2.
 It never prints a value.
 
-To measure the memory of a sandbox, start `scripts/sample-memory.sh <output-file>` before the run. It waits up to 120
-seconds for a container labelled `cade.role=sandbox` and then reads `memory.peak` and the `oom_kill` count of its
-cgroup every second until the container is gone. It writes one line,
+To measure the memory of a sandbox, start `scripts/sample-memory.sh <output-file> [container-name]` before the run.
+It empties the output file first and exits 1 at once when the file cannot be written. It then waits up to 120
+seconds for a container labelled `cade.role=sandbox` and reads `memory.peak` and the `oom_kill` count of its
+cgroup every second until the container is gone. When more than one sandbox container is running and no name is given,
+the script exits 1 and names them. The container name selects one of them. A wrong number of arguments prints the usage line and
+exits 2. The script writes one line,
 `peak_bytes=<n> peak_mib=<n> oom_kill=<n> container=<name>`, to the output file. A non-zero `oom_kill` is the signal
 that the memory limit was hit. With `Init = true` the kernel usually kills the largest process of the container and
 not the whole container, so the exit code 137 is not a reliable signal. The script reads the cgroup v2 files under
