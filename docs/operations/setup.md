@@ -16,7 +16,7 @@ to check everything with `scripts/preflight.sh`.
 ## Secrets
 
 CADE reads two secrets from `~/.config/cade/secrets.env` (or `$XDG_CONFIG_HOME/cade/secrets.env`).
-`scripts/preflight.sh` opens the file and never prints a value. Do not paste a token into a chat, a command line or a commit. The file is outside the repository, which is public and must hold no secrets.
+`scripts/preflight.sh` and `scripts/scan-transcript.sh` open the file and never print a value. Do not paste a token into a chat, a command line or a commit. The file is outside the repository, which is public and must hold no secrets.
 
 1. Run `claude setup-token`. Store the token in the file as `CLAUDE_CODE_OAUTH_TOKEN=<token>`.
 2. Create a fine-grained personal access token on GitHub. Limit it to the repository `Zambrzyckii/Claushh` and
@@ -49,7 +49,9 @@ ok secrets file
 ok secrets keys
 ```
 
-A failing check prints `FAIL <check>: <reason>`.
+A failing check prints `FAIL <check>: <reason>`. The script reads the secrets file and the data root from the same
+settings as the worker, so `Cade__SecretsFile` and `Cade__DataRoot` also move the preflight, see
+[Configuration](configuration.md#paths).
 
 | Check | Passes when |
 |---|---|
@@ -59,8 +61,8 @@ A failing check prints `FAIL <check>: <reason>`.
 | `git identity` | the global `user.name` and `user.email` are both non-empty |
 | `gh auth` | `gh auth status` exits 0 |
 | `disk` | at least 20 GB are free on the filesystem of the data root, measured on its nearest existing ancestor |
-| `secrets file` | the file exists and its mode is `600` or `400` |
-| `secrets keys` | the file has a non-empty `CLAUDE_CODE_OAUTH_TOKEN` line and a non-empty `CADE_GITHUB_TOKEN` line |
+| `secrets file` | the file exists and its mode has no group bit and no other bit, so `600`, `400` and `700` pass and `640` fails |
+| `secrets keys` | `CLAUDE_CODE_OAUTH_TOKEN` and `CADE_GITHUB_TOKEN` each have a non-empty value, read with the rules in [Configuration](configuration.md#secrets-file) |
 
 ## Start the proxy
 
@@ -151,8 +153,11 @@ rename fails, the worker prints `warning: the kept workspace '<path>' still has 
 failure is in `Error` of the record. Treat that workspace the same way.
 
 To check a transcript for a token before you publish it, run `scripts/scan-transcript.sh <file>`. It reads the secrets
-file, prints `secret found: <KEY>` or `secret found: sk-ant- pattern` and exits with 1, and it prints `clean <file>`
-and exits with 0 otherwise. It never prints a value.
+file with the same rules as the worker and honours `Cade__SecretsFile`. It prints `secret found: <KEY>` or
+`secret found: sk-ant- pattern` and exits with 1, and it prints `clean <file>` and exits with 0 otherwise. A wrong
+number of arguments prints the usage line, a transcript that does not exist prints `file <path> does not exist`, and
+a missing secrets file or an empty value prints a message that names the file and the key. All three exit with 2.
+It never prints a value.
 
 To measure the memory of a sandbox, start `scripts/sample-memory.sh <output-file>` before the run. It waits up to 120
 seconds for a container labelled `cade.role=sandbox` and then reads `memory.peak` and the `oom_kill` count of its

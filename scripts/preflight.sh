@@ -1,53 +1,127 @@
 #!/usr/bin/env bash
-set -u
+# Checks that this PC can run CADE stage 0, one line per check.
+# Called by hand before the first run. Never prints a secret value.
+# Exit codes: 0 every check passed, 1 a check or the shared values failed, 2 wrong arguments.
+set -uo pipefail
 
-data_root="${XDG_DATA_HOME:-$HOME/.local/share}/cade"
-secrets_file="${XDG_CONFIG_HOME:-$HOME/.config}/cade/secrets.env"
-min_free_bytes=20000000000
-failed=0
+# shellcheck source=scripts/lib/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=scripts/lib/checks.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/checks.sh"
+# shellcheck source=scripts/lib/secrets.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/secrets.sh"
 
-pass() { echo "ok $1"; }
-fail() { echo "FAIL $1: $2"; failed=1; }
+# df needs a path that exists
+existing_ancestor() {
+  local path=$1
+  while [ ! -e "$path" ] && [ "$path" != "/" ]; do
+    path=$(dirname "$path")
+  done
+  printf '%s' "$path"
+}
 
-if docker info >/dev/null 2>&1; then pass "docker"; else fail "docker" "docker info failed, is the daemon running?"; fi
-
-if docker compose version >/dev/null 2>&1; then pass "docker compose"; else fail "docker compose" "the compose plugin is missing"; fi
-
-if dotnet --list-sdks 2>/dev/null | grep -q '^10\.'; then pass "dotnet 10 sdk"; else fail "dotnet 10 sdk" "no SDK with major version 10 is installed"; fi
-
-git_name="$(git config --global user.name 2>/dev/null)"
-git_email="$(git config --global user.email 2>/dev/null)"
-if [ -n "$git_name" ] && [ -n "$git_email" ]; then pass "git identity"; else fail "git identity" "global user.name or user.email is empty"; fi
-
-if gh auth status >/dev/null 2>&1; then pass "gh auth"; else fail "gh auth" "gh is not logged in"; fi
-
-probe="$data_root"
-while [ ! -e "$probe" ] && [ "$probe" != "/" ]; do probe="$(dirname "$probe")"; done
-free_bytes="$(df --output=avail -B1 "$probe" 2>/dev/null | tail -n 1 | tr -d ' ')"
-if [ -n "$free_bytes" ] && [ "$free_bytes" -ge "$min_free_bytes" ] 2>/dev/null; then
-  pass "disk"
-else
-  fail "disk" "less than 20 GB free on the filesystem of $probe"
-fi
-
-if [ ! -f "$secrets_file" ]; then
-  fail "secrets file" "$secrets_file does not exist"
-else
-  mode="$(stat -c %a "$secrets_file" 2>/dev/null)"
-  if [ "$mode" = "600" ] || [ "$mode" = "400" ]; then
-    pass "secrets file"
+check_dotnet_sdk() {
+  local sdks line found=0
+  sdks=$(dotnet --list-sdks 2>/dev/null)
+  while IFS= read -r line; do
+    # an SDK with major version 10
+    case $line in
+      10.*) found=1 ;;
+    esac
+  done <<< "$sdks"
+  if [ "$found" -eq 1 ]; then
+    check_pass "dotnet 10 sdk"
   else
-    fail "secrets file" "$secrets_file has mode $mode, expected 600 or 400"
+    check_fail "dotnet 10 sdk" "no SDK with major version 10 is installed"
   fi
-fi
+}
 
-if [ ! -f "$secrets_file" ]; then
-  fail "secrets keys" "$secrets_file does not exist"
-else
-  missing=""
-  grep -Eq '^CLAUDE_CODE_OAUTH_TOKEN=.+' "$secrets_file" 2>/dev/null || missing="CLAUDE_CODE_OAUTH_TOKEN"
-  grep -Eq '^CADE_GITHUB_TOKEN=.+' "$secrets_file" 2>/dev/null || missing="${missing:+$missing, }CADE_GITHUB_TOKEN"
-  if [ -z "$missing" ]; then pass "secrets keys"; else fail "secrets keys" "missing or empty key $missing"; fi
-fi
+check_git_identity() {
+  local name email
+  name=$(git config --global user.name 2>/dev/null)
+  email=$(git config --global user.email 2>/dev/null)
+  if [ -n "$name" ] && [ -n "$email" ]; then
+    check_pass "git identity"
+  else
+    check_fail "git identity" "global user.name or user.email is empty"
+  fi
+}
 
-exit "$failed"
+check_disk() {
+  local min_free_bytes=20000000000
+  local probe free_bytes enough=0
+  probe=$(existing_ancestor "$(cade_data_root)")
+  free_bytes=$(df --output=avail -B1 "$probe" 2>/dev/null | tail -n 1 | tr -d ' ')
+  case $free_bytes in
+    '' | *[!0-9]*) ;;
+    *) [ "$free_bytes" -ge "$min_free_bytes" ] && enough=1 ;;
+  esac
+  if [ "$enough" -eq 1 ]; then
+    check_pass "disk"
+  else
+    check_fail "disk" "less than $((min_free_bytes / 1000000000)) GB free on the filesystem of $probe"
+  fi
+}
+
+check_secrets_file() {
+  local secrets_file=$1
+  if [ ! -f "$secrets_file" ]; then
+    check_fail "secrets file" "$secrets_file does not exist"
+  elif is_private_file "$secrets_file"; then
+    check_pass "secrets file"
+  else
+    check_fail "secrets file" "$secrets_file has mode $(stat -L -c %a "$secrets_file" 2>/dev/null), group and other must have no permission bit"
+  fi
+}
+
+check_secrets_keys() {
+  local secrets_file=$1
+  local key missing=""
+  if [ ! -f "$secrets_file" ]; then
+    check_fail "secrets keys" "$secrets_file does not exist"
+    return
+  fi
+  for key in $CADE_SECRET_KEYS; do
+    read_secret "$secrets_file" "$key" >/dev/null || missing="${missing:+$missing, }$key"
+  done
+  if [ -z "$missing" ]; then
+    check_pass "secrets keys"
+  else
+    check_fail "secrets keys" "missing or empty key $missing"
+  fi
+}
+
+main() {
+  require_no_extra_args 0 0 "usage: scripts/preflight.sh" "$@"
+  load_shared_values
+  local secrets_file
+  secrets_file=$(cade_secrets_file) || exit 1
+
+  if docker info >/dev/null 2>&1; then
+    check_pass "docker"
+  else
+    check_fail "docker" "docker info failed, is the daemon running?"
+  fi
+
+  if docker compose version >/dev/null 2>&1; then
+    check_pass "docker compose"
+  else
+    check_fail "docker compose" "the compose plugin is missing"
+  fi
+
+  check_dotnet_sdk
+  check_git_identity
+
+  if gh auth status >/dev/null 2>&1; then
+    check_pass "gh auth"
+  else
+    check_fail "gh auth" "gh is not logged in"
+  fi
+
+  check_disk
+  check_secrets_file "$secrets_file"
+  check_secrets_keys "$secrets_file"
+  finish_checks
+}
+
+main "$@"

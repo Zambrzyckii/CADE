@@ -11,7 +11,7 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 | Network and proxy | 6 |
 | Git and delivery | 8 |
 | Configuration and tests | 3 |
-| Real runs | 5 |
+| Real runs | 6 |
 
 ## Sandbox image
 
@@ -220,9 +220,21 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 ## Real runs
 
+### Preflight rejects a secrets file the worker accepts
+
+- Symptom: with `CLAUDE_CODE_OAUTH_TOKEN = "<token>"` (spaces around `=`, quoted value) in a file with mode `700`,
+  `scripts/preflight.sh` printed `FAIL secrets file` and `FAIL secrets keys` while the worker loaded the file without error.
+- Cause: the script accepted only mode `600` or `400` and matched keys with a `grep` pattern that wanted `KEY=` at
+  the start of the line, while `SecretsFile` rejects only group or other bits and trims and unquotes.
+- Fix: `scripts/lib/secrets.sh` holds `read_secret` and `is_private_file`, which follow `SecretsFile.Parse` and
+  `SecretsFile.Load`. `scripts/preflight.sh` and `scripts/scan-transcript.sh` use them. The same file now gives `ok`
+  from the preflight and a normal load in the worker.
+
 ### Preflight fails on `secrets file` and `secrets keys`
 
 - Symptom: `scripts/preflight.sh` prints `FAIL secrets file` and `FAIL secrets keys`, because the file does not exist.
+  A file with a group or other permission bit prints `FAIL secrets file` with its mode, and a key that is missing or
+  empty prints `FAIL secrets keys` with the key name.
 - Fix: create the secrets file with mode 600 and the two keys as described in [Setup](setup.md#secrets),
   then run the preflight again. Eight `ok` lines mean the PC is ready.
 

@@ -47,6 +47,11 @@ empty environment variable counts as unset.
 `Resolve` throws `InvalidOperationException` when a default is needed and neither the XDG variable nor `HOME` is
 set. Both locations are outside the repository, which is public and must hold no secrets.
 
+`scripts/preflight.sh` and `scripts/scan-transcript.sh` resolve the two paths with the same rules. `cade_data_root`
+and `cade_secrets_file` in `scripts/lib/secrets.sh` read `Cade__DataRoot` and `Cade__SecretsFile` in place of the
+options, then the XDG variable, then `HOME`. An empty variable counts as unset. Setting the override variables moves
+the worker and both scripts to the same files.
+
 ## Secrets file
 
 `SecretsFile.Load(path)` reads the file and returns a `Secrets` record with `ClaudeOAuthToken` and `GitHubToken`.
@@ -63,7 +68,11 @@ The format is one `KEY=VALUE` per line.
 - The key is trimmed. The value is everything after the first `=`, trimmed, with one pair of surrounding double
   quotes removed.
 - Keys other than the two above are ignored.
-- When a key appears twice, the later line wins.
+- When a key appears twice, the later line wins, also when the later value is empty.
+
+`scripts/preflight.sh` and `scripts/scan-transcript.sh` read the file through `read_secret` in
+`scripts/lib/secrets.sh`, which applies the same rules line by line, so the scripts and the worker accept and reject
+the same files. A value that is missing or empty counts as missing.
 
 `Load` throws `InvalidOperationException` when a check fails. The message names the file or the key and never a
 value.
@@ -73,6 +82,9 @@ value.
 | The file does not exist | the path |
 | The file mode has any group or other bit set | the path, and tells to run `chmod 600` on it |
 | `CLAUDE_CODE_OAUTH_TOKEN` or `CADE_GITHUB_TOKEN` is missing or empty | the path and the key |
+
+The mode rule is the same in `is_private_file` in `scripts/lib/secrets.sh`. It reads `stat -L -c %a` and requires a
+`0` in both the group and the other digit, so `700` passes and `640` fails. It is not a fixed `600`.
 
 On Windows `Load` throws `PlatformNotSupportedException`, because the mode check needs Unix permissions.
 
