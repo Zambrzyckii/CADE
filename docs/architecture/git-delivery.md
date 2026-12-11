@@ -120,7 +120,7 @@ commit of a run carries the owner's name. The agent's own `.git` is untrusted, w
 `BranchPusher.Push(workspace, remoteUrl)` publishes the agent branch. The constructor takes an optional LibGit2Sharp
 `CredentialsHandler`.
 
-1. `AgentRefs.EnsureAgentRef(workspace.Branch)` throws `InvalidOperationException` unless the branch starts with
+1. `AgentBranch.Parse(workspace.Branch)` throws `InvalidInputException` unless the branch starts with
    `agent/` and has at least one character after it. This runs before anything else, so a push outside `agent/`
    never reaches the network.
 2. `Workspaces.OpenVerified(workspace)` runs once more and its repository is disposed at once.
@@ -140,8 +140,9 @@ temporary repository has a config that only the orchestrator wrote, so nothing f
 the push. LibGit2Sharp runs no git hooks,
 filter drivers or `core.fsmonitor`, so the worker never starts the `git` CLI on a workspace.
 
-`AgentRefs.ForTask(taskId)` builds the branch name `agent/<taskId>`, and `AgentRefs.Prefix` is `agent/`. The
-credentials handler is passed to `PushOptions.CredentialsProvider`, and `null` means no credentials, which is enough
+`AgentBranch` in `src/Cade.Domain/Repositories/AgentBranch.cs` is the one source of the `agent/` prefix.
+`AgentBranch.For(task)` builds the branch name `agent/<taskId>`, `AgentBranch.Prefix` is `agent/` and `Workspaces.Create`
+uses that constant for the branch it creates. The credentials handler is passed to `PushOptions.CredentialsProvider`, and `null` means no credentials, which is enough
 for a local remote.
 
 ### Pull request
@@ -170,7 +171,7 @@ branch. The token is the owner's fine-grained token.
 | `user.name` or `user.email` is not set | `GitIdentity.Read` throws `InvalidOperationException` |
 | The agent writes `.git/MERGE_HEAD` | the commit still has the base commit as its only parent |
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `Push` throws `InvalidOperationException` naming the reference and the message |
-| The branch is not under `agent/`, or is exactly `agent/` | `AgentRefs.EnsureAgentRef` throws `InvalidOperationException` before any network call |
+| The branch is not under `agent/`, or is exactly `agent/` | `AgentBranch.Parse` throws `InvalidInputException` before any network call |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the temporary repository |
 | A run keeps its workspace | the top-level `.git` is renamed to `.git.untrusted`, which removes only the most obvious trigger. The agent can plant a bare repository layout at the root or in any folder, and host git reads its config. Never run git or open a git-aware tool anywhere in a kept workspace, because it would run the agent's `core.fsmonitor`, `core.pager` or hooks on the host |
 | The rename of `.git` fails | the outcome is unchanged, `Error` of the record names the failure (after an earlier message, if there is one) and `Program` prints a warning on stderr with the workspace path |
@@ -198,9 +199,11 @@ the "everything else" category of [Testing](testing.md).
 | `OpenVerified_rejects_commondir` | a `commondir` file with a relative path to another repository is refused |
 | `OpenVerified_rejects_a_symlink_inside_git` | `.git/objects` replaced by a symlink to another repository's objects is refused |
 | `Reads_identity_from_repository_config` | `GitIdentity.Read` returns the local `user.name` and `user.email` |
-| `Non_agent_branches_are_rejected` | `main`, `feature/x`, `agentx/1` and `agent/` are refused |
-| `Agent_branch_is_accepted` | `agent/t1` passes `EnsureAgentRef` |
-| `ForTask_builds_the_agent_branch` | `ForTask("t1")` is `agent/t1` |
+| `Non_agent_branches_are_rejected` | `main`, `feature/x`, `agentx/1` and `agent/` are refused by `AgentBranch.Parse` with `InvalidInputException` |
+| `Agent_branch_is_accepted` | `agent/t1` passes `AgentBranch.Parse` |
+| `For_builds_the_agent_branch` | `AgentBranch.For` of the task id `t1` gives `agent/t1` |
+| `Rejects_empty_whitespace_and_control_characters` | `BranchName.Parse` refuses an empty name, a space, a newline and a tab |
+| `Accepts_a_branch_with_slashes_and_dots` | `release/1.0` is a valid `BranchName` |
 | `All_changes_become_one_commit_by_the_given_author` | a changed and a new file make one commit on the base commit with the given author, committer and message |
 | `Agent_commits_are_folded_into_one_commit` | two commits made in the workspace end as one commit on the base commit |
 | `No_changes_returns_null_and_leaves_head_at_base` | an untouched workspace gives `null` and `HEAD` at the base commit |

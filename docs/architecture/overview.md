@@ -25,11 +25,12 @@ flowchart TD
     R --> D[Run record]
 ```
 
-`RunOnce.ExecuteAsync` checks its inputs first (task file, secrets file, harness files) and only then creates
+`RunOnce.ExecuteAsync` checks its inputs first (task file, secrets file, repository, base branch, harness files) and only then creates
 anything. The numbers in the list below are the order of the code.
 
-1. It loads the secrets file, the task file, `harness/projects/<project>/CLAUDE.md` and `harness/prompts/task.md`,
-   takes the harness snapshot and asks Docker for the image id. A failure here throws and leaves no run id, no run
+1. It loads the secrets file and the task file, checks the repository and the base branch, loads
+   `harness/projects/<project>/CLAUDE.md` and `harness/prompts/task.md`, takes the harness snapshot and asks Docker
+   for the image id. A failure here throws and leaves no run id, no run
    directory and no record.
 2. It creates the run id and the run directory, fetches the mirror, clones the workspace and renders the prompt.
 3. It runs the agent and gets the transcript, the stderr file and an `AgentRunResult`.
@@ -38,9 +39,27 @@ anything. The numbers in the list below are the order of the code.
 
 ### The parts
 
-**Task file.** A markdown file whose name is the task id and whose first line is the title. `TaskFile.Load` checks
+**Task file.** A markdown file whose name is the task id and whose first line is the title. `TaskFile.Read` checks
 both before anything is created, and the id check is what keeps the branch name `agent/<id>` safe to use in a refspec.
 See [Run records](run-records.md).
+
+**Input rules.** The identifiers a run starts from are value objects in `src/Cade.Domain`. `TaskId`, `TaskTitle`,
+`RepositoryId`, `BranchName` and `AgentBranch` are created through `Parse`, which checks the text and keeps it
+unchanged. `AgentBranch.For` and `RunId.For` build their text from a `TaskId`. `TaskSpec` holds a parsed task file.
+A failed check throws `InvalidInputException` with the value and the rule. `TaskId`, `RepositoryId` and `BranchName`
+test one character at a time, so a trailing newline in an id, a repository or a branch is refused. A line break there
+would end up in a path, a refspec or a clone URL.
+
+| Type | Rule |
+|---|---|
+| `RepositoryId` | `<owner>/<name>` with exactly one `/`. The owner has ASCII letters, digits and `-`. The name adds `_` and `.` and is never `.` or `..`, so it cannot leave the mirror folder |
+| `BranchName` | Not empty, and without whitespace or control characters |
+| `AgentBranch` | `agent/` followed by at least one character. `AgentBranch.For` builds it from a `TaskId` |
+| `RunId` | `<task id>-<UTC yyyyMMddHHmmss>`, see [Run records](run-records.md) |
+
+`tests/Cade.Tests/Domain` holds one test class for each value object and for `TaskSpec`. `RepositoryIdTests` includes `Rejects_names_that_leave_the_mirror_root`,
+which refuses `.`, `..`, `test/.`, `test/..`, `a/b/c`, a name with a trailing newline, an empty owner or name, a space
+in the owner and `_` in the owner.
 
 **Secrets.** `SecretsFile.Load` reads the two tokens from a file that only the owner can access. The Claude token goes
 into the sandbox environment, the GitHub token is used by the orchestrator only. See
@@ -92,7 +111,7 @@ shows the output.
 | Situation | Result |
 |---|---|
 | The secrets file, the task file or a harness file is invalid, or Docker cannot name the image | `ExecuteAsync` throws, `Program` prints the message on stderr and exits with 3. No container, run id or record exists. |
-| The repository argument is not `<owner>/<name>` | `ExecuteAsync` throws `InvalidOperationException` before anything is created. `Program` prints the message on stderr and exits with 3. No container, run id or record exists. |
+| The repository argument is not `<owner>/<name>` or the base branch is empty or has whitespace or control characters | `RepositoryId.Parse` or `BranchName.Parse` throws `InvalidInputException` before anything is created. `Program` prints the message on stderr and exits with 3. No container, run id or record exists. |
 | Any other exception after the run directory step starts, such as a failed mirror fetch | The record has `OrchestratorError` and the message, with both tokens replaced by `***`. The workspace stays once it exists. |
 | Ctrl+C or SIGTERM while the command runs | `Program` cancels the token passed to `ExecuteAsync`. `AgentRunner` removes the container, the record has `OrchestratorError` with `The operation was canceled.` and the command exits with 1. A cancel during the input checks (the image id) reaches `Program`, which exits with 3 and writes no record. The mirror fetch, the clone, the commit, the secret scan and the push take no token, so a cancel during the fetch or clone takes effect at the agent start. After the agent exits a cancel is ignored, and the outcome is the one the run would have had, unless the run reaches the pull request request. There the cancel stops the wait for GitHub's answer, the record has `OrchestratorError` with `A task was canceled.` and the command exits with 1, with the `agent/` branch pushed and a pull request that may still have been created. The run therefore stops only at the input checks, during the agent and at the pull request request. |
 | The remote refuses the push | `BranchPusher.Push` throws, so the record has `OrchestratorError` and the workspace stays |
@@ -110,6 +129,7 @@ because `RecordingOpener` stands in for GitHub. Both classes share `RunOnceFixtu
 |---|---|
 | `Invalid_secrets_fail_before_any_container_starts` | a secrets file without `CADE_GITHUB_TOKEN` throws, no container starts and `<DataRoot>/runs` stays empty |
 | `Invalid_task_title_fails_before_any_container_starts` | a one word title throws with the same result |
+| `Invalid_repository_fails_before_any_container_starts` | the repository `test/sample` followed by a newline throws `InvalidInputException` with the same result |
 | `Missing_project_harness_fails_before_any_container_starts` | a repository whose project has no `CLAUDE.md` throws with the same result |
 | `Fake_success_ends_with_a_pull_request_and_a_record` | the outcome is `PullRequestOpened`, one draft goes out with the agent branch and the base `main`, the remote has `agent/<id>` with one commit over `main` by the given author, `record.json` reads back equal, the transcript has 5 lines and the workspace is gone |
 | `Agent_without_changes_opens_no_pull_request` | `NoChanges`, no draft, no agent branch on the remote, workspace deleted |

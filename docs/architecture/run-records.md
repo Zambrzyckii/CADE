@@ -4,27 +4,33 @@
 
 This page describes what the worker stores about one run and how a run is identified. A run record is a JSON file
 with the outcome of the run and the versions of everything that took part, so a result can be traced back to the
-task, the image, the model and the harness. The code is in `src/Cade.Worker/Runs/`, `src/Cade.Worker/Tasks/` and
+task, the image, the model and the harness. The code is in `src/Cade.Domain/`, `src/Cade.Worker/Runs/`, `src/Cade.Worker/CommandLine/` and
 `src/Cade.Worker/Git/HarnessSnapshot.cs`.
 
 ## How it works
 
 ### Run id
 
-`RunIds.Create(taskId, clock)` returns `<taskId>-<UTC yyyyMMddHHmmss>`, for example `t1-20261210080910`. The
-timestamp comes from the `TimeProvider` it is given and is formatted with `CultureInfo.InvariantCulture`. The run
-id names the workspace directory (`Workspaces.Create`) and the container, `cade-run-<runId>` (`AgentRunner`).
+`RunId.For(task, startedAt)` in `src/Cade.Domain/Runs/RunId.cs` returns `<taskId>-<UTC yyyyMMddHHmmss>`, for example
+`t1-20261210080910`. The time is converted to UTC and formatted with `CultureInfo.InvariantCulture`. `RunOnce` passes
+the time of its `TimeProvider`. The run id names the workspace directory (`Workspaces.Create`) and the container,
+`cade-run-<runId>` (`AgentRunner`).
 
 ### Task file
 
-`TaskFile.Load(path)` reads a task and returns `Id`, `Title` and `Body`. It throws `InvalidOperationException` with
-the path and the broken rule when a check fails.
+`TaskFile.Read(path)` in `src/Cade.Worker/CommandLine/TaskFile.cs` reads a task and returns a `TaskSpec` with `Id`,
+`Title` and `Body`. The file name gives the id, and `TaskSpec.Parse` in `src/Cade.Domain/Tasks/TaskSpec.cs` checks the
+text. A broken rule throws `InvalidInputException` with the message `Task file '<path>' is invalid, <rule>.`
 
 | Part | Rule |
 |---|---|
-| `Id` | The file name without `.md`. It must match `^[a-z0-9]+(-[a-z0-9]+)*$` |
-| `Title` | The first line, written `# <Title>`. It has 3 to 8 words separated by single spaces, starts with an uppercase letter and does not end with `.` |
+| `Id` | The file name without `.md`. `TaskId` allows lowercase letters `a` to `z`, digits and single `-` between words, so `fix-login-page` is valid and `fix_login` or `fix--login` is not |
+| `Title` | The first line, written `# <Title>`. `TaskTitle` requires 3 to 8 words separated by single spaces, an uppercase first letter and no `.` at the end |
 | `Body` | The whole file. It must contain a line `## Goal` and a line `## Acceptance criteria` |
+
+`TaskId` tests one character at a time and not with a regular expression that ends in `$`, which also matches before a
+trailing newline. A task id with a trailing newline is therefore refused. The id becomes part of the branch name and
+the run id, and a line break there would end up in a git refspec and in a path.
 
 ### Harness snapshot
 
@@ -155,7 +161,7 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 
 | Situation | Result |
 |---|---|
-| A task file breaks a rule | `TaskFile.Load` throws `InvalidOperationException` naming the path and the rule |
+| A task file breaks a rule | `TaskFile.Read` throws `InvalidInputException` naming the path and the rule |
 | The harness folder is outside a repository, the repository has no commit, or the folder is not committed | `HarnessSnapshot.Take` throws `InvalidOperationException` |
 | `record.json` is empty or not valid JSON | `RunRecordStore.Read` throws `JsonException` |
 | `record.json` holds the JSON value `null` | `RunRecordStore.Read` throws `InvalidOperationException` naming the path |
@@ -172,11 +178,15 @@ None of these tests needs Docker or the network. The tests of the secrets file a
 | `Valid_file_loads_id_title_and_body` | the id comes from the file name and the title from the first line |
 | `Invalid_titles_are_rejected` | a one word title, a lowercase start, a trailing period and nine words are refused |
 | `Invalid_file_name_is_rejected` | `Bad_Name.md` is refused |
-| `Missing_acceptance_criteria_is_rejected` | a file without `## Acceptance criteria` is refused |
+| `Invalid_ids_are_rejected` | an empty id, uppercase, `_`, a leading or trailing `-`, `--`, a space and non-ASCII letters are refused |
+| `Trailing_newline_is_rejected` | the id `fix-login\n` is refused |
+| `Invalid_titles_report_the_rule` | `TaskTitle.TryParse` returns the text of the broken rule |
+| `Missing_heading_is_named` | a task without `## Goal` or without `## Acceptance criteria` is refused with the heading in the message |
+| `Message_starts_with_the_source` | the message of `TaskSpec.Parse` begins with the source it was given |
 | `Harness_tree_matches_the_folder_tree_at_HEAD` | `HarnessTree` equals `git rev-parse HEAD:harness` and `RepoCommit` equals `HEAD` |
 | `Harness_tree_is_unchanged_by_commits_outside_the_harness` | a commit outside `harness/` changes `RepoCommit` and not `HarnessTree` |
 | `Dirty_flags_follow_uncommitted_changes` | an untracked file outside the harness sets only `RepoDirty`, a change inside sets both |
-| `Run_id_is_task_id_and_utc_timestamp` | a fixed clock gives `t1-20261210080910` |
+| `Run_id_is_task_id_and_utc_timestamp` | the time `2026-12-10T10:09:10+02:00` gives `t1-20261210080910`, so the time is converted to UTC |
 | `Record_round_trips` | a record written and read back is equal, and it is stored as `record.json` |
 | `Outcome_is_written_as_a_string` | `record.json` contains `"outcome": "NoChanges"` |
 | `Body_has_task_text_and_run_table` | the body starts with the task and has the table rows, with the cost as `0.12` under the `pl-PL` culture |

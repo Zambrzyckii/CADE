@@ -1,6 +1,7 @@
-using Cade.Worker.Tasks;
+using Cade.Domain.Errors;
+using Cade.Worker.CommandLine;
 
-namespace Cade.Tests.Tasks;
+namespace Cade.Tests.Worker;
 
 public sealed class TaskFileTests : IDisposable
 {
@@ -20,10 +21,10 @@ public sealed class TaskFileTests : IDisposable
     {
         var path = Write("fix-login-page.md", "Fix the login page");
 
-        var task = TaskFile.Load(path);
+        var task = TaskFile.Read(path);
 
-        Assert.Equal("fix-login-page", task.Id);
-        Assert.Equal("Fix the login page", task.Title);
+        Assert.Equal("fix-login-page", task.Id.Value);
+        Assert.Equal("Fix the login page", task.Title.Value);
         Assert.Equal(File.ReadAllText(path), task.Body);
     }
 
@@ -36,7 +37,7 @@ public sealed class TaskFileTests : IDisposable
     {
         var path = Write("t1.md", title);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => TaskFile.Load(path));
+        var ex = Assert.Throws<InvalidInputException>(() => TaskFile.Read(path));
 
         Assert.Contains(path, ex.Message);
     }
@@ -46,18 +47,8 @@ public sealed class TaskFileTests : IDisposable
     {
         var path = Write("Bad_Name.md", "Fix the login page");
 
-        var ex = Assert.Throws<InvalidOperationException>(() => TaskFile.Load(path));
+        var ex = Assert.Throws<InvalidInputException>(() => TaskFile.Read(path));
 
         Assert.Contains("Bad_Name.md", ex.Message);
-    }
-
-    [Fact]
-    public void Missing_acceptance_criteria_is_rejected()
-    {
-        var path = Write("t1.md", "Fix the login page", "## Goal\nDo it.\n");
-
-        var ex = Assert.Throws<InvalidOperationException>(() => TaskFile.Load(path));
-
-        Assert.Contains("## Acceptance criteria", ex.Message);
     }
 }

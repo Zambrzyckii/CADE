@@ -7,8 +7,9 @@ references nothing. `Cade.Application` holds the core and references the domain.
 technology, and `Cade.Worker` is the host that references the core and the adapters. The split keeps each technology
 in one place and lets a test check the dependency rules instead of review alone.
 
-The six new projects contain no code yet. Today's code is still in `src/Cade.Worker`, and the other pages describe it
-there.
+`Cade.Domain` holds the value objects for task, repository, branch and run identity and the task spec parser. The
+five other new projects contain no code yet. The rest of today's code is still in `src/Cade.Worker`, and the other
+pages describe it there.
 
 ## How it works
 

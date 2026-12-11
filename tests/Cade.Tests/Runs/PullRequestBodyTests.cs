@@ -1,12 +1,13 @@
 using System.Globalization;
+using Cade.Domain.Tasks;
 using Cade.Worker.Runs;
-using Cade.Worker.Tasks;
 
 namespace Cade.Tests.Runs;
 
 public sealed class PullRequestBodyTests
 {
-    private static readonly TaskFile Task = new("t1", "Fix the login page", "# Fix the login page\n\n## Goal\nDo it.\n");
+    private static readonly TaskSpec Task = new(
+        TaskId.Parse("t1"), TaskTitle.Parse("Fix the login page"), "# Fix the login page\n\n## Goal\nDo it.\n");
 
     [Fact]
     public void Body_has_task_text_and_run_table()

@@ -1,3 +1,4 @@
+using Cade.Domain.Errors;
 using Cade.Worker.Delivery;
 using Cade.Worker.Git;
 using LibGit2Sharp;
@@ -48,7 +49,7 @@ public sealed class BranchPusherTests : IDisposable
             }
         }
 
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<InvalidInputException>(() =>
             new BranchPusher(null).Push(_workspace with { Branch = branch }, remote.Path));
 
         using var remoteRepo = new Repository(remote.Path);

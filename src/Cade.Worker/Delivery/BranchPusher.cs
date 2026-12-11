@@ -1,3 +1,4 @@
+using Cade.Domain.Repositories;
 using Cade.Worker.Git;
 using LibGit2Sharp;
 using LibGit2Sharp.Handlers;
@@ -11,7 +12,7 @@ public sealed class BranchPusher(CredentialsHandler? credentials)
 
     public void Push(Workspace workspace, string remoteUrl)
     {
-        AgentRefs.EnsureAgentRef(workspace.Branch);
+        AgentBranch.Parse(workspace.Branch);
         Workspaces.OpenVerified(workspace).Dispose();
 
         var refspec = $"+refs/heads/{workspace.Branch}:refs/heads/{workspace.Branch}";

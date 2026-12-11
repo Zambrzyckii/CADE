@@ -9,9 +9,15 @@ Docker tests need on the machine.
 
 `tests/Cade.Tests` is one xUnit v3 project that runs on the Microsoft.Testing.Platform runner, which
 `global.json` selects. The test project is an executable, as the test project of Claushh. The folders mirror the
-folders of `src/Cade.Worker`, so `Sandbox/DockerSandboxRuntimeTests.cs` tests `src/Cade.Worker/Sandbox`. The `Shared`
-and `Architecture` folders are the exceptions. They test no worker code. `Shared` holds `SharedValuesTests` and
-`Architecture` holds the solution rules, see below.
+folders of `src/Cade.Worker`, so `Sandbox/DockerSandboxRuntimeTests.cs` tests `src/Cade.Worker/Sandbox`. Four folders
+are the exceptions.
+
+| Folder | Tests |
+|---|---|
+| `Domain` | `src/Cade.Domain`, the identifiers and the task spec. The tests need no file, no Docker and no network |
+| `Worker` | `src/Cade.Worker/CommandLine`. It holds `TaskFileTests`, which read task files from a temporary directory |
+| `Shared` | no worker code. It holds `SharedValuesTests` |
+| `Architecture` | no worker code. It holds the solution rules, see below |
 
 ### Categories
 

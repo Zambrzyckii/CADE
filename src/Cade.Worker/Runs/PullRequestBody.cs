@@ -1,5 +1,5 @@
 using System.Globalization;
-using Cade.Worker.Tasks;
+using Cade.Domain.Tasks;
 
 namespace Cade.Worker.Runs;
 
@@ -7,7 +7,7 @@ public static class PullRequestBody
 {
     private const string NotReported = "not reported";
 
-    public static string Build(TaskFile task, RunRecord record)
+    public static string Build(TaskSpec task, RunRecord record)
     {
         var rows = new (string Field, string Value)[]
         {

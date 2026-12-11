@@ -1,3 +1,4 @@
+using Cade.Domain.Repositories;
 using LibGit2Sharp;
 
 namespace Cade.Worker.Git;
@@ -21,7 +22,7 @@ public static class Workspaces
         using var repo = new Repository(path);
         repo.Network.Remotes.Remove(OriginName);
         var baseCommit = repo.Head.Tip.Sha;
-        var branch = repo.CreateBranch("agent/" + taskId);
+        var branch = repo.CreateBranch(AgentBranch.Prefix + taskId);
         Commands.Checkout(repo, branch);
         return new Workspace(path, branch.FriendlyName, baseCommit, runId, taskId);
     }

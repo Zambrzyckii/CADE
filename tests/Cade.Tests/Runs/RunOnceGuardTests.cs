@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using Cade.Domain.Errors;
 using Cade.Worker.Config;
 using Cade.Worker.Runs;
 using Cade.Worker.Sandbox;
@@ -120,10 +121,22 @@ public sealed class RunOnceGuardTests : IDisposable
         _fixture = new RunOnceFixture(_runtime);
         _fixture.WriteTask("# Update\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n");
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+        var error = await Assert.ThrowsAsync<InvalidInputException>(
             () => _fixture.Subject.ExecuteAsync(_fixture.Request(), CancellationToken.None));
 
         Assert.Contains("title", error.Message);
+        Assert.Equal(0, _runtime.StartCalls);
+        Assert.True(_fixture.RunsIsEmpty());
+    }
+
+    [Fact]
+    public async Task Invalid_repository_fails_before_any_container_starts()
+    {
+        _fixture = new RunOnceFixture(_runtime);
+
+        await Assert.ThrowsAsync<InvalidInputException>(
+            () => _fixture.Subject.ExecuteAsync(_fixture.Request("test/sample\n"), CancellationToken.None));
+
         Assert.Equal(0, _runtime.StartCalls);
         Assert.True(_fixture.RunsIsEmpty());
     }
