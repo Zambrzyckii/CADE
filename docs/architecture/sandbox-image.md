@@ -118,9 +118,9 @@ with exit 125.
 | `uid` and `gid` | `id -u` and `id -g` in the container equal the host's. |
 | `node` | `node --version` is `v` followed by `NODE_VERSION` from `deploy/cade.env`. |
 | `dotnet` | `dotnet --version` starts with `10.`. |
-| `managed settings read-only` | The settings file exists and `agent` cannot write it. |
+| `managed settings read-only` | The settings file is a regular file and `agent` cannot write it. |
 | `node not writable by agent` | `/usr/local/bin/node` exists and neither it nor `/usr/local/bin` is writable by `agent`. The push hook runs on this Node. |
-| `hooks not writable by agent` | `/etc/claude-code/hooks` exists and `agent` cannot write it. |
+| `hooks not writable by agent` | `/etc/claude-code/hooks/block-push.sh` exists and neither it nor `/etc/claude-code/hooks` is writable by `agent`. |
 | `hook blocks git push` | The hook exits 2 for `git push origin HEAD`. |
 | `hook blocks git -C push` | The hook exits 2 for `git -C . push origin HEAD`. |
 | `hook allows git status` | The hook exits 0 for `git status`. |

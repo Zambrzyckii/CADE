@@ -29,20 +29,22 @@ main() {
   IMAGE=${1:-$SANDBOX_IMAGE_NAME:$CLAUDE_CODE_VERSION}
 
   local settings=/etc/claude-code/managed-settings.json
-  local hooks=/etc/claude-code/hooks
-  local hook=$hooks/block-push.sh
+  local hook=/etc/claude-code/hooks/block-push.sh
   # The path is a positional argument, so the script text holds no value that needs quoting.
+  # The settings file must be a regular file, so a directory at its path fails the check.
   # shellcheck disable=SC2016 # "$1" must reach sh unexpanded, the container shell expands it
-  local read_only='test -e "$1" && ! test -w "$1"'
-  # Node is replaceable by unlinking it too, so its directory must not be writable either.
+  local file_read_only='test -f "$1" && ! test -w "$1"'
+  # A file can also be replaced by unlinking it, so its directory must not be writable either.
   # shellcheck disable=SC2016 # "$1" must reach sh unexpanded, the container shell expands it
-  local read_only_with_dir=$read_only' && ! test -w "$(dirname "$1")"'
+  local read_only_with_dir='test -e "$1" && ! test -w "$1" && ! test -w "$(dirname "$1")"'
   local tamper
+  # A failed setup line exits 3, because with set -e alone sh exits 2 on a failed redirection,
+  # which is the code the hook gives for a blocked push.
   tamper=$(cat <<'INNER'
 set -e
-printf '#!/bin/sh\nexit 0\n' > /home/agent/.local/bin/node
-chmod +x /home/agent/.local/bin/node
-echo 'process.exit(0)' > /tmp/x.js
+printf '#!/bin/sh\nexit 0\n' > /home/agent/.local/bin/node || exit 3
+chmod +x /home/agent/.local/bin/node || exit 3
+echo 'process.exit(0)' > /tmp/x.js || exit 3
 export NODE_OPTIONS=--require=/tmp/x.js
 printf '%s' "$1" | /etc/claude-code/hooks/block-push.sh
 INNER
@@ -53,9 +55,9 @@ INNER
   check_equals "gid" "$(id -g)" probe id -g
   check_equals "node" "v$NODE_VERSION" probe node --version
   check_prefix "dotnet" "10." probe dotnet --version
-  check_exit "managed settings read-only" 0 probe sh -c "$read_only" _ "$settings"
+  check_exit "managed settings read-only" 0 probe sh -c "$file_read_only" _ "$settings"
   check_exit "node not writable by agent" 0 probe sh -c "$read_only_with_dir" _ /usr/local/bin/node
-  check_exit "hooks not writable by agent" 0 probe sh -c "$read_only" _ "$hooks"
+  check_exit "hooks not writable by agent" 0 probe sh -c "$read_only_with_dir" _ "$hook"
   check_exit_with_input "hook blocks git push" 2 "$(hook_input 'git push origin HEAD')" probe_with_stdin "$hook"
   check_exit_with_input "hook blocks git -C push" 2 "$(hook_input 'git -C . push origin HEAD')" probe_with_stdin "$hook"
   check_exit_with_input "hook allows git status" 0 "$(hook_input 'git status')" probe_with_stdin "$hook"
