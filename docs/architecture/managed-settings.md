@@ -60,7 +60,7 @@ Any other command makes the script exit 0.
 | Check | Passes when |
 |---|---|
 | `managed settings read-only` | `agent` cannot write `/etc/claude-code/managed-settings.json`. |
-| `node not writable by agent` | `agent` cannot write `/usr/local/bin/node`, which the hook runs on. |
+| `node not writable by agent` | `agent` cannot write `/usr/local/bin/node`, which the hook runs on, or the directory `/usr/local/bin`. |
 | `hooks not writable by agent` | `agent` cannot write `/etc/claude-code/hooks`. |
 | `hook blocks git push` | The hook exits 2 for `git push origin HEAD`. |
 | `hook blocks git -C push` | The hook exits 2 for `git -C . push origin HEAD`. |

@@ -26,7 +26,7 @@ flowchart TD
 | Base | `mcr.microsoft.com/dotnet/sdk:10.0-noble`, which is Ubuntu 24.04 with the .NET 10 SDK. |
 | Guard | A `RUN` that fails with `build this image with scripts/build-sandbox-image.sh` when `CLAUDE_CODE_VERSION`, `NODE_VERSION` or `NODE_SHA256` is empty. |
 | Packages | `curl`, `ca-certificates`, `xz-utils` and `git` from apt, without recommended packages. The apt lists are deleted in the same layer. |
-| Node | Node `26.12.1` from the nodejs.org tarball, unpacked into `/usr/local`. The build fails if the SHA-256 of the download differs from `NODE_SHA256`. The hook script in `harness/managed/hooks/block-push.sh` runs on this Node. |
+| Node | Node `26.12.1` from the nodejs.org tarball, unpacked into `/usr/local` as root with `tar --no-same-owner`, so everything under `/usr/local` belongs to root and `agent` cannot replace Node. The build fails if the SHA-256 of the download differs from `NODE_SHA256`. The hook script in `harness/managed/hooks/block-push.sh` runs on this Node. |
 | User | `userdel -r ubuntu`, then the group and user `agent` with `AGENT_UID` and `AGENT_GID`. If the group id already exists, the user joins that group instead of a new `agent` group being created. |
 | Managed settings | `managed-settings.json` and `hooks/block-push.sh` are copied to `/etc/claude-code/` as root, with `COPY --chmod`. A `RUN mkdir -p /etc/claude-code/hooks` comes first, because `COPY --chmod` also applies its mode to a directory that the copy creates, and a directory with mode 0644 cannot be entered. The settings file gets mode 0644 and the hook script mode 0755. |
 | Claude Code | Installed as `agent` with the native installer, `bash -s 2.1.340`. The binary is in `/home/agent/.local/bin`, which is on `PATH`. |
@@ -119,7 +119,7 @@ with exit 125.
 | `node` | `node --version` is `v` followed by `NODE_VERSION` from `deploy/cade.env`. |
 | `dotnet` | `dotnet --version` starts with `10.`. |
 | `managed settings read-only` | The settings file exists and `agent` cannot write it. |
-| `node not writable by agent` | `/usr/local/bin/node` exists and `agent` cannot write it. The push hook runs on this Node. |
+| `node not writable by agent` | `/usr/local/bin/node` exists and neither it nor `/usr/local/bin` is writable by `agent`. The push hook runs on this Node. |
 | `hooks not writable by agent` | `/etc/claude-code/hooks` exists and `agent` cannot write it. |
 | `hook blocks git push` | The hook exits 2 for `git push origin HEAD`. |
 | `hook blocks git -C push` | The hook exits 2 for `git -C . push origin HEAD`. |

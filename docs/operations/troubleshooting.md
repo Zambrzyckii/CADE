@@ -49,9 +49,11 @@ entry was met for real, and the fix is in the code or the scripts at this commit
   from the hook. It does not protect the file itself. If `agent` can write `/usr/local/bin/node` or
   `/etc/claude-code/hooks`, the agent can replace either one with a script that exits 0, and the hook lets
   `git push` through.
-- Fix: the two checks fail when `agent` can write either path. At this commit `node not writable by agent` fails,
-  because `ls -ln /usr/local/bin/node` in the image shows the owner `1000`, which is the uid of `agent` on the
-  machine that built it. The Dockerfile does not change the owner after it unpacks the Node tarball.
+- Fix: the two checks fail when `agent` can write either path, and `node not writable by agent` also fails when
+  `agent` can write `/usr/local/bin`, because a writable directory lets the agent delete `node` and put another one
+  in its place. The first image failed this check. `tar` kept the owner stored in the Node tarball, which is uid
+  1000 and the same as the uid of `agent` on the machine that built the image. The Dockerfile now extracts the
+  tarball with `tar --no-same-owner`, so `/usr/local`, `/usr/local/bin` and `node` belong to root.
 
 ### A `cade/*` image could be pulled from Docker Hub
 

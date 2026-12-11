@@ -34,6 +34,9 @@ main() {
   # The path is a positional argument, so the script text holds no value that needs quoting.
   # shellcheck disable=SC2016 # "$1" must reach sh unexpanded, the container shell expands it
   local read_only='test -e "$1" && ! test -w "$1"'
+  # Node is replaceable by unlinking it too, so its directory must not be writable either.
+  # shellcheck disable=SC2016 # "$1" must reach sh unexpanded, the container shell expands it
+  local read_only_with_dir=$read_only' && ! test -w "$(dirname "$1")"'
   local tamper
   tamper=$(cat <<'INNER'
 set -e
@@ -51,7 +54,7 @@ INNER
   check_equals "node" "v$NODE_VERSION" probe node --version
   check_prefix "dotnet" "10." probe dotnet --version
   check_exit "managed settings read-only" 0 probe sh -c "$read_only" _ "$settings"
-  check_exit "node not writable by agent" 0 probe sh -c "$read_only" _ /usr/local/bin/node
+  check_exit "node not writable by agent" 0 probe sh -c "$read_only_with_dir" _ /usr/local/bin/node
   check_exit "hooks not writable by agent" 0 probe sh -c "$read_only" _ "$hooks"
   check_exit_with_input "hook blocks git push" 2 "$(hook_input 'git push origin HEAD')" probe_with_stdin "$hook"
   check_exit_with_input "hook blocks git -C push" 2 "$(hook_input 'git -C . push origin HEAD')" probe_with_stdin "$hook"
