@@ -7,8 +7,7 @@ then pushes the result as an `agent/<task>` branch with a pull request that a pe
 ## Status
 
 Stage 0, the walking skeleton, is done. The `run-once` command ran the five stage 0 tasks against Claushh, eight
-runs in all, and opened two pull requests. What was checked, and what stage 1 should change, is in
-[Stage 0 findings](docs/findings/stage-0.md).
+runs in all, and opened two pull requests.
 
 ## Quick start
 
@@ -51,8 +50,7 @@ those of the image build.
 
 ## Documentation
 
-[docs/README.md](docs/README.md) is the index of the design, the decisions, the architecture pages and the
-operations guides.
+[docs/README.md](docs/README.md) is the index of the architecture pages and the operations guides.
 
 ## License
 

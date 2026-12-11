@@ -23,7 +23,7 @@ flowchart LR
 
 ### Mirror
 
-The sandbox never reaches GitHub (design 6.5), so the worker first keeps a local copy of the repository and
+The sandbox never reaches GitHub, so the worker first keeps a local copy of the repository and
 clones every workspace from it. `RepoMirror.EnsureUpToDate(cloneUrl, ownerAndName)` does this and returns the path
 of the mirror, `<mirrorsRoot>/<owner>/<name>.git`.
 
@@ -72,7 +72,7 @@ already there. `Program` also prints a warning on stderr that names the workspac
 
 #### Opening a workspace after the agent ran
 
-The agent can write the workspace's `.git` ([ADR 0019](../decisions/0019-workspace-git-metadata-is-untrusted.md)).
+The agent can write the workspace's `.git`.
 The orchestrator therefore opens a workspace only through `Workspaces.OpenVerified(workspace)`, which throws
 `InvalidOperationException` when any of these is true. It refuses these cases and does not claim to stop any other
 way of redirecting git.
@@ -113,9 +113,7 @@ workspace in no other way.
 The author comes from `GitIdentity.Read(repositoryPath, when)`. It builds the signature from the repository's
 effective git config, local first and then global, and throws `InvalidOperationException` with
 `git user.name and user.email must be set` when either value is missing. The sandbox holds no identity, so the one
-commit of a run carries the owner's name ([ADR 0014](../decisions/0014-orchestrator-makes-the-only-commit.md),
-[ADR 0009](../decisions/0009-owner-identity-and-fine-grained-token.md)). The agent's own `.git` is untrusted, which
-is why step 1 comes first ([ADR 0019](../decisions/0019-workspace-git-metadata-is-untrusted.md)).
+commit of a run carries the owner's name. The agent's own `.git` is untrusted, which is why step 1 comes first.
 
 ### Push
 
@@ -124,7 +122,7 @@ is why step 1 comes first ([ADR 0019](../decisions/0019-workspace-git-metadata-i
 
 1. `AgentRefs.EnsureAgentRef(workspace.Branch)` throws `InvalidOperationException` unless the branch starts with
    `agent/` and has at least one character after it. This runs before anything else, so a push outside `agent/`
-   never reaches the network ([ADR 0008](../decisions/0008-orchestrator-pushes.md)).
+   never reaches the network.
 2. `Workspaces.OpenVerified(workspace)` runs once more and its repository is disposed at once.
 3. A temporary bare repository is created with `Directory.CreateTempSubdirectory("apss-push-")`. It gets the remote
    `workspace` with the workspace path and fetches `+refs/heads/<branch>:refs/heads/<branch>` from it.
@@ -139,7 +137,7 @@ is why step 1 comes first ([ADR 0019](../decisions/0019-workspace-git-metadata-i
 The push never goes through the workspace's own repository, because the agent can write its `.git/config`. A
 `url.<base>.insteadOf` entry there would redirect the push, and the GitHub token with it, to another host. The
 temporary repository has a config that only the orchestrator wrote, so nothing from the workspace plays a part in
-the push ([ADR 0019](../decisions/0019-workspace-git-metadata-is-untrusted.md)). LibGit2Sharp runs no git hooks,
+the push. LibGit2Sharp runs no git hooks,
 filter drivers or `core.fsmonitor`, so the worker never starts the `git` CLI on a workspace.
 
 `AgentRefs.ForTask(taskId)` builds the branch name `agent/<taskId>`, and `AgentRefs.Prefix` is `agent/`. The
@@ -159,7 +157,7 @@ the implementation, and it uses Octokit with the `apss` product header and the t
    returns the `HtmlUrl` of the new pull request.
 
 Reuse by head and base keeps a rerun of a task on the same pull request, because the force push already updated its
-branch. The token is the owner's fine-grained token ([ADR 0009](../decisions/0009-owner-identity-and-fine-grained-token.md)).
+branch. The token is the owner's fine-grained token.
 
 ## Failure modes
 
@@ -226,10 +224,3 @@ the "everything else" category of [Testing](testing.md).
 | `Push_ignores_remote_redirects_in_the_workspace_config` | an `insteadOf` entry in the workspace config does not move the push to the decoy repository |
 
 `GitHubPullRequestOpener` has no automated test, because it talks to GitHub.
-
-## Decisions
-
-- [ADR 0008. Only the orchestrator pushes, only `agent/` refs](../decisions/0008-orchestrator-pushes.md)
-- [ADR 0009. Owner identity on commits and PRs, fine-grained token without workflows](../decisions/0009-owner-identity-and-fine-grained-token.md)
-- [ADR 0014. The orchestrator makes the only commit of a run](../decisions/0014-orchestrator-makes-the-only-commit.md)
-- [ADR 0019. The agent-written `.git` is untrusted](../decisions/0019-workspace-git-metadata-is-untrusted.md)

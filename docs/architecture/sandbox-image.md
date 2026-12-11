@@ -36,7 +36,7 @@ should have the same ids as the owner, who owns the bind-mounted workspace. The 
 `ubuntu` and creates `agent` from the build arguments `AGENT_UID` and `AGENT_GID`. Their defaults in the
 Dockerfile are 1000 and 1000, and `scripts/build-sandbox-image.sh` always passes `id -u` and `id -g` of the
 user who builds. The image is therefore specific to the machine that built it, and another PC builds its own
-copy. See [ADR 0015](../decisions/0015-sandbox-uid-from-build-arguments.md).
+copy.
 
 ### Pins and environment
 
@@ -99,8 +99,3 @@ label `apss.role=probe`. It runs ten checks, prints `ok <check>` or `FAIL <check
 | `hook blocks git -C push` | The hook exits 2 for `git -C . push origin HEAD`. |
 | `hook allows git status` | The hook exits 0 for `git status`. |
 | `hook ignores agent PATH and NODE_OPTIONS` | The hook still exits 2 for `git push origin HEAD` when `agent` has put a fake `node` on `PATH` and set `NODE_OPTIONS`. |
-
-## Decisions
-
-- [ADR 0007. Rules and hooks as managed settings baked into the image](../decisions/0007-managed-settings-in-the-image.md)
-- [ADR 0015. Sandbox user's uid and gid come from build arguments](../decisions/0015-sandbox-uid-from-build-arguments.md)

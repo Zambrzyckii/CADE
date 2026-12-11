@@ -45,7 +45,7 @@ empty environment variable counts as unset.
 | `Runs` | `<DataRoot>/runs` |
 
 `Resolve` throws `InvalidOperationException` when a default is needed and neither the XDG variable nor `HOME` is
-set. The decision behind the locations is [ADR 0017](../decisions/0017-xdg-paths-and-private-secrets-file.md).
+set. Both locations are outside the repository, which is public and must hold no secrets.
 
 ## Secrets file
 

@@ -16,8 +16,7 @@ to check everything with `scripts/preflight.sh`.
 ## Secrets
 
 APSS reads two secrets from `~/.config/apss/secrets.env` (or `$XDG_CONFIG_HOME/apss/secrets.env`).
-`scripts/preflight.sh` opens the file and never prints a value. Do not paste a token into a chat, a command line or a commit. The decision is recorded in
-[ADR 0017](../decisions/0017-xdg-paths-and-private-secrets-file.md).
+`scripts/preflight.sh` opens the file and never prints a value. Do not paste a token into a chat, a command line or a commit. The file is outside the repository, which is public and must hold no secrets.
 
 1. Run `claude setup-token`. Store the token in the file as `CLAUDE_CODE_OAUTH_TOKEN=<token>`.
 2. Create a fine-grained personal access token on GitHub. Limit it to the repository `Zambrzyckii/Claushh` and

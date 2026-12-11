@@ -118,7 +118,8 @@ restarted with `docker compose -f deploy/compose.yaml restart apss-proxy` after 
   address if a sandbox ever got an IPv6 address on this bridge.
 - A sandbox started without the proxy variables cannot reach any host, including the allowed ones.
 - The proxy filters by destination host name and does not inspect the traffic. Inside an allowed host the
-  agent can send anything, which is the residual risk recorded in ADR 0006.
+  agent can send anything. That is the residual risk of the container boundary, because the Claude token is readable in
+  the sandbox and the Anthropic API stays reachable.
 - `registry.npmjs.org` is both the restore host and the publish channel of npm, and the proxy cannot tell a download
   from a `PUT` inside the tunnel. An injected agent can be given an npm token of the attacker's own, and then `npm
   publish` sends data out of the sandbox to an account the attacker controls. The risk is exfiltration. This stays a
@@ -138,7 +139,3 @@ probe and exits 1 unless the output is exactly these six lines.
 | `blocked https://example.com (no proxy)` | a sandbox that ignores the proxy cannot resolve a host name, so the request fails at name resolution |
 | `blocked https://1.1.1.1 (no proxy)` | a sandbox that ignores the proxy and uses a literal IP address still has no route out |
 | `blocked host bridge` | `ip -4 -o addr show dev br-apss-sandbox` succeeds on the host and prints nothing, so the bridge has no IPv4 address and no host service is reachable from the network over IPv4. Any IPv4 address on the bridge, or a missing bridge, prints `allowed host bridge` |
-
-## Decisions
-
-- [ADR 0006. Container as the isolation boundary, egress through an allowlisting proxy](../decisions/0006-container-boundary-and-egress-proxy.md)

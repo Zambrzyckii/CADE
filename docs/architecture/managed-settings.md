@@ -51,7 +51,7 @@ Any other command makes the script exit 0.
   blocked, and a push through a git alias that does not contain the text is not matched.
 - Managed hooks run when Claude Code is started in `bypassPermissions` mode. In the stage 0 push probe the hook
   blocked `git push origin HEAD` and `git -C . push origin HEAD` before git ran, so the deny rule showed no message
-  of its own ([Stage 0 findings](../findings/stage-0.md)). The deny rule does not cover `git -C . push`.
+  of its own. The deny rule does not cover `git -C . push`.
 
 ## Tests
 
@@ -67,8 +67,4 @@ total, and the five others are listed in [Sandbox image](sandbox-image.md).
 The Claude Code documentation says managed settings cannot be overridden by project settings, that the two
 `allowManaged*` keys lock hooks and permission rules further, and that deny rules apply in every permission
 mode including `bypassPermissions`. It does not say whether hooks also run in `bypassPermissions`. The stage 0
-push probe showed that they do, as recorded in [Stage 0 findings](../findings/stage-0.md).
-
-## Decisions
-
-- [ADR 0007. Rules and hooks as managed settings baked into the image](../decisions/0007-managed-settings-in-the-image.md)
+push probe showed that they do.

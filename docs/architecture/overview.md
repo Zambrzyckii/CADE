@@ -114,9 +114,3 @@ because `RecordingOpener` stands in for GitHub. Both classes share `RunOnceFixtu
 | `Agent_without_changes_opens_no_pull_request` | `NoChanges`, no draft, no agent branch on the remote, workspace deleted |
 | `Failed_agent_keeps_workspace_and_records_AgentFailed` | `AgentFailed` with exit code 1, no draft, `record.json` present, the workspace kept with `.git` renamed to `.git.untrusted` |
 | `Commit_with_a_secret_is_not_pushed` | `OrchestratorError` naming `CLAUDE_CODE_OAUTH_TOKEN` and not its value, no draft, nothing pushed, workspace kept with `.git` renamed to `.git.untrusted` |
-
-## Decisions
-
-- [ADR 0008. Only the orchestrator pushes, only `agent/` refs](../decisions/0008-orchestrator-pushes.md)
-- [ADR 0014. The orchestrator makes the only commit of a run](../decisions/0014-orchestrator-makes-the-only-commit.md)
-- [ADR 0019. The agent-written `.git` is untrusted](../decisions/0019-workspace-git-metadata-is-untrusted.md)

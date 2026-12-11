@@ -36,8 +36,3 @@ throws `InvalidOperationException` before any container starts. The project file
 (`DockerSandboxRuntime` adds the bind `<HarnessPath>:/harness:ro`). The agent can read the harness and cannot change
 it. `HarnessSnapshot.Take` records the commit and tree hash of the folder in the run record, see
 [Run records](run-records.md).
-
-## Decisions
-
-- [ADR 0013. One repository, harness in `harness/` versioned by tree hash](../decisions/0013-one-repository-with-harness-folder.md)
-- [ADR 0016. Project instructions inlined into the prompt](../decisions/0016-project-instructions-inlined-in-prompt.md)

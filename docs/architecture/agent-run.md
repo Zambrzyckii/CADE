@@ -56,8 +56,7 @@ later Claude Code version does not break it.
 
 `RunFinished` comes from the line whose `type` is `result`, wherever that line is in the stream. The parser never
 looks at the position of a line, so a caller finds the result by searching the parsed events for `RunFinished` and
-not by taking the last one. This follows section 6.6 of the design, which says the runner looks the result up by
-type and does not assume that it is the last line.
+not by taking the last one. The runner looks the result up by type and does not assume that it is the last line.
 
 ### Prompt
 
@@ -81,8 +80,8 @@ each placeholder of the form `{{name}}`, where `name` matches `[a-z_]+`, with th
 | `{{task}}` | `TaskFile.Body`, which is the whole task file including its title line |
 
 The renderer does not read files. The caller passes the template text and one value per placeholder. The rules of
-a project reach the agent as part of the prompt and not as a file in the workspace, as
-[ADR 0016](../decisions/0016-project-instructions-inlined-in-prompt.md) records.
+a project reach the agent as part of the prompt and not as a file in the workspace, because they live in
+the harness folder, outside the workspace.
 
 The renderer makes one pass over the template. Text inside a value is never scanned again, so a task that contains
 Angular's `{{title}}` reaches the agent unchanged. `Render` throws `InvalidOperationException` in two cases, a
@@ -255,8 +254,3 @@ already running ignores `ObjectDisposedException`, so a late signal never breaks
 | `Hanging_agent_is_stopped_at_timeout_and_removed` | a hanging agent ends with `TimedOut`, a `null` exit code and the session seen, and the container is gone |
 | `Cancelled_run_removes_the_container_and_throws` | cancelling the caller's token during a hanging run throws `OperationCanceledException` and the container is gone |
 | `Failing_agent_reports_exit_code_and_error_result` | exit code 1 and a `RunFinished` with `IsError` and subtype `error_during_execution` |
-
-## Decisions
-
-- [ADR 0005. Unmodified `claude -p` with a subscription token](../decisions/0005-unmodified-claude-cli-in-print-mode.md)
-- [ADR 0016. Project instructions inlined into the prompt](../decisions/0016-project-instructions-inlined-in-prompt.md)

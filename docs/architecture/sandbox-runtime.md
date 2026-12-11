@@ -19,8 +19,8 @@ The port has four methods.
 | `RemoveAsync(SandboxHandle)` | Force removes the container. It is not an error when the container is already gone. `ContainerId` may hold the container name, because Docker accepts either. |
 
 An `OutputLine` is an `OutputStream` (`StdOut` or `StdErr`) and the text of one line. The runtime does not parse
-or filter the lines. What a line means is the business of the caller, so another adapter, such as the Kubernetes
-one planned in [ADR 0002](../decisions/0002-pluggable-sandbox-runtime.md), only has to produce the same lines.
+or filter the lines. What a line means is the business of the caller, so another adapter, such as a planned
+Kubernetes one, only has to produce the same lines.
 
 ```mermaid
 sequenceDiagram
@@ -62,7 +62,7 @@ sequenceDiagram
 | TTY | off, so the daemon keeps stdout and stderr apart |
 
 No `User` is set. The image decides who the process is, and the sandbox image runs as `agent` with the host's uid
-and gid ([ADR 0015](../decisions/0015-sandbox-uid-from-build-arguments.md)). The runtime adds no other mount, so
+and gid. The runtime adds no other mount, so
 the Docker socket and the host's home directory are never visible.
 
 ### Reading output
@@ -116,8 +116,3 @@ resolves the endpoint like the `docker` CLI does, from `DOCKER_HOST` first and t
 | `Mounts_workspace_writable_and_harness_read_only` | a file written to `/workspace` appears on the host, and a write to `/harness` fails |
 | `Applies_labels_and_name` | the container has the given name, the given label and `apss.role=sandbox` |
 | `Remove_stops_a_running_container_and_can_repeat` | a running container is removed and a second `RemoveAsync` does not throw |
-
-## Decisions
-
-- [ADR 0002. Pluggable sandbox runtime, Docker first](../decisions/0002-pluggable-sandbox-runtime.md)
-- [ADR 0015. Sandbox user's uid and gid come from build arguments](../decisions/0015-sandbox-uid-from-build-arguments.md)

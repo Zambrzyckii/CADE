@@ -41,8 +41,8 @@ the path and the broken rule when a check fails.
 `Take` throws `InvalidOperationException` when the folder is not inside a repository, when the repository has no
 commit, or when the folder is not committed at `HEAD`.
 
-The harness is versioned by this tree hash because it lives in the same repository as the worker
-([ADR 0013](../decisions/0013-one-repository-with-harness-folder.md)). A commit outside `harness/` leaves
+The harness is versioned by this tree hash because it lives in the same repository as the worker.
+A commit outside `harness/` leaves
 `HarnessTree` unchanged, so two runs that used the same prompts, settings and image recipe show the same value. The
 dirty flags tell whether the committed value is the whole truth. A run made with uncommitted harness changes is
 marked, and its tree hash does not describe what actually ran.
@@ -186,8 +186,3 @@ None of these tests needs Docker or the network. The tests of the secrets file a
 | `Token_value_in_a_directory_name_is_found` | a new file in a directory named like the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
 | `Sk_ant_pattern_in_a_modified_file_is_found` | a tracked file that gains `sk-ant-abc` gives `sk-ant- pattern` |
 | `Clean_commit_returns_null` | a commit without a secret gives `null` |
-
-## Decisions
-
-- [ADR 0013. One repository, harness in `harness/` versioned by tree hash](../decisions/0013-one-repository-with-harness-folder.md)
-- [ADR 0017. Data under XDG paths, secrets file with mode 600](../decisions/0017-xdg-paths-and-private-secrets-file.md)

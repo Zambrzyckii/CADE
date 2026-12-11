@@ -4,7 +4,6 @@
 
 This page lists the problems met while building and running stage 0, each with its symptom and its fix. Every
 entry was met for real, and the fix is in the code or the scripts at this commit. The entries are grouped by area.
-The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
 
 | Area | Entries |
 |---|---|
@@ -95,8 +94,8 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
 - Symptom: during a restore the log gets about 950 `TCP_DENIED/403` lines for plain HTTP requests to hosts such as
   `ocsp.digicert.com` and `crl3.digicert.com`, and the run still succeeds.
 - Cause: NuGet checks the revocation status of package signatures and the proxy allows only the hosts on the list.
-- Fix: none yet. Stage 0 left `deploy/squid.conf` unchanged because nothing failed. The two options for stage 1 are
-  in [Stage 0 findings](../findings/stage-0.md).
+- Fix: none yet. Stage 0 left `deploy/squid.conf` unchanged because nothing failed. The two options for stage 1 are to allow
+  the revocation hosts in `deploy/squid.conf` or to set `NUGET_CERT_REVOCATION_MODE=offline` in the sandbox.
 
 ## Git and delivery
 
@@ -119,8 +118,8 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
   repository's objects, was accepted.
 - Fix: `Workspaces.OpenVerified` also rejects any `commondir` entry and any symbolic link anywhere under the workspace's
   `.git` (`src/Apss.Worker/Git/Workspaces.cs`). Tests `OpenVerified_rejects_commondir` and
-  `OpenVerified_rejects_a_symlink_inside_git`. See [ADR 0019](../decisions/0019-workspace-git-metadata-is-untrusted.md).
-  Stage 1 may replace these checks, see [Stage 0 findings](../findings/stage-0.md).
+  `OpenVerified_rejects_a_symlink_inside_git`.
+  Stage 1 may replace these checks.
 
 ### Git in a kept workspace runs the agent's configuration
 
@@ -211,7 +210,7 @@ The results of the real runs are in [Stage 0 findings](../findings/stage-0.md).
   started.
 - Cause: the plan used a 30 second gap, and a real run of this kind takes about 5 seconds.
 - Fix: rerun with a gap of 3 seconds and read the overlap from the `written_at` fields of the two transcripts. The
-  overlap was about 0.4 s. See section 3 of [Stage 0 findings](../findings/stage-0.md).
+  overlap was about 0.4 s.
 
 ### The budget test shows no cap at 0.01 USD
 
