@@ -13,6 +13,7 @@ internal static class ProjectRules
         "Microsoft.Extensions.Primitives",
     ];
 
+    // The Worker code still uses Docker.DotNet, LibGit2Sharp and Octokit directly until that code moves into the adapters.
     public static IReadOnlyList<string> WorkerTransitional { get; } =
     [
         "Docker.DotNet",

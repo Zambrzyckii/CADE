@@ -4,24 +4,50 @@ namespace Cade.Tests.Architecture;
 
 public sealed class SolutionStructureTests
 {
+    private static readonly string[] VersionNames = ["Version", "VersionOverride"];
+
     [Fact]
     public void No_project_sets_a_package_version()
     {
         var propsFile = Path.Combine(RepositoryRoot.Path, "Directory.Packages.props");
         Assert.True(File.Exists(propsFile), $"{propsFile} does not exist.");
-        var central = XDocument.Load(propsFile).Descendants("ManagePackageVersionsCentrally").SingleOrDefault()?.Value;
+        var props = XDocument.Load(propsFile);
+        var central = props.Descendants("ManagePackageVersionsCentrally").SingleOrDefault()?.Value;
+        var overrides = props.Descendants("CentralPackageVersionOverrideEnabled").SingleOrDefault()?.Value;
         Assert.True(central == "true", $"Directory.Packages.props sets ManagePackageVersionsCentrally to '{central}', not 'true'.");
+        Assert.True(overrides == "false", $"Directory.Packages.props sets CentralPackageVersionOverrideEnabled to '{overrides}', not 'false'.");
 
         var withVersion = new[] { "src", "tests" }
             .SelectMany(folder => Directory.GetFiles(Path.Combine(RepositoryRoot.Path, folder), "*.csproj", SearchOption.AllDirectories))
             .SelectMany(file => XDocument.Load(file).Descendants("PackageReference")
-                .Where(item => item.Attribute("Version") is not null || item.Element("Version") is not null)
+                .Where(item => VersionNames.Any(name => item.Attribute(name) is not null || item.Element(name) is not null))
                 .Select(item => $"{Path.GetFileName(file)}: {item.Attribute("Include")!.Value}"))
             .ToList();
 
         Assert.True(
             withVersion.Count == 0,
-            $"PackageReference items that set a Version, which Directory.Packages.props must own: [{string.Join(", ", withVersion)}].");
+            $"PackageReference items that set a Version or VersionOverride, which Directory.Packages.props must own: [{string.Join(", ", withVersion)}].");
+    }
+
+    [Fact]
+    public void Shared_build_files_declare_no_references()
+    {
+        var names = new[] { "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props" };
+        var excluded = new[] { "bin", "obj", "internal" };
+        var references = new[] { "PackageReference", "GlobalPackageReference", "ProjectReference" };
+
+        var found = Directory.GetFiles(RepositoryRoot.Path, "*", SearchOption.AllDirectories)
+            .Where(file => names.Contains(Path.GetFileName(file)))
+            .Select(file => Path.GetRelativePath(RepositoryRoot.Path, file))
+            .Where(relative => !relative.Split(Path.DirectorySeparatorChar).Any(excluded.Contains))
+            .SelectMany(relative => XDocument.Load(Path.Combine(RepositoryRoot.Path, relative)).Descendants()
+                .Where(item => references.Contains(item.Name.LocalName))
+                .Select(item => $"{relative}: {item.Name.LocalName} {item.Attribute("Include")?.Value ?? item.Attribute("Update")?.Value}"))
+            .ToList();
+
+        Assert.True(
+            found.Count == 0,
+            $"Shared build files declare references that would reach every project: [{string.Join(", ", found)}].");
     }
 
     [Fact]

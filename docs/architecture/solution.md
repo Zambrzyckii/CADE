@@ -47,8 +47,10 @@ These rules follow from the table.
 
 ### Package versions
 
-`Directory.Packages.props` turns on central package management and holds the version of every package. A
-`PackageReference` in a project file names the package and sets no `Version`.
+`Directory.Packages.props` turns on central package management, turns off `VersionOverride` and holds the version of
+every package. A `PackageReference` in a project file names the package and sets no `Version` or `VersionOverride`.
+The shared build files `Directory.Build.props`, `Directory.Build.targets` and `Directory.Packages.props` declare no
+`PackageReference`, `GlobalPackageReference` or `ProjectReference`, because such an item would reach every project.
 
 ### InternalsVisibleTo
 
@@ -79,10 +81,11 @@ two packages.
 | `DependencyRulesTests` | `Project_file_declares_only_allowed_references` | every `ProjectReference` and `PackageReference` of the project file is in its rule |
 | `DependencyRulesTests` | `Compiled_assembly_references_only_allowed_assemblies` | every assembly the compiled project references is in the shared framework or in its rule |
 | `DependencyRulesTests` | `Technology_package_is_declared_by_exactly_one_project` | `Docker.DotNet.Enhanced`, `LibGit2Sharp` and `Octokit` are declared by their one owning adapter and by no other project under `src/` |
-| `SolutionStructureTests` | `No_project_sets_a_package_version` | `Directory.Packages.props` sets `ManagePackageVersionsCentrally` to `true` and no project under `src/` or `tests/` sets a version on a `PackageReference` |
+| `SolutionStructureTests` | `No_project_sets_a_package_version` | `Directory.Packages.props` sets `ManagePackageVersionsCentrally` to `true` and `CentralPackageVersionOverrideEnabled` to `false`, and no project under `src/` or `tests/` sets a `Version` or `VersionOverride` on a `PackageReference` |
+| `SolutionStructureTests` | `Shared_build_files_declare_no_references` | no `Directory.Build.props`, `Directory.Build.targets` or `Directory.Packages.props` in the repository, outside `bin`, `obj` and `internal`, declares a `PackageReference`, `GlobalPackageReference` or `ProjectReference` |
 | `SolutionStructureTests` | `Solution_lists_every_ruled_project_and_the_tests` | `Cade.slnx` lists every project of `ProjectRules.All` and `tests/Cade.Tests/Cade.Tests.csproj` |
 
-The two levels catch different mistakes. The project file shows what a project declares. The compiled assembly shows
+The project file level reads only the project files, and `Shared_build_files_declare_no_references` closes the other way a reference could reach a project. The two levels catch different mistakes. The project file shows what a project declares. The compiled assembly shows
 what its code uses, including a package that reaches it transitively through a project reference. An assembly
 belongs to the shared framework when its `.dll` is in the folder of the `Microsoft.NETCore.App` runtime that runs the
 tests, so every package assembly stays visible to the check. The compiled check can only see code that exists, so a

@@ -77,7 +77,8 @@ container `cade-run-<run id>` and removes it itself. In `RunOnceTests` the run i
 
 `tests/Cade.Tests/Architecture` checks the project layout of the solution. `DependencyRulesTests` reads every project
 file under `src/` and every compiled assembly and compares them with the table `ProjectRules.All`.
-`SolutionStructureTests` checks that no project sets a package version and that `Cade.slnx` lists every project.
+`SolutionStructureTests` checks that no project sets a package version, that the shared build files declare no
+references and that `Cade.slnx` lists every project.
 These tests have no Docker trait, so they run in the fast set. A row of `ProjectRules.All` changes only when the
 dependency rules change, never to make a build pass. The rules, the table and the tests are described in
 [Solution](solution.md).
@@ -172,7 +173,7 @@ Engine of the runner. On the development PC the check was verified with Docker 2
 |---|---|---|
 | Test runner | `Microsoft.Testing.Platform` | `global.json` |
 | Packages | `xunit.v3`, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk` | `tests/Cade.Tests/Cade.Tests.csproj` |
-| Package versions | One `PackageVersion` per package, and no `Version` on a `PackageReference` | `Directory.Packages.props` |
+| Package versions | One `PackageVersion` per package, and no `Version` or `VersionOverride` on a `PackageReference` | `Directory.Packages.props` |
 | Global usings | `Xunit` and `Cade.Tests.Support` | `tests/Cade.Tests/Cade.Tests.csproj` |
 | Suppressed warning | `xUnit1051`, which asks to pass a cancellation token to every call | `tests/Cade.Tests/Cade.Tests.csproj` |
 
