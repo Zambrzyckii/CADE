@@ -22,8 +22,9 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Cause: the hook called a bare `node`. An environment variable such as `NODE_OPTIONS` could also reach it, which is an
   assumption and was not verified.
 - Fix: the hook starts Node as `/usr/bin/env -i /usr/local/bin/node` (`harness/managed/hooks/block-push.sh`), an
-  absolute path with an empty environment. The check `hook ignores agent PATH and NODE_OPTIONS` in
-  `scripts/verify-sandbox-image.sh` plants both and expects exit 2. See [Managed settings](../architecture/managed-settings.md).
+  absolute path with an empty environment, and the script sets `PATH=/usr/bin:/bin` and calls no other command by name.
+  The check `hook ignores agent PATH and NODE_OPTIONS` in `scripts/verify-sandbox-image.sh` plants silent fakes of
+  `node`, `tr` and `env` and a `NODE_OPTIONS` script, and expects exit 2. See [Managed settings](../architecture/managed-settings.md).
 
 ### The image check passes when the image does not exist
 

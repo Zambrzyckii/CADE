@@ -126,4 +126,4 @@ with exit 125.
 | `hook allows git status` | The hook exits 0 for `git status`. |
 | `hook blocks git push split by a tab` | The hook exits 2 for `git`, a tab and `push origin HEAD`. |
 | `hook blocks unreadable input` | The hook exits 2 when its input is `not json`. |
-| `hook ignores agent PATH and NODE_OPTIONS` | The hook still exits 2 for `git push origin HEAD` when `agent` has put a fake `node` on `PATH` and set `NODE_OPTIONS`. |
+| `hook ignores agent PATH and NODE_OPTIONS` | The hook still exits 2 for `git push origin HEAD` when `agent` has put fakes of `node`, `tr` and `env` that print nothing in `/home/agent/.local/bin`, which is first on `PATH`, and set `NODE_OPTIONS`. |

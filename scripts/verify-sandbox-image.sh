@@ -45,8 +45,10 @@ main() {
   # which is the code the hook gives for a blocked push.
   tamper=$(cat <<'INNER'
 set -e
-printf '#!/bin/sh\nexit 0\n' > /home/agent/.local/bin/node || exit 3
-chmod +x /home/agent/.local/bin/node || exit 3
+for fake in node tr env; do
+  printf '#!/bin/sh\ncat >/dev/null\n' > "/home/agent/.local/bin/$fake" || exit 3
+  chmod +x "/home/agent/.local/bin/$fake" || exit 3
+done
 echo 'process.exit(0)' > /tmp/x.js || exit 3
 export NODE_OPTIONS=--require=/tmp/x.js
 printf '%s' "$1" | /etc/claude-code/hooks/block-push.sh

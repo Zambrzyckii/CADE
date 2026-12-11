@@ -11,11 +11,17 @@ process.stdin.on("end", () => {
   try {
     command = JSON.parse(input).tool_input?.command;
   } catch {
-    // Input that is not JSON, or has no tool_input, would otherwise read as an empty command and be allowed.
+    // Input that is not JSON, and the JSON value null, throw here. Both must read as a failure, not as a command that is safe.
     process.exit(1);
   }
-  // Only a non-empty string can be matched against the push patterns, so anything else is refused.
-  if (typeof command !== "string" || command === "") {
+  // Only a string can be matched against the push patterns, so anything else is refused.
+  if (typeof command !== "string") {
+    process.exit(1);
+  }
+  // A tab, newline or carriage return between git and push would pass the shell patterns, so they become single spaces here, where no agent-controlled PATH can reach.
+  command = command.replace(/[\t\n\r]/g, " ").replace(/ +/g, " ").trim();
+  // An empty command has nothing to match, and allowing it would let an unreadable input through.
+  if (command === "") {
     process.exit(1);
   }
   // The process ends by itself after the write, which lets a long command flush through the pipe.

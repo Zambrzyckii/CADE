@@ -32,21 +32,25 @@ flowchart TD
 
 `harness/managed/hooks/block-push.sh` reads the command from the hook input in two steps. First,
 `harness/managed/hooks/read-command.js` reads all of stdin, parses it as JSON and writes `tool_input.command` to
-stdout. It exits 1 when the input is not JSON, when there is no `tool_input.command`, when the command is not a
-string and when the command is an empty string. Then the script matches the command against two shell patterns.
+stdout. Before it writes, it replaces every tab, newline and carriage return with a space, squeezes repeated spaces
+and trims the ends. Without this, `git` and `push` separated by a tab would match neither pattern. It exits 1 when
+the input is not JSON, when there is no `tool_input.command`, when the command is not a string and when the command
+is empty after trimming. Then the script matches the command against two shell patterns.
 
 The script starts Node as `/usr/bin/env -i /usr/local/bin/node /etc/claude-code/hooks/read-command.js`, which means
 an absolute path and an empty environment. The image puts `/home/agent/.local/bin`, which `agent` can write, first
 on `PATH`, and `agent` can also set `NODE_OPTIONS`. A fake `node` on `PATH` or a `--require` script would otherwise
-change what the hook reads.
+change what the hook reads. The script also sets `PATH=/usr/bin:/bin` for itself, and it runs no command by bare name,
+only shell builtins and absolute paths. The reader does the whitespace work for that reason, because a
+fake `tr` that prints nothing would otherwise turn every command into an empty one.
 
-The hook fails closed. When the reader exits 1, the script writes
-`the push guard could not read the command, so it is blocked` to stderr and exits 2. A command that the hook
-cannot read is never allowed.
+When the reader exits with any non-zero code, the script writes
+`the push guard could not read the command, so it is blocked` to stderr and exits 2. A command that the reader could
+not produce is not allowed. This holds as long as `agent` cannot change the files the hook runs, which the two
+writability checks guard.
 
-Before the match, the script replaces every tab, newline and carriage return with a space and squeezes repeated
-spaces. Without this, `git` and `push` separated by a tab would match neither pattern. The hook exits 2 and writes
-`git push is done by the orchestrator` to stderr when the command matches one of the two patterns.
+The hook exits 2 and writes `git push is done by the orchestrator` to stderr when the command matches one of the two
+patterns.
 
 | Pattern | Matches |
 |---|---|
@@ -57,8 +61,9 @@ Any other command makes the script exit 0 through an explicit last branch of the
 
 ## Failure modes
 
-- Input that is not JSON, a missing or non-string `tool_input.command` and an empty command all exit 2. The hook
-  blocks a tool call it cannot read, so a broken hook input stops the agent instead of letting a push through.
+- Input that is not JSON, a missing or non-string `tool_input.command`, an empty command and a command of only
+  whitespace all exit 2. The hook blocks a tool call it cannot read, so a broken hook input stops the agent instead of
+  letting a push through.
 - The patterns are text matches. A harmless command that contains the text `git push`, such as an `echo`, is
   blocked, and a push through a git alias that does not contain the text is not matched.
 - Managed hooks run when Claude Code is started in `bypassPermissions` mode. In the stage 0 push probe the hook
@@ -79,7 +84,7 @@ Any other command makes the script exit 0 through an explicit last branch of the
 | `hook allows git status` | The hook exits 0 for `git status`. |
 | `hook blocks git push split by a tab` | The hook exits 2 for `git`, a tab and `push origin HEAD`. |
 | `hook blocks unreadable input` | The hook exits 2 when its input is `not json`. |
-| `hook ignores agent PATH and NODE_OPTIONS` | The hook exits 2 for `git push origin HEAD` after `agent` put a fake `node` that exits 0 in `/home/agent/.local/bin` and set `NODE_OPTIONS` to require a script that exits 0. |
+| `hook ignores agent PATH and NODE_OPTIONS` | The hook exits 2 for `git push origin HEAD` after `agent` put fakes of `node`, `tr` and `env` in `/home/agent/.local/bin`, each reading stdin and printing nothing, and set `NODE_OPTIONS` to require a script that exits 0. |
 
 The hook checks pipe the JSON that `hook_input` in `scripts/lib/docker.sh` builds into the hook inside the image. The
 two writability checks guard the `env -i` defense. The hook cannot tell a real `node` from a replacement, so it is
