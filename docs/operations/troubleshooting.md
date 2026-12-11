@@ -35,7 +35,7 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 ### Every image check prints `FAIL` with exit 125
 
-- Symptom: all twelve lines of `scripts/verify-sandbox-image.sh` are `FAIL`, each with `exit 125` and the Docker
+- Symptom: all fourteen lines of `scripts/verify-sandbox-image.sh` are `FAIL`, each with `exit 125` and the Docker
   message `No such image`.
 - Cause: the image does not exist on this machine. The script passes `--pull=never`, so Docker does not look for it
   on Docker Hub.
@@ -46,11 +46,11 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Symptom: `FAIL node not writable by agent` or `FAIL hooks not writable by agent` in
   `scripts/verify-sandbox-image.sh`.
 - Cause: the hook starts `/usr/local/bin/node` with `env -i`, which removes the agent's `PATH` and `NODE_OPTIONS`
-  from the hook. It does not protect the files themselves. If `agent` can write `/usr/local/bin/node` or
-  `/etc/claude-code/hooks/block-push.sh`, the agent can replace either one with a script that exits 0, and the hook
-  lets `git push` through.
-- Fix: each check fails when `agent` can write the file or the directory that holds it, which are `/usr/local/bin`
-  and `/etc/claude-code/hooks`. A writable directory lets the agent delete the file and put another one in its
+  from the hook. It does not protect the files themselves. If `agent` can write `/usr/local/bin/node`,
+  `/etc/claude-code/hooks/block-push.sh` or `/etc/claude-code/hooks/read-command.js`, the agent can replace it with a
+  script that exits 0, and the hook lets `git push` through.
+- Fix: each check fails when `agent` can write one of the files or the directory that holds them, which are
+  `/usr/local/bin` and `/etc/claude-code/hooks`. A writable directory lets the agent delete the file and put another one in its
   place. The first image failed this check. `tar` kept the owner stored in the Node tarball, which is uid
   1000 and the same as the uid of `agent` on the machine that built the image. The Dockerfile now extracts the
   tarball with `tar --no-same-owner`, so `/usr/local`, `/usr/local/bin` and `node` belong to root.

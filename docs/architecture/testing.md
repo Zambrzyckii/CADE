@@ -134,13 +134,18 @@ with code 2.
 
 | Step | Why |
 |---|---|
-| `actions/checkout` and `actions/setup-dotnet` for `10.0.x` | the source and the SDK |
+| `actions/checkout` | the source |
+| `shellcheck -x` over `scripts/`, `scripts/lib/`, the push hook and `fake-claude.sh` | lints every shell script, and any finding fails the job |
+| `actions/setup-dotnet` for `10.0.x` | the SDK |
 | `scripts/build-sandbox-image.sh` | builds `cade/sandbox:2.1.340` |
 | `scripts/verify-sandbox-image.sh` | runs the checks on the image, such as the managed settings and the push hook |
 | `scripts/build-test-images.sh` | pulls `alpine` and `curl`, then builds `cade/fake-claude:test` from the sandbox image |
 | `docker compose -f deploy/compose.yaml up -d` | starts the proxy and creates the network `cade-sandbox` |
 | `scripts/check-egress.sh` | checks that the sandbox network reaches only the allowlisted hosts |
 | `dotnet test` | runs every test, the Docker tests included |
+
+Both actions are pinned by commit SHA, with the tag in a trailing comment. A tag can be moved to other code, a SHA cannot.
+The workflow relies on `shellcheck` being installed on the `ubuntu-latest` runner image.
 
 CI has no secrets. Every test uses the fake Claude image, `RecordingOpener` and local repositories, so no test talks
 to Anthropic or GitHub, and the secrets file of a test holds fake values.

@@ -26,9 +26,9 @@ flowchart TD
 | Base | `mcr.microsoft.com/dotnet/sdk:10.0-noble`, which is Ubuntu 24.04 with the .NET 10 SDK. |
 | Guard | A `RUN` that fails with `build this image with scripts/build-sandbox-image.sh` when `CLAUDE_CODE_VERSION`, `NODE_VERSION` or `NODE_SHA256` is empty. |
 | Packages | `curl`, `ca-certificates`, `xz-utils` and `git` from apt, without recommended packages. The apt lists are deleted in the same layer. |
-| Node | Node `26.12.1` from the nodejs.org tarball, unpacked into `/usr/local` as root with `tar --no-same-owner`, so everything under `/usr/local` belongs to root and `agent` cannot replace Node. The build fails if the SHA-256 of the download differs from `NODE_SHA256`. The hook script in `harness/managed/hooks/block-push.sh` runs on this Node. |
+| Node | Node `26.12.1` from the nodejs.org tarball, unpacked into `/usr/local` as root with `tar --no-same-owner`, so everything under `/usr/local` belongs to root and `agent` cannot replace Node. The build fails if the SHA-256 of the download differs from `NODE_SHA256`. The hook in `harness/managed/hooks/block-push.sh` runs `harness/managed/hooks/read-command.js` on this Node. |
 | User | `userdel -r ubuntu`, then the group and user `agent` with `AGENT_UID` and `AGENT_GID`. If the group id already exists, the user joins that group instead of a new `agent` group being created. |
-| Managed settings | `managed-settings.json` and `hooks/block-push.sh` are copied to `/etc/claude-code/` as root, with `COPY --chmod`. A `RUN mkdir -p /etc/claude-code/hooks` comes first, because `COPY --chmod` also applies its mode to a directory that the copy creates, and a directory with mode 0644 cannot be entered. The settings file gets mode 0644 and the hook script mode 0755. |
+| Managed settings | `managed-settings.json`, `hooks/block-push.sh` and `hooks/read-command.js` are copied to `/etc/claude-code/` as root, with `COPY --chmod`. A `RUN mkdir -p /etc/claude-code/hooks` comes first, because `COPY --chmod` also applies its mode to a directory that the copy creates, and a directory with mode 0644 cannot be entered. The settings file and `read-command.js` get mode 0644 and the hook script mode 0755. |
 | Claude Code | Installed as `agent` with the native installer, `bash -s 2.1.340`. The binary is in `/home/agent/.local/bin`, which is on `PATH`. |
 | Runtime defaults | The working directory is `/workspace`. The image has the label `cade.role=sandbox-image`. |
 
@@ -107,7 +107,7 @@ the parser and record tests.
 `scripts/verify-sandbox-image.sh [image]` checks an image, by default `$SANDBOX_IMAGE_NAME:$CLAUDE_CODE_VERSION` from
 `deploy/cade.env`. It takes at most one argument and exits with code 2 and a usage line on stderr for more. It starts a
 short-lived container per check through `run_probe_container` in `scripts/lib/docker.sh`, with `--rm`, `--pull=never` and
-the label `cade.role=probe`. The check functions are in `scripts/lib/checks.sh`. The script runs twelve checks in the order
+the label `cade.role=probe`. The check functions are in `scripts/lib/checks.sh`. The script runs fourteen checks in the order
 below, prints `ok <check>` or `FAIL <check>: <detail>` per check, and exits 1 if any check failed. The detail of a failed
 check holds the exit code and the output of the container. With an image that does not exist, every line is a `FAIL`
 with exit 125.
@@ -120,8 +120,10 @@ with exit 125.
 | `dotnet` | `dotnet --version` starts with `10.`. |
 | `managed settings read-only` | The settings file is a regular file and `agent` cannot write it. |
 | `node not writable by agent` | `/usr/local/bin/node` exists and neither it nor `/usr/local/bin` is writable by `agent`. The push hook runs on this Node. |
-| `hooks not writable by agent` | `/etc/claude-code/hooks/block-push.sh` exists and neither it nor `/etc/claude-code/hooks` is writable by `agent`. |
+| `hooks not writable by agent` | `/etc/claude-code/hooks/block-push.sh` and `/etc/claude-code/hooks/read-command.js` exist, and neither they nor `/etc/claude-code/hooks` are writable by `agent`. |
 | `hook blocks git push` | The hook exits 2 for `git push origin HEAD`. |
 | `hook blocks git -C push` | The hook exits 2 for `git -C . push origin HEAD`. |
 | `hook allows git status` | The hook exits 0 for `git status`. |
+| `hook blocks git push split by a tab` | The hook exits 2 for `git`, a tab and `push origin HEAD`. |
+| `hook blocks unreadable input` | The hook exits 2 when its input is `not json`. |
 | `hook ignores agent PATH and NODE_OPTIONS` | The hook still exits 2 for `git push origin HEAD` when `agent` has put a fake `node` on `PATH` and set `NODE_OPTIONS`. |

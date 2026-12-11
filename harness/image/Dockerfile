@@ -24,6 +24,7 @@ RUN userdel -r ubuntu \
 RUN mkdir -p /etc/claude-code/hooks
 COPY --chmod=0644 managed/managed-settings.json /etc/claude-code/managed-settings.json
 COPY --chmod=0755 managed/hooks/block-push.sh /etc/claude-code/hooks/block-push.sh
+COPY --chmod=0644 managed/hooks/read-command.js /etc/claude-code/hooks/read-command.js
 
 USER agent
 RUN curl -fsSL https://claude.ai/install.sh | bash -s "${CLAUDE_CODE_VERSION}"
