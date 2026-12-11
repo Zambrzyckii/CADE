@@ -6,6 +6,7 @@ turns tasks into pull requests.
 ## Architecture
 
 - [Overview](architecture/overview.md)
+- [Solution](architecture/solution.md)
 - [Sandbox image](architecture/sandbox-image.md)
 - [Managed settings](architecture/managed-settings.md)
 - [Harness](architecture/harness.md)

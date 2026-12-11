@@ -1,0 +1,98 @@
+# Solution
+
+## Purpose
+
+CADE is built from seven projects under `src/` and one test project. `Cade.Domain` holds the language of CADE and
+references nothing. `Cade.Application` holds the core and references the domain. Four adapter projects each wrap one
+technology, and `Cade.Worker` is the host that references the core and the adapters. The split keeps each technology
+in one place and lets a test check the dependency rules instead of review alone.
+
+The six new projects contain no code yet. Today's code is still in `src/Cade.Worker`, and the other pages describe it
+there.
+
+## How it works
+
+```mermaid
+flowchart LR
+    W[Cade.Worker] --> A[Cade.Application]
+    W --> CC[Cade.Adapters.ClaudeCode]
+    W --> DK[Cade.Adapters.Docker]
+    W --> LO[Cade.Adapters.Local]
+    W --> GH[Cade.Adapters.GitHub]
+    CC --> A
+    DK --> A
+    LO --> A
+    GH --> A
+    A --> D[Cade.Domain]
+    T[Cade.Tests] --> W
+```
+
+| Project | May reference | Packages it declares |
+|---|---|---|
+| `Cade.Domain` | nothing | none |
+| `Cade.Application` | `Cade.Domain` | `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options.ConfigurationExtensions` |
+| `Cade.Adapters.ClaudeCode` | `Cade.Application` | none |
+| `Cade.Adapters.Docker` | `Cade.Application` | `Docker.DotNet.Enhanced` |
+| `Cade.Adapters.Local` | `Cade.Application` | `LibGit2Sharp` |
+| `Cade.Adapters.GitHub` | `Cade.Application` | `Octokit` |
+| `Cade.Worker` | `Cade.Application` and the four adapters | `Microsoft.Extensions.Hosting` |
+
+These rules follow from the table.
+
+- The domain depends on nothing.
+- The application layer depends on the domain and on the two abstraction packages only.
+- Each adapter depends on `Cade.Application` and on its one technology. Adapters never reference each other.
+- Only `Cade.Worker` references adapters.
+- Docker.DotNet, LibGit2Sharp and Octokit each live in exactly one project.
+
+### Package versions
+
+`Directory.Packages.props` turns on central package management and holds the version of every package. A
+`PackageReference` in a project file names the package and sets no `Version`.
+
+### InternalsVisibleTo
+
+`Directory.Build.props` gives every project except `Cade.Tests` two `InternalsVisibleTo` entries, one for `Cade.Tests`
+and one for `Cade.Worker`. The first lets the tests reach `internal` types. The second is temporary. The Worker still
+uses Docker.DotNet, LibGit2Sharp and Octokit directly, and the entry goes away when that code lives in the adapters.
+
+## Tests
+
+`tests/Cade.Tests/Architecture` checks the rules above on every test run, and it is part of the fast set that needs no
+Docker. `ProjectRules.All` is the single table. It has one `ProjectRule` per project under `src/`, in the order of
+the table above, and each rule lists three things.
+
+| Field | Meaning |
+|---|---|
+| `Projects` | The project references the project file may declare |
+| `Packages` | The package references the project file may declare |
+| `Assemblies` | The assemblies the compiled project may reference besides the shared framework |
+
+`ProjectRules.Allows` accepts an assembly that equals an allowed name or starts with it followed by a dot. That is how
+`Docker.DotNet` covers `Docker.DotNet.Handler.Abstractions` and the Worker's `Microsoft.Extensions` covers every
+hosting assembly. `ProjectRules.Abstractions` lists the seven assemblies that `Cade.Application` may reach through its
+two packages.
+
+| Test class | Test | What it checks |
+|---|---|---|
+| `DependencyRulesTests` | `Every_source_project_has_a_rule` | the project files under `src/` and the rows of `ProjectRules.All` are the same set, and the message names each extra or missing one |
+| `DependencyRulesTests` | `Project_file_declares_only_allowed_references` | every `ProjectReference` and `PackageReference` of the project file is in its rule |
+| `DependencyRulesTests` | `Compiled_assembly_references_only_allowed_assemblies` | every assembly the compiled project references is in the shared framework or in its rule |
+| `DependencyRulesTests` | `Technology_package_is_declared_by_exactly_one_project` | `Docker.DotNet.Enhanced`, `LibGit2Sharp` and `Octokit` are declared by their one owning adapter and by no other project under `src/` |
+| `SolutionStructureTests` | `No_project_sets_a_package_version` | `Directory.Packages.props` sets `ManagePackageVersionsCentrally` to `true` and no project under `src/` or `tests/` sets a version on a `PackageReference` |
+| `SolutionStructureTests` | `Solution_lists_every_ruled_project_and_the_tests` | `Cade.slnx` lists every project of `ProjectRules.All` and `tests/Cade.Tests/Cade.Tests.csproj` |
+
+The two levels catch different mistakes. The project file shows what a project declares. The compiled assembly shows
+what its code uses, including a package that reaches it transitively through a project reference. An assembly
+belongs to the shared framework when its `.dll` is in the folder of the `Microsoft.NETCore.App` runtime that runs the
+tests, so every package assembly stays visible to the check. The compiled check can only see code that exists, so a
+project with no code references nothing.
+
+A new project under `src/` needs its row in `ProjectRules.All` in the same commit, or `Every_source_project_has_a_rule`
+fails. A new technology package needs an owning adapter row and one `InlineData` line of
+`Technology_package_is_declared_by_exactly_one_project`. A row changes only when the design of the dependency rules
+changes, never to make a build pass.
+
+`ProjectRules.WorkerTransitional` is the one temporary allowance. It lets the compiled `Cade.Worker` reference
+`Docker.DotNet`, `LibGit2Sharp` and `Octokit`, because its code still uses the three technologies directly. Like the
+`Cade.Worker` entry of `InternalsVisibleTo`, it goes away when that code lives in the adapters.

@@ -4,7 +4,8 @@
 
 This page follows one task through the `run-once` command and links the page of each part. `RunOnce` in
 `src/Cade.Worker/Runs/RunOnce.cs` wires the parts together, and `src/Cade.Worker/Program.cs` is the command line in
-front of it. Stage 0 runs one task file at a time and has no queue.
+front of it. Stage 0 runs one task file at a time and has no queue. The projects of the solution and the rules
+between them are in [Solution](solution.md).
 
 ## How it works
 

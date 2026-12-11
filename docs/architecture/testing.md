@@ -10,7 +10,8 @@ Docker tests need on the machine.
 `tests/Cade.Tests` is one xUnit v3 project that runs on the Microsoft.Testing.Platform runner, which
 `global.json` selects. The test project is an executable, as the test project of Claushh. The folders mirror the
 folders of `src/Cade.Worker`, so `Sandbox/DockerSandboxRuntimeTests.cs` tests `src/Cade.Worker/Sandbox`. The `Shared`
-folder is the exception. It tests no worker code, and holds `SharedValuesTests`, see below.
+and `Architecture` folders are the exceptions. They test no worker code. `Shared` holds `SharedValuesTests` and
+`Architecture` holds the solution rules, see below.
 
 ### Categories
 
@@ -71,6 +72,15 @@ pulls the image when it is missing, and `scripts/build-test-images.sh` also pull
 A Docker test names its container `cade-test-<guid>` and removes it in a `finally` block, so a failed assertion
 leaves nothing behind. `AgentRunnerTests` and `RunOnceTests` are the exception, because `AgentRunner` names the
 container `cade-run-<run id>` and removes it itself. In `RunOnceTests` the run id is `<task id>-<UTC yyyyMMddHHmmss>`.
+
+### Architecture
+
+`tests/Cade.Tests/Architecture` checks the project layout of the solution. `DependencyRulesTests` reads every project
+file under `src/` and every compiled assembly and compares them with the table `ProjectRules.All`.
+`SolutionStructureTests` checks that no project sets a package version and that `Cade.slnx` lists every project.
+These tests have no Docker trait, so they run in the fast set. A row of `ProjectRules.All` changes only when the
+dependency rules change, never to make a build pass. The rules, the table and the tests are described in
+[Solution](solution.md).
 
 ### Shared values
 
@@ -162,6 +172,7 @@ Engine of the runner. On the development PC the check was verified with Docker 2
 |---|---|---|
 | Test runner | `Microsoft.Testing.Platform` | `global.json` |
 | Packages | `xunit.v3`, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk` | `tests/Cade.Tests/Cade.Tests.csproj` |
+| Package versions | One `PackageVersion` per package, and no `Version` on a `PackageReference` | `Directory.Packages.props` |
 | Global usings | `Xunit` and `Cade.Tests.Support` | `tests/Cade.Tests/Cade.Tests.csproj` |
 | Suppressed warning | `xUnit1051`, which asks to pass a cancellation token to every call | `tests/Cade.Tests/Cade.Tests.csproj` |
 
