@@ -46,8 +46,9 @@ fake `tr` that prints nothing would otherwise turn every command into an empty o
 
 When the reader exits with any non-zero code, the script writes
 `the push guard could not read the command, so it is blocked` to stderr and exits 2. A command that the reader could
-not produce is not allowed. This holds as long as `agent` cannot change the files the hook runs, which the two
-writability checks guard.
+not produce is not allowed. This holds as long as `agent` cannot change what the hook runs. The two writability
+checks cover Node with `/usr/local/bin` and the two hook files with `/etc/claude-code/hooks`. The other programs the
+hook runs, `/bin/sh` and `/usr/bin/env`, are owned by root in the image, and no check tests that.
 
 The hook exits 2 and writes `git push is done by the orchestrator` to stderr when the command matches one of the two
 patterns.
@@ -87,8 +88,9 @@ Any other command makes the script exit 0 through an explicit last branch of the
 | `hook ignores agent PATH and NODE_OPTIONS` | The hook exits 2 for `git push origin HEAD` after `agent` put fakes of `node`, `tr` and `env` in `/home/agent/.local/bin`, each reading stdin and printing nothing, and set `NODE_OPTIONS` to require a script that exits 0. |
 
 The hook checks pipe the JSON that `hook_input` in `scripts/lib/docker.sh` builds into the hook inside the image. The
-two writability checks guard the `env -i` defense. The hook cannot tell a real `node` from a replacement, so it is
-only as safe as the files that `agent` cannot change. The other five checks are listed in
+two writability checks cover Node with its directory and the two hook files with their directory. `/bin/sh` and
+`/usr/bin/env` are owned by root in the image, which no check tests. The hook cannot tell a real `node` from a
+replacement, so it is only as safe as the files that `agent` cannot change. The other five checks are listed in
 [Sandbox image](sandbox-image.md).
 
 ### What the documentation confirms and what the runs showed
