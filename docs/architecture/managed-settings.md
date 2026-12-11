@@ -55,12 +55,22 @@ Any other command makes the script exit 0.
 
 ## Tests
 
-`scripts/verify-sandbox-image.sh` pipes JSON into the hook inside the image for `git push origin HEAD`,
-`git -C . push origin HEAD` and `git status`, and expects exit codes 2, 2 and 0. A fourth hook check, named
-`hook ignores agent PATH and NODE_OPTIONS`, puts a fake `node` that exits 0 in `/home/agent/.local/bin`, sets
-`NODE_OPTIONS` to require a script that exits 0, pipes `git push origin HEAD` into the hook and expects exit
-code 2. A separate check confirms that `agent` cannot write the settings file. The script has ten checks in
-total, and the five others are listed in [Sandbox image](sandbox-image.md).
+`scripts/verify-sandbox-image.sh` runs twelve checks. Seven of them concern the managed settings and the hook.
+
+| Check | Passes when |
+|---|---|
+| `managed settings read-only` | `agent` cannot write `/etc/claude-code/managed-settings.json`. |
+| `node not writable by agent` | `agent` cannot write `/usr/local/bin/node`, which the hook runs on. |
+| `hooks not writable by agent` | `agent` cannot write `/etc/claude-code/hooks`. |
+| `hook blocks git push` | The hook exits 2 for `git push origin HEAD`. |
+| `hook blocks git -C push` | The hook exits 2 for `git -C . push origin HEAD`. |
+| `hook allows git status` | The hook exits 0 for `git status`. |
+| `hook ignores agent PATH and NODE_OPTIONS` | The hook exits 2 for `git push origin HEAD` after `agent` put a fake `node` that exits 0 in `/home/agent/.local/bin` and set `NODE_OPTIONS` to require a script that exits 0. |
+
+The hook checks pipe the JSON that `hook_input` in `scripts/lib/docker.sh` builds into the hook inside the image. The
+two writability checks guard the `env -i` defense. The hook cannot tell a real `node` from a replacement, so it is
+only as safe as the files that `agent` cannot change. The other five checks are listed in
+[Sandbox image](sandbox-image.md).
 
 ### What the documentation confirms and what the runs showed
 

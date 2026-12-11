@@ -3,9 +3,9 @@
 # Strict mode is chosen by each script, not here. Builders use "set -euo pipefail".
 # Checkers use "set -uo pipefail" without -e, because they must run every check after a failure.
 
-repo_root() {
+repo_root() (
   cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd
-}
+)
 
 die() {
   echo "$*" >&2

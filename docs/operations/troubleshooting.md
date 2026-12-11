@@ -7,7 +7,7 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 | Area | Entries |
 |---|---|
-| Sandbox image | 4 |
+| Sandbox image | 6 |
 | Network and proxy | 6 |
 | Git and delivery | 8 |
 | Configuration and tests | 3 |
@@ -29,9 +29,29 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 - Symptom: the first draft of the check `managed settings read-only` printed `ok` with no image, because
   `test -w` also fails when `docker run` fails.
-- Fix: the check runs `test -f <file> && ! test -w <file>` and requires exit 0
+- Fix: the check runs `test -f "$1" && ! test -w "$1"` with the file as `$1` and requires exit 0
   (`scripts/verify-sandbox-image.sh`). With no image every check prints `FAIL` with exit 125 and the Docker message
   `No such image: cade/sandbox:2.1.340`.
+
+### Every image check prints `FAIL` with exit 125
+
+- Symptom: all twelve lines of `scripts/verify-sandbox-image.sh` are `FAIL`, each with `exit 125` and the Docker
+  message `No such image`.
+- Cause: the image does not exist on this machine. The script passes `--pull=never`, so Docker does not look for it
+  on Docker Hub.
+- Fix: run `scripts/build-sandbox-image.sh`, or pass the name of an image that exists as the one argument.
+
+### The agent could replace Node or the hook and defeat the push hook
+
+- Symptom: `FAIL node not writable by agent` or `FAIL hooks not writable by agent` in
+  `scripts/verify-sandbox-image.sh`.
+- Cause: the hook starts `/usr/local/bin/node` with `env -i`, which removes the agent's `PATH` and `NODE_OPTIONS`
+  from the hook. It does not protect the file itself. If `agent` can write `/usr/local/bin/node` or
+  `/etc/claude-code/hooks`, the agent can replace either one with a script that exits 0, and the hook lets
+  `git push` through.
+- Fix: the two checks fail when `agent` can write either path. At this commit `node not writable by agent` fails,
+  because `ls -ln /usr/local/bin/node` in the image shows the owner `1000`, which is the uid of `agent` on the
+  machine that built it. The Dockerfile does not change the owner after it unpacks the Node tarball.
 
 ### A `cade/*` image could be pulled from Docker Hub
 

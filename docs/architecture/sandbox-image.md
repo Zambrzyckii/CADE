@@ -75,11 +75,11 @@ stops with an error that names any key left empty. The build script tags the ima
 | `AGENT_UID` and `AGENT_GID` | `id -u` and `id -g` of the user who builds |
 | `CLAUDE_CODE_VERSION`, `NODE_VERSION`, `NODE_SHA256` | the same keys in `deploy/cade.env` |
 
-The three version arguments have no default in the Dockerfile. A plain `docker build` of the Dockerfile stops in the
-guard layer, so the image cannot be built with values that differ from `deploy/cade.env`.
+The three version arguments have no default in the Dockerfile. A build without them stops in the guard layer. The
+guard checks only that the three values are not empty, so the build script is what takes them from `deploy/cade.env`.
 
-Changing the Claude Code version means changing `CLAUDE_CODE_VERSION` in `deploy/cade.env` and the copies below.
-`SharedValuesTests` fails when a copy it checks drifts from the file.
+Changing a shared value, such as the Claude Code version, means changing it in `deploy/cade.env` and in the copies
+below. `SharedValuesTests` fails when a copy it checks drifts from the file.
 
 | Copy | Checked by `SharedValuesTests` |
 |---|---|
@@ -88,7 +88,6 @@ Changing the Claude Code version means changing `CLAUDE_CODE_VERSION` in `deploy
 | `tests/Cade.Tests/Support/TestImages.cs` | yes, `Sandbox`, `FakeClaude` and `Alpine` |
 | `tests/Cade.Tests/Support/DockerTestEnvironment.cs`, `SandboxNetwork` | yes, against `SANDBOX_NETWORK` |
 | `deploy/compose.yaml`, the network name and the bridge name | yes, against `SANDBOX_NETWORK` and `SANDBOX_BRIDGE` |
-| `scripts/verify-sandbox-image.sh` | no, it still spells the image name and the expected version itself |
 
 The pages under `docs/` that name the tag need the same change. `grep -rn 2.1.340` over the repository finds them and
 also finds sample data that needs no change, such as `claude_code_version` in the fake agent's `.jsonl` files and in
@@ -105,16 +104,23 @@ the parser and record tests.
 
 ## Tests
 
-`scripts/verify-sandbox-image.sh` starts a short-lived container per check, with `--rm`, `--pull=never` and the
-label `cade.role=probe`. It runs ten checks, prints `ok <check>` or `FAIL <check>: <got>` per check, and exits 1 if any check failed.
+`scripts/verify-sandbox-image.sh [image]` checks an image, by default `$SANDBOX_IMAGE_NAME:$CLAUDE_CODE_VERSION` from
+`deploy/cade.env`. It takes at most one argument and exits with code 2 and a usage line on stderr for more. It starts a
+short-lived container per check through `run_probe_container` in `scripts/lib/docker.sh`, with `--rm`, `--pull=never` and
+the label `cade.role=probe`. The check functions are in `scripts/lib/checks.sh`. The script runs twelve checks in the order
+below, prints `ok <check>` or `FAIL <check>: <detail>` per check, and exits 1 if any check failed. The detail of a failed
+check holds the exit code and the output of the container. With an image that does not exist, every line is a `FAIL`
+with exit 125.
 
 | Check | Passes when |
 |---|---|
-| `claude version` | `claude --version` starts with `2.1.340`. |
+| `claude version` | `claude --version` is `CLAUDE_CODE_VERSION` from `deploy/cade.env`, alone or followed by a space and more text. |
 | `uid` and `gid` | `id -u` and `id -g` in the container equal the host's. |
-| `node` | `node --version` is `v26.12.1`. |
+| `node` | `node --version` is `v` followed by `NODE_VERSION` from `deploy/cade.env`. |
 | `dotnet` | `dotnet --version` starts with `10.`. |
 | `managed settings read-only` | The settings file exists and `agent` cannot write it. |
+| `node not writable by agent` | `/usr/local/bin/node` exists and `agent` cannot write it. The push hook runs on this Node. |
+| `hooks not writable by agent` | `/etc/claude-code/hooks` exists and `agent` cannot write it. |
 | `hook blocks git push` | The hook exits 2 for `git push origin HEAD`. |
 | `hook blocks git -C push` | The hook exits 2 for `git -C . push origin HEAD`. |
 | `hook allows git status` | The hook exits 0 for `git status`. |
