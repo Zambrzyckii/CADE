@@ -1,0 +1,27 @@
+# APSS documentation
+
+APSS (automatic problem solving system) is a self-hosted harness that runs Claude Code in Docker sandboxes and
+turns tasks into pull requests.
+
+## Architecture
+
+- [Overview](architecture/overview.md)
+- [Sandbox image](architecture/sandbox-image.md)
+- [Managed settings](architecture/managed-settings.md)
+- [Harness](architecture/harness.md)
+- [Egress proxy](architecture/egress-proxy.md)
+- [Sandbox runtime](architecture/sandbox-runtime.md)
+- [Agent run](architecture/agent-run.md)
+- [Git delivery](architecture/git-delivery.md)
+- [Run records](architecture/run-records.md)
+- [Testing](architecture/testing.md)
+
+## Operations
+
+- [Setup](operations/setup.md)
+- [Configuration](operations/configuration.md)
+- [Troubleshooting](operations/troubleshooting.md)
+
+## Glossary
+
+- [Glossary](glossary.md)

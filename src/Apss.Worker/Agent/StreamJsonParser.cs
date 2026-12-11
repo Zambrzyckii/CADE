@@ -1,0 +1,129 @@
+using System.Text.Json;
+
+namespace Apss.Worker.Agent;
+
+public static class StreamJsonParser
+{
+    public static IReadOnlyList<AgentEvent> Parse(string line)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(line);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return [];
+            }
+
+            return GetString(root, "type") switch
+            {
+                "system" when GetString(root, "subtype") == "init" => ParseInit(root),
+                "assistant" => ParseAssistant(root),
+                "result" => ParseResult(root),
+                _ => []
+            };
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException)
+        {
+            return [];
+        }
+    }
+
+    private static IReadOnlyList<AgentEvent> ParseInit(JsonElement root)
+    {
+        var sessionId = GetString(root, "session_id");
+        var model = GetString(root, "model");
+        if (sessionId is null || model is null)
+        {
+            return [];
+        }
+
+        return [new SessionStarted(sessionId, model, GetString(root, "claude_code_version"))];
+    }
+
+    private static IReadOnlyList<AgentEvent> ParseAssistant(JsonElement root)
+    {
+        if (!TryGet(root, "message", JsonValueKind.Object, out var message)
+            || !TryGet(message, "content", JsonValueKind.Array, out var content))
+        {
+            return [];
+        }
+
+        var events = new List<AgentEvent>();
+        foreach (var item in content.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.Object
+                && GetString(item, "type") == "tool_use"
+                && GetString(item, "name") is { } name)
+            {
+                events.Add(new ToolCalled(name));
+            }
+        }
+
+        return events;
+    }
+
+    private static IReadOnlyList<AgentEvent> ParseResult(JsonElement root)
+    {
+        var sessionId = GetString(root, "session_id");
+        var subtype = GetString(root, "subtype");
+        if (sessionId is null
+            || subtype is null
+            || !TryGetBool(root, "is_error", out var isError)
+            || !TryGet(root, "num_turns", JsonValueKind.Number, out var turns)
+            || !turns.TryGetInt32(out var numTurns))
+        {
+            return [];
+        }
+
+        return
+        [
+            new RunFinished(
+                sessionId,
+                subtype,
+                isError,
+                numTurns,
+                TryGet(root, "total_cost_usd", JsonValueKind.Number, out var cost) && cost.TryGetDecimal(out var costUsd)
+                    ? costUsd
+                    : null,
+                TryGet(root, "duration_ms", JsonValueKind.Number, out var duration) && duration.TryGetInt64(out var durationMs)
+                    ? durationMs
+                    : null,
+                GetString(root, "stop_reason"))
+        ];
+    }
+
+    private static string? GetString(JsonElement element, string name) =>
+        TryGet(element, name, JsonValueKind.String, out var value) ? value.GetString() : null;
+
+    private static bool TryGetBool(JsonElement element, string name, out bool result)
+    {
+        result = false;
+        if (!element.TryGetProperty(name, out var value))
+        {
+            return false;
+        }
+
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.True:
+                result = true;
+                return true;
+            case JsonValueKind.False:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryGet(JsonElement element, string name, JsonValueKind kind, out JsonElement value)
+    {
+        if (element.TryGetProperty(name, out value) && value.ValueKind == kind)
+        {
+            return true;
+        }
+
+        value = default;
+        return false;
+    }
+}

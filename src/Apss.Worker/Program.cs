@@ -1,0 +1,116 @@
+using System.Runtime.InteropServices;
+using Apss.Worker.Config;
+using Apss.Worker.Delivery;
+using Apss.Worker.Git;
+using Apss.Worker.Runs;
+using Apss.Worker.Sandbox;
+using Docker.DotNet;
+using LibGit2Sharp;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+
+const string Usage = "usage: apss run-once --repo <owner/name> --task <file> --base <branch>";
+
+var request = ParseRunOnce(args);
+if (request is null)
+{
+    Console.Error.WriteLine(Usage);
+    return 2;
+}
+
+using var cancellation = new CancellationTokenSource();
+void Cancel()
+{
+    try
+    {
+        cancellation.Cancel();
+    }
+    catch (ObjectDisposedException)
+    {
+    }
+}
+
+ConsoleCancelEventHandler onCancelKey = (_, e) =>
+{
+    e.Cancel = true;
+    Cancel();
+};
+Console.CancelKeyPress += onCancelKey;
+var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
+{
+    context.Cancel = true;
+    Cancel();
+});
+
+try
+{
+    var builder = Host.CreateApplicationBuilder(
+        new HostApplicationBuilderSettings { Args = args, ContentRootPath = AppContext.BaseDirectory });
+    var options = new ApssOptions();
+    builder.Configuration.GetSection("Apss").Bind(options);
+    var environment = Environment.GetEnvironmentVariables()
+        .Cast<System.Collections.DictionaryEntry>()
+        .ToDictionary(e => (string)e.Key, e => (string?)e.Value);
+    var paths = ApssPaths.Resolve(options, environment, Directory.GetCurrentDirectory());
+
+    using var docker = new DockerClientBuilder().Build();
+    var context = new RunOnceContext(
+        options,
+        paths,
+        new DockerSandboxRuntime(docker),
+        token => new GitHubPullRequestOpener(token),
+        when => GitIdentity.Read(
+            Repository.Discover(paths.HarnessPath) ?? throw new InvalidOperationException($"'{paths.HarnessPath}' is not inside a git repository."),
+            when),
+        async (name, ct) => (await docker.Images.InspectImageAsync(name, ct)).ID,
+        TimeProvider.System);
+
+    var record = await new RunOnce(context).ExecuteAsync(request, cancellation.Token);
+
+    var keptWorkspace = Path.Combine(paths.Workspaces, record.RunId);
+    if (record.Outcome is not (RunOutcome.PullRequestOpened or RunOutcome.NoChanges)
+        && Directory.Exists(keptWorkspace)
+        && Workspaces.HasGitEntry(keptWorkspace))
+    {
+        Console.Error.WriteLine(
+            $"warning: the kept workspace '{keptWorkspace}' still has a .git entry. Never run git or open a git-aware tool there.");
+    }
+
+    Console.WriteLine($"outcome: {record.Outcome}");
+    if (record.PullRequest is not null)
+    {
+        Console.WriteLine($"pull request: {record.PullRequest}");
+    }
+
+    Console.WriteLine($"record: {Path.Combine(paths.Runs, record.RunId, RunRecordStore.FileName)}");
+    return record.Outcome is RunOutcome.PullRequestOpened or RunOutcome.NoChanges ? 0 : 1;
+}
+catch (Exception exception)
+{
+    Console.Error.WriteLine(exception.Message);
+    return 3;
+}
+finally
+{
+    Console.CancelKeyPress -= onCancelKey;
+    terminate.Dispose();
+}
+
+static RunOnceRequest? ParseRunOnce(string[] args)
+{
+    if (args.Length != 7 || args[0] != "run-once")
+    {
+        return null;
+    }
+
+    var values = new Dictionary<string, string>();
+    for (var i = 1; i < args.Length; i += 2)
+    {
+        if (args[i] is not ("--repo" or "--task" or "--base") || !values.TryAdd(args[i], args[i + 1]))
+        {
+            return null;
+        }
+    }
+
+    return new RunOnceRequest(values["--repo"], values["--task"], values["--base"]);
+}
