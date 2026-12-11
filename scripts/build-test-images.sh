@@ -1,14 +1,28 @@
 #!/usr/bin/env bash
+# Pulls the test base images and builds cade/fake-claude:test from the local sandbox image.
+# Called by hand and by CI after scripts/build-sandbox-image.sh.
+# Exit codes: 0 built, 1 the sandbox image is missing or a Docker command failed, 2 wrong arguments.
 set -euo pipefail
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=scripts/lib/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
-docker pull alpine:3.25.0
-docker pull curlimages/curl:8.24.0
+main() {
+  require_no_extra_args 0 0 "usage: scripts/build-test-images.sh" "$@"
+  load_shared_values
+  local root sandbox_image
+  root=$(repo_root)
+  sandbox_image="$SANDBOX_IMAGE_NAME:$CLAUDE_CODE_VERSION"
 
-if ! docker image inspect cade/sandbox:2.1.340 >/dev/null 2>&1; then
-  echo "run scripts/build-sandbox-image.sh first" >&2
-  exit 1
-fi
+  if ! docker image inspect "$sandbox_image" >/dev/null 2>&1; then
+    die "run scripts/build-sandbox-image.sh first"
+  fi
 
-docker build --pull=false -t cade/fake-claude:test "$root/tests/Cade.Tests/FakeClaude"
+  docker pull "$ALPINE_IMAGE"
+  docker pull "$CURL_IMAGE"
+
+  docker build --pull=false --build-arg SANDBOX_IMAGE="$sandbox_image" \
+    -t "$FAKE_CLAUDE_IMAGE" "$root/tests/Cade.Tests/FakeClaude"
+}
+
+main "$@"

@@ -8,8 +8,6 @@ namespace Cade.Tests.Agent;
 [Trait("Category", "Docker")]
 public sealed class AgentRunnerTests : IDisposable
 {
-    private const string FakeClaudeImage = "cade/fake-claude:test";
-
     private readonly TempRepo _source = TempRepo.Create();
     private readonly TempDir _mirrors = new();
     private readonly TempDir _workspaces = new();
@@ -121,10 +119,10 @@ public sealed class AgentRunnerTests : IDisposable
 
     private async Task<AgentRunResult> Run(string scenario, TimeSpan? timeout = null, CancellationToken ct = default)
     {
-        DockerTestEnvironment.Require(FakeClaudeImage);
+        DockerTestEnvironment.Require(TestImages.FakeClaude);
         using var docker = new DockerClientBuilder().Build();
         var options = new AgentRunnerOptions(
-            Image: FakeClaudeImage,
+            Image: TestImages.FakeClaude,
             Network: DockerTestEnvironment.SandboxNetwork,
             ProxyUrl: "http://cade-proxy:3128",
             HarnessHostPath: _harness.Path,

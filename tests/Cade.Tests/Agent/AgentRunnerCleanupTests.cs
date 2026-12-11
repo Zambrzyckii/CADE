@@ -51,7 +51,7 @@ public sealed class AgentRunnerCleanupTests : IDisposable
         Path.Combine(_output.Path, "transcript.jsonl"), Path.Combine(_output.Path, "stderr.log"));
 
     private static AgentRunnerOptions Options(TimeSpan? timeout = null) => new(
-        "cade/fake-claude:test", "cade-sandbox", "http://cade-proxy:3128", "/nonexistent", "claude-sonnet-5-5",
+        TestImages.FakeClaude, "cade-sandbox", "http://cade-proxy:3128", "/nonexistent", "claude-sonnet-5-5",
         30, 2m, 536870912, 1, timeout ?? TimeSpan.FromSeconds(60));
 
     private sealed class CancelledCreateRuntime : ISandboxRuntime

@@ -104,7 +104,7 @@ public sealed class RunOnceTests : IDisposable
 
     private async Task<RunRecord> Run(string? scenario = null)
     {
-        DockerTestEnvironment.Require(RunOnceFixture.Image);
+        DockerTestEnvironment.Require(TestImages.FakeClaude);
         if (scenario is not null)
         {
             _seed.Commit(".cade-fake-script", scenario + "\n", "Add fake script");

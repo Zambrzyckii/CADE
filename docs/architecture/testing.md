@@ -9,7 +9,8 @@ Docker tests need on the machine.
 
 `tests/Cade.Tests` is one xUnit v3 project that runs on the Microsoft.Testing.Platform runner, which
 `global.json` selects. The test project is an executable, as the test project of Claushh. The folders mirror the
-folders of `src/Cade.Worker`, so `Sandbox/DockerSandboxRuntimeTests.cs` tests `src/Cade.Worker/Sandbox`.
+folders of `src/Cade.Worker`, so `Sandbox/DockerSandboxRuntimeTests.cs` tests `src/Cade.Worker/Sandbox`. The `Shared`
+folder is the exception. It tests no worker code, and holds `SharedValuesTests`, see below.
 
 ### Categories
 
@@ -55,6 +56,8 @@ compose command.
 | Class | Purpose |
 |---|---|
 | `DockerTestEnvironment` | Checks the images and the network, see above |
+| `TestImages` | The constants `Sandbox`, `FakeClaude` and `Alpine`. Every Docker test names an image through them and never spells the image string |
+| `RepositoryRoot` | `Path` is the folder that holds `Cade.slnx`, found by walking up from `AppContext.BaseDirectory`. It throws an `InvalidOperationException` when no parent holds that file |
 | `TempRepo` | A git repository whose `HEAD` points at `main`, used as a source for the mirror and workspace tests. `TempRepo.Create()` makes one commit (`README.md`) and `TempRepo.Create(bare: true)` makes a repository with no commit. `Commit` and `CreateBranch` add more |
 | `HostIds` | `Uid` and `Gid` of the test process, read from `/proc/self/status`, for tests that compare them with the user inside the sandbox image |
 | `FixedClock` | A `TimeProvider` whose `GetUtcNow()` returns the value given to its constructor, so a test controls the time |
@@ -66,14 +69,28 @@ A Docker test names its container `cade-test-<guid>` and removes it in a `finall
 leaves nothing behind. `AgentRunnerTests` and `RunOnceTests` are the exception, because `AgentRunner` names the
 container `cade-run-<run id>` and removes it itself. In `RunOnceTests` the run id is `<task id>-<UTC yyyyMMddHHmmss>`.
 
+### Shared values
+
+`deploy/cade.env` holds the values that scripts, the worker settings and the tests must agree on. `SharedValuesTests`
+in `tests/Cade.Tests/Shared` parses it and compares it with the copies. Each assertion message names the file and both
+values, for example `appsettings.json has <a>, deploy/cade.env has <b>`. It has no Docker trait, so it runs in the fast
+set.
+
+| Test | What it compares |
+|---|---|
+| `Appsettings_image_is_the_shared_name_and_claude_version` | `Cade:Image` in `src/Cade.Worker/appsettings.json` with `SANDBOX_IMAGE_NAME` and `CLAUDE_CODE_VERSION` joined by a colon |
+| `Appsettings_network_and_proxy_are_the_shared_values` | `Cade:Network` and `Cade:ProxyUrl` with `SANDBOX_NETWORK` and `PROXY_URL`, and `DockerTestEnvironment.SandboxNetwork` with `SANDBOX_NETWORK` |
+| `Test_images_are_the_shared_values` | the three `TestImages` constants with the sandbox image, `FAKE_CLAUDE_IMAGE` and `ALPINE_IMAGE` |
+| `Compose_defines_the_shared_network_and_bridge` | `deploy/compose.yaml` must contain the lines `name: <SANDBOX_NETWORK>` and `com.docker.network.bridge.name: <SANDBOX_BRIDGE>` |
+
 ### Fake Claude
 
 `AgentRunnerTests` and `RunOnceTests` run the agent against `cade/fake-claude:test`, so they use no real token and make
 no outbound calls. The containers still join the network `cade-sandbox`. The image is built by
 `scripts/build-test-images.sh` from `tests/Cade.Tests/FakeClaude/`.
 
-The `Dockerfile` starts `FROM cade/sandbox:2.1.340`, so the fake agent runs in the same environment as the real one.
-It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the two scenario
+The `Dockerfile` starts `FROM ${SANDBOX_IMAGE}`, and the build script passes `SANDBOX_IMAGE` as a build argument, so
+the fake agent runs in the same environment as the real one. It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the two scenario
 files in `/opt/fake-claude/`. The script that builds the image checks first that `cade/sandbox:2.1.340` exists and
 exits with `run scripts/build-sandbox-image.sh first` when it does not. It builds with `--pull=false`, because the
 `cade` namespace on Docker Hub belongs to someone else and a missing local image must never be pulled.

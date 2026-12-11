@@ -1,4 +1,5 @@
-FROM cade/sandbox:2.1.340
+ARG SANDBOX_IMAGE
+FROM ${SANDBOX_IMAGE}
 
 USER root
 RUN rm /home/agent/.local/bin/claude

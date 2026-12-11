@@ -13,7 +13,6 @@ internal sealed class RunOnceFixture : IDisposable
     public const string TaskTitle = "Update the readme file";
     public const string ClaudeToken = "test-claude-token";
     public const string GitHubToken = "test-github-token";
-    public const string Image = "cade/fake-claude:test";
 
     private const string ValidTask = "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n";
     private const string ValidSecrets = $"CLAUDE_CODE_OAUTH_TOKEN={ClaudeToken}\nCADE_GITHUB_TOKEN={GitHubToken}\n";
@@ -36,7 +35,7 @@ internal sealed class RunOnceFixture : IDisposable
 
         var options = new CadeOptions
         {
-            Image = Image,
+            Image = TestImages.FakeClaude,
             Network = DockerTestEnvironment.SandboxNetwork,
             ProxyUrl = "http://cade-proxy:3128",
             Model = "claude-sonnet-5-5",

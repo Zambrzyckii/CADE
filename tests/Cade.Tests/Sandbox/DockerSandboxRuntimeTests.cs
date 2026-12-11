@@ -6,19 +6,17 @@ namespace Cade.Tests.Sandbox;
 [Trait("Category", "Docker")]
 public sealed class DockerSandboxRuntimeTests
 {
-    private const string Alpine = "alpine:3.25.0";
-    private const string SandboxImage = "cade/sandbox:2.1.340";
     private const string Network = "cade-sandbox";
     private const long Memory = 536870912;
 
     [Fact]
     public async Task Runs_command_and_streams_stdout_and_stderr_lines()
     {
-        DockerTestEnvironment.Require(Alpine);
+        DockerTestEnvironment.Require(TestImages.Alpine);
         using var workspace = new TempDir();
         using var docker = new DockerClientBuilder().Build();
         var runtime = new DockerSandboxRuntime(docker);
-        var spec = NewSpec(Alpine, ["sh", "-c", "echo one; echo two; echo err >&2"], workspace.Path);
+        var spec = NewSpec(TestImages.Alpine, ["sh", "-c", "echo one; echo two; echo err >&2"], workspace.Path);
         SandboxHandle? handle = null;
         try
         {
@@ -39,11 +37,11 @@ public sealed class DockerSandboxRuntimeTests
     [Fact]
     public async Task Runs_with_given_limits_and_never_as_root()
     {
-        DockerTestEnvironment.Require(SandboxImage);
+        DockerTestEnvironment.Require(TestImages.Sandbox);
         using var workspace = new TempDir();
         using var docker = new DockerClientBuilder().Build();
         var runtime = new DockerSandboxRuntime(docker);
-        var spec = NewSpec(SandboxImage, ["id", "-u"], workspace.Path) with { MemoryBytes = Memory, Cpus = 1 };
+        var spec = NewSpec(TestImages.Sandbox, ["id", "-u"], workspace.Path) with { MemoryBytes = Memory, Cpus = 1 };
         SandboxHandle? handle = null;
         try
         {
@@ -66,12 +64,12 @@ public sealed class DockerSandboxRuntimeTests
     [Fact]
     public async Task Mounts_workspace_writable_and_harness_read_only()
     {
-        DockerTestEnvironment.Require(Alpine);
+        DockerTestEnvironment.Require(TestImages.Alpine);
         using var workspace = new TempDir();
         using var harness = new TempDir();
         using var docker = new DockerClientBuilder().Build();
         var runtime = new DockerSandboxRuntime(docker);
-        var spec = NewSpec(Alpine, ["sh", "-c", "echo hi > /workspace/out.txt && touch /harness/x"], workspace.Path)
+        var spec = NewSpec(TestImages.Alpine, ["sh", "-c", "echo hi > /workspace/out.txt && touch /harness/x"], workspace.Path)
             with { HarnessHostPath = harness.Path };
         SandboxHandle? handle = null;
         try
@@ -93,11 +91,11 @@ public sealed class DockerSandboxRuntimeTests
     [Fact]
     public async Task Applies_labels_and_name()
     {
-        DockerTestEnvironment.Require(Alpine);
+        DockerTestEnvironment.Require(TestImages.Alpine);
         using var workspace = new TempDir();
         using var docker = new DockerClientBuilder().Build();
         var runtime = new DockerSandboxRuntime(docker);
-        var spec = NewSpec(Alpine, ["true"], workspace.Path) with
+        var spec = NewSpec(TestImages.Alpine, ["true"], workspace.Path) with
         {
             Labels = new Dictionary<string, string> { ["cade.run-id"] = "r1" }
         };
@@ -122,11 +120,11 @@ public sealed class DockerSandboxRuntimeTests
     [Fact]
     public async Task Remove_stops_a_running_container_and_can_repeat()
     {
-        DockerTestEnvironment.Require(Alpine);
+        DockerTestEnvironment.Require(TestImages.Alpine);
         using var workspace = new TempDir();
         using var docker = new DockerClientBuilder().Build();
         var runtime = new DockerSandboxRuntime(docker);
-        var spec = NewSpec(Alpine, ["sleep", "300"], workspace.Path);
+        var spec = NewSpec(TestImages.Alpine, ["sleep", "300"], workspace.Path);
         SandboxHandle? handle = null;
         try
         {
