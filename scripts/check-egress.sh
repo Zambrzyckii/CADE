@@ -21,6 +21,13 @@ run_curl_probe() {
   run_probe_container "$CURL_IMAGE" "$@"
 }
 
+# The probes never pull, and the curl image is the only image this check needs, so the check gets it itself.
+ensure_curl_image() {
+  docker image inspect "$CURL_IMAGE" >/dev/null 2>&1 ||
+    docker pull -q "$CURL_IMAGE" >/dev/null 2>&1 ||
+    die "cannot pull $CURL_IMAGE"
+}
+
 # Returns the exit code of the probe container, which is the exit code of curl when the container started.
 probe_exit_code() {
   local url=$1 use_proxy=$2
@@ -59,6 +66,7 @@ bridge_line() {
 
 main() {
   load_shared_values
+  ensure_curl_image
   PROXY_ENV=(
     -e "HTTPS_PROXY=$PROXY_URL" -e "HTTP_PROXY=$PROXY_URL"
     -e "https_proxy=$PROXY_URL" -e "http_proxy=$PROXY_URL"

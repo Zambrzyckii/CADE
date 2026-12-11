@@ -51,8 +51,8 @@ that names the script above that creates it. An image whose name starts with `ca
 `scripts/build-sandbox-image.sh`, any other image to `scripts/build-test-images.sh`, and the network to the
 compose command.
 
-The image `curlimages/curl:8.24.0` is not used by any Docker test. Only `scripts/check-egress.sh` needs it, and
-`scripts/build-test-images.sh` pulls it for that script, which starts it with `--pull=never`.
+The image `curlimages/curl:8.24.0` is not used by any Docker test. Only `scripts/check-egress.sh` needs it. That script
+pulls the image when it is missing, and `scripts/build-test-images.sh` also pulls it.
 
 ### Support classes
 

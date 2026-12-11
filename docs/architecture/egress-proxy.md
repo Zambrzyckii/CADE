@@ -136,8 +136,9 @@ bridge. The script prints one line per row and exits 1 when any line differs fro
 
 A proxied probe sets the six variables the worker sets in a sandbox, `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy` and
 `http_proxy` to the proxy URL, and `NO_PROXY` and `no_proxy` to `localhost,127.0.0.1`. A probe without the proxy
-sets none of them. The image is started with `--pull=never`, so it must exist locally. `scripts/build-test-images.sh`
-pulls it.
+sets none of them. The probes start the image with `--pull=never`, so before the first probe the script inspects
+the image and pulls it when it is missing. When the pull fails it prints `cannot pull <image>` on stderr and exits 1
+without probing.
 
 The verdict comes from the exit code of the container.
 

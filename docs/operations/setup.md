@@ -74,8 +74,8 @@ docker compose -f deploy/compose.yaml up -d
 scripts/check-egress.sh
 ```
 
-The first start pulls `ubuntu/squid:7.2-26.04_stable`. The check does not pull an image, so
-`curlimages/curl:8.24.0` must exist locally, and `scripts/build-test-images.sh` pulls it. The check
+The first start pulls `ubuntu/squid:7.2-26.04_stable`. The check pulls `curlimages/curl:8.24.0` when it is
+missing locally, and prints `cannot pull curlimages/curl:8.24.0` on stderr and exits 1 when that fails. The check
 waits for the proxy to answer, for about 30 seconds and up to about 40 when a probe is still running at the
 deadline. It then prints one line per probe and exits 1 unless the output is this.
 
