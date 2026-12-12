@@ -25,16 +25,62 @@ without a `harness/` prefix.
 not to run `dotnet test` because the API tests need Docker and the sandbox has none, to leave every change
 uncommitted and to change only what the task asks for.
 
+### The harness port
+
+`Cade.Application` defines the port `IHarness` in `src/Cade.Application/Ports/IHarness.cs`. `RunOnce` reaches the
+harness only through it.
+
+| Member | Returns |
+|---|---|
+| `Location` | The `HarnessLocation`, the host folder of the harness |
+| `ReadVersion()` | The `HarnessVersion` stamp, see below |
+| `ReadPromptTemplate()` | The `PromptTemplate` read from `prompts/task.md` |
+| `ReadProjectInstructions(repository)` | The `ProjectInstructions` read from `projects/<project>/CLAUDE.md` |
+
+`GitHarness` in `src/Cade.Adapters.Local/Harness/` implements it on top of a `HarnessLayout`. `HarnessLayout` is built
+from the harness folder, which `Program` resolves from `HarnessPath` with `HarnessOptions.ResolvePath` against the
+current directory. It is the one place that knows the layout of the folder.
+
+| Member | Path |
+|---|---|
+| `Root` | The harness folder |
+| `PromptTemplateFile` | `<root>/prompts/task.md` |
+| `ProjectInstructionsFile(repository)` | `<root>/projects/<name>/CLAUDE.md`, where `<name>` is `RepositoryId.Name` in lower case |
+
+The project folder is chosen by the repository name in lower case, so `Zambrzyckii/Claushh` uses
+`harness/projects/claushh/CLAUDE.md`. The project file is inlined into the prompt as `{{project_instructions}}`, see
+[Agent run](agent-run.md).
+
 ### How `run-once` uses the harness
 
-`RunOnce` reads two files from the folder named by `HarnessPath` before it creates a run directory.
-`harness/projects/<project>/CLAUDE.md` is chosen by the repository name in lower case, so `Zambrzyckii/Claushh` uses
-`harness/projects/claushh/CLAUDE.md`. `harness/prompts/task.md` is the template. Both must exist, and a missing file
-throws `InvalidOperationException` before any container starts. The project file is inlined into the prompt as
-`{{project_instructions}}`, see [Agent run](agent-run.md).
+`RunOnce` reads the project instructions, the template and the version through `IHarness` before it creates a run
+directory. Both files must exist. A missing file throws `InvalidInputException` with the message
+`Harness file '<path>' does not exist.` before any container starts.
 
 `HarnessPath` is also the host folder that is mounted at `/harness` in the sandbox, read-only.
-`RunOnce` passes it as the `HarnessLocation` of the `AgentRunRequest`, `AgentRunner` copies it into the `SandboxSpec`, and `DockerContainerFactory` in
+`RunOnce` passes `IHarness.Location` as the `HarnessLocation` of the `AgentRunRequest`, `AgentRunner` copies it into the `SandboxSpec`, and `DockerContainerFactory` in
 `Cade.Adapters.Docker` adds the bind `<HarnessPath>:/harness:ro`. The target `/harness` is the constant `SandboxLayout.HarnessPath`, and the workspace
-target `/workspace` is `SandboxLayout.WorkspacePath`. The agent can read the harness and cannot change it. `HarnessSnapshot.Take` records the commit and tree hash of the folder in the run record, see
-[Run records](run-records.md).
+target `/workspace` is `SandboxLayout.WorkspacePath`. The agent can read the harness and cannot change it.
+
+### Version stamp
+
+`GitHarness.ReadVersion()` returns a `HarnessVersion` with two `TreeVersion` values, one for the whole CADE repository
+and one for the harness folder. A `TreeVersion` has a `Sha` and a `WorkingTreeState`, `Clean` or `Dirty`. The run
+record stores the four values, see [Run records](run-records.md).
+
+The stamp is read once, before the run starts, and the sandbox mounts the live folder. A file changed on disk after
+the stamp is read is in the run and not in the stamp. The `Dirty` state shows only the changes that existed when the
+stamp was read.
+
+| Error | Message |
+|---|---|
+| The folder is not inside a git repository | `'<path>' is not inside a git repository.` |
+| The repository has no commit | `The repository has no commits.` |
+| The folder is not committed at `HEAD` | `'<relative path>' is not committed at HEAD.` |
+
+All three are `InvalidInputException`, because each one describes a harness that cannot be stamped.
+
+### The commit author
+
+`ICommitAuthorSource` is the port for the identity of the commit. `GitConfigCommitAuthor` implements it with the same
+`HarnessLayout`. See [Git delivery](git-delivery.md#commit).

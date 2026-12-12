@@ -105,14 +105,16 @@ call inside an assembly that references the library.
 1. The core cannot open a repository. LibGit2Sharp is referenced only by `Cade.Adapters.Local`, so `Cade.Domain`,
    `Cade.Application` and the other adapters cannot name `Repository`. A package reference flows to every project
    that references `Cade.Adapters.Local`, which are `Cade.Worker` and the tests. The Worker can therefore still name
-   `Repository`, and it does in `Program.cs`, `GitIdentity` and `HarnessSnapshot`. The row of `ProjectRules.All` for
-   the Worker allows LibGit2Sharp through `WorkerTransitional` until that code moves into an adapter.
+   `Repository`, but no code in it does. The row of `ProjectRules.All` for the Worker still allows LibGit2Sharp
+   through `WorkerTransitional`.
 2. The port hands out no repository. Every member of `IWorkspaceGit` takes the domain `Workspace` and returns a domain
-   value, so a caller never opens anything and cannot skip the verification.
+   or application value, so a caller never opens anything and cannot skip the verification.
 3. Inside the adapter, a type carries the proof. `VerifiedWorkspaceRepository` is `internal sealed` with a private
    constructor and one factory, `Open`. `WorkspaceCommitter`, `CommitSecretScanner` and `BranchPusher` take a
-   `VerifiedWorkspaceRepository` and never a path or a `Repository`, so the compiler rejects committing, scanning
-   or pushing without one. Only `GitWorkspaceGit` calls `Open`, and each of its three members opens its own, so a run
+   `VerifiedWorkspaceRepository` and never a `Repository`, so the compiler rejects committing, scanning
+   or pushing without one. The committer and the scanner read only the branch and the base commit of the `Workspace`.
+   `BranchPusher` takes the verified repository as proof that the opening succeeded, and it still fetches from the
+   workspace path as before. Only `GitWorkspaceGit` calls `Open`, and each of its three members opens its own, so a run
    opens the workspace three times.
 
 What remains is a rule. Code in `Cade.Adapters.Local` must not construct a `Repository` on a workspace path outside
@@ -132,9 +134,8 @@ reflection and fails, naming the type, when any type outside this list calls a `
 Because it reads IL, it sees every source form, including `new Repository(...)`, a target-typed `new(...)`, an alias,
 a fully qualified name, a lambda and an async method. A lambda or a state machine counts for the type that wrote it.
 It cannot see a construction through reflection, and it cannot tell which path one of the six types passes, so "only
-on its own path" stays a review rule for those six. The test compares the six names as strings, because `GitHarness`
-and `GitConfigCommitAuthor` do not exist yet. A second test requires the scan to find `VerifiedWorkspaceRepository`,
-so a scan that sees nothing cannot pass.
+on its own path" stays a review rule for those six. The test compares the six names as strings. A second test
+requires the scan to find `VerifiedWorkspaceRepository`, so a scan that sees nothing cannot pass.
 
 ### Commit
 
@@ -159,11 +160,14 @@ Verification holds only while nothing else can write the workspace. `RunOnce` is
    as `.git/MERGE_HEAD` and would add a parent the agent wrote there.
 
 The message is the `TaskTitle` of the task. The author is a `CommitAuthor`, which `RunOnce` gets from
-`context.AuthorFor()`. `Program` builds it from `GitIdentity.Read(repositoryPath, when)`, which builds the signature
-from the repository's effective git config, local first and then global, and throws `InvalidOperationException` with
-`git user.name and user.email must be set` when either value is missing. `when` is `context.Clock.GetUtcNow()`. The
-sandbox holds no identity, so the one commit of a run carries the owner's name. The agent's own `.git` is untrusted,
-which is why step 1 comes first.
+`context.Authors.Read()`, where `Authors` is an `ICommitAuthorSource` (`src/Cade.Application/Ports/ICommitAuthorSource.cs`).
+`GitConfigCommitAuthor` in `src/Cade.Adapters.Local/Harness/` implements it. It discovers the repository that holds the
+harness folder with `Repository.Discover`, builds a signature from that repository's effective git config, local
+first and then global, and returns only its name and email. It throws `InvalidInputException` with
+`git user.name and user.email must be set` when either value is missing, and with
+`'<path>' is not inside a git repository.` when the harness folder is not inside one. The time of the commit is the `when` argument of
+`CommitChanges`, which is `context.Clock.GetUtcNow()`. The sandbox holds no identity, so the one commit of a run
+carries the owner's name. The agent's own `.git` is untrusted, which is why step 1 comes first.
 
 ### Secret scan
 
@@ -229,7 +233,7 @@ branch. The token is the owner's fine-grained token.
 | The agent replaces `.git` with a file or a symlink, sets `core.worktree`, adds alternates or `commondir`, or links an entry inside `.git` | `VerifiedWorkspaceRepository.Open` throws `UntrustedWorkspaceException`, so no member of `IWorkspaceGit` changes anything |
 | `CommitChanges` finds no difference from the base commit | it returns `null` and `HEAD` stays at the base commit |
 | The agent commits, deletes `agent/<taskId>` or checks out another branch | `CommitChanges` resets the branch to the base commit and commits once on it |
-| `user.name` or `user.email` is not set | `GitIdentity.Read` throws `InvalidOperationException` when `RunOnce` asks for the author |
+| `user.name` or `user.email` is not set | `GitConfigCommitAuthor.Read` throws `InvalidInputException` when `RunOnce` asks for the author |
 | The agent writes `.git/MERGE_HEAD` | the commit still has the base commit as its only parent |
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `PushBranchAsync` throws `PushRejectedException` naming the reference and the message |
 | A branch is not under `agent/`, or is exactly `agent/` | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push |
@@ -239,7 +243,7 @@ branch. The token is the owner's fine-grained token.
 
 ## Tests
 
-`tests/Cade.Tests/Adapters/Local/`, `tests/Cade.Tests/Git/` and `tests/Cade.Tests/Architecture/` need no Docker and no network. Every test builds its
+`tests/Cade.Tests/Adapters/Local/` and `tests/Cade.Tests/Architecture/` need no Docker and no network. Every test builds its
 repositories with `TempRepo` in `tests/Cade.Tests/Support/` under a temporary directory, so these tests belong to
 the "everything else" category of [Testing](testing.md).
 
@@ -252,7 +256,7 @@ the "everything else" category of [Testing](testing.md).
 | `Create_throws_when_the_run_directory_exists` | a second `CreateAsync` with the same run id throws `InvalidOperationException` |
 | `Workspace_shares_no_object_files_with_the_mirror` | `find -links +1` over the workspace's objects prints nothing |
 | `Workspace_has_no_origin_remote` | the workspace has no remote |
-| `Reads_identity_from_repository_config` | `GitIdentity.Read` returns the local `user.name` and `user.email` |
+| `Reads_identity_from_repository_config` | `GitConfigCommitAuthor.Read` returns the local `user.name` and `user.email` |
 | `Non_agent_branches_are_rejected` | `main`, `feature/x`, `agentx/1` and `agent/` are refused by `AgentBranch.Parse` with `InvalidInputException` |
 | `Agent_branch_is_accepted` | `agent/t1` passes `AgentBranch.Parse` |
 | `For_builds_the_agent_branch` | `AgentBranch.For` of the task id `t1` gives `agent/t1` |

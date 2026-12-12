@@ -9,16 +9,16 @@ Docker tests need on the machine.
 
 `tests/Cade.Tests` is one xUnit v3 project that runs on the Microsoft.Testing.Platform runner, which
 `global.json` selects. The test project is an executable, as the test project of Claushh. The folders mirror the
-folders of `src/Cade.Worker`, so `Agent/PromptRendererTests.cs` tests `src/Cade.Worker/Agent`. Eight folders
+folders of `src/Cade.Worker`, so `Runs/RunOnceTests.cs` tests `src/Cade.Worker/Runs`. Eight folders
 are the exceptions.
 
 | Folder | Tests |
 |---|---|
 | `Domain` | `src/Cade.Domain`, the identifiers (`CommitId` included), the task spec, the secret types and `AgentTelemetry`. The tests need no file, no Docker and no network |
-| `Application` | `src/Cade.Application`. It holds `SecretScanPolicyTests`, `RemoteUrlTests`, `ImageReferenceTests`, `SandboxNameTests`, `SandboxSessionTests` and `AgentEventAccumulatorTests`, which need no Docker. `AgentRunnerTests` runs the whole agent step against real containers and carries the Docker trait |
+| `Application` | `src/Cade.Application`. It holds `SecretScanPolicyTests`, `RemoteUrlTests`, `ImageReferenceTests`, `SandboxNameTests`, `SandboxSessionTests`, `AgentEventAccumulatorTests` and `PromptTemplateTests`, which need no Docker. `AgentRunnerTests` runs the whole agent step against real containers and carries the Docker trait |
 | `Adapters/ClaudeCode` | `src/Cade.Adapters.ClaudeCode`. It holds `ClaudeCodeCliTests`, which cover the command line and the parser, and `RecordedRunTests`, which parse the recording in `Recordings/first-real-run.jsonl`. The test project copies `Adapters/ClaudeCode/Recordings/*.jsonl` to its output. Neither class needs Docker |
 | `Adapters/Docker` | `src/Cade.Adapters.Docker`. `DockerContainerFactoryTests` and `ProxyEnvironmentTests` need no Docker and carry no trait. `DockerSandboxRuntimeTests` runs real containers and carries the Docker trait |
-| `Adapters/Local` | `src/Cade.Adapters.Local`. It holds `SecretsFileStoreTests`, which read secrets files from a temporary directory, `FileRunOutputStoreTests`, which write a run directory below a temporary directory, `StorageLayoutTests`, which resolves paths from a fake environment, `HarnessOptionsTests`, which resolves a relative harness path against a given directory, `GitWorkspaceStoreTests` and `RepositoryMirrorTests`, which build mirrors and workspaces from a `TempRepo` below a temporary data root, and `GitWorkspaceGitTests` and `WorkspaceGitTrustTests`, which commit, scan and push those workspaces |
+| `Adapters/Local` | `src/Cade.Adapters.Local`. It holds `SecretsFileStoreTests`, which read secrets files from a temporary directory, `FileRunOutputStoreTests`, which write a run directory below a temporary directory, `StorageLayoutTests`, which resolves paths from a fake environment, `HarnessOptionsTests`, which resolves a relative harness path against a given directory, `GitWorkspaceStoreTests` and `RepositoryMirrorTests`, which build mirrors and workspaces from a `TempRepo` below a temporary data root, `GitWorkspaceGitTests` and `WorkspaceGitTrustTests`, which commit, scan and push those workspaces, `GitHarnessTests`, which stamp and read a harness folder inside a `TempRepo`, and `GitConfigCommitAuthorTests`, which read the identity from the config of a `TempRepo` |
 | `Worker` | `src/Cade.Worker/CommandLine`. It holds `TaskFileTests`, which read task files from a temporary directory |
 | `Shared` | no worker code. It holds `SharedValuesTests` |
 | `Architecture` | no worker code. It holds the solution rules, see below |
@@ -78,6 +78,7 @@ pulls the image when it is missing, and `scripts/build-test-images.sh` also pull
 | `TestStorage` | Builds a `StorageLayout` under a data root, a `WorkspaceRequest` for a source repository and a ready `Workspace` through `GitWorkspaceStore`, for the tests that need a workspace |
 | `TempDir` | A directory `cade-test-<guid>` in the system temp directory, deleted on `Dispose` |
 | `SpyRuntime` | An `ISandboxRuntime` named `spy`. It records the name of every call and throws `InvalidOperationException` on each one, except `ResolveImageAsync`, which returns the image id `sha256:spy` and is not counted as a start. `StartCalls` counts the starts, so a test proves that no container was started |
+| `FixedCommitAuthor` | An `ICommitAuthorSource` that returns the `CommitAuthor` given to its constructor, so `RunOnceFixture` needs no git config |
 | `RecordingOpener` | An `IPullRequestOpener` that keeps every `PullRequestDraft` it receives in `Drafts` and returns `https://example.invalid/pr/1`, so a test needs no GitHub |
 
 Every Docker test that starts a container names `cade-run-<run id>`, which `SandboxName.For` builds. The run id is

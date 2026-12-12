@@ -7,14 +7,10 @@ using Cade.Adapters.Local.Secrets;
 using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Local.Workspaces;
-using Cade.Application.Sandbox;
-using Cade.Domain.Repositories;
 using Cade.Worker.Config;
 using Cade.Worker.Delivery;
-using Cade.Worker.Git;
 using Cade.Worker.Runs;
 using Docker.DotNet;
-using LibGit2Sharp;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -62,25 +58,19 @@ try
         .Cast<System.Collections.DictionaryEntry>()
         .ToDictionary(e => (string)e.Key, e => (string?)e.Value);
     var layout = StorageLayout.Resolve(new StorageOptions { DataRoot = options.DataRoot, SecretsFile = options.SecretsFile }, environment);
-    var harness = new HarnessLocation(new HarnessOptions { Path = options.HarnessPath }.ResolvePath(Directory.GetCurrentDirectory()));
+    var harnessLayout = new HarnessLayout(new HarnessOptions { Path = options.HarnessPath }.ResolvePath(Directory.GetCurrentDirectory()));
 
     using var docker = new DockerClientBuilder().Build();
     var context = new RunOnceContext(
         options,
         layout,
-        harness,
+        new GitHarness(harnessLayout),
         new GitWorkspaceStore(layout),
         new GitWorkspaceGit(),
         new SecretsFileStore(layout.SecretsFile, [new(ClaudeCodeSecretKeys.OAuthToken), new(GitHubSecretKeys.Token)]),
         new DockerSandboxRuntime(docker, Options.Create(new DockerSandboxOptions { Network = options.Network, ProxyUrl = options.ProxyUrl })),
         token => new GitHubPullRequestOpener(token),
-        () =>
-        {
-            var identity = GitIdentity.Read(
-                Repository.Discover(harness.Value) ?? throw new InvalidOperationException($"'{harness.Value}' is not inside a git repository."),
-                TimeProvider.System.GetUtcNow());
-            return new CommitAuthor(identity.Name, identity.Email);
-        },
+        new GitConfigCommitAuthor(harnessLayout),
         TimeProvider.System);
 
     var record = await new RunOnce(context).ExecuteAsync(request, cancellation.Token);

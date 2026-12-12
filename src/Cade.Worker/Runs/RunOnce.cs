@@ -4,19 +4,19 @@ using Cade.Adapters.GitHub;
 using Cade.Adapters.Local.Runs;
 using Cade.Application.Agents;
 using Cade.Application.Delivery;
+using Cade.Application.Prompts;
 using Cade.Application.Sandbox;
 using Cade.Application.Workspaces;
 using Cade.Domain.Agents;
+using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
-using Cade.Worker.Agent;
 using Cade.Worker.CommandLine;
 using Cade.Worker.Config;
 using Cade.Worker.Delivery;
-using Cade.Worker.Git;
 using Microsoft.Extensions.Options;
 
 namespace Cade.Worker.Runs;
@@ -30,9 +30,9 @@ internal sealed class RunOnce(RunOnceContext context)
         SecretSet Secrets,
         RepositoryId Repository,
         BranchName BaseBranch,
-        string ProjectInstructions,
-        string PromptTemplate,
-        HarnessSnapshot Snapshot,
+        ProjectInstructions ProjectInstructions,
+        PromptTemplate PromptTemplate,
+        HarnessVersion Version,
         string ImageId);
 
     public async Task<RunRecord> ExecuteAsync(RunOnceRequest request, CancellationToken ct)
@@ -41,13 +41,13 @@ internal sealed class RunOnce(RunOnceContext context)
         var task = TaskFile.Read(request.TaskFilePath);
         var repository = RepositoryId.Parse(request.Repo);
         var baseBranch = BranchName.Parse(request.BaseBranch);
-        var projectInstructions = ReadHarnessFile(Path.Combine(context.Harness.Value, "projects", repository.Name.ToLowerInvariant(), "CLAUDE.md"));
-        var promptTemplate = ReadHarnessFile(Path.Combine(context.Harness.Value, "prompts", "task.md"));
-        var snapshot = HarnessSnapshot.Take(context.Harness.Value);
+        var projectInstructions = context.Harness.ReadProjectInstructions(repository);
+        var promptTemplate = context.Harness.ReadPromptTemplate();
+        var version = context.Harness.ReadVersion();
         var image = await context.Runtime.ResolveImageAsync(ImageReference.Parse(context.Options.Image), ct);
 
         return await RunAsync(
-            new Prepared(task, secrets, repository, baseBranch, projectInstructions, promptTemplate, snapshot, image.Id), ct);
+            new Prepared(task, secrets, repository, baseBranch, projectInstructions, promptTemplate, version, image.Id), ct);
     }
 
     private async Task<RunRecord> RunAsync(Prepared p, CancellationToken ct)
@@ -61,7 +61,8 @@ internal sealed class RunOnce(RunOnceContext context)
 
         RunRecord Record(RunOutcome outcome, Uri? pullRequest = null, string? error = null) => new(
             runId.Value, p.Task.Id.Value, p.Repository.ToString(), p.BaseBranch.Value, workspace?.BaseCommit.Value ?? "",
-            p.Snapshot.RepoCommit, p.Snapshot.RepoDirty, p.Snapshot.HarnessTree, p.Snapshot.HarnessDirty,
+            p.Version.Repository.Sha, p.Version.Repository.State == WorkingTreeState.Dirty,
+            p.Version.Harness.Sha, p.Version.Harness.State == WorkingTreeState.Dirty,
             agent?.Session?.CliVersion ?? ImageTag(context.Options.Image),
             agent?.Session?.Model ?? context.Options.Model,
             p.ImageId, context.Runtime.Name,
@@ -78,17 +79,11 @@ internal sealed class RunOnce(RunOnceContext context)
             var branch = AgentBranch.For(p.Task.Id);
             workspace = await context.WorkspaceStore.CreateAsync(
                 new WorkspaceRequest(runId, p.Repository, RemoteUrl.Parse(cloneUrl), p.BaseBranch, branch), ct);
-            var prompt = PromptRenderer.Render(p.PromptTemplate, new Dictionary<string, string>
-            {
-                ["repo"] = p.Repository.ToString(),
-                ["branch"] = branch.Value,
-                ["project_instructions"] = p.ProjectInstructions,
-                ["task"] = p.Task.Body
-            });
+            var prompt = p.PromptTemplate.Render(new TaskPrompt(p.Repository, branch, p.ProjectInstructions, p.Task));
 
             agent = await NewAgentRunner().RunAsync(
                 new AgentRunRequest(
-                    runId, prompt, workspace.Location, context.Harness,
+                    runId, prompt, workspace.Location, context.Harness.Location,
                     p.Secrets, ImageReference.Parse(context.Options.Image)),
                 ct);
 
@@ -134,7 +129,7 @@ internal sealed class RunOnce(RunOnceContext context)
             return record(RunOutcome.AgentFailed);
         }
 
-        var commit = context.Git.CommitChanges(workspace, p.Task.Title, context.AuthorFor(), context.Clock.GetUtcNow());
+        var commit = context.Git.CommitChanges(workspace, p.Task.Title, context.Authors.Read(), context.Clock.GetUtcNow());
         if (commit is null)
         {
             context.WorkspaceStore.Discard(workspace);
@@ -176,11 +171,6 @@ internal sealed class RunOnce(RunOnceContext context)
             MemoryBytes = context.Options.MemoryBytes,
             Cpus = context.Options.Cpus
         }));
-
-    private static string ReadHarnessFile(string path) =>
-        File.Exists(path)
-            ? File.ReadAllText(path)
-            : throw new InvalidOperationException($"Harness file '{path}' does not exist.");
 
     private static string ImageTag(string image)
     {

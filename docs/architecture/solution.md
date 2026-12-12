@@ -7,11 +7,21 @@ references nothing. `Cade.Application` holds the core and references the domain.
 technology, and `Cade.Worker` is the host that references the core and the adapters. The split keeps each technology
 in one place and lets a test check the dependency rules instead of review alone.
 
-`Cade.Domain` holds the value objects for task, repository, branch and run identity, the workspace location, the task
-spec parser and the secret types. `Cade.Application` holds the secret, agent and sandbox ports, the sandbox spec and the secret scan
-policy. The adapters for Claude Code, the local machine, Docker and GitHub hold the agent command and parser, the
-secrets file store, the Docker sandbox runtime and the secret keys. The rest of today's code is still in
-`src/Cade.Worker`, and the other pages describe it there.
+`Cade.Domain` holds the value objects for task, repository, branch, commit and run identity, the commit author, the
+workspace and its location, the task spec parser, the secret types, the agent telemetry and the harness version.
+`Cade.Application` holds the ports `IAgentCli`, `IRunOutput`, `IRunOutputStore`, `ISandboxRuntime`, `ISecretStore`,
+`IWorkspaceStore`, `IWorkspaceGit`, `IHarness` and `ICommitAuthorSource`. It also holds the agent runner, the sandbox
+session and spec, the delivery types with the secret scan policy, and the prompt template. The adapters hold one
+technology each.
+
+| Project | Implements |
+|---|---|
+| `Cade.Adapters.ClaudeCode` | the agent command and the stream parser behind `IAgentCli`, and the secret key of the Claude token |
+| `Cade.Adapters.Docker` | `DockerSandboxRuntime` behind `ISandboxRuntime` |
+| `Cade.Adapters.Local` | `SecretsFileStore`, `FileRunOutputStore`, `GitWorkspaceStore`, `GitWorkspaceGit`, `GitHarness` and `GitConfigCommitAuthor` |
+| `Cade.Adapters.GitHub` | the secret key of the GitHub token |
+
+The rest of today's code is still in `src/Cade.Worker`, and the other pages describe it there.
 
 ## How it works
 
@@ -59,7 +69,7 @@ The shared build files `Directory.Build.props`, `Directory.Build.targets` and `D
 
 `Directory.Build.props` gives every project except `Cade.Tests` two `InternalsVisibleTo` entries, one for `Cade.Tests`
 and one for `Cade.Worker`. The first lets the tests reach `internal` types. The second is temporary. The Worker still
-uses Docker.DotNet, LibGit2Sharp and Octokit directly, and the entry goes away when that code lives in the adapters.
+uses Docker.DotNet and Octokit directly, and the entry goes away when that code lives in the adapters.
 
 ## Tests
 
@@ -100,5 +110,6 @@ fails. A new technology package needs an owning adapter row and one `InlineData`
 changes, never to make a build pass.
 
 `ProjectRules.WorkerTransitional` is the one temporary allowance. It lets the compiled `Cade.Worker` reference
-`Docker.DotNet`, `LibGit2Sharp` and `Octokit`, because its code still uses the three technologies directly. Like the
+`Docker.DotNet`, `LibGit2Sharp` and `Octokit`. The Worker code uses Docker.DotNet in `Program.cs` and Octokit in
+`GitHubPullRequestOpener`, and none of it uses LibGit2Sharp any more. Like the
 `Cade.Worker` entry of `InternalsVisibleTo`, it goes away when that code lives in the adapters.

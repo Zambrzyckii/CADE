@@ -1,9 +1,9 @@
-using Cade.Worker.Git;
+using Cade.Adapters.Local.Harness;
 using LibGit2Sharp;
 
-namespace Cade.Tests.Git;
+namespace Cade.Tests.Adapters.Local;
 
-public sealed class GitIdentityTests
+public sealed class GitConfigCommitAuthorTests
 {
     [Fact]
     public void Reads_identity_from_repository_config()
@@ -15,9 +15,9 @@ public sealed class GitIdentityTests
             repo.Config.Set("user.email", "owner@example.invalid", ConfigurationLevel.Local);
         }
 
-        var signature = GitIdentity.Read(source.Path, DateTimeOffset.UtcNow);
+        var author = new GitConfigCommitAuthor(new HarnessLayout(source.Path)).Read();
 
-        Assert.Equal("Owner Name", signature.Name);
-        Assert.Equal("owner@example.invalid", signature.Email);
+        Assert.Equal("Owner Name", author.Name);
+        Assert.Equal("owner@example.invalid", author.Email);
     }
 }

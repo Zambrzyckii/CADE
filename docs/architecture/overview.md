@@ -29,7 +29,7 @@ flowchart TD
 anything. The numbers in the list below are the order of the code.
 
 1. It loads the secrets file and the task file, checks the repository and the base branch, loads
-   `harness/projects/<project>/CLAUDE.md` and `harness/prompts/task.md`, takes the harness snapshot and asks the sandbox runtime
+   `harness/projects/<project>/CLAUDE.md` and `harness/prompts/task.md`, reads the harness version and asks the sandbox runtime
    for the image id. A failure here throws and leaves no run id, no run
    directory and no record.
 2. It creates the run id and the run directory, fetches the mirror, clones the workspace and renders the prompt.

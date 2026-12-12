@@ -1,0 +1,44 @@
+using Cade.Application.Ports;
+using Cade.Application.Prompts;
+using Cade.Application.Sandbox;
+using Cade.Domain.Errors;
+using Cade.Domain.Harness;
+using Cade.Domain.Repositories;
+using LibGit2Sharp;
+
+namespace Cade.Adapters.Local.Harness;
+
+internal sealed class GitHarness(HarnessLayout layout) : IHarness
+{
+    public HarnessLocation Location => new(layout.Root);
+
+    public HarnessVersion ReadVersion()
+    {
+        var fullPath = Path.GetFullPath(layout.Root);
+        var gitDirectory = Repository.Discover(fullPath)
+            ?? throw new InvalidInputException($"'{fullPath}' is not inside a git repository.");
+
+        using var repo = new Repository(gitDirectory);
+        var relative = Path.GetRelativePath(repo.Info.WorkingDirectory, fullPath).Replace(Path.DirectorySeparatorChar, '/');
+        var tip = repo.Head.Tip
+            ?? throw new InvalidInputException("The repository has no commits.");
+        var harnessTree = tip[relative]?.Target.Sha
+            ?? throw new InvalidInputException($"'{relative}' is not committed at HEAD.");
+
+        var repositoryState = StateOf(repo.RetrieveStatus(new StatusOptions()).IsDirty);
+        var harnessState = StateOf(repo.RetrieveStatus(new StatusOptions { PathSpec = [relative] }).IsDirty);
+        return new HarnessVersion(new TreeVersion(tip.Sha, repositoryState), new TreeVersion(harnessTree, harnessState));
+    }
+
+    public PromptTemplate ReadPromptTemplate() => new(ReadFile(layout.PromptTemplateFile));
+
+    public ProjectInstructions ReadProjectInstructions(RepositoryId repository) =>
+        new(ReadFile(layout.ProjectInstructionsFile(repository)));
+
+    private static WorkingTreeState StateOf(bool dirty) => dirty ? WorkingTreeState.Dirty : WorkingTreeState.Clean;
+
+    private static string ReadFile(string path) =>
+        File.Exists(path)
+            ? File.ReadAllText(path)
+            : throw new InvalidInputException($"Harness file '{path}' does not exist.");
+}

@@ -4,8 +4,8 @@
 
 This page describes what the worker stores about one run and how a run is identified. A run record is a JSON file
 with the outcome of the run and the versions of everything that took part, so a result can be traced back to the
-task, the image, the model and the harness. The code is in `src/Cade.Domain/`, `src/Cade.Worker/Runs/`, `src/Cade.Worker/CommandLine/` and
-`src/Cade.Worker/Git/HarnessSnapshot.cs`.
+task, the image, the model and the harness. The code is in `src/Cade.Domain/`, `src/Cade.Worker/Runs/`, `src/Cade.Worker/CommandLine/`,
+`src/Cade.Application/Ports/IHarness.cs` and `src/Cade.Adapters.Local/Harness/GitHarness.cs`.
 
 ## How it works
 
@@ -32,20 +32,21 @@ text. A broken rule throws `InvalidInputException` with the message `Task file '
 trailing newline. A task id with a trailing newline is therefore refused. The id becomes part of the branch name and
 the run id, and a line break there would end up in a git refspec and in a path.
 
-### Harness snapshot
+### Harness version
 
-`HarnessSnapshot.Take(harnessPath)` finds the git repository that contains the harness folder with
-`Repository.Discover` and returns four values.
+`IHarness.ReadVersion()` finds the git repository that contains the harness folder with `Repository.Discover` and
+returns a `HarnessVersion`. It holds two `TreeVersion` values, each with a `Sha` and a `WorkingTreeState` of `Clean`
+or `Dirty`. `RunOnce` writes them into four fields of the record, and `Dirty` becomes `true`.
 
-| Field | Value |
+| Record field | Value |
 |---|---|
-| `RepoCommit` | The sha of `HEAD` |
-| `RepoDirty` | Whether the repository has uncommitted changes. Untracked files count |
-| `HarnessTree` | The sha of the tree of the harness folder at `HEAD`, the same value as `git rev-parse HEAD:harness` |
-| `HarnessDirty` | Whether there are uncommitted changes under the harness folder only |
+| `RepoCommit` | `Repository.Sha`, the sha of `HEAD` |
+| `RepoDirty` | `Repository.State`, whether the repository has uncommitted changes. Untracked files count |
+| `HarnessTree` | `Harness.Sha`, the sha of the tree of the harness folder at `HEAD`, the same value as `git rev-parse HEAD:harness` |
+| `HarnessDirty` | `Harness.State`, whether there are uncommitted changes under the harness folder only |
 
-`Take` throws `InvalidOperationException` when the folder is not inside a repository, when the repository has no
-commit, or when the folder is not committed at `HEAD`.
+`ReadVersion` throws `InvalidInputException` when the folder is not inside a repository, when the repository has no
+commit, or when the folder is not committed at `HEAD`. The texts are in [Harness](harness.md#version-stamp).
 
 The harness is versioned by this tree hash because it lives in the same repository as the worker.
 A commit outside `harness/` leaves
@@ -66,9 +67,9 @@ enum is written as its name, for example `"outcome": "NoChanges"`.
 | `Repo` | The target repository as `<owner>/<name>` |
 | `BaseBranch` | The branch the workspace was cloned from |
 | `BaseCommit` | The commit of that branch the run started from |
-| `RepoCommit` | The commit of the CADE repository, from `HarnessSnapshot` |
+| `RepoCommit` | The commit of the CADE repository, from `HarnessVersion` |
 | `RepoDirty` | Whether the CADE repository had uncommitted changes |
-| `HarnessTree` | The tree hash of `harness/`, from `HarnessSnapshot` |
+| `HarnessTree` | The tree hash of `harness/`, from `HarnessVersion` |
 | `HarnessDirty` | Whether `harness/` had uncommitted changes |
 | `ClaudeVersion` | The Claude Code version |
 | `Model` | The model name |
@@ -170,7 +171,7 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 | Situation | Result |
 |---|---|
 | A task file breaks a rule | `TaskFile.Read` throws `InvalidInputException` naming the path and the rule |
-| The harness folder is outside a repository, the repository has no commit, or the folder is not committed | `HarnessSnapshot.Take` throws `InvalidOperationException` |
+| The harness folder is outside a repository, the repository has no commit, or the folder is not committed | `IHarness.ReadVersion` throws `InvalidInputException` |
 | `record.json` is empty or not valid JSON | `RunRecordStore.Read` throws `JsonException` |
 | `record.json` holds the JSON value `null` | `RunRecordStore.Read` throws `InvalidOperationException` naming the path |
 | The workspace's `.git` fails the checks of `VerifiedWorkspaceRepository.Open` | `FindSecret` throws `UntrustedWorkspaceException` before it reads any file |
@@ -191,9 +192,9 @@ None of these tests needs Docker or the network. The tests of the secret types, 
 | `Invalid_titles_report_the_rule` | `TaskTitle.TryParse` returns the text of the broken rule |
 | `Missing_heading_is_named` | a task without `## Goal` or without `## Acceptance criteria` is refused with the heading in the message |
 | `Message_starts_with_the_source` | the message of `TaskSpec.Parse` begins with the source it was given |
-| `Harness_tree_matches_the_folder_tree_at_HEAD` | `HarnessTree` equals `git rev-parse HEAD:harness` and `RepoCommit` equals `HEAD` |
-| `Harness_tree_is_unchanged_by_commits_outside_the_harness` | a commit outside `harness/` changes `RepoCommit` and not `HarnessTree` |
-| `Dirty_flags_follow_uncommitted_changes` | an untracked file outside the harness sets only `RepoDirty`, a change inside sets both |
+| `Harness_tree_matches_the_folder_tree_at_HEAD` | `Harness.Sha` equals `git rev-parse HEAD:harness`, `Repository.Sha` equals `HEAD` and both states are `Clean` |
+| `Harness_tree_is_unchanged_by_commits_outside_the_harness` | a commit outside `harness/` changes `Repository.Sha` and not `Harness.Sha` |
+| `Dirty_flags_follow_uncommitted_changes` | an untracked file outside the harness makes only `Repository.State` `Dirty`, a change inside makes both `Dirty` |
 | `Run_id_is_task_id_and_utc_timestamp` | the time `2026-12-10T10:09:10+02:00` gives `t1-20261210080910`, so the time is converted to UTC |
 | `Record_round_trips` | a record written and read back is equal, and it is stored as `record.json` |
 | `Outcome_is_written_as_a_string` | `record.json` contains `"outcome": "NoChanges"` |

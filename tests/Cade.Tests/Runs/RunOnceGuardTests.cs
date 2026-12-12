@@ -61,7 +61,7 @@ internal sealed class RunOnceFixture : IDisposable
         Subject = new RunOnce(new RunOnceContext(
             options,
             Layout,
-            new HarnessLocation(new HarnessOptions { Path = options.HarnessPath }.ResolvePath(Directory.GetCurrentDirectory())),
+            new GitHarness(new HarnessLayout(new HarnessOptions { Path = options.HarnessPath }.ResolvePath(Directory.GetCurrentDirectory()))),
             new GitWorkspaceStore(Layout),
             new GitWorkspaceGit(),
             new SecretsFileStore(secretsFile, [new(ClaudeCodeSecretKeys.OAuthToken), new(GitHubSecretKeys.Token)]),
@@ -71,7 +71,7 @@ internal sealed class RunOnceFixture : IDisposable
                 OpenerTokens.Add(token);
                 return Opener;
             },
-            () => new CommitAuthor("Owner", "owner@example.invalid"),
+            new FixedCommitAuthor(new CommitAuthor("Owner", "owner@example.invalid")),
             new FixedClock(Now)));
     }
 
@@ -156,7 +156,7 @@ public sealed class RunOnceGuardTests : IDisposable
     {
         _fixture = new RunOnceFixture(_runtime);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+        var error = await Assert.ThrowsAsync<InvalidInputException>(
             () => _fixture.Subject.ExecuteAsync(_fixture.Request("test/other"), CancellationToken.None));
 
         Assert.Contains(Path.Combine("projects", "other", "CLAUDE.md"), error.Message);

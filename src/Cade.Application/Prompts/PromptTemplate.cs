@@ -1,20 +1,23 @@
 using System.Text.RegularExpressions;
+using Cade.Domain.Errors;
 
-namespace Cade.Worker.Agent;
+namespace Cade.Application.Prompts;
 
-public static class PromptRenderer
+public sealed partial record PromptTemplate(string Text)
 {
-    private static readonly Regex Placeholder = new(@"\{\{([a-z_]+)\}\}", RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"\{\{([a-z_]+)\}\}", RegexOptions.CultureInvariant)]
+    private static partial Regex Placeholder();
 
-    public static string Render(string template, IReadOnlyDictionary<string, string> values)
+    public string Render(TaskPrompt prompt)
     {
+        var values = prompt.Values;
         var used = new HashSet<string>();
-        var rendered = Placeholder.Replace(template, match =>
+        var rendered = Placeholder().Replace(Text, match =>
         {
             var name = match.Groups[1].Value;
             if (!values.TryGetValue(name, out var value))
             {
-                throw new InvalidOperationException($"The template has the placeholder '{name}' but no value was given.");
+                throw new InvalidInputException($"The template has the placeholder '{name}' but no value was given.");
             }
 
             used.Add(name);
@@ -24,7 +27,7 @@ public static class PromptRenderer
         var unused = values.Keys.Where(name => !used.Contains(name)).Order().ToList();
         if (unused.Count > 0)
         {
-            throw new InvalidOperationException(
+            throw new InvalidInputException(
                 $"No placeholder in the template for the values: {string.Join(", ", unused)}.");
         }
 

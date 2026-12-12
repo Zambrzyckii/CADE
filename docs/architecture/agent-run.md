@@ -3,7 +3,7 @@
 ## Purpose
 
 This page describes how the worker runs one Claude Code session in the sandbox and turns its output into events. The
-agent runs as `claude -p --output-format stream-json`. `PromptRenderer` is in `src/Cade.Worker/Agent/` and builds the
+agent runs as `claude -p --output-format stream-json`. `PromptTemplate` is in `src/Cade.Application/Prompts/` and builds the
 prompt. The run itself is split into three parts in `src/Cade.Application/`. `SandboxSession` runs one container
 ([Sandbox runtime](sandbox-runtime.md)), `AgentEventAccumulator` folds the events of the output into one summary and
 `AgentRunner` composes them with the agent CLI and the run output.
@@ -67,33 +67,29 @@ not by taking the last one. `AgentEventAccumulator` keeps the last `SessionFinis
 
 ### Prompt
 
-The prompt comes from the template `harness/prompts/task.md`. `PromptRenderer.Render(template, values)` replaces
-each placeholder of the form `{{name}}`, where `name` matches `[a-z_]+`, with the value of the same name.
-
-| Placeholder | Meaning |
-|---|---|
-| `{{repo}}` | The repository the agent works in |
-| `{{branch}}` | The branch of the workspace |
-| `{{project_instructions}}` | The project's rules, inlined from `harness/projects/<project>/CLAUDE.md` |
-| `{{task}}` | The text of the task |
-
-`RunOnce` ([Overview](overview.md)) fills them like this.
+The prompt comes from the template `harness/prompts/task.md`. `IHarness.ReadPromptTemplate()` returns it as a
+`PromptTemplate`, and `PromptTemplate.Render(TaskPrompt)` replaces each placeholder of the form `{{name}}`, where
+`name` matches `[a-z_]+`, with the value of the same name. A `TaskPrompt` holds the `RepositoryId`, the `AgentBranch`,
+the `ProjectInstructions` and the `TaskSpec`, and its `Values` property maps the four placeholder names to text. The
+names are the constants `TaskPrompt.RepositoryPlaceholder`, `BranchPlaceholder`, `InstructionsPlaceholder` and
+`TaskPlaceholder`.
 
 | Placeholder | Value |
 |---|---|
-| `{{repo}}` | `<owner>/<name>` exactly as given in `--repo` |
-| `{{branch}}` | `AgentBranch.For(task.Id)`, which is `agent/<task id>` |
-| `{{project_instructions}}` | The whole text of `harness/projects/<project>/CLAUDE.md`, where `<project>` is the repository name in lower case |
+| `{{repo}}` | `RepositoryId.ToString()`, which is `<owner>/<name>` as given in `--repo` |
+| `{{branch}}` | `AgentBranch.Value`, which `RunOnce` builds with `AgentBranch.For(task.Id)` as `agent/<task id>` |
+| `{{project_instructions}}` | `ProjectInstructions.Text`, the whole text of `harness/projects/<project>/CLAUDE.md`, where `<project>` is the repository name in lower case |
 | `{{task}}` | `TaskSpec.Body`, which is the whole task file including its title line |
 
-The renderer does not read files. The caller passes the template text and one value per placeholder. The rules of
-a project reach the agent as part of the prompt and not as a file in the workspace, because they live in
-the harness folder, outside the workspace.
+`PromptTemplate` does not read files. `RunOnce` reads the template and the project instructions through `IHarness`
+and passes them in the `TaskPrompt`. The rules of a project reach the agent as part of the prompt and not as a file
+in the workspace, because they live in the harness folder, outside the workspace.
 
-The renderer makes one pass over the template. Text inside a value is never scanned again, so a task that contains
-Angular's `{{title}}` reaches the agent unchanged. `Render` throws `InvalidOperationException` in two cases, a
-placeholder in the template without a value and a value whose placeholder is not in the template. Both mean that
-the template and the caller disagree, and a prompt with a hole in it must not start a run.
+`Render` makes one pass over the template with a generated regular expression. Text inside a value is never scanned
+again, so a task that contains Angular's `{{title}}` reaches the agent unchanged. `Render` throws
+`InvalidInputException` in two cases, a placeholder in the template without a value and a value whose placeholder is
+not in the template. Both mean that the template and the caller disagree, and a prompt with a hole in it must not
+start a run.
 
 ### Runner
 
@@ -273,14 +269,15 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 |---|---|
 | `Real_transcript_yields_one_session_and_one_success` | the recording gives one `SessionStarted` for a `claude-sonnet-5-5` model, one `SessionFinished` with subtype `success` and at least one `ToolCalled` |
 
-`tests/Cade.Tests/Agent/PromptRendererTests.cs` needs no Docker either.
+`tests/Cade.Tests/Application/PromptTemplateTests.cs` needs no Docker either. Each test renders a template through a
+`TaskPrompt`.
 
 | Test | What it proves |
 |---|---|
 | `Renders_all_placeholders` | every placeholder is replaced by its value |
-| `Values_are_not_expanded_again` | a `{{title}}` inside a value stays as it is |
-| `Placeholder_without_value_throws` | a placeholder with no value gives an `InvalidOperationException` |
-| `Value_without_placeholder_throws` | a value with no placeholder gives an `InvalidOperationException` |
+| `Values_are_not_expanded_again` | a `{{repo}}` inside the task body stays as it is |
+| `Placeholder_without_value_throws` | a template with `{{owner}}` gives an `InvalidInputException` that names `owner` |
+| `Value_without_placeholder_throws` | a template without `{{task}}` gives an `InvalidInputException` that names `task` |
 
 `tests/Cade.Tests/Domain/AgentTelemetryTests.cs` needs no Docker.
 
