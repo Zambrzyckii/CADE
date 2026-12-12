@@ -41,7 +41,7 @@ internal sealed class SecretsFileStore(string path, IEnumerable<RequiredSecret> 
         return new SecretSet(required.Select(item => new Secret(item.Key, Require(values, item.Key))));
     }
 
-    private string Require(IReadOnlyDictionary<string, string> values, SecretKey key) =>
+    private string Require(Dictionary<string, string> values, SecretKey key) =>
         values.TryGetValue(key.Name, out var value) && value.Length > 0
             ? value
             : throw new InvalidInputException($"Secrets file '{path}' has no value for {key.Name}.");

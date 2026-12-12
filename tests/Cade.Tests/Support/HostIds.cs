@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Cade.Tests.Support;
 
 public static class HostIds
@@ -8,6 +10,6 @@ public static class HostIds
     private static int Read(string key)
     {
         var line = File.ReadLines("/proc/self/status").First(l => l.StartsWith(key, StringComparison.Ordinal));
-        return int.Parse(line[key.Length..].Split('\t', StringSplitOptions.RemoveEmptyEntries)[0]);
+        return int.Parse(line[key.Length..].Split('\t', StringSplitOptions.RemoveEmptyEntries)[0], CultureInfo.InvariantCulture);
     }
 }

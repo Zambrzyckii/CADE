@@ -15,7 +15,7 @@ public sealed class RunPreparationTests
             .WithRuntime(_runtime)
             .WithSecrets("CLAUDE_CODE_OAUTH_TOKEN=test-claude-token\n");
 
-        var error = await Assert.ThrowsAsync<InvalidInputException>(() => scenario.RunTaskAsync());
+        var error = await Assert.ThrowsAsync<InvalidInputException>(() => scenario.RunTaskAsync(TestContext.Current.CancellationToken));
 
         Assert.Contains("CADE_GITHUB_TOKEN", error.Message);
         Assert.Equal(0, _runtime.StartCalls);
@@ -27,7 +27,7 @@ public sealed class RunPreparationTests
     {
         await using var scenario = RunScenario.InProcess().WithRuntime(_runtime).ForRepository("test/other");
 
-        var error = await Assert.ThrowsAsync<InvalidInputException>(() => scenario.RunTaskAsync());
+        var error = await Assert.ThrowsAsync<InvalidInputException>(() => scenario.RunTaskAsync(TestContext.Current.CancellationToken));
 
         Assert.Contains(Path.Combine("projects", "other", "CLAUDE.md"), error.Message);
         Assert.Equal(0, _runtime.StartCalls);
@@ -41,7 +41,7 @@ public sealed class RunPreparationTests
             .WithRuntime(_runtime)
             .GitIdentityIsMissing("git user.name and user.email must be set");
 
-        var error = await Assert.ThrowsAsync<InvalidInputException>(() => scenario.RunTaskAsync());
+        var error = await Assert.ThrowsAsync<InvalidInputException>(() => scenario.RunTaskAsync(TestContext.Current.CancellationToken));
 
         Assert.Contains("user.name", error.Message);
         Assert.Equal(0, _runtime.StartCalls);

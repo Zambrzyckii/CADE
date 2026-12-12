@@ -24,6 +24,14 @@ projects under `src/`, so `Adapters/Local` tests `Cade.Adapters.Local` and `Appl
 | `Shared` | It holds `SharedValuesTests` and `SecretsParsingAgreementTests`. The second one writes 150 generated secrets files from a fixed seed, runs `read_secret` and `repeated_secret_key` of `scripts/lib/secrets.sh` on them in one `bash` process (it needs `bash` and `base64`), and compares each result with `SecretsFileParser` and `SecretsFileStore`. It leaves out a lone carriage return inside a line and whitespace outside ASCII |
 | `Architecture` | no worker code. It holds the solution rules, see below |
 
+### Cancellation tokens
+
+A test passes `TestContext.Current.CancellationToken` to every call that accepts a `CancellationToken`. This covers
+Docker.DotNet calls, `File.ReadAllTextAsync`, `Task.WaitAsync` and the helpers of the test project such as
+`RunScenario.RunTaskAsync`. A test that checks cancellation passes its own token source instead. The xUnit analyzer
+`xUnit1051` is on, and `TreatWarningsAsErrors` makes a call without a token fail the build. The token ends the call
+when the test run is cancelled or the test times out.
+
 ### Categories
 
 | Category | Marked with | Needs |
@@ -287,7 +295,7 @@ Engine of the runner. On the development PC the check was verified with Docker 2
 | Packages | `xunit.v3`, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk` | `tests/Cade.Tests/Cade.Tests.csproj` |
 | Package versions | One `PackageVersion` per package, and no `Version` or `VersionOverride` on a `PackageReference` | `Directory.Packages.props` |
 | Global usings | `Xunit` and `Cade.Tests.Support` | `tests/Cade.Tests/Cade.Tests.csproj` |
-| Suppressed warning | `xUnit1051`, which asks to pass a cancellation token to every call | `tests/Cade.Tests/Cade.Tests.csproj` |
+| Analysis level | `latest-recommended`, with `CA1707` off for the files under `tests/`, see [Solution](solution.md#analyzers) | `Directory.Build.props`, `.editorconfig` |
 
 ## Failure modes
 

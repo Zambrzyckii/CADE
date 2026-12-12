@@ -69,7 +69,7 @@ internal sealed class CommandLineFixture : IDisposable
                     ["Network"] = DockerTestEnvironment.SandboxNetwork,
                     ["ProxyUrl"] = "http://cade-proxy:3128",
                 },
-                ["Storage"] = new JsonObject { ["DataRoot"] = DataRoot, ["SecretsFile"] = SecretsFile },
+                ["Storage"] = new JsonObject { [nameof(DataRoot)] = DataRoot, [nameof(SecretsFile)] = SecretsFile },
                 ["Harness"] = new JsonObject { ["Path"] = Path.Combine(_harness.Path, "harness") },
                 ["GitHub"] = new JsonObject
                 {

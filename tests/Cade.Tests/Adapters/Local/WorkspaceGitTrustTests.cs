@@ -32,6 +32,8 @@ public sealed class WorkspaceGitTrustTests : IDisposable
 
     private static readonly DateTimeOffset When = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
 
+    private static readonly string[] GitDirectoryFiles = ["HEAD", "packed-refs"];
+
     private readonly GitWorkspaceGit _git = new();
     private readonly TempRepo _source = TempRepo.Create();
     private readonly TempRepo _other = TempRepo.Create();
@@ -171,6 +173,6 @@ public sealed class WorkspaceGitTrustTests : IDisposable
         var files = Directory.Exists(refs)
             ? Directory.EnumerateFiles(refs, "*", SearchOption.AllDirectories)
             : [];
-        return files.Concat(new[] { "HEAD", "packed-refs" }.Select(name => Path.Combine(gitDirectory, name)).Where(File.Exists));
+        return files.Concat(GitDirectoryFiles.Select(name => Path.Combine(gitDirectory, name)).Where(File.Exists));
     }
 }

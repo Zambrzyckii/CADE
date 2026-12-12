@@ -18,7 +18,7 @@ public sealed class RunScenarioTests
     {
         await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
 
-        var run = await scenario.RunTaskAsync();
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.PullRequestOpened, run.Outcome);
         Assert.Equal(FirstPullRequest, run.PullRequest);
@@ -54,7 +54,7 @@ public sealed class RunScenarioTests
     {
         await using var scenario = RunScenario.InProcess().AgentChangesNothing();
 
-        var run = await scenario.RunTaskAsync();
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.NoChanges, run.Outcome);
         Assert.Equal(WorkspaceState.Deleted, run.Workspace);
@@ -67,7 +67,7 @@ public sealed class RunScenarioTests
     {
         await using var scenario = RunScenario.InProcess().AgentFails();
 
-        var run = await scenario.RunTaskAsync();
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.AgentFailed, run.Outcome);
         Assert.Equal(1, run.Record.ExitCode);
@@ -81,7 +81,7 @@ public sealed class RunScenarioTests
     {
         await using var scenario = RunScenario.InProcess().AgentNeverFinishes();
 
-        var run = await scenario.RunTaskAsync();
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.TimedOut, run.Outcome);
         Assert.Null(run.Record.ExitCode);
@@ -95,7 +95,7 @@ public sealed class RunScenarioTests
     {
         await using var scenario = RunScenario.InProcess().AgentCommitsTheClaudeToken();
 
-        var run = await scenario.RunTaskAsync();
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.SecretDetected, run.Outcome);
         Assert.Equal("secret found in commit: CLAUDE_CODE_OAUTH_TOKEN", run.Record.Error);
@@ -110,7 +110,7 @@ public sealed class RunScenarioTests
         var open = new Uri("https://example.invalid/pr/42");
         await using var scenario = RunScenario.InProcess().AgentEditsTheReadme().PullRequestIsAlreadyOpen(open);
 
-        var run = await scenario.RunTaskAsync();
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.PullRequestOpened, run.Outcome);
         Assert.Equal(open, run.PullRequest);
@@ -125,7 +125,7 @@ public sealed class RunScenarioTests
         await using var scenario = RunScenario.InProcess()
             .WorkspaceCannotBeCreated($"could not reach the remote with {RunScenario.GitHubToken}");
 
-        var run = await scenario.RunTaskAsync();
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.OrchestratorError, run.Outcome);
         Assert.Equal($"could not reach the remote with {SecretSet.RedactionMarker}", run.Record.Error);
@@ -137,7 +137,7 @@ public sealed class RunScenarioTests
     {
         await using var scenario = RunScenario.InProcess().WorkspaceCannotBeCreated("boom");
 
-        var run = await scenario.RunTaskAsync();
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.True(File.Exists(Path.Combine(scenario.RunDirectoryOf(run), RunDirectoryLayout.RecordFile)));
         Assert.Equal(RunOutcome.OrchestratorError, run.Outcome);
@@ -149,7 +149,7 @@ public sealed class RunScenarioTests
     {
         await using var scenario = RunScenario.InProcess().AgentCommitsTheClaudeToken().WorkspaceCannotBeHidden("disk says no");
 
-        var run = await scenario.RunTaskAsync();
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.SecretDetected, run.Outcome);
         Assert.Equal(
@@ -163,7 +163,7 @@ public sealed class RunScenarioTests
     {
         await using var scenario = RunScenario.InProcess().AgentEditsTheReadme().WorkspaceCannotBeDeleted("device is busy");
 
-        var run = await scenario.RunTaskAsync();
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.PullRequestOpened, run.Outcome);
         Assert.Equal(FirstPullRequest, run.PullRequest);
@@ -179,7 +179,7 @@ public sealed class RunScenarioTests
         using var cancellation = new CancellationTokenSource();
 
         var running = scenario.RunTaskAsync(cancellation.Token);
-        await scenario.Sandbox!.FirstLineSent.WaitAsync(TimeSpan.FromSeconds(30));
+        await scenario.Sandbox!.FirstLineSent.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         await cancellation.CancelAsync();
         var run = await running;
 
@@ -194,7 +194,7 @@ public sealed class RunScenarioTests
     {
         await using var scenario = RunScenario.InProcess().AgentEditsTheReadme().CancelledAfterTheWorkspaceIsCreated();
 
-        var run = await scenario.RunTaskAsync();
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.Cancelled, run.Outcome);
         Assert.Null(run.Record.Error);

@@ -49,7 +49,7 @@ public sealed class FileRunRecordStoreTests : IDisposable
     {
         var path = await _store.SaveAsync(SampleRun.Record(RunOutcome.NoChanges), CancellationToken.None);
 
-        Assert.Contains("\"outcome\": \"NoChanges\"", await File.ReadAllTextAsync(path));
+        Assert.Contains("\"outcome\": \"NoChanges\"", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
     }
 
     [Fact]

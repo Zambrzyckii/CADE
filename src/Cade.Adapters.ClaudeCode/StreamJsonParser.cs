@@ -42,7 +42,7 @@ internal static class StreamJsonParser
         return [new SessionStarted(sessionId, model, GetString(root, "claude_code_version"))];
     }
 
-    private static IReadOnlyList<AgentEvent> ParseAssistant(JsonElement root)
+    private static List<AgentEvent> ParseAssistant(JsonElement root)
     {
         if (!TryGet(root, "message", JsonValueKind.Object, out var message)
             || !TryGet(message, "content", JsonValueKind.Array, out var content))

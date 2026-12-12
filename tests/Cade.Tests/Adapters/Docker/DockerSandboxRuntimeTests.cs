@@ -1,3 +1,4 @@
+using System.Globalization;
 using Cade.Adapters.Docker;
 using Cade.Application.Ports;
 using Cade.Application.Sandbox;
@@ -51,9 +52,9 @@ public sealed class DockerSandboxRuntimeTests
             await runtime.StartAsync(spec, CancellationToken.None);
             var lines = await ReadAll(runtime, spec.Name);
             await runtime.WaitAsync(spec.Name, CancellationToken.None);
-            var inspect = await docker.Containers.InspectContainerAsync(spec.Name.Value);
+            var inspect = await docker.Containers.InspectContainerAsync(spec.Name.Value, TestContext.Current.CancellationToken);
 
-            Assert.Equal([HostIds.Uid.ToString()], lines.Where(l => l.Channel == OutputChannel.StdOut).Select(l => l.Text));
+            Assert.Equal([HostIds.Uid.ToString(CultureInfo.InvariantCulture)], lines.Where(l => l.Channel == OutputChannel.StdOut).Select(l => l.Text));
             Assert.NotNull(inspect.HostConfig);
             Assert.Equal(Memory, inspect.HostConfig.Memory);
             Assert.Equal(1_000_000_000, inspect.HostConfig.NanoCPUs);
@@ -102,7 +103,7 @@ public sealed class DockerSandboxRuntimeTests
         {
             await runtime.StartAsync(spec, CancellationToken.None);
             await runtime.WaitAsync(spec.Name, CancellationToken.None);
-            var inspect = await docker.Containers.InspectContainerAsync(spec.Name.Value);
+            var inspect = await docker.Containers.InspectContainerAsync(spec.Name.Value, TestContext.Current.CancellationToken);
 
             Assert.Equal("/" + spec.Name.Value, inspect.Name);
             Assert.NotNull(inspect.Config);
@@ -131,7 +132,7 @@ public sealed class DockerSandboxRuntimeTests
             await runtime.RemoveAsync(spec.Name, CancellationToken.None);
 
             await Assert.ThrowsAsync<DockerContainerNotFoundException>(
-                () => docker.Containers.InspectContainerAsync(spec.Name.Value));
+                () => docker.Containers.InspectContainerAsync(spec.Name.Value, TestContext.Current.CancellationToken));
         }
         finally
         {
@@ -152,7 +153,7 @@ public sealed class DockerSandboxRuntimeTests
             await Assert.ThrowsAnyAsync<DockerApiException>(() => runtime.StartAsync(spec, CancellationToken.None));
 
             await Assert.ThrowsAsync<DockerContainerNotFoundException>(
-                () => docker.Containers.InspectContainerAsync(spec.Name.Value));
+                () => docker.Containers.InspectContainerAsync(spec.Name.Value, TestContext.Current.CancellationToken));
         }
         finally
         {
@@ -172,7 +173,7 @@ public sealed class DockerSandboxRuntimeTests
         {
             await runtime.StartAsync(spec, CancellationToken.None);
             await runtime.WaitAsync(spec.Name, CancellationToken.None);
-            var inspect = await docker.Containers.InspectContainerAsync(spec.Name.Value);
+            var inspect = await docker.Containers.InspectContainerAsync(spec.Name.Value, TestContext.Current.CancellationToken);
 
             Assert.NotNull(inspect.HostConfig);
             Assert.Equal(inspect.HostConfig.Memory, inspect.HostConfig.MemorySwap);
@@ -194,7 +195,7 @@ public sealed class DockerSandboxRuntimeTests
 
         var resolved = await runtime.ResolveImageAsync(ImageReference.Parse(TestImages.Alpine), CancellationToken.None);
 
-        var inspected = await docker.Images.InspectImageAsync(TestImages.Alpine);
+        var inspected = await docker.Images.InspectImageAsync(TestImages.Alpine, TestContext.Current.CancellationToken);
         Assert.Equal(inspected.ID, resolved.Id);
         Assert.Equal(TestImages.Alpine, resolved.Reference.Value);
     }
@@ -209,7 +210,7 @@ public sealed class DockerSandboxRuntimeTests
         await Assert.ThrowsAsync<DockerImageNotFoundException>(
             () => runtime.ResolveImageAsync(ImageReference.Parse("cade/missing:none"), CancellationToken.None));
 
-        await Assert.ThrowsAsync<DockerImageNotFoundException>(() => docker.Images.InspectImageAsync("cade/missing:none"));
+        await Assert.ThrowsAsync<DockerImageNotFoundException>(() => docker.Images.InspectImageAsync("cade/missing:none", TestContext.Current.CancellationToken));
     }
 
     private static DockerSandboxRuntime NewRuntime(IDockerClient docker, string network = DockerTestEnvironment.SandboxNetwork) =>
@@ -229,7 +230,7 @@ public sealed class DockerSandboxRuntimeTests
             new ResourceLimits(Memory, 1));
     }
 
-    private static async Task<List<OutputLine>> ReadAll(ISandboxRuntime runtime, SandboxName name)
+    private static async Task<List<OutputLine>> ReadAll(DockerSandboxRuntime runtime, SandboxName name)
     {
         var lines = new List<OutputLine>();
         await foreach (var line in runtime.ReadOutputAsync(name, CancellationToken.None))

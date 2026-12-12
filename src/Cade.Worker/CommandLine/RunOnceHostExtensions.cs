@@ -15,7 +15,7 @@ internal static class RunOnceHostExtensions
 
     public static HostApplicationBuilder AddRunOnceCommand(this HostApplicationBuilder builder, string[] args)
     {
-        RunOnceArguments.TryParse(args, out var arguments);
+        _ = RunOnceArguments.TryParse(args, out var arguments);
         string? configurationError = null;
         if (arguments is not null)
         {

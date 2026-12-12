@@ -15,7 +15,7 @@ public sealed class RunScenarioDockerTests
     {
         await using var scenario = RunScenario.InDocker().AgentEditsTheReadme();
 
-        var run = await scenario.RunTaskAsync();
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.PullRequestOpened, run.Outcome);
         Assert.Equal(new Uri("https://example.invalid/pr/1"), run.PullRequest);
@@ -49,7 +49,7 @@ public sealed class RunScenarioDockerTests
     {
         await using var scenario = RunScenario.InDocker().AgentChangesNothing();
 
-        var run = await scenario.RunTaskAsync();
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.NoChanges, run.Outcome);
         Assert.Empty(scenario.Host.Created);
@@ -62,7 +62,7 @@ public sealed class RunScenarioDockerTests
     {
         await using var scenario = RunScenario.InDocker().AgentFails();
 
-        var run = await scenario.RunTaskAsync();
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.AgentFailed, run.Outcome);
         Assert.Equal(1, run.Record.ExitCode);
@@ -76,7 +76,7 @@ public sealed class RunScenarioDockerTests
     {
         await using var scenario = RunScenario.InDocker().AgentCommitsTheClaudeToken();
 
-        var run = await scenario.RunTaskAsync();
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.SecretDetected, run.Outcome);
         var error = Assert.Single(scenario.SavedRecord!.Result.Errors);

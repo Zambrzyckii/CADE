@@ -17,7 +17,7 @@ public static class DockerTestEnvironment
         RequireNetwork(docker, SandboxNetwork);
     }
 
-    private static void RequireImage(IDockerClient docker, string image)
+    private static void RequireImage(DockerClient docker, string image)
     {
         try
         {
@@ -32,7 +32,7 @@ public static class DockerTestEnvironment
         }
     }
 
-    private static void RequireNetwork(IDockerClient docker, string network)
+    private static void RequireNetwork(DockerClient docker, string network)
     {
         try
         {

@@ -13,7 +13,12 @@ public sealed class RunPipeline(IEnumerable<IRunStep> steps, ILogger<RunPipeline
             var name = step.GetType().Name;
             Log.StepStarted(logger, name);
             var result = await step.ExecuteAsync(context, ct);
-            Log.StepFinished(logger, name, result.Outcome?.ToString() ?? "continue");
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var finished = result.Outcome?.ToString() ?? "continue";
+                Log.StepFinished(logger, name, finished);
+            }
+
             if (result.Outcome is { } outcome)
             {
                 context.Run.Finish(outcome, result.Error);

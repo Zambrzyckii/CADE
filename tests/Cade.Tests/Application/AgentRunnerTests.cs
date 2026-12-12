@@ -44,7 +44,7 @@ public sealed class AgentRunnerTests : IDisposable
     [Fact]
     public async Task Successful_run_returns_session_result_and_tool_count()
     {
-        var result = await Run("success");
+        var result = await Run("success", ct: TestContext.Current.CancellationToken);
 
         Assert.Equal("s-fake", result.Session?.SessionId);
         Assert.Equal("success", result.Finished?.Subtype);
@@ -57,7 +57,7 @@ public sealed class AgentRunnerTests : IDisposable
     [Fact]
     public async Task Transcript_keeps_every_stdout_line()
     {
-        await Run("success");
+        await Run("success", ct: TestContext.Current.CancellationToken);
 
         var lines = File.ReadAllLines(TranscriptPath);
         Assert.Equal(5, lines.Length);
@@ -67,7 +67,7 @@ public sealed class AgentRunnerTests : IDisposable
     [Fact]
     public async Task Passes_exact_flags_and_environment_names()
     {
-        await Run("success");
+        await Run("success", ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(
             [
@@ -89,13 +89,13 @@ public sealed class AgentRunnerTests : IDisposable
     {
         using var docker = new DockerClientBuilder().Build();
 
-        var result = await Run("hang", TimeSpan.FromSeconds(5));
+        var result = await Run("hang", TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         Assert.Equal(Termination.TimedOut, result.Termination);
         Assert.Null(result.ExitCode);
         Assert.NotNull(result.Session);
         await Assert.ThrowsAsync<DockerContainerNotFoundException>(
-            () => docker.Containers.InspectContainerAsync("cade-run-" + _run.Value));
+            () => docker.Containers.InspectContainerAsync("cade-run-" + _run.Value, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -108,13 +108,13 @@ public sealed class AgentRunnerTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Run("hang", ct: cts.Token));
 
         await Assert.ThrowsAsync<DockerContainerNotFoundException>(
-            () => docker.Containers.InspectContainerAsync("cade-run-" + _run.Value));
+            () => docker.Containers.InspectContainerAsync("cade-run-" + _run.Value, TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task Failing_agent_reports_exit_code_and_error_result()
     {
-        var result = await Run("fail");
+        var result = await Run("fail", ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(1, result.ExitCode);
         Assert.True(result.Finished?.IsError);

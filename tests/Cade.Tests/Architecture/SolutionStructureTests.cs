@@ -5,6 +5,7 @@ namespace Cade.Tests.Architecture;
 public sealed class SolutionStructureTests
 {
     private static readonly string[] VersionNames = ["Version", "VersionOverride"];
+    private static readonly string[] ProjectFolders = ["src", "tests"];
 
     [Fact]
     public void No_project_sets_a_package_version()
@@ -17,7 +18,7 @@ public sealed class SolutionStructureTests
         Assert.True(central == "true", $"Directory.Packages.props sets ManagePackageVersionsCentrally to '{central}', not 'true'.");
         Assert.True(overrides == "false", $"Directory.Packages.props sets CentralPackageVersionOverrideEnabled to '{overrides}', not 'false'.");
 
-        var withVersion = new[] { "src", "tests" }
+        var withVersion = ProjectFolders
             .SelectMany(folder => Directory.GetFiles(Path.Combine(RepositoryRoot.Path, folder), "*.csproj", SearchOption.AllDirectories))
             .SelectMany(file => XDocument.Load(file).Descendants("PackageReference")
                 .Where(item => VersionNames.Any(name => item.Attribute(name) is not null || item.Element(name) is not null))

@@ -92,6 +92,17 @@ every package. A `PackageReference` in a project file names the package and sets
 The shared build files `Directory.Build.props`, `Directory.Build.targets` and `Directory.Packages.props` declare no
 `PackageReference`, `GlobalPackageReference` or `ProjectReference`, because such an item would reach every project.
 
+### Analyzers
+
+`Directory.Build.props` sets `TreatWarningsAsErrors` to `true` and `AnalysisLevel` to `latest-recommended`, so every
+project builds with the recommended rule set of the SDK and a warning fails the build. Two rules are turned off in
+`.editorconfig`, each with `severity = none`.
+
+| Rule | Scope | Reason |
+|---|---|---|
+| `CA1707` | the section `[tests/**.cs]`, so only files under `tests/` | Test method names keep their underscores, because the docs and the tests name a test by its method, for example `Mode_700_is_accepted`. `src` keeps the rule |
+| `CA1716` | the section `[*.cs]`, so the whole code base | The rule guards names that clash with keywords of other .NET languages, mostly Visual Basic. CADE is written in C# and has no Visual Basic callers. Its fixes would rename the `when` parameter of `IWorkspaceGit` and the `Shared` test folder |
+
 ### InternalsVisibleTo
 
 `Directory.Build.props` gives every project except `Cade.Tests` one `InternalsVisibleTo` entry, for `Cade.Tests`. It lets
