@@ -4,7 +4,7 @@
 
 This page follows one task through the `run-once` command and links the page of each part. `RunService` in
 `src/Cade.Application/Runs/RunService.cs` runs one task from a prepared input to a saved record. The command line in
-front of it is `src/Cade.Worker/Program.cs`, which reads the task, builds the adapters and prints the result. Stage 0
+front of it is `src/Cade.Worker`, which composes the modules, reads the task and prints the result. Stage 0
 runs one task file at a time and has no queue. The projects of the solution and the rules between them are in
 [Solution](solution.md).
 
@@ -14,7 +14,7 @@ A run has a preparation phase and an execution phase. The line between them is t
 
 ```mermaid
 flowchart TD
-    C[Program] -->|TaskSpec, RepositoryId, BranchName| S[RunService]
+    C[RunOnceCommand] -->|TaskSpec, RepositoryId, BranchName| S[RunService]
     S --> P[RunPreparation]
     P -->|secrets, instructions, template, harness version, image| S
     P -. exception, exit 3, nothing created .-> C
@@ -36,10 +36,10 @@ flowchart TD
     F2 --> C
 ```
 
-`Program` checks the task file, the repository and the base branch first, and `RunPreparation` checks the rest. Nothing
+`RunOnceCommand` checks the task file, the repository and the base branch first, and `RunPreparation` checks the rest. Nothing
 is created before all of them pass. The numbers in the list below are the order of the code.
 
-1. `Program` reads the task file with `TaskFile.Read` and parses the repository and the base branch. When the task file
+1. `RunOnceCommand` reads the task file with `TaskFile.Read` and parses the repository and the base branch. When the task file
    and the secrets file are both invalid, the error about the task file is the one reported, because the secrets file
    is not read until the next step.
 2. `RunPreparation.PrepareAsync` loads the secrets file, loads `harness/projects/<project>/CLAUDE.md` and
@@ -93,7 +93,7 @@ which refuses `.`, `..`, `test/.`, `test/..`, `a/b/c`, a name with a trailing ne
 in the owner and `_` in the owner.
 
 **Secrets.** `SecretsFileStore` in `src/Cade.Adapters.Local/Secrets` implements the port `ISecretStore`. It reads the
-keys that `Program.cs` registers with `AddRequiredSecret` from a file that only the owner can access and returns them
+keys that `AddClaudeCodeAgent` and `AddGitHubDelivery` register with `AddRequiredSecret` from a file that only the owner can access and returns them
 as a `SecretSet`. `RunPreparation` loads the set, `RunAgentStep` hands it to `AgentRunner`, and
 `ClaudeCodeCli.BuildCommand` takes the Claude token from it with `ClaudeCodeSecretKeys.OAuthToken`.
 `GitHubRepositoryHost` takes the GitHub token with `GitHubSecretKeys.Token`. The Claude token goes into the sandbox
@@ -132,36 +132,70 @@ The steps run in the order of the table and the first match wins.
 |---|---|---|---|
 | `RunAgentStep` | The agent timed out | `TimedOut` | kept |
 | `RunAgentStep` | The exit code is not 0, there is no result line, or the result has `is_error` | `AgentFailed` | kept |
-| `CommitChangesStep` | `CommitChanges` returns `null` | `NoChanges` | deleted |
+| `CommitChangesStep` | `CommitChanges` returns `null` | `NoChanges` | deleted, or kept with `.git` hidden when the delete fails |
 | `ScanCommitStep` | `FindSecret` returns a needle | `OrchestratorError` with `secret found in commit: <label>`, nothing pushed | kept |
-| `OpenPullRequestStep` | Push and pull request succeed | `PullRequestOpened` with the URL | deleted |
+| `OpenPullRequestStep` | Push and pull request succeed | `PullRequestOpened` with the URL | deleted, or kept with `.git` hidden when the delete fails |
 | any step | An exception, except a failed `IRunRecordStore.SaveAsync` | `OrchestratorError` with the exception message | kept once it exists, so a failed mirror fetch or clone leaves none |
 
 `RunFinalizer` renames the top-level `.git` of every kept workspace to `.git.untrusted` before it writes the record.
 That removes only the most obvious trigger, because the agent can plant a bare repository layout anywhere in the
 workspace. The protection is the rule never to run git or open a git-aware tool in a kept workspace. If the rename
-fails, the message is added to the errors of the record and `Program` prints a warning on stderr. See
+fails, the message is added to the errors of the record and `RunOnceCommand` prints a warning on stderr. See
 [Git delivery](git-delivery.md).
 
 A failure to delete the workspace of a run that ended with `PullRequestOpened` or `NoChanges` does not change the
 outcome. `RunFinalizer` keeps the outcome and the pull request URL and adds `could not delete the workspace: <message>`
 to the errors of the record. It then retains the leftover workspace like any kept one, so its `.git` is renamed to
-`.git.untrusted`, a rename failure is added to the errors and `Program` prints the warning when the `.git` entry stays.
+`.git.untrusted`, a rename failure is added to the errors and `RunOnceCommand` prints the warning when the `.git` entry stays.
 The command still exits with 0.
 
 The command exits with 0 for `PullRequestOpened` and `NoChanges` and with 1 for the rest.
 [Setup](../operations/setup.md) shows the output.
 
+### Composition
+
+`src/Cade.Worker/Program.cs` is the composition root and holds no logic. It creates a host with
+`Host.CreateEmptyApplicationBuilder`, calls `AddRunOnceCommand` on the builder and then one extension method on
+`IServiceCollection` for each module, in this order.
+
+| Extension | Project |
+|---|---|
+| `AddCadeApplication` | `Cade.Application` |
+| `AddClaudeCodeAgent` | `Cade.Adapters.ClaudeCode` |
+| `AddDockerSandbox` | `Cade.Adapters.Docker` |
+| `AddFileStorage`, `AddGitWorkspaces`, `AddGitHarness` | `Cade.Adapters.Local` |
+| `AddGitHubDelivery` | `Cade.Adapters.GitHub` |
+
+`RunCommandAsync` then runs the command on the built host. The adapter types are `internal`, so the Worker can reach
+them only through these extensions. Each extension binds and validates its own section of the configuration, see
+[Configuration](../operations/configuration.md).
+
+The command line lives in `src/Cade.Worker/CommandLine`. `RunOnceArguments.TryParse` checks the arguments before any
+configuration is read, so a usage error always wins. `RunCommandAsync` does these steps in order.
+
+1. A usage error prints the usage line and returns 2. A malformed `appsettings.json` prints its message and returns 3.
+2. A retired configuration key prints its new name and returns 3.
+3. `IHost.StartAsync` validates the options and lets `ConsoleLifetime` take Ctrl+C and SIGTERM. A bad value prints its
+   message and returns 3.
+4. `RunOnceCommand` runs with the `ApplicationStopping` token as its cancellation token and returns 0 or 1.
+5. Any other exception prints its message and returns 3. An exception that is not a `CadeException` is also logged with
+   its stack trace.
+6. `IHost.StopAsync` runs in a `finally`.
+
+The exit codes are the members of the internal enum `ExitCode`. Logs go to stderr at every level, so stdout holds only
+the `outcome:`, `pull request:` and `record:` lines. The levels come from the `Logging` section.
+
 ## Failure modes
 
 | Situation | Result |
 |---|---|
-| The secrets file, the task file or a harness file is invalid, or Docker cannot name the image | `RunService.RunAsync` or `TaskFile.Read` throws, `Program` prints the message on stderr and exits with 3. No container, run id or record exists. |
-| The repository argument is not `<owner>/<name>` or the base branch is empty or has whitespace or control characters | `RepositoryId.Parse` or `BranchName.Parse` throws `InvalidInputException` before anything is created. `Program` prints the message on stderr and exits with 3. No container, run id or record exists. |
+| The secrets file, the task file or a harness file is invalid, or Docker cannot name the image | `RunService.RunAsync` or `TaskFile.Read` throws, `RunCommandAsync` prints the message on stderr and exits with 3. No container, run id or record exists. |
+| The repository argument is not `<owner>/<name>` or the base branch is empty or has whitespace or control characters | `RepositoryId.Parse` or `BranchName.Parse` throws `InvalidInputException` before anything is created. `RunCommandAsync` prints the message on stderr and exits with 3. No container, run id or record exists. |
+| An option has a bad value, a retired key is set, or `appsettings.json` is malformed | The command prints the message on stderr and exits with 3 before the task file is read, see [Configuration](../operations/configuration.md) |
 | Any exception of a step, such as a failed mirror fetch | The record has `OrchestratorError` and the message, with both tokens replaced by `***`. The workspace stays once it exists. |
-| Ctrl+C or SIGTERM while the command runs | `Program` cancels the token passed to `RunService.RunAsync`. `SandboxSession` removes the container, the record has `OrchestratorError` with `The operation was canceled.` and the command exits with 1. A cancel during the input checks (the image id) reaches `Program`, which exits with 3 and writes no record. The mirror fetch, the clone, the commit, the secret scan and the push take no token, so a cancel during the fetch or clone takes effect at the agent start. After the agent exits a cancel is ignored, and the outcome is the one the run would have had, unless the run reaches the pull request request. There the cancel stops the wait for GitHub's answer, the record has `OrchestratorError` with `A task was canceled.` and the command exits with 1, with the `agent/` branch pushed and a pull request that may still have been created. The run therefore stops only at the input checks, during the agent and at the pull request request. |
+| Ctrl+C or SIGTERM while the command runs | `ConsoleLifetime` cancels the `ApplicationStopping` token that `RunOnceCommand` passes to `RunService.RunAsync`. `SandboxSession` removes the container, the record has `OrchestratorError` with `The operation was canceled.` and the command exits with 1. A cancel during the input checks (the image id) reaches `RunCommandAsync`, which exits with 3 and writes no record. The mirror fetch, the clone, the commit, the secret scan and the push take no token, so a cancel during the fetch or clone takes effect at the agent start. After the agent exits a cancel is ignored, and the outcome is the one the run would have had, unless the run reaches the pull request request. There the cancel stops the wait for GitHub's answer, the record has `OrchestratorError` with `A task was canceled.` and the command exits with 1, with the `agent/` branch pushed and a pull request that may still have been created. The run therefore stops only at the input checks, during the agent and at the pull request request. |
 | The remote refuses the push | `PushBranchAsync` throws `PushRejectedException`, so the record has `OrchestratorError` and the workspace stays |
-| `IRunRecordStore.SaveAsync` throws (for example `IOException` or `UnauthorizedAccessException`) after the run started | It is the only exception that escapes `RunService.RunAsync` after the run id exists. `Program` prints the message on stderr and exits with 3, although a container may have run and a pull request may exist. `record.json` is missing, so check `<DataRoot>/runs/<runId>/` and the remote |
+| `IRunRecordStore.SaveAsync` throws (for example `IOException` or `UnauthorizedAccessException`) after the run started | It is the only exception that escapes `RunService.RunAsync` after the run id exists. `RunCommandAsync` prints the message on stderr and exits with 3, although a container may have run and a pull request may exist. `record.json` is missing, so check `<DataRoot>/runs/<runId>/` and the remote |
 
 ## Tests
 

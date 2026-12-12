@@ -8,6 +8,5 @@
 
   <ItemGroup Condition="'$(MSBuildProjectName)' != 'Cade.Tests'">
     <InternalsVisibleTo Include="Cade.Tests" />
-    <InternalsVisibleTo Include="Cade.Worker" />
   </ItemGroup>
 </Project>

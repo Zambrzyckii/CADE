@@ -203,11 +203,10 @@ callback is the one the caller sees. After a timeout the run returns a `TimedOut
 the failure, so a removal failure is thrown then. A container whose creation was still in flight at the daemon when the
 removal arrived is not covered, and the name `cade-run-<RunId>` then shows it in `docker ps -a`.
 
-`Program` passes the token of a `CancellationTokenSource` that `Console.CancelKeyPress` (Ctrl+C) and SIGTERM cancel.
-Both handlers keep the process alive, so the `finally` block above runs, the container is removed, `RunService` ends the
-run with `OrchestratorError` and `RunFinalizer` writes the record. `Program` removes both handlers before the source is
-disposed, and a handler that is already running ignores `ObjectDisposedException`, so a late signal never breaks the
-process.
+`RunOnceCommand` passes the `ApplicationStopping` token of the host, which `ConsoleLifetime` cancels on Ctrl+C and
+SIGTERM. The handlers of `ConsoleLifetime` keep the process alive, so the `finally` block above runs, the container is
+removed, `RunService` ends the run with `OrchestratorError` and `RunFinalizer` writes the record. The host stops its
+handlers when it is disposed, so a late signal never breaks the process.
 
 ## Configuration
 
@@ -234,8 +233,8 @@ proxy URL belong to `DockerSandboxOptions`, see [Sandbox runtime](sandbox-runtim
 `AgentRunRequest` holds what differs per run, which is `Run` (a `RunId` value), `Prompt`, `Workspace` (a
 `WorkspaceLocation`), `Harness` (a `HarnessLocation`), `Secrets` (a `SecretSet`) and `Image` (an `ImageReference`).
 
-`RunAgentStep` calls the `AgentRunner` that `AddCadeApplication` registers. `Program` builds `AgentOptions` and
-`SandboxOptions` from `CadeOptions`. The runs root of the output store is `StorageLayout.Runs`, the harness is the
+`RunAgentStep` calls the `AgentRunner` that `AddCadeApplication` registers. `AddCadeApplication` binds `AgentOptions` to
+`Cade:Agent` and `SandboxOptions` to `Cade:Sandbox`, and validates both when the host starts. The runs root of the output store is `StorageLayout.Runs`, the harness is the
 `HarnessLocation` of the `PreparedRun` and the secrets are the set that `ISecretStore.Load` returned.
 
 ## Failure modes

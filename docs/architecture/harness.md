@@ -38,7 +38,7 @@ harness only through it.
 | `ReadProjectInstructions(repository)` | The `ProjectInstructions` read from `projects/<project>/CLAUDE.md` |
 
 `GitHarness` in `src/Cade.Adapters.Local/Harness/` implements it on top of a `HarnessLayout`. `HarnessLayout` is built
-from the harness folder, which `Program` resolves from `HarnessPath` with `HarnessOptions.ResolvePath` against the
+from the harness folder, which `AddGitHarness` resolves from `Cade:Harness:Path` with `HarnessOptions.ResolvePath` against the
 current directory. It is the one place that knows the layout of the folder.
 
 | Member | Path |

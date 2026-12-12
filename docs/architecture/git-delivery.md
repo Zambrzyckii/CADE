@@ -64,7 +64,7 @@ throws, `RunFinalizer` keeps the outcome, adds `could not delete the workspace: 
 
 `Retain(workspace)` is for a workspace that stays on disk. It renames the workspace's `.git` entry to `.git.untrusted`
 (`WorkspaceRetention.HiddenGitName`) and returns a `RetainedWorkspace`. `RunFinalizer` calls it for every workspace it
-keeps, that is after `TimedOut`, `AgentFailed` and `OrchestratorError`. A kept workspace is meant to be read by the
+keeps, that is after `TimedOut`, `AgentFailed` and `OrchestratorError`, and for a workspace whose delete failed. A kept workspace is meant to be read by the
 owner, and a git command there would run the `core.fsmonitor`, `core.pager` or hook the agent wrote into `.git/config`.
 The rename removes only that most obvious trigger. The agent can plant a bare repository layout (`HEAD`, `objects/`,
 `refs/`, `config`) at the workspace root or in any folder, and host git discovers it and reads its config. The
@@ -79,7 +79,7 @@ execute permission on it and on every directory inside it before the delete. A r
 `Retain` returns the exception message in `HideFailure`, and `GitMetadata` is `StillPresent` when
 `WorkspaceRetention.HasGitEntry` still answers yes or cannot decide, otherwise `Hidden`. `RunFinalizer` adds `could not
 hide the workspace git directory: <message>` to the errors of the run, after the messages that are already there.
-`record.json` joins them into its `error` field, see [Run records](run-records.md#errors). `Program` also prints a
+`record.json` joins them into its `error` field, see [Run records](run-records.md#errors). `RunOnceCommand` also prints a
 warning on stderr that names the workspace when `RunReport.RetainedWorkspace` says `StillPresent`. `HasGitEntry` answers
 yes when the root cannot be searched, because it cannot see inside.
 
@@ -110,8 +110,7 @@ call inside an assembly that references the library.
 1. The core cannot open a repository. LibGit2Sharp is referenced only by `Cade.Adapters.Local`, so `Cade.Domain`,
    `Cade.Application` and the other adapters cannot name `Repository`. A package reference flows to every project
    that references `Cade.Adapters.Local`, which are `Cade.Worker` and the tests. The Worker can therefore still name
-   `Repository`, but no code in it does. The row of `ProjectRules.All` for the Worker still allows LibGit2Sharp
-   through `WorkerTransitional`.
+   `Repository`, but no code in it does, and the row of `ProjectRules.All` for the Worker does not allow LibGit2Sharp.
 2. The port hands out no repository. Every member of `IWorkspaceGit` takes the domain `Workspace` and returns a domain
    or application value, so a caller never opens anything and cannot skip the verification.
 3. Inside the adapter, a type carries the proof. `VerifiedWorkspaceRepository` is `internal sealed` with a private
@@ -267,7 +266,7 @@ the same pull request, because the force push already updated its branch. The to
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the temporary repository |
 | A run keeps its workspace | the top-level `.git` is renamed to `.git.untrusted`, which removes only the most obvious trigger. The agent can plant a bare repository layout at the root or in any folder, and host git reads its config. Never run git or open a git-aware tool anywhere in a kept workspace, because it would run the agent's `core.fsmonitor`, `core.pager` or hooks on the host |
 | The delete of a finished run's workspace fails | the outcome and the pull request stay, `error` of `record.json` starts with `could not delete the workspace: <message>`, and `Retain` renames the `.git` of the leftover workspace to `.git.untrusted` |
-| The rename of `.git` fails | `Retain` returns the message in `HideFailure`, the outcome is unchanged, `error` of `record.json` names the failure (after an earlier message, if there is one) and `Program` prints a warning on stderr with the workspace path |
+| The rename of `.git` fails | `Retain` returns the message in `HideFailure`, the outcome is unchanged, `error` of `record.json` names the failure (after an earlier message, if there is one) and `RunOnceCommand` prints a warning on stderr with the workspace path |
 
 ## Tests
 

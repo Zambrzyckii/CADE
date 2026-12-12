@@ -156,7 +156,7 @@ entry was met for real, and the fix is in the code or the scripts at this commit
   obvious trigger. The agent can plant a bare repository layout (`HEAD`, `objects/`, `refs/`, `config`) at the
   workspace root or in any folder, and host git reads its config. The protection is the rule never to run git or
   open a git-aware tool anywhere in a kept workspace, and to delete the workspace after you looked at it. If the
-  rename fails, the outcome stays, the message is added to `error` of `record.json` and `Program` prints a warning
+  rename fails, the outcome stays, the message is added to `error` of `record.json` and `RunOnceCommand` prints a warning
   on stderr with the workspace path. Tests `Failed_agent_keeps_workspace_and_records_AgentFailed`,
   `Commit_with_a_secret_is_not_pushed` and the `HideAgentGit_*` tests.
 
@@ -218,6 +218,17 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 ## Configuration and tests
 
+### `run-once` exits with 3 before anything runs
+
+- Symptom: exit code 3, a message on stderr and no container, run directory or record.
+- Cause: a configuration problem, which the command finds before it reads the task file. The message names the
+  cause. A retired flat key such as `Cade__MaxBudgetUsd` prints the new name `Cade__Agent__MaxBudgetUsd`. A bad value
+  prints the key and the rule, for example `Cade:Agent:MaxTurns must be at least 1.`. A malformed `appsettings.json`
+  prints its path.
+- Fix: rename the variable or correct the value. The keys and rules are in
+  [Configuration](configuration.md#validation), and the retired keys are in
+  [Configuration](configuration.md#retired-keys).
+
 ### Test and git output is in Polish
 
 - Symptom: the PC runs with `LANG=pl_PL.UTF-8`, so `dotnet test` prints `suma: 5, zakończone powodzeniem: 5,
@@ -273,10 +284,10 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 ### The budget test shows no cap at 0.01 USD
 
-- Symptom: a rerun of `list-dotnet-projects.md` with `Cade__MaxBudgetUsd=0.01` would end in `success`, which reads as
+- Symptom: a rerun of `list-dotnet-projects.md` with `Cade__Agent__MaxBudgetUsd=0.01` would end in `success`, which reads as
   a cap that does not work.
 - Cause: the cached rerun of that task had cost 0.0091 USD, under the cap.
-- Fix: use `Cade__MaxBudgetUsd=0.001`. The run then ends with `error_max_budget_usd`, `AgentFailed` and exit code 1.
+- Fix: use `Cade__Agent__MaxBudgetUsd=0.001`. The run then ends with `error_max_budget_usd`, `AgentFailed` and exit code 1.
 
 ### `npm ci` warns that install scripts are not approved
 

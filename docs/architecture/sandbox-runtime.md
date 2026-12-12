@@ -125,10 +125,10 @@ final line without a newline is yielded when the stream ends. A trailing `\r` st
 | `Network` | Docker network the container attaches to |
 | `ProxyUrl` | Egress proxy, set in the four proxy variables |
 
-`DockerSandboxRuntime` gets an `IDockerClient`, which the caller builds with `new DockerClientBuilder().Build()`, and
-the options as `IOptions<DockerSandboxOptions>`. The builder resolves the endpoint like the `docker` CLI does, from
-`DOCKER_HOST` first and then from the active Docker context. `Program` fills the two options from `Cade:Network` and
-`Cade:ProxyUrl`.
+`DockerSandboxRuntime` gets an `IDockerClient`, which `AddDockerSandbox` builds with `new DockerClientBuilder().Build()`
+on first use, and the options as `IOptions<DockerSandboxOptions>`. The builder resolves the endpoint like the `docker` CLI does, from
+`DOCKER_HOST` first and then from the active Docker context. `AddDockerSandbox` fills the two options from `Cade:Docker:Network` and
+`Cade:Docker:ProxyUrl` and validates them when the host starts.
 
 ## Failure modes
 

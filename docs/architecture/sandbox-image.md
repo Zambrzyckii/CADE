@@ -83,8 +83,8 @@ below. `SharedValuesTests` fails when a copy it checks drifts from the file.
 
 | Copy | Checked by `SharedValuesTests` |
 |---|---|
-| `src/Cade.Worker/appsettings.json`, `Cade:Image` | yes, it must equal `SANDBOX_IMAGE_NAME:CLAUDE_CODE_VERSION` |
-| `src/Cade.Worker/appsettings.json`, `Cade:Network` and `Cade:ProxyUrl` | yes, against `SANDBOX_NETWORK` and `PROXY_URL` |
+| `src/Cade.Worker/appsettings.json`, `Cade:Sandbox:Image` | yes, it must equal `SANDBOX_IMAGE_NAME:CLAUDE_CODE_VERSION` |
+| `src/Cade.Worker/appsettings.json`, `Cade:Docker:Network` and `Cade:Docker:ProxyUrl` | yes, against `SANDBOX_NETWORK` and `PROXY_URL` |
 | `tests/Cade.Tests/Support/TestImages.cs` | yes, `Sandbox`, `FakeClaude` and `Alpine` |
 | `tests/Cade.Tests/Support/DockerTestEnvironment.cs`, `SandboxNetwork` | yes, against `SANDBOX_NETWORK` |
 | `deploy/compose.yaml`, the network name and the bridge name | yes, against `SANDBOX_NETWORK` and `SANDBOX_BRIDGE` |

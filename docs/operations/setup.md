@@ -50,7 +50,7 @@ ok secrets keys
 ```
 
 A failing check prints `FAIL <check>: <reason>`. The script reads the secrets file and the data root from the same
-settings as the worker, so `Cade__SecretsFile` and `Cade__DataRoot` also move the preflight, see
+settings as the worker, so `Cade__Storage__SecretsFile` and `Cade__Storage__DataRoot` also move the preflight, see
 [Configuration](configuration.md#paths).
 
 | Check | Passes when |
@@ -122,7 +122,7 @@ record: /home/<user>/.local/share/cade/runs/document-agent-branches-202612101200
 | 0 | `PullRequestOpened` or `NoChanges` |
 | 1 | `AgentFailed`, `TimedOut` or `OrchestratorError`, see [Overview](../architecture/overview.md) for each |
 | 2 | The options are missing, repeated or unknown |
-| 3 | An exception stopped the command, and its message is on stderr. Either an input check failed and nothing ran (the secrets file, the task file, the repository name, the harness files, Docker not naming the image, the configuration), or `IRunRecordStore.SaveAsync` failed after the run started, so a container may have run, a pull request may exist and `record.json` is missing |
+| 3 | An exception stopped the command, and its message is on stderr. Either an input check failed and nothing ran (the secrets file, the task file, the repository name, the harness files, Docker not naming the image, a configuration key that is retired, malformed or invalid), or `IRunRecordStore.SaveAsync` failed after the run started, so a container may have run, a pull request may exist and `record.json` is missing |
 
 Ctrl+C and SIGTERM cancel the run, but the run checks for a cancel at only three places. A cancel during the input
 checks (the image id) exits with 3 and writes no record. A cancel while the agent runs, or before it starts, removes the
@@ -155,7 +155,7 @@ rename fails, the worker prints `warning: the kept workspace '<path>' still has 
 failure is in `error` of `record.json`. Treat that workspace the same way.
 
 To check a transcript for a token before you publish it, run `scripts/scan-transcript.sh <file>`. It reads the secrets
-file with the same rules as the worker and honours `Cade__SecretsFile`. It prints `secret found: <KEY>` or
+file with the same rules as the worker and honours `Cade__Storage__SecretsFile`. It prints `secret found: <KEY>` or
 `secret found: sk-ant- pattern` and exits with 1, and it prints `clean <file>` and exits with 0 otherwise. A wrong
 number of arguments prints the usage line, a transcript that does not exist prints `file <path> does not exist`, and
 a missing secrets file or an empty value prints a message that names the file and the key. All three exit with 2.

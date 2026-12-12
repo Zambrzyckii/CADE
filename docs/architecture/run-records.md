@@ -83,7 +83,7 @@ the run has by then.
 where an operator finds it. `FileRunRecordStore` in `src/Cade.Adapters.Local/Runs/` creates the run directory when
 needed, writes `record.json` in it and returns the path. The directory comes from `RunDirectoryLayout.DirectoryFor`
 and the file name is `RunDirectoryLayout.RecordFile`. `RunFinalizer` saves with `CancellationToken.None`, so a cancelled
-run still leaves its record. `Program` prints the returned path as the `record:` line.
+run still leaves its record. `RunOnceCommand` prints the returned path as the `record:` line.
 
 The file does not change its format. `RunRecordDocument` in the same folder holds one flat property for each field of
 the file, and `RunRecordDocument.From(record)` maps the four parts onto them. The JSON uses camelCase names and is
@@ -153,7 +153,7 @@ So `["first.", "second"]` is written as `first. Also second`.
    is caught and added to the errors, and the workspace is then retained like a kept one. The outcome and the pull
    request URL survive it.
 2. It builds the `RunProvenance` with `ProvenanceFactory` and the `RunResult` with the redacted errors.
-3. It saves the `RunRecord` with `CancellationToken.None`. An exception from the store escapes and `Program` exits
+3. It saves the `RunRecord` with `CancellationToken.None`. An exception from the store escapes and `RunCommandAsync` exits
    with 3.
 4. It returns a `RunReport` with the outcome, the pull request, the path of the record and the `RetainedWorkspace`,
    which is `null` when the workspace was deleted or never existed. A workspace whose delete failed is retained, so the
@@ -171,7 +171,7 @@ So `["first.", "second"]` is written as `first. Also second`.
 
 `RunOutcomeRules` in `src/Cade.Domain/Runs/RunOutcomeRules.cs` adds two extension members. `IsSuccess` is true for
 `PullRequestOpened` and `NoChanges`, and `KeepsWorkspace` is true for every other outcome. `RunFinalizer` uses
-`KeepsWorkspace` to decide which workspaces to retain, and `Program` uses `IsSuccess` for the exit code. It prints the
+`KeepsWorkspace` to decide which workspaces to retain, and `RunOnceCommand` uses `IsSuccess` for the exit code. It prints the
 warning about a kept workspace when `RunReport.RetainedWorkspace` says the `.git` entry is still present.
 
 ### Files of a run
@@ -249,7 +249,7 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 |---|---|
 | A task file breaks a rule | `TaskFile.Read` throws `InvalidInputException` naming the path and the rule |
 | The harness folder is outside a repository, the repository has no commit, or the folder is not committed | `IHarness.ReadVersion` throws `InvalidInputException` |
-| The run directory or `record.json` cannot be written | `FileRunRecordStore.SaveAsync` throws the `IOException` or `UnauthorizedAccessException`. `RunFinalizer` does not catch it, so `Program` prints the message and exits with 3 |
+| The run directory or `record.json` cannot be written | `FileRunRecordStore.SaveAsync` throws the `IOException` or `UnauthorizedAccessException`. `RunFinalizer` does not catch it, so `RunCommandAsync` prints the message and exits with 3 |
 | `record.json` already exists in the run directory | `SaveAsync` overwrites it |
 | The workspace's `.git` fails the checks of `VerifiedWorkspaceRepository.Open` | `FindSecret` throws `UntrustedWorkspaceException` before it reads any file |
 | The commit or the base commit is not in the workspace | `FindSecret` throws `InvalidOperationException` |

@@ -1,4 +1,12 @@
 using System.Text.Json;
+using Cade.Adapters.ClaudeCode;
+using Cade.Adapters.Docker;
+using Cade.Adapters.GitHub;
+using Cade.Adapters.Local;
+using Cade.Application;
+using Cade.Application.Secrets;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Cade.Tests.Shared;
 
@@ -9,7 +17,7 @@ public sealed class SharedValuesTests
     {
         var shared = ReadSharedValues();
         var expected = shared["SANDBOX_IMAGE_NAME"] + ":" + shared["CLAUDE_CODE_VERSION"];
-        var actual = ReadCadeSetting("Image");
+        var actual = ReadCadeSetting("Sandbox", "Image");
 
         Assert.True(actual == expected, $"appsettings.json has {actual}, deploy/cade.env has {expected}");
     }
@@ -18,8 +26,8 @@ public sealed class SharedValuesTests
     public void Appsettings_network_and_proxy_are_the_shared_values()
     {
         var shared = ReadSharedValues();
-        var network = ReadCadeSetting("Network");
-        var proxy = ReadCadeSetting("ProxyUrl");
+        var network = ReadCadeSetting("Docker", "Network");
+        var proxy = ReadCadeSetting("Docker", "ProxyUrl");
 
         Assert.True(network == shared["SANDBOX_NETWORK"],
             $"appsettings.json has {network}, deploy/cade.env has {shared["SANDBOX_NETWORK"]}");
@@ -54,6 +62,29 @@ public sealed class SharedValuesTests
         Assert.True(compose.Contains(bridge, StringComparison.Ordinal), $"compose.yaml has no line {bridge}, deploy/cade.env has {shared["SANDBOX_BRIDGE"]}");
     }
 
+    [Fact]
+    public void Composed_host_registers_the_shared_secret_keys()
+    {
+        var shared = ReadSharedValues();
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Services
+            .AddCadeApplication(builder.Configuration)
+            .AddClaudeCodeAgent()
+            .AddDockerSandbox(builder.Configuration)
+            .AddFileStorage(builder.Configuration)
+            .AddGitWorkspaces()
+            .AddGitHarness(builder.Configuration)
+            .AddGitHubDelivery(builder.Configuration);
+        using var host = builder.Build();
+
+        var registered = host.Services.GetServices<RequiredSecret>().Select(secret => secret.Key.Name).Order().ToList();
+        var expected = shared["CADE_SECRET_KEYS"].Split(' ', StringSplitOptions.RemoveEmptyEntries).Order().ToList();
+
+        Assert.True(
+            registered.SequenceEqual(expected),
+            $"The composed host registers [{string.Join(", ", registered)}], deploy/cade.env has [{string.Join(", ", expected)}]");
+    }
+
     private static Dictionary<string, string> ReadSharedValues()
     {
         var values = new Dictionary<string, string>();
@@ -77,10 +108,10 @@ public sealed class SharedValuesTests
         return values;
     }
 
-    private static string ReadCadeSetting(string name)
+    private static string ReadCadeSetting(string section, string name)
     {
         var path = Path.Combine(RepositoryRoot.Path, "src", "Cade.Worker", "appsettings.json");
         using var document = JsonDocument.Parse(File.ReadAllText(path));
-        return document.RootElement.GetProperty("Cade").GetProperty(name).GetString()!;
+        return document.RootElement.GetProperty("Cade").GetProperty(section).GetProperty(name).GetString()!;
     }
 }

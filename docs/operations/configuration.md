@@ -1,38 +1,98 @@
 # Configuration
 
-This page lists every setting of the worker, how the data and secrets paths are resolved, and the format of the
-secrets file. The settings are in `src/Cade.Worker/appsettings.json` under the section `Cade`, and
-`src/Cade.Worker/Config/CadeOptions.cs` has one property for each key. Creating the secrets is described in
-[Setup](setup.md).
+This page lists every setting of the worker, where the worker reads settings from, how the data and secrets paths are
+resolved, and the format of the secrets file. The settings are in `src/Cade.Worker/appsettings.json` under the section
+`Cade`, one nested section for each module. Each section is bound to one options class that has a `SectionName`
+constant. Creating the secrets is described in [Setup](setup.md).
 
 ## Settings
 
 `appsettings.json` is copied to the output directory by `src/Cade.Worker/Cade.Worker.csproj`. Any key can be
-overridden with an environment variable that has the prefix `Cade__`, for example `Cade__MaxBudgetUsd=0.01`. This
-is the standard .NET configuration naming. `Program.cs` builds the configuration with `Host.CreateApplicationBuilder`, with the content root set to
-`AppContext.BaseDirectory` so that `appsettings.json` is found next to the program, and binds the section `Cade` to
-`CadeOptions`. It then copies `DataRoot` and `SecretsFile` into a `StorageOptions` and calls `StorageLayout.Resolve`
-with the process environment. It copies `HarnessPath` into a `HarnessOptions` and calls `ResolvePath` with the current
-directory.
+overridden with an environment variable that has the prefix `Cade__` and one `__` for each level, for example
+`Cade__Agent__MaxBudgetUsd=0.01`. This is the standard .NET configuration naming.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `Image` | `cade/sandbox:2.1.340` | The sandbox image that runs Claude Code |
-| `Network` | `cade-sandbox` | The Docker network the sandbox joins, see [Egress proxy](../architecture/egress-proxy.md) |
-| `ProxyUrl` | `http://cade-proxy:3128` | The proxy the sandbox uses for outbound traffic |
-| `Model` | `claude-sonnet-5-5` | The model passed to `claude --model` |
-| `MaxTurns` | `30` | The value of `claude --max-turns` |
-| `MaxBudgetUsd` | `2` | The value of `claude --max-budget-usd`, in US dollars |
-| `MemoryBytes` | `4294967296` | The memory limit of the sandbox container, 4 GiB |
-| `Cpus` | `2` | The CPU limit of the sandbox container |
-| `TimeoutSeconds` | `1200` | How long one agent run may take before it is stopped |
-| `HarnessPath` | `harness` | The harness folder that is mounted into the sandbox. The run record stores a version stamp of it |
-| `DataRoot` | empty | The folder for mirrors, workspaces and runs. Empty means the default below |
-| `SecretsFile` | empty | The path of the secrets file. Empty means the default below |
-| `CloneUrlTemplate` | `https://github.com/{0}.git` | A `string.Format` template that `GitHubRepositoryHost` fills in. `{0}` is replaced with `<owner>/<name>` |
+| `Cade:Agent:Model` | `claude-sonnet-5-5` | The model passed to `claude --model` |
+| `Cade:Agent:MaxTurns` | `30` | The value of `claude --max-turns` |
+| `Cade:Agent:MaxBudgetUsd` | `2` | The value of `claude --max-budget-usd`, in US dollars |
+| `Cade:Agent:TimeoutSeconds` | `1200` | How long one agent run may take before it is stopped |
+| `Cade:Sandbox:Image` | `cade/sandbox:2.1.340` | The sandbox image that runs Claude Code |
+| `Cade:Sandbox:MemoryBytes` | `4294967296` | The memory limit of the sandbox container, 4 GiB |
+| `Cade:Sandbox:Cpus` | `2` | The CPU limit of the sandbox container |
+| `Cade:Docker:Network` | `cade-sandbox` | The Docker network the sandbox joins, see [Egress proxy](../architecture/egress-proxy.md) |
+| `Cade:Docker:ProxyUrl` | `http://cade-proxy:3128` | The proxy the sandbox uses for outbound traffic |
+| `Cade:Storage:DataRoot` | empty | The folder for mirrors, workspaces and runs. Empty means the default below |
+| `Cade:Storage:SecretsFile` | empty | The path of the secrets file. Empty means the default below |
+| `Cade:Harness:Path` | `harness` | The harness folder that is mounted into the sandbox. The run record stores a version stamp of it |
+| `Cade:GitHub:CloneUrlTemplate` | `https://github.com/{0}.git` | A `string.Format` template that `GitHubRepositoryHost` fills in. `{0}` is replaced with `<owner>/<name>` |
+| `Cade:GitHub:ApiBaseUrl` | `https://api.github.com/` | The base address of the GitHub API that `GitHubRepositoryHost` uses to find and open pull requests |
 
-The GitHub API base URL is not a setting. `GitHubOptions.ApiBaseUrl` in `src/Cade.Adapters.GitHub/GitHubOptions.cs`
-has the fixed default `https://api.github.com/`, and `Program.cs` sets only `CloneUrlTemplate` from `CadeOptions`.
+The section `Logging` is the standard .NET logging configuration. The default level is `Information`, and
+`Microsoft` is `Warning`.
+
+## Configuration sources
+
+The worker reads two sources and nothing else. The file `appsettings.json` next to the program is read first, and the
+process environment variables follow, so a `Cade__...` variable wins over the file. The worker does not read
+`appsettings.<environment>.json`, user secrets, `DOTNET_` variables or command-line arguments as settings.
+
+`Host.CreateEmptyApplicationBuilder` in `src/Cade.Worker/Program.cs` creates a host without defaults, and
+`AddRunOnceCommand` in `src/Cade.Worker/CommandLine/RunOnceHostExtensions.cs` adds the two sources. It adds them only
+when the command line is valid, so a usage error never turns into a configuration error. A malformed
+`appsettings.json` makes the command exit with code 3 and print the message of the file provider.
+
+Each module reads its own section, through an extension method on `IServiceCollection`.
+
+| Extension | Project | Section |
+|---|---|---|
+| `AddCadeApplication` | `Cade.Application` | `Cade:Agent`, `Cade:Sandbox` |
+| `AddDockerSandbox` | `Cade.Adapters.Docker` | `Cade:Docker` |
+| `AddFileStorage` | `Cade.Adapters.Local` | `Cade:Storage` |
+| `AddGitHarness` | `Cade.Adapters.Local` | `Cade:Harness` |
+| `AddGitHubDelivery` | `Cade.Adapters.GitHub` | `Cade:GitHub` |
+
+`AddClaudeCodeAgent` and `AddGitWorkspaces` read no section.
+
+## Validation
+
+Every section is validated when the host starts, before the task file is read. A bad value makes the command print the
+message on stderr and exit with code 3, and nothing else runs. When several values are bad, every message is printed.
+
+| Key | Rule |
+|---|---|
+| `Cade:Agent:Model` | not empty |
+| `Cade:Agent:MaxTurns` | at least 1 |
+| `Cade:Agent:MaxBudgetUsd` | above 0 |
+| `Cade:Agent:TimeoutSeconds` | at least 1 |
+| `Cade:Sandbox:Image` | an image reference without whitespace |
+| `Cade:Sandbox:MemoryBytes` | above 0 |
+| `Cade:Sandbox:Cpus` | above 0 |
+| `Cade:Docker:Network` | not empty |
+| `Cade:Docker:ProxyUrl` | an absolute `http` URL |
+| `Cade:Harness:Path` | not empty |
+| `Cade:GitHub:CloneUrlTemplate` | contains `{0}` |
+| `Cade:GitHub:ApiBaseUrl` | an absolute `https` URL |
+
+`Cade:Storage` has no rule, because an empty value selects the default path.
+
+## Retired keys
+
+Earlier versions of the worker read flat keys such as `Cade:MaxBudgetUsd`. The worker ignores a key it does not know,
+so an old override would silently leave the default in place. For that reason the command checks the configuration
+before the host starts. When a retired key has a value, in `appsettings.json` or as an environment variable, it prints
+`configuration key 'Cade:<old>' was renamed to 'Cade:<new>', set Cade__<new with __> instead.` and exits with code 3.
+`RetiredConfigurationKeys` in `src/Cade.Worker/CommandLine/RetiredConfigurationKeys.cs` holds the table.
+
+| Retired | New |
+|---|---|
+| `Cade:Image` | `Cade:Sandbox:Image` |
+| `Cade:MemoryBytes`, `Cade:Cpus` | `Cade:Sandbox:MemoryBytes`, `Cade:Sandbox:Cpus` |
+| `Cade:Model`, `Cade:MaxTurns`, `Cade:MaxBudgetUsd`, `Cade:TimeoutSeconds` | the same names under `Cade:Agent` |
+| `Cade:Network`, `Cade:ProxyUrl` | the same names under `Cade:Docker` |
+| `Cade:DataRoot`, `Cade:SecretsFile` | the same names under `Cade:Storage` |
+| `Cade:HarnessPath` | `Cade:Harness:Path` |
+| `Cade:CloneUrlTemplate` | `Cade:GitHub:CloneUrlTemplate` |
 
 ## Paths
 
@@ -43,9 +103,9 @@ project resolves the harness path.
 
 | Path | Rule |
 |---|---|
-| `DataRoot` | `DataRoot` from the options when it is not empty, else `$XDG_DATA_HOME/cade`, else `$HOME/.local/share/cade` |
-| `SecretsFile` | `SecretsFile` from the options when it is not empty, else `$XDG_CONFIG_HOME/cade/secrets.env`, else `$HOME/.config/cade/secrets.env` |
-| `HarnessPath` | `HarnessPath` from the options, made absolute against the current directory when it is relative |
+| `DataRoot` | `Cade:Storage:DataRoot` when it is not empty, else `$XDG_DATA_HOME/cade`, else `$HOME/.local/share/cade` |
+| `SecretsFile` | `Cade:Storage:SecretsFile` when it is not empty, else `$XDG_CONFIG_HOME/cade/secrets.env`, else `$HOME/.config/cade/secrets.env` |
+| `HarnessPath` | `Cade:Harness:Path`, made absolute against the current directory when it is relative |
 | `Mirrors` | `<DataRoot>/mirrors` |
 | `Workspaces` | `<DataRoot>/workspaces` |
 | `Runs` | `<DataRoot>/runs` |
@@ -54,7 +114,7 @@ project resolves the harness path.
 set. Both locations are outside the repository, which is public and must hold no secrets.
 
 `scripts/preflight.sh` and `scripts/scan-transcript.sh` resolve the two paths with the same rules. `cade_data_root`
-and `cade_secrets_file` in `scripts/lib/secrets.sh` read `Cade__DataRoot` and `Cade__SecretsFile` in place of the
+and `cade_secrets_file` in `scripts/lib/secrets.sh` read `Cade__Storage__DataRoot` and `Cade__Storage__SecretsFile` in place of the
 options, then the XDG variable, then `HOME`. An empty variable counts as unset. Setting the override variables moves
 the worker and both scripts to the same files.
 
@@ -62,7 +122,7 @@ the worker and both scripts to the same files.
 
 `ISecretStore.Load()` returns a `SecretSet` with one `Secret` for each key that was registered. `SecretsFileStore` in
 `Cade.Adapters.Local` implements the port for a file. Its constructor takes the path and the list of `RequiredSecret`,
-and `Program.cs` registers the two keys below. The key names are held by `ClaudeCodeSecretKeys` in
+and `AddClaudeCodeAgent` and `AddGitHubDelivery` register the two keys below. The key names are held by `ClaudeCodeSecretKeys` in
 `Cade.Adapters.ClaudeCode` and `GitHubSecretKeys` in `Cade.Adapters.GitHub`. A `SecretKey` accepts uppercase ASCII
 letters, digits and `_`, and starts with a letter. A `Secret` never has an empty value.
 
@@ -107,3 +167,5 @@ On Windows `Load` throws `PlatformNotSupportedException`, because the mode check
 | `StorageLayoutTests` | the defaults from `HOME`, the XDG variables, explicit options and the error for a missing `HOME`, all with a fake environment dictionary |
 | `HarnessOptionsTests` | the relative harness path made absolute against a given current directory |
 | `SecretsFileStoreTests` | the file format, the three failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
+| `OptionsValidationTests` | one row for each rule of the validation table, which must exit with code 3 and name the key, and the case of several bad values |
+| `RunOnceCommandLineTests` | the retired-key check, a malformed `appsettings.json` and the two configuration sources |

@@ -29,8 +29,26 @@ each.
 | `Cade.Adapters.Local` | `SecretsFileStore` behind `ISecretStore`, `FileRunOutputStore` behind `IRunOutputStore`, `FileRunRecordStore` behind `IRunRecordStore`, `GitWorkspaceStore` behind `IWorkspaceStore`, `GitWorkspaceGit` behind `IWorkspaceGit`, `GitHarness` behind `IHarness` and `GitConfigCommitAuthor` behind `ICommitAuthorSource` |
 | `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost`, its `GitHubOptions`, and the secret key of the GitHub token |
 
-`Cade.Worker` holds `Program.cs`, which reads the task, builds the adapters and the services and prints the result,
-`CadeOptions` and `TaskFile`.
+`Cade.Worker` is the composition root. `Program.cs` creates the host and calls the module extensions, and the folder
+`CommandLine` holds the `run-once` command, its arguments, its exit codes and `TaskFile`. The Worker holds no
+adapter logic and reaches the adapters only through their extension methods.
+
+### Module extensions
+
+Each project that registers services exposes one public static class in its root namespace.
+
+| Project | Class | Extension methods |
+|---|---|---|
+| `Cade.Application` | `ApplicationServiceCollectionExtensions` | `AddCadeApplication`, `AddRequiredSecret` |
+| `Cade.Adapters.ClaudeCode` | `ClaudeCodeServiceCollectionExtensions` | `AddClaudeCodeAgent` |
+| `Cade.Adapters.Docker` | `DockerServiceCollectionExtensions` | `AddDockerSandbox` |
+| `Cade.Adapters.Local` | `LocalServiceCollectionExtensions` | `AddFileStorage`, `AddGitWorkspaces`, `AddGitHarness` |
+| `Cade.Adapters.GitHub` | `GitHubServiceCollectionExtensions` | `AddGitHubDelivery` |
+
+An extension that needs settings takes the `IConfiguration`, binds its section to an options class and validates it on
+start. `AddGitWorkspaces` needs `AddFileStorage` first, because it uses the `StorageLayout` that `AddFileStorage`
+registers, and it throws `InvalidOperationException` at composition time when that registration is missing. The
+sections and the rules are in [Configuration](../operations/configuration.md).
 
 ## How it works
 
@@ -76,10 +94,9 @@ The shared build files `Directory.Build.props`, `Directory.Build.targets` and `D
 
 ### InternalsVisibleTo
 
-`Directory.Build.props` gives every project except `Cade.Tests` two `InternalsVisibleTo` entries, one for `Cade.Tests`
-and one for `Cade.Worker`. The first lets the tests reach `internal` types. The second is temporary. `Program.cs` uses
-Docker.DotNet directly and constructs the internal adapter classes by hand, and the entry goes away when that code
-lives in the adapters.
+`Directory.Build.props` gives every project except `Cade.Tests` one `InternalsVisibleTo` entry, for `Cade.Tests`. It lets
+the tests reach `internal` types. `Cade.Worker` has no entry, so it cannot construct an adapter class and uses the
+module extensions instead.
 
 ## Tests
 
@@ -119,7 +136,5 @@ fails. A new technology package needs an owning adapter row and one `InlineData`
 `Technology_package_is_declared_by_exactly_one_project`. A row changes only when the design of the dependency rules
 changes, never to make a build pass.
 
-`ProjectRules.WorkerTransitional` is the one temporary allowance. It lets the compiled `Cade.Worker` reference
-`Docker.DotNet`, `LibGit2Sharp` and `Octokit`. The Worker code uses Docker.DotNet in `Program.cs`, and none of it
-uses LibGit2Sharp or Octokit any more. Like the
-`Cade.Worker` entry of `InternalsVisibleTo`, it goes away when that code lives in the adapters.
+The compiled `Cade.Worker` may not reference `Docker.DotNet`, `LibGit2Sharp` or `Octokit`, so the Worker cannot reach
+past the adapters.

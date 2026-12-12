@@ -1,29 +1,24 @@
+using System.Globalization;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
-using Cade.Adapters.Local.Harness;
+using Cade.Adapters.Local;
 using Cade.Adapters.Local.Runs;
-using Cade.Adapters.Local.Secrets;
 using Cade.Adapters.Local.Storage;
-using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Local.Workspaces;
 using Cade.Application;
-using Cade.Application.Agents;
 using Cade.Application.Ports;
 using Cade.Application.Runs;
-using Cade.Application.Sandbox;
-using Cade.Application.Secrets;
 using Cade.Application.Workspaces;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
-using Docker.DotNet;
 using LibGit2Sharp;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 
 namespace Cade.Tests.Support;
 
@@ -43,10 +38,9 @@ internal sealed class RunScenario : IAsyncDisposable
     private readonly TempRepo _seed = TempRepo.Create();
     private readonly TempDir _data = new();
     private readonly TempDir _config = new();
-    private readonly DockerClient? _docker;
+    private readonly bool _inDocker;
     private readonly StorageLayout _layout;
-    private readonly HarnessLayout _harnessLayout;
-    private ISandboxRuntime _runtime;
+    private ISandboxRuntime? _runtime;
     private string _repository = "test/sample";
     private int _timeoutSeconds = 60;
     private string? _createFailure;
@@ -55,30 +49,23 @@ internal sealed class RunScenario : IAsyncDisposable
     private bool _seedPublished;
     private ServiceProvider? _provider;
 
-    private RunScenario(DockerClient? docker)
+    private RunScenario(bool inDocker)
     {
         _harnessRepo.Commit("harness/projects/sample/CLAUDE.md", "Sample.\n", "Add sample project");
         _harnessRepo.Commit("harness/prompts/task.md", "{{repo}} {{branch}} {{project_instructions}} {{task}}", "Add prompt");
-        _harnessLayout = new HarnessLayout(Path.Combine(_harnessRepo.Path, "harness"));
 
         var secretsFile = Path.Combine(_config.Path, "secrets.env");
         _layout = StorageLayout.Resolve(
             new StorageOptions { DataRoot = _data.Path, SecretsFile = secretsFile }, new Dictionary<string, string?>());
         WithSecrets(ValidSecrets);
 
-        _docker = docker;
+        _inDocker = inDocker;
         Remote = TempRepo.Create(bare: true);
         Host = new FakeRepositoryHost(Remote.Path);
-        if (docker is null)
+        if (!inDocker)
         {
             Sandbox = new ScriptedSandboxRuntime("success");
             _runtime = Sandbox;
-        }
-        else
-        {
-            _runtime = new DockerSandboxRuntime(
-                docker,
-                Options.Create(new DockerSandboxOptions { Network = DockerTestEnvironment.SandboxNetwork, ProxyUrl = "http://cade-proxy:3128" }));
         }
     }
 
@@ -96,9 +83,9 @@ internal sealed class RunScenario : IAsyncDisposable
 
     public bool RunsIsEmpty => !Directory.Exists(_layout.Runs) || Directory.GetFileSystemEntries(_layout.Runs).Length == 0;
 
-    public static RunScenario InProcess() => new(docker: null);
+    public static RunScenario InProcess() => new(inDocker: false);
 
-    public static RunScenario InDocker() => new(new DockerClientBuilder().Build());
+    public static RunScenario InDocker() => new(inDocker: true);
 
     public RunScenario AgentEditsTheReadme() => Script("success");
 
@@ -162,7 +149,7 @@ internal sealed class RunScenario : IAsyncDisposable
 
     public async Task<ScenarioResult> RunTaskAsync(CancellationToken ct = default)
     {
-        if (_docker is not null)
+        if (_inDocker)
         {
             DockerTestEnvironment.Require(TestImages.FakeClaude);
         }
@@ -189,7 +176,6 @@ internal sealed class RunScenario : IAsyncDisposable
             await _provider.DisposeAsync();
         }
 
-        _docker?.Dispose();
         Remote.Dispose();
         _seed.Dispose();
         _harnessRepo.Dispose();
@@ -199,7 +185,7 @@ internal sealed class RunScenario : IAsyncDisposable
 
     private RunScenario Script(string scenario)
     {
-        if (_docker is null)
+        if (!_inDocker)
         {
             Sandbox = new ScriptedSandboxRuntime(scenario);
             _runtime = Sandbox;
@@ -226,37 +212,48 @@ internal sealed class RunScenario : IAsyncDisposable
 
     private ServiceProvider BuildServices()
     {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Cade:Agent:Model"] = "claude-sonnet-5-5",
+                ["Cade:Agent:MaxTurns"] = "30",
+                ["Cade:Agent:MaxBudgetUsd"] = "2",
+                ["Cade:Agent:TimeoutSeconds"] = _timeoutSeconds.ToString(CultureInfo.InvariantCulture),
+                ["Cade:Sandbox:Image"] = TestImages.FakeClaude,
+                ["Cade:Sandbox:MemoryBytes"] = "536870912",
+                ["Cade:Sandbox:Cpus"] = "1",
+                ["Cade:Docker:Network"] = DockerTestEnvironment.SandboxNetwork,
+                ["Cade:Docker:ProxyUrl"] = "http://cade-proxy:3128",
+                ["Cade:Storage:DataRoot"] = _layout.DataRoot,
+                ["Cade:Storage:SecretsFile"] = _layout.SecretsFile,
+                ["Cade:Harness:Path"] = Path.Combine(_harnessRepo.Path, "harness"),
+                ["Cade:GitHub:CloneUrlTemplate"] = "https://github.com/{0}.git",
+                ["Cade:GitHub:ApiBaseUrl"] = "https://api.github.com/",
+            })
+            .Build();
+
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<TimeProvider>(new FixedClock(Now));
-        services.AddCadeApplication();
-        services.AddSingleton(Options.Create(new AgentOptions
-        {
-            Model = "claude-sonnet-5-5",
-            MaxTurns = 30,
-            MaxBudgetUsd = 2m,
-            TimeoutSeconds = _timeoutSeconds
-        }));
-        services.AddSingleton(Options.Create(new SandboxOptions
-        {
-            Image = TestImages.FakeClaude,
-            MemoryBytes = 536870912,
-            Cpus = 1
-        }));
+        services
+            .AddCadeApplication(configuration)
+            .AddClaudeCodeAgent()
+            .AddDockerSandbox(configuration)
+            .AddFileStorage(configuration)
+            .AddGitWorkspaces()
+            .AddGitHarness(configuration)
+            .AddGitHubDelivery(configuration);
 
-        services.AddRequiredSecret(ClaudeCodeSecretKeys.OAuthToken).AddRequiredSecret(GitHubSecretKeys.Token);
-        services.AddSingleton<ISecretStore>(
-            provider => new SecretsFileStore(_layout.SecretsFile, provider.GetServices<RequiredSecret>()));
-        services.AddSingleton<IHarness>(new GitHarness(_harnessLayout));
         services.AddSingleton<ICommitAuthorSource>(new FixedCommitAuthor(new CommitAuthor("Owner", "owner@example.invalid")));
-        services.AddSingleton<IWorkspaceStore>(
-            new FailingWorkspaceStore(new GitWorkspaceStore(_layout), _createFailure, _hideFailure, _deleteFailure));
-        services.AddSingleton<IWorkspaceGit>(new GitWorkspaceGit());
-        services.AddSingleton<IRunOutputStore>(new FileRunOutputStore(new RunDirectoryLayout(_layout.Runs)));
+        services.AddSingleton<IWorkspaceStore>(provider => new FailingWorkspaceStore(
+            ActivatorUtilities.CreateInstance<GitWorkspaceStore>(provider), _createFailure, _hideFailure, _deleteFailure));
         services.AddSingleton<IRunRecordStore>(
-            new RecordingRunRecordStore(new FileRunRecordStore(new RunDirectoryLayout(_layout.Runs)), this));
-        services.AddSingleton<IAgentCli>(new ClaudeCodeCli());
-        services.AddSingleton(_runtime);
+            provider => new RecordingRunRecordStore(ActivatorUtilities.CreateInstance<FileRunRecordStore>(provider), this));
+        if (_runtime is not null)
+        {
+            services.AddSingleton(_runtime);
+        }
+
         services.AddSingleton<IRepositoryHost>(Host);
         return services.BuildServiceProvider();
     }

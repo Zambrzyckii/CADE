@@ -20,8 +20,8 @@ projects under `src/`, so `Adapters/Local` tests `Cade.Adapters.Local` and `Appl
 | `Adapters/Docker` | `src/Cade.Adapters.Docker`. `DockerContainerFactoryTests` and `ProxyEnvironmentTests` need no Docker and carry no trait. `DockerSandboxRuntimeTests` runs real containers and carries the Docker trait |
 | `Adapters/GitHub` | `src/Cade.Adapters.GitHub`. It holds `GitHubRepositoryHostTests`, which check the clone URL and the push target and need no Docker and no network |
 | `Adapters/Local` | `src/Cade.Adapters.Local`. It holds `SecretsFileStoreTests`, which read secrets files from a temporary directory, `FileRunOutputStoreTests`, which write a run directory below a temporary directory, `FileRunRecordStoreTests`, which write `record.json` there and read it back as JSON, `StorageLayoutTests`, which resolves paths from a fake environment, `HarnessOptionsTests`, which resolves a relative harness path against a given directory, `GitWorkspaceStoreTests` and `RepositoryMirrorTests`, which build mirrors and workspaces from a `TempRepo` below a temporary data root, `GitWorkspaceGitTests` and `WorkspaceGitTrustTests`, which commit, scan and push those workspaces, `GitHarnessTests`, which stamp and read a harness folder inside a `TempRepo`, and `GitConfigCommitAuthorTests`, which read the identity from the config of a `TempRepo` |
-| `Worker` | `src/Cade.Worker/CommandLine`. It holds `TaskFileTests`, which read task files from a temporary directory |
-| `Shared` | no worker code. It holds `SharedValuesTests` |
+| `Worker` | `src/Cade.Worker`. It holds `TaskFileTests`, `RunOnceArgumentsTests`, `RunOnceCommandLineTests`, `OptionsValidationTests` and `CompositionTests` |
+| `Shared` | It holds `SharedValuesTests` |
 | `Architecture` | no worker code. It holds the solution rules, see below |
 
 ### Categories
@@ -83,6 +83,7 @@ pulls the image when it is missing, and `scripts/build-test-images.sh` also pull
 | `FixedCommitAuthor` | An `ICommitAuthorSource` that returns the `CommitAuthor` given to its constructor, so `RunScenario` needs no git config |
 | `SampleRun` | Builds a `RunIdentity`, a `RunProvenance`, an `AgentTelemetry`, a `RunResult` and a `RunRecord` with fixed values, so the record and pull request body tests share one sample run. `Record` takes an outcome and the errors. `Task`, `Workspace`, `NewRun` and `Prepared` build the inputs of a run for the entity, pipeline and provenance tests |
 | `ScriptedSandboxRuntime` | An `ISandboxRuntime` named `scripted` that plays a scenario of `fake-claude.sh` in process, see [Run scenarios](#run-scenarios) |
+| `CommandLineFixture` | The driver of the command line tests, see [Command line](#command-line) |
 | `RunScenario`, `ScenarioResult`, `WorkspaceState` | The driver of the run scenarios, see [Run scenarios](#run-scenarios) |
 | `FakeRepositoryHost` | An `IRepositoryHost` over a remote path given to its constructor. `CloneUrl` and `PushTarget` return that path with no credentials. `FindOpenPullRequestAsync` returns `ExistingPullRequest`, which is `null` by default. `CreatePullRequestAsync` keeps the draft in `Created` and the GitHub token it received in `CreateTokens`, and returns `https://example.invalid/pr/1`, so a test needs no GitHub |
 
@@ -132,10 +133,30 @@ set.
 
 | Test | What it compares |
 |---|---|
-| `Appsettings_image_is_the_shared_name_and_claude_version` | `Cade:Image` in `src/Cade.Worker/appsettings.json` with `SANDBOX_IMAGE_NAME` and `CLAUDE_CODE_VERSION` joined by a colon |
-| `Appsettings_network_and_proxy_are_the_shared_values` | `Cade:Network` and `Cade:ProxyUrl` with `SANDBOX_NETWORK` and `PROXY_URL`, and `DockerTestEnvironment.SandboxNetwork` with `SANDBOX_NETWORK` |
+| `Appsettings_image_is_the_shared_name_and_claude_version` | `Cade:Sandbox:Image` in `src/Cade.Worker/appsettings.json` with `SANDBOX_IMAGE_NAME` and `CLAUDE_CODE_VERSION` joined by a colon |
+| `Appsettings_network_and_proxy_are_the_shared_values` | `Cade:Docker:Network` and `Cade:Docker:ProxyUrl` with `SANDBOX_NETWORK` and `PROXY_URL`, and `DockerTestEnvironment.SandboxNetwork` with `SANDBOX_NETWORK` |
 | `Test_images_are_the_shared_values` | the three `TestImages` constants with the sandbox image, `FAKE_CLAUDE_IMAGE` and `ALPINE_IMAGE` |
 | `Compose_defines_the_shared_network_and_bridge` | `deploy/compose.yaml` must contain the lines `name: <SANDBOX_NETWORK>` and `com.docker.network.bridge.name: <SANDBOX_BRIDGE>` |
+| `Composed_host_registers_the_shared_secret_keys` | the keys of the `RequiredSecret` registrations of a host composed with the module extensions with `CADE_SECRET_KEYS` |
+
+### Command line
+
+`CommandLineFixture` builds a content root with a valid nested `appsettings.json` whose paths point into temporary
+directories, a secrets file, a task file, a harness repository and a bare remote that holds `main`. `Set` changes one
+key of the settings file and `WriteAppsettings` replaces the whole file, so a test never sets an environment variable.
+The console logger is switched off in that file, so the test output stays clean. `RunAsync(args, replace)` builds the
+host the way `Program.cs` does, from `Host.CreateEmptyApplicationBuilder`, with the same list of modules. A copy of that
+list lives in the fixture, so a new module needs a line in both. It then replaces the sandbox runtime with a
+`ScriptedSandboxRuntime`, the repository host with a `FakeRepositoryHost`, the commit author with a `FixedCommitAuthor`
+and the `CommandOutput` with two `StringWriter`s. The `replace` action runs last and can swap any of them. The result is
+the exit code and the text of stdout and stderr.
+
+| Class | What it covers |
+|---|---|
+| `RunOnceArgumentsTests` | the two valid orders of the options, and no command, a wrong command, a missing, a repeated and an unknown option and an extra argument |
+| `RunOnceCommandLineTests` | exit 2 for a usage error, also with a malformed `appsettings.json`, exit 3 for a malformed file, a retired key, an invalid task, task title or repository with nothing started, exit 0 and the three output lines, exit 1 for a failed agent, the warning for a kept workspace with its `.git`, the console logger on stderr, the two configuration sources and the console lifetime |
+| `OptionsValidationTests` | one row for each validation rule, which exits with 3 and names the key, a case with several bad values, and a valid configuration that starts |
+| `CompositionTests` | every port resolves from the module extensions, and `AddGitWorkspaces` without `AddFileStorage` fails at composition |
 
 ### Fake Claude
 
@@ -197,10 +218,12 @@ Assert.Equal(WorkspaceState.Deleted, run.Workspace);
 
 `RunScenario` holds the setup. It creates a harness repository with the prompt template and the project instructions
 of `test/sample`, a secrets file with the two test tokens, the task `update-readme-file`, a data root, a seed
-repository and a bare remote that receives its `main`. The clock is a `FixedClock`. `RunTaskAsync` registers
-`AddCadeApplication()`, the options and the adapters in a `ServiceCollection`, resolves `RunService`, runs the task
-on `test/sample` from `main` and reads the saved `record.json` back as a `RunRecordDocument`. The list of adapters is
-a copy of the one in `Program.cs`, so a new module needs a line in both.
+repository and a bare remote that receives its `main`. The clock is a `FixedClock`. `RunTaskAsync` registers the
+module extensions of `Program.cs` in a `ServiceCollection` over an in-memory configuration with the same keys as
+`appsettings.json`. It then replaces the commit author source, the repository host and, in process, the sandbox
+runtime, and it wraps the workspace store and the run record store in decorators. It resolves `RunService`, runs the
+task on `test/sample` from `main` and reads the saved `record.json` back as a `RunRecordDocument`. The list of modules
+is a copy of the one in `Program.cs`, so a new module needs a line in both.
 
 | Member | Meaning |
 |---|---|

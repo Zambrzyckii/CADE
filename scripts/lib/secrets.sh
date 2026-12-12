@@ -4,8 +4,8 @@
 
 # Same rule as StorageLayout.Resolve, where an empty variable counts as unset.
 cade_data_root() {
-  if [ -n "${Cade__DataRoot:-}" ]; then
-    printf '%s\n' "$Cade__DataRoot"
+  if [ -n "${Cade__Storage__DataRoot:-}" ]; then
+    printf '%s\n' "$Cade__Storage__DataRoot"
   elif [ -n "${XDG_DATA_HOME:-}" ]; then
     printf '%s\n' "$XDG_DATA_HOME/cade"
   else
@@ -14,8 +14,8 @@ cade_data_root() {
 }
 
 cade_secrets_file() {
-  if [ -n "${Cade__SecretsFile:-}" ]; then
-    printf '%s\n' "$Cade__SecretsFile"
+  if [ -n "${Cade__Storage__SecretsFile:-}" ]; then
+    printf '%s\n' "$Cade__Storage__SecretsFile"
   elif [ -n "${XDG_CONFIG_HOME:-}" ]; then
     printf '%s\n' "$XDG_CONFIG_HOME/cade/secrets.env"
   else
