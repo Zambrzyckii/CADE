@@ -141,19 +141,18 @@ Expose `/health` so the load balancer can probe the service.
 feature
 
 ## Parent
-add-health-spec
+add-monitoring-plan
 
 ## Depends on
+- add-health-spec
 - add-liveness-flag
-- add-metrics-endpoint
 ```
 
 `## Kind` holds one of `spec`, `feature`, `fix` and `chore`. `## Parent` holds one task id and `## Depends on` holds one
 `- <task id>` line per dependency. A task may not depend on itself, list a dependency twice, or depend on its parent.
 `run-once` checks these sections and otherwise ignores them. A file that breaks a rule makes the command exit with 3 and
-print the rule, see [Run records](../architecture/run-records.md#task-file). The files under `tasks/stage-0/` were
-written before `## Kind` existed, so `run-once` refuses them until the section is added to a copy.
-
+print the rule, see [Run records](../architecture/run-records.md#task-file). A `feature` task lists its `spec` task
+under `## Depends on`, which is why the example above names `add-health-spec`.
 ## Run one task
 
 A run needs the pieces from the sections above. That means a passing `scripts/preflight.sh`, the images
@@ -161,22 +160,23 @@ A run needs the pieces from the sections above. That means a passing `scripts/pr
 the repository root, because `HarnessPath` is `harness` and is resolved against the current directory.
 
 ```bash
-dotnet run --project src/Cade.Worker -- run-once --repo Zambrzyckii/Claushh --task tasks/stage-0/document-agent-branches.md --base main
+dotnet run --project src/Cade.Worker -- run-once --repo Zambrzyckii/Claushh --task tasks/add-health-endpoint.md --base main
 ```
 
+Write the task file first, from the example in the section "Task file", and save it as `tasks/add-health-endpoint.md`.
 All three options are required. Any other form prints `usage: cade run-once --repo <owner/name> --task <file> --base <branch>`
 on stderr and exits with 2. The task id is the file name without `.md`, so this run pushes the branch
-`agent/document-agent-branches`. The project instructions come from `harness/projects/claushh/CLAUDE.md`, because the
+`agent/add-health-endpoint`. The project instructions come from `harness/projects/claushh/CLAUDE.md`, because the
 project is the repository name in lower case.
 
 The task changes a file, so the run ends with a pull request. The command prints these lines on stdout, and the second
-one only when a pull request exists. A task that changes nothing, such as `tasks/stage-0/list-web-scripts.md`, ends with
+one only when a pull request exists. A task that changes nothing, such as one that asks for something the repository already has, ends with
 `outcome: NoChanges`, no pull request line and no push.
 
 ```
 outcome: PullRequestOpened
 pull request: https://github.com/Zambrzyckii/Claushh/pull/1
-record: /home/<user>/.local/share/cade/runs/document-agent-branches-20261210120000/record.json
+record: /home/<user>/.local/share/cade/runs/add-health-endpoint-20261210120000/record.json
 ```
 
 | Exit code | Meaning |

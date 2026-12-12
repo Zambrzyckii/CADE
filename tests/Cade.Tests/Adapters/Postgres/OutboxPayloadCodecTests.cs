@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Cade.Adapters.Postgres;
 using Cade.Application.Outbox;
 using Cade.Domain.Errors;
@@ -59,6 +60,17 @@ public sealed class OutboxPayloadCodecTests
         var tampered = json.Replace("agent/fix-login-page", "main", StringComparison.Ordinal);
 
         Assert.Throws<InvalidInputException>(() => OutboxPayloadCodec.Deserialize(OutboxActionType.PushBranch, tampered));
+    }
+
+    [Theory]
+    [InlineData(OutboxActionType.PushBranch, "{\"repository\":\"acme/widgets\",\"workspace\":\"/w\",\"baseCommit\":\"" + BaseSha + "\",\"commit\":\"" + HeadSha + "\"}")]
+    [InlineData(OutboxActionType.PostComment, "{\"repository\":\"acme/widgets\",\"body\":\"text\"}")]
+    [InlineData(OutboxActionType.AddLabels, "{\"repository\":\"acme/widgets\",\"target\":{\"issueNumber\":1}}")]
+    public void Missing_field_is_rejected_on_read(OutboxActionType type, string json)
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() => OutboxPayloadCodec.Deserialize(type, json));
+
+        Assert.IsAssignableFrom<JsonException>(ex.InnerException);
     }
 
     [Fact]

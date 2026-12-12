@@ -233,7 +233,7 @@ column and reads it back through the `Parse` of each value object, see [Outbox](
 |---|---|
 | `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store. It needs no database |
 | `NamesTests` | the round trip and the snake_case spelling of the name maps, and the error for an unknown name. It needs no database |
-| `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a `null` document and an unknown payload type. It needs no database |
+| `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document and an unknown payload type. It needs no database |
 | `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a verdict before its proposal |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 

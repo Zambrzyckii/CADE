@@ -48,7 +48,7 @@ It writes each payload through a private record of strings and numbers in camelC
 value objects. It reads the JSON back through `Parse` of each value object, so a payload edited by hand in the database
 cannot bypass their rules, and a branch that does not start with `agent/` throws `InvalidInputException`. `Serialize`
 throws `InvalidOperationException` that names the type for any object that is not one of the four payload records, and
-`Deserialize` throws it for a `null` document.
+`Deserialize` throws it for a `null` document or a document with a missing field.
 
 ### Idempotency keys
 
@@ -75,5 +75,5 @@ calls for a comment accept no idempotency key.
 | Class | What it covers |
 |---|---|
 | `OutboxKeysTests` | the key with and without a purpose, the refusal of an invalid purpose, and the marker text |
-| `OutboxPayloadCodecTests` | the round trip of a push, a pull request and a comment payload, a tampered branch, a `null` document and an unknown payload type |
+| `OutboxPayloadCodecTests` | the round trip of a push, a pull request and a comment payload, a tampered branch, a missing field, a `null` document and an unknown payload type |
 | `NamesTests` | the round trip and the spelling of the outbox type names |

@@ -12,6 +12,7 @@ internal static class OutboxPayloadCodec
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
         RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
     };
 
     public static string Serialize(object payload) => payload switch
@@ -52,9 +53,18 @@ internal static class OutboxPayloadCodec
 
     private static string Write<T>(T dto) => JsonSerializer.Serialize(dto, Options);
 
-    private static T Read<T>(string json) =>
-        JsonSerializer.Deserialize<T>(json, Options)
-        ?? throw new InvalidOperationException($"Outbox payload of type {typeof(T).Name} is a null document.");
+    private static T Read<T>(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, Options)
+                ?? throw new InvalidOperationException($"Outbox payload of type {typeof(T).Name} is a null document.");
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidOperationException($"Outbox payload of type {typeof(T).Name} is malformed, {ex.Message}", ex);
+        }
+    }
 
     private static TargetDto ToDto(IssueTarget target) => new(target.IssueNumber, target.PullRequestHead?.Value);
 

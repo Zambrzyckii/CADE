@@ -55,30 +55,28 @@ stateDiagram-v2
 message `Task state cannot change from <From> to <To>.` and the enum names. A wrong pair is a bug in the caller and not
 operator input, so it is not a `CadeException`.
 
-| From | Allowed next states | Who moves it |
-|---|---|---|
-| `queued` | `running`, `needs_human`, `closed` | the claim, a dependency closed without merge, the owner closing the issue |
-| `running` | `verifying`, `awaiting_answer`, `needs_human`, `queued` | the implement step, a question from the agent |
-| `verifying` | `reviewing`, `fixing`, `needs_human`, `queued` | the verifying step |
-| `reviewing` | `gated`, `fixing`, `needs_human`, `queued` | the reviewing step |
-| `fixing` | `verifying`, `needs_human`, `queued` | the fixing step |
-| `gated` | `delivering`, `awaiting_decision`, `needs_human`, `queued` | the gated step |
-| `awaiting_decision` | `closed` | the workflow patch comment |
-| `awaiting_answer` | `queued`, `closed` | an answer added to the spec, or the issue closed |
-| `delivering` | `delivered`, `needs_human` | the outbox dispatcher |
-| `delivered` | `closed` | the issue closed |
-| `needs_human` | `queued`, `closed` | `cade retry`, a retry comment, or a close |
-| `closed` | none | |
+| From | Allowed next states |
+|---|---|
+| `queued` | `running`, `needs_human`, `closed` |
+| `running` | `verifying`, `awaiting_answer`, `needs_human`, `queued` |
+| `verifying` | `reviewing`, `fixing`, `needs_human`, `queued` |
+| `reviewing` | `gated`, `fixing`, `needs_human`, `queued` |
+| `fixing` | `verifying`, `needs_human`, `queued` |
+| `gated` | `delivering`, `awaiting_decision`, `needs_human`, `queued` |
+| `awaiting_decision` | `closed` |
+| `awaiting_answer` | `queued`, `closed` |
+| `delivering` | `delivered`, `needs_human` |
+| `delivered` | `closed` |
+| `needs_human` | `queued`, `closed` |
+| `closed` | none |
 
-Every leased state can also return to `queued`, which is what the reaper, a worker stop and an error before the agent
-started do, and can go to `needs_human` when the attempt limit is reached. A fix run ends in a commit that must be
+Every leased state can also return to `queued` or go to `needs_human`. A fix run ends in a commit that must be
 verified again, so `fixing` goes to `verifying` and not back to `running`.
 
 ### Leased states
 
-A leased state is one in which a worker holds the task and runs a step. `TaskStateRules.Leased` lists them in order,
+A leased state is one in which a worker holds the task. `TaskStateRules.Leased` lists them in order,
 `Running`, `Verifying`, `Reviewing`, `Fixing` and `Gated`, and `state.IsLeased` tests one. `Delivering` is not leased.
-The outbox dispatcher moves a delivering task on, not a worker.
 
 ### Task kinds
 
@@ -106,12 +104,6 @@ result in `Kind`, `Parent` and `DependsOn`, and `Body` stays the whole file.
 the `status` and `kind` columns and back, for example `AwaitingDecision` and `awaiting_decision`. `Parse` throws
 `InvalidOperationException` that names an unknown value. The enums never cross the database boundary any other way, see
 [Database](database.md).
-
-### What the worker drives
-
-The worker that comes with the queue walks `running`, `verifying`, `reviewing`, `gated` and `delivering`. Its verifying,
-reviewing and gated steps pass at once. The states `fixing`, `awaiting_decision` and `awaiting_answer` are in the table
-so that later stages need no new transition, and no step moves a task into them yet.
 
 ## Tests
 
