@@ -134,7 +134,7 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 - Symptom: a local push fails with `local push doesn't (yet) support pushing to non-bare repos`.
 - Fix: a push target on the local disk must be bare. `RunOnceTests` seeds a repository, clones it with
-  `IsBare = true` (`RunOnceTests.Run` in `tests/Cade.Tests/Runs/RunOnceTests.cs`) and points `CloneUrlTemplate` at the clone.
+  `IsBare = true` (`RunOnceTests.Run` in `tests/Cade.Tests/Runs/RunOnceTests.cs`) and gives the clone path to `FakeRepositoryHost`, which returns it as the clone URL and the push target.
 
 ### The verified opening accepted a `.git` that points to another repository
 

@@ -8,7 +8,6 @@ using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Local.Workspaces;
 using Cade.Worker.Config;
-using Cade.Worker.Delivery;
 using Cade.Worker.Runs;
 using Docker.DotNet;
 using Microsoft.Extensions.Configuration;
@@ -69,7 +68,7 @@ try
         new GitWorkspaceGit(),
         new SecretsFileStore(layout.SecretsFile, [new(ClaudeCodeSecretKeys.OAuthToken), new(GitHubSecretKeys.Token)]),
         new DockerSandboxRuntime(docker, Options.Create(new DockerSandboxOptions { Network = options.Network, ProxyUrl = options.ProxyUrl })),
-        token => new GitHubPullRequestOpener(token),
+        new GitHubRepositoryHost(Options.Create(new GitHubOptions { CloneUrlTemplate = options.CloneUrlTemplate })),
         new GitConfigCommitAuthor(harnessLayout),
         TimeProvider.System);
 

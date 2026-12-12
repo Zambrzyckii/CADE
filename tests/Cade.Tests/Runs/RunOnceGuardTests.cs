@@ -30,7 +30,7 @@ internal sealed class RunOnceFixture : IDisposable
     private readonly TempDir _data = new();
     private readonly TempDir _config = new();
 
-    public RunOnceFixture(ISandboxRuntime runtime, string cloneUrlTemplate = "", string secrets = ValidSecrets)
+    public RunOnceFixture(ISandboxRuntime runtime, string remotePath = "unused", string secrets = ValidSecrets)
     {
         _harnessRepo.Commit("harness/projects/sample/CLAUDE.md", "Sample.\n", "Add sample project");
         _harnessRepo.Commit("harness/prompts/task.md", "{{repo}} {{branch}} {{project_instructions}} {{task}}", "Add prompt");
@@ -53,9 +53,9 @@ internal sealed class RunOnceFixture : IDisposable
             MemoryBytes = 536870912,
             Cpus = 1,
             TimeoutSeconds = 60,
-            HarnessPath = Path.Combine(_harnessRepo.Path, "harness"),
-            CloneUrlTemplate = cloneUrlTemplate
+            HarnessPath = Path.Combine(_harnessRepo.Path, "harness")
         };
+        Host = new FakeRepositoryHost(remotePath);
         Layout = StorageLayout.Resolve(
             new StorageOptions { DataRoot = _data.Path, SecretsFile = secretsFile }, new Dictionary<string, string?>());
         Subject = new RunOnce(new RunOnceContext(
@@ -66,11 +66,7 @@ internal sealed class RunOnceFixture : IDisposable
             new GitWorkspaceGit(),
             new SecretsFileStore(secretsFile, [new(ClaudeCodeSecretKeys.OAuthToken), new(GitHubSecretKeys.Token)]),
             runtime,
-            token =>
-            {
-                OpenerTokens.Add(token);
-                return Opener;
-            },
+            Host,
             new FixedCommitAuthor(new CommitAuthor("Owner", "owner@example.invalid")),
             new FixedClock(Now)));
     }
@@ -81,9 +77,7 @@ internal sealed class RunOnceFixture : IDisposable
 
     public StorageLayout Layout { get; }
 
-    public RecordingOpener Opener { get; } = new();
-
-    public List<string> OpenerTokens { get; } = [];
+    public FakeRepositoryHost Host { get; }
 
     public string TaskFilePath { get; }
 

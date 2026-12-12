@@ -2,7 +2,6 @@ using Cade.Adapters.Local.Storage;
 using Cade.Application.Ports;
 using Cade.Application.Sandbox;
 using Cade.Worker.Config;
-using Cade.Worker.Delivery;
 
 namespace Cade.Worker.Runs;
 
@@ -14,6 +13,6 @@ internal sealed record RunOnceContext(
     IWorkspaceGit Git,
     ISecretStore SecretStore,
     ISandboxRuntime Runtime,
-    Func<string, IPullRequestOpener> OpenerFor,
+    IRepositoryHost RepositoryHost,
     ICommitAuthorSource Authors,
     TimeProvider Clock);

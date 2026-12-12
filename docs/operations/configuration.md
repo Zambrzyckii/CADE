@@ -26,10 +26,13 @@ directory.
 | `MemoryBytes` | `4294967296` | The memory limit of the sandbox container, 4 GiB |
 | `Cpus` | `2` | The CPU limit of the sandbox container |
 | `TimeoutSeconds` | `1200` | How long one agent run may take before it is stopped |
-| `HarnessPath` | `harness` | The harness folder that is mounted into the sandbox and snapshotted for the run record |
+| `HarnessPath` | `harness` | The harness folder that is mounted into the sandbox. The run record stores a version stamp of it |
 | `DataRoot` | empty | The folder for mirrors, workspaces and runs. Empty means the default below |
 | `SecretsFile` | empty | The path of the secrets file. Empty means the default below |
-| `CloneUrlTemplate` | `https://github.com/{0}.git` | A `string.Format` template. `{0}` is replaced with `<owner>/<name>` |
+| `CloneUrlTemplate` | `https://github.com/{0}.git` | A `string.Format` template that `GitHubRepositoryHost` fills in. `{0}` is replaced with `<owner>/<name>` |
+
+The GitHub API base URL is not a setting. `GitHubOptions.ApiBaseUrl` in `src/Cade.Adapters.GitHub/GitHubOptions.cs`
+has the fixed default `https://api.github.com/`, and `Program.cs` sets only `CloneUrlTemplate` from `CadeOptions`.
 
 ## Paths
 

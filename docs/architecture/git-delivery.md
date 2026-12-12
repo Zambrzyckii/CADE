@@ -8,6 +8,8 @@ in it. After the sandbox is gone, the orchestrator turns the workspace into one 
 opens or reuses a pull request. The mirror, the clone and the retention of a kept workspace are in
 `src/Cade.Adapters.Local/Workspaces/` behind the port `IWorkspaceStore`. The verified opening of a workspace, the
 commit, the secret scan and the push are in `src/Cade.Adapters.Local/WorkspaceGit/` behind the port `IWorkspaceGit`.
+The clone URL, the push target and the pull request are in `src/Cade.Adapters.GitHub/` behind the port
+`IRepositoryHost`.
 
 ## How it works
 
@@ -20,7 +22,7 @@ flowchart LR
     O -->|CommitChanges| C[One commit]
     C -->|fetch| T[Temporary bare repository]
     T -->|force push| R[Remote agent branch]
-    R -->|OpenOrReuseAsync| P[Pull request]
+    R -->|find or create| P[Pull request]
 ```
 
 ### Mirror
@@ -182,7 +184,7 @@ added, because the old path already exists in the base commit. The scanner does 
 
 `GitWorkspaceGit.PushBranchAsync(workspace, target, ct)` publishes the agent branch. `RemoteTarget` holds a `RemoteUrl`
 and optional `RemoteCredentials`, a user name and a `Secret`. The `ToString` of the credentials shows the key name and
-never the value. `BranchPusher.Push(verified, workspace, target)` does the work.
+never the value. `RunOnce` gets the target from `IRepositoryHost.PushTarget`. `BranchPusher.Push(verified, workspace, target)` does the work.
 
 1. `VerifiedWorkspaceRepository.Open(workspace)` runs first and its result is the argument of `Push`. The branch is an
    `AgentBranch`, so the type already guarantees that it starts with `agent/` and has at least one character after
@@ -210,20 +212,34 @@ filter drivers or `core.fsmonitor`, so the worker never starts the `git` CLI on 
 `AgentBranch.For(task)` builds the branch name `agent/<taskId>` and `AgentBranch.Prefix` is `agent/`. `RunOnce` puts
 that branch in the `WorkspaceRequest`, and `WorkspaceCloner.Clone` creates it in the workspace.
 
-### Pull request
+### Repository host
 
-`IPullRequestOpener.OpenOrReuseAsync(draft, ct)` returns the URL of a pull request. `PullRequestDraft` carries the
-owner, the repository, the head branch, the base branch, the title and the body. `GitHubPullRequestOpener(token)` is
-the implementation, and it uses Octokit with the `cade` product header and the token as credentials.
+`IRepositoryHost` in `src/Cade.Application/Ports/IRepositoryHost.cs` is the port for everything that is specific to
+the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/` implements it. It reads
+`GitHubOptions` through `IOptions<GitHubOptions>`.
 
-1. It lists open pull requests with `PullRequest.GetAllForRepository(owner, repo, request)`. The request filters on
-   state `Open`, on the head `<owner>:<head>` and on the base branch.
-2. When the list is not empty, it returns the `HtmlUrl` of the first pull request, and nothing is created.
-3. Otherwise it calls `PullRequest.Create(owner, repo, new NewPullRequest(title, head, base) { Body = body })` and
-   returns the `HtmlUrl` of the new pull request.
+| Member | What it does |
+|---|---|
+| `CloneUrl(repository)` | formats `GitHubOptions.CloneUrlTemplate` with `CultureInfo.InvariantCulture`, where `{0}` is `<owner>/<name>`, and returns a `RemoteUrl`. `RunOnce` puts it in the `WorkspaceRequest`, so the mirror fetches from it |
+| `PushTarget(repository, secrets)` | returns a `RemoteTarget` with the clone URL and a `RemoteCredentials`. The user name is the repository owner and the password is `secrets.Get(GitHubSecretKeys.Token)` |
+| `FindOpenPullRequestAsync(draft, secrets, ct)` | returns the URL of an open pull request for the draft, or `null` |
+| `CreatePullRequestAsync(draft, secrets, ct)` | creates the pull request and returns its URL |
 
-Reuse by head and base keeps a rerun of a task on the same pull request, because the force push already updated its
-branch. The token is the owner's fine-grained token.
+`PullRequestDraft` in `src/Cade.Domain/Repositories/` carries the `RepositoryId`, the head `AgentBranch`, the base
+`BranchName`, the `TaskTitle` and the body. The host reads the token from the `SecretSet`
+at each call. The text of a `RemoteTarget` shows the secret as `CADE_GITHUB_TOKEN(***)`.
+
+Both pull request calls build a new Octokit `GitHubClient` with the `cade` product header, the base address
+`GitHubOptions.ApiBaseUrl` and the token as credentials. Each awaits Octokit through `WaitAsync(ct)`.
+
+1. `FindOpenPullRequestAsync` lists open pull requests with `PullRequest.GetAllForRepository(owner, name, request)`.
+   The request filters on state `Open`, on the head `<owner>:<head>` and on the base branch. It returns the `HtmlUrl`
+   of the first one, or `null` when the list is empty.
+2. `CreatePullRequestAsync` calls `PullRequest.Create(owner, name, new NewPullRequest(title, head, base) { Body = body })`
+   and returns the `HtmlUrl` of the new pull request.
+
+`RunOnce` calls the find first and the create only when it returned `null`, so a rerun of a task stays on the same pull
+request, because the force push already updated its branch. The token is the owner's fine-grained token.
 
 ## Failure modes
 
@@ -289,4 +305,12 @@ the "everything else" category of [Testing](testing.md).
 | `Only_the_allowed_types_construct_a_repository` | no type of `Cade.Adapters.Local` outside the six allowed ones constructs a `LibGit2Sharp.Repository` |
 | `The_scan_finds_the_verified_opener` | the IL scan finds `VerifiedWorkspaceRepository`, so a scan that sees nothing cannot pass |
 
-`GitHubPullRequestOpener` has no automated test, because it talks to GitHub.
+`tests/Cade.Tests/Adapters/GitHub/GitHubRepositoryHostTests.cs` needs no network.
+
+| Test | What it proves |
+|---|---|
+| `Clone_url_follows_the_template` | `test/sample` with the default template gives `https://github.com/test/sample.git` |
+| `Push_target_uses_the_owner_and_the_token` | the user name is `test` and the password is the GitHub token |
+| `Push_target_text_hides_the_token` | the text of the `RemoteTarget` does not contain the token |
+
+The two pull request calls have no automated test, because they talk to GitHub.

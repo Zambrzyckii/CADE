@@ -1,6 +1,4 @@
-using System.Globalization;
 using Cade.Adapters.ClaudeCode;
-using Cade.Adapters.GitHub;
 using Cade.Adapters.Local.Runs;
 using Cade.Application.Agents;
 using Cade.Application.Delivery;
@@ -16,7 +14,6 @@ using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 using Cade.Worker.CommandLine;
 using Cade.Worker.Config;
-using Cade.Worker.Delivery;
 using Microsoft.Extensions.Options;
 
 namespace Cade.Worker.Runs;
@@ -75,10 +72,9 @@ internal sealed class RunOnce(RunOnceContext context)
         try
         {
             Directory.CreateDirectory(runDirectory);
-            var cloneUrl = string.Format(CultureInfo.InvariantCulture, context.Options.CloneUrlTemplate, p.Repository.ToString());
             var branch = AgentBranch.For(p.Task.Id);
             workspace = await context.WorkspaceStore.CreateAsync(
-                new WorkspaceRequest(runId, p.Repository, RemoteUrl.Parse(cloneUrl), p.BaseBranch, branch), ct);
+                new WorkspaceRequest(runId, p.Repository, context.RepositoryHost.CloneUrl(p.Repository), p.BaseBranch, branch), ct);
             var prompt = p.PromptTemplate.Render(new TaskPrompt(p.Repository, branch, p.ProjectInstructions, p.Task));
 
             agent = await NewAgentRunner().RunAsync(
@@ -87,7 +83,7 @@ internal sealed class RunOnce(RunOnceContext context)
                     p.Secrets, ImageReference.Parse(context.Options.Image)),
                 ct);
 
-            record = await DeliverAsync(p, workspace, agent, branch, cloneUrl, Record, ct);
+            record = await DeliverAsync(p, workspace, agent, branch, Record, ct);
         }
         catch (Exception exception)
         {
@@ -117,7 +113,7 @@ internal sealed class RunOnce(RunOnceContext context)
     }
 
     private async Task<RunRecord> DeliverAsync(
-        Prepared p, Workspace workspace, AgentTelemetry agent, AgentBranch branch, string cloneUrl, RecordFor record, CancellationToken ct)
+        Prepared p, Workspace workspace, AgentTelemetry agent, AgentBranch branch, RecordFor record, CancellationToken ct)
     {
         if (agent.Termination == Termination.TimedOut)
         {
@@ -141,14 +137,12 @@ internal sealed class RunOnce(RunOnceContext context)
             return record(RunOutcome.OrchestratorError, error: $"secret found in commit: {needle.Label}");
         }
 
-        var target = new RemoteTarget(
-            RemoteUrl.Parse(cloneUrl), new RemoteCredentials(p.Repository.Owner, p.Secrets.Get(GitHubSecretKeys.Token)));
-        await context.Git.PushBranchAsync(workspace, target, ct);
+        await context.Git.PushBranchAsync(workspace, context.RepositoryHost.PushTarget(p.Repository, p.Secrets), ct);
 
         var interim = record(RunOutcome.PullRequestOpened);
-        var draft = new PullRequestDraft(
-            p.Repository.Owner, p.Repository.Name, branch.Value, p.BaseBranch.Value, p.Task.Title.Value, PullRequestBody.Build(p.Task, interim));
-        var pullRequest = await context.OpenerFor(p.Secrets.Get(GitHubSecretKeys.Token).Value).OpenOrReuseAsync(draft, ct);
+        var draft = new PullRequestDraft(p.Repository, branch, p.BaseBranch, p.Task.Title, PullRequestBody.Build(p.Task, interim));
+        var pullRequest = await context.RepositoryHost.FindOpenPullRequestAsync(draft, p.Secrets, ct)
+            ?? await context.RepositoryHost.CreatePullRequestAsync(draft, p.Secrets, ct);
 
         context.WorkspaceStore.Discard(workspace);
         return record(RunOutcome.PullRequestOpened, pullRequest);

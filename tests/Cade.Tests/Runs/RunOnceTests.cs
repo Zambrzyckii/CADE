@@ -42,11 +42,11 @@ public sealed class RunOnceTests : IDisposable
 
         Assert.Equal(RunOutcome.PullRequestOpened, record.Outcome);
         Assert.Equal(new Uri("https://example.invalid/pr/1"), record.PullRequest);
-        var draft = Assert.Single(_fixture.Opener.Drafts);
-        Assert.Equal(AgentBranch, draft.Head);
-        Assert.Equal("main", draft.Base);
-        Assert.Equal(RunOnceFixture.TaskTitle, draft.Title);
-        Assert.Equal([RunOnceFixture.GitHubToken], _fixture.OpenerTokens);
+        var draft = Assert.Single(_fixture.Host.Created);
+        Assert.Equal(AgentBranch, draft.Head.Value);
+        Assert.Equal("main", draft.Base.Value);
+        Assert.Equal(RunOnceFixture.TaskTitle, draft.Title.Value);
+        Assert.Equal([RunOnceFixture.GitHubToken], _fixture.Host.CreateTokens);
 
         using (var source = new Repository(_remote.Path))
         {
@@ -69,7 +69,7 @@ public sealed class RunOnceTests : IDisposable
         var record = await Run("nochange");
 
         Assert.Equal(RunOutcome.NoChanges, record.Outcome);
-        Assert.Empty(_fixture.Opener.Drafts);
+        Assert.Empty(_fixture.Host.Created);
         Assert.False(SourceHasAgentBranch());
         Assert.False(Directory.Exists(Path.Combine(_fixture.Layout.Workspaces, record.RunId)));
     }
@@ -81,7 +81,7 @@ public sealed class RunOnceTests : IDisposable
 
         Assert.Equal(RunOutcome.AgentFailed, record.Outcome);
         Assert.Equal(1, record.ExitCode);
-        Assert.Empty(_fixture.Opener.Drafts);
+        Assert.Empty(_fixture.Host.Created);
         AssertWorkspaceKeptWithGitHidden(record);
         Assert.True(File.Exists(Path.Combine(_fixture.RunDirectory(record), RunRecordStore.FileName)));
     }
@@ -94,7 +94,7 @@ public sealed class RunOnceTests : IDisposable
         Assert.Equal(RunOutcome.OrchestratorError, record.Outcome);
         Assert.Contains("CLAUDE_CODE_OAUTH_TOKEN", record.Error);
         Assert.DoesNotContain(RunOnceFixture.ClaudeToken, record.Error);
-        Assert.Empty(_fixture.Opener.Drafts);
+        Assert.Empty(_fixture.Host.Created);
         Assert.False(SourceHasAgentBranch());
         AssertWorkspaceKeptWithGitHidden(record);
     }

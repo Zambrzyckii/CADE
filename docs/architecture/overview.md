@@ -86,7 +86,7 @@ tool call count. See [Agent run](agent-run.md).
 
 **Commit, push and pull request.** These run only after the container is gone, because the agent can write the
 workspace's `.git`. `IWorkspaceGit.CommitChanges` makes the one commit, `FindSecret` checks it,
-`PushBranchAsync` publishes `agent/<id>` and the opener returns the URL of the pull request. See
+`PushBranchAsync` publishes `agent/<id>`. `IRepositoryHost` finds an open pull request for the branch or creates one, and returns its URL. See
 [Git delivery](git-delivery.md).
 
 **Run record.** `RunRecordStore.Write` stores `record.json` in `<DataRoot>/runs/<runId>/`, next to `transcript.jsonl`
@@ -129,7 +129,7 @@ shows the output.
 `tests/Cade.Tests/Runs/RunOnceGuardTests.cs` uses `SpyRuntime`, which throws when a container is started, so it needs
 no Docker. `tests/Cade.Tests/Runs/RunOnceTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
 `cade/fake-claude:test`. It pushes to a bare repository in a temporary directory and opens no real pull request,
-because `RecordingOpener` stands in for GitHub. Both classes share `RunOnceFixture`, which is declared in
+because `FakeRepositoryHost` stands in for GitHub. Both classes share `RunOnceFixture`, which is declared in
 `RunOnceGuardTests.cs`.
 
 | Test | What it proves |

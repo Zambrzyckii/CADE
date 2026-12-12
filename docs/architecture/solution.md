@@ -110,6 +110,6 @@ fails. A new technology package needs an owning adapter row and one `InlineData`
 changes, never to make a build pass.
 
 `ProjectRules.WorkerTransitional` is the one temporary allowance. It lets the compiled `Cade.Worker` reference
-`Docker.DotNet`, `LibGit2Sharp` and `Octokit`. The Worker code uses Docker.DotNet in `Program.cs` and Octokit in
-`GitHubPullRequestOpener`, and none of it uses LibGit2Sharp any more. Like the
+`Docker.DotNet`, `LibGit2Sharp` and `Octokit`. The Worker code uses Docker.DotNet in `Program.cs`, and none of it
+uses LibGit2Sharp or Octokit any more. Like the
 `Cade.Worker` entry of `InternalsVisibleTo`, it goes away when that code lives in the adapters.
