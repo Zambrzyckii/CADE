@@ -97,7 +97,7 @@ pulls the image when it is missing, and `scripts/build-test-images.sh` also pull
 | `ScriptedSandboxRuntime` | An `ISandboxRuntime` named `scripted` that plays a scenario of `fake-claude.sh` in process, see [Run scenarios](#run-scenarios) |
 | `CommandLineFixture` | The driver of the command line tests, see [Command line](#command-line) |
 | `RunScenario`, `ScenarioResult`, `WorkspaceState` | The driver of the run scenarios, see [Run scenarios](#run-scenarios) |
-| `FakeRepositoryHost` | An `IRepositoryHost` over a remote path given to its constructor. `CloneUrl` and `PushTarget` return that path with no credentials. `FindOpenPullRequestAsync` returns `ExistingPullRequest`, which is `null` by default. `CreatePullRequestAsync` keeps the draft in `Created` and the GitHub token it received in `CreateTokens`, and returns `https://example.invalid/pr/1`, so a test needs no GitHub |
+| `FakeRepositoryHost` | An `IRepositoryHost` over a remote path given to its constructor. `CloneUrl` and `PushTarget` return that path with no credentials. `FindOpenPullRequestAsync` returns `ExistingPullRequest`, which is `null` by default, or throws `LookupFailure` when that is set. `CreatePullRequestAsync` keeps the draft in `Created` and the GitHub token it received in `CreateTokens`, and returns `https://example.invalid/pr/1`, so a test needs no GitHub |
 
 Every Docker test that starts a container names `cade-run-<run id>`, which `SandboxName.For` builds. The run id is
 `<task id>-<UTC yyyyMMddHHmmss>`. The task id is `t<guid>` in `DockerSandboxRuntimeTests`, `r<guid>` in
@@ -242,6 +242,7 @@ is a copy of the one in `Program.cs`, so a new module needs a line in both.
 | `InProcess()`, `InDocker()` | A `ScriptedSandboxRuntime` with no Docker, or `DockerSandboxRuntime` with `ClaudeCodeCli` on the image `cade/fake-claude:test` |
 | `AgentEditsTheReadme()`, `AgentChangesNothing()`, `AgentFails()`, `AgentNeverFinishes()`, `AgentCommitsTheClaudeToken()` | The agent scenarios `success`, `nochange`, `fail`, `hang` and `leak`. `AgentNeverFinishes` sets a timeout of one second, or the number of seconds it is given. In Docker each method commits `.cade-fake-script` to the seed |
 | `PullRequestIsAlreadyOpen(url)` | `FakeRepositoryHost` finds an open pull request with that URL |
+| `PullRequestLookupFails(exception)` | `FakeRepositoryHost` throws that exception when the pipeline looks for an open pull request |
 | `WorkspaceCannotBeCreated`, `WorkspaceCannotBeHidden`, `WorkspaceCannotBeDeleted` | The real `IWorkspaceStore` is wrapped in a decorator that fails only `CreateAsync`, `Retain` or `Discard` with the given message |
 | `CancelledAfterTheWorkspaceIsCreated` | The same decorator cancels the token source of the run right after `CreateAsync` returns, so the run is cancelled between two steps |
 | `WithRuntime`, `WithSecrets`, `ForRepository`, `GitIdentityIsMissing` | Used by `RunPreparationTests` to swap in `SpyRuntime`, write another secrets file, ask for another repository or make the commit author source throw `InvalidInputException` with the given message |

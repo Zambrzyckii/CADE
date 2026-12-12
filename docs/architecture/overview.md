@@ -228,6 +228,7 @@ directory and opens no real pull request, because `FakeRepositoryHost` stands in
 | `A_run_whose_workspace_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome and the pull request URL stay, the record says why the workspace is still there and its `.git` is renamed to `.git.untrusted` |
 | `A_cancelled_run_removes_its_sandbox_and_keeps_its_workspace_with_git_hidden` | a cancel after the first line of agent output removes the container and keeps the workspace with `.git` renamed. The outcome is `Cancelled` |
 | `A_run_cancelled_between_steps_starts_no_further_step` | a cancel right after the workspace is created gives `Cancelled` with no error text, no container is started and the workspace is kept with `.git` renamed |
+| `A_cancel_exception_without_a_cancel_request_is_an_orchestrator_error` | a `TaskCanceledException` thrown by the pull request lookup while the run token is not cancelled gives `OrchestratorError` with the exception message in the record, not `Cancelled` |
 | `Fake_success_ends_with_a_pull_request_and_a_record` | the Docker run of the first scenario, with the same checks |
 | `Agent_without_changes_opens_no_pull_request` | the Docker run of the no change scenario |
 | `Failed_agent_keeps_workspace_and_records_AgentFailed` | the Docker run of the failing agent |

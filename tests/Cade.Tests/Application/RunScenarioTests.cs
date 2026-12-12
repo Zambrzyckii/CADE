@@ -204,4 +204,16 @@ public sealed class RunScenarioTests
         Assert.Empty(scenario.Host.Created);
         Assert.False(run.RemoteHasAgentBranch);
     }
+
+    [Fact]
+    public async Task A_cancel_exception_without_a_cancel_request_is_an_orchestrator_error()
+    {
+        var timeout = new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.");
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme().PullRequestLookupFails(timeout);
+
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(RunOutcome.OrchestratorError, run.Outcome);
+        Assert.Contains(timeout.Message, run.Record.Error);
+    }
 }

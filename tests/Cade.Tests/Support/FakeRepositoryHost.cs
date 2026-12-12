@@ -13,6 +13,8 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
 
     public Uri? ExistingPullRequest { get; set; }
 
+    public Exception? LookupFailure { get; set; }
+
     public IReadOnlyList<PullRequestDraft> Created => _created;
 
     public IReadOnlyList<string> CreateTokens => _createTokens;
@@ -22,7 +24,7 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     public RemoteTarget PushTarget(RepositoryId repository, SecretSet secrets) => new(CloneUrl(repository), null);
 
     public Task<Uri?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct) =>
-        Task.FromResult(ExistingPullRequest);
+        LookupFailure is null ? Task.FromResult(ExistingPullRequest) : Task.FromException<Uri?>(LookupFailure);
 
     public Task<Uri> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
     {

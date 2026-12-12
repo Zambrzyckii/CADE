@@ -111,6 +111,12 @@ internal sealed class RunScenario : IAsyncDisposable
         return this;
     }
 
+    public RunScenario PullRequestLookupFails(Exception exception)
+    {
+        Host.LookupFailure = exception;
+        return this;
+    }
+
     public RunScenario WorkspaceCannotBeCreated(string message)
     {
         _createFailure = message;
