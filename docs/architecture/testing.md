@@ -9,14 +9,15 @@ Docker tests need on the machine.
 
 `tests/Cade.Tests` is one xUnit v3 project that runs on the Microsoft.Testing.Platform runner, which
 `global.json` selects. The test project is an executable, as the test project of Claushh. The folders mirror the
-folders of `src/Cade.Worker`, so `Sandbox/DockerSandboxRuntimeTests.cs` tests `src/Cade.Worker/Sandbox`. Seven folders
+folders of `src/Cade.Worker`, so `Agent/AgentRunnerTests.cs` tests `src/Cade.Worker/Agent`. Eight folders
 are the exceptions.
 
 | Folder | Tests |
 |---|---|
 | `Domain` | `src/Cade.Domain`, the identifiers, the task spec and the secret types. The tests need no file, no Docker and no network |
-| `Application` | `src/Cade.Application`. It holds `SecretScanPolicyTests` |
+| `Application` | `src/Cade.Application`. It holds `SecretScanPolicyTests`, `ImageReferenceTests` and `SandboxNameTests` |
 | `Adapters/ClaudeCode` | `src/Cade.Adapters.ClaudeCode`. It holds `ClaudeCodeCliTests`, which cover the command line and the parser, and `RecordedRunTests`, which parse the recording in `Recordings/first-real-run.jsonl`. The test project copies `Adapters/ClaudeCode/Recordings/*.jsonl` to its output. Neither class needs Docker |
+| `Adapters/Docker` | `src/Cade.Adapters.Docker`. `DockerContainerFactoryTests` and `ProxyEnvironmentTests` need no Docker and carry no trait. `DockerSandboxRuntimeTests` runs real containers and carries the Docker trait |
 | `Adapters/Local` | `src/Cade.Adapters.Local`. It holds `SecretsFileStoreTests`, which read secrets files from a temporary directory |
 | `Worker` | `src/Cade.Worker/CommandLine`. It holds `TaskFileTests`, which read task files from a temporary directory |
 | `Shared` | no worker code. It holds `SharedValuesTests` |
@@ -35,7 +36,7 @@ Run these from the repository root.
 
 ```bash
 dotnet test
-dotnet test --filter-class "Cade.Tests.Sandbox.DockerSandboxRuntimeTests"
+dotnet test --filter-class "Cade.Tests.Adapters.Docker.DockerSandboxRuntimeTests"
 dotnet test --filter-trait "Category=Docker"
 dotnet test --filter-not-trait "Category=Docker"
 ```
@@ -75,12 +76,14 @@ pulls the image when it is missing, and `scripts/build-test-images.sh` also pull
 | `HostIds` | `Uid` and `Gid` of the test process, read from `/proc/self/status`, for tests that compare them with the user inside the sandbox image |
 | `FixedClock` | A `TimeProvider` whose `GetUtcNow()` returns the value given to its constructor, so a test controls the time |
 | `TempDir` | A directory `cade-test-<guid>` in the system temp directory, deleted on `Dispose` |
-| `SpyRuntime` | An `ISandboxRuntime` that records the name of every call and throws `InvalidOperationException` on each one. `StartCalls` counts the starts, so a test proves that no container was started |
+| `SpyRuntime` | An `ISandboxRuntime` named `spy`. It records the name of every call and throws `InvalidOperationException` on each one, except `ResolveImageAsync`, which returns the image id `sha256:spy` and is not counted as a start. `StartCalls` counts the starts, so a test proves that no container was started |
 | `RecordingOpener` | An `IPullRequestOpener` that keeps every `PullRequestDraft` it receives in `Drafts` and returns `https://example.invalid/pr/1`, so a test needs no GitHub |
 
-A Docker test names its container `cade-test-<guid>` and removes it in a `finally` block, so a failed assertion
-leaves nothing behind. `AgentRunnerTests` and `RunOnceTests` are the exception, because `AgentRunner` names the
-container `cade-run-<run id>` and removes it itself. In `RunOnceTests` the run id is `<task id>-<UTC yyyyMMddHHmmss>`.
+Every Docker test that starts a container names `cade-run-<run id>`, which `SandboxName.For` builds. The run id is
+`<task id>-<UTC yyyyMMddHHmmss>`. The task id is `t<guid>` in `DockerSandboxRuntimeTests`, `r<guid>` in
+`AgentRunnerTests` and the id of the task file in `RunOnceTests`. `DockerSandboxRuntimeTests` removes its container in a
+`finally` block, so a failed assertion leaves nothing behind. In `AgentRunnerTests` and `RunOnceTests`, `AgentRunner`
+removes the container itself.
 
 ### Architecture
 
@@ -191,7 +194,6 @@ Engine of the runner. On the development PC the check was verified with Docker 2
 - A missing image or network fails the test with the message from `Require` and not with a Docker error from
   inside the test.
 - A Docker daemon that is not reachable fails the first Docker call of the test with an `HttpRequestException`.
-- A test that is killed before its `finally` block can leave a container named `cade-test-<guid>`, and an
-  `AgentRunnerTests` or `RunOnceTests` test that is killed can leave one named `cade-run-r<guid>` or
-  `cade-run-<task id>-<timestamp>`. List them with
-  `docker ps -a --filter name=cade-test-` or `docker ps -a --filter name=cade-run-` and remove them by name.
+- A Docker test that is killed before its container is removed can leave one named `cade-run-t<guid>-<timestamp>`,
+  `cade-run-r<guid>-<timestamp>` or `cade-run-<task id>-<timestamp>`. List them with
+  `docker ps -a --filter name=cade-run-` and remove them by name.

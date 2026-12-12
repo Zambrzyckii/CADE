@@ -1,7 +1,10 @@
 using Cade.Adapters.ClaudeCode;
+using Cade.Application.Ports;
+using Cade.Application.Sandbox;
+using Cade.Domain.Runs;
+using Cade.Domain.Tasks;
 using Cade.Worker.Agent;
 using Cade.Worker.Git;
-using Cade.Worker.Sandbox;
 
 namespace Cade.Tests.Agent;
 
@@ -21,7 +24,7 @@ public sealed class AgentRunnerCleanupTests : IDisposable
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(Request("r1"), cts.Token));
 
-        Assert.Equal(["cade-run-r1"], runtime.Removed);
+        Assert.Equal([ExpectedName("r1")], runtime.Removed);
         Assert.False(runtime.RemoveTokenWasCancelled);
     }
 
@@ -35,7 +38,7 @@ public sealed class AgentRunnerCleanupTests : IDisposable
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(Request("r2"), cts.Token));
 
-        Assert.Equal(["cade-run-r2"], runtime.Removed);
+        Assert.Equal([ExpectedName("r2")], runtime.Removed);
     }
 
     [Fact]
@@ -47,12 +50,17 @@ public sealed class AgentRunnerCleanupTests : IDisposable
         await Assert.ThrowsAsync<IOException>(() => runner.RunAsync(Request("r3"), CancellationToken.None));
     }
 
-    private AgentRunRequest Request(string runId) => new(
-        runId, "Do the thing.", new Workspace("/nonexistent", "agent/t1", "abc", runId, "t1"), "test-token",
+    private static RunId RunFor(string task) =>
+        RunId.For(TaskId.Parse(task), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
+
+    private static string ExpectedName(string task) => "cade-run-" + RunFor(task).Value;
+
+    private AgentRunRequest Request(string task) => new(
+        RunFor(task), "Do the thing.", new Workspace("/nonexistent", "agent/t1", "abc", RunFor(task).Value, "t1"), "test-token",
         Path.Combine(_output.Path, "transcript.jsonl"), Path.Combine(_output.Path, "stderr.log"));
 
     private static AgentRunnerOptions Options(TimeSpan? timeout = null) => new(
-        TestImages.FakeClaude, "cade-sandbox", "http://cade-proxy:3128", "/nonexistent", "claude-sonnet-5-5",
+        TestImages.FakeClaude, "/nonexistent", "claude-sonnet-5-5",
         30, 2m, 536870912, 1, timeout ?? TimeSpan.FromSeconds(60));
 
     private sealed class CancelledCreateRuntime : ISandboxRuntime
@@ -65,7 +73,12 @@ public sealed class AgentRunnerCleanupTests : IDisposable
 
         public bool WaitForCancellation { get; init; }
 
-        public async Task<SandboxHandle> StartAsync(SandboxSpec spec, CancellationToken ct)
+        public string Name => "cancelled-create";
+
+        public Task<SandboxImage> ResolveImageAsync(ImageReference image, CancellationToken ct) =>
+            throw new InvalidOperationException("Nothing is resolved.");
+
+        public async Task StartAsync(SandboxSpec spec, CancellationToken ct)
         {
             if (WaitForCancellation)
             {
@@ -76,15 +89,15 @@ public sealed class AgentRunnerCleanupTests : IDisposable
             throw new InvalidOperationException("The token should have been cancelled.");
         }
 
-        public IAsyncEnumerable<OutputLine> ReadOutputAsync(SandboxHandle handle, CancellationToken ct) =>
+        public IAsyncEnumerable<OutputLine> ReadOutputAsync(SandboxName name, CancellationToken ct) =>
             throw new InvalidOperationException("Nothing started.");
 
-        public Task<SandboxExit> WaitAsync(SandboxHandle handle, CancellationToken ct) =>
+        public Task<long> WaitAsync(SandboxName name, CancellationToken ct) =>
             throw new InvalidOperationException("Nothing started.");
 
-        public Task RemoveAsync(SandboxHandle handle, CancellationToken ct)
+        public Task RemoveAsync(SandboxName name, CancellationToken ct)
         {
-            Removed.Add(handle.ContainerId);
+            Removed.Add(name.Value);
             RemoveTokenWasCancelled = ct.IsCancellationRequested;
             return FailRemoval ? Task.FromException(new IOException("The Docker socket is gone.")) : Task.CompletedTask;
         }

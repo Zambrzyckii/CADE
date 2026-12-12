@@ -1,8 +1,9 @@
 using System.Runtime.Versioning;
+using Cade.Adapters.Docker;
 using Cade.Worker.Runs;
-using Cade.Worker.Sandbox;
 using Docker.DotNet;
 using LibGit2Sharp;
+using Microsoft.Extensions.Options;
 
 namespace Cade.Tests.Runs;
 
@@ -19,7 +20,11 @@ public sealed class RunOnceTests : IDisposable
 
     public RunOnceTests()
     {
-        _fixture = new RunOnceFixture(new DockerSandboxRuntime(_docker), _remote.Path);
+        _fixture = new RunOnceFixture(
+            new DockerSandboxRuntime(
+                _docker,
+                Options.Create(new DockerSandboxOptions { Network = DockerTestEnvironment.SandboxNetwork, ProxyUrl = "http://cade-proxy:3128" })),
+            _remote.Path);
     }
 
     public void Dispose()

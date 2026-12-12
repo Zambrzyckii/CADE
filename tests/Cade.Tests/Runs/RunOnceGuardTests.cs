@@ -2,10 +2,10 @@ using System.Runtime.Versioning;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local.Secrets;
+using Cade.Application.Ports;
 using Cade.Domain.Errors;
 using Cade.Worker.Config;
 using Cade.Worker.Runs;
-using Cade.Worker.Sandbox;
 using LibGit2Sharp;
 
 namespace Cade.Tests.Runs;
@@ -65,7 +65,6 @@ internal sealed class RunOnceFixture : IDisposable
                 return Opener;
             },
             when => new Signature("Owner", "owner@example.invalid", when),
-            (_, _) => Task.FromResult("sha256:test"),
             new FixedClock(Now)));
     }
 

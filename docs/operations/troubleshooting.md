@@ -110,7 +110,7 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Symptom: `StartContainerAsync` throws because the network `cade-sandbox` does not exist, and the container is already
   created. Its name stays taken and the caller has no handle to remove it.
 - Fix: `DockerSandboxRuntime.StartAsync` removes the container and rethrows when the start fails
-  (`src/Cade.Worker/Sandbox/DockerSandboxRuntime.cs`). Start the proxy first with
+  (`src/Cade.Adapters.Docker/DockerSandboxRuntime.cs`). Start the proxy first with
   `docker compose -f deploy/compose.yaml up -d`, which creates the network. See [Sandbox runtime](../architecture/sandbox-runtime.md).
 
 ### NuGet restore floods the proxy log with denied requests

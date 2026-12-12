@@ -2,6 +2,7 @@ using System.Globalization;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.GitHub;
 using Cade.Application.Delivery;
+using Cade.Application.Sandbox;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
@@ -19,7 +20,6 @@ public sealed class RunOnce(RunOnceContext context)
 {
     private const string TranscriptFile = "transcript.jsonl";
     private const string StderrFile = "stderr.log";
-    private const string RuntimeName = "docker";
 
     private delegate RunRecord RecordFor(RunOutcome outcome, Uri? pullRequest = null, string? error = null);
 
@@ -42,10 +42,10 @@ public sealed class RunOnce(RunOnceContext context)
         var projectInstructions = ReadHarnessFile(Path.Combine(context.Paths.HarnessPath, "projects", repository.Name.ToLowerInvariant(), "CLAUDE.md"));
         var promptTemplate = ReadHarnessFile(Path.Combine(context.Paths.HarnessPath, "prompts", "task.md"));
         var snapshot = HarnessSnapshot.Take(context.Paths.HarnessPath);
-        var imageId = await context.ImageIdOf(context.Options.Image, ct);
+        var image = await context.Runtime.ResolveImageAsync(ImageReference.Parse(context.Options.Image), ct);
 
         return await RunAsync(
-            new Prepared(task, secrets, repository, baseBranch, projectInstructions, promptTemplate, snapshot, imageId), ct);
+            new Prepared(task, secrets, repository, baseBranch, projectInstructions, promptTemplate, snapshot, image.Id), ct);
     }
 
     private async Task<RunRecord> RunAsync(Prepared p, CancellationToken ct)
@@ -62,7 +62,7 @@ public sealed class RunOnce(RunOnceContext context)
             p.Snapshot.RepoCommit, p.Snapshot.RepoDirty, p.Snapshot.HarnessTree, p.Snapshot.HarnessDirty,
             agent?.Session?.CliVersion ?? ImageTag(context.Options.Image),
             agent?.Session?.Model ?? context.Options.Model,
-            p.ImageId, RuntimeName,
+            p.ImageId, context.Runtime.Name,
             agent?.Session?.SessionId, agent?.Finished?.Subtype, agent?.Finished?.IsError,
             agent?.Finished?.NumTurns, agent?.Finished?.TotalCostUsd, agent?.ToolCalls ?? 0,
             agent?.ExitCode, startedAt, context.Clock.GetElapsedTime(started),
@@ -86,7 +86,7 @@ public sealed class RunOnce(RunOnceContext context)
 
             agent = await new AgentRunner(context.Runtime, new ClaudeCodeCli(), AgentOptions(), context.Clock).RunAsync(
                 new AgentRunRequest(
-                    runId.Value, prompt, workspace, p.Secrets.Get(ClaudeCodeSecretKeys.OAuthToken).Value,
+                    runId, prompt, workspace, p.Secrets.Get(ClaudeCodeSecretKeys.OAuthToken).Value,
                     Path.Combine(runDirectory, TranscriptFile), Path.Combine(runDirectory, StderrFile)),
                 ct);
 
@@ -163,8 +163,6 @@ public sealed class RunOnce(RunOnceContext context)
 
     private AgentRunnerOptions AgentOptions() => new(
         context.Options.Image,
-        context.Options.Network,
-        context.Options.ProxyUrl,
         context.Paths.HarnessPath,
         context.Options.Model,
         context.Options.MaxTurns,

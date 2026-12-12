@@ -1,8 +1,11 @@
 using Cade.Adapters.ClaudeCode;
+using Cade.Adapters.Docker;
+using Cade.Domain.Runs;
+using Cade.Domain.Tasks;
 using Cade.Worker.Agent;
 using Cade.Worker.Git;
-using Cade.Worker.Sandbox;
 using Docker.DotNet;
+using Microsoft.Extensions.Options;
 
 namespace Cade.Tests.Agent;
 
@@ -14,13 +17,14 @@ public sealed class AgentRunnerTests : IDisposable
     private readonly TempDir _workspaces = new();
     private readonly TempDir _harness = new();
     private readonly TempDir _output = new();
-    private readonly string _runId = "r" + Guid.NewGuid().ToString("N");
+    private readonly RunId _run = RunId.For(
+        TaskId.Parse("r" + Guid.NewGuid().ToString("N")), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
     private readonly Workspace _workspace;
 
     public AgentRunnerTests()
     {
         var mirrorPath = new RepoMirror(_mirrors.Path).EnsureUpToDate(_source.Path, "acme/widgets");
-        _workspace = Workspaces.Create(mirrorPath, _workspaces.Path, "t1", "main", _runId);
+        _workspace = Workspaces.Create(mirrorPath, _workspaces.Path, "t1", "main", _run.Value);
     }
 
     public void Dispose()
@@ -92,7 +96,7 @@ public sealed class AgentRunnerTests : IDisposable
         Assert.Null(result.ExitCode);
         Assert.NotNull(result.Session);
         await Assert.ThrowsAsync<DockerContainerNotFoundException>(
-            () => docker.Containers.InspectContainerAsync("cade-run-" + _runId));
+            () => docker.Containers.InspectContainerAsync("cade-run-" + _run.Value));
     }
 
     [Fact]
@@ -105,7 +109,7 @@ public sealed class AgentRunnerTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Run("hang", ct: cts.Token));
 
         await Assert.ThrowsAsync<DockerContainerNotFoundException>(
-            () => docker.Containers.InspectContainerAsync("cade-run-" + _runId));
+            () => docker.Containers.InspectContainerAsync("cade-run-" + _run.Value));
     }
 
     [Fact]
@@ -124,8 +128,6 @@ public sealed class AgentRunnerTests : IDisposable
         using var docker = new DockerClientBuilder().Build();
         var options = new AgentRunnerOptions(
             Image: TestImages.FakeClaude,
-            Network: DockerTestEnvironment.SandboxNetwork,
-            ProxyUrl: "http://cade-proxy:3128",
             HarnessHostPath: _harness.Path,
             Model: "claude-sonnet-5-5",
             MaxTurns: 30,
@@ -133,12 +135,18 @@ public sealed class AgentRunnerTests : IDisposable
             MemoryBytes: 536870912,
             Cpus: 1,
             Timeout: timeout ?? TimeSpan.FromSeconds(60));
-        var runner = new AgentRunner(new DockerSandboxRuntime(docker), new ClaudeCodeCli(), options, TimeProvider.System);
+        var runner = new AgentRunner(
+            new DockerSandboxRuntime(
+                docker,
+                Options.Create(new DockerSandboxOptions { Network = DockerTestEnvironment.SandboxNetwork, ProxyUrl = "http://cade-proxy:3128" })),
+            new ClaudeCodeCli(),
+            options,
+            TimeProvider.System);
         Directory.CreateDirectory(Path.GetDirectoryName(FakeFile("script"))!);
         File.WriteAllText(FakeFile("script"), scenario);
 
         return await runner.RunAsync(
-            new AgentRunRequest(_runId, "Do the thing.", _workspace, "test-token", TranscriptPath, StderrPath),
+            new AgentRunRequest(_run, "Do the thing.", _workspace, "test-token", TranscriptPath, StderrPath),
             ct);
     }
 }

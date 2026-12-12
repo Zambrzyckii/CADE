@@ -7,10 +7,11 @@ references nothing. `Cade.Application` holds the core and references the domain.
 technology, and `Cade.Worker` is the host that references the core and the adapters. The split keeps each technology
 in one place and lets a test check the dependency rules instead of review alone.
 
-`Cade.Domain` holds the value objects for task, repository, branch and run identity, the task spec parser and the
-secret types. `Cade.Application` holds the secret port and the secret scan policy, and the adapters for Claude Code,
-the local machine and GitHub hold the secrets file store and the secret keys. `Cade.Adapters.Docker` contains no code
-yet. The rest of today's code is still in `src/Cade.Worker`, and the other pages describe it there.
+`Cade.Domain` holds the value objects for task, repository, branch and run identity, the workspace location, the task
+spec parser and the secret types. `Cade.Application` holds the secret, agent and sandbox ports, the sandbox spec and the secret scan
+policy. The adapters for Claude Code, the local machine, Docker and GitHub hold the agent command and parser, the
+secrets file store, the Docker sandbox runtime and the secret keys. The rest of today's code is still in
+`src/Cade.Worker`, and the other pages describe it there.
 
 ## How it works
 

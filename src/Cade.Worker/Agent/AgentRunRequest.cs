@@ -1,9 +1,10 @@
+using Cade.Domain.Runs;
 using Cade.Worker.Git;
 
 namespace Cade.Worker.Agent;
 
 public sealed record AgentRunRequest(
-    string RunId,
+    RunId RunId,
     string Prompt,
     Workspace Workspace,
     string OAuthToken,

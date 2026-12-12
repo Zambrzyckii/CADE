@@ -1,16 +1,17 @@
 using System.Runtime.InteropServices;
 using Cade.Adapters.ClaudeCode;
+using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local.Secrets;
 using Cade.Worker.Config;
 using Cade.Worker.Delivery;
 using Cade.Worker.Git;
 using Cade.Worker.Runs;
-using Cade.Worker.Sandbox;
 using Docker.DotNet;
 using LibGit2Sharp;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 const string Usage = "usage: cade run-once --repo <owner/name> --task <file> --base <branch>";
 
@@ -61,12 +62,11 @@ try
         options,
         paths,
         new SecretsFileStore(paths.SecretsFile, [new(ClaudeCodeSecretKeys.OAuthToken), new(GitHubSecretKeys.Token)]),
-        new DockerSandboxRuntime(docker),
+        new DockerSandboxRuntime(docker, Options.Create(new DockerSandboxOptions { Network = options.Network, ProxyUrl = options.ProxyUrl })),
         token => new GitHubPullRequestOpener(token),
         when => GitIdentity.Read(
             Repository.Discover(paths.HarnessPath) ?? throw new InvalidOperationException($"'{paths.HarnessPath}' is not inside a git repository."),
             when),
-        async (name, ct) => (await docker.Images.InspectImageAsync(name, ct)).ID,
         TimeProvider.System);
 
     var record = await new RunOnce(context).ExecuteAsync(request, cancellation.Token);

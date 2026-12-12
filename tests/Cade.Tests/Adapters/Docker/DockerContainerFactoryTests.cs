@@ -1,0 +1,108 @@
+using Cade.Adapters.Docker;
+using Cade.Application.Sandbox;
+using Cade.Domain.Runs;
+using Cade.Domain.Tasks;
+using Cade.Domain.Workspaces;
+
+namespace Cade.Tests.Adapters.Docker;
+
+public sealed class DockerContainerFactoryTests
+{
+    private static readonly RunId Run = RunId.For(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
+
+    private static readonly DockerSandboxOptions Options = new() { Network = "cade-sandbox", ProxyUrl = "http://cade-proxy:3128" };
+
+    [Fact]
+    public void Binds_the_workspace_writable_and_the_harness_read_only()
+    {
+        var parameters = DockerContainerFactory.Create(Spec(harness: new HarnessLocation("/srv/harness")), Options);
+
+        Assert.NotNull(parameters.HostConfig);
+        Assert.Equal(["/data/ws:/workspace:rw", "/srv/harness:/harness:ro"], parameters.HostConfig.Binds);
+    }
+
+    [Fact]
+    public void Omits_the_harness_bind_without_a_harness()
+    {
+        var parameters = DockerContainerFactory.Create(Spec(), Options);
+
+        Assert.NotNull(parameters.HostConfig);
+        Assert.Equal(["/data/ws:/workspace:rw"], parameters.HostConfig.Binds);
+    }
+
+    [Fact]
+    public void Sets_the_role_and_run_labels()
+    {
+        var parameters = DockerContainerFactory.Create(Spec(), Options);
+
+        Assert.Equal("cade-run-" + Run.Value, parameters.Name);
+        Assert.NotNull(parameters.Labels);
+        Assert.Equal("sandbox", parameters.Labels["cade.role"]);
+        Assert.Equal(Run.Value, parameters.Labels["cade.run-id"]);
+        Assert.Equal(2, parameters.Labels.Count);
+    }
+
+    [Fact]
+    public void Adds_the_proxy_variables_to_the_command_environment()
+    {
+        var parameters = DockerContainerFactory.Create(
+            Spec(environment: new Dictionary<string, string> { ["CLAUDE_CODE_OAUTH_TOKEN"] = "test-claude-token" }), Options);
+
+        Assert.NotNull(parameters.Env);
+        Assert.Equal(
+            new HashSet<string>
+            {
+                "CLAUDE_CODE_OAUTH_TOKEN=test-claude-token",
+                "HTTPS_PROXY=http://cade-proxy:3128",
+                "HTTP_PROXY=http://cade-proxy:3128",
+                "https_proxy=http://cade-proxy:3128",
+                "http_proxy=http://cade-proxy:3128",
+                "NO_PROXY=localhost,127.0.0.1",
+                "no_proxy=localhost,127.0.0.1"
+            },
+            parameters.Env.ToHashSet());
+        Assert.Equal(7, parameters.Env.Count);
+    }
+
+    [Fact]
+    public void Proxy_variables_win_over_the_command_environment()
+    {
+        var parameters = DockerContainerFactory.Create(
+            Spec(environment: new Dictionary<string, string>
+            {
+                ["HTTPS_PROXY"] = "http://elsewhere:1",
+                ["NO_PROXY"] = ""
+            }),
+            Options);
+
+        Assert.NotNull(parameters.Env);
+        Assert.Single(parameters.Env, e => e.StartsWith("HTTPS_PROXY=", StringComparison.Ordinal));
+        Assert.Contains("HTTPS_PROXY=http://cade-proxy:3128", parameters.Env);
+        Assert.Contains("NO_PROXY=localhost,127.0.0.1", parameters.Env);
+        Assert.DoesNotContain("HTTPS_PROXY=http://elsewhere:1", parameters.Env);
+    }
+
+    [Fact]
+    public void Applies_limits_without_swap_with_init_on_the_sandbox_network()
+    {
+        var parameters = DockerContainerFactory.Create(Spec(), Options);
+
+        Assert.NotNull(parameters.HostConfig);
+        Assert.Equal(536870912, parameters.HostConfig.Memory);
+        Assert.Equal(536870912, parameters.HostConfig.MemorySwap);
+        Assert.Equal(1_500_000_000, parameters.HostConfig.NanoCPUs);
+        Assert.True(parameters.HostConfig.Init);
+        Assert.Equal("cade-sandbox", parameters.HostConfig.NetworkMode);
+        Assert.False(parameters.Tty);
+    }
+
+    private static SandboxSpec Spec(HarnessLocation? harness = null, IReadOnlyDictionary<string, string>? environment = null) =>
+        new(
+            SandboxName.For(Run),
+            Run,
+            ImageReference.Parse("alpine:3.25.0"),
+            new SandboxCommand(["true"], environment ?? new Dictionary<string, string>()),
+            WorkspaceLocation.Parse("/data/ws"),
+            harness,
+            new ResourceLimits(536870912, 1.5));
+}

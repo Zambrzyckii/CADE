@@ -1,16 +1,15 @@
 using Cade.Adapters.ClaudeCode;
 using Cade.Application.Agents;
 using Cade.Application.Ports;
+using Cade.Application.Sandbox;
 using Cade.Domain.Agents;
 using Cade.Domain.Secrets;
-using Cade.Worker.Sandbox;
+using Cade.Domain.Workspaces;
 
 namespace Cade.Worker.Agent;
 
 public sealed class AgentRunner(ISandboxRuntime runtime, IAgentCli agentCli, AgentRunnerOptions options, TimeProvider clock)
 {
-    private const string NoProxy = "localhost,127.0.0.1";
-
     public async Task<AgentRunResult> RunAsync(AgentRunRequest request, CancellationToken ct)
     {
         var started = clock.GetTimestamp();
@@ -25,13 +24,14 @@ public sealed class AgentRunner(ISandboxRuntime runtime, IAgentCli agentCli, Age
         await using var transcript = new StreamWriter(request.TranscriptPath) { AutoFlush = true };
         await using var stderr = new StreamWriter(request.StderrPath) { AutoFlush = true };
         var spec = BuildSpec(request);
-        SandboxHandle? handle = null;
+        var containerStarted = false;
         try
         {
-            handle = await runtime.StartAsync(spec, linked.Token);
-            await foreach (var line in runtime.ReadOutputAsync(handle, linked.Token))
+            await runtime.StartAsync(spec, linked.Token);
+            containerStarted = true;
+            await foreach (var line in runtime.ReadOutputAsync(spec.Name, linked.Token))
             {
-                if (line.Stream == OutputStream.StdErr)
+                if (line.Channel == OutputChannel.StdErr)
                 {
                     await stderr.WriteLineAsync(line.Text);
                     continue;
@@ -55,7 +55,7 @@ public sealed class AgentRunner(ISandboxRuntime runtime, IAgentCli agentCli, Age
                 }
             }
 
-            exitCode = (await runtime.WaitAsync(handle, linked.Token)).ExitCode;
+            exitCode = await runtime.WaitAsync(spec.Name, linked.Token);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
         {
@@ -63,15 +63,15 @@ public sealed class AgentRunner(ISandboxRuntime runtime, IAgentCli agentCli, Age
         }
         finally
         {
-            if (handle is not null)
+            if (containerStarted)
             {
-                await runtime.RemoveAsync(handle, CancellationToken.None);
+                await runtime.RemoveAsync(spec.Name, CancellationToken.None);
             }
             else
             {
                 try
                 {
-                    await runtime.RemoveAsync(new SandboxHandle(spec.Name), CancellationToken.None);
+                    await runtime.RemoveAsync(spec.Name, CancellationToken.None);
                 }
                 catch when (!timedOut)
                 {
@@ -89,26 +89,14 @@ public sealed class AgentRunner(ISandboxRuntime runtime, IAgentCli agentCli, Age
         var secrets = new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, request.OAuthToken)]);
         var command = agentCli.BuildCommand(
             new AgentInvocation(request.Prompt, options.Model, options.MaxTurns, options.MaxBudgetUsd), secrets);
-        var environment = new Dictionary<string, string>(command.Environment)
-        {
-            ["HTTPS_PROXY"] = options.ProxyUrl,
-            ["HTTP_PROXY"] = options.ProxyUrl,
-            ["https_proxy"] = options.ProxyUrl,
-            ["http_proxy"] = options.ProxyUrl,
-            ["NO_PROXY"] = NoProxy,
-            ["no_proxy"] = NoProxy
-        };
 
         return new(
-            Name: "cade-run-" + request.RunId,
-            Image: options.Image,
-            Command: command.Arguments,
-            WorkspaceHostPath: request.Workspace.Path,
-            HarnessHostPath: options.HarnessHostPath,
-            Environment: environment,
-            Network: options.Network,
-            MemoryBytes: options.MemoryBytes,
-            Cpus: options.Cpus,
-            Labels: new Dictionary<string, string> { ["cade.run-id"] = request.RunId });
+            Name: SandboxName.For(request.RunId),
+            Run: request.RunId,
+            Image: ImageReference.Parse(options.Image),
+            Command: command,
+            Workspace: WorkspaceLocation.Parse(request.Workspace.Path),
+            Harness: new HarnessLocation(options.HarnessHostPath),
+            Limits: new ResourceLimits(options.MemoryBytes, options.Cpus));
     }
 }

@@ -1,4 +1,5 @@
-using Cade.Worker.Sandbox;
+using Cade.Application.Ports;
+using Cade.Application.Sandbox;
 
 namespace Cade.Tests.Support;
 
@@ -10,25 +11,30 @@ public sealed class SpyRuntime : ISandboxRuntime
 
     public int StartCalls => _calls.Count(c => c == nameof(StartAsync));
 
-    public Task<SandboxHandle> StartAsync(SandboxSpec spec, CancellationToken ct)
+    public string Name => "spy";
+
+    public Task<SandboxImage> ResolveImageAsync(ImageReference image, CancellationToken ct) =>
+        Task.FromResult(new SandboxImage(image, "sha256:spy"));
+
+    public Task StartAsync(SandboxSpec spec, CancellationToken ct)
     {
         _calls.Add(nameof(StartAsync));
         throw new InvalidOperationException("The sandbox must not start in this test.");
     }
 
-    public IAsyncEnumerable<OutputLine> ReadOutputAsync(SandboxHandle handle, CancellationToken ct)
+    public IAsyncEnumerable<OutputLine> ReadOutputAsync(SandboxName name, CancellationToken ct)
     {
         _calls.Add(nameof(ReadOutputAsync));
         throw new InvalidOperationException("The sandbox must not be read in this test.");
     }
 
-    public Task<SandboxExit> WaitAsync(SandboxHandle handle, CancellationToken ct)
+    public Task<long> WaitAsync(SandboxName name, CancellationToken ct)
     {
         _calls.Add(nameof(WaitAsync));
         throw new InvalidOperationException("The sandbox must not be awaited in this test.");
     }
 
-    public Task RemoveAsync(SandboxHandle handle, CancellationToken ct)
+    public Task RemoveAsync(SandboxName name, CancellationToken ct)
     {
         _calls.Add(nameof(RemoveAsync));
         throw new InvalidOperationException("The sandbox must not be removed in this test.");

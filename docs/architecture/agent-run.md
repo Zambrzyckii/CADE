@@ -116,10 +116,11 @@ claude -p <prompt> --output-format stream-json --verbose --model <Model> --max-t
 |---|---|
 | Container name | `cade-run-<RunId>` |
 | Label | `cade.run-id=<RunId>` |
-| Environment | `CLAUDE_CODE_OAUTH_TOKEN` from the `SandboxCommand`, and `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy` and `http_proxy` (the last four are `ProxyUrl`), `NO_PROXY` and `no_proxy` (`localhost,127.0.0.1`) |
+| Environment | `CLAUDE_CODE_OAUTH_TOKEN` from the `SandboxCommand`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
 | Workspace | `Workspace.Path`, mounted at `/workspace` |
 | Harness | `HarnessHostPath`, mounted at `/harness` read-only |
-| Network, memory, CPU | `Network`, `MemoryBytes` and `Cpus` of `AgentRunnerOptions` |
+| Memory, CPU | `MemoryBytes` and `Cpus` of `AgentRunnerOptions`, passed as `ResourceLimits` |
+| Network | Not set by the runner. The Docker adapter takes it from its own options |
 
 The sandbox image adds `DISABLE_UPDATES` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` to the environment
 ([Sandbox image](sandbox-image.md)).
@@ -145,9 +146,9 @@ sequenceDiagram
             A->>A: write the line to the stderr file
         end
     end
-    A->>S: WaitAsync(handle)
+    A->>S: WaitAsync(name)
     S-->>A: exit code
-    A->>S: RemoveAsync(handle)
+    A->>S: RemoveAsync(name)
     A-->>C: AgentRunResult
 ```
 
@@ -182,9 +183,9 @@ the timeout source is cancelled and the caller's token is not. The result then h
 `CancellationToken.None`. Docker.DotNet throws at once for a token that is already cancelled, and the container of
 a timed-out or cancelled run would stay behind.
 
-When `StartAsync` throws, the runner has no `SandboxHandle`. The cancellation may have hit `CreateContainerAsync` after
-the daemon created `cade-run-<RunId>` and before the call returned, so the container exists and nobody holds its id. The
-runner then removes the container by its name, which Docker accepts in place of the id, and
+Every call of the runtime addresses the container by its `SandboxName`, `cade-run-<RunId>`. When `StartAsync` throws,
+the runner cannot tell whether the container exists. The cancellation may have hit `CreateContainerAsync` after the
+daemon created it and before the call returned. The runner then removes the container by its name, and
 `DockerSandboxRuntime.RemoveAsync` ignores a container that does not exist. Any other failure of this removal, such as a
 daemon or socket error, is ignored too while the run did not time out, so the exception of `StartAsync` is the one the
 caller sees. After a timeout during `StartAsync` the run returns a `TimedOut` result and nothing else would report the
@@ -203,8 +204,6 @@ already running ignores `ObjectDisposedException`, so a late signal never breaks
 | Field | Meaning |
 |---|---|
 | `Image` | Sandbox image reference, which must exist locally |
-| `Network` | Docker network of the sandbox |
-| `ProxyUrl` | Egress proxy, set in the four proxy variables |
 | `HarnessHostPath` | Host directory mounted at `/harness` |
 | `Model` | Value of `--model` |
 | `MaxTurns` | Value of `--max-turns` |
@@ -213,7 +212,9 @@ already running ignores `ObjectDisposedException`, so a late signal never breaks
 | `Cpus` | CPU limit |
 | `Timeout` | Time after which the run is stopped |
 
-`AgentRunRequest` holds what differs per run, which is `RunId`, `Prompt`, `Workspace`, `OAuthToken`,
+The network and the proxy URL belong to `DockerSandboxOptions`, see [Sandbox runtime](sandbox-runtime.md).
+
+`AgentRunRequest` holds what differs per run, which is `RunId` (a `RunId` value), `Prompt`, `Workspace`, `OAuthToken`,
 `TranscriptPath` and `StderrPath`.
 
 ## Failure modes
@@ -221,7 +222,7 @@ already running ignores `ObjectDisposedException`, so a late signal never breaks
 | Situation | What happens |
 |---|---|
 | The agent runs past `Timeout` | The container is removed, and the result has `TimedOut` `true` and `ExitCode` `null`. |
-| The caller cancels | The container is removed, by name when `StartAsync` returned no handle, and `OperationCanceledException` is thrown. |
+| The caller cancels | The container is removed, by name, and `OperationCanceledException` is thrown. |
 | The agent exits with a non-zero code | Not an error. `ExitCode` holds the code and `Finished` holds the result line when the agent printed one. |
 | The agent prints no result line | `Finished` is `null`. |
 | The image is missing or the network does not exist | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
@@ -262,7 +263,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 
 | Test | What it proves |
 |---|---|
-| `Run_cancelled_during_create_removes_the_container_by_name_with_a_live_token` | with no handle, `RemoveAsync` gets `cade-run-<runId>` and a token that is not cancelled |
+| `Run_cancelled_during_create_removes_the_container_by_name_with_a_live_token` | when `StartAsync` did not return, `RemoveAsync` gets `cade-run-<RunId>` and a token that is not cancelled |
 | `Failing_removal_without_a_handle_does_not_replace_the_original_exception` | when that removal throws `IOException`, the caller still gets `OperationCanceledException` |
 | `Failing_removal_after_a_timeout_during_create_is_not_swallowed` | when the timeout fires during `StartAsync` and the removal throws `IOException`, the caller gets the `IOException` |
 
