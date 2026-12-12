@@ -63,33 +63,42 @@ check_disk() {
   fi
 }
 
-check_secrets_file() {
-  local secrets_file=$1
-  if [ ! -f "$secrets_file" ]; then
-    check_fail "secrets file" "$secrets_file does not exist"
-  elif is_private_file "$secrets_file"; then
-    check_pass "secrets file"
+check_private_file() {
+  local label=$1 file=$2
+  if [ ! -f "$file" ]; then
+    check_fail "$label" "$file does not exist"
+  elif is_private_file "$file"; then
+    check_pass "$label"
   else
-    check_fail "secrets file" "$secrets_file has mode $(stat -L -c %a "$secrets_file" 2>/dev/null), group and other must have no permission bit"
+    check_fail "$label" "$file has mode $(stat -L -c %a "$file" 2>/dev/null), group and other must have no permission bit"
+  fi
+}
+
+# check_repeated_key <label> <file> <key>...
+# Returns 0 after it printed a failure, because a key of the file is set on more than one line, and 1 otherwise.
+check_repeated_key() {
+  local label=$1 file=$2
+  shift 2
+  local repeated first repeat repeated_key
+  repeated=$(repeated_secret_key "$file" "$@") || return 1
+  read -r first repeat repeated_key <<<"$repeated"
+  if [ -n "$repeated_key" ]; then
+    check_fail "$label" "$repeated_key is set more than once"
+  else
+    check_fail "$label" "lines $first and $repeat set the same key"
   fi
 }
 
 check_secrets_keys() {
   local secrets_file=$1
-  local key repeated first repeat repeated_key missing=""
+  local key missing=""
   local -a registered
   if [ ! -f "$secrets_file" ]; then
     check_fail "secrets keys" "$secrets_file does not exist"
     return
   fi
   read -r -a registered <<<"$CADE_SECRET_KEYS"
-  if repeated=$(repeated_secret_key "$secrets_file" "${registered[@]}"); then
-    read -r first repeat repeated_key <<<"$repeated"
-    if [ -n "$repeated_key" ]; then
-      check_fail "secrets keys" "$repeated_key is set more than once"
-    else
-      check_fail "secrets keys" "lines $first and $repeat set the same key"
-    fi
+  if check_repeated_key "secrets keys" "$secrets_file" "${registered[@]}"; then
     return
   fi
   for key in $CADE_SECRET_KEYS; do
@@ -102,31 +111,13 @@ check_secrets_keys() {
   fi
 }
 
-check_postgres_env_file() {
-  local postgres_env_file=$1
-  if [ ! -f "$postgres_env_file" ]; then
-    check_fail "postgres env file" "$postgres_env_file does not exist"
-  elif is_private_file "$postgres_env_file"; then
-    check_pass "postgres env file"
-  else
-    check_fail "postgres env file" "$postgres_env_file has mode $(stat -L -c %a "$postgres_env_file" 2>/dev/null), group and other must have no permission bit"
-  fi
-}
-
 check_postgres_env_key() {
   local postgres_env_file=$1
-  local repeated first repeat repeated_key
   if [ ! -f "$postgres_env_file" ]; then
     check_fail "postgres env key" "$postgres_env_file does not exist"
     return
   fi
-  if repeated=$(repeated_secret_key "$postgres_env_file" POSTGRES_PASSWORD); then
-    read -r first repeat repeated_key <<<"$repeated"
-    if [ -n "$repeated_key" ]; then
-      check_fail "postgres env key" "$repeated_key is set more than once"
-    else
-      check_fail "postgres env key" "lines $first and $repeat set the same key"
-    fi
+  if check_repeated_key "postgres env key" "$postgres_env_file" POSTGRES_PASSWORD; then
     return
   fi
   if read_secret "$postgres_env_file" POSTGRES_PASSWORD >/dev/null; then
@@ -165,9 +156,9 @@ main() {
   fi
 
   check_disk
-  check_secrets_file "$secrets_file"
+  check_private_file "secrets file" "$secrets_file"
   check_secrets_keys "$secrets_file"
-  check_postgres_env_file "$postgres_env_file"
+  check_private_file "postgres env file" "$postgres_env_file"
   check_postgres_env_key "$postgres_env_file"
   finish_checks
 }

@@ -118,7 +118,7 @@ blocked cade-postgres from the sandbox
 The last line is `error cade-postgres from the sandbox` followed by the reason when the database is not running,
 because a missing container must never read as blocked.
 
-Leave both services running, because later steps start their sandboxes on `cade-sandbox` and use the database. Stop
+Leave both services running, because later steps start their sandboxes on `cade-sandbox`. Stop
 them with `docker compose -f deploy/compose.yaml stop`. Do not use `down -v`, which deletes the access log volume and
 the database volume. What the proxy allows and how to read its log is in [Egress proxy](../architecture/egress-proxy.md).
 

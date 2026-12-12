@@ -187,8 +187,8 @@ On Windows `Load` throws `PlatformNotSupportedException`, because the mode check
 
 `postgres.env` holds the password of the database that runs as `cade-postgres`, see [Database](../architecture/database.md).
 It is a second file, apart from `secrets.env`, because the two have different readers. Docker Compose reads
-`postgres.env` to set the password of the database server, and the worker reads it to connect. The agent never gets it,
-so it is not one of the run's secrets.
+`postgres.env` to set the password of the database server, and the Postgres module reads it to connect. The agent never
+gets it, so it is not one of the run's secrets.
 
 The file has one required key and the format of the secrets file above, and the same store reads it.
 
@@ -200,7 +200,7 @@ The default path is `$XDG_CONFIG_HOME/cade/postgres.env`, else `$HOME/.config/ca
 `secrets.env`. Docker Compose and `scripts/preflight.sh` read the file there. `SecretsFileStore` rejects a missing file,
 a file with a group or other permission bit, and a missing or repeated key, with the messages of the table in
 [Secrets file](#secrets-file). `scripts/preflight.sh` checks the same things with the checks `postgres env file` and
-`postgres env key`. The option that moves the path for the worker is described in [Database](../architecture/database.md#configuration).
+`postgres env key`. The option that moves the path for the Postgres module is described in [Database](../architecture/database.md#configuration).
 
 A missing file makes every `docker compose up` fail with `env file ... not found`. How to create the file is in
 [Setup](setup.md#database).

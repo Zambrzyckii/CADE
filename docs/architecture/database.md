@@ -41,7 +41,7 @@ returns when both services are healthy.
 
 The password lives in `~/.config/cade/postgres.env` (or `$XDG_CONFIG_HOME/cade/postgres.env`), one line
 `POSTGRES_PASSWORD=<random>`, with mode 600. Compose passes the file to the container through `env_file`, and the
-worker reads the same file through a second `ISecretStore`. The file has the format of the secrets file, so
+Postgres module reads the same file through a second `ISecretStore`. The file has the format of the secrets file, so
 `SecretsFileParser` and `SecretsFileStore` apply the same rules to both, see
 [Configuration](../operations/configuration.md#secrets-file).
 
@@ -212,7 +212,7 @@ change both.
 
 | Situation | What happens |
 |---|---|
-| `postgres.env` does not exist | `docker compose up` stops with `env file ... not found`. The worker side throws `InvalidInputException` with `Secrets file '<path>' does not exist.`, and `PostgresTestDatabase` throws `InvalidOperationException` that points to the section "Database" of [Setup](../operations/setup.md) |
+| `postgres.env` does not exist | `docker compose up` stops with `env file ... not found`. The keyed store throws `InvalidInputException` with `Secrets file '<path>' does not exist.`, and `PostgresTestDatabase` throws `InvalidOperationException` that points to the section "Database" of [Setup](../operations/setup.md) |
 | The file holds no `POSTGRES_PASSWORD` or has a group or other permission bit | `SecretsFileStore` throws `InvalidInputException` that names the file and the key or the `chmod 600` fix. It never names a value |
 | The password is wrong | The server answers with SQL state `28P01` and Npgsql throws `PostgresException`. Its message does not contain the password |
 | `cade-postgres` is not running | Npgsql cannot connect and throws `NpgsqlException`. `PostgresTestDatabase` turns that into an `InvalidOperationException` that names `docker compose -f deploy/compose.yaml up -d --wait` |
