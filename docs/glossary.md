@@ -2,18 +2,27 @@
 
 | Term | Meaning |
 |---|---|
-| Harness | Everything around the model that shapes its work. Prompts, skills, hooks, tools, verifiers, sandbox |
-| Sandbox | A disposable container (or pod) in which one agent run works |
-| Handoff | A file in which a run records its state for the next run or the reviewer |
-| Policy gate | Deterministic rules applied to a run's diff before delivery |
+| Agent CLI | The command-line agent that works inside the sandbox. Claude Code today |
+| Agent ref | The branch `agent/<task-id>`. It is the only kind of ref the orchestrator pushes |
+| CADE | Controlled Agent Development Engine. The self-hosted harness in this repository that runs Claude Code in Docker sandboxes and turns tasks into pull requests |
+| Controller | The main Claude session that executes a plan and hands tasks to implementer and reviewer subagents |
 | Golden set | Past tasks with known success criteria, replayed to test harness changes |
-| APSS | Automatic problem solving system. The self-hosted harness in this repository that runs Claude Code in Docker sandboxes and turns tasks into pull requests |
+| Handoff | A file in which a run records its state for the next run or the reviewer |
+| Harness | Everything around the model that shapes its work. Prompts, skills, hooks, tools, verifiers, sandbox |
+| Mirror | The orchestrator's local bare copy of a target repository, fetched from GitHub. Workspaces are cloned from it |
+| Outcome | How a run ended. Every run that got past preparation has exactly one |
+| Policy gate | Deterministic rules applied to a run's diff before delivery |
+| Preparation | The checks and reads a run needs before it exists. A failed preparation leaves nothing behind |
+| Provenance | The versions of everything that took part in a run. Part of the run record |
+| Repository host | The service that holds the target repository and its pull requests. GitHub today |
+| Retained workspace | A workspace kept after a run that did not deliver, with its agent-written git metadata hidden. Replaces "kept workspace" |
 | Run | One end-to-end execution of a task, from the task file to the delivered pull request or to a recorded outcome |
 | Run id | The identifier of a run, written `<task-id>-<UTC yyyyMMddHHmmss>` |
 | Run record | The stored result of a run, with its outcome and the data needed to reproduce it |
-| Mirror | The orchestrator's local bare copy of a target repository, fetched from GitHub. Workspaces are cloned from it |
-| Workspace | The per-run clone of the target repository at the base commit, on the agent ref. The sandbox works in it |
-| Agent ref | The branch `agent/<task-id>`. It is the only kind of ref the orchestrator pushes |
-| Task file | A Markdown file that describes one task and is the input of stage 0. Its heading becomes the commit title |
-| Controller | The main Claude session that executes a plan and hands tasks to implementer and reviewer subagents |
+| Run step | One ordered part of a run after preparation, such as running the agent or making the commit. A step lets the run continue or ends it with an outcome |
+| Sandbox | A disposable container (or pod) in which one agent run works |
+| Secret key | The name under which a secret is stored and reported. Never the secret's value |
+| Session | One agent CLI session inside a run, as the agent reports it. A run has at most one session in stage 0 |
 | Stage 0 | The walking skeleton. One task file goes through a sandbox to a pull request, with no queue and no policy gate |
+| Task file | A Markdown file that describes one task and is the input of stage 0. Its heading becomes the commit title |
+| Workspace | The per-run clone of the target repository at the base commit, on the agent ref. The sandbox works in it |

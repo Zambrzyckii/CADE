@@ -1,0 +1,15 @@
+using Cade.Domain.Secrets;
+
+namespace Cade.Application.Delivery;
+
+public static class SecretScanPolicy
+{
+    public const string AnthropicKeyPrefix = "sk-ant-";
+    public const string AnthropicKeyLabel = "sk-ant- pattern";
+
+    public static IReadOnlyList<SecretNeedle> NeedlesFor(SecretSet secrets) =>
+        [
+            .. secrets.All.Select(secret => new SecretNeedle(secret.Key.Name, secret.Value)),
+            new SecretNeedle(AnthropicKeyLabel, AnthropicKeyPrefix),
+        ];
+}

@@ -1,0 +1,20 @@
+using Cade.Domain.Repositories;
+using Cade.Domain.Tasks;
+
+namespace Cade.Application.Prompts;
+
+public sealed record TaskPrompt(RepositoryId Repository, AgentBranch Branch, ProjectInstructions Instructions, TaskSpec Task)
+{
+    public const string RepositoryPlaceholder = "repo";
+    public const string BranchPlaceholder = "branch";
+    public const string InstructionsPlaceholder = "project_instructions";
+    public const string TaskPlaceholder = "task";
+
+    public IReadOnlyDictionary<string, string> Values => new Dictionary<string, string>
+    {
+        [RepositoryPlaceholder] = Repository.ToString(),
+        [BranchPlaceholder] = Branch.Value,
+        [InstructionsPlaceholder] = Instructions.Text,
+        [TaskPlaceholder] = Task.Body
+    };
+}

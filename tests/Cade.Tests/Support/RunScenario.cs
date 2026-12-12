@@ -1,0 +1,363 @@
+using System.Globalization;
+using System.Runtime.Versioning;
+using System.Text.Json;
+using Cade.Adapters.ClaudeCode;
+using Cade.Adapters.Docker;
+using Cade.Adapters.GitHub;
+using Cade.Adapters.Local;
+using Cade.Adapters.Local.Runs;
+using Cade.Adapters.Local.Storage;
+using Cade.Adapters.Local.Workspaces;
+using Cade.Application;
+using Cade.Application.Ports;
+using Cade.Application.Runs;
+using Cade.Application.Workspaces;
+using Cade.Domain.Errors;
+using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
+using Cade.Domain.Tasks;
+using Cade.Domain.Workspaces;
+using LibGit2Sharp;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Cade.Tests.Support;
+
+[SupportedOSPlatform("linux")]
+internal sealed class RunScenario : IAsyncDisposable
+{
+    public const string TaskName = "update-readme-file";
+    public const string TaskTitle = "Update the readme file";
+    public const string AgentBranchName = "agent/" + TaskName;
+    public const string ClaudeToken = "test-claude-token";
+    public const string GitHubToken = "test-github-token";
+
+    private const string ValidTask = "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n";
+    private const string ValidSecrets = $"CLAUDE_CODE_OAUTH_TOKEN={ClaudeToken}\nCADE_GITHUB_TOKEN={GitHubToken}\n";
+
+    private readonly TempRepo _harnessRepo = TempRepo.Create();
+    private readonly TempRepo _seed = TempRepo.Create();
+    private readonly TempDir _data = new();
+    private readonly TempDir _config = new();
+    private readonly bool _inDocker;
+    private readonly StorageLayout _layout;
+    private ISandboxRuntime? _runtime;
+    private string _repository = "test/sample";
+    private int _timeoutSeconds = 60;
+    private string? _createFailure;
+    private string? _hideFailure;
+    private string? _deleteFailure;
+    private bool _cancelAfterCreate;
+    private string? _identityFailure;
+    private CancellationTokenSource? _runCancellation;
+    private bool _seedPublished;
+    private ServiceProvider? _provider;
+
+    private RunScenario(bool inDocker)
+    {
+        _harnessRepo.Commit("harness/projects/sample/CLAUDE.md", "Sample.\n", "Add sample project");
+        _harnessRepo.Commit("harness/prompts/task.md", "{{repo}} {{branch}} {{project_instructions}} {{task}}", "Add prompt");
+
+        var secretsFile = Path.Combine(_config.Path, "secrets.env");
+        _layout = StorageLayout.Resolve(
+            new StorageOptions { DataRoot = _data.Path, SecretsFile = secretsFile }, new Dictionary<string, string?>());
+        WithSecrets(ValidSecrets);
+
+        _inDocker = inDocker;
+        Remote = TempRepo.Create(bare: true);
+        Host = new FakeRepositoryHost(Remote.Path);
+        if (!inDocker)
+        {
+            Sandbox = new ScriptedSandboxRuntime("success");
+            _runtime = Sandbox;
+        }
+    }
+
+    public static DateTimeOffset Now { get; } = new(2026, 12, 10, 8, 9, 10, TimeSpan.Zero);
+
+    public FakeRepositoryHost Host { get; }
+
+    public ScriptedSandboxRuntime? Sandbox { get; private set; }
+
+    public TempRepo Remote { get; }
+
+    public RunRecord? SavedRecord { get; private set; }
+
+    public string? SavedRecordLocation { get; private set; }
+
+    public bool RunsIsEmpty => !Directory.Exists(_layout.Runs) || Directory.GetFileSystemEntries(_layout.Runs).Length == 0;
+
+    public static RunScenario InProcess() => new(inDocker: false);
+
+    public static RunScenario InDocker() => new(inDocker: true);
+
+    public RunScenario AgentEditsTheReadme() => Script("success");
+
+    public RunScenario AgentChangesNothing() => Script("nochange");
+
+    public RunScenario AgentFails() => Script("fail");
+
+    public RunScenario AgentNeverFinishes(int timeoutSeconds = 1)
+    {
+        _timeoutSeconds = timeoutSeconds;
+        return Script("hang");
+    }
+
+    public RunScenario AgentCommitsTheClaudeToken() => Script("leak");
+
+    public RunScenario PullRequestIsAlreadyOpen(Uri url)
+    {
+        Host.ExistingPullRequest = url;
+        return this;
+    }
+
+    public RunScenario PullRequestLookupFails(Exception exception)
+    {
+        Host.LookupFailure = exception;
+        return this;
+    }
+
+    public RunScenario WorkspaceCannotBeCreated(string message)
+    {
+        _createFailure = message;
+        return this;
+    }
+
+    public RunScenario WorkspaceCannotBeHidden(string message)
+    {
+        _hideFailure = message;
+        return this;
+    }
+
+    public RunScenario WorkspaceCannotBeDeleted(string message)
+    {
+        _deleteFailure = message;
+        return this;
+    }
+
+    public RunScenario CancelledAfterTheWorkspaceIsCreated()
+    {
+        _cancelAfterCreate = true;
+        return this;
+    }
+
+    public RunScenario GitIdentityIsMissing(string message)
+    {
+        _identityFailure = message;
+        return this;
+    }
+
+    public RunScenario WithRuntime(ISandboxRuntime runtime)
+    {
+        _runtime = runtime;
+        Sandbox = runtime as ScriptedSandboxRuntime;
+        return this;
+    }
+
+    public RunScenario WithSecrets(string content)
+    {
+        File.WriteAllText(_layout.SecretsFile, content);
+        File.SetUnixFileMode(_layout.SecretsFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        return this;
+    }
+
+    public RunScenario ForRepository(string repository)
+    {
+        _repository = repository;
+        return this;
+    }
+
+    public string RunDirectoryOf(ScenarioResult run) => Path.Combine(_layout.Runs, run.Record.RunId);
+
+    public async Task<ScenarioResult> RunTaskAsync(CancellationToken ct = default)
+    {
+        if (_inDocker)
+        {
+            DockerTestEnvironment.Require(TestImages.FakeClaude);
+        }
+
+        PublishSeed();
+        _provider ??= BuildServices();
+        var request = new RunRequest(
+            TaskSpec.Parse(TaskId.Parse(TaskName), ValidTask, "scenario task"),
+            RepositoryId.Parse(_repository),
+            BranchName.Parse("main"));
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _runCancellation = cancellation;
+        var report = await _provider.GetRequiredService<RunService>().RunAsync(request, cancellation.Token);
+
+        var record = JsonSerializer.Deserialize<RunRecordDocument>(
+            File.ReadAllText(report.RecordLocation), RunRecordDocument.JsonOptions)!;
+        return new ScenarioResult(
+            report.Outcome, report.PullRequest, record, WorkspaceStateOf(record.RunId), RemoteHasAgentBranch());
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_provider is not null)
+        {
+            await _provider.DisposeAsync();
+        }
+
+        Remote.Dispose();
+        _seed.Dispose();
+        _harnessRepo.Dispose();
+        _config.Dispose();
+        _data.Dispose();
+    }
+
+    private RunScenario Script(string scenario)
+    {
+        if (!_inDocker)
+        {
+            Sandbox = new ScriptedSandboxRuntime(scenario);
+            _runtime = Sandbox;
+        }
+        else
+        {
+            _seed.Commit(".cade-fake-script", scenario + "\n", "Add fake script");
+        }
+
+        return this;
+    }
+
+    private void PublishSeed()
+    {
+        if (_seedPublished)
+        {
+            return;
+        }
+
+        using var seed = new Repository(_seed.Path);
+        seed.Network.Push(seed.Network.Remotes.Add("scenario", Remote.Path), "refs/heads/main:refs/heads/main");
+        _seedPublished = true;
+    }
+
+    private ServiceProvider BuildServices()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Cade:Agent:Model"] = "claude-sonnet-5-5",
+                ["Cade:Agent:MaxTurns"] = "30",
+                ["Cade:Agent:MaxBudgetUsd"] = "2",
+                ["Cade:Agent:TimeoutSeconds"] = _timeoutSeconds.ToString(CultureInfo.InvariantCulture),
+                ["Cade:Sandbox:Image"] = TestImages.FakeClaude,
+                ["Cade:Sandbox:MemoryBytes"] = "536870912",
+                ["Cade:Sandbox:Cpus"] = "1",
+                ["Cade:Docker:Network"] = DockerTestEnvironment.SandboxNetwork,
+                ["Cade:Docker:ProxyUrl"] = "http://cade-proxy:3128",
+                ["Cade:Storage:DataRoot"] = _layout.DataRoot,
+                ["Cade:Storage:SecretsFile"] = _layout.SecretsFile,
+                ["Cade:Harness:Path"] = Path.Combine(_harnessRepo.Path, "harness"),
+                ["Cade:GitHub:CloneUrlTemplate"] = "https://github.com/{0}.git",
+                ["Cade:GitHub:ApiBaseUrl"] = "https://api.github.com/",
+            })
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(new FixedClock(Now));
+        services
+            .AddCadeApplication(configuration)
+            .AddClaudeCodeAgent()
+            .AddDockerSandbox(configuration)
+            .AddFileStorage(configuration)
+            .AddGitWorkspaces()
+            .AddGitHarness(configuration)
+            .AddGitHubDelivery(configuration);
+
+        services.AddSingleton<ICommitAuthorSource>(
+            _identityFailure is null
+                ? new FixedCommitAuthor(new CommitAuthor("Owner", "owner@example.invalid"))
+                : new MissingCommitAuthor(_identityFailure));
+        services.AddSingleton<IWorkspaceStore>(provider => new FailingWorkspaceStore(
+            ActivatorUtilities.CreateInstance<GitWorkspaceStore>(provider),
+            _createFailure,
+            _hideFailure,
+            _deleteFailure,
+            _cancelAfterCreate ? () => _runCancellation!.Cancel() : null));
+        services.AddSingleton<IRunRecordStore>(
+            provider => new RecordingRunRecordStore(ActivatorUtilities.CreateInstance<FileRunRecordStore>(provider), this));
+        if (_runtime is not null)
+        {
+            services.AddSingleton(_runtime);
+        }
+
+        services.AddSingleton<IRepositoryHost>(Host);
+        return services.BuildServiceProvider();
+    }
+
+    private WorkspaceState WorkspaceStateOf(string run)
+    {
+        var workspace = Path.Combine(_layout.Workspaces, run);
+        if (!Directory.Exists(workspace))
+        {
+            return WorkspaceState.Deleted;
+        }
+
+        if (Directory.Exists(Path.Combine(workspace, ".git")))
+        {
+            return WorkspaceState.KeptWithGitPresent;
+        }
+
+        return Directory.Exists(Path.Combine(workspace, WorkspaceRetention.HiddenGitName))
+            ? WorkspaceState.KeptWithGitHidden
+            : throw new InvalidOperationException($"The kept workspace '{workspace}' has neither .git nor .git.untrusted.");
+    }
+
+    private bool RemoteHasAgentBranch()
+    {
+        using var remote = new Repository(Remote.Path);
+        return remote.Branches[AgentBranchName] is not null;
+    }
+
+    private sealed class MissingCommitAuthor(string message) : ICommitAuthorSource
+    {
+        public CommitAuthor Read() => throw new InvalidInputException(message);
+    }
+
+    private sealed class FailingWorkspaceStore(
+        IWorkspaceStore inner, string? createFailure, string? hideFailure, string? deleteFailure, Action? afterCreate)
+        : IWorkspaceStore
+    {
+        public async Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct)
+        {
+            if (createFailure is not null)
+            {
+                throw new InvalidOperationException(createFailure);
+            }
+
+            var workspace = await inner.CreateAsync(request, ct);
+            afterCreate?.Invoke();
+            return workspace;
+        }
+
+        public RetainedWorkspace Retain(Workspace workspace) =>
+            hideFailure is null
+                ? inner.Retain(workspace)
+                : new RetainedWorkspace(workspace.Location, GitMetadataState.StillPresent, hideFailure);
+
+        public void Discard(Workspace workspace)
+        {
+            if (deleteFailure is not null)
+            {
+                throw new IOException(deleteFailure);
+            }
+
+            inner.Discard(workspace);
+        }
+    }
+
+    private sealed class RecordingRunRecordStore(IRunRecordStore inner, RunScenario scenario) : IRunRecordStore
+    {
+        public async Task<string> SaveAsync(RunRecord record, CancellationToken ct)
+        {
+            var location = await inner.SaveAsync(record, ct);
+            scenario.SavedRecord = record;
+            scenario.SavedRecordLocation = location;
+            return location;
+        }
+    }
+}

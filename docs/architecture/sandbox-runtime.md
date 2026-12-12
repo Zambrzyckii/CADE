@@ -3,116 +3,173 @@
 ## Purpose
 
 The sandbox runtime starts one container for one run, hands back its output as lines, reports its exit code and
-removes it. The port is `ISandboxRuntime` in `src/Apss.Worker/Sandbox/` and `DockerSandboxRuntime` is its Docker
-adapter. The runtime knows nothing about Claude Code. It runs any image with any command, so the agent logic
-stays outside it.
+removes it. The port is `ISandboxRuntime` in `src/Cade.Application/Ports/`. `DockerSandboxRuntime` in
+`src/Cade.Adapters.Docker/` is its Docker adapter, and `SandboxSpec` in `src/Cade.Application/Sandbox/` describes what
+to run. The runtime knows nothing about Claude Code. It runs any image with any command, so the agent logic stays
+outside it.
 
 ## How it works
 
-The port has four methods.
+The port has a name and five methods. A container is addressed by its `SandboxName`, which is
+`cade-run-<RunId>` (`SandboxName.Prefix` and `SandboxName.For`), so the caller never holds a runtime specific
+handle.
 
-| Method | What it does |
+| Member | What it does |
 |---|---|
-| `StartAsync(SandboxSpec)` | Creates and starts the container, returns a `SandboxHandle` with the container id. |
-| `ReadOutputAsync(SandboxHandle)` | Yields `OutputLine` values from the start of the container until it exits. |
-| `WaitAsync(SandboxHandle)` | Returns a `SandboxExit` with the exit code. |
-| `RemoveAsync(SandboxHandle)` | Force removes the container. It is not an error when the container is already gone. `ContainerId` may hold the container name, because Docker accepts either. |
+| `Name` | The name of the runtime. `DockerSandboxRuntime` returns `docker`, and `ProvenanceFactory` writes it to `Runtime` in the run record. |
+| `ResolveImageAsync(ImageReference)` | Returns a `SandboxImage` with the reference and the id of the image on the host. A missing image throws `DockerImageNotFoundException`. |
+| `StartAsync(SandboxSpec)` | Creates and starts the container with the name of the spec. |
+| `ReadOutputAsync(SandboxName)` | Yields `OutputLine` values from the start of the container until it exits. |
+| `WaitAsync(SandboxName)` | Returns the exit code. |
+| `RemoveAsync(SandboxName)` | Force removes the container. It is not an error when the container is already gone. |
 
-An `OutputLine` is an `OutputStream` (`StdOut` or `StdErr`) and the text of one line. The runtime does not parse
+An `OutputLine` is an `OutputChannel` (`StdOut` or `StdErr`) and the text of one line. The runtime does not parse
 or filter the lines. What a line means is the business of the caller, so another adapter, such as a planned
 Kubernetes one, only has to produce the same lines.
+
+### The spec states intent
+
+`SandboxSpec` says what the caller wants and nothing about how a runtime delivers it.
+
+| Field | Meaning |
+|---|---|
+| `Name` | The `SandboxName` of the container |
+| `Run` | The `RunId` the container belongs to |
+| `Image` | The `ImageReference` to start. It must exist locally. |
+| `Command` | The `SandboxCommand` with the arguments and the environment of the agent |
+| `Workspace` | The `WorkspaceLocation`, a host directory that the sandbox sees at `SandboxLayout.WorkspacePath` (`/workspace`) |
+| `Harness` | The `HarnessLocation`, a host directory that the sandbox sees read-only at `SandboxLayout.HarnessPath` (`/harness`), or `null` for none |
+| `Limits` | `ResourceLimits` with `MemoryBytes` and `Cpus` |
+
+The mount targets and the `cade-run-` prefix are named constants in code and no configuration changes them.
+`ImageReference.Parse` rejects empty text and text with whitespace and throws `InvalidInputException`.
+`ImageReference.Tag` is the text after the last `:` that follows the last `/`, or `null`.
+`WorkspaceLocation.Parse` rejects empty or whitespace only text.
+
+The spec holds no network, no proxy and no label. Those belong to the Docker adapter, which adds them.
 
 ```mermaid
 sequenceDiagram
     participant C as Caller
     participant R as DockerSandboxRuntime
     participant D as Docker daemon
+    C->>R: ResolveImageAsync(image)
+    R->>D: InspectImage
+    D-->>R: image id
+    R-->>C: SandboxImage
     C->>R: StartAsync(spec)
     R->>D: CreateContainer (image, command, env, labels, binds, limits)
-    D-->>R: container id
-    R->>D: StartContainer
-    R-->>C: SandboxHandle
-    C->>R: ReadOutputAsync(handle)
+    R->>D: StartContainer (by name)
+    C->>R: ReadOutputAsync(name)
     R->>D: GetContainerLogs (follow, stdout, stderr)
     D-->>R: multiplexed stream
     R-->>C: OutputLine per line, until the container exits
-    C->>R: WaitAsync(handle)
+    C->>R: WaitAsync(name)
     R->>D: WaitContainer
     D-->>R: status code
-    R-->>C: SandboxExit
-    C->>R: RemoveAsync(handle)
+    R-->>C: exit code
+    C->>R: RemoveAsync(name)
     R->>D: RemoveContainer (force)
 ```
 
-### Container settings
+### What the Docker adapter adds
 
-`StartAsync` creates the container with these settings and nothing else.
+`DockerContainerFactory.Create` turns a `SandboxSpec` and the `DockerSandboxOptions` into the create request. These
+are all the settings it makes.
 
 | Setting | Value |
 |---|---|
-| Mount `/workspace` | `SandboxSpec.WorkspaceHostPath`, read-write |
-| Mount `/harness` | `SandboxSpec.HarnessHostPath`, read-only, only when the path is set |
-| Network | `SandboxSpec.Network`, in practice `apss-sandbox` (see [Egress proxy](egress-proxy.md)) |
-| Memory | `MemoryBytes`, and the swap limit is set to the same value, so the container cannot use swap |
-| CPU | `Cpus` converted to `NanoCPUs` (`Cpus` times one billion) |
-| Init process | on, so a Docker init process runs as PID 1 and reaps child processes |
-| Environment | each `SandboxSpec.Environment` entry as `KEY=VALUE` |
-| Labels | `SandboxSpec.Labels` plus `apss.role=sandbox` |
 | Name | `SandboxSpec.Name` |
+| Image | `SandboxSpec.Image` |
+| Command | `SandboxCommand.Arguments`, passed as `Cmd` |
+| Mount `/workspace` | `SandboxSpec.Workspace`, read-write |
+| Mount `/harness` | `SandboxSpec.Harness`, read-only, only when it is set |
+| Network | `DockerSandboxOptions.Network`, in practice `cade-sandbox` (see [Egress proxy](egress-proxy.md)) |
+| Memory | `ResourceLimits.MemoryBytes`, and the swap limit is set to the same value, so the container cannot use swap |
+| CPU | `ResourceLimits.Cpus` converted to `NanoCPUs` (`Cpus` times one billion) |
+| Init process | on, so a Docker init process runs as PID 1 and reaps child processes |
+| Environment | each entry of `SandboxCommand.Environment` as `KEY=VALUE`, then the six proxy variables |
+| Labels | `cade.run-id=<RunId>` and `cade.role=sandbox` |
 | TTY | off, so the daemon keeps stdout and stderr apart |
 
+The six proxy variables come from `ProxyEnvironment.For(DockerSandboxOptions.ProxyUrl)`. `HTTPS_PROXY`, `HTTP_PROXY`,
+`https_proxy` and `http_proxy` hold the proxy URL. `NO_PROXY` and `no_proxy` hold `ProxyEnvironment.NoProxy`, which is
+`localhost,127.0.0.1`. They are applied after the command environment, so a variable of the same name in the command
+is replaced and the command cannot point the sandbox at another proxy.
+
 No `User` is set. The image decides who the process is, and the sandbox image runs as `agent` with the host's uid
-and gid. The runtime adds no other mount, so
-the Docker socket and the host's home directory are never visible.
+and gid. The adapter adds no other mount, so the Docker socket and the host's home directory are never visible.
+
+### Starting, naming and removal
+
+Every call after `StartAsync` addresses the container by its name, which Docker accepts in place of the id.
+`StartAsync` creates the container and starts it by name. When the start fails, it removes the container it just
+created and rethrows the original exception, so the name is free again. `RemoveAsync` treats
+`DockerContainerNotFoundException` as success, so it can be called after a cancelled create and twice in a row.
 
 ### Reading output
 
 `ReadOutputAsync` asks the logs API for stdout and stderr with `Follow` on. The API returns the output from the
 start of the container, so nothing is lost between `StartAsync` and the first read, and the stream ends when the
-container exits. The multiplexed stream is read in blocks of 8192 bytes. Each of the two streams has its own UTF-8
-decoder, so a character split across two blocks is decoded correctly. Text is cut at `\n`, and a final line
-without a newline is yielded when the stream ends. A trailing `\r` stays in the text.
+container exits. `DockerOutputReader` reads the multiplexed stream in blocks of 8192 bytes. Each of the two streams
+has its own UTF-8 decoder, so a character split across two blocks is decoded correctly. Text is cut at `\n`, and a
+final line without a newline is yielded when the stream ends. A trailing `\r` stays in the text.
 
 ## Configuration
 
-`SandboxSpec` is the whole configuration of one container.
+`DockerSandboxOptions` and `DockerServiceCollectionExtensions` are the only public types of `Cade.Adapters.Docker`.
+`DockerSandboxRuntime` and its helpers are `internal`.
 
-| Field | Meaning |
+| Option | Meaning |
 |---|---|
-| `Name` | Container name |
-| `Image` | Image reference, which must exist locally |
-| `Command` | Command and arguments, passed as `Cmd` |
-| `WorkspaceHostPath` | Host directory mounted at `/workspace` |
-| `HarnessHostPath` | Host directory mounted at `/harness`, or `null` for no mount |
-| `Environment` | Environment variables |
-| `Network` | Docker network to attach to |
-| `MemoryBytes` | Memory limit in bytes |
-| `Cpus` | CPU limit, a fraction of a core is allowed |
-| `Labels` | Extra labels |
+| `Network` | Docker network the container attaches to |
+| `ProxyUrl` | Egress proxy, set in the four proxy variables |
 
-The adapter gets an `IDockerClient`, which the caller builds with `new DockerClientBuilder().Build()`. The builder
-resolves the endpoint like the `docker` CLI does, from `DOCKER_HOST` first and then from the active Docker context.
+`DockerSandboxRuntime` gets an `IDockerClient`, which `AddDockerSandbox` builds with `new DockerClientBuilder().Build()`
+on first use, and the options as `IOptions<DockerSandboxOptions>`. The builder resolves the endpoint like the `docker` CLI does, from
+`DOCKER_HOST` first and then from the active Docker context. `AddDockerSandbox` fills the two options from `Cade:Docker:Network` and
+`Cade:Docker:ProxyUrl` and validates them when the host starts.
 
 ## Failure modes
 
 | Situation | What happens |
 |---|---|
-| The image is not on the host | `StartAsync` throws `DockerImageNotFoundException`. The adapter never pulls, which keeps a missing `apss/*` image from being replaced by a stranger's image of the same name. |
+| The image is not on the host | `ResolveImageAsync` throws `DockerImageNotFoundException`, and so does `StartAsync` for an image that is gone by then. The adapter never pulls, which keeps a missing `cade/*` image from being replaced by a stranger's image of the same name. |
 | The network does not exist | The container is created, and `StartContainerAsync` fails with a `DockerContainerNotFoundException` whose message names the network. The adapter removes the created container and rethrows. |
-| The Docker daemon is not reachable | `StartAsync` throws `HttpRequestException`. |
+| The Docker daemon is not reachable | The first call throws `HttpRequestException`. |
 | The command exits with a non-zero code | Not an error. `WaitAsync` returns the code and the caller decides. |
 | `RemoveAsync` is called twice, or after the container is gone | The second call does nothing. |
 | The token passed to `ReadOutputAsync` is cancelled | Reading stops and the container keeps running. The caller stops it with `RemoveAsync`. |
 
 ## Tests
 
-`tests/Apss.Tests/Sandbox/DockerSandboxRuntimeTests.cs` runs real containers. The class carries
+`tests/Cade.Tests/Adapters/Docker/DockerContainerFactoryTests.cs` and `ProxyEnvironmentTests.cs` need no Docker. The
+container settings are checked on the create request.
+
+| Test | What it proves |
+|---|---|
+| `Binds_the_workspace_writable_and_the_harness_read_only` | the binds are `<workspace>:/workspace:rw` and `<harness>:/harness:ro` |
+| `Omits_the_harness_bind_without_a_harness` | without a harness there is only the workspace bind |
+| `Sets_the_role_and_run_labels` | the name is `cade-run-<RunId>` and the labels are `cade.role=sandbox` and `cade.run-id=<RunId>` |
+| `Adds_the_proxy_variables_to_the_command_environment` | the environment is the command variables plus the six proxy variables |
+| `Proxy_variables_win_over_the_command_environment` | a proxy variable in the command is replaced by the configured value |
+| `Applies_limits_without_swap_with_init_on_the_sandbox_network` | memory and swap are equal, the CPU limit is in nano CPUs, `Init` is on and the network is the configured one |
+| `Six_variables_with_the_fixed_no_proxy` | `ProxyEnvironment.For` returns the six variables with the fixed `NO_PROXY` value |
+
+`tests/Cade.Tests/Application/ImageReferenceTests.cs`, `SandboxNameTests.cs` and
+`tests/Cade.Tests/Domain/WorkspaceLocationTests.cs` cover the value objects of the spec.
+
+`tests/Cade.Tests/Adapters/Docker/DockerSandboxRuntimeTests.cs` runs real containers. The class carries
 `[Trait("Category", "Docker")]`, and [Testing](testing.md) says what it needs.
 
 | Test | What it proves |
 |---|---|
-| `Runs_command_and_streams_stdout_and_stderr_lines` | stdout and stderr lines arrive on the right stream, in order, and the exit code is 0 |
+| `Runs_command_and_streams_stdout_and_stderr_lines` | stdout and stderr lines arrive on the right channel, in order, and the exit code is 0 |
 | `Runs_with_given_limits_and_never_as_root` | the sandbox image reports the host's uid, and the container has the requested memory and CPU limits |
 | `Mounts_workspace_writable_and_harness_read_only` | a file written to `/workspace` appears on the host, and a write to `/harness` fails |
-| `Applies_labels_and_name` | the container has the given name, the given label and `apss.role=sandbox` |
+| `Applies_labels_and_name` | the container has the given name, the `cade.run-id` label and `cade.role=sandbox` |
 | `Remove_stops_a_running_container_and_can_repeat` | a running container is removed and a second `RemoveAsync` does not throw |
+| `Failed_start_removes_the_created_container` | with a network that does not exist, `StartAsync` throws a `DockerApiException` and no container with that name is left |
+| `Container_has_no_swap_an_init_process_and_the_sandbox_network` | the created container has equal memory and swap limits, an init process and the network `cade-sandbox` |
+| `Resolve_returns_the_local_image_id` | `ResolveImageAsync` returns the id that `docker inspect` shows |
+| `Resolve_of_a_missing_image_throws_the_docker_exception` | a missing image gives `DockerImageNotFoundException` and nothing is pulled |

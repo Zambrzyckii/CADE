@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../Cade.Application/Cade.Application.csproj" />
+  </ItemGroup>
+
+</Project>

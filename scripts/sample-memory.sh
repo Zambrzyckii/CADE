@@ -1,40 +1,79 @@
 #!/usr/bin/env bash
-set -u
+# Samples the peak memory and the OOM kill count of one sandbox container until it exits.
+# Start it in the background before a run. It writes one line to the output file at the end.
+# Exit codes: 0 the line was written, 1 no sample or the output file is not writable, 2 wrong arguments.
+set -uo pipefail
 
-if [ "$#" -ne 1 ]; then
-  echo "usage: scripts/sample-memory.sh <output-file>" >&2
-  exit 2
-fi
+# shellcheck source=scripts/lib/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=scripts/lib/docker.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/docker.sh"
 
-output=$1
-deadline=$((SECONDS + 120))
-id=""
-while [ -z "$id" ]; do
-  id=$(docker ps -q --no-trunc --filter label=apss.role=sandbox | head -n 1)
-  if [ -z "$id" ]; then
-    if [ "$SECONDS" -ge "$deadline" ]; then
-      echo "no sandbox container appeared within 120 seconds" >&2
-      exit 1
+readonly wait_seconds=120
+readonly bytes_per_mib=1048576
+
+SANDBOX_ID=""
+SANDBOX_NAME=""
+
+# find_sandbox <name>
+# Sets SANDBOX_ID and SANDBOX_NAME and returns 0 when one running sandbox container matches.
+# The name may be empty. Returns 1 when none matches yet and exits when several match.
+find_sandbox() {
+  local wanted=$1 listing id name
+  local ids=() names=()
+  listing=$(docker ps --no-trunc --filter "label=$ROLE_LABEL=sandbox" --format '{{.ID}} {{.Names}}') ||
+    die "docker ps failed"
+  while read -r id name; do
+    [ -n "$id" ] || continue
+    if [ -z "$wanted" ] || [ "$name" = "$wanted" ]; then
+      ids+=("$id")
+      names+=("$name")
     fi
+  done <<<"$listing"
+  case ${#ids[@]} in
+    0) return 1 ;;
+    1) SANDBOX_ID=${ids[0]} SANDBOX_NAME=${names[0]} ;;
+    *) die "more than one sandbox container is running (${names[*]}), pass the container name" ;;
+  esac
+}
+
+# read_oom_kill <memory.events file>
+read_oom_kill() {
+  local key value
+  while read -r key value; do
+    if [ "$key" = oom_kill ]; then
+      echo "$value"
+      return 0
+    fi
+  done 2>/dev/null <"$1"
+  return 1
+}
+
+main() {
+  require_no_extra_args 1 2 "usage: scripts/sample-memory.sh <output-file> [container-name]" "$@"
+  load_shared_values
+  local output=$1 wanted=${2:-}
+
+  # Truncating first fails at once on an unwritable path, instead of after a whole run.
+  { : >"$output"; } 2>/dev/null || die "cannot write $output"
+
+  wait_until "$wait_seconds" 1 find_sandbox "$wanted" ||
+    die "no sandbox container appeared within $wait_seconds seconds"
+
+  local cgroup="/sys/fs/cgroup/system.slice/docker-$SANDBOX_ID.scope"
+  local peak="" oom="" value
+  while [ -d "$cgroup" ]; do
+    value=$(cat "$cgroup/memory.peak" 2>/dev/null) && [ -n "$value" ] && peak=$value
+    value=$(read_oom_kill "$cgroup/memory.events") && [ -n "$value" ] && oom=$value
     sleep 1
+  done
+
+  if [ -z "$peak" ] || [ -z "$oom" ]; then
+    die "could not read memory.peak and memory.events of $cgroup"
   fi
-done
 
-name=$(docker inspect -f '{{.Name}}' "$id" 2>/dev/null)
-name=${name#/}
-cgroup="/sys/fs/cgroup/system.slice/docker-$id.scope"
+  echo "peak_bytes=$peak peak_mib=$((peak / bytes_per_mib)) oom_kill=$oom container=$SANDBOX_NAME" >"$output" ||
+    die "cannot write $output"
+}
 
-peak=""
-oom=""
-while [ -d "$cgroup" ]; do
-  value=$(cat "$cgroup/memory.peak" 2>/dev/null) && [ -n "$value" ] && peak=$value
-  value=$(awk '$1 == "oom_kill" { print $2 }' "$cgroup/memory.events" 2>/dev/null) && [ -n "$value" ] && oom=$value
-  sleep 1
-done
-
-if [ -z "$peak" ] || [ -z "$oom" ]; then
-  echo "could not read memory.peak and memory.events of $cgroup" >&2
-  exit 1
-fi
-
-echo "peak_bytes=$peak peak_mib=$((peak / 1048576)) oom_kill=$oom container=$name" > "$output"
+main "$@"

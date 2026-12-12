@@ -1,0 +1,49 @@
+using System.Globalization;
+using Cade.Application.Delivery;
+using Cade.Application.Ports;
+using Cade.Domain.Repositories;
+using Cade.Domain.Secrets;
+using Microsoft.Extensions.Options;
+using Octokit;
+
+namespace Cade.Adapters.GitHub;
+
+internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IRepositoryHost
+{
+    public RemoteUrl CloneUrl(RepositoryId repository) =>
+        RemoteUrl.Parse(string.Format(CultureInfo.InvariantCulture, options.Value.CloneUrlTemplate, repository.ToString()));
+
+    public RemoteTarget PushTarget(RepositoryId repository, SecretSet secrets) =>
+        new(CloneUrl(repository), new RemoteCredentials(repository.Owner, secrets.Get(GitHubSecretKeys.Token)));
+
+    public async Task<Uri?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
+    {
+        var request = new PullRequestRequest
+        {
+            State = ItemStateFilter.Open,
+            Head = $"{draft.Repository.Owner}:{draft.Head}",
+            Base = draft.Base.Value
+        };
+        var existing = await ClientFor(secrets).PullRequest
+            .GetAllForRepository(draft.Repository.Owner, draft.Repository.Name, request)
+            .WaitAsync(ct);
+        return existing.Count > 0 ? new Uri(existing[0].HtmlUrl) : null;
+    }
+
+    public async Task<Uri> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
+    {
+        var created = await ClientFor(secrets).PullRequest
+            .Create(
+                draft.Repository.Owner,
+                draft.Repository.Name,
+                new NewPullRequest(draft.Title.Value, draft.Head.Value, draft.Base.Value) { Body = draft.Body })
+            .WaitAsync(ct);
+        return new Uri(created.HtmlUrl);
+    }
+
+    private GitHubClient ClientFor(SecretSet secrets) =>
+        new(new ProductHeaderValue("cade"), new Uri(options.Value.ApiBaseUrl))
+        {
+            Credentials = new Credentials(secrets.Get(GitHubSecretKeys.Token).Value)
+        };
+}

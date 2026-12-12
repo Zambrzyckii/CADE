@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Cade.Application/Cade.Application.csproj" />
+    <ProjectReference Include="../Cade.Adapters.ClaudeCode/Cade.Adapters.ClaudeCode.csproj" />
+    <ProjectReference Include="../Cade.Adapters.Docker/Cade.Adapters.Docker.csproj" />
+    <ProjectReference Include="../Cade.Adapters.Local/Cade.Adapters.Local.csproj" />
+    <ProjectReference Include="../Cade.Adapters.GitHub/Cade.Adapters.GitHub.csproj" />
+  </ItemGroup>
+
+</Project>

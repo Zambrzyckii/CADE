@@ -1,7 +1,23 @@
 #!/usr/bin/env bash
+# Builds the sandbox image cade/sandbox:<CLAUDE_CODE_VERSION> from harness/image/Dockerfile.
+# Called by hand and by CI before scripts/build-test-images.sh and scripts/verify-sandbox-image.sh.
+# Exit codes: 0 built, 1 build or shared values failed, 2 wrong arguments.
 set -euo pipefail
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=scripts/lib/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
-docker build -f "$root/harness/image/Dockerfile" -t apss/sandbox:2.1.340 \
-  --build-arg AGENT_UID="$(id -u)" --build-arg AGENT_GID="$(id -g)" "$root/harness"
+main() {
+  require_no_extra_args 0 0 "usage: scripts/build-sandbox-image.sh" "$@"
+  load_shared_values
+  local root
+  root=$(repo_root)
+
+  docker build -f "$root/harness/image/Dockerfile" -t "$SANDBOX_IMAGE_NAME:$CLAUDE_CODE_VERSION" \
+    --build-arg AGENT_UID="$(id -u)" --build-arg AGENT_GID="$(id -g)" \
+    --build-arg CLAUDE_CODE_VERSION="$CLAUDE_CODE_VERSION" \
+    --build-arg NODE_VERSION="$NODE_VERSION" --build-arg NODE_SHA256="$NODE_SHA256" \
+    "$root/harness"
+}
+
+main "$@"
