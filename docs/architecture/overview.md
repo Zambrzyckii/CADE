@@ -98,7 +98,7 @@ and `stderr.log`. See [Run records](run-records.md).
 | The agent timed out | `TimedOut` | kept |
 | The exit code is not 0, there is no result line, or the result has `is_error` | `AgentFailed` | kept |
 | `CommitAll` returns `null` | `NoChanges` | deleted |
-| `CommitSecretScan.Find` returns a name | `OrchestratorError` with `secret found in commit: <name>`, nothing pushed | kept |
+| `CommitSecretScan.Find` returns a needle | `OrchestratorError` with `secret found in commit: <label>`, nothing pushed | kept |
 | Push and pull request succeed | `PullRequestOpened` with the URL | deleted |
 | Any other exception after the run directory step starts, except a failed `RunRecordStore.Write` | `OrchestratorError` with the exception message | kept once it exists, so a failed mirror fetch or clone leaves none |
 

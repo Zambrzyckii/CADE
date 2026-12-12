@@ -16,6 +16,17 @@ public sealed class SecretSetTests
     }
 
     [Fact]
+    public void Redact_masks_a_value_that_contains_another_whole()
+    {
+        var set = new SecretSet([new Secret(Claude, "abc"), new Secret(GitHub, "abcdef")]);
+
+        var redacted = set.Redact("token abcdef end");
+
+        Assert.Equal("token *** end", redacted);
+        Assert.DoesNotContain("def", redacted);
+    }
+
+    [Fact]
     public void Get_returns_the_registered_secret()
     {
         Assert.Equal("github-value", Both().Get(GitHub).Value);
