@@ -85,8 +85,8 @@ How the harness folder is used is in [Harness](harness.md).
 tool call count. See [Agent run](agent-run.md).
 
 **Commit, push and pull request.** These run only after the container is gone, because the agent can write the
-workspace's `.git`. `WorkspaceCommitter.CommitAll` makes the one commit, `CommitSecretScan.Find` checks it,
-`BranchPusher.Push` publishes `agent/<id>` and the opener returns the URL of the pull request. See
+workspace's `.git`. `IWorkspaceGit.CommitChanges` makes the one commit, `FindSecret` checks it,
+`PushBranchAsync` publishes `agent/<id>` and the opener returns the URL of the pull request. See
 [Git delivery](git-delivery.md).
 
 **Run record.** `RunRecordStore.Write` stores `record.json` in `<DataRoot>/runs/<runId>/`, next to `transcript.jsonl`
@@ -100,8 +100,8 @@ and `stderr.log`. See [Run records](run-records.md).
 |---|---|---|
 | The agent timed out | `TimedOut` | kept |
 | The exit code is not 0, there is no result line, or the result has `is_error` | `AgentFailed` | kept |
-| `CommitAll` returns `null` | `NoChanges` | deleted |
-| `CommitSecretScan.Find` returns a needle | `OrchestratorError` with `secret found in commit: <label>`, nothing pushed | kept |
+| `CommitChanges` returns `null` | `NoChanges` | deleted |
+| `FindSecret` returns a needle | `OrchestratorError` with `secret found in commit: <label>`, nothing pushed | kept |
 | Push and pull request succeed | `PullRequestOpened` with the URL | deleted |
 | Any other exception after the run directory step starts, except a failed `RunRecordStore.Write` | `OrchestratorError` with the exception message | kept once it exists, so a failed mirror fetch or clone leaves none |
 
@@ -121,7 +121,7 @@ shows the output.
 | The repository argument is not `<owner>/<name>` or the base branch is empty or has whitespace or control characters | `RepositoryId.Parse` or `BranchName.Parse` throws `InvalidInputException` before anything is created. `Program` prints the message on stderr and exits with 3. No container, run id or record exists. |
 | Any other exception after the run directory step starts, such as a failed mirror fetch | The record has `OrchestratorError` and the message, with both tokens replaced by `***`. The workspace stays once it exists. |
 | Ctrl+C or SIGTERM while the command runs | `Program` cancels the token passed to `ExecuteAsync`. `SandboxSession` removes the container, the record has `OrchestratorError` with `The operation was canceled.` and the command exits with 1. A cancel during the input checks (the image id) reaches `Program`, which exits with 3 and writes no record. The mirror fetch, the clone, the commit, the secret scan and the push take no token, so a cancel during the fetch or clone takes effect at the agent start. After the agent exits a cancel is ignored, and the outcome is the one the run would have had, unless the run reaches the pull request request. There the cancel stops the wait for GitHub's answer, the record has `OrchestratorError` with `A task was canceled.` and the command exits with 1, with the `agent/` branch pushed and a pull request that may still have been created. The run therefore stops only at the input checks, during the agent and at the pull request request. |
-| The remote refuses the push | `BranchPusher.Push` throws, so the record has `OrchestratorError` and the workspace stays |
+| The remote refuses the push | `PushBranchAsync` throws `PushRejectedException`, so the record has `OrchestratorError` and the workspace stays |
 | `RunRecordStore.Write` throws (for example `IOException` or `UnauthorizedAccessException`) after the run started | It is the only exception that escapes `ExecuteAsync` after the run directory step starts. `Program` prints the message on stderr and exits with 3, although a container may have run and a pull request may exist. `record.json` is missing, so check `<DataRoot>/runs/<runId>/` and the remote |
 
 ## Tests

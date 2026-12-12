@@ -5,8 +5,10 @@ using Cade.Adapters.GitHub;
 using Cade.Adapters.Local.Harness;
 using Cade.Adapters.Local.Secrets;
 using Cade.Adapters.Local.Storage;
+using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Local.Workspaces;
 using Cade.Application.Sandbox;
+using Cade.Domain.Repositories;
 using Cade.Worker.Config;
 using Cade.Worker.Delivery;
 using Cade.Worker.Git;
@@ -68,12 +70,17 @@ try
         layout,
         harness,
         new GitWorkspaceStore(layout),
+        new GitWorkspaceGit(),
         new SecretsFileStore(layout.SecretsFile, [new(ClaudeCodeSecretKeys.OAuthToken), new(GitHubSecretKeys.Token)]),
         new DockerSandboxRuntime(docker, Options.Create(new DockerSandboxOptions { Network = options.Network, ProxyUrl = options.ProxyUrl })),
         token => new GitHubPullRequestOpener(token),
-        when => GitIdentity.Read(
-            Repository.Discover(harness.Value) ?? throw new InvalidOperationException($"'{harness.Value}' is not inside a git repository."),
-            when),
+        () =>
+        {
+            var identity = GitIdentity.Read(
+                Repository.Discover(harness.Value) ?? throw new InvalidOperationException($"'{harness.Value}' is not inside a git repository."),
+                TimeProvider.System.GetUtcNow());
+            return new CommitAuthor(identity.Name, identity.Email);
+        },
         TimeProvider.System);
 
     var record = await new RunOnce(context).ExecuteAsync(request, cancellation.Token);

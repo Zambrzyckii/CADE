@@ -18,7 +18,7 @@ are the exceptions.
 | `Application` | `src/Cade.Application`. It holds `SecretScanPolicyTests`, `RemoteUrlTests`, `ImageReferenceTests`, `SandboxNameTests`, `SandboxSessionTests` and `AgentEventAccumulatorTests`, which need no Docker. `AgentRunnerTests` runs the whole agent step against real containers and carries the Docker trait |
 | `Adapters/ClaudeCode` | `src/Cade.Adapters.ClaudeCode`. It holds `ClaudeCodeCliTests`, which cover the command line and the parser, and `RecordedRunTests`, which parse the recording in `Recordings/first-real-run.jsonl`. The test project copies `Adapters/ClaudeCode/Recordings/*.jsonl` to its output. Neither class needs Docker |
 | `Adapters/Docker` | `src/Cade.Adapters.Docker`. `DockerContainerFactoryTests` and `ProxyEnvironmentTests` need no Docker and carry no trait. `DockerSandboxRuntimeTests` runs real containers and carries the Docker trait |
-| `Adapters/Local` | `src/Cade.Adapters.Local`. It holds `SecretsFileStoreTests`, which read secrets files from a temporary directory, `FileRunOutputStoreTests`, which write a run directory below a temporary directory, `StorageLayoutTests` and `HarnessOptionsTests`, which resolve paths from a fake environment, and `GitWorkspaceStoreTests` and `RepositoryMirrorTests`, which build mirrors and workspaces from a `TempRepo` below a temporary data root |
+| `Adapters/Local` | `src/Cade.Adapters.Local`. It holds `SecretsFileStoreTests`, which read secrets files from a temporary directory, `FileRunOutputStoreTests`, which write a run directory below a temporary directory, `StorageLayoutTests`, which resolves paths from a fake environment, `HarnessOptionsTests`, which resolves a relative harness path against a given directory, `GitWorkspaceStoreTests` and `RepositoryMirrorTests`, which build mirrors and workspaces from a `TempRepo` below a temporary data root, and `GitWorkspaceGitTests` and `WorkspaceGitTrustTests`, which commit, scan and push those workspaces |
 | `Worker` | `src/Cade.Worker/CommandLine`. It holds `TaskFileTests`, which read task files from a temporary directory |
 | `Shared` | no worker code. It holds `SharedValuesTests` |
 | `Architecture` | no worker code. It holds the solution rules, see below |
@@ -88,13 +88,34 @@ removes the container itself.
 
 ### Architecture
 
-`tests/Cade.Tests/Architecture` checks the project layout of the solution. `DependencyRulesTests` reads every project
-file under `src/` and every compiled assembly and compares them with the table `ProjectRules.All`.
-`SolutionStructureTests` checks that no project sets a package version, that the shared build files declare no
-references and that `Cade.slnx` lists every project.
+`tests/Cade.Tests/Architecture` checks the project layout of the solution and one rule of the local adapter.
+`DependencyRulesTests` reads every project file under `src/` and every compiled assembly and compares them with the
+table `ProjectRules.All`. `SolutionStructureTests` checks that no project sets a package version, that the shared build
+files declare no references and that `Cade.slnx` lists every project. `RepositoryConstructionTests` is described below.
 These tests have no Docker trait, so they run in the fast set. A row of `ProjectRules.All` changes only when the
 dependency rules change, never to make a build pass. The rules, the table and the tests are described in
 [Solution](solution.md).
+
+### Workspace git trust
+
+The agent can write the workspace's `.git`, so `Cade.Adapters.Local` must open a workspace only through
+`VerifiedWorkspaceRepository.Open`. Two tests keep that rule, see [Git delivery](git-delivery.md).
+
+`WorkspaceGitTrustTests` is the trust theory. `Every_member_rejects_an_untrusted_git_directory` has 18 rows, the six
+violations `core_worktree`, `git_file`, `symlinked_git_directory`, `alternates`, `commondir` and `symlink_inside_git`
+times the three members of `IWorkspaceGit`. Each row changes a workspace that has a pending file, calls one member and
+expects `UntrustedWorkspaceException`. It then compares a snapshot of `HEAD`, `packed-refs` and `refs/` of the
+workspace's git directory and of the repositories the violation points at with the snapshot from before the call, and it
+expects the remote to have no refs. `Fresh_workspace_is_accepted` is the case that must keep working.
+
+`RepositoryConstructionTests` reads the compiled IL of `Cade.Adapters.Local` with framework reflection. For every type
+(nested and compiler generated types included) and every method and constructor declared on it, it walks the bytes
+with a table built from `System.Reflection.Emit.OpCodes`, skips each operand by its type and resolves each method token
+with `Module.ResolveMethod`. A `LibGit2Sharp.Repository` constructor adds the outermost declaring type, so a lambda or
+an async method counts for the type that wrote it. The test fails and names each type that is not one of the six
+allowed ones. It sees every source form of a construction, and it does not see a construction through reflection or
+which path an allowed type passes. `The_scan_finds_the_verified_opener` requires the scan to find
+`VerifiedWorkspaceRepository`, so a scan that sees nothing cannot pass.
 
 ### Shared values
 

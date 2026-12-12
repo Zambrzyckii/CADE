@@ -146,14 +146,14 @@ is known.
 
 ### Secret scan
 
-`CommitSecretScan.Find(workspace, commitSha, needles)` checks the agent's commit before it is pushed. The Claude
+`IWorkspaceGit.FindSecret(workspace, commit, needles)` checks the agent's commit before it is pushed. The Claude
 token is readable inside the sandbox, so an agent that was talked into writing it to a file would otherwise get it
 pushed to a public repository. `RunOnce` builds the needles with `SecretScanPolicy.NeedlesFor(secrets)`. It gives one
 `SecretNeedle` for each loaded secret, in the order of `SecretSet.All`, with the key name as label, and then the text
 `sk-ant-` with the label `sk-ant- pattern`.
 
-1. It opens the workspace with `Workspaces.OpenVerified`.
-2. It compares the tree of `workspace.BaseCommit` with the tree of `commitSha` and takes every added, modified or
+1. `GitWorkspaceGit` opens the workspace with `VerifiedWorkspaceRepository.Open` and hands it to `CommitSecretScanner`.
+2. It compares the tree of `workspace.BaseCommit` with the tree of the commit and takes every added, modified or
    renamed file. Binary files are included.
 3. For each of them it searches the UTF-8 bytes of the path, and of the old path of a rename, for the UTF-8 bytes of
    each needle in order. A directory name is part of the path.
@@ -173,8 +173,8 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 | The harness folder is outside a repository, the repository has no commit, or the folder is not committed | `HarnessSnapshot.Take` throws `InvalidOperationException` |
 | `record.json` is empty or not valid JSON | `RunRecordStore.Read` throws `JsonException` |
 | `record.json` holds the JSON value `null` | `RunRecordStore.Read` throws `InvalidOperationException` naming the path |
-| The workspace's `.git` fails the checks of `OpenVerified` | `CommitSecretScan.Find` throws `InvalidOperationException` before it reads any file |
-| `commitSha` or the base commit is not in the workspace | `CommitSecretScan.Find` throws `InvalidOperationException` |
+| The workspace's `.git` fails the checks of `VerifiedWorkspaceRepository.Open` | `FindSecret` throws `UntrustedWorkspaceException` before it reads any file |
+| The commit or the base commit is not in the workspace | `FindSecret` throws `InvalidOperationException` |
 
 ## Tests
 
@@ -204,3 +204,4 @@ None of these tests needs Docker or the network. The tests of the secret types, 
 | `Token_value_in_a_directory_name_is_found` | a new file in a directory named like the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
 | `Sk_ant_pattern_in_a_modified_file_is_found` | a tracked file that gains `sk-ant-abc` gives `sk-ant- pattern` |
 | `Clean_commit_returns_null` | a commit without a secret gives `null` |
+| `FindSecret_finds_a_token_in_the_old_path_of_a_renamed_file` | with `diff.renames` set to true, a file renamed away from a path that holds the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |

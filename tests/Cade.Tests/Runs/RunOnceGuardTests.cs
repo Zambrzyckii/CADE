@@ -4,13 +4,14 @@ using Cade.Adapters.GitHub;
 using Cade.Adapters.Local.Harness;
 using Cade.Adapters.Local.Secrets;
 using Cade.Adapters.Local.Storage;
+using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Local.Workspaces;
 using Cade.Application.Ports;
 using Cade.Application.Sandbox;
 using Cade.Domain.Errors;
+using Cade.Domain.Repositories;
 using Cade.Worker.Config;
 using Cade.Worker.Runs;
-using LibGit2Sharp;
 
 namespace Cade.Tests.Runs;
 
@@ -62,6 +63,7 @@ internal sealed class RunOnceFixture : IDisposable
             Layout,
             new HarnessLocation(new HarnessOptions { Path = options.HarnessPath }.ResolvePath(Directory.GetCurrentDirectory())),
             new GitWorkspaceStore(Layout),
+            new GitWorkspaceGit(),
             new SecretsFileStore(secretsFile, [new(ClaudeCodeSecretKeys.OAuthToken), new(GitHubSecretKeys.Token)]),
             runtime,
             token =>
@@ -69,7 +71,7 @@ internal sealed class RunOnceFixture : IDisposable
                 OpenerTokens.Add(token);
                 return Opener;
             },
-            when => new Signature("Owner", "owner@example.invalid", when),
+            () => new CommitAuthor("Owner", "owner@example.invalid"),
             new FixedClock(Now)));
     }
 

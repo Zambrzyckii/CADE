@@ -26,7 +26,7 @@ internal static class WorkspaceRetention
     }
 
     public static bool HasGitEntry(string workspacePath) =>
-        !CanSearch(workspacePath) || EntryExists(Path.Combine(workspacePath, ".git"));
+        !CanSearch(workspacePath) || FileSystemEntries.Exists(Path.Combine(workspacePath, ".git"));
 
     private static GitMetadataState StateAfterFailure(string path)
     {
@@ -46,12 +46,12 @@ internal static class WorkspaceRetention
         var source = new FileInfo(Path.Combine(root, ".git"));
         var target = new FileInfo(Path.Combine(root, HiddenGitName));
         AllowOwnerAccess(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        if (!EntryExists(source.FullName))
+        if (!FileSystemEntries.Exists(source.FullName))
         {
             return;
         }
 
-        if (EntryExists(target.FullName))
+        if (FileSystemEntries.Exists(target.FullName))
         {
             if (target.LinkTarget is null && Directory.Exists(target.FullName))
             {
@@ -102,7 +102,4 @@ internal static class WorkspaceRetention
             }
         }
     }
-
-    private static bool EntryExists(string path) =>
-        File.Exists(path) || Directory.Exists(path) || new FileInfo(path).LinkTarget is not null;
 }

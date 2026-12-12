@@ -1,19 +1,18 @@
+using Cade.Application.Delivery;
+using Cade.Domain.Errors;
 using Cade.Domain.Workspaces;
-using Cade.Worker.Git;
 using LibGit2Sharp;
 using LibGit2Sharp.Handlers;
 
-namespace Cade.Worker.Delivery;
+namespace Cade.Adapters.Local.WorkspaceGit;
 
-public sealed class BranchPusher(CredentialsHandler? credentials)
+internal static class BranchPusher
 {
     private const string SourceName = "workspace";
     private const string TargetName = "origin";
 
-    public void Push(Workspace workspace, string remoteUrl)
+    public static void Push(VerifiedWorkspaceRepository verified, Workspace workspace, RemoteTarget target)
     {
-        Workspaces.OpenVerified(workspace).Dispose();
-
         var refspec = $"+refs/heads/{workspace.Branch.Value}:refs/heads/{workspace.Branch.Value}";
         var scratch = Directory.CreateTempSubdirectory("cade-push-");
         try
@@ -22,17 +21,17 @@ public sealed class BranchPusher(CredentialsHandler? credentials)
             using var repo = new Repository(scratch.FullName);
             repo.Network.Remotes.Add(SourceName, workspace.Location.Value);
             Commands.Fetch(repo, SourceName, [refspec], new FetchOptions(), null);
-            var remote = repo.Network.Remotes.Add(TargetName, remoteUrl);
+            var remote = repo.Network.Remotes.Add(TargetName, target.Url.Value);
             var rejections = new List<string>();
             var options = new PushOptions
             {
-                CredentialsProvider = credentials,
+                CredentialsProvider = CredentialsFor(target.Credentials),
                 OnPushStatusError = error => rejections.Add($"{error.Reference}: {error.Message}")
             };
             repo.Network.Push(remote, refspec, options);
             if (rejections.Count > 0)
             {
-                throw new InvalidOperationException($"The remote rejected the push ({string.Join(", ", rejections)}).");
+                throw new PushRejectedException($"The remote rejected the push ({string.Join(", ", rejections)}).");
             }
         }
         finally
@@ -40,4 +39,9 @@ public sealed class BranchPusher(CredentialsHandler? credentials)
             scratch.Delete(recursive: true);
         }
     }
+
+    private static CredentialsHandler? CredentialsFor(RemoteCredentials? credentials) =>
+        credentials is null
+            ? null
+            : (_, _, _) => new UsernamePasswordCredentials { Username = credentials.Username, Password = credentials.Password.Value };
 }

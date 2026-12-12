@@ -1,20 +1,21 @@
 using System.Text;
 using Cade.Application.Delivery;
+using Cade.Domain.Repositories;
 using Cade.Domain.Workspaces;
-using Cade.Worker.Git;
 using LibGit2Sharp;
 
-namespace Cade.Worker.Delivery;
+namespace Cade.Adapters.Local.WorkspaceGit;
 
-public static class CommitSecretScan
+internal static class CommitSecretScanner
 {
-    public static SecretNeedle? Find(Workspace workspace, string commitSha, IReadOnlyList<SecretNeedle> needles)
+    public static SecretNeedle? Find(
+        VerifiedWorkspaceRepository verified, Workspace workspace, CommitId commitId, IReadOnlyList<SecretNeedle> needles)
     {
-        using var repo = Workspaces.OpenVerified(workspace);
+        var repo = verified.Repository;
         var baseCommit = repo.Lookup<Commit>(workspace.BaseCommit.Value)
             ?? throw new InvalidOperationException($"Base commit '{workspace.BaseCommit.Value}' is missing from the workspace.");
-        var commit = repo.Lookup<Commit>(commitSha)
-            ?? throw new InvalidOperationException($"Commit '{commitSha}' is missing from the workspace.");
+        var commit = repo.Lookup<Commit>(commitId.Value)
+            ?? throw new InvalidOperationException($"Commit '{commitId.Value}' is missing from the workspace.");
 
         var encoded = needles.Select(needle => (Needle: needle, Bytes: Encoding.UTF8.GetBytes(needle.Text))).ToArray();
 

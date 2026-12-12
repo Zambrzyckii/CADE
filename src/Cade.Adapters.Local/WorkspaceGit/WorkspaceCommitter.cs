@@ -1,14 +1,16 @@
+using Cade.Domain.Repositories;
+using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
-using Cade.Worker.Git;
 using LibGit2Sharp;
 
-namespace Cade.Worker.Delivery;
+namespace Cade.Adapters.Local.WorkspaceGit;
 
-public static class WorkspaceCommitter
+internal static class WorkspaceCommitter
 {
-    public static string? CommitAll(Workspace workspace, string message, Signature author)
+    public static CommitId? CommitAll(
+        VerifiedWorkspaceRepository verified, Workspace workspace, TaskTitle message, CommitAuthor author, DateTimeOffset when)
     {
-        using var repo = Workspaces.OpenVerified(workspace);
+        var repo = verified.Repository;
         var baseCommit = repo.Lookup<Commit>(workspace.BaseCommit.Value)
             ?? throw new InvalidOperationException($"Base commit '{workspace.BaseCommit.Value}' is missing from the workspace.");
 
@@ -23,8 +25,9 @@ public static class WorkspaceCommitter
             return null;
         }
 
-        var commit = repo.ObjectDatabase.CreateCommit(author, author, message, tree, [baseCommit], prettifyMessage: true);
+        var signature = new Signature(author.Name, author.Email, when);
+        var commit = repo.ObjectDatabase.CreateCommit(signature, signature, message.Value, tree, [baseCommit], prettifyMessage: true);
         repo.Refs.Add(branchRef, commit.Id, allowOverwrite: true);
-        return commit.Sha;
+        return CommitId.Parse(commit.Sha);
     }
 }

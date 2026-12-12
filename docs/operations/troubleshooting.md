@@ -127,7 +127,7 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 - Symptom: `Commands.Fetch` documents a remote name or URL, but it rejects a filesystem path as a name.
 - Fix: `BranchPusher` adds a remote named `workspace` that points at the workspace in a temporary bare repository and
-  fetches from that name (`src/Cade.Worker/Delivery/BranchPusher.cs`). The push never goes through the workspace's
+  fetches from that name (`src/Cade.Adapters.Local/WorkspaceGit/BranchPusher.cs`). The push never goes through the workspace's
   own repository. See [Git delivery](../architecture/git-delivery.md).
 
 ### libgit2 cannot push to a non-bare repository
@@ -136,13 +136,13 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Fix: a push target on the local disk must be bare. `RunOnceTests` seeds a repository, clones it with
   `IsBare = true` (`RunOnceTests.Run` in `tests/Cade.Tests/Runs/RunOnceTests.cs`) and points `CloneUrlTemplate` at the clone.
 
-### `OpenVerified` accepts a `.git` that points to another repository
+### The verified opening accepted a `.git` that points to another repository
 
 - Symptom: found in review. A `.git/commondir` file naming another repository, or a `.git/objects` link to another
   repository's objects, was accepted.
-- Fix: `Workspaces.OpenVerified` also rejects any `commondir` entry and any symbolic link anywhere under the workspace's
-  `.git` (`src/Cade.Worker/Git/Workspaces.cs`). Tests `OpenVerified_rejects_commondir` and
-  `OpenVerified_rejects_a_symlink_inside_git`.
+- Fix: `WorkspaceGitVerifier.Verify` also rejects any `commondir` entry and any symbolic link anywhere under the
+  workspace's `.git` (`src/Cade.Adapters.Local/WorkspaceGit/WorkspaceGitVerifier.cs`). The rows `commondir` and
+  `symlink_inside_git` of `Every_member_rejects_an_untrusted_git_directory` cover them.
   Stage 1 may replace these checks.
 
 ### Git in a kept workspace runs the agent's configuration
@@ -171,15 +171,37 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 - Symptom: found in review. `Network.Push` returned with no exception when the remote refused a ref, for example when
   `refs/heads/agent/<task-id>.lock` existed, so a failed push looked like a successful one.
-- Fix: `BranchPusher` collects the `OnPushStatusError` results and throws `InvalidOperationException` naming the ref
+- Fix: `BranchPusher` collects the `OnPushStatusError` results and throws `PushRejectedException` naming the ref
   and the message (`BranchPusher.Push`). Test `Rejected_push_throws`.
 
 ### The test for the agent ref guard passes without the guard
 
 - Symptom: found in review. `Push_outside_agent_refs_throws_before_any_network_call` still passed after the guard was
   removed.
-- Fix: the test uses a real workspace with its branch set and a local bare remote, and asserts that the remote has no
-  refs (`tests/Cade.Tests/Delivery/BranchPusherTests.cs`).
+- Fix: the guard is now the type. `AgentBranch.Parse` refuses a branch outside `agent/`, so no `Workspace` can hold
+  one and the pusher is never asked to push it. Test `Non_agent_branches_are_rejected`
+  (`tests/Cade.Tests/Domain/AgentBranchTests.cs`).
+
+### The run ends with an untrusted workspace message
+
+- Symptom: the outcome is `OrchestratorError` and `Error` of `record.json` holds one of these messages. `'<path>' is not
+  a real directory.`, `The workspace repository declares alternate object stores.`, `The workspace repository names a
+  common directory.`, `'<path>' is a symbolic link inside the workspace's .git.` or `The workspace repository does not
+  resolve to its own directory.`
+- Cause: the agent changed the workspace's `.git`, and `VerifiedWorkspaceRepository.Open` threw
+  `UntrustedWorkspaceException`. The last message also appears when `core.worktree` points elsewhere. Nothing was
+  committed, scanned or pushed.
+- Fix: none is needed for the run, because refusing is the intended result. The workspace is kept with `.git` renamed
+  to `.git.untrusted`. Read its files without running git and delete it afterwards. See
+  [Git delivery](../architecture/git-delivery.md).
+
+### The run ends with a rejected push message
+
+- Symptom: the outcome is `OrchestratorError` and `Error` of `record.json` starts with `The remote rejected the push (`,
+  followed by each refused reference and the remote's message.
+- Cause: the remote refused the ref and `BranchPusher` threw `PushRejectedException`. One cause is a
+  `refs/heads/agent/<task id>.lock` file in the remote. The pull request was not requested.
+- Fix: remove the cause on the remote and run the task again. A rerun force pushes the same branch. The workspace is kept.
 
 ### `run-once` exits with 3 after a pull request was opened
 

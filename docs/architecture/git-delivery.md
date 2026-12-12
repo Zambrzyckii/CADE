@@ -6,8 +6,8 @@ This page describes the host-side git pieces of a run. A bare mirror keeps a loc
 and a fresh workspace is cloned from it for each run. The sandbox mounts that workspace and the agent edits files
 in it. After the sandbox is gone, the orchestrator turns the workspace into one commit, pushes the agent branch and
 opens or reuses a pull request. The mirror, the clone and the retention of a kept workspace are in
-`src/Cade.Adapters.Local/Workspaces/` behind the port `IWorkspaceStore`. The verified opening of a workspace is in
-`src/Cade.Worker/Git/` and the commit, scan and push are in `src/Cade.Worker/Delivery/`.
+`src/Cade.Adapters.Local/Workspaces/` behind the port `IWorkspaceStore`. The verified opening of a workspace, the
+commit, the secret scan and the push are in `src/Cade.Adapters.Local/WorkspaceGit/` behind the port `IWorkspaceGit`.
 
 ## How it works
 
@@ -16,8 +16,8 @@ flowchart LR
     G[Target repository] -->|fetch| M[Bare mirror]
     M -->|file:// clone| W[Workspace]
     W -->|mounted at /workspace| S[Sandbox]
-    W -->|OpenVerified| O[Orchestrator]
-    O -->|CommitAll| C[One commit]
+    W -->|verified open| O[GitWorkspaceGit]
+    O -->|CommitChanges| C[One commit]
     C -->|fetch| T[Temporary bare repository]
     T -->|force push| R[Remote agent branch]
     R -->|OpenOrReuseAsync| P[Pull request]
@@ -80,10 +80,10 @@ already there. `Program` also prints a warning on stderr that names the workspac
 
 #### Opening a workspace after the agent ran
 
-The agent can write the workspace's `.git`.
-The orchestrator therefore opens a workspace only through `Workspaces.OpenVerified(workspace)`, which throws
-`InvalidOperationException` when any of these is true. It refuses these cases and does not claim to stop any other
-way of redirecting git.
+The agent can write the workspace's `.git`. `VerifiedWorkspaceRepository.Open(workspace)` is therefore the only place
+that constructs a `Repository` on a workspace path. It calls `WorkspaceGitVerifier.Verify`, constructs the
+repository, checks where it resolves and throws `UntrustedWorkspaceException` when any of these is true. It refuses
+these cases and does not claim to stop any other way of redirecting git.
 
 | Rejected | Why |
 |---|---|
@@ -94,52 +94,107 @@ way of redirecting git.
 | `repo.Info.Path` is not `<ws>/.git/` | the opened repository resolves to a different git directory |
 | `repo.Info.WorkingDirectory` is not `<ws>/` | `core.worktree` in the config would make staging pick up files outside the workspace |
 
-Both paths are compared as full paths with a trailing directory separator. The caller disposes the returned
-`Repository`.
+The first four rows are checks of `WorkspaceGitVerifier.Verify(workspaceRoot)`, which runs before any repository
+exists. The last two need the constructed `Repository`, so `Open` runs them and disposes the repository before it
+throws. Both paths are compared as full paths with a trailing directory separator. The caller disposes the
+`VerifiedWorkspaceRepository`, which disposes the repository.
+
+The guarantee that the agent-written `.git` is untrusted has three layers, because C# cannot forbid a constructor
+call inside an assembly that references the library.
+
+1. The core cannot open a repository. LibGit2Sharp is referenced only by `Cade.Adapters.Local`, so `Cade.Domain`,
+   `Cade.Application` and the other adapters cannot name `Repository`. A package reference flows to every project
+   that references `Cade.Adapters.Local`, which are `Cade.Worker` and the tests. The Worker can therefore still name
+   `Repository`, and it does in `Program.cs`, `GitIdentity` and `HarnessSnapshot`. The row of `ProjectRules.All` for
+   the Worker allows LibGit2Sharp through `WorkerTransitional` until that code moves into an adapter.
+2. The port hands out no repository. Every member of `IWorkspaceGit` takes the domain `Workspace` and returns a domain
+   value, so a caller never opens anything and cannot skip the verification.
+3. Inside the adapter, a type carries the proof. `VerifiedWorkspaceRepository` is `internal sealed` with a private
+   constructor and one factory, `Open`. `WorkspaceCommitter`, `CommitSecretScanner` and `BranchPusher` take a
+   `VerifiedWorkspaceRepository` and never a path or a `Repository`, so the compiler rejects committing, scanning
+   or pushing without one. Only `GitWorkspaceGit` calls `Open`, and each of its three members opens its own, so a run
+   opens the workspace three times.
+
+What remains is a rule. Code in `Cade.Adapters.Local` must not construct a `Repository` on a workspace path outside
+`VerifiedWorkspaceRepository.Open`. Six types construct one legitimately.
+
+| Type | Opens |
+|---|---|
+| `VerifiedWorkspaceRepository` | the workspace, after verification |
+| `WorkspaceCloner` | the fresh clone, before the agent runs |
+| `RepositoryMirror` | the mirror |
+| `BranchPusher` | its own scratch bare repository |
+| `GitHarness` | the CADE repository |
+| `GitConfigCommitAuthor` | the CADE repository |
+
+`RepositoryConstructionTests` keeps the rule. It reads the compiled IL of `Cade.Adapters.Local` with framework
+reflection and fails, naming the type, when any type outside this list calls a `LibGit2Sharp.Repository` constructor.
+Because it reads IL, it sees every source form, including `new Repository(...)`, a target-typed `new(...)`, an alias,
+a fully qualified name, a lambda and an async method. A lambda or a state machine counts for the type that wrote it.
+It cannot see a construction through reflection, and it cannot tell which path one of the six types passes, so "only
+on its own path" stays a review rule for those six. The test compares the six names as strings, because `GitHarness`
+and `GitConfigCommitAuthor` do not exist yet. A second test requires the scan to find `VerifiedWorkspaceRepository`,
+so a scan that sees nothing cannot pass.
 
 ### Commit
 
-`WorkspaceCommitter.CommitAll(workspace, message, author)` turns the workspace into one commit. It runs after the
-sandbox container is removed (`SandboxSession` removes it in a `finally` block). `OpenVerified` is verify-then-open,
-so its checks hold only while nothing else can write the workspace. `RunOnce` is the caller. It calls `CommitAll`,
-then `CommitSecretScan.Find` with the needles from `SecretScanPolicy.NeedlesFor`, then `BranchPusher.Push` only after `AgentRunner.RunAsync` has returned, and it opens the
-workspace in no other way.
+`GitWorkspaceGit.CommitChanges(workspace, message, author, when)` turns the workspace into one commit and returns its
+`CommitId`. It runs after the sandbox container is removed (`SandboxSession` removes it in a `finally` block).
+Verification holds only while nothing else can write the workspace. `RunOnce` is the caller. It calls
+`context.Git.CommitChanges`, then `FindSecret` with the needles from `SecretScanPolicy.NeedlesFor`, then
+`PushBranchAsync` only after `AgentRunner.RunAsync` has returned, and it opens the workspace in no other way.
 
-1. `Workspaces.OpenVerified(workspace)` opens the repository, or throws `InvalidOperationException` and nothing
-   is changed.
+1. `VerifiedWorkspaceRepository.Open(workspace)` opens the repository, or throws `UntrustedWorkspaceException` and
+   nothing is changed. `WorkspaceCommitter.CommitAll` does the rest on that repository.
 2. `refs/heads/<workspace.Branch>` is set to `workspace.BaseCommit`, creating it when the agent deleted it, and `HEAD`
    is pointed at it. The index and the working tree are not touched. This folds every commit the agent made, and it
-   undoes a checkout of another branch, because the files stay as the agent left them.
+   undoes a checkout of another branch, because the files stay as the agent left them. A base commit that is missing
+   from the workspace throws `InvalidOperationException`.
 3. `Commands.Stage(repo, "*")` stages every change that git does not ignore, deletions included.
-4. A tree is written from the index. When it equals the tree of the base commit, `CommitAll` returns `null` and
+4. A tree is written from the index. When it equals the tree of the base commit, `CommitChanges` returns `null` and
    `HEAD` stays at the base commit. Otherwise `repo.ObjectDatabase.CreateCommit` makes a commit with the base commit
-   as its only parent and the same signature as author and committer, `refs/heads/<workspace.Branch>` is moved to it,
-   and the method returns its sha. The commit is built from the tree and the parent list directly, not with
-   `repo.Commit`, because `repo.Commit` reads repository state such as `.git/MERGE_HEAD` and would add a parent the
-   agent wrote there.
+   as its only parent and the signature `new Signature(author.Name, author.Email, when)` as author and committer,
+   `refs/heads/<workspace.Branch>` is moved to it, and the method returns its `CommitId`. The commit is built from
+   the tree and the parent list directly, not with `repo.Commit`, because `repo.Commit` reads repository state such
+   as `.git/MERGE_HEAD` and would add a parent the agent wrote there.
 
-The author comes from `GitIdentity.Read(repositoryPath, when)`. It builds the signature from the repository's
-effective git config, local first and then global, and throws `InvalidOperationException` with
-`git user.name and user.email must be set` when either value is missing. The sandbox holds no identity, so the one
-commit of a run carries the owner's name. The agent's own `.git` is untrusted, which is why step 1 comes first.
+The message is the `TaskTitle` of the task. The author is a `CommitAuthor`, which `RunOnce` gets from
+`context.AuthorFor()`. `Program` builds it from `GitIdentity.Read(repositoryPath, when)`, which builds the signature
+from the repository's effective git config, local first and then global, and throws `InvalidOperationException` with
+`git user.name and user.email must be set` when either value is missing. `when` is `context.Clock.GetUtcNow()`. The
+sandbox holds no identity, so the one commit of a run carries the owner's name. The agent's own `.git` is untrusted,
+which is why step 1 comes first.
+
+### Secret scan
+
+`GitWorkspaceGit.FindSecret(workspace, commit, needles)` opens its own verified repository and passes it to
+`CommitSecretScanner.Find`. The steps and the needles are in [Run records](run-records.md#secret-scan). The scanner
+compares the base tree with the tree of the commit through `repo.Diff.Compare<TreeChanges>` and passes no options. Rename
+detection therefore follows `diff.renames` in the workspace config, which the agent can write. With detection off, a
+rename shows as a deletion plus an addition, and the scan skips a deleted path. That cannot hide a value the agent
+added, because the old path already exists in the base commit. The scanner does not force detection.
 
 ### Push
 
-`BranchPusher.Push(workspace, remoteUrl)` publishes the agent branch. The constructor takes an optional LibGit2Sharp
-`CredentialsHandler`.
+`GitWorkspaceGit.PushBranchAsync(workspace, target, ct)` publishes the agent branch. `RemoteTarget` holds a `RemoteUrl`
+and optional `RemoteCredentials`, a user name and a `Secret`. The `ToString` of the credentials shows the key name and
+never the value. `BranchPusher.Push(verified, workspace, target)` does the work.
 
-1. `Workspaces.OpenVerified(workspace)` runs once more and its repository is disposed at once. The branch is an
+1. `VerifiedWorkspaceRepository.Open(workspace)` runs first and its result is the argument of `Push`. The branch is an
    `AgentBranch`, so the type already guarantees that it starts with `agent/` and has at least one character after
-   it, and a push outside `agent/` cannot be asked for.
+   it, and a push outside `agent/` cannot be asked for. The refspec is built from that typed branch.
 2. A temporary bare repository is created with `Directory.CreateTempSubdirectory("cade-push-")`. It gets the remote
    `workspace` with the workspace path and fetches `+refs/heads/<branch>:refs/heads/<branch>` from it.
-3. The remote `origin` is added with `remoteUrl`, and the same refspec is pushed with the leading `+`, so the push is
-   forced. Forcing is safe because the branch belongs to the agent, and a rerun of a task replaces its earlier
-   commit.
+3. The remote `origin` is added with the URL of the target, and the same refspec is pushed with the leading `+`, so the
+   push is forced. Forcing is safe because the branch belongs to the agent, and a rerun of a task replaces its earlier
+   commit. The credentials handler returns the user name and the value of the password. Without credentials there is
+   no handler, which is enough for a local remote.
 4. libgit2 reports a ref the remote refused only through `PushOptions.OnPushStatusError`, and `Push` itself returns
-   normally. The pusher collects each reference with its message and throws `InvalidOperationException` naming them
+   normally. The pusher collects each reference with its message and throws `PushRejectedException` naming them
    when any arrived.
 5. The temporary directory is deleted in a `finally` block.
+
+`PushBranchAsync` runs the synchronous push and returns a completed task. It does not observe its cancellation token.
 
 The push never goes through the workspace's own repository, because the agent can write its `.git/config`. A
 `url.<base>.insteadOf` entry there would redirect the push, and the GitHub token with it, to another host. The
@@ -149,8 +204,7 @@ filter drivers or `core.fsmonitor`, so the worker never starts the `git` CLI on 
 
 `AgentBranch` in `src/Cade.Domain/Repositories/AgentBranch.cs` is the one source of the `agent/` prefix.
 `AgentBranch.For(task)` builds the branch name `agent/<taskId>` and `AgentBranch.Prefix` is `agent/`. `RunOnce` puts
-that branch in the `WorkspaceRequest`, and `WorkspaceCloner.Clone` creates it in the workspace. The credentials handler is passed to `PushOptions.CredentialsProvider`, and `null` means no credentials, which is enough
-for a local remote.
+that branch in the `WorkspaceRequest`, and `WorkspaceCloner.Clone` creates it in the workspace.
 
 ### Pull request
 
@@ -172,12 +226,12 @@ branch. The token is the owner's fine-grained token.
 | Situation | Result |
 |---|---|
 | `<DataRoot>/workspaces/<runId>` already exists | `CreateAsync` throws `InvalidOperationException` before it clones |
-| The agent replaces `.git` with a file or a symlink, sets `core.worktree`, adds alternates or `commondir`, or links an entry inside `.git` | `OpenVerified` throws `InvalidOperationException` |
-| `CommitAll` finds no difference from the base commit | it returns `null` and `HEAD` stays at the base commit |
-| The agent commits, deletes `agent/<taskId>` or checks out another branch | `CommitAll` resets the branch to the base commit and commits once on it |
-| `user.name` or `user.email` is not set | `GitIdentity.Read` throws `InvalidOperationException` |
+| The agent replaces `.git` with a file or a symlink, sets `core.worktree`, adds alternates or `commondir`, or links an entry inside `.git` | `VerifiedWorkspaceRepository.Open` throws `UntrustedWorkspaceException`, so no member of `IWorkspaceGit` changes anything |
+| `CommitChanges` finds no difference from the base commit | it returns `null` and `HEAD` stays at the base commit |
+| The agent commits, deletes `agent/<taskId>` or checks out another branch | `CommitChanges` resets the branch to the base commit and commits once on it |
+| `user.name` or `user.email` is not set | `GitIdentity.Read` throws `InvalidOperationException` when `RunOnce` asks for the author |
 | The agent writes `.git/MERGE_HEAD` | the commit still has the base commit as its only parent |
-| The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `Push` throws `InvalidOperationException` naming the reference and the message |
+| The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `PushBranchAsync` throws `PushRejectedException` naming the reference and the message |
 | A branch is not under `agent/`, or is exactly `agent/` | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the temporary repository |
 | A run keeps its workspace | the top-level `.git` is renamed to `.git.untrusted`, which removes only the most obvious trigger. The agent can plant a bare repository layout at the root or in any folder, and host git reads its config. Never run git or open a git-aware tool anywhere in a kept workspace, because it would run the agent's `core.fsmonitor`, `core.pager` or hooks on the host |
@@ -185,7 +239,7 @@ branch. The token is the owner's fine-grained token.
 
 ## Tests
 
-`tests/Cade.Tests/Adapters/Local/`, `tests/Cade.Tests/Git/` and `tests/Cade.Tests/Delivery/` need no Docker and no network. Every test builds its
+`tests/Cade.Tests/Adapters/Local/`, `tests/Cade.Tests/Git/` and `tests/Cade.Tests/Architecture/` need no Docker and no network. Every test builds its
 repositories with `TempRepo` in `tests/Cade.Tests/Support/` under a temporary directory, so these tests belong to
 the "everything else" category of [Testing](testing.md).
 
@@ -198,13 +252,6 @@ the "everything else" category of [Testing](testing.md).
 | `Create_throws_when_the_run_directory_exists` | a second `CreateAsync` with the same run id throws `InvalidOperationException` |
 | `Workspace_shares_no_object_files_with_the_mirror` | `find -links +1` over the workspace's objects prints nothing |
 | `Workspace_has_no_origin_remote` | the workspace has no remote |
-| `OpenVerified_accepts_a_fresh_workspace` | a clean workspace opens on `agent/t1` |
-| `OpenVerified_rejects_core_worktree` | `core.worktree` pointing elsewhere is refused |
-| `OpenVerified_rejects_a_git_file` | a `.git` file with a `gitdir:` line is refused |
-| `OpenVerified_rejects_a_symlinked_git_directory` | a `.git` symlink to a moved directory is refused |
-| `OpenVerified_rejects_alternates` | an `alternates` file is refused |
-| `OpenVerified_rejects_commondir` | a `commondir` file with a relative path to another repository is refused |
-| `OpenVerified_rejects_a_symlink_inside_git` | `.git/objects` replaced by a symlink to another repository's objects is refused |
 | `Reads_identity_from_repository_config` | `GitIdentity.Read` returns the local `user.name` and `user.email` |
 | `Non_agent_branches_are_rejected` | `main`, `feature/x`, `agentx/1` and `agent/` are refused by `AgentBranch.Parse` with `InvalidInputException` |
 | `Agent_branch_is_accepted` | `agent/t1` passes `AgentBranch.Parse` |
@@ -215,10 +262,10 @@ the "everything else" category of [Testing](testing.md).
 | `Agent_commits_are_folded_into_one_commit` | two commits made in the workspace end as one commit on the base commit |
 | `No_changes_returns_null_and_leaves_head_at_base` | an untouched workspace gives `null` and `HEAD` at the base commit |
 | `Commit_lands_on_the_agent_branch_after_the_agent_checked_out_another` | after a checkout of another branch the commit is on `agent/t1` and `HEAD` points at it |
-| `Commit_rejects_core_worktree_in_the_workspace_config` | `core.worktree` makes `CommitAll` throw and `agent/t1` stays at the base commit |
+| `Commit_rejects_core_worktree_in_the_workspace_config` | `core.worktree` makes `CommitChanges` throw `UntrustedWorkspaceException` and `agent/t1` stays at the base commit |
 | `Merge_head_written_by_the_agent_adds_no_parent` | a `.git/MERGE_HEAD` naming an agent commit does not become a second parent |
 | `Ignored_files_are_not_committed` | a file under an ignored `bin/` is left out and a plain file is committed |
-| `Rejected_push_throws` | a `refs/heads/agent/t1.lock` file in the remote makes the push throw |
+| `Rejected_push_throws` | a `refs/heads/agent/t1.lock` file in the remote makes the push throw `PushRejectedException` |
 | `Agent_branch_is_force_pushed_to_a_local_bare_remote` | a push and a push after an amend both leave the remote branch at the workspace `HEAD` |
 | `HideAgentGit_renames_a_git_directory` | `Retain` reports `Hidden` with no failure, `.git` is gone and `.git.untrusted/HEAD` exists |
 | `HideAgentGit_renames_a_git_file_without_reading_it` | a gitfile is moved to `.git.untrusted` |
@@ -228,10 +275,14 @@ the "everything else" category of [Testing](testing.md).
 | `HideAgentGit_works_when_the_agent_made_the_workspace_root_read_only` | a workspace root with mode 555 is hidden |
 | `HideAgentGit_works_when_the_agent_removed_all_access_to_the_workspace_root` | a workspace root with mode 000 that holds `.git` is hidden |
 | `HasGitEntry_is_true_when_the_workspace_root_cannot_be_searched` | `WorkspaceRetention.HasGitEntry` counts a root with mode 000 as having a `.git` entry |
-| `Retain_of_a_missing_directory_reports_Hidden` | a workspace whose directory does not exist is reported `Hidden` and nothing is created |
-| `Discard_deletes_the_workspace_directory` | `Discard` removes the directory |
 | `HideAgentGit_replaces_a_squatter_that_contains_a_read_only_directory` | a squatter `.git.untrusted` with read-only subdirectories is removed and `.git` is hidden |
 | `HideAgentGit_does_nothing_without_a_git_entry` | no `.git` means no change and no error |
+| `Retain_of_a_missing_directory_reports_Hidden` | a workspace whose directory does not exist is reported `Hidden` and nothing is created |
+| `Discard_deletes_the_workspace_directory` | `Discard` removes the directory |
 | `Push_ignores_remote_redirects_in_the_workspace_config` | an `insteadOf` entry in the workspace config does not move the push to the decoy repository |
+| `Fresh_workspace_is_accepted` | a clean workspace is committed through the port and its `HEAD` is `agent/t1` |
+| `Every_member_rejects_an_untrusted_git_directory` | 18 rows, each of `CommitChanges`, `FindSecret` and `PushBranchAsync` against `core.worktree`, a `.git` file, a symlinked `.git`, alternates, `commondir` and a symlink inside `.git` throws `UntrustedWorkspaceException`, and the refs of the workspace and of the other repositories stay as they were and the remote stays empty |
+| `Only_the_allowed_types_construct_a_repository` | no type of `Cade.Adapters.Local` outside the six allowed ones constructs a `LibGit2Sharp.Repository` |
+| `The_scan_finds_the_verified_opener` | the IL scan finds `VerifiedWorkspaceRepository`, so a scan that sees nothing cannot pass |
 
 `GitHubPullRequestOpener` has no automated test, because it talks to GitHub.

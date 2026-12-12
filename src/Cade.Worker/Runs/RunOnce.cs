@@ -17,7 +17,6 @@ using Cade.Worker.CommandLine;
 using Cade.Worker.Config;
 using Cade.Worker.Delivery;
 using Cade.Worker.Git;
-using LibGit2Sharp;
 using Microsoft.Extensions.Options;
 
 namespace Cade.Worker.Runs;
@@ -135,20 +134,21 @@ internal sealed class RunOnce(RunOnceContext context)
             return record(RunOutcome.AgentFailed);
         }
 
-        var sha = WorkspaceCommitter.CommitAll(workspace, p.Task.Title.Value, context.AuthorFor(context.Clock.GetUtcNow()));
-        if (sha is null)
+        var commit = context.Git.CommitChanges(workspace, p.Task.Title, context.AuthorFor(), context.Clock.GetUtcNow());
+        if (commit is null)
         {
             context.WorkspaceStore.Discard(workspace);
             return record(RunOutcome.NoChanges);
         }
 
-        if (CommitSecretScan.Find(workspace, sha, SecretScanPolicy.NeedlesFor(p.Secrets)) is { } needle)
+        if (context.Git.FindSecret(workspace, commit, SecretScanPolicy.NeedlesFor(p.Secrets)) is { } needle)
         {
             return record(RunOutcome.OrchestratorError, error: $"secret found in commit: {needle.Label}");
         }
 
-        new BranchPusher((_, _, _) => new UsernamePasswordCredentials { Username = p.Repository.Owner, Password = p.Secrets.Get(GitHubSecretKeys.Token).Value })
-            .Push(workspace, cloneUrl);
+        var target = new RemoteTarget(
+            RemoteUrl.Parse(cloneUrl), new RemoteCredentials(p.Repository.Owner, p.Secrets.Get(GitHubSecretKeys.Token)));
+        await context.Git.PushBranchAsync(workspace, target, ct);
 
         var interim = record(RunOutcome.PullRequestOpened);
         var draft = new PullRequestDraft(
