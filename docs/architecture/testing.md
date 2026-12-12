@@ -9,16 +9,16 @@ Docker tests need on the machine.
 
 `tests/Cade.Tests` is one xUnit v3 project that runs on the Microsoft.Testing.Platform runner, which
 `global.json` selects. The test project is an executable, as the test project of Claushh. The folders mirror the
-folders of `src/Cade.Worker`, so `Agent/AgentRunnerTests.cs` tests `src/Cade.Worker/Agent`. Eight folders
+folders of `src/Cade.Worker`, so `Agent/PromptRendererTests.cs` tests `src/Cade.Worker/Agent`. Eight folders
 are the exceptions.
 
 | Folder | Tests |
 |---|---|
-| `Domain` | `src/Cade.Domain`, the identifiers, the task spec and the secret types. The tests need no file, no Docker and no network |
-| `Application` | `src/Cade.Application`. It holds `SecretScanPolicyTests`, `ImageReferenceTests` and `SandboxNameTests` |
+| `Domain` | `src/Cade.Domain`, the identifiers, the task spec, the secret types and `AgentTelemetry`. The tests need no file, no Docker and no network |
+| `Application` | `src/Cade.Application`. It holds `SecretScanPolicyTests`, `ImageReferenceTests`, `SandboxNameTests`, `SandboxSessionTests` and `AgentEventAccumulatorTests`, which need no Docker. `AgentRunnerTests` runs the whole agent step against real containers and carries the Docker trait |
 | `Adapters/ClaudeCode` | `src/Cade.Adapters.ClaudeCode`. It holds `ClaudeCodeCliTests`, which cover the command line and the parser, and `RecordedRunTests`, which parse the recording in `Recordings/first-real-run.jsonl`. The test project copies `Adapters/ClaudeCode/Recordings/*.jsonl` to its output. Neither class needs Docker |
 | `Adapters/Docker` | `src/Cade.Adapters.Docker`. `DockerContainerFactoryTests` and `ProxyEnvironmentTests` need no Docker and carry no trait. `DockerSandboxRuntimeTests` runs real containers and carries the Docker trait |
-| `Adapters/Local` | `src/Cade.Adapters.Local`. It holds `SecretsFileStoreTests`, which read secrets files from a temporary directory |
+| `Adapters/Local` | `src/Cade.Adapters.Local`. It holds `SecretsFileStoreTests`, which read secrets files from a temporary directory, and `FileRunOutputStoreTests`, which write a run directory below a temporary directory |
 | `Worker` | `src/Cade.Worker/CommandLine`. It holds `TaskFileTests`, which read task files from a temporary directory |
 | `Shared` | no worker code. It holds `SharedValuesTests` |
 | `Architecture` | no worker code. It holds the solution rules, see below |
@@ -82,7 +82,7 @@ pulls the image when it is missing, and `scripts/build-test-images.sh` also pull
 Every Docker test that starts a container names `cade-run-<run id>`, which `SandboxName.For` builds. The run id is
 `<task id>-<UTC yyyyMMddHHmmss>`. The task id is `t<guid>` in `DockerSandboxRuntimeTests`, `r<guid>` in
 `AgentRunnerTests` and the id of the task file in `RunOnceTests`. `DockerSandboxRuntimeTests` removes its container in a
-`finally` block, so a failed assertion leaves nothing behind. In `AgentRunnerTests` and `RunOnceTests`, `AgentRunner`
+`finally` block, so a failed assertion leaves nothing behind. In `AgentRunnerTests` and `RunOnceTests`, `SandboxSession`
 removes the container itself.
 
 ### Architecture

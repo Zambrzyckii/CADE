@@ -202,7 +202,7 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Fix: judge a step by the exit code and the test counts, not by the wording. The locale is not changed for
   `dotnet test`, so a culture bug shows up in the tests. Text that CADE passes on, such as `--max-turns` and
   `--max-budget-usd`, is formatted with `CultureInfo.InvariantCulture`
-  (`AgentRunner.BuildSpec`).
+  (`ClaudeCodeCli.BuildCommand`).
 
 ### Build error CA1416 on the file mode calls
 

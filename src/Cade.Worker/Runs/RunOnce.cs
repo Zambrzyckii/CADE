@@ -1,26 +1,28 @@
 using System.Globalization;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.GitHub;
+using Cade.Adapters.Local.Runs;
+using Cade.Application.Agents;
 using Cade.Application.Delivery;
 using Cade.Application.Sandbox;
+using Cade.Domain.Agents;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
+using Cade.Domain.Workspaces;
 using Cade.Worker.Agent;
 using Cade.Worker.CommandLine;
 using Cade.Worker.Config;
 using Cade.Worker.Delivery;
 using Cade.Worker.Git;
 using LibGit2Sharp;
+using Microsoft.Extensions.Options;
 
 namespace Cade.Worker.Runs;
 
 public sealed class RunOnce(RunOnceContext context)
 {
-    private const string TranscriptFile = "transcript.jsonl";
-    private const string StderrFile = "stderr.log";
-
     private delegate RunRecord RecordFor(RunOutcome outcome, Uri? pullRequest = null, string? error = null);
 
     private sealed record Prepared(
@@ -55,7 +57,7 @@ public sealed class RunOnce(RunOnceContext context)
         var startedAt = context.Clock.GetUtcNow();
         var started = context.Clock.GetTimestamp();
         Workspace? workspace = null;
-        AgentRunResult? agent = null;
+        AgentTelemetry? agent = null;
 
         RunRecord Record(RunOutcome outcome, Uri? pullRequest = null, string? error = null) => new(
             runId.Value, p.Task.Id.Value, p.Repository.ToString(), p.BaseBranch.Value, workspace?.BaseCommit ?? "",
@@ -84,10 +86,10 @@ public sealed class RunOnce(RunOnceContext context)
                 ["task"] = p.Task.Body
             });
 
-            agent = await new AgentRunner(context.Runtime, new ClaudeCodeCli(), AgentOptions(), context.Clock).RunAsync(
+            agent = await NewAgentRunner().RunAsync(
                 new AgentRunRequest(
-                    runId, prompt, workspace, p.Secrets.Get(ClaudeCodeSecretKeys.OAuthToken).Value,
-                    Path.Combine(runDirectory, TranscriptFile), Path.Combine(runDirectory, StderrFile)),
+                    runId, prompt, WorkspaceLocation.Parse(workspace.Path), new HarnessLocation(context.Paths.HarnessPath),
+                    p.Secrets, ImageReference.Parse(context.Options.Image)),
                 ct);
 
             record = await DeliverAsync(p, workspace, agent, branch, cloneUrl, Record, ct);
@@ -125,14 +127,14 @@ public sealed class RunOnce(RunOnceContext context)
     }
 
     private async Task<RunRecord> DeliverAsync(
-        Prepared p, Workspace workspace, AgentRunResult agent, AgentBranch branch, string cloneUrl, RecordFor record, CancellationToken ct)
+        Prepared p, Workspace workspace, AgentTelemetry agent, AgentBranch branch, string cloneUrl, RecordFor record, CancellationToken ct)
     {
-        if (agent.TimedOut)
+        if (agent.Termination == Termination.TimedOut)
         {
             return record(RunOutcome.TimedOut);
         }
 
-        if (agent.ExitCode != 0 || agent.Finished is null || agent.Finished.IsError)
+        if (!agent.FinishedCleanly)
         {
             return record(RunOutcome.AgentFailed);
         }
@@ -161,15 +163,23 @@ public sealed class RunOnce(RunOnceContext context)
         return record(RunOutcome.PullRequestOpened, pullRequest);
     }
 
-    private AgentRunnerOptions AgentOptions() => new(
-        context.Options.Image,
-        context.Paths.HarnessPath,
-        context.Options.Model,
-        context.Options.MaxTurns,
-        context.Options.MaxBudgetUsd,
-        context.Options.MemoryBytes,
-        context.Options.Cpus,
-        TimeSpan.FromSeconds(context.Options.TimeoutSeconds));
+    private AgentRunner NewAgentRunner() => new(
+        new ClaudeCodeCli(),
+        new FileRunOutputStore(new RunDirectoryLayout(context.Paths.Runs)),
+        new SandboxSession(context.Runtime, context.Clock),
+        Options.Create(new AgentOptions
+        {
+            Model = context.Options.Model,
+            MaxTurns = context.Options.MaxTurns,
+            MaxBudgetUsd = context.Options.MaxBudgetUsd,
+            TimeoutSeconds = context.Options.TimeoutSeconds
+        }),
+        Options.Create(new SandboxOptions
+        {
+            Image = context.Options.Image,
+            MemoryBytes = context.Options.MemoryBytes,
+            Cpus = context.Options.Cpus
+        }));
 
     private static string ReadHarnessFile(string path) =>
         File.Exists(path)

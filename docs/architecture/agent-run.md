@@ -3,9 +3,10 @@
 ## Purpose
 
 This page describes how the worker runs one Claude Code session in the sandbox and turns its output into events. The
-agent runs as `claude -p --output-format stream-json`. `PromptRenderer` and `AgentRunner` are in
-`src/Cade.Worker/Agent/`. `PromptRenderer` builds the prompt and `AgentRunner` starts the sandbox with it
-([Sandbox runtime](sandbox-runtime.md)) and reads the lines.
+agent runs as `claude -p --output-format stream-json`. `PromptRenderer` is in `src/Cade.Worker/Agent/` and builds the
+prompt. The run itself is split into three parts in `src/Cade.Application/`. `SandboxSession` runs one container
+([Sandbox runtime](sandbox-runtime.md)), `AgentEventAccumulator` folds the events of the output into one summary and
+`AgentRunner` composes them with the agent CLI and the run output.
 
 The command line and the parser belong to one agent CLI, so they sit behind the port `IAgentCli`
 (`src/Cade.Application/Ports/IAgentCli.cs`). The Claude Code adapter in `src/Cade.Adapters.ClaudeCode/` implements
@@ -62,7 +63,7 @@ later Claude Code version does not break it.
 
 `SessionFinished` comes from the line whose `type` is `result`, wherever that line is in the stream. The parser never
 looks at the position of a line, so a caller finds the result by searching the parsed events for `SessionFinished` and
-not by taking the last one. The runner looks the result up by type and does not assume that it is the last line.
+not by taking the last one. `AgentEventAccumulator` keeps the last `SessionFinished` it sees and does not assume that it is the last line.
 
 ### Prompt
 
@@ -96,17 +97,26 @@ the template and the caller disagree, and a prompt with a hole in it must not st
 
 ### Runner
 
-`AgentRunner.RunAsync(AgentRunRequest, CancellationToken)` runs one session and returns an `AgentRunResult`. The
-constructor takes an `ISandboxRuntime`, an `IAgentCli`, the `AgentRunnerOptions` and a `TimeProvider`. The runner does
-not know Docker. `RunOnce` passes a `ClaudeCodeCli`. The runner builds the command and parses the output lines only
-through `IAgentCli`.
+`AgentRunner.RunAsync(AgentRunRequest, CancellationToken)` runs one session and returns an `AgentTelemetry`. The
+constructor takes an `IAgentCli`, an `IRunOutputStore`, a `SandboxSession` and the `AgentOptions` and
+`SandboxOptions` as `IOptions`. The runner does not know Docker or files. It reaches the agent CLI, the run output and
+the sandbox only through these types.
+
+| Part | Owns |
+|---|---|
+| `AgentRunner` | Builds the `SandboxSpec`, opens the run output, and sends every output line to the output and every stdout line to the parser |
+| `SandboxSession` | Starts the container, streams its output, waits for the exit, applies the timeout and always removes the container |
+| `AgentEventAccumulator` | Folds the parsed events into the fields of `AgentTelemetry` |
+| `IAgentCli` | The command line and the parser of one agent CLI |
+| `IRunOutputStore` | Where the lines of a run are kept |
+
+`SandboxSession` is not tied to the agent. It takes a `SandboxSpec`, a callback for each `OutputLine` and a timeout,
+and any other container run can use it unchanged.
 
 The runner builds an `AgentInvocation` from the prompt of the request and from `Model`, `MaxTurns` and `MaxBudgetUsd`
-of the options. It wraps `OAuthToken` of the request in a `SecretSet` under `ClaudeCodeSecretKeys.OAuthToken`, so the
-runner still names the Claude Code token key, and it calls `IAgentCli.BuildCommand`. The result is a `SandboxCommand`
-with the arguments and the environment of the agent.
-`ClaudeCodeCli` returns this command, where `MaxBudgetUsd` and `MaxTurns` are formatted with
-`CultureInfo.InvariantCulture`.
+of `AgentOptions`. It passes the `SecretSet` of the request to `IAgentCli.BuildCommand`, so the runner names no secret
+key. The result is a `SandboxCommand` with the arguments and the environment of the agent. `ClaudeCodeCli` returns this
+command, where `MaxBudgetUsd` and `MaxTurns` are formatted with `CultureInfo.InvariantCulture`.
 
 ```text
 claude -p <prompt> --output-format stream-json --verbose --model <Model> --max-turns <MaxTurns> --max-budget-usd <MaxBudgetUsd> --permission-mode bypassPermissions
@@ -117,9 +127,9 @@ claude -p <prompt> --output-format stream-json --verbose --model <Model> --max-t
 | Container name | `cade-run-<RunId>` |
 | Label | `cade.run-id=<RunId>` |
 | Environment | `CLAUDE_CODE_OAUTH_TOKEN` from the `SandboxCommand`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
-| Workspace | `Workspace.Path`, mounted at `/workspace` |
-| Harness | `HarnessHostPath`, mounted at `/harness` read-only |
-| Memory, CPU | `MemoryBytes` and `Cpus` of `AgentRunnerOptions`, passed as `ResourceLimits` |
+| Workspace | `AgentRunRequest.Workspace`, mounted at `/workspace` |
+| Harness | `AgentRunRequest.Harness`, mounted at `/harness` read-only |
+| Memory, CPU | `MemoryBytes` and `Cpus` of `SandboxOptions`, passed as `ResourceLimits` |
 | Network | Not set by the runner. The Docker adapter takes it from its own options |
 
 The sandbox image adds `DISABLE_UPDATES` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` to the environment
@@ -129,67 +139,72 @@ The sandbox image adds `DISABLE_UPDATES` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_T
 sequenceDiagram
     participant C as Caller
     participant A as AgentRunner
+    participant O as IRunOutput
+    participant X as SandboxSession
     participant S as ISandboxRuntime
     participant P as IAgentCli
     C->>A: RunAsync(request)
-    A->>A: open transcript and stderr files
     A->>P: BuildCommand(invocation, secrets)
     P-->>A: SandboxCommand
-    A->>S: StartAsync(spec)
+    A->>O: OpenAsync(run)
+    A->>X: RunAsync(spec, callback, timeout)
+    X->>S: StartAsync(spec)
     loop each output line
-        S-->>A: OutputLine
-        alt stdout
-            A->>A: write the line to the transcript
+        S-->>X: OutputLine
+        X->>A: callback(line)
+        A->>O: WriteAsync(line)
+        opt stdout
             A->>P: ParseLine(line)
             P-->>A: events
-        else stderr
-            A->>A: write the line to the stderr file
         end
     end
-    A->>S: WaitAsync(name)
-    S-->>A: exit code
-    A->>S: RemoveAsync(name)
-    A-->>C: AgentRunResult
+    X->>S: WaitAsync(name)
+    S-->>X: exit code
+    X->>S: RemoveAsync(name)
+    X-->>A: SandboxExit
+    A->>O: DisposeAsync
+    A-->>C: AgentTelemetry
 ```
 
-The transcript file gets every stdout line, including noise that is not JSON, and the stderr file gets every
-stderr line. Both writers flush after each line, so the files are complete up to the last line even when the worker
-stops. The runner writes a line before it parses it. An existing file at either path is overwritten, and the
-directory of both paths must exist.
+The output gets every line, stdout and stderr, before the parser sees it. Only stdout lines are parsed. The output
+is opened before the container starts and is disposed after the session returns, so every line reaches it first.
+`FileRunOutputStore` in `src/Cade.Adapters.Local/Runs/` implements `IRunOutputStore`. `OpenAsync` creates the run
+directory `<runs root>/<RunId>` and opens `transcript.jsonl` for the stdout lines, noise that is not JSON included, and
+`stderr.log` for the stderr lines. Both writers flush after each line, so the files are complete up to the last line
+even when the worker stops. An existing file at either path is overwritten.
 
-From the events the runner keeps the first `SessionStarted`, the last `SessionFinished` and the number of `ToolCalled`
-events. The runner takes the result line by type and never assumes it is the last line of the stream.
+`AgentEventAccumulator.AddRange` keeps the first `SessionStarted`, the last `SessionFinished` and the number of
+`ToolCalled` events. It finds the result by event type and never assumes that it is the last line of the stream.
+`ToTelemetry(exitCode, termination)` returns the `AgentTelemetry`.
 
-`AgentRunResult` holds these fields.
-
-| Field | Meaning |
+| Field of `AgentTelemetry` | Meaning |
 |---|---|
 | `Session` | The first `SessionStarted`, or `null` when none was seen |
 | `Finished` | The last `SessionFinished`, or `null` when none was seen |
 | `ToolCalls` | The number of `ToolCalled` events |
 | `ExitCode` | The exit code of the container, or `null` after a timeout |
-| `TimedOut` | `true` when the run was stopped at `Timeout` |
-| `Duration` | Time from the start of `RunAsync` to its end, measured with the `TimeProvider` |
+| `Termination` | `Exited`, or `TimedOut` when the run was stopped at the timeout |
+| `FinishedCleanly` | `true` when `Termination` is `Exited`, `ExitCode` is 0 and `Finished` is not `null` and not an error |
 
 #### Timeout and cleanup
 
-Starting the container, reading the output and waiting for the exit run under one token. It is linked to the
-caller's token and is cancelled after `AgentRunnerOptions.Timeout`. A cancellation counts as a timeout only when
-the timeout source is cancelled and the caller's token is not. The result then has `TimedOut` set and `ExitCode`
-`null`, and it keeps the session and tool count seen so far. When the caller's token is cancelled, the
-`OperationCanceledException` reaches the caller.
+`SandboxSession.RunAsync` starts the container, reads the output and waits for the exit under one token. It is linked
+to the caller's token and is cancelled after the timeout, which `AgentOptions.Timeout` gives the runner. A
+cancellation counts as a timeout only when the timeout source is cancelled and the caller's token is not. The result
+then has `Termination` `TimedOut` and `ExitCode` `null`, and the runner keeps the session and tool count seen so far.
+When the caller's token is cancelled, the `OperationCanceledException` reaches the caller.
 
 `RemoveAsync` runs in a `finally` block after every run, a successful one included, and gets
 `CancellationToken.None`. Docker.DotNet throws at once for a token that is already cancelled, and the container of
 a timed-out or cancelled run would stay behind.
 
 Every call of the runtime addresses the container by its `SandboxName`, `cade-run-<RunId>`. When `StartAsync` throws,
-the runner cannot tell whether the container exists. The cancellation may have hit `CreateContainerAsync` after the
-daemon created it and before the call returned. The runner then removes the container by its name, and
-`DockerSandboxRuntime.RemoveAsync` ignores a container that does not exist. Any other failure of this removal, such as a
-daemon or socket error, is ignored too while the run did not time out, so the exception of `StartAsync` is the one the
-caller sees. After a timeout during `StartAsync` the run returns a `TimedOut` result and nothing else would report the
-failure, so a removal failure is thrown then. A container whose creation was still in flight at the daemon when the
+the session cannot tell whether the container exists. The cancellation may have hit `CreateContainerAsync` after the
+daemon created it and before the call returned. The session then removes the container by its name, and
+`DockerSandboxRuntime.RemoveAsync` ignores a container that does not exist. A removal failure is swallowed only while
+another exception that is not the timeout is already leaving `RunAsync`, so the exception of the failed start, read or
+callback is the one the caller sees. After a timeout the run returns a `TimedOut` result and nothing else would report
+the failure, so a removal failure is thrown then. A container whose creation was still in flight at the daemon when the
 removal arrived is not covered, and the name `cade-run-<RunId>` then shows it in `docker ps -a`.
 
 `Program` passes the token of a `CancellationTokenSource` that `Console.CancelKeyPress` (Ctrl+C) and SIGTERM cancel.
@@ -199,32 +214,41 @@ already running ignores `ObjectDisposedException`, so a late signal never breaks
 
 ## Configuration
 
-`AgentRunnerOptions` holds the settings that are the same for every run.
+`AgentOptions` holds the agent settings that are the same for every run.
 
 | Field | Meaning |
 |---|---|
-| `Image` | Sandbox image reference, which must exist locally |
-| `HarnessHostPath` | Host directory mounted at `/harness` |
 | `Model` | Value of `--model` |
 | `MaxTurns` | Value of `--max-turns` |
 | `MaxBudgetUsd` | Value of `--max-budget-usd` |
-| `MemoryBytes` | Memory limit in bytes |
-| `Cpus` | CPU limit |
-| `Timeout` | Time after which the run is stopped |
+| `TimeoutSeconds` | Seconds after which the run is stopped. `Timeout` is the same value as a `TimeSpan` |
 
-The network and the proxy URL belong to `DockerSandboxOptions`, see [Sandbox runtime](sandbox-runtime.md).
+`SandboxOptions` holds the container settings.
 
-`AgentRunRequest` holds what differs per run, which is `RunId` (a `RunId` value), `Prompt`, `Workspace`, `OAuthToken`,
-`TranscriptPath` and `StderrPath`.
+| Field | Meaning |
+|---|---|
+| `Image` | Sandbox image reference |
+| `MemoryBytes` | Memory limit in bytes, returned by `ToLimits` |
+| `Cpus` | CPU limit, returned by `ToLimits` |
+
+The runner starts the image of `AgentRunRequest.Image` and does not read `SandboxOptions.Image`. The network and the
+proxy URL belong to `DockerSandboxOptions`, see [Sandbox runtime](sandbox-runtime.md).
+
+`AgentRunRequest` holds what differs per run, which is `Run` (a `RunId` value), `Prompt`, `Workspace` (a
+`WorkspaceLocation`), `Harness` (a `HarnessLocation`), `Secrets` (a `SecretSet`) and `Image` (an `ImageReference`).
+
+`RunOnce` builds the runner from `CadeOptions` for each run. The runs root of the output store is `CadePaths.Runs`, the
+harness is `CadePaths.HarnessPath` and the secrets are the set that `ISecretStore.Load` returned.
 
 ## Failure modes
 
 | Situation | What happens |
 |---|---|
-| The agent runs past `Timeout` | The container is removed, and the result has `TimedOut` `true` and `ExitCode` `null`. |
+| The agent runs past the timeout | The container is removed, and the telemetry has `Termination` `TimedOut` and `ExitCode` `null`. |
 | The caller cancels | The container is removed, by name, and `OperationCanceledException` is thrown. |
 | The agent exits with a non-zero code | Not an error. `ExitCode` holds the code and `Finished` holds the result line when the agent printed one. |
-| The agent prints no result line | `Finished` is `null`. |
+| The agent prints no result line | `Finished` is `null` and `FinishedCleanly` is `false`. |
+| The removal of the container fails | The exception is thrown after a timeout and after a normal exit. It is swallowed while another exception is leaving, and that one reaches the caller. |
 | The image is missing or the network does not exist | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
 
 ## Tests
@@ -258,21 +282,44 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Placeholder_without_value_throws` | a placeholder with no value gives an `InvalidOperationException` |
 | `Value_without_placeholder_throws` | a value with no placeholder gives an `InvalidOperationException` |
 
-`tests/Cade.Tests/Agent/AgentRunnerCleanupTests.cs` needs no Docker. It uses a runtime whose `StartAsync` throws
-`OperationCanceledException`.
+`tests/Cade.Tests/Domain/AgentTelemetryTests.cs` needs no Docker.
+
+| Test | What it proves |
+|---|---|
+| `Finished_cleanly_needs_exit_0_and_a_result_without_error` | `FinishedCleanly` is `true` only for `Exited`, exit code 0 and a result that is not an error. Exit code 1, an error result and a timeout give `false` |
+| `Missing_result_is_not_clean` | an exit with code 0 and no result gives `false` |
+
+`tests/Cade.Tests/Application/AgentEventAccumulatorTests.cs` needs no Docker.
+
+| Test | What it proves |
+|---|---|
+| `First_session_wins_last_result_wins_and_tools_are_counted` | across two calls of `AddRange` the first `SessionStarted` and the last `SessionFinished` are kept, both tool calls are counted, and the exit code and termination are passed on |
+
+`tests/Cade.Tests/Application/SandboxSessionTests.cs` needs no Docker. The first three cases use a runtime whose
+`StartAsync` throws `OperationCanceledException`. The last two use a runtime that returns scripted lines.
 
 | Test | What it proves |
 |---|---|
 | `Run_cancelled_during_create_removes_the_container_by_name_with_a_live_token` | when `StartAsync` did not return, `RemoveAsync` gets `cade-run-<RunId>` and a token that is not cancelled |
 | `Failing_removal_without_a_handle_does_not_replace_the_original_exception` | when that removal throws `IOException`, the caller still gets `OperationCanceledException` |
 | `Failing_removal_after_a_timeout_during_create_is_not_swallowed` | when the timeout fires during `StartAsync` and the removal throws `IOException`, the caller gets the `IOException` |
+| `Hanging_sandbox_times_out_and_is_removed` | a runtime whose output never ends gives `TimedOut` with a `null` exit code after the timeout, and `RemoveAsync` runs once by name |
+| `Lines_reach_the_callback_in_order` | the callback gets every line in order, stdout and stderr, and the exit code of the runtime is returned with `Exited` |
 
-`tests/Cade.Tests/Agent/AgentRunnerTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
-`cade/fake-claude:test` ([Fake Claude](testing.md#fake-claude)), so no real token is used.
+`tests/Cade.Tests/Adapters/Local/FileRunOutputStoreTests.cs` needs no Docker. It writes below a temporary directory.
 
 | Test | What it proves |
 |---|---|
-| `Successful_run_returns_session_result_and_tool_count` | session id, result subtype, one tool call, exit code 0, no timeout, and the file the fake agent wrote is in the workspace |
+| `Stdout_goes_to_the_transcript_and_stderr_to_the_log` | stdout lines are in `transcript.jsonl` and stderr lines in `stderr.log`, below the run directory |
+| `Each_line_is_on_disk_before_dispose` | a second reader sees each line while the output is still open |
+
+`tests/Cade.Tests/Application/AgentRunnerTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
+`cade/fake-claude:test` ([Fake Claude](testing.md#fake-claude)), so no real token is used. It builds the runner from
+`ClaudeCodeCli`, `FileRunOutputStore` and a `SandboxSession` over `DockerSandboxRuntime`.
+
+| Test | What it proves |
+|---|---|
+| `Successful_run_returns_session_result_and_tool_count` | session id, result subtype, one tool call, exit code 0, termination `Exited`, and the file the fake agent wrote is in the workspace |
 | `Transcript_keeps_every_stdout_line` | the transcript has all five stdout lines, the noise line included |
 | `Passes_exact_flags_and_environment_names` | the agent received the exact arguments above and all the environment variables named above, those of the image included |
 | `Hanging_agent_is_stopped_at_timeout_and_removed` | a hanging agent ends with `TimedOut`, a `null` exit code and the session seen, and the container is gone |

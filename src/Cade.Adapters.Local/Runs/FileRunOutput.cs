@@ -1,0 +1,19 @@
+using Cade.Application.Ports;
+using Cade.Application.Sandbox;
+
+namespace Cade.Adapters.Local.Runs;
+
+internal sealed class FileRunOutput(StreamWriter transcript, StreamWriter stderr) : IRunOutput
+{
+    public async ValueTask WriteAsync(OutputLine line)
+    {
+        var writer = line.Channel == OutputChannel.StdErr ? stderr : transcript;
+        await writer.WriteLineAsync(line.Text);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await transcript.DisposeAsync();
+        await stderr.DisposeAsync();
+    }
+}

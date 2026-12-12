@@ -14,7 +14,7 @@ task, the image, the model and the harness. The code is in `src/Cade.Domain/`, `
 `RunId.For(task, startedAt)` in `src/Cade.Domain/Runs/RunId.cs` returns `<taskId>-<UTC yyyyMMddHHmmss>`, for example
 `t1-20261210080910`. The time is converted to UTC and formatted with `CultureInfo.InvariantCulture`. `RunOnce` passes
 the time of its `TimeProvider`. The run id names the workspace directory (`Workspaces.Create`) and the container,
-`cade-run-<runId>` (`AgentRunner`).
+`cade-run-<runId>` (`SandboxName.For`).
 
 ### Task file
 
@@ -104,14 +104,19 @@ enum is written as its name, for example `"outcome": "NoChanges"`.
 
 `RunOnce` ([Overview](overview.md)) creates one directory per run, `<DataRoot>/runs/<runId>/`, before it starts the
 agent. `CadePaths.Runs` is `<DataRoot>/runs`. `RunRecordStore.Write` gets the directory and adds the file name
-`RunRecordStore.FileName`. The runner gets the two other paths in `AgentRunRequest.TranscriptPath` and
-`AgentRunRequest.StderrPath`.
+`RunRecordStore.FileName`. The two other files are written by the run output store, see below.
 
 | File | Written by |
 |---|---|
 | `record.json` | `RunRecordStore.Write`, at the end of every run that got past the input checks, unless the write itself throws |
-| `transcript.jsonl` | `AgentRunner`, one line per stdout line of the sandbox, noise included |
-| `stderr.log` | `AgentRunner`, one line per stderr line of the sandbox |
+| `transcript.jsonl` | `FileRunOutputStore`, one line per stdout line of the sandbox, noise included |
+| `stderr.log` | `FileRunOutputStore`, one line per stderr line of the sandbox |
+
+`FileRunOutputStore` in `src/Cade.Adapters.Local/Runs/` implements the port `IRunOutputStore`. `AgentRunner` opens one
+`IRunOutput` for the run id and writes every sandbox line to it. The file names are `RunDirectoryLayout.TranscriptFile`
+and `RunDirectoryLayout.StderrFile`, and the directory is `RunDirectoryLayout.DirectoryFor(run)`, which is
+`<DataRoot>/runs/<runId>/`. `OpenAsync` creates the directory when it is missing and overwrites an existing file. Both
+files flush after each line.
 
 A run that fails in the input checks (secrets file, task file, harness files, image id) creates no directory and no
 record. In the record, `Runtime` is `docker`, `ClaudeVersion` is the version from the init line or else the tag of

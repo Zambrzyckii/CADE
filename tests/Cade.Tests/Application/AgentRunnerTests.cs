@@ -1,13 +1,18 @@
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
+using Cade.Adapters.Local.Runs;
+using Cade.Application.Agents;
+using Cade.Application.Sandbox;
+using Cade.Domain.Agents;
 using Cade.Domain.Runs;
+using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
-using Cade.Worker.Agent;
+using Cade.Domain.Workspaces;
 using Cade.Worker.Git;
 using Docker.DotNet;
 using Microsoft.Extensions.Options;
 
-namespace Cade.Tests.Agent;
+namespace Cade.Tests.Application;
 
 [Trait("Category", "Docker")]
 public sealed class AgentRunnerTests : IDisposable
@@ -16,7 +21,7 @@ public sealed class AgentRunnerTests : IDisposable
     private readonly TempDir _mirrors = new();
     private readonly TempDir _workspaces = new();
     private readonly TempDir _harness = new();
-    private readonly TempDir _output = new();
+    private readonly TempDir _runs = new();
     private readonly RunId _run = RunId.For(
         TaskId.Parse("r" + Guid.NewGuid().ToString("N")), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
     private readonly Workspace _workspace;
@@ -29,16 +34,14 @@ public sealed class AgentRunnerTests : IDisposable
 
     public void Dispose()
     {
-        _output.Dispose();
+        _runs.Dispose();
         _harness.Dispose();
         _workspaces.Dispose();
         _mirrors.Dispose();
         _source.Dispose();
     }
 
-    private string TranscriptPath => Path.Combine(_output.Path, "transcript.jsonl");
-
-    private string StderrPath => Path.Combine(_output.Path, "stderr.log");
+    private string TranscriptPath => Path.Combine(_runs.Path, _run.Value, RunDirectoryLayout.TranscriptFile);
 
     private string FakeFile(string name) => Path.Combine(_workspace.Path, ".git", "cade-fake", name);
 
@@ -51,7 +54,7 @@ public sealed class AgentRunnerTests : IDisposable
         Assert.Equal("success", result.Finished?.Subtype);
         Assert.Equal(1, result.ToolCalls);
         Assert.Equal(0, result.ExitCode);
-        Assert.False(result.TimedOut);
+        Assert.Equal(Termination.Exited, result.Termination);
         Assert.True(File.Exists(Path.Combine(_workspace.Path, "fake-change.txt")));
     }
 
@@ -92,7 +95,7 @@ public sealed class AgentRunnerTests : IDisposable
 
         var result = await Run("hang", TimeSpan.FromSeconds(5));
 
-        Assert.True(result.TimedOut);
+        Assert.Equal(Termination.TimedOut, result.Termination);
         Assert.Null(result.ExitCode);
         Assert.NotNull(result.Session);
         await Assert.ThrowsAsync<DockerContainerNotFoundException>(
@@ -122,31 +125,37 @@ public sealed class AgentRunnerTests : IDisposable
         Assert.Equal("error_during_execution", result.Finished?.Subtype);
     }
 
-    private async Task<AgentRunResult> Run(string scenario, TimeSpan? timeout = null, CancellationToken ct = default)
+    private async Task<AgentTelemetry> Run(string scenario, TimeSpan? timeout = null, CancellationToken ct = default)
     {
         DockerTestEnvironment.Require(TestImages.FakeClaude);
         using var docker = new DockerClientBuilder().Build();
-        var options = new AgentRunnerOptions(
-            Image: TestImages.FakeClaude,
-            HarnessHostPath: _harness.Path,
-            Model: "claude-sonnet-5-5",
-            MaxTurns: 30,
-            MaxBudgetUsd: 2m,
-            MemoryBytes: 536870912,
-            Cpus: 1,
-            Timeout: timeout ?? TimeSpan.FromSeconds(60));
         var runner = new AgentRunner(
-            new DockerSandboxRuntime(
-                docker,
-                Options.Create(new DockerSandboxOptions { Network = DockerTestEnvironment.SandboxNetwork, ProxyUrl = "http://cade-proxy:3128" })),
             new ClaudeCodeCli(),
-            options,
-            TimeProvider.System);
+            new FileRunOutputStore(new RunDirectoryLayout(_runs.Path)),
+            new SandboxSession(
+                new DockerSandboxRuntime(
+                    docker,
+                    Options.Create(new DockerSandboxOptions { Network = DockerTestEnvironment.SandboxNetwork, ProxyUrl = "http://cade-proxy:3128" })),
+                TimeProvider.System),
+            Options.Create(new AgentOptions
+            {
+                Model = "claude-sonnet-5-5",
+                MaxTurns = 30,
+                MaxBudgetUsd = 2m,
+                TimeoutSeconds = (int)(timeout ?? TimeSpan.FromSeconds(60)).TotalSeconds
+            }),
+            Options.Create(new SandboxOptions { Image = TestImages.FakeClaude, MemoryBytes = 536870912, Cpus = 1 }));
         Directory.CreateDirectory(Path.GetDirectoryName(FakeFile("script"))!);
         File.WriteAllText(FakeFile("script"), scenario);
 
         return await runner.RunAsync(
-            new AgentRunRequest(_run, "Do the thing.", _workspace, "test-token", TranscriptPath, StderrPath),
+            new AgentRunRequest(
+                _run,
+                "Do the thing.",
+                WorkspaceLocation.Parse(_workspace.Path),
+                new HarnessLocation(_harness.Path),
+                new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-token")]),
+                ImageReference.Parse(TestImages.FakeClaude)),
             ct);
     }
 }

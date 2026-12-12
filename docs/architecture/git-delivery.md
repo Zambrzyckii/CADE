@@ -92,7 +92,7 @@ Both paths are compared as full paths with a trailing directory separator. The c
 ### Commit
 
 `WorkspaceCommitter.CommitAll(workspace, message, author)` turns the workspace into one commit. It runs after the
-sandbox container is removed (`AgentRunner` removes it in a `finally` block). `OpenVerified` is verify-then-open,
+sandbox container is removed (`SandboxSession` removes it in a `finally` block). `OpenVerified` is verify-then-open,
 so its checks hold only while nothing else can write the workspace. `RunOnce` is the caller. It calls `CommitAll`,
 then `CommitSecretScan.Find` with the needles from `SecretScanPolicy.NeedlesFor`, then `BranchPusher.Push` only after `AgentRunner.RunAsync` has returned, and it opens the
 workspace in no other way.

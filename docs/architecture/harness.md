@@ -33,8 +33,8 @@ uncommitted and to change only what the task asks for.
 throws `InvalidOperationException` before any container starts. The project file is inlined into the prompt as
 `{{project_instructions}}`, see [Agent run](agent-run.md).
 
-`HarnessPath` is also the host folder that `AgentRunner` mounts at `/harness` in the sandbox, read-only.
-`AgentRunner` passes it as the `HarnessLocation` of the `SandboxSpec`, and `DockerContainerFactory` in
+`HarnessPath` is also the host folder that is mounted at `/harness` in the sandbox, read-only.
+`RunOnce` passes it as the `HarnessLocation` of the `AgentRunRequest`, `AgentRunner` copies it into the `SandboxSpec`, and `DockerContainerFactory` in
 `Cade.Adapters.Docker` adds the bind `<HarnessPath>:/harness:ro`. The target `/harness` is the constant `SandboxLayout.HarnessPath`, and the workspace
 target `/workspace` is `SandboxLayout.WorkspacePath`. The agent can read the harness and cannot change it. `HarnessSnapshot.Take` records the commit and tree hash of the folder in the run record, see
 [Run records](run-records.md).
