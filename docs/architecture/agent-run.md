@@ -98,11 +98,13 @@ the template and the caller disagree, and a prompt with a hole in it must not st
 
 `AgentRunner.RunAsync(AgentRunRequest, CancellationToken)` runs one session and returns an `AgentRunResult`. The
 constructor takes an `ISandboxRuntime`, an `IAgentCli`, the `AgentRunnerOptions` and a `TimeProvider`. The runner does
-not know Docker and does not know which agent CLI it runs. `RunOnce` passes a `ClaudeCodeCli`.
+not know Docker. `RunOnce` passes a `ClaudeCodeCli`. The runner builds the command and parses the output lines only
+through `IAgentCli`.
 
 The runner builds an `AgentInvocation` from the prompt of the request and from `Model`, `MaxTurns` and `MaxBudgetUsd`
-of the options. It wraps `OAuthToken` of the request in a `SecretSet` under `ClaudeCodeSecretKeys.OAuthToken` and
-calls `IAgentCli.BuildCommand`. The result is a `SandboxCommand` with the arguments and the environment of the agent.
+of the options. It wraps `OAuthToken` of the request in a `SecretSet` under `ClaudeCodeSecretKeys.OAuthToken`, so the
+runner still names the Claude Code token key, and it calls `IAgentCli.BuildCommand`. The result is a `SandboxCommand`
+with the arguments and the environment of the agent.
 `ClaudeCodeCli` returns this command, where `MaxBudgetUsd` and `MaxTurns` are formatted with
 `CultureInfo.InvariantCulture`.
 
