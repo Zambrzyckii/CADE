@@ -1,0 +1,29 @@
+using Cade.Domain.Errors;
+using Cade.Domain.Repositories;
+
+namespace Cade.Tests.Domain;
+
+public sealed class CommitIdTests
+{
+    [Fact]
+    public void Full_lowercase_hex_id_parses()
+    {
+        const string sha = "0123456789abcdef0123456789abcdef01234567";
+
+        var id = CommitId.Parse(sha);
+
+        Assert.Equal(sha, id.Value);
+        Assert.Equal(sha, id.ToString());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("abc")]
+    [InlineData("ABCDEF0123456789ABCDEF0123456789ABCDEF01")]
+    public void Short_or_uppercase_ids_are_rejected(string value)
+    {
+        var error = Assert.Throws<InvalidInputException>(() => CommitId.Parse(value));
+
+        Assert.Contains($"Commit id '{value}'", error.Message);
+    }
+}

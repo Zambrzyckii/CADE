@@ -1,0 +1,29 @@
+name: cade
+services:
+  cade-proxy:
+    image: ubuntu/squid:7.2-26.04_stable
+    container_name: cade-proxy
+    volumes:
+      - ./squid.conf:/etc/squid/squid.conf:ro
+      - cade-squid-logs:/var/log/squid
+    networks: [cade-sandbox, cade-egress]
+    labels:
+      cade.role: proxy
+networks:
+  cade-sandbox:
+    name: cade-sandbox
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.name: br-cade-sandbox
+    labels:
+      cade.role: sandbox-network
+  cade-egress:
+    name: cade-egress
+    labels:
+      cade.role: egress-network
+volumes:
+  cade-squid-logs:
+    name: cade-squid-logs
+    labels:
+      cade.role: proxy-logs

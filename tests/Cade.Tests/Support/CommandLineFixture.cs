@@ -1,0 +1,167 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Cade.Adapters.ClaudeCode;
+using Cade.Adapters.Docker;
+using Cade.Adapters.GitHub;
+using Cade.Adapters.Local;
+using Cade.Application;
+using Cade.Application.Ports;
+using Cade.Domain.Repositories;
+using Cade.Worker.CommandLine;
+using LibGit2Sharp;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+namespace Cade.Tests.Support;
+
+internal sealed class CommandLineFixture : IDisposable
+{
+    public const string RepositoryName = "test/sample";
+
+    private const string ValidSecrets = "CLAUDE_CODE_OAUTH_TOKEN=test-claude-token\nCADE_GITHUB_TOKEN=test-github-token\n";
+    private const string ValidTask = "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n";
+
+    private readonly TempDir _root = new();
+    private readonly TempDir _config = new();
+    private readonly TempRepo _harness = TempRepo.Create();
+    private readonly TempRepo _seed = TempRepo.Create();
+    private readonly TempRepo _remote = TempRepo.Create(bare: true);
+    private readonly JsonObject _settings;
+
+    public CommandLineFixture()
+    {
+        _harness.Commit("harness/projects/sample/CLAUDE.md", "Sample.\n", "Add sample project");
+        _harness.Commit("harness/prompts/task.md", "{{repo}} {{branch}} {{project_instructions}} {{task}}", "Add prompt");
+
+        using (var seed = new Repository(_seed.Path))
+        {
+            seed.Network.Push(seed.Network.Remotes.Add("fixture", _remote.Path), "refs/heads/main:refs/heads/main");
+        }
+
+        ContentRoot = Path.Combine(_root.Path, "content");
+        DataRoot = Path.Combine(_root.Path, "data");
+        SecretsFile = Path.Combine(_config.Path, "secrets.env");
+        TaskPath = Path.Combine(_config.Path, "update-readme-file.md");
+        Directory.CreateDirectory(ContentRoot);
+        WriteSecrets(ValidSecrets);
+        WriteTask(ValidTask);
+
+        _settings = new JsonObject
+        {
+            ["Logging"] = new JsonObject { ["LogLevel"] = new JsonObject { ["Default"] = "None" } },
+            ["Cade"] = new JsonObject
+            {
+                ["Agent"] = new JsonObject
+                {
+                    ["Model"] = "claude-sonnet-5-5",
+                    ["MaxTurns"] = 30,
+                    ["MaxBudgetUsd"] = 2,
+                    ["TimeoutSeconds"] = 60,
+                },
+                ["Sandbox"] = new JsonObject
+                {
+                    ["Image"] = TestImages.FakeClaude,
+                    ["MemoryBytes"] = 536870912,
+                    ["Cpus"] = 1,
+                },
+                ["Docker"] = new JsonObject
+                {
+                    ["Network"] = DockerTestEnvironment.SandboxNetwork,
+                    ["ProxyUrl"] = "http://cade-proxy:3128",
+                },
+                ["Storage"] = new JsonObject { [nameof(DataRoot)] = DataRoot, [nameof(SecretsFile)] = SecretsFile },
+                ["Harness"] = new JsonObject { ["Path"] = Path.Combine(_harness.Path, "harness") },
+                ["GitHub"] = new JsonObject
+                {
+                    ["CloneUrlTemplate"] = "https://github.com/{0}.git",
+                    ["ApiBaseUrl"] = "https://api.github.com/",
+                },
+            },
+        };
+        SaveSettings();
+    }
+
+    public string ContentRoot { get; }
+
+    public string DataRoot { get; }
+
+    public string SecretsFile { get; }
+
+    public string TaskPath { get; }
+
+    public string[] ValidArguments => ["run-once", "--repo", RepositoryName, "--task", TaskPath, "--base", "main"];
+
+    public void Set(string key, JsonNode? value)
+    {
+        var segments = key.Split(':');
+        var node = _settings;
+        foreach (var segment in segments[..^1])
+        {
+            node = node[segment] as JsonObject ?? (JsonObject)(node[segment] = new JsonObject());
+        }
+
+        node[segments[^1]] = value;
+        SaveSettings();
+    }
+
+    public void WriteAppsettings(string content) => File.WriteAllText(AppsettingsPath, content);
+
+    public void WriteContentFile(string name, string content) => File.WriteAllText(Path.Combine(ContentRoot, name), content);
+
+    public void WriteSecrets(string content)
+    {
+        File.WriteAllText(SecretsFile, content);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(SecretsFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+    }
+
+    public void WriteTask(string content) => File.WriteAllText(TaskPath, content);
+
+    public IHost Build(string[] args, CommandOutput output, Action<IServiceCollection>? replace = null)
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = ContentRoot });
+        builder.AddRunOnceCommand(args);
+        builder.Services
+            .AddCadeApplication(builder.Configuration)
+            .AddClaudeCodeAgent()
+            .AddDockerSandbox(builder.Configuration)
+            .AddFileStorage(builder.Configuration)
+            .AddGitWorkspaces()
+            .AddGitHarness(builder.Configuration)
+            .AddGitHubDelivery(builder.Configuration);
+
+        builder.Services.AddSingleton<ISandboxRuntime>(new ScriptedSandboxRuntime("success"));
+        builder.Services.AddSingleton<IRepositoryHost>(new FakeRepositoryHost(_remote.Path));
+        builder.Services.AddSingleton<ICommitAuthorSource>(new FixedCommitAuthor(new CommitAuthor("Owner", "owner@example.invalid")));
+        builder.Services.AddSingleton(output);
+        replace?.Invoke(builder.Services);
+        return builder.Build();
+    }
+
+    public async Task<(int ExitCode, string Out, string Error)> RunAsync(
+        string[] args, Action<IServiceCollection>? replace = null)
+    {
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        using var host = Build(args, new CommandOutput(stdout, stderr), replace);
+
+        var exitCode = await host.RunCommandAsync();
+        return (exitCode, stdout.ToString(), stderr.ToString());
+    }
+
+    public void Dispose()
+    {
+        _remote.Dispose();
+        _seed.Dispose();
+        _harness.Dispose();
+        _config.Dispose();
+        _root.Dispose();
+    }
+
+    private string AppsettingsPath => Path.Combine(ContentRoot, "appsettings.json");
+
+    private void SaveSettings() =>
+        File.WriteAllText(AppsettingsPath, _settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+}

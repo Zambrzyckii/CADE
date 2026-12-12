@@ -1,0 +1,336 @@
+# Troubleshooting
+
+## Purpose
+
+This page lists the problems met while building and running stage 0, and the risks found in code review, each with its
+symptom and its fix. Most entries were met in real runs. A symptom that says "found in review" came from a code
+review, and a symptom that says "none yet" marks a risk that has not happened. The fix is in the code or the scripts
+at this commit unless the entry says otherwise. The entries are grouped by area.
+
+| Area | Entries |
+|---|---|
+| Sandbox image | 6 |
+| Network and proxy | 6 |
+| Git and delivery | 12 |
+| Configuration and tests | 4 |
+| Real runs | 6 |
+
+## Sandbox image
+
+### The hook reads an empty command and lets a push through
+
+- Symptom: a fake `node` placed first on `PATH` made `block-push.sh` read an empty command and exit 0. The image puts
+  `/home/agent/.local/bin`, which the agent can write, first on `PATH`.
+- Cause: the hook called a bare `node`. An environment variable such as `NODE_OPTIONS` could also reach it, which is an
+  assumption and was not verified.
+- Fix: the hook starts Node as `/usr/bin/env -i /usr/local/bin/node` (`harness/managed/hooks/block-push.sh`), an
+  absolute path with an empty environment, and the script sets `PATH=/usr/bin:/bin` and calls no other command by name.
+  The check `hook ignores agent PATH and NODE_OPTIONS` in `scripts/verify-sandbox-image.sh` plants silent fakes of
+  `node`, `tr` and `env` and a `NODE_OPTIONS` script, and expects exit 2. See [Managed settings](../architecture/managed-settings.md).
+
+### The image check passes when the image does not exist
+
+- Symptom: the first draft of the check `managed settings read-only` printed `ok` with no image, because
+  `test -w` also fails when `docker run` fails.
+- Fix: the check runs `test -f "$1" && ! test -w "$1"` with the file as `$1` and requires exit 0
+  (`scripts/verify-sandbox-image.sh`). With no image every check prints `FAIL` with exit 125 and the Docker message
+  `No such image: cade/sandbox:2.1.340`.
+
+### Every image check prints `FAIL` with exit 125
+
+- Symptom: all fourteen lines of `scripts/verify-sandbox-image.sh` are `FAIL`, each with `exit 125` and the Docker
+  message `No such image`.
+- Cause: the image does not exist on this machine. The script passes `--pull=never`, so Docker does not look for it
+  on Docker Hub.
+- Fix: run `scripts/build-sandbox-image.sh`, or pass the name of an image that exists as the one argument.
+
+### The agent could replace Node or the hook and defeat the push hook
+
+- Symptom: `FAIL node not writable by agent` or `FAIL hooks not writable by agent` in
+  `scripts/verify-sandbox-image.sh`.
+- Cause: the hook starts `/usr/local/bin/node` with `env -i`, which removes the agent's `PATH` and `NODE_OPTIONS`
+  from the hook. It does not protect the files themselves. If `agent` can write `/usr/local/bin/node`,
+  `/etc/claude-code/hooks/block-push.sh` or `/etc/claude-code/hooks/read-command.js`, the agent can replace it with a
+  script that exits 0, and the hook lets `git push` through. The checks do not test `/bin/sh`
+  and `/usr/bin/env`, which the hook also runs and which are owned by root in the image.
+- Fix: each check fails when `agent` can write one of the files or the directory that holds them, which are
+  `/usr/local/bin` and `/etc/claude-code/hooks`. A writable directory lets the agent delete the file and put another one in its
+  place. The first image failed this check. `tar` kept the owner stored in the Node tarball, which is uid
+  1000 and the same as the uid of `agent` on the machine that built the image. The Dockerfile now extracts the
+  tarball with `tar --no-same-owner`, so `/usr/local`, `/usr/local/bin` and `node` belong to root.
+
+### A `cade/*` image could be pulled from Docker Hub
+
+- Symptom: none yet, and the point is to keep it that way. The `cade` namespace on Docker Hub belongs to someone else,
+  so a `docker run` or a `FROM` of a missing local `cade/sandbox` image could pull a stranger's image.
+- Fix: scripts pass `--pull=never` to `docker run` (`scripts/verify-sandbox-image.sh`) and `--pull=false` to
+  `docker build` (`scripts/build-test-images.sh`). `scripts/build-test-images.sh` first checks that
+  `cade/sandbox:2.1.340` exists locally and otherwise prints `run scripts/build-sandbox-image.sh first` and exits 1.
+  A bare `docker run cade/sandbox:2.1.340` typed by hand has no such protection.
+
+### The fake Claude image overwrites the real binary
+
+- Symptom: the first build of `cade/fake-claude:test` wrote the fake script through the `claude` launcher symlink and
+  replaced the real 296 MB binary under `.local/share/claude/versions/2.1.340` in that image.
+- Fix: the Dockerfile removes the symlink before it copies the script
+  (`tests/Cade.Tests/FakeClaude/Dockerfile`), so the launcher itself is replaced. The first build also left an
+  untagged image behind, which is only disk space.
+
+## Network and proxy
+
+### A sandbox reaches the host through the bridge gateway
+
+- Symptom: a probe container on `cade-sandbox` read the banner of the host's sshd on port 22 through the bridge
+  gateway address, although the network is `internal`.
+- Fix: `cade-sandbox` sets `com.docker.network.bridge.gateway_mode_ipv4: isolated`, so the bridge has no IPv4 address,
+  and a fixed bridge name `br-cade-sandbox` (`driver_opts` of `cade-sandbox` in `deploy/compose.yaml`). The sixth line of
+  `scripts/check-egress.sh`, `blocked host bridge`, asks the host for the bridge's IPv4 addresses. If it prints
+  `allowed host bridge`, recreate the network with `docker compose -f deploy/compose.yaml down` (never `-v`) and `up -d`.
+  See [Egress proxy](../architecture/egress-proxy.md).
+
+### An IP address could pass the allowlist through reverse DNS
+
+- Symptom: found in review. Squid compares a destination by reverse lookup when the target is an IP address, so an IP
+  whose PTR record names an allowed host could match.
+- Fix: `acl allowed_hosts dstdomain -n ...` in `deploy/squid.conf`. With `-n` only the host name from the request is
+  compared and a literal IP never matches.
+
+### A probe without the proxy proves nothing
+
+- Symptom: `blocked https://example.com (no proxy)` fails at name resolution, so it says nothing about routes.
+- Fix: `scripts/check-egress.sh` has a second probe, `blocked https://1.1.1.1 (no proxy)`, a literal IP address that
+  needs no DNS. The expected output is six lines.
+
+### `squid -k parse` exits with 127
+
+- Symptom: `docker exec cade-proxy squid -k parse` prints `squid: executable file not found in $PATH`.
+- Fix: the binary in the `ubuntu/squid` image is `/usr/sbin/squid-gnutls`. Run
+  `docker exec cade-proxy /usr/sbin/squid-gnutls -k parse` and expect exit 0 and only `Processing` lines.
+
+### A missing network leaves a created container behind
+
+- Symptom: `StartContainerAsync` throws because the network `cade-sandbox` does not exist, and the container is already
+  created. Its name stays taken and the caller has no handle to remove it.
+- Fix: `DockerSandboxRuntime.StartAsync` removes the container and rethrows when the start fails
+  (`src/Cade.Adapters.Docker/DockerSandboxRuntime.cs`). Start the proxy first with
+  `docker compose -f deploy/compose.yaml up -d`, which creates the network. See [Sandbox runtime](../architecture/sandbox-runtime.md).
+
+### NuGet restore floods the proxy log with denied requests
+
+- Symptom: during a restore the log gets about 950 `TCP_DENIED/403` lines for plain HTTP requests to hosts such as
+  `ocsp.digicert.com` and `crl3.digicert.com`, and the run still succeeds.
+- Cause: NuGet checks the revocation status of package signatures and the proxy allows only the hosts on the list.
+- Fix: none yet. Stage 0 left `deploy/squid.conf` unchanged because nothing failed. The two options for stage 1 are to allow
+  the revocation hosts in `deploy/squid.conf` or to set `NUGET_CERT_REVOCATION_MODE=offline` in the sandbox.
+
+## Git and delivery
+
+### libgit2 rejects a path as the remote of a fetch
+
+- Symptom: `Commands.Fetch` documents a remote name or URL, but it rejects a filesystem path as a name.
+- Fix: `BranchPusher` adds a remote named `workspace` that points at the workspace in a temporary bare repository and
+  fetches from that name (`src/Cade.Adapters.Local/WorkspaceGit/BranchPusher.cs`). The push never goes through the workspace's
+  own repository. See [Git delivery](../architecture/git-delivery.md).
+
+### libgit2 cannot push to a non-bare repository
+
+- Symptom: a local push fails with `local push doesn't (yet) support pushing to non-bare repos`.
+- Fix: a push target on the local disk must be bare. `RunScenario` creates the remote with `TempRepo.Create(bare: true)`
+  (`tests/Cade.Tests/Support/RunScenario.cs`), pushes the seed repository's `main` into it and gives its path to
+  `FakeRepositoryHost`, which returns it as the clone URL and the push target.
+
+### The verified opening accepted a `.git` that points to another repository
+
+- Symptom: found in review. A `.git/commondir` file naming another repository, or a `.git/objects` link to another
+  repository's objects, was accepted.
+- Fix: `WorkspaceGitVerifier.Verify` also rejects any `commondir` entry and any symbolic link anywhere under the
+  workspace's `.git` (`src/Cade.Adapters.Local/WorkspaceGit/WorkspaceGitVerifier.cs`). The rows `commondir` and
+  `symlink_inside_git` of `Every_member_rejects_an_untrusted_git_directory` cover them.
+  Stage 1 may replace these checks.
+
+### Git in a kept workspace runs the agent's configuration
+
+- Symptom: none yet, and the point is to keep it that way. A failed run keeps its workspace, and the agent wrote the
+  `.git/config` there. A `git status`, a git-aware shell prompt or an IDE opened in that directory would run its
+  `core.fsmonitor`, `core.pager` or a hook as you, where the secrets file is readable.
+- Fix: `RunFinalizer` calls `IWorkspaceStore.Retain` for every kept workspace, which renames the top-level `.git` entry
+  (a directory, a file or a symlink, and it never follows a link) to `.git.untrusted`. That removes only the most
+  obvious trigger. The agent can plant a bare repository layout (`HEAD`, `objects/`, `refs/`, `config`) at the
+  workspace root or in any folder, and host git reads its config. The protection is the rule never to run git or
+  open a git-aware tool anywhere in a kept workspace, and to delete the workspace after you looked at it. If the
+  rename fails, the outcome stays, the message is added to `error` of `record.json` and `RunOnceCommand` prints a warning
+  on stderr with the workspace path. Tests `Failed_agent_keeps_workspace_and_records_AgentFailed`,
+  `Commit_with_a_secret_is_not_pushed` and the `HideAgentGit_*` tests.
+
+### An agent-written `MERGE_HEAD` adds a second parent to the commit
+
+- Symptom: found in review. `repo.Commit` read `MERGE_HEAD` from the workspace's `.git`, so the agent could add a
+  forged parent.
+- Fix: `WorkspaceCommitter` builds the tree from the index and the commit with
+  `repo.ObjectDatabase.CreateCommit(..., [baseCommit], ...)` (`WorkspaceCommitter.CommitAll`), so
+  the only parent is the base commit. Test `Merge_head_written_by_the_agent_adds_no_parent`.
+
+### A push rejected by the remote returns normally
+
+- Symptom: found in review. `Network.Push` returned with no exception when the remote refused a ref, for example when
+  `refs/heads/agent/<task-id>.lock` existed, so a failed push looked like a successful one.
+- Fix: `BranchPusher` collects the `OnPushStatusError` results and throws `PushRejectedException` naming the ref
+  and the message (`BranchPusher.Push`). Test `Rejected_push_throws`.
+
+### The test for the agent ref guard passes without the guard
+
+- Symptom: found in review. `Push_outside_agent_refs_throws_before_any_network_call` still passed after the guard was
+  removed.
+- Fix: the guard is now the type. `AgentBranch.Parse` refuses a branch outside `agent/`, so no `Workspace` can hold
+  one and the pusher is never asked to push it. Test `Non_agent_branches_are_rejected`
+  (`tests/Cade.Tests/Domain/AgentBranchTests.cs`).
+
+### The run ends with an untrusted workspace message
+
+- Symptom: the outcome is `OrchestratorError` and `Error` of `record.json` holds one of these messages. `'<path>' is not
+  a real directory.`, `The workspace repository declares alternate object stores.`, `The workspace repository names a
+  common directory.`, `'<path>' is a symbolic link inside the workspace's .git.` or `The workspace repository does not
+  resolve to its own directory.`
+- Cause: the agent changed the workspace's `.git`, and `VerifiedWorkspaceRepository.Open` threw
+  `UntrustedWorkspaceException`. The last message also appears when `core.worktree` points elsewhere. Nothing was
+  committed, scanned or pushed.
+- Fix: none is needed for the run, because refusing is the intended result. The workspace is kept with `.git` renamed
+  to `.git.untrusted`. Read its files without running git and delete it afterwards. See
+  [Git delivery](../architecture/git-delivery.md).
+
+### The run ends with a rejected push message
+
+- Symptom: the outcome is `OrchestratorError` and `Error` of `record.json` starts with `The remote rejected the push (`,
+  followed by each refused reference and the remote's message.
+- Cause: the remote refused the ref and `BranchPusher` threw `PushRejectedException`. One cause is a
+  `refs/heads/agent/<task id>.lock` file in the remote. The pull request was not requested.
+- Fix: remove the cause on the remote and run the task again. A rerun force pushes the same branch. The workspace is kept.
+
+### The run ends with a secret found message
+
+- Symptom: the outcome is `SecretDetected`, the command exits with 1 and `Error` of `record.json` is `secret found in
+  commit: <label>`. The label is the name of a secret key such as `CLAUDE_CODE_OAUTH_TOKEN`, or `sk-ant- pattern`. Nothing
+  was pushed and no pull request exists.
+- Cause: `ScanCommitStep` found the value of a loaded secret, or the text `sk-ant-`, in the content or in a path of
+  the single commit the worker made from the workspace.
+- Fix: none is needed for the run, because refusing is the intended result. The workspace is kept with `.git` renamed
+  to `.git.untrusted`. Read its files without running git, find what made the agent write the value, and run the task
+  again. The record names the label and never the value.
+
+### The run ends with Cancelled
+
+- Symptom: the outcome is `Cancelled`, the command exits with 1 and `error` of `record.json` is `null`. The container
+  `cade-run-<runId>` is gone and the workspace is kept with `.git` renamed to `.git.untrusted`.
+- Cause: Ctrl+C, SIGTERM or SIGQUIT reached the worker, and `ConsoleLifetime` cancelled the token of the run. No step
+  starts after the cancel, and the agent stops. The mirror fetch, the clone and the push observe the cancel while
+  data is transferred, and each checks it before it starts. A cancel that arrives while the command still checks its
+  input (the image id) exits with 3 and writes no record instead.
+- Fix: none is needed for the run. Run the task again when you want it. A run that was stopped while it waited for
+  GitHub to answer the pull request request has already pushed the `agent/` branch, and a pull request may exist.
+- A worker that a script starts in the background with `cmd &` ignores SIGINT and SIGQUIT, because a non-interactive
+  shell starts such a command with both signals ignored. Stop that worker with SIGTERM (`kill <pid>`) to get the
+  `Cancelled` record. SIGKILL leaves the container running, so remove it with `docker rm -f cade-run-<runId>`.
+
+### `run-once` exits with 3 after a pull request was opened
+
+- Symptom: exit code 3 and a message on stderr, but a pull request exists and `record.json` is missing.
+- Cause: exit 3 covers two cases, an input check that failed before anything ran and a failed write of the record
+  after the run (`IRunRecordStore.SaveAsync`), so a container may have run.
+- Fix: read the message on stderr. For a failed record write, look at GitHub for the pull request and check that the
+  data root is writable. The workspace is gone after a pull request, because `RunFinalizer` deletes it before
+  `IRunRecordStore.SaveAsync` runs, unless the delete failed. `transcript.jsonl` and `stderr.log` were written during
+  the run, so `<DataRoot>/runs/<runId>/` may still hold them. Only a run that kept its workspace (`AgentFailed`,
+  `TimedOut`, `OrchestratorError`, `SecretDetected` or `Cancelled`, or a run whose delete failed) has a directory left in
+  `<DataRoot>/workspaces/<runId>/`. The exit codes are in [Setup](setup.md#run-one-task).
+
+## Configuration and tests
+
+### `run-once` exits with 3 before anything runs
+
+- Symptom: exit code 3, a message on stderr and no container, run directory or record.
+- Cause: an input check failed, and the message names the cause. A configuration problem is found first, before the
+  command reads the task file. A retired flat key such as `Cade__MaxBudgetUsd` prints the new name
+  `Cade__Agent__MaxBudgetUsd`. A bad value prints the key and the rule, for example `Cade:Agent:MaxTurns must be at
+  least 1.`. A malformed or unreadable `appsettings.json` prints its path. An invalid task file, repository name, base
+  branch or secrets file gives the same symptom. So does a harness that cannot be read, which means a missing prompt
+  template or project `CLAUDE.md`, a harness folder that is not inside a git repository, a repository with no
+  commits, or a harness folder that is not committed at `HEAD`. A missing git `user.name` or `user.email` and Docker
+  not naming the image give it too.
+- Fix: rename the variable or correct the value, or fix the input that the message names. The keys and rules are in
+  [Configuration](configuration.md#validation), and the retired keys are in
+  [Configuration](configuration.md#retired-keys).
+
+### Test and git output is in Polish
+
+- Symptom: the PC runs with `LANG=pl_PL.UTF-8`, so `dotnet test` prints `suma: 5, zakończone powodzeniem: 5,
+  niepowodzeniem: 0, pominięto: 0` and git prints Polish messages. Expected English output does not match.
+- Fix: judge a step by the exit code and the test counts, not by the wording. The locale is not changed for
+  `dotnet test`, so a culture bug shows up in the tests. Text that CADE passes on, such as `--max-turns` and
+  `--max-budget-usd`, is formatted with `CultureInfo.InvariantCulture`
+  (`ClaudeCodeCli.BuildCommand`).
+
+### Build error CA1416 on the file mode calls
+
+- Symptom: `File.GetUnixFileMode` and `File.SetUnixFileMode` raise CA1416 (not supported on Windows), and
+  `TreatWarningsAsErrors` in `Directory.Build.props` makes the build fail.
+- Fix: `SecretsFileStore.Load` checks `OperatingSystem.IsWindows()` before it reads the mode
+  (`src/Cade.Adapters.Local/Secrets/SecretsFileStore.cs`). The test classes that use Unix modes carry
+  `[SupportedOSPlatform("linux")]` (`tests/Cade.Tests/Adapters/Local/SecretsFileStoreTests.cs`).
+
+### The parser throws on a valid line with an escaped lone surrogate
+
+- Symptom: found in review. `StreamJsonParser.Parse` threw `InvalidOperationException` for valid JSON with an escaped
+  lone surrogate in a string, instead of returning no events.
+- Fix: the `catch` filter covers `JsonException`, `InvalidOperationException` and `ArgumentException`
+  (`src/Cade.Adapters.ClaudeCode/StreamJsonParser.cs`), and the tests have two lone surrogate cases. One unreadable string
+  now drops the whole line.
+
+## Real runs
+
+### Preflight rejects a secrets file the worker accepts
+
+- Symptom: with `CLAUDE_CODE_OAUTH_TOKEN = "<token>"` (spaces around `=`, quoted value) in a file with mode `700`,
+  `scripts/preflight.sh` printed `FAIL secrets file` and `FAIL secrets keys` while the worker loaded the file without error.
+- Cause: the script accepted only mode `600` or `400` and matched keys with a `grep` pattern that wanted `KEY=` at
+  the start of the line, while `SecretsFileStore` rejects only group or other bits and `SecretsFileParser` trims and unquotes.
+- Fix: `scripts/lib/secrets.sh` holds `read_secret`, `repeated_secret_key` and `is_private_file`, which follow
+  `SecretsFileParser.Parse` and `SecretsFileStore.Load`. `scripts/preflight.sh` uses all three, and
+  `scripts/scan-transcript.sh` uses `read_secret` and `repeated_secret_key`.
+  The same file now gives `ok` from the preflight and a normal load in the worker.
+
+### Preflight fails on `secrets file` and `secrets keys`
+
+- Symptom: `scripts/preflight.sh` prints `FAIL secrets file` and `FAIL secrets keys`, because the file does not exist.
+  A file with a group or other permission bit prints `FAIL secrets file` with its mode, and a key that is missing or
+  empty prints `FAIL secrets keys` with the key name. A registered key that is set on more than one
+  line prints `FAIL secrets keys: <KEY> is set more than once`. Any other repeated key prints
+  `FAIL secrets keys: lines <first> and <repeat> set the same key`. The worker rejects such a file too.
+- Fix: create the secrets file with mode 600 and the two keys, each on one line, as described in [Setup](setup.md#secrets),
+  then run the preflight again. Eight `ok` lines mean the PC is ready.
+
+### The two concurrent runs did not overlap
+
+- Symptom: runs C and D ended in `NoChanges` with different sessions, but run C had ended 25 seconds before run D
+  started.
+- Cause: the plan used a 30 second gap, and a real run of this kind takes about 5 seconds.
+- Fix: rerun with a gap of 3 seconds and read the overlap from the `written_at` fields of the two transcripts. The
+  overlap was about 0.4 s.
+
+### The budget test shows no cap at 0.01 USD
+
+- Symptom: a rerun of `list-dotnet-projects.md` with `Cade__Agent__MaxBudgetUsd=0.01` would end in `success`, which reads as
+  a cap that does not work.
+- Cause: the cached rerun of that task had cost 0.0091 USD, under the cap.
+- Fix: use `Cade__Agent__MaxBudgetUsd=0.001`. The run then ends with `error_max_budget_usd`, `AgentFailed` and exit code 1.
+
+### `npm ci` warns that install scripts are not approved
+
+- Symptom: `npm warn install-scripts   msgpackr-extract@3.0.4 (install: node-gyp-build-optional-packages)` and a hint
+  to run `npm install-scripts approve <pkg>`.
+- Fix: none needed so far, because `npm ci` and `npm run build` completed. Stage 1 decides the policy for install
+  scripts of target projects.
+
+### Restore prints `An issue was encountered verifying workloads`
+
+- Symptom: the line appears during `dotnet restore` in the sandbox.
+- Fix: none needed so far, because restore and build succeeded. The cause was not investigated.

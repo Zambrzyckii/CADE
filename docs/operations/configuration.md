@@ -1,0 +1,194 @@
+# Configuration
+
+This page lists every setting of the worker, where the worker reads settings from, how the data and secrets paths are
+resolved, and the format of the secrets file. The settings are in `src/Cade.Worker/appsettings.json` under the section
+`Cade`, one nested section for each module. Each section is bound to one options class that has a `SectionName`
+constant. Creating the secrets is described in [Setup](setup.md).
+
+## Settings
+
+`appsettings.json` is copied to the output directory by `src/Cade.Worker/Cade.Worker.csproj`. Any key can be
+overridden with an environment variable that has the prefix `Cade__` and one `__` for each level, for example
+`Cade__Agent__MaxBudgetUsd=0.01`. This is the standard .NET configuration naming.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Cade:Agent:Model` | `claude-sonnet-5-5` | The model passed to `claude --model` |
+| `Cade:Agent:MaxTurns` | `30` | The value of `claude --max-turns` |
+| `Cade:Agent:MaxBudgetUsd` | `2` | The value of `claude --max-budget-usd`, in US dollars |
+| `Cade:Agent:TimeoutSeconds` | `1200` | How long one agent run may take before it is stopped |
+| `Cade:Sandbox:Image` | `cade/sandbox:2.1.340` | The sandbox image that runs Claude Code |
+| `Cade:Sandbox:MemoryBytes` | `4294967296` | The memory limit of the sandbox container, 4 GiB |
+| `Cade:Sandbox:Cpus` | `2` | The CPU limit of the sandbox container |
+| `Cade:Docker:Network` | `cade-sandbox` | The Docker network the sandbox joins, see [Egress proxy](../architecture/egress-proxy.md) |
+| `Cade:Docker:ProxyUrl` | `http://cade-proxy:3128` | The proxy the sandbox uses for outbound traffic |
+| `Cade:Storage:DataRoot` | empty | The folder for mirrors, workspaces and runs. Empty means the default below |
+| `Cade:Storage:SecretsFile` | empty | The path of the secrets file. Empty means the default below |
+| `Cade:Harness:Path` | `harness` | The harness folder that is mounted into the sandbox. The run record stores a version stamp of it |
+| `Cade:GitHub:CloneUrlTemplate` | `https://github.com/{0}.git` | A `string.Format` template that `GitHubRepositoryHost` fills in. `{0}` is replaced with `<owner>/<name>` |
+| `Cade:GitHub:ApiBaseUrl` | `https://api.github.com/` | The base address of the GitHub API that `GitHubRepositoryHost` uses to find and open pull requests |
+
+The section `Logging` is the standard .NET logging configuration. The default level is `Information`, and
+`Microsoft` is `Warning`.
+
+## Configuration sources
+
+The worker reads two sources and nothing else. The file `appsettings.json` next to the program is read first, and the
+process environment variables follow, so a `Cade__...` variable wins over the file. The worker does not read
+`appsettings.<environment>.json`, user secrets, `DOTNET_` variables or command-line arguments as settings.
+
+`Host.CreateEmptyApplicationBuilder` in `src/Cade.Worker/Program.cs` creates a host without defaults, and
+`AddRunOnceCommand` in `src/Cade.Worker/CommandLine/RunOnceHostExtensions.cs` adds the two sources. It adds them only
+when the command line is valid, so a usage error never turns into a configuration error. A malformed
+or unreadable `appsettings.json` makes the command exit with code 3 and print the message of the file provider.
+
+Each module reads its own section, through an extension method on `IServiceCollection`.
+
+| Extension | Project | Section |
+|---|---|---|
+| `AddCadeApplication` | `Cade.Application` | `Cade:Agent`, `Cade:Sandbox` |
+| `AddDockerSandbox` | `Cade.Adapters.Docker` | `Cade:Docker` |
+| `AddFileStorage` | `Cade.Adapters.Local` | `Cade:Storage` |
+| `AddGitHarness` | `Cade.Adapters.Local` | `Cade:Harness` |
+| `AddGitHubDelivery` | `Cade.Adapters.GitHub` | `Cade:GitHub` |
+
+`AddClaudeCodeAgent` and `AddGitWorkspaces` read no section.
+
+## Validation
+
+Every section is validated before the host starts, and so before the task file is read. A value that breaks a rule
+makes the command print the message on stderr and exit with code 3, and nothing else runs. When several values break
+a rule, every message is printed on one line, as in the output
+`Cade:Agent:MaxTurns must be at least 1.; Cade:Agent:MaxBudgetUsd must be above 0.`
+
+A value that cannot be converted to the type of its option, such as `abc` for `Cade:Agent:MaxTurns`, never reaches
+these rules. The command still exits with code 3 and creates no run directory. Stderr starts with
+`Failed to convert configuration value 'abc' at 'Cade:Agent:MaxTurns' to type 'System.Int32'.`, followed by a logged
+`fail:` entry, `The command failed with an unexpected error` and a stack trace. The rule messages of other options
+are not printed in that case.
+
+| Key | Rule |
+|---|---|
+| `Cade:Agent:Model` | not empty |
+| `Cade:Agent:MaxTurns` | at least 1 |
+| `Cade:Agent:MaxBudgetUsd` | above 0 |
+| `Cade:Agent:TimeoutSeconds` | at least 1 |
+| `Cade:Sandbox:Image` | an image reference without whitespace |
+| `Cade:Sandbox:MemoryBytes` | above 0 |
+| `Cade:Sandbox:Cpus` | above 0 |
+| `Cade:Docker:Network` | not empty |
+| `Cade:Docker:ProxyUrl` | an absolute `http` URL |
+| `Cade:Harness:Path` | not empty |
+| `Cade:GitHub:CloneUrlTemplate` | contains `{0}` |
+| `Cade:GitHub:ApiBaseUrl` | an absolute `https` URL |
+
+`Cade:Storage` has no rule, because an empty value selects the default path.
+
+## Retired keys
+
+Earlier versions of the worker read flat keys such as `Cade:MaxBudgetUsd`. The worker ignores a key it does not know,
+so an old override would silently leave the default in place. For that reason the command checks the configuration
+before the host starts. When a retired key is set, even to an empty value, in `appsettings.json` or as an environment variable, it prints
+`configuration key 'Cade:<old>' was renamed to 'Cade:<new>', set Cade__<new with __> instead.` and exits with code 3.
+`RetiredConfigurationKeys` in `src/Cade.Worker/CommandLine/RetiredConfigurationKeys.cs` holds the table.
+
+| Retired | New |
+|---|---|
+| `Cade:Image` | `Cade:Sandbox:Image` |
+| `Cade:MemoryBytes`, `Cade:Cpus` | `Cade:Sandbox:MemoryBytes`, `Cade:Sandbox:Cpus` |
+| `Cade:Model`, `Cade:MaxTurns`, `Cade:MaxBudgetUsd`, `Cade:TimeoutSeconds` | the same names under `Cade:Agent` |
+| `Cade:Network`, `Cade:ProxyUrl` | the same names under `Cade:Docker` |
+| `Cade:DataRoot`, `Cade:SecretsFile` | the same names under `Cade:Storage` |
+| `Cade:HarnessPath` | `Cade:Harness:Path` |
+| `Cade:CloneUrlTemplate` | `Cade:GitHub:CloneUrlTemplate` |
+
+## Paths
+
+`StorageLayout.Resolve(options, environment)` in `Cade.Adapters.Local` turns a `StorageOptions` into the paths the
+worker uses. It reads the environment from the dictionary it is given, so a test never depends on the process
+environment. An empty environment variable counts as unset. `HarnessOptions.ResolvePath(currentDirectory)` in the same
+project resolves the harness path.
+
+| Path | Rule |
+|---|---|
+| `DataRoot` | `Cade:Storage:DataRoot` when it is not empty, else `$XDG_DATA_HOME/cade`, else `$HOME/.local/share/cade` |
+| `SecretsFile` | `Cade:Storage:SecretsFile` when it is not empty, else `$XDG_CONFIG_HOME/cade/secrets.env`, else `$HOME/.config/cade/secrets.env` |
+| `HarnessPath` | `Cade:Harness:Path`, made absolute against the current directory when it is relative |
+| `Mirrors` | `<DataRoot>/mirrors` |
+| `Workspaces` | `<DataRoot>/workspaces` |
+| `Runs` | `<DataRoot>/runs` |
+
+`Resolve` throws `InvalidInputException` when a default is needed and neither the XDG variable nor `HOME` is
+set. Both locations are outside the repository, which is public and must hold no secrets.
+
+`scripts/preflight.sh` and `scripts/scan-transcript.sh` resolve the two paths with the same rules. `cade_data_root`
+and `cade_secrets_file` in `scripts/lib/secrets.sh` read `Cade__Storage__DataRoot` and `Cade__Storage__SecretsFile` in place of the
+options, then the XDG variable, then `HOME`. An empty variable counts as unset. Setting the override variables moves
+the worker and both scripts to the same files.
+
+## Secrets file
+
+`ISecretStore.Load()` returns a `SecretSet` with one `Secret` for each key that was registered. `SecretsFileStore` in
+`Cade.Adapters.Local` implements the port for a file. Its constructor takes the path and the list of `RequiredSecret`,
+and `AddClaudeCodeAgent` and `AddGitHubDelivery` register the two keys below. The key names are held by `ClaudeCodeSecretKeys` in
+`Cade.Adapters.ClaudeCode` and `GitHubSecretKeys` in `Cade.Adapters.GitHub`. A `SecretKey` accepts uppercase ASCII
+letters, digits and `_`, and starts with a letter. A `Secret` never has an empty value.
+
+The `ToString()` of a `Secret` returns `<KEY>(***)` and the one of a `SecretSet` returns `SecretSet(***)`, so a value
+does not reach a log through string formatting. `SecretSet.Redact` replaces every value in a text with `***`.
+
+| Key | Held by | Holds |
+|---|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | `ClaudeCodeSecretKeys.OAuthToken` | The token from `claude setup-token` |
+| `CADE_GITHUB_TOKEN` | `GitHubSecretKeys.Token` | The fine-grained GitHub token |
+
+The format is one `KEY=VALUE` per line.
+
+- Blank lines and lines that start with `#` are skipped, and so is a line without `=`.
+- The key is trimmed. The value is everything after the first `=`, trimmed, with one pair of surrounding double
+  quotes removed.
+- A leading UTF-8 byte order mark is dropped.
+- Keys that were not registered are ignored, unless one of them is set on more than one line.
+- A key that is set on more than one line is an error, also when the values are equal or one of them is empty.
+  When several keys repeat, the message is about the earliest line that sets a key already set above it.
+  The message names the key only when it is `CLAUDE_CODE_OAUTH_TOKEN` or `CADE_GITHUB_TOKEN`. For any other key it
+  gives the two line numbers and never prints the key, because the file may hold text that is not a key name.
+  Lines are counted from 1 and every line counts, blank lines and comments too.
+
+`scripts/preflight.sh` and `scripts/scan-transcript.sh` read the file through `read_secret` and `repeated_secret_key`
+in `scripts/lib/secrets.sh`, which apply the same rules line by line. `repeated_secret_key <file> [<key>...]` returns 1
+and prints nothing when no key repeats. Otherwise it returns 0 and prints the first line and the repeating line, and
+adds the key only when it is one of the keys given after the file. The two scripts give the names in
+`CADE_SECRET_KEYS` of `deploy/cade.env`. `read_secret` returns 3 for a key that is set on more than one line. A value that is missing or
+empty counts as missing. The scripts and the worker accept and reject the same files, except for three differences.
+`scripts/scan-transcript.sh` does not check the file mode, so it reads a file that the worker rejects for a group or
+other permission bit. A lone carriage return inside a line ends the line for the worker and not for the scripts.
+Whitespace outside ASCII is trimmed by the worker, and by the scripts only when the locale counts it as space.
+`SecretsParsingAgreementTests` leaves the last two inputs out and does not test the mode.
+
+`Load` throws `InvalidInputException` when a check fails. The message names the file, a registered key or two
+line numbers, and never a value.
+
+| Check | Message names |
+|---|---|
+| The file does not exist | the path |
+| The file mode has any group or other bit set | the path, and tells to run `chmod 600` on it |
+| `CLAUDE_CODE_OAUTH_TOKEN` or `CADE_GITHUB_TOKEN` is set on more than one line | the path and the key |
+| Any other key is set on more than one line | the path and the two line numbers, as `sets the same key on lines 1 and 3` |
+| `CLAUDE_CODE_OAUTH_TOKEN` or `CADE_GITHUB_TOKEN` is missing or empty | the path and the key |
+
+The mode rule is the same in `is_private_file` in `scripts/lib/secrets.sh`, which only `scripts/preflight.sh` calls.
+It reads `stat -L -c %a` and requires a `0` in both the group and the other digit, so `700` passes and `640` fails.
+It is not a fixed `600`.
+
+On Windows `Load` throws `PlatformNotSupportedException`, because the mode check needs Unix permissions.
+
+## Tests
+
+| Class | What it covers |
+|---|---|
+| `StorageLayoutTests` | the defaults from `HOME`, the XDG variables, explicit options and the error for a missing `HOME`, all with a fake environment dictionary |
+| `HarnessOptionsTests` | the relative harness path made absolute against a given current directory |
+| `SecretsFileStoreTests` | the file format, the four failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
+| `OptionsValidationTests` | one row for each rule of the validation table, which must exit with code 3 and name the key, and the case of several bad values |
+| `RunOnceCommandLineTests` | the retired-key check, a malformed or unreadable `appsettings.json` and the two configuration sources |
