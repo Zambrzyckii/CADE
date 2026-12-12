@@ -13,7 +13,8 @@ events with the agent telemetry and the agent version, the harness version, the 
 with its rules. The run record is also there, with its four parts `RunIdentity`, `RunProvenance`, `AgentTelemetry` and
 `RunResult`, and so is the `Run` entity that collects the facts of one run. `Cade.Application` holds the ports
 `IAgentCli`, `IRunOutput`, `IRunOutputStore`, `IRunRecordStore`, `ISandboxRuntime`, `ISecretStore`, `IWorkspaceStore`,
-`IWorkspaceGit`, `IHarness`, `ICommitAuthorSource`, `IRepositoryHost` and `ISchemaMigrator`. It also holds the agent runner, the sandbox
+`IWorkspaceGit`, `IHarness`, `ICommitAuthorSource`, `IRepositoryHost`, `ISchemaMigrator`, `ITaskQueue` and
+`IRepositoryLock`. It also holds the queue records and `LeaseLostException` in `Queue/`, the agent runner, the sandbox
 session and spec, the delivery types with the secret scan policy and the pull request body, and the prompt template. It
 also holds the run flow, which is `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`,
 the types they pass around (`RunRequest`, `PreparedRun`, `RunContext`, `RunReport` and `StepResult`) and the six steps

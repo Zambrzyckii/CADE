@@ -75,8 +75,9 @@ with no pull request yet has a null `merge_state`, and `is distinct from` counts
 waiting. A dependency that is delivered but whose pull request is still open blocks its dependents in the same way.
 
 `for update of t skip locked` is what lets several workers claim at once. Each worker locks the row it picked, and a
-second worker skips a row that is locked and takes the next one. Without `skip locked` the second worker would wait for
-the first, then find the row no longer queued and return nothing, so one slot would idle while others were ready.
+second worker skips a row that is locked and takes the next one. Without `skip locked` every concurrent claim would
+wait on the lock of the same best row. After the first commit, each waiting claim would recheck the row, find it no
+longer queued and lock the next candidate, so the claims would run one at a time.
 
 `returning` hands back the row, and the queue reads the spec through `TaskSpec.Parse`. A row that someone edited by hand
 still has to meet the rules of the task file. When it does not, `ClaimAsync` throws `InvalidInputException`, and the
