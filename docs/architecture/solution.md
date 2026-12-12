@@ -10,7 +10,7 @@ in one place and lets a test check the dependency rules instead of review alone.
 `Cade.Domain` holds the value objects for task, repository, branch, commit and run identity, the commit author, the
 workspace and its location, the task spec parser, the secret types, the agent telemetry and the harness version.
 `Cade.Application` holds the ports `IAgentCli`, `IRunOutput`, `IRunOutputStore`, `ISandboxRuntime`, `ISecretStore`,
-`IWorkspaceStore`, `IWorkspaceGit`, `IHarness` and `ICommitAuthorSource`. It also holds the agent runner, the sandbox
+`IWorkspaceStore`, `IWorkspaceGit`, `IHarness`, `ICommitAuthorSource` and `IRepositoryHost`. It also holds the agent runner, the sandbox
 session and spec, the delivery types with the secret scan policy, and the prompt template. The adapters hold one
 technology each.
 
@@ -19,7 +19,7 @@ technology each.
 | `Cade.Adapters.ClaudeCode` | the agent command and the stream parser behind `IAgentCli`, and the secret key of the Claude token |
 | `Cade.Adapters.Docker` | `DockerSandboxRuntime` behind `ISandboxRuntime` |
 | `Cade.Adapters.Local` | `SecretsFileStore`, `FileRunOutputStore`, `GitWorkspaceStore`, `GitWorkspaceGit`, `GitHarness` and `GitConfigCommitAuthor` |
-| `Cade.Adapters.GitHub` | the secret key of the GitHub token |
+| `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost`, its `GitHubOptions`, and the secret key of the GitHub token |
 
 The rest of today's code is still in `src/Cade.Worker`, and the other pages describe it there.
 
