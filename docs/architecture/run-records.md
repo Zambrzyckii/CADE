@@ -6,7 +6,8 @@ This page describes what the worker stores about one run and how a run is identi
 with the outcome of the run and the versions of everything that took part, so a result can be traced back to the
 task, the image, the model and the harness. The record types are in `src/Cade.Domain/Runs/`, the port is
 `src/Cade.Application/Ports/IRunRecordStore.cs`, the pull request body is in `src/Cade.Application/Delivery/`, and
-the file store is in `src/Cade.Adapters.Local/Runs/`. `src/Cade.Worker/Runs/RunOnce.cs` builds the record,
+the file store is in `src/Cade.Adapters.Local/Runs/`. The `Run` entity in `src/Cade.Domain/Runs/Run.cs` collects the
+facts of a run, `RunFinalizer` in `src/Cade.Application/Runs/` builds the record from them,
 `src/Cade.Worker/CommandLine/` reads the task file, and `src/Cade.Application/Ports/IHarness.cs` and
 `src/Cade.Adapters.Local/Harness/GitHarness.cs` give the harness version.
 
@@ -15,9 +16,9 @@ the file store is in `src/Cade.Adapters.Local/Runs/`. `src/Cade.Worker/Runs/RunO
 ### Run id
 
 `RunId.For(task, startedAt)` in `src/Cade.Domain/Runs/RunId.cs` returns `<taskId>-<UTC yyyyMMddHHmmss>`, for example
-`t1-20261210080910`. The time is converted to UTC and formatted with `CultureInfo.InvariantCulture`. `RunOnce` passes
-the time of its `TimeProvider`. The run id names the workspace directory (`StorageLayout.WorkspaceFor`) and the container,
-`cade-run-<runId>` (`SandboxName.For`).
+`t1-20261210080910`. The time is converted to UTC and formatted with `CultureInfo.InvariantCulture`. `Run.Start` builds
+the id with the time that `RunService` reads from its `TimeProvider`. The run id names the workspace directory
+(`StorageLayout.WorkspaceFor`) and the container, `cade-run-<runId>` (`SandboxName.For`).
 
 ### Task file
 
@@ -39,8 +40,9 @@ the run id, and a line break there would end up in a git refspec and in a path.
 
 `IHarness.ReadVersion()` returns a `HarnessVersion`. It holds two `TreeVersion` values, each with a `Sha` and a
 `WorkingTreeState` of `Clean` or `Dirty`. `GitHarness` implements the port. It finds the git repository that contains
-the harness folder with `Repository.Discover`. `RunOnce` keeps the value in `RunProvenance.Harness`, and
-`FileRunRecordStore` writes it into four fields of `record.json`, where `Dirty` becomes `true`.
+the harness folder with `Repository.Discover`. `RunPreparation` reads the value, `ProvenanceFactory` puts it into
+`RunProvenance.Harness`, and `FileRunRecordStore` writes it into four fields of `record.json`, where `Dirty` becomes
+`true`.
 
 | Record field | Value |
 |---|---|
@@ -50,7 +52,8 @@ the harness folder with `Repository.Discover`. `RunOnce` keeps the value in `Run
 | `HarnessDirty` | `Harness.State`, whether there are uncommitted changes under the harness folder only |
 
 `GitHarness.ReadVersion` throws `InvalidInputException` when the folder is not inside a repository, when the
-repository has no commit, or when the folder is not committed at `HEAD`. The texts are in [Harness](harness.md#version-stamp).
+repository has no commit, or when the folder is not committed at `HEAD`. The texts are in
+[Harness](harness.md#version-stamp).
 
 The harness is versioned by this tree hash because it lives in the same repository as the worker.
 A commit outside `harness/` leaves
@@ -69,15 +72,17 @@ marked, and its tree hash does not describe what actually ran.
 | `Agent` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
 | `Result` | `RunResult` | the `RunOutcome`, the pull request `Uri`, the list of error messages, the start time and the duration |
 
-`AgentVersion` holds the name of the agent CLI, `Claude Code`, taken from `IAgentCli.Name`, and a version. `RunOnce`
-takes the version from the init line of the session when it reports one. Otherwise it takes the tag of the image
-reference, or the whole reference when it has no tag. `RunOnce` builds the record when the outcome is known, from the
-telemetry it has by then.
+`ProvenanceFactory.For(prepared, telemetry)` builds the `RunProvenance`. `AgentVersion` holds the name of the agent CLI,
+`Claude Code`, taken from `IAgentCli.Name`, and a version. The version is the one in the init line of the session when
+it reports one. Otherwise it is the tag of the image reference, or the whole reference when it has no tag. The model is
+the one in the init line, or else `AgentOptions.Model`. The runtime name is `ISandboxRuntime.Name` and the image id is
+the one that `RunPreparation` resolved. `RunFinalizer` builds the record when the outcome is known, from the telemetry
+the run has by then.
 
 `IRunRecordStore.SaveAsync(record, ct)` in `src/Cade.Application/Ports/IRunRecordStore.cs` stores a record and returns
 where an operator finds it. `FileRunRecordStore` in `src/Cade.Adapters.Local/Runs/` creates the run directory when
 needed, writes `record.json` in it and returns the path. The directory comes from `RunDirectoryLayout.DirectoryFor`
-and the file name is `RunDirectoryLayout.RecordFile`. `RunOnce` saves with `CancellationToken.None`, so a cancelled
+and the file name is `RunDirectoryLayout.RecordFile`. `RunFinalizer` saves with `CancellationToken.None`, so a cancelled
 run still leaves its record. `Program` prints the returned path as the `record:` line.
 
 The file does not change its format. `RunRecordDocument` in the same folder holds one flat property for each field of
@@ -119,16 +124,38 @@ the file.
 
 #### Errors
 
-`RunResult.Errors` is a list. `RunOnce` adds the message of an exception, passed through `SecretSet.Redact`, or the text
-`secret found in commit: <label>`. For a kept workspace whose `.git` could not be renamed, it appends
-`could not hide the workspace git directory: <message>` after the messages that are already there. `SecretSet.Redact`
-replaces every loaded secret value with `***`. It replaces longer values first, so a value that contains another is
-masked whole. The list never holds a secret value.
+`Run.Errors` is a list that becomes `RunResult.Errors`. It gets its entries from four places.
+
+| Entry | Added by |
+|---|---|
+| the message of an exception | `RunService`, when the pipeline throws. It adds the raw message and finishes the run with `OrchestratorError` |
+| `secret found in commit: <label>` | `ScanCommitStep`, when it finishes the run with `OrchestratorError` |
+| `could not hide the workspace git directory: <message>` | `RunFinalizer`, for a kept workspace whose `.git` could not be renamed. It comes after the entries that are already there |
+| `could not delete the workspace: <message>` | `RunFinalizer`, for a deleted workspace that could not be removed. The outcome stays as it was |
+
+`RunFinalizer` is the one place that redacts. It passes every entry of the list through `SecretSet.Redact` before it
+builds the `RunResult`. `SecretSet.Redact` replaces every loaded secret value with `***`. It replaces longer values
+first, so a value that contains another is masked whole. The list of the record never holds a secret value, whichever
+step or exception the text came from. `RunService` logs the text of an exception only after the same replacement, and
+it never hands the exception object to the logger.
 
 `RunRecordDocument` joins the list into the one string of the `Error` field. An empty list gives `null`. A list with
 one message gives that message. For more, it takes each next message in turn. It removes one trailing period from the
 text so far, and then appends `. Also ` and the next message. An empty text so far is replaced by the next message.
 So `["first.", "second"]` is written as `first. Also second`.
+
+#### Finalization
+
+`RunFinalizer.FinishAsync` is fixed code that runs after the pipeline on every path. It does these things in order.
+
+1. When the run has a workspace, it keeps or deletes it by `RunOutcome.KeepsWorkspace`. It calls
+   `IWorkspaceStore.Retain` and logs the retained workspace, or calls `IWorkspaceStore.Discard`. A delete that throws
+   is caught and added to the errors, so the outcome and the pull request URL survive it.
+2. It builds the `RunProvenance` with `ProvenanceFactory` and the `RunResult` with the redacted errors.
+3. It saves the `RunRecord` with `CancellationToken.None`. An exception from the store escapes and `Program` exits
+   with 3.
+4. It returns a `RunReport` with the outcome, the pull request, the path of the record and the `RetainedWorkspace`,
+   which is `null` when the workspace was deleted or never existed. The report carries no errors.
 
 ### Outcomes
 
@@ -141,14 +168,15 @@ So `["first.", "second"]` is written as `first. Also second`.
 | `OrchestratorError` | The worker itself failed, and the agent did not |
 
 `RunOutcomeRules` in `src/Cade.Domain/Runs/RunOutcomeRules.cs` adds two extension members. `IsSuccess` is true for
-`PullRequestOpened` and `NoChanges`, and `KeepsWorkspace` is true for every other outcome. `RunOnce` uses
-`KeepsWorkspace` to decide which workspaces to retain, and `Program` uses `IsSuccess` for the exit code and
-`KeepsWorkspace` for the warning about a kept workspace.
+`PullRequestOpened` and `NoChanges`, and `KeepsWorkspace` is true for every other outcome. `RunFinalizer` uses
+`KeepsWorkspace` to decide which workspaces to retain, and `Program` uses `IsSuccess` for the exit code. It prints the
+warning about a kept workspace when `RunReport.RetainedWorkspace` says the `.git` entry is still present.
 
 ### Files of a run
 
-`RunOnce` ([Overview](overview.md)) creates one directory per run, `<DataRoot>/runs/<runId>/`, before it starts the
-agent. `StorageLayout.Runs` is `<DataRoot>/runs`. `FileRunRecordStore` builds the path of the record from
+Each run has one directory, `<DataRoot>/runs/<runId>/` ([Overview](overview.md)). `FileRunOutputStore` creates it when
+the agent starts, and `FileRunRecordStore` creates it when the record is saved and it is still missing.
+`StorageLayout.Runs` is `<DataRoot>/runs`. `FileRunRecordStore` builds the path of the record from
 `RunDirectoryLayout`, as `<DataRoot>/runs/<runId>/record.json`. The two other files are written by the run output
 store, see below.
 
@@ -166,7 +194,8 @@ files flush after each line.
 
 A run that fails in the input checks (secrets file, task file, harness files, image id) creates no directory and no
 record. In the record, `Runtime` is `docker`, `ClaudeVersion` is the version from the init line or else the tag of
-the image, and `Model` is the model from the init line or else the configured one. `Duration` is the time of the
+the image, or the whole image reference when it has no tag, and `Model` is the model from the init line or else the
+configured one. `Duration` is the time of the
 whole run, and `BaseCommit` is empty when the failure came before the workspace existed.
 
 ### Pull request body
@@ -189,16 +218,15 @@ with the header `| Field | Value |`.
 
 Numbers are formatted with `CultureInfo.InvariantCulture`, so the cost of `0.12m` is `0.12` on a machine with a
 Polish culture too. The method takes no `RunResult`, so the caller can build the body before the outcome is known.
-`RunOnce` builds an interim record with the outcome `PullRequestOpened` and passes its identity and provenance, and
-the telemetry of the agent.
+`OpenPullRequestStep` passes `Run.Identity`, the provenance from `ProvenanceFactory` and the telemetry of the agent.
 
 ### Secret scan
 
 `IWorkspaceGit.FindSecret(workspace, commit, needles)` checks the agent's commit before it is pushed. The Claude
 token is readable inside the sandbox, so an agent that was talked into writing it to a file would otherwise get it
-pushed to a public repository. `RunOnce` builds the needles with `SecretScanPolicy.NeedlesFor(secrets)`. It gives one
-`SecretNeedle` for each loaded secret, in the order of `SecretSet.All`, with the key name as label, and then the text
-`sk-ant-` with the label `sk-ant- pattern`.
+pushed to a public repository. `ScanCommitStep` builds the needles with `SecretScanPolicy.NeedlesFor(secrets)`. It
+gives one `SecretNeedle` for each loaded secret, in the order of `SecretSet.All`, with the key name as label, and then
+the text `sk-ant-` with the label `sk-ant- pattern`.
 
 1. `GitWorkspaceGit` opens the workspace with `VerifiedWorkspaceRepository.Open` and hands it to `CommitSecretScanner`.
 2. It compares the tree of `workspace.BaseCommit` with the tree of the commit and takes every added, modified or
@@ -207,7 +235,7 @@ pushed to a public repository. `RunOnce` builds the needles with `SecretScanPoli
    each needle in order. A directory name is part of the path.
 4. It reads the full content of each file and runs the same search on its bytes.
 5. It returns the first matching `SecretNeedle`, whose label is `CLAUDE_CODE_OAUTH_TOKEN`, `CADE_GITHUB_TOKEN` or
-   `sk-ant- pattern`, and returns `null` when nothing matches. `RunOnce` writes only the label, as
+   `sk-ant- pattern`, and returns `null` when nothing matches. `ScanCommitStep` writes only the label, as
    `secret found in commit: <label>`. The `ToString()` of a `SecretNeedle` returns the label.
 
 The scan looks for the exact bytes of the values. It does not see a value that the agent encoded, split or
@@ -219,7 +247,7 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 |---|---|
 | A task file breaks a rule | `TaskFile.Read` throws `InvalidInputException` naming the path and the rule |
 | The harness folder is outside a repository, the repository has no commit, or the folder is not committed | `IHarness.ReadVersion` throws `InvalidInputException` |
-| The run directory or `record.json` cannot be written | `FileRunRecordStore.SaveAsync` throws the `IOException` or `UnauthorizedAccessException`. `RunOnce` does not catch it, so `Program` prints the message and exits with 3 |
+| The run directory or `record.json` cannot be written | `FileRunRecordStore.SaveAsync` throws the `IOException` or `UnauthorizedAccessException`. `RunFinalizer` does not catch it, so `Program` prints the message and exits with 3 |
 | `record.json` already exists in the run directory | `SaveAsync` overwrites it |
 | The workspace's `.git` fails the checks of `VerifiedWorkspaceRepository.Open` | `FindSecret` throws `UntrustedWorkspaceException` before it reads any file |
 | The commit or the base commit is not in the workspace | `FindSecret` throws `InvalidOperationException` |
@@ -258,3 +286,14 @@ None of these tests needs Docker or the network. The tests of the secret types, 
 | `Sk_ant_pattern_in_a_modified_file_is_found` | a tracked file that gains `sk-ant-abc` gives `sk-ant- pattern` |
 | `Clean_commit_returns_null` | a commit without a secret gives `null` |
 | `FindSecret_finds_a_token_in_the_old_path_of_a_renamed_file` | with `diff.renames` set to true, a file renamed away from a path that holds the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
+| `Outcome_is_set_once` | a second `Run.Finish` throws `InvalidOperationException` and the first outcome stays |
+| `Facts_are_recorded_once` | the workspace, the agent result, the commit and the pull request each throw `InvalidOperationException` when they are recorded a second time |
+| `Errors_keep_their_order` | an error added before `Finish`, the error of `Finish` and an error added after it come out in that order |
+| `Identity_carries_the_base_commit_of_the_workspace` | `Run.Identity` has no base commit until a workspace is attached, and then the commit of that workspace |
+| `Agent_version_comes_from_the_session` | the version in the init line wins over the image tag |
+| `Agent_version_falls_back_to_the_image_tag` | without a session or without a version in it, the tag of the image is used |
+| `Agent_version_without_a_tag_is_the_image_reference` | an image reference with no tag gives the whole reference |
+| `Model_falls_back_to_the_configured_model` | without a session the model is `AgentOptions.Model` |
+| `A_run_whose_workspace_cannot_be_created_records_the_error_without_the_token` | the error of the record holds `***` where the message held the GitHub token |
+| `A_run_whose_workspace_cannot_be_hidden_records_why` | the hide failure is appended to the earlier error as `<error>. Also could not hide the workspace git directory: <message>` |
+| `A_run_whose_workspace_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome is `PullRequestOpened`, the URL is kept and the error is `could not delete the workspace: <message>` |

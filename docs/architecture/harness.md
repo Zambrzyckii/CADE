@@ -27,7 +27,7 @@ uncommitted and to change only what the task asks for.
 
 ### The harness port
 
-`Cade.Application` defines the port `IHarness` in `src/Cade.Application/Ports/IHarness.cs`. `RunOnce` reaches the
+`Cade.Application` defines the port `IHarness` in `src/Cade.Application/Ports/IHarness.cs`. `RunPreparation` reaches the
 harness only through it.
 
 | Member | Returns |
@@ -53,14 +53,16 @@ The project folder is chosen by the repository name in lower case, so `Zambrzyck
 
 ### How `run-once` uses the harness
 
-`RunOnce` reads the project instructions, the template and the version through `IHarness` before it creates a run
-directory. Both files must exist. A missing file throws `InvalidInputException` with the message
+`RunPreparation` reads the project instructions, the template and the version through `IHarness` before the run id
+exists. Both files must exist. A missing file throws `InvalidInputException` with the message
 `Harness file '<path>' does not exist.` before any container starts.
 
 `HarnessPath` is also the host folder that is mounted at `/harness` in the sandbox, read-only.
-`RunOnce` passes `IHarness.Location` as the `HarnessLocation` of the `AgentRunRequest`, `AgentRunner` copies it into the `SandboxSpec`, and `DockerContainerFactory` in
-`Cade.Adapters.Docker` adds the bind `<HarnessPath>:/harness:ro`. The target `/harness` is the constant `SandboxLayout.HarnessPath`, and the workspace
-target `/workspace` is `SandboxLayout.WorkspacePath`. The agent can read the harness and cannot change it.
+`RunPreparation` takes `IHarness.Location` into the `PreparedRun`, `RunAgentStep` passes it as the `HarnessLocation` of
+the `AgentRunRequest`, `AgentRunner` copies it into the `SandboxSpec`, and `DockerContainerFactory` in
+`Cade.Adapters.Docker` adds the bind `<HarnessPath>:/harness:ro`. The target `/harness` is the constant
+`SandboxLayout.HarnessPath`, and the workspace target `/workspace` is `SandboxLayout.WorkspacePath`. The agent can read
+the harness and cannot change it.
 
 ### Version stamp
 

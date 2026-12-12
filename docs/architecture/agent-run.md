@@ -77,13 +77,13 @@ names are the constants `TaskPrompt.RepositoryPlaceholder`, `BranchPlaceholder`,
 | Placeholder | Value |
 |---|---|
 | `{{repo}}` | `RepositoryId.ToString()`, which is `<owner>/<name>` as given in `--repo` |
-| `{{branch}}` | `AgentBranch.Value`, which `RunOnce` builds with `AgentBranch.For(task.Id)` as `agent/<task id>` |
+| `{{branch}}` | `AgentBranch.Value`, which `Run` builds with `AgentBranch.For(task.Id)` as `agent/<task id>` |
 | `{{project_instructions}}` | `ProjectInstructions.Text`, the whole text of `harness/projects/<project>/CLAUDE.md`, where `<project>` is the repository name in lower case |
 | `{{task}}` | `TaskSpec.Body`, which is the whole task file including its title line |
 
-`PromptTemplate` does not read files. `RunOnce` reads the template and the project instructions through `IHarness`
-and passes them in the `TaskPrompt`. The rules of a project reach the agent as part of the prompt and not as a file
-in the workspace, because they live in the harness folder, outside the workspace.
+`PromptTemplate` does not read files. `RunPreparation` reads the template and the project instructions through
+`IHarness`, and `RunAgentStep` passes them in the `TaskPrompt`. The rules of a project reach the agent as part of the
+prompt and not as a file in the workspace, because they live in the harness folder, outside the workspace.
 
 `Render` makes one pass over the template with a generated regular expression. Text inside a value is never scanned
 again, so a task that contains Angular's `{{title}}` reaches the agent unchanged. `Render` throws
@@ -204,9 +204,10 @@ the failure, so a removal failure is thrown then. A container whose creation was
 removal arrived is not covered, and the name `cade-run-<RunId>` then shows it in `docker ps -a`.
 
 `Program` passes the token of a `CancellationTokenSource` that `Console.CancelKeyPress` (Ctrl+C) and SIGTERM cancel.
-Both handlers keep the process alive, so the `finally` block above runs, the container is removed and `RunOnce` writes a
-record with `OrchestratorError`. `Program` removes both handlers before the source is disposed, and a handler that is
-already running ignores `ObjectDisposedException`, so a late signal never breaks the process.
+Both handlers keep the process alive, so the `finally` block above runs, the container is removed, `RunService` ends the
+run with `OrchestratorError` and `RunFinalizer` writes the record. `Program` removes both handlers before the source is
+disposed, and a handler that is already running ignores `ObjectDisposedException`, so a late signal never breaks the
+process.
 
 ## Configuration
 
@@ -233,8 +234,9 @@ proxy URL belong to `DockerSandboxOptions`, see [Sandbox runtime](sandbox-runtim
 `AgentRunRequest` holds what differs per run, which is `Run` (a `RunId` value), `Prompt`, `Workspace` (a
 `WorkspaceLocation`), `Harness` (a `HarnessLocation`), `Secrets` (a `SecretSet`) and `Image` (an `ImageReference`).
 
-`RunOnce` builds the runner from `CadeOptions` for each run. The runs root of the output store is `StorageLayout.Runs`, the
-harness is the `HarnessLocation` of the context and the secrets are the set that `ISecretStore.Load` returned.
+`RunAgentStep` calls the `AgentRunner` that `AddCadeApplication` registers. `Program` builds `AgentOptions` and
+`SandboxOptions` from `CadeOptions`. The runs root of the output store is `StorageLayout.Runs`, the harness is the
+`HarnessLocation` of the `PreparedRun` and the secrets are the set that `ISecretStore.Load` returned.
 
 ## Failure modes
 

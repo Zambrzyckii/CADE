@@ -133,8 +133,8 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 ### libgit2 cannot push to a non-bare repository
 
 - Symptom: a local push fails with `local push doesn't (yet) support pushing to non-bare repos`.
-- Fix: a push target on the local disk must be bare. `RunOnceTests` seeds a repository, clones it with
-  `IsBare = true` (`RunOnceTests.Run` in `tests/Cade.Tests/Runs/RunOnceTests.cs`) and gives the clone path to
+- Fix: a push target on the local disk must be bare. `RunScenario` creates the remote with `TempRepo.Create(bare: true)`
+  (`tests/Cade.Tests/Support/RunScenario.cs`), pushes the seed repository's `main` into it and gives its path to
   `FakeRepositoryHost`, which returns it as the clone URL and the push target.
 
 ### The verified opening accepted a `.git` that points to another repository
@@ -151,13 +151,13 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Symptom: none yet, and the point is to keep it that way. A failed run keeps its workspace, and the agent wrote the
   `.git/config` there. A `git status`, a git-aware shell prompt or an IDE opened in that directory would run its
   `core.fsmonitor`, `core.pager` or a hook as you, where the secrets file is readable.
-- Fix: `RunOnce` calls `IWorkspaceStore.Retain` for every kept workspace, which renames the top-level `.git` entry
+- Fix: `RunFinalizer` calls `IWorkspaceStore.Retain` for every kept workspace, which renames the top-level `.git` entry
   (a directory, a file or a symlink, and it never follows a link) to `.git.untrusted`. That removes only the most
   obvious trigger. The agent can plant a bare repository layout (`HEAD`, `objects/`, `refs/`, `config`) at the
   workspace root or in any folder, and host git reads its config. The protection is the rule never to run git or
   open a git-aware tool anywhere in a kept workspace, and to delete the workspace after you looked at it. If the
-  rename fails, the outcome stays, the message is added to `Error` of the record and `Program` prints a warning on
-  stderr with the workspace path. Tests `Failed_agent_keeps_workspace_and_records_AgentFailed`,
+  rename fails, the outcome stays, the message is added to `error` of `record.json` and `Program` prints a warning
+  on stderr with the workspace path. Tests `Failed_agent_keeps_workspace_and_records_AgentFailed`,
   `Commit_with_a_secret_is_not_pushed` and the `HideAgentGit_*` tests.
 
 ### An agent-written `MERGE_HEAD` adds a second parent to the commit

@@ -16,7 +16,7 @@ handle.
 
 | Member | What it does |
 |---|---|
-| `Name` | The name of the runtime. `DockerSandboxRuntime` returns `docker`, and `RunOnce` writes it to `Runtime` in the run record. |
+| `Name` | The name of the runtime. `DockerSandboxRuntime` returns `docker`, and `ProvenanceFactory` writes it to `Runtime` in the run record. |
 | `ResolveImageAsync(ImageReference)` | Returns a `SandboxImage` with the reference and the id of the image on the host. A missing image throws `DockerImageNotFoundException`. |
 | `StartAsync(SandboxSpec)` | Creates and starts the container with the name of the spec. |
 | `ReadOutputAsync(SandboxName)` | Yields `OutputLine` values from the start of the container until it exits. |

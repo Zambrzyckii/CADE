@@ -61,24 +61,25 @@ directory already exists, so two runs never share a workspace. The result is a `
 `Discard(workspace)` removes the directory with everything in it, and does nothing when the directory is gone.
 
 `Retain(workspace)` is for a workspace that stays on disk. It renames the workspace's `.git` entry to `.git.untrusted`
-(`WorkspaceRetention.HiddenGitName`) and returns a `RetainedWorkspace`. `RunOnce` calls it for every workspace it
+(`WorkspaceRetention.HiddenGitName`) and returns a `RetainedWorkspace`. `RunFinalizer` calls it for every workspace it
 keeps, that is after `TimedOut`, `AgentFailed` and `OrchestratorError`. A kept workspace is meant to be read by the
-owner, and a git command there would run the `core.fsmonitor`, `core.pager` or hook the agent wrote into
-`.git/config`. The rename removes only that most obvious trigger. The agent can plant a bare repository layout
-(`HEAD`, `objects/`, `refs/`, `config`) at the workspace root or in any folder, and host git discovers it and reads
-its config. The protection is the rule never to run git or open a git-aware tool anywhere in a kept workspace. The
-entry is renamed without following it, so a directory, a gitfile and a symbolic link are moved as they are, a
-dangling link included. When the workspace directory no longer exists, `Retain` returns `Hidden` and touches nothing.
+owner, and a git command there would run the `core.fsmonitor`, `core.pager` or hook the agent wrote into `.git/config`.
+The rename removes only that most obvious trigger. The agent can plant a bare repository layout (`HEAD`, `objects/`,
+`refs/`, `config`) at the workspace root or in any folder, and host git discovers it and reads its config. The
+protection is the rule never to run git or open a git-aware tool anywhere in a kept workspace. The entry is renamed
+without following it, so a directory, a gitfile and a symbolic link are moved as they are, a dangling link included.
+When the workspace directory no longer exists, `Retain` returns `Hidden` and touches nothing.
 
-The agent runs as the host user, so it can remove access to the workspace root, for example with mode 555 or 000.
-Before it looks for `.git`, `Retain` gives the owner read, write and execute permission on the root. An entry
-the agent left at `.git.untrusted` is deleted first, without following a link, and when it is a directory the owner
-gets read, write and execute permission on it and on every directory inside it before the delete. A rename that still
-fails does not throw. `Retain` returns the exception message in `HideFailure`, and `GitMetadata` is `StillPresent`
-when `WorkspaceRetention.HasGitEntry` still answers yes or cannot decide, otherwise `Hidden`. `RunOnce` writes
-`could not hide the workspace git directory: <message>` to `RunResult.Errors`, after the messages that are already there.
-`record.json` joins them into its `error` field, see [Run records](run-records.md#errors). `Program` also prints a warning on stderr that names the workspace when a kept workspace still has a
-`.git` entry. `HasGitEntry` answers yes when the root cannot be searched, because it cannot see inside.
+The agent runs as the host user, so it can remove access to the workspace root, for example with mode 555 or 000. Before
+it looks for `.git`, `Retain` gives the owner read, write and execute permission on the root. An entry the agent left at
+`.git.untrusted` is deleted first, without following a link, and when it is a directory the owner gets read, write and
+execute permission on it and on every directory inside it before the delete. A rename that still fails does not throw.
+`Retain` returns the exception message in `HideFailure`, and `GitMetadata` is `StillPresent` when
+`WorkspaceRetention.HasGitEntry` still answers yes or cannot decide, otherwise `Hidden`. `RunFinalizer` adds `could not
+hide the workspace git directory: <message>` to the errors of the run, after the messages that are already there.
+`record.json` joins them into its `error` field, see [Run records](run-records.md#errors). `Program` also prints a
+warning on stderr that names the workspace when `RunReport.RetainedWorkspace` says `StillPresent`. `HasGitEntry` answers
+yes when the root cannot be searched, because it cannot see inside.
 
 #### Opening a workspace after the agent ran
 
@@ -143,9 +144,10 @@ requires the scan to find `VerifiedWorkspaceRepository`, so a scan that sees not
 
 `GitWorkspaceGit.CommitChanges(workspace, message, author, when)` turns the workspace into one commit and returns its
 `CommitId`. It runs after the sandbox container is removed (`SandboxSession` removes it in a `finally` block).
-Verification holds only while nothing else can write the workspace. `RunOnce` is the caller. It calls
-`context.Git.CommitChanges`, then `FindSecret` with the needles from `SecretScanPolicy.NeedlesFor`, then
-`PushBranchAsync` only after `AgentRunner.RunAsync` has returned, and it opens the workspace in no other way.
+Verification holds only while nothing else can write the workspace. The steps are the callers. `CommitChangesStep`
+calls `CommitChanges`, `ScanCommitStep` calls `FindSecret` with the needles from `SecretScanPolicy.NeedlesFor`, and
+`PushBranchStep` calls `PushBranchAsync`. All of them run only after `AgentRunner.RunAsync` has returned, and the run
+opens the workspace in no other way.
 
 1. `VerifiedWorkspaceRepository.Open(workspace)` opens the repository, or throws `UntrustedWorkspaceException` and
    nothing is changed. `WorkspaceCommitter.CommitAll` does the rest on that repository.
@@ -161,8 +163,8 @@ Verification holds only while nothing else can write the workspace. `RunOnce` is
    the tree and the parent list directly, not with `repo.Commit`, because `repo.Commit` reads repository state such
    as `.git/MERGE_HEAD` and would add a parent the agent wrote there.
 
-The message is the `TaskTitle` of the task. The author is a `CommitAuthor`, which `RunOnce` gets from
-`context.Authors.Read()`, where `Authors` is an `ICommitAuthorSource` (`src/Cade.Application/Ports/ICommitAuthorSource.cs`).
+The message is the `TaskTitle` of the task. The author is a `CommitAuthor`, which `CommitChangesStep` gets from
+`ICommitAuthorSource.Read()` (`src/Cade.Application/Ports/ICommitAuthorSource.cs`) at the time of the commit.
 `GitConfigCommitAuthor` in `src/Cade.Adapters.Local/Harness/` implements it. It discovers the repository that holds the
 harness folder with `Repository.Discover`, builds a signature from that repository's effective git config, local
 first and then global, and returns only its name and email. It throws `InvalidInputException` with
@@ -184,7 +186,7 @@ added, because the old path already exists in the base commit. The scanner does 
 
 `GitWorkspaceGit.PushBranchAsync(workspace, target, ct)` publishes the agent branch. `RemoteTarget` holds a `RemoteUrl`
 and optional `RemoteCredentials`, a user name and a `Secret`. The `ToString` of the credentials shows the key name and
-never the value. `RunOnce` gets the target from `IRepositoryHost.PushTarget`.
+never the value. `PushBranchStep` gets the target from `IRepositoryHost.PushTarget`.
 `BranchPusher.Push(verified, workspace, target)` does the work.
 
 1. `VerifiedWorkspaceRepository.Open(workspace)` runs first and its result is the argument of `Push`. The branch is an
@@ -210,8 +212,9 @@ the push. LibGit2Sharp runs no git hooks,
 filter drivers or `core.fsmonitor`, so the worker never starts the `git` CLI on a workspace.
 
 `AgentBranch` in `src/Cade.Domain/Repositories/AgentBranch.cs` is the one source of the `agent/` prefix.
-`AgentBranch.For(task)` builds the branch name `agent/<taskId>` and `AgentBranch.Prefix` is `agent/`. `RunOnce` puts
-that branch in the `WorkspaceRequest`, and `WorkspaceCloner.Clone` creates it in the workspace.
+`AgentBranch.For(task)` builds the branch name `agent/<taskId>` and `AgentBranch.Prefix` is `agent/`. `Run` holds that
+branch, `CreateWorkspaceStep` puts it in the `WorkspaceRequest`, and `WorkspaceCloner.Clone` creates it in the
+workspace.
 
 ### Repository host
 
@@ -221,7 +224,7 @@ the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/
 
 | Member | What it does |
 |---|---|
-| `CloneUrl(repository)` | formats `GitHubOptions.CloneUrlTemplate` with `CultureInfo.InvariantCulture`, where `{0}` is `<owner>/<name>`, and returns a `RemoteUrl`. `RunOnce` puts it in the `WorkspaceRequest`, so the mirror fetches from it |
+| `CloneUrl(repository)` | formats `GitHubOptions.CloneUrlTemplate` with `CultureInfo.InvariantCulture`, where `{0}` is `<owner>/<name>`, and returns a `RemoteUrl`. `CreateWorkspaceStep` puts it in the `WorkspaceRequest`, so the mirror fetches from it |
 | `PushTarget(repository, secrets)` | returns a `RemoteTarget` with the clone URL and a `RemoteCredentials`. The user name is the repository owner and the password is `secrets.Get(GitHubSecretKeys.Token)` |
 | `FindOpenPullRequestAsync(draft, secrets, ct)` | returns the URL of an open pull request for the draft, or `null` |
 | `CreatePullRequestAsync(draft, secrets, ct)` | creates the pull request and returns its URL |
@@ -232,8 +235,8 @@ at each call. The text of a `RemoteTarget` shows the secret as `CADE_GITHUB_TOKE
 
 The body is built by `PullRequestBody.Build(task, identity, provenance, agent)` in
 `src/Cade.Application/Delivery/PullRequestBody.cs`. It takes the `TaskSpec`, the `RunIdentity` and `RunProvenance` of
-the run and the `AgentTelemetry` of the agent. It takes no `RunResult`, so `RunOnce` can build it before the pull request
-exists. The rows of the table are in [Run records](run-records.md#pull-request-body).
+the run and the `AgentTelemetry` of the agent. It takes no `RunResult`, so `OpenPullRequestStep` can build it before the
+pull request exists. The rows of the table are in [Run records](run-records.md#pull-request-body).
 
 Both pull request calls build a new Octokit `GitHubClient` with the `cade` product header, the base address
 `GitHubOptions.ApiBaseUrl` and the token as credentials. Each awaits Octokit through `WaitAsync(ct)`.
@@ -244,8 +247,8 @@ Both pull request calls build a new Octokit `GitHubClient` with the `cade` produ
 2. `CreatePullRequestAsync` calls `PullRequest.Create(owner, name, new NewPullRequest(title, head, base) { Body = body })`
    and returns the `HtmlUrl` of the new pull request.
 
-`RunOnce` calls the find first and the create only when it returned `null`, so a rerun of a task stays on the same pull
-request, because the force push already updated its branch. The token is the owner's fine-grained token.
+`OpenPullRequestStep` calls the find first and the create only when it returned `null`, so a rerun of a task stays on
+the same pull request, because the force push already updated its branch. The token is the owner's fine-grained token.
 
 ## Failure modes
 
@@ -255,7 +258,7 @@ request, because the force push already updated its branch. The token is the own
 | The agent replaces `.git` with a file or a symlink, sets `core.worktree`, adds alternates or `commondir`, or links an entry inside `.git` | `VerifiedWorkspaceRepository.Open` throws `UntrustedWorkspaceException`, so no member of `IWorkspaceGit` changes anything |
 | `CommitChanges` finds no difference from the base commit | it returns `null` and `HEAD` stays at the base commit |
 | The agent commits, deletes `agent/<taskId>` or checks out another branch | `CommitChanges` resets the branch to the base commit and commits once on it |
-| `user.name` or `user.email` is not set | `GitConfigCommitAuthor.Read` throws `InvalidInputException` when `RunOnce` asks for the author |
+| `user.name` or `user.email` is not set | `GitConfigCommitAuthor.Read` throws `InvalidInputException` when `CommitChangesStep` asks for the author |
 | The agent writes `.git/MERGE_HEAD` | the commit still has the base commit as its only parent |
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `PushBranchAsync` throws `PushRejectedException` naming the reference and the message |
 | A branch is not under `agent/`, or is exactly `agent/` | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push |

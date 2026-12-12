@@ -9,13 +9,13 @@ Docker tests need on the machine.
 
 `tests/Cade.Tests` is one xUnit v3 project that runs on the Microsoft.Testing.Platform runner, which
 `global.json` selects. The test project is an executable, as the test project of Claushh. The folders mirror the
-folders of `src/Cade.Worker`, so `Runs/RunOnceTests.cs` tests `src/Cade.Worker/Runs`. Nine folders
-are the exceptions.
+projects under `src/`, so `Adapters/Local` tests `Cade.Adapters.Local` and `Application` tests `Cade.Application`.
+`Shared` and `Architecture` test no project code.
 
 | Folder | Tests |
 |---|---|
-| `Domain` | `src/Cade.Domain`, the identifiers (`CommitId` included), the task spec, the secret types, `AgentTelemetry` and `RunOutcomeRules`. The tests need no file, no Docker and no network |
-| `Application` | `src/Cade.Application`. It holds `SecretScanPolicyTests`, `PullRequestBodyTests`, `RemoteUrlTests`, `ImageReferenceTests`, `SandboxNameTests`, `SandboxSessionTests`, `AgentEventAccumulatorTests` and `PromptTemplateTests`, which need no Docker. `AgentRunnerTests` runs the whole agent step against real containers and carries the Docker trait |
+| `Domain` | `src/Cade.Domain`, the identifiers (`CommitId` included), the task spec, the secret types, `AgentTelemetry`, `RunOutcomeRules` and the `Run` entity (`RunTests`). The tests need no file, no Docker and no network |
+| `Application` | `src/Cade.Application`. It holds `SecretScanPolicyTests`, `PullRequestBodyTests`, `RemoteUrlTests`, `ImageReferenceTests`, `SandboxNameTests`, `SandboxSessionTests`, `AgentEventAccumulatorTests` and `PromptTemplateTests`, which need no Docker. The run flow has `RunPipelineTests`, `ProvenanceFactoryTests`, `RunPreparationTests` and `RunScenarioTests`, which need no Docker, see [Run scenarios](#run-scenarios). `AgentRunnerTests` and `RunScenarioDockerTests` run against real containers and carry the Docker trait |
 | `Adapters/ClaudeCode` | `src/Cade.Adapters.ClaudeCode`. It holds `ClaudeCodeCliTests`, which cover the command line and the parser, and `RecordedRunTests`, which parse the recording in `Recordings/first-real-run.jsonl`. The test project copies `Adapters/ClaudeCode/Recordings/*.jsonl` to its output. Neither class needs Docker |
 | `Adapters/Docker` | `src/Cade.Adapters.Docker`. `DockerContainerFactoryTests` and `ProxyEnvironmentTests` need no Docker and carry no trait. `DockerSandboxRuntimeTests` runs real containers and carries the Docker trait |
 | `Adapters/GitHub` | `src/Cade.Adapters.GitHub`. It holds `GitHubRepositoryHostTests`, which check the clone URL and the push target and need no Docker and no network |
@@ -57,7 +57,8 @@ Docker tests start real containers. They never pull an image, because Docker.Dot
 | Image `cade/fake-claude:test` | `scripts/build-test-images.sh`, which needs `cade/sandbox:2.1.340` first |
 | Network `cade-sandbox` | `docker compose -f deploy/compose.yaml up -d` |
 
-Every Docker test begins with `DockerTestEnvironment.Require(...)`, which lists the images it uses. `Require`
+Every Docker test calls `DockerTestEnvironment.Require(...)`, which lists the images it uses. A scenario test calls it
+through `RunScenario.RunTaskAsync`. `Require`
 inspects each image and the network `cade-sandbox`. When one is missing it throws an `InvalidOperationException`
 that names the script above that creates it. An image whose name starts with `cade/sandbox` points to
 `scripts/build-sandbox-image.sh`, any other image to `scripts/build-test-images.sh`, and the network to the
@@ -75,19 +76,21 @@ pulls the image when it is missing, and `scripts/build-test-images.sh` also pull
 | `RepositoryRoot` | `Path` is the folder that holds `Cade.slnx`, found by walking up from `AppContext.BaseDirectory`. It throws an `InvalidOperationException` when no parent holds that file |
 | `TempRepo` | A git repository whose `HEAD` points at `main`, used as a source for the mirror and workspace tests. `TempRepo.Create()` makes one commit (`README.md`) and `TempRepo.Create(bare: true)` makes a repository with no commit. `Commit` and `CreateBranch` add more |
 | `HostIds` | `Uid` and `Gid` of the test process, read from `/proc/self/status`, for tests that compare them with the user inside the sandbox image |
-| `FixedClock` | A `TimeProvider` whose `GetUtcNow()` returns the value given to its constructor, so a test controls the time |
+| `FixedClock` | A `TimeProvider` whose `GetUtcNow()` returns the value given to its constructor, so a test controls the time. Its timers are real, so a timeout of one second takes one second |
 | `TestStorage` | Builds a `StorageLayout` under a data root, a `WorkspaceRequest` for a source repository and a ready `Workspace` through `GitWorkspaceStore`, for the tests that need a workspace |
 | `TempDir` | A directory `cade-test-<guid>` in the system temp directory, deleted on `Dispose` |
 | `SpyRuntime` | An `ISandboxRuntime` named `spy`. It records the name of every call and throws `InvalidOperationException` on each one, except `ResolveImageAsync`, which returns the image id `sha256:spy` and is not counted as a start. `StartCalls` counts the starts, so a test proves that no container was started |
-| `FixedCommitAuthor` | An `ICommitAuthorSource` that returns the `CommitAuthor` given to its constructor, so `RunOnceFixture` needs no git config |
-| `SampleRun` | Builds a `RunIdentity`, a `RunProvenance`, an `AgentTelemetry`, a `RunResult` and a `RunRecord` with fixed values, so the record and pull request body tests share one sample run. `Record` takes an outcome and the errors |
+| `FixedCommitAuthor` | An `ICommitAuthorSource` that returns the `CommitAuthor` given to its constructor, so `RunScenario` needs no git config |
+| `SampleRun` | Builds a `RunIdentity`, a `RunProvenance`, an `AgentTelemetry`, a `RunResult` and a `RunRecord` with fixed values, so the record and pull request body tests share one sample run. `Record` takes an outcome and the errors. `Task`, `Workspace`, `NewRun` and `Prepared` build the inputs of a run for the entity, pipeline and provenance tests |
+| `ScriptedSandboxRuntime` | An `ISandboxRuntime` named `scripted` that plays a scenario of `fake-claude.sh` in process, see [Run scenarios](#run-scenarios) |
+| `RunScenario`, `ScenarioResult`, `WorkspaceState` | The driver of the run scenarios, see [Run scenarios](#run-scenarios) |
 | `FakeRepositoryHost` | An `IRepositoryHost` over a remote path given to its constructor. `CloneUrl` and `PushTarget` return that path with no credentials. `FindOpenPullRequestAsync` returns `ExistingPullRequest`, which is `null` by default. `CreatePullRequestAsync` keeps the draft in `Created` and the GitHub token it received in `CreateTokens`, and returns `https://example.invalid/pr/1`, so a test needs no GitHub |
 
 Every Docker test that starts a container names `cade-run-<run id>`, which `SandboxName.For` builds. The run id is
 `<task id>-<UTC yyyyMMddHHmmss>`. The task id is `t<guid>` in `DockerSandboxRuntimeTests`, `r<guid>` in
-`AgentRunnerTests` and the id of the task file in `RunOnceTests`. `DockerSandboxRuntimeTests` removes its container in a
-`finally` block, so a failed assertion leaves nothing behind. In `AgentRunnerTests` and `RunOnceTests`, `SandboxSession`
-removes the container itself.
+`AgentRunnerTests` and the id of the task file in `RunScenarioDockerTests`. `DockerSandboxRuntimeTests` removes its
+container in a `finally` block, so a failed assertion leaves nothing behind. In `AgentRunnerTests` and
+`RunScenarioDockerTests`, `SandboxSession` removes the container itself.
 
 ### Architecture
 
@@ -136,8 +139,8 @@ set.
 
 ### Fake Claude
 
-`AgentRunnerTests` and `RunOnceTests` run the agent against `cade/fake-claude:test`, so they use no real token and make
-no outbound calls. The containers still join the network `cade-sandbox`. The image is built by
+`AgentRunnerTests` and `RunScenarioDockerTests` run the agent against `cade/fake-claude:test`, so they use no real
+token and make no outbound calls. The containers still join the network `cade-sandbox`. The image is built by
 `scripts/build-test-images.sh` from `tests/Cade.Tests/FakeClaude/`.
 
 The `Dockerfile` starts `FROM ${SANDBOX_IMAGE}`, and the build script passes `SANDBOX_IMAGE` as a build argument, so
@@ -158,7 +161,7 @@ These files sit inside `.git`, so they never show up as changes of the working t
 
 The scenario comes from `/workspace/.git/cade-fake/script` first. When that file does not exist, it comes from
 `/workspace/.cade-fake-script`, and when that does not exist either, it is `success`. The second file exists because
-`RunOnce` creates the workspace itself, so `RunOnceTests` cannot write into its `.git` before the run. They commit
+`RunService` creates the workspace itself, so `RunScenario` cannot write into its `.git` before the run. It commits
 `.cade-fake-script` to the source repository instead, and the clone brings it into the workspace. It is tracked in the
 base commit, so it never counts as a change.
 
@@ -174,6 +177,54 @@ base commit, so it never counts as a change.
 that is not JSON, an assistant line with text and a successful result. `failure.jsonl` has the init line and a
 result with `is_error` `true` and subtype `error_during_execution`. Any other scenario name makes the script exit
 with code 2.
+
+### Run scenarios
+
+`tests/Cade.Tests/Application/RunScenarioTests.cs` is the executable specification of a run. Each test name is a
+sentence about a run, and each body has three parts. It sets up one `RunScenario`, runs one task and checks the
+`ScenarioResult`. No Gherkin package is used. The scenarios run the real `RunService`, the real steps, the Local
+adapters and the Claude Code adapter on temporary directories, and replace only the sandbox, the repository host and
+the commit author, so the core suite needs no Docker.
+
+```csharp
+await using var scenario = RunScenario.InProcess().AgentChangesNothing();
+
+var run = await scenario.RunTaskAsync();
+
+Assert.Equal(RunOutcome.NoChanges, run.Outcome);
+Assert.Equal(WorkspaceState.Deleted, run.Workspace);
+```
+
+`RunScenario` holds the setup. It creates a harness repository with the prompt template and the project instructions
+of `test/sample`, a secrets file with the two test tokens, the task `update-readme-file`, a data root, a seed
+repository and a bare remote that receives its `main`. The clock is a `FixedClock`. `RunTaskAsync` registers
+`AddCadeApplication()`, the options and the adapters in a `ServiceCollection`, resolves `RunService`, runs the task
+on `test/sample` from `main` and reads the saved `record.json` back as a `RunRecordDocument`. The list of adapters is
+a copy of the one in `Program.cs`, so a new module needs a line in both.
+
+| Member | Meaning |
+|---|---|
+| `InProcess()`, `InDocker()` | A `ScriptedSandboxRuntime` with no Docker, or `DockerSandboxRuntime` with `ClaudeCodeCli` on the image `cade/fake-claude:test` |
+| `AgentEditsTheReadme()`, `AgentChangesNothing()`, `AgentFails()`, `AgentNeverFinishes()`, `AgentCommitsTheClaudeToken()` | The agent scenarios `success`, `nochange`, `fail`, `hang` and `leak`. `AgentNeverFinishes` sets a timeout of one second, or the number of seconds it is given. In Docker each method commits `.cade-fake-script` to the seed |
+| `PullRequestIsAlreadyOpen(url)` | `FakeRepositoryHost` finds an open pull request with that URL |
+| `WorkspaceCannotBeCreated`, `WorkspaceCannotBeHidden`, `WorkspaceCannotBeDeleted` | The real `IWorkspaceStore` is wrapped in a decorator that fails only `CreateAsync`, `Retain` or `Discard` with the given message |
+| `WithRuntime`, `WithSecrets`, `ForRepository` | Used by `RunPreparationTests` to swap in `SpyRuntime`, write another secrets file or ask for another repository |
+| `Host`, `Sandbox`, `Remote` | `FakeRepositoryHost`, the `ScriptedSandboxRuntime` (`null` in Docker) and the bare remote |
+| `SavedRecord`, `SavedRecordLocation` | The `RunRecord` and the path that `IRunRecordStore.SaveAsync` received and returned |
+| `ScenarioResult` | The outcome, the pull request, the record as read back from `record.json`, a `WorkspaceState` of `Deleted`, `KeptWithGitHidden` or `KeptWithGitPresent`, and whether the remote has `agent/<task id>` |
+
+`ScriptedSandboxRuntime(scenario)` plays the scenarios of `FakeClaude/fake-claude.sh` without a container. It writes
+the same files into the workspace of the spec, `fake-change.txt` for `success` and `leak.txt` with the Claude token
+from the command environment for `leak`, and it yields the lines of `FakeClaude/success.jsonl` or `failure.jsonl`,
+which it reads through `RepositoryRoot`. It returns exit code 0, or 1 for `fail`. For `hang` it yields the first line,
+completes `FirstLineSent` and then waits until its token is cancelled. `Removed` lists the container names it was asked
+to remove. The scenario names are a copy of the script, so a new scenario in `fake-claude.sh` needs a case in this
+class.
+
+To add a scenario, add a method to `RunScenario` that changes one thing of the world, write the test in
+`RunScenarioTests` with the usual three parts and name it as a sentence. A scenario that needs a new agent behavior
+needs a case in `fake-claude.sh` and in `ScriptedSandboxRuntime`. `RunScenarioDockerTests` runs four of the same cases
+against the real container.
 
 ### CI
 

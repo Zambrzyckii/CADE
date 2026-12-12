@@ -8,18 +8,27 @@ using Cade.Adapters.Local.Secrets;
 using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Local.Workspaces;
+using Cade.Application;
+using Cade.Application.Agents;
+using Cade.Application.Ports;
+using Cade.Application.Runs;
+using Cade.Application.Sandbox;
+using Cade.Application.Secrets;
+using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
+using Cade.Domain.Workspaces;
+using Cade.Worker.CommandLine;
 using Cade.Worker.Config;
-using Cade.Worker.Runs;
 using Docker.DotNet;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 const string Usage = "usage: cade run-once --repo <owner/name> --task <file> --base <branch>";
 
-var request = ParseRunOnce(args);
-if (request is null)
+var parsed = ParseRunOnce(args);
+if (parsed is not { } request)
 {
     Console.Error.WriteLine(Usage);
     return 2;
@@ -51,6 +60,10 @@ var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
 
 try
 {
+    var task = TaskFile.Read(request.TaskFilePath);
+    var repository = RepositoryId.Parse(request.Repo);
+    var baseBranch = BranchName.Parse(request.BaseBranch);
+
     var builder = Host.CreateApplicationBuilder(
         new HostApplicationBuilderSettings { Args = args, ContentRootPath = AppContext.BaseDirectory });
     var options = new CadeOptions();
@@ -62,38 +75,55 @@ try
     var harnessLayout = new HarnessLayout(new HarnessOptions { Path = options.HarnessPath }.ResolvePath(Directory.GetCurrentDirectory()));
 
     using var docker = new DockerClientBuilder().Build();
-    var context = new RunOnceContext(
-        options,
-        layout,
-        new GitHarness(harnessLayout),
-        new GitWorkspaceStore(layout),
-        new GitWorkspaceGit(),
-        new SecretsFileStore(layout.SecretsFile, [new(ClaudeCodeSecretKeys.OAuthToken), new(GitHubSecretKeys.Token)]),
-        new DockerSandboxRuntime(docker, Options.Create(new DockerSandboxOptions { Network = options.Network, ProxyUrl = options.ProxyUrl })),
-        new GitHubRepositoryHost(Options.Create(new GitHubOptions { CloneUrlTemplate = options.CloneUrlTemplate })),
-        new GitConfigCommitAuthor(harnessLayout),
-        new FileRunRecordStore(new RunDirectoryLayout(layout.Runs)),
-        TimeProvider.System);
+    var services = new ServiceCollection();
+    services.AddLogging();
+    services.AddCadeApplication();
+    services.AddSingleton(Options.Create(new AgentOptions
+    {
+        Model = options.Model,
+        MaxTurns = options.MaxTurns,
+        MaxBudgetUsd = options.MaxBudgetUsd,
+        TimeoutSeconds = options.TimeoutSeconds
+    }));
+    services.AddSingleton(Options.Create(new SandboxOptions
+    {
+        Image = options.Image,
+        MemoryBytes = options.MemoryBytes,
+        Cpus = options.Cpus
+    }));
+    services.AddRequiredSecret(ClaudeCodeSecretKeys.OAuthToken).AddRequiredSecret(GitHubSecretKeys.Token);
+    services.AddSingleton<ISecretStore>(
+        provider => new SecretsFileStore(layout.SecretsFile, provider.GetServices<RequiredSecret>()));
+    services.AddSingleton<IHarness>(new GitHarness(harnessLayout));
+    services.AddSingleton<ICommitAuthorSource>(new GitConfigCommitAuthor(harnessLayout));
+    services.AddSingleton<IWorkspaceStore>(new GitWorkspaceStore(layout));
+    services.AddSingleton<IWorkspaceGit>(new GitWorkspaceGit());
+    services.AddSingleton<IRunOutputStore>(new FileRunOutputStore(new RunDirectoryLayout(layout.Runs)));
+    services.AddSingleton<IRunRecordStore>(new FileRunRecordStore(new RunDirectoryLayout(layout.Runs)));
+    services.AddSingleton<IAgentCli>(new ClaudeCodeCli());
+    services.AddSingleton<ISandboxRuntime>(
+        new DockerSandboxRuntime(docker, Options.Create(new DockerSandboxOptions { Network = options.Network, ProxyUrl = options.ProxyUrl })));
+    services.AddSingleton<IRepositoryHost>(
+        new GitHubRepositoryHost(Options.Create(new GitHubOptions { CloneUrlTemplate = options.CloneUrlTemplate })));
 
-    var (record, recordLocation) = await new RunOnce(context).ExecuteAsync(request, cancellation.Token);
+    await using var provider = services.BuildServiceProvider();
+    var report = await provider.GetRequiredService<RunService>().RunAsync(
+        new RunRequest(task, repository, baseBranch), cancellation.Token);
 
-    var keptWorkspace = Path.Combine(layout.Workspaces, record.Identity.Run.Value);
-    if (record.Result.Outcome.KeepsWorkspace
-        && Directory.Exists(keptWorkspace)
-        && WorkspaceRetention.HasGitEntry(keptWorkspace))
+    if (report.RetainedWorkspace is { GitMetadata: GitMetadataState.StillPresent } kept)
     {
         Console.Error.WriteLine(
-            $"warning: the kept workspace '{keptWorkspace}' still has a .git entry. Never run git or open a git-aware tool there.");
+            $"warning: the kept workspace '{kept.Location.Value}' still has a .git entry. Never run git or open a git-aware tool there.");
     }
 
-    Console.WriteLine($"outcome: {record.Result.Outcome}");
-    if (record.Result.PullRequest is not null)
+    Console.WriteLine($"outcome: {report.Outcome}");
+    if (report.PullRequest is not null)
     {
-        Console.WriteLine($"pull request: {record.Result.PullRequest}");
+        Console.WriteLine($"pull request: {report.PullRequest}");
     }
 
-    Console.WriteLine($"record: {recordLocation}");
-    return record.Result.Outcome.IsSuccess ? 0 : 1;
+    Console.WriteLine($"record: {report.RecordLocation}");
+    return report.Outcome.IsSuccess ? 0 : 1;
 }
 catch (Exception exception)
 {
@@ -106,7 +136,7 @@ finally
     terminate.Dispose();
 }
 
-static RunOnceRequest? ParseRunOnce(string[] args)
+static (string Repo, string TaskFilePath, string BaseBranch)? ParseRunOnce(string[] args)
 {
     if (args.Length != 7 || args[0] != "run-once")
     {
@@ -122,5 +152,5 @@ static RunOnceRequest? ParseRunOnce(string[] args)
         }
     }
 
-    return new RunOnceRequest(values["--repo"], values["--task"], values["--base"]);
+    return (values["--repo"], values["--task"], values["--base"]);
 }

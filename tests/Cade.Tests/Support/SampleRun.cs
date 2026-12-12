@@ -1,8 +1,13 @@
+using Cade.Application.Prompts;
+using Cade.Application.Runs;
+using Cade.Application.Sandbox;
 using Cade.Domain.Agents;
 using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
+using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
+using Cade.Domain.Workspaces;
 
 namespace Cade.Tests.Support;
 
@@ -40,4 +45,21 @@ internal static class SampleRun
 
     public static RunRecord Record(RunOutcome outcome = RunOutcome.PullRequestOpened, params string[] errors) =>
         new(Identity(), Provenance(), Agent(), Result(outcome, errors));
+
+    public static TaskSpec Task() => TaskSpec.Parse(
+        TaskId.Parse("t1"), "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n", "sample");
+
+    public static Workspace Workspace() => new(
+        WorkspaceLocation.Parse("/tmp/cade-sample-workspace"), AgentBranch.Parse("agent/t1"), CommitId.Parse(BaseCommit));
+
+    public static Run NewRun() => Run.Start(
+        Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
+
+    public static PreparedRun Prepared(string image = TestImages.Sandbox) => new(
+        new SecretSet([]),
+        new PromptTemplate("{{repo}} {{branch}} {{project_instructions}} {{task}}"),
+        new ProjectInstructions("Sample."),
+        Provenance().Harness,
+        new HarnessLocation("/tmp/cade-sample-harness"),
+        new SandboxImage(ImageReference.Parse(image), "sha256:abc"));
 }
