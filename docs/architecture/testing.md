@@ -20,6 +20,7 @@ projects under `src/`, so `Adapters/Local` tests `Cade.Adapters.Local` and `Appl
 | `Adapters/Docker` | `src/Cade.Adapters.Docker`. `DockerContainerFactoryTests` and `ProxyEnvironmentTests` need no Docker and carry no trait. `DockerSandboxRuntimeTests` runs real containers and carries the Docker trait |
 | `Adapters/GitHub` | `src/Cade.Adapters.GitHub`. It holds `GitHubRepositoryHostTests`, which check the clone URL and the push target and need no Docker and no network |
 | `Adapters/Local` | `src/Cade.Adapters.Local`. It holds `SecretsFileStoreTests`, which read secrets files from a temporary directory, `FileRunOutputStoreTests`, which write a run directory below a temporary directory, `FileRunRecordStoreTests`, which write `record.json` there and read it back as JSON, `StorageLayoutTests`, which resolves paths from a fake environment, `HarnessOptionsTests`, which resolves a relative harness path against a given directory, `GitWorkspaceStoreTests` and `RepositoryMirrorTests`, which build mirrors and workspaces from a `TempRepo` below a temporary data root, `GitWorkspaceGitTests` and `WorkspaceGitTrustTests`, which commit, scan and push those workspaces, `GitHarnessTests`, which stamp and read a harness folder inside a `TempRepo`, and `GitConfigCommitAuthorTests`, which read the identity from the config of a `TempRepo` |
+| `Adapters/Postgres` | `src/Cade.Adapters.Postgres`. `PostgresModuleTests` checks the module extension and needs no database. `PostgresSchemaMigratorTests` and `PostgresConnectionTests` run against `cade-postgres` and carry the Postgres trait, see [Database](database.md#tests) |
 | `Worker` | `src/Cade.Worker`. It holds `TaskFileTests`, `RunOnceArgumentsTests`, `RunOnceCommandLineTests`, `OptionsValidationTests` and `CompositionTests` |
 | `Shared` | It holds `SharedValuesTests` and `SecretsParsingAgreementTests`. The second one writes 150 generated secrets files from a fixed seed, runs `read_secret` and `repeated_secret_key` of `scripts/lib/secrets.sh` on them in one `bash` process (it needs `bash` and `base64`), and compares each result, the line numbers of a repeated key included, with `SecretsFileParser` and `SecretsFileStore`. It leaves out a lone carriage return inside a line and whitespace outside ASCII |
 | `Architecture` | no worker code. It holds the solution rules, see below |
@@ -41,6 +42,7 @@ to the sandbox runtime and to the stores, and a test that checks cancellation pa
 | Category | Marked with | Needs |
 |---|---|---|
 | Docker | `[Trait("Category", "Docker")]` | the Docker daemon, images and the network listed below |
+| Postgres | `[Trait("Category", "Postgres")]` | the service `cade-postgres` and the password file, see below |
 | Everything else | no trait | nothing outside the repository |
 
 ### Commands
@@ -51,11 +53,12 @@ Run these from the repository root.
 dotnet test
 dotnet test --filter-class "Cade.Tests.Adapters.Docker.DockerSandboxRuntimeTests"
 dotnet test --filter-trait "Category=Docker"
+dotnet test --filter-trait "Category=Postgres"
 dotnet test --filter-not-trait "Category=Docker"
 ```
 
-The first runs everything, the second one class, the third only the Docker tests and the fourth everything
-except them. The `--filter-*` options belong to xUnit v3 on Microsoft.Testing.Platform. The VSTest option
+The first runs everything, the second one class, the third only the Docker tests, the fourth only the Postgres tests
+and the fifth everything except the Docker tests. The `--filter-*` options belong to xUnit v3 on Microsoft.Testing.Platform. The VSTest option
 `--filter` is not used.
 
 ### What the Docker tests need
@@ -67,7 +70,7 @@ Docker tests start real containers. They never pull an image, because Docker.Dot
 | Image `cade/sandbox:2.1.340` | `scripts/build-sandbox-image.sh` |
 | Image `alpine:3.25.0` | `scripts/build-test-images.sh` |
 | Image `cade/fake-claude:test` | `scripts/build-test-images.sh`, which needs `cade/sandbox:2.1.340` first |
-| Network `cade-sandbox` | `docker compose -f deploy/compose.yaml up -d` |
+| Network `cade-sandbox` | `docker compose -f deploy/compose.yaml up -d --wait` |
 
 Every Docker test calls `DockerTestEnvironment.Require(...)`, which lists the images it uses. A scenario test calls it
 through `RunScenario.RunTaskAsync`. `Require`
@@ -75,6 +78,17 @@ inspects each image and the network `cade-sandbox`. When one is missing it throw
 that names the script above that creates it. An image whose name starts with `cade/sandbox` points to
 `scripts/build-sandbox-image.sh`, any other image to `scripts/build-test-images.sh`, and the network to the
 compose command.
+
+### What the Postgres tests need
+
+A Postgres test needs the service `cade-postgres` and the file `postgres.env`. Both come from the section "Database" of
+[Setup](../operations/setup.md#database) and `docker compose -f deploy/compose.yaml up -d --wait`. Every such test gets
+its own database from `PostgresTestDatabase`, so no test sees the rows of another and the order does not matter. The
+class creates `cade_test_<32 hex digits>`, migrates it and drops it with `drop database ... with (force)` when the test
+ends. When the password file does not exist it throws an `InvalidOperationException` that names the section
+"Database" of the setup page. When the server refuses the connection it throws one that names
+`docker compose -f deploy/compose.yaml up -d --wait`. A wrong password is not turned into either message, and the
+`PostgresException` with state `28P01` reaches the test.
 
 The image `curlimages/curl:8.24.0` is not used by any Docker test. Only `scripts/check-egress.sh` needs it. That script
 pulls the image when it is missing, and `scripts/build-test-images.sh` also pulls it.
@@ -90,6 +104,7 @@ pulls the image when it is missing, and `scripts/build-test-images.sh` also pull
 | `HostIds` | `Uid` and `Gid` of the test process, read from `/proc/self/status`, for tests that compare them with the user inside the sandbox image |
 | `FixedClock` | A `TimeProvider` whose `GetUtcNow()` returns the value given to its constructor, so a test controls the time. Its timers are real, so a timeout of one second takes one second |
 | `TestStorage` | Builds a `StorageLayout` under a data root, a `WorkspaceRequest` for a source repository and a ready `Workspace` through `GitWorkspaceStore`, for the tests that need a workspace |
+| `PostgresTestDatabase` | A fresh migrated database on `cade-postgres` for one test, see above. `DataSource` is built through `PostgresDataSourceFactory.Create`, so Dapper maps underscored column names whichever test runs first. `CreateAsync(migrate: false)` leaves the database empty for the migrator tests |
 | `TempDir` | A directory `cade-test-<guid>` in the system temp directory, deleted on `Dispose` |
 | `SpyRuntime` | An `ISandboxRuntime` named `spy`. It records the name of every call and throws `InvalidOperationException` on each one, except `ResolveImageAsync`, which returns the image id `sha256:spy` and is not counted as a start. `StartCalls` counts the starts, so a test proves that no container was started |
 | `FixedCommitAuthor` | An `ICommitAuthorSource` that returns the `CommitAuthor` given to its constructor, so `RunScenario` needs no git config |
@@ -149,6 +164,7 @@ set.
 | `Appsettings_network_and_proxy_are_the_shared_values` | `Cade:Docker:Network` and `Cade:Docker:ProxyUrl` with `SANDBOX_NETWORK` and `PROXY_URL`, and `DockerTestEnvironment.SandboxNetwork` with `SANDBOX_NETWORK` |
 | `Test_images_are_the_shared_values` | the three `TestImages` constants with the sandbox image, `FAKE_CLAUDE_IMAGE` and `ALPINE_IMAGE` |
 | `Compose_defines_the_shared_network_and_bridge` | `deploy/compose.yaml` must contain the lines `name: <SANDBOX_NETWORK>` and `com.docker.network.bridge.name: <SANDBOX_BRIDGE>` |
+| `Compose_uses_the_shared_postgres_image` | `deploy/compose.yaml` must contain the line `image: <POSTGRES_IMAGE>` |
 | `Composed_host_registers_the_shared_secret_keys` | the keys of the `RequiredSecret` registrations of a host composed with the module extensions with `CADE_SECRET_KEYS` |
 
 ### Command line
@@ -276,7 +292,8 @@ against the real container.
 | `scripts/build-sandbox-image.sh` | builds `cade/sandbox:2.1.340` |
 | `scripts/verify-sandbox-image.sh` | runs the checks on the image, such as the managed settings and the push hook |
 | `scripts/build-test-images.sh` | pulls `alpine` and `curl`, then builds `cade/fake-claude:test` from the sandbox image |
-| `docker compose -f deploy/compose.yaml up -d` | starts the proxy and creates the network `cade-sandbox` |
+| write `~/.config/cade/postgres.env` | a random `POSTGRES_PASSWORD` from `openssl rand -hex 24` with mode 600, which compose and the Postgres tests read |
+| `docker compose -f deploy/compose.yaml up -d --wait` | starts the proxy and the database, creates the network `cade-sandbox` and returns when both are healthy |
 | `scripts/check-egress.sh` | checks that the sandbox network reaches only the allowlisted hosts |
 | `dotnet test` | runs every test, the Docker tests included |
 
@@ -284,7 +301,8 @@ Both actions are pinned by commit SHA, with the tag in a trailing comment. A tag
 The workflow relies on `shellcheck` being installed on the `ubuntu-latest` runner image.
 
 CI has no secrets. Every test uses the fake Claude image, `FakeRepositoryHost` and local repositories, so no test talks
-to Anthropic or GitHub, and the secrets file of a test holds fake values.
+to Anthropic or GitHub, and the secrets file of a test holds fake values. The database password of the job is random
+and exists only on the runner.
 
 `scripts/check-egress.sh` needs a Docker Engine that supports the network option
 `com.docker.network.bridge.gateway_mode_ipv4: isolated`, which `deploy/compose.yaml` sets. Docker lists that mode as
@@ -307,6 +325,9 @@ Engine of the runner. On the development PC the check was verified with Docker 2
 - A missing image or network fails the test with the message from `Require` and not with a Docker error from
   inside the test.
 - A Docker daemon that is not reachable fails the first Docker call of the test with an `HttpRequestException`.
+- A Postgres test that is killed before it drops its database leaves `cade_test_<32 hex digits>` behind. List the
+  leftovers with `docker exec cade-postgres psql -U cade -d cade -tAc "select datname from pg_database where datname like 'cade_test_%'"`
+  and drop each one with `drop database <name> with (force)`.
 - A Docker test that is killed before its container is removed can leave one named `cade-run-t<guid>-<timestamp>`,
   `cade-run-r<guid>-<timestamp>` or `cade-run-<task id>-<timestamp>`. List them with
   `docker ps -a --filter name=cade-run-` and remove them by name.

@@ -15,7 +15,12 @@ internal static class TestStorage
 
     public static StorageLayout Under(string dataRoot) =>
         StorageLayout.Resolve(
-            new StorageOptions { DataRoot = dataRoot, SecretsFile = Path.Combine(dataRoot, "secrets.env") },
+            new StorageOptions
+            {
+                DataRoot = dataRoot,
+                SecretsFile = Path.Combine(dataRoot, "secrets.env"),
+                PostgresEnvFile = Path.Combine(dataRoot, "postgres.env"),
+            },
             new Dictionary<string, string?>());
 
     public static WorkspaceRequest RequestFor(string sourcePath, RunId? run = null) => new(

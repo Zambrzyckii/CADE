@@ -6,10 +6,11 @@ namespace Cade.Adapters.Local.Storage;
 
 internal sealed class StorageLayout
 {
-    private StorageLayout(string dataRoot, string secretsFile)
+    private StorageLayout(string dataRoot, string secretsFile, string postgresEnvFile)
     {
         DataRoot = dataRoot;
         SecretsFile = secretsFile;
+        PostgresEnvFile = postgresEnvFile;
         Mirrors = Path.Combine(dataRoot, "mirrors");
         Workspaces = Path.Combine(dataRoot, "workspaces");
         Runs = Path.Combine(dataRoot, "runs");
@@ -18,6 +19,8 @@ internal sealed class StorageLayout
     public string DataRoot { get; }
 
     public string SecretsFile { get; }
+
+    public string PostgresEnvFile { get; }
 
     public string Mirrors { get; }
 
@@ -37,7 +40,10 @@ internal sealed class StorageLayout
         var secretsFile = options.SecretsFile.Length > 0
             ? options.SecretsFile
             : Path.Combine(Base(environment, "XDG_CONFIG_HOME", ".config"), "cade", "secrets.env");
-        return new StorageLayout(dataRoot, secretsFile);
+        var postgresEnvFile = options.PostgresEnvFile.Length > 0
+            ? options.PostgresEnvFile
+            : Path.Combine(Base(environment, "XDG_CONFIG_HOME", ".config"), "cade", "postgres.env");
+        return new StorageLayout(dataRoot, secretsFile, postgresEnvFile);
     }
 
     private static string Base(IReadOnlyDictionary<string, string?> environment, string xdgVariable, string homeRelative)

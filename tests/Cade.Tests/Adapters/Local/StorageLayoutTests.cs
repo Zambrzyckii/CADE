@@ -50,4 +50,30 @@ public sealed class StorageLayoutTests
 
         Assert.Equal("Neither XDG_DATA_HOME nor HOME is set, so the default path cannot be resolved.", error.Message);
     }
+
+    [Fact]
+    public void Postgres_env_file_defaults_to_the_config_directory()
+    {
+        var paths = Resolve(new StorageOptions(), new() { ["HOME"] = "/h" });
+
+        Assert.Equal("/h/.config/cade/postgres.env", paths.PostgresEnvFile);
+    }
+
+    [Fact]
+    public void Postgres_env_file_follows_XDG_CONFIG_HOME()
+    {
+        var paths = Resolve(new StorageOptions(), new() { ["HOME"] = "/h", ["XDG_CONFIG_HOME"] = "/x" });
+
+        Assert.Equal("/x/cade/postgres.env", paths.PostgresEnvFile);
+    }
+
+    [Fact]
+    public void Configured_postgres_env_file_wins()
+    {
+        var options = new StorageOptions { PostgresEnvFile = "/etc/postgres.env" };
+
+        var paths = Resolve(options, new() { ["HOME"] = "/h", ["XDG_CONFIG_HOME"] = "/x" });
+
+        Assert.Equal("/etc/postgres.env", paths.PostgresEnvFile);
+    }
 }

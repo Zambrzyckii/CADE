@@ -60,7 +60,13 @@ internal sealed class RunScenario : IAsyncDisposable
 
         var secretsFile = Path.Combine(_config.Path, "secrets.env");
         _layout = StorageLayout.Resolve(
-            new StorageOptions { DataRoot = _data.Path, SecretsFile = secretsFile }, new Dictionary<string, string?>());
+            new StorageOptions
+            {
+                DataRoot = _data.Path,
+                SecretsFile = secretsFile,
+                PostgresEnvFile = Path.Combine(_config.Path, "postgres.env"),
+            },
+            new Dictionary<string, string?>());
         WithSecrets(ValidSecrets);
 
         _inDocker = inDocker;

@@ -26,6 +26,16 @@ cade_secrets_file() {
   fi
 }
 
+cade_postgres_env_file() {
+  if [ -n "${Cade__Storage__PostgresEnvFile:-}" ]; then
+    printf '%s\n' "$Cade__Storage__PostgresEnvFile"
+  elif [ -n "${XDG_CONFIG_HOME:-}" ]; then
+    printf '%s\n' "$XDG_CONFIG_HOME/cade/postgres.env"
+  else
+    printf '%s\n' "${HOME:?neither XDG_CONFIG_HOME nor HOME is set}/.config/cade/postgres.env"
+  fi
+}
+
 trim() {
   local text=$1
   text=${text#"${text%%[![:space:]]*}"}

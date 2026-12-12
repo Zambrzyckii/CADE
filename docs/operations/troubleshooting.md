@@ -12,7 +12,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 | Sandbox image | 6 |
 | Network and proxy | 6 |
 | Git and delivery | 12 |
-| Configuration and tests | 4 |
+| Configuration and tests | 5 |
 | Real runs | 6 |
 
 ## Sandbox image
@@ -99,7 +99,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: `blocked https://example.com (no proxy)` fails at name resolution, so it says nothing about routes.
 - Fix: `scripts/check-egress.sh` has a second probe, `blocked https://1.1.1.1 (no proxy)`, a literal IP address that
-  needs no DNS. The expected output is six lines.
+  needs no DNS. The expected output is seven lines, with the database row at the end.
 
 ### `squid -k parse` exits with 127
 
@@ -259,6 +259,20 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Fix: rename the variable or correct the value, or fix the input that the message names. The keys and rules are in
   [Configuration](configuration.md#validation), and the retired keys are in
   [Configuration](configuration.md#retired-keys).
+
+### A changed password file does not change the database
+
+- Symptom: after `postgres.env` was edited or replaced, every connection fails with SQL state `28P01`,
+  `password authentication failed`, and `scripts/preflight.sh` still prints `ok postgres env key`.
+- Cause: the Postgres image reads `POSTGRES_PASSWORD` only when it creates the data directory in the volume
+  `cade-pgdata`. A volume that exists keeps the password it was created with, and the preflight checks the file, not
+  the database.
+- Fix: put the old password back in the file, or give the database the new one. To keep the data, run
+  `docker exec -it cade-postgres psql -U cade -d cade`, type `\password cade` and enter the password from the file at the
+  prompt. The local socket in the container needs no password, and nothing reaches the command line. To drop the data,
+  run `docker rm -f cade-postgres` and `docker volume rm cade-pgdata`, then `docker compose -f deploy/compose.yaml up -d --wait`
+  creates the database again with the file's password. Do not use `docker compose down -v` for this, because it also
+  deletes the proxy log volume.
 
 ### Test and git output is in Polish
 

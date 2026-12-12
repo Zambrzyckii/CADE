@@ -36,6 +36,10 @@ internal static class ProjectRules
             ["Cade.Application"],
             ["Octokit"],
             ["Cade.Domain", "Cade.Application", .. Abstractions, "Octokit"]),
+        new("Cade.Adapters.Postgres",
+            ["Cade.Application"],
+            ["Npgsql", "Dapper"],
+            ["Cade.Domain", "Cade.Application", .. Abstractions, "Npgsql", "Dapper"]),
         new("Cade.Worker",
             [
                 "Cade.Application",
@@ -43,6 +47,7 @@ internal static class ProjectRules
                 "Cade.Adapters.Docker",
                 "Cade.Adapters.Local",
                 "Cade.Adapters.GitHub",
+                "Cade.Adapters.Postgres",
             ],
             ["Microsoft.Extensions.Hosting"],
             [
@@ -52,6 +57,7 @@ internal static class ProjectRules
                 "Cade.Adapters.Docker",
                 "Cade.Adapters.Local",
                 "Cade.Adapters.GitHub",
+                "Cade.Adapters.Postgres",
                 "Microsoft.Extensions",
             ]),
     ];

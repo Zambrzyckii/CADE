@@ -63,6 +63,16 @@ public sealed class SharedValuesTests
     }
 
     [Fact]
+    public void Compose_uses_the_shared_postgres_image()
+    {
+        var shared = ReadSharedValues();
+        var compose = File.ReadAllText(Path.Combine(RepositoryRoot.Path, "deploy", "compose.yaml"));
+        var image = "image: " + shared["POSTGRES_IMAGE"];
+
+        Assert.True(compose.Contains(image, StringComparison.Ordinal), $"compose.yaml has no line {image}, deploy/cade.env has {shared["POSTGRES_IMAGE"]}");
+    }
+
+    [Fact]
     public void Composed_host_registers_the_shared_secret_keys()
     {
         var shared = ReadSharedValues();

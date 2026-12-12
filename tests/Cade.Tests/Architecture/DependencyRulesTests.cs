@@ -67,6 +67,8 @@ public sealed class DependencyRulesTests
     [InlineData("Docker.DotNet.Enhanced", "Cade.Adapters.Docker")]
     [InlineData("LibGit2Sharp", "Cade.Adapters.Local")]
     [InlineData("Octokit", "Cade.Adapters.GitHub")]
+    [InlineData("Npgsql", "Cade.Adapters.Postgres")]
+    [InlineData("Dapper", "Cade.Adapters.Postgres")]
     public void Technology_package_is_declared_by_exactly_one_project(string package, string owner)
     {
         var declaring = Directory.GetFiles(Path.Combine(RepositoryRoot.Path, "src"), "*.csproj", SearchOption.AllDirectories)

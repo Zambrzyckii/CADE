@@ -1,0 +1,230 @@
+# Database
+
+## Purpose
+
+CADE keeps its tasks, runs, outbox actions and decisions in one Postgres database. The database is a compose service
+next to the proxy, and the adapter project `Cade.Adapters.Postgres` is the only code that talks to it. This page
+describes the service, the password file, the schema, the migrations and the test databases. At this commit only the
+migrator touches the database, and no code reads or writes the rows of the tables yet.
+
+## How it works
+
+```mermaid
+flowchart LR
+    F["postgres.env"] --> C["docker compose"]
+    F --> L["SecretsFileStore, keyed database"]
+    C --> S["cade-postgres, 127.0.0.1:55432"]
+    L --> D["PostgresDataSourceFactory"]
+    D --> S
+    M["PostgresSchemaMigrator"] --> D
+```
+
+### Service
+
+`deploy/compose.yaml` defines `cade-postgres`, the image `postgres:17.11`, next to `cade-proxy`. Both services have
+`restart: unless-stopped`, so Docker starts them again after a reboot or a crash.
+
+| Item | Value |
+|---|---|
+| Database and user | `cade` and `cade` |
+| Published port | `127.0.0.1:55432`, mapped to 5432 in the container. Nothing else is published |
+| Network | `cade-db`, which is an ordinary bridge. It is not internal, because a published port needs a gateway |
+| Data | the volume `cade-pgdata`, mounted at `/var/lib/postgresql/data` |
+| Health check | `pg_isready -U cade -d cade` every 2 seconds, up to 15 tries |
+| Labels | `cade.role` is `database`, `database-network` and `database-data` for the container, the network and the volume |
+
+The database never joins `cade-sandbox`, so an agent in a sandbox has no route to it. `scripts/check-egress.sh` proves
+this with its seventh row, see [Egress proxy](egress-proxy.md#tests). `docker compose -f deploy/compose.yaml up -d --wait`
+returns when both services are healthy.
+
+### Password file
+
+The password lives in `~/.config/cade/postgres.env` (or `$XDG_CONFIG_HOME/cade/postgres.env`), one line
+`POSTGRES_PASSWORD=<random>`, with mode 600. Compose passes the file to the container through `env_file`, and the
+worker reads the same file through a second `ISecretStore`. The file has the format of the secrets file, so
+`SecretsFileParser` and `SecretsFileStore` apply the same rules to both, see
+[Configuration](../operations/configuration.md#secrets-file).
+
+The password is not part of the run's secrets. `AddFileStorage` registers the store for `postgres.env` as a keyed
+service under `SecretStores.Database`, and `AddPostgres` registers the required key `POSTGRES_PASSWORD` under the same
+key. The unkeyed store of the run keeps reading `secrets.env` with the two tokens, so the password never enters the
+`SecretSet` of a run. That is deliberate. The agent never sees the database password, so scanning a commit for it would
+find nothing and a redaction of the transcript would have nothing to hide.
+
+`PostgresDataSourceFactory.Create` reads the connection string from `PostgresOptions`, sets the password from the
+database secrets and builds the `NpgsqlDataSource`. It also sets `Dapper.DefaultTypeMap.MatchNamesWithUnderscores`, so
+a column such as `base_branch` fills a property such as `BaseBranch`. The data source is a singleton that DI builds on
+first use.
+
+### Schema
+
+The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`. Table and column names are
+snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
+stage of CADE fills is named as such in the tables below.
+
+#### `tasks`
+
+One row per task, with its state, its lease and its pull request.
+
+| Column | Meaning |
+|---|---|
+| `id` | The key |
+| `source` | Where the task came from, `file` or `github_issue`. A later stage writes `github_issue` |
+| `external_id` | The identifier of the task in its source. `(source, external_id)` is unique, so the same task enqueued twice is one row |
+| `slug` | The unique short name, lowercase words joined by single hyphens |
+| `kind` | `spec`, `feature`, `fix` or `chore` |
+| `parent_id` | The task this one belongs to, or null. It never points to the task itself |
+| `repo` | The target repository as `<owner>/<name>` |
+| `base_branch` | The branch the pull request targets |
+| `title` | The title of the task |
+| `spec` | The full text of the task |
+| `status` | One of `queued`, `running`, `verifying`, `reviewing`, `fixing`, `gated`, `awaiting_decision`, `awaiting_answer`, `delivering`, `delivered`, `needs_human` and `closed`. A later stage uses `fixing`, `awaiting_decision` and `awaiting_answer` |
+| `status_reason` | Why the task needs attention, or null |
+| `priority` | A higher number is claimed first |
+| `attempt` | How many times the task was claimed. It only grows, and idempotency keys use it |
+| `max_attempt` | The highest attempt allowed, 3 for a new task |
+| `lease_owner`, `lease_expires_at` | The worker that holds the task and when its lease ends. Both are set or both are null |
+| `available_at` | The earliest time the task may be claimed |
+| `pushed_sha` | The last commit pushed to the agent branch |
+| `pull_request_number`, `pull_request_url` | The pull request of the task. Both are set or both are null |
+| `merge_state` | `open`, `merged` or `closed`, or null before a pull request exists |
+| `merged_sha` | The head commit GitHub reports at the merge |
+| `merge_changed_at` | When `merge_state` last changed |
+| `created_at`, `updated_at` | Row times, set by the database |
+
+Three partial indexes select rows. `tasks_claimable` orders queued rows by priority and id, `tasks_leased` covers rows
+with a lease by its end time, and `tasks_open_pull_requests` covers rows with an open pull request.
+
+#### `task_dependencies`
+
+One row says that `task_id` waits for `depends_on_id`. The pair is the key, a task cannot depend on itself, and the
+index `task_dependencies_target` finds the tasks that wait for a given one.
+
+#### `runs`
+
+One row per run of the agent. The columns copy the fields of `record.json` with the same meaning, see
+[Run records](run-records.md).
+
+| Column | Meaning |
+|---|---|
+| `id` | The run id, the same text as `RunId` |
+| `task_id`, `attempt` | The task and the attempt that made the run |
+| `kind` | `implement`, `review` or `fix`. A later stage writes `review` and `fix` |
+| `base_branch`, `base_commit` | The branch and the commit the run started from. The commit is null when the failure came before the workspace existed |
+| `repo_commit`, `repo_dirty`, `harness_tree`, `harness_dirty` | The version of CADE and of the harness |
+| `claude_version`, `model`, `image_id`, `runtime` | The versions of the parts that took part |
+| `session_id`, `subtype`, `is_error`, `num_turns`, `total_cost_usd`, `exit_code` | The telemetry of the agent. Each is null when the agent never started or reported none |
+| `tool_calls` | The number of tool calls in the transcript |
+| `started_at`, `duration_ms` | When the run started and how long it took |
+| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected` or `cancelled` |
+| `error` | The error messages, or null |
+| `record_path` | Where `record.json` is |
+| `result` | A JSON document for a result that does not fit a column. A later stage stores a reviewer verdict here |
+
+#### `outbox_actions`
+
+The actions that leave CADE, such as a push or a pull request. The table is built so that an action can be written in the same transaction as the state change that needs it.
+
+| Column | Meaning |
+|---|---|
+| `id` | The key |
+| `task_id`, `attempt` | The task and the attempt that wrote the action |
+| `seq` | The order of the actions of a task. `(task_id, seq)` is unique |
+| `type` | `push_branch`, `open_pull_request`, `add_labels` or `post_comment`. A later stage writes the last two |
+| `idempotency_key` | Unique, so an action cannot be written twice |
+| `payload` | The arguments of the action as JSON |
+| `status` | `pending`, `done`, `failed` or `skipped` |
+| `attempts`, `max_attempts` | How many times the action ran and how many times it may run, 5 for a new action |
+| `available_at` | The earliest time the action may run again |
+| `last_error` | The message of the last failure, or null |
+| `result` | What the action returned, as JSON |
+| `created_at`, `updated_at` | Row times, set by the database |
+
+The partial index `outbox_pending` orders pending actions by `available_at` and `id`.
+
+#### `decisions`
+
+The owner's decisions, kept so that CADE's proposal can be compared with what the owner did.
+
+| Column | Meaning |
+|---|---|
+| `id`, `task_id` | The key and the task |
+| `action` | `merge`, `approve_split`, `file_finding` or `set_priority` |
+| `category` | The class of change the decision is about |
+| `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal, `merge_as_is` or `needs_owner`, the review run that made it and when. A later stage fills all three. `proposal` and `proposed_at` are set together |
+| `verdict`, `decided_at` | The owner's result, `merged_as_is`, `merged_after_changes` or `closed`, and when. Set together. A verdict never comes before its proposal |
+| `outcome`, `outcome_at`, `outcome_reason` | What happened to the merged change later, `reverted` or `edited_after_merge`. A later stage fills them |
+| `created_at` | Row time, set by the database |
+
+The partial index `decisions_open` covers decisions without a verdict.
+
+### Migrations
+
+A migration is a `.sql` file in `src/Cade.Adapters.Postgres/Migrations/` that the project embeds as a resource. The
+name is the number and a word, for example `0001_initial.sql`. `PostgresSchemaMigrator` implements `ISchemaMigrator`,
+and its `MigrateAsync` works in one transaction.
+
+1. It takes the advisory lock `pg_advisory_xact_lock(7036915)`. A second caller waits here, so two processes never apply
+   the same migration.
+2. It creates `schema_migrations` (the name and the time of each applied migration) when it is missing.
+3. It reads the names already applied, runs every other embedded file in ordinal name order and inserts its name.
+4. It commits, logs each name it applied and returns the names. A database that is up to date gets an empty list.
+
+A migration that fails rolls the whole transaction back. A migration that was applied is never edited, a change is a new
+file with the next number.
+
+Migrations are the one place where SQL is not a raw string literal next to the method that runs it. Every other
+statement is written in the adapter's code, in a raw string literal beside the method. The reason is readability.
+A statement that decides which task runs next and who owns it must be readable whole where it runs, not assembled
+from a query builder.
+
+### Test databases
+
+`PostgresTestDatabase` in `tests/Cade.Tests/Support` gives each test its own database. `CreateAsync` reads the password
+from the path that `StorageLayout` resolves for `postgres.env`, creates `cade_test_<32 hex digits>` on the server,
+builds a data source for it through `PostgresDataSourceFactory.Create`, and runs the migrator unless `migrate` is
+false. `DisposeAsync` closes the data source and drops the database with `drop database ... with (force)`. No test
+depends on another, and no state is shared.
+
+## Configuration
+
+| Setting | Meaning |
+|---|---|
+| `Cade:Postgres:ConnectionString` | An Npgsql connection string without a password, for example `Host=127.0.0.1;Port=55432;Database=cade;Username=cade` |
+| `Cade:Storage:PostgresEnvFile` | The path of the password file. Empty means `$XDG_CONFIG_HOME/cade/postgres.env`, else `$HOME/.config/cade/postgres.env` |
+
+`AddPostgres` validates the connection string before the host starts. Each rule has a fixed message that never contains
+the value.
+
+| Rule | Message |
+|---|---|
+| not empty | `Cade:Postgres:ConnectionString must not be empty.` |
+| accepted by `NpgsqlConnectionStringBuilder` | `Cade:Postgres:ConnectionString is not a valid connection string.` |
+| no password | `Cade:Postgres:ConnectionString must not hold a password, it comes from postgres.env.` |
+
+`AddPostgres` also registers `ISchemaMigrator` and the data source. The Worker does not call it yet.
+
+The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
+`$HOME/.config/cade/postgres.env`, and it does not read `Cade:Storage:PostgresEnvFile`. Keep the default path unless you
+change both.
+
+## Failure modes
+
+| Situation | What happens |
+|---|---|
+| `postgres.env` does not exist | `docker compose up` stops with `env file ... not found`. The worker side throws `InvalidInputException` with `Secrets file '<path>' does not exist.`, and `PostgresTestDatabase` throws `InvalidOperationException` that points to the section "Database" of [Setup](../operations/setup.md) |
+| The file holds no `POSTGRES_PASSWORD` or has a group or other permission bit | `SecretsFileStore` throws `InvalidInputException` that names the file and the key or the `chmod 600` fix. It never names a value |
+| The password is wrong | The server answers with SQL state `28P01` and Npgsql throws `PostgresException`. Its message does not contain the password |
+| `cade-postgres` is not running | Npgsql cannot connect and throws `NpgsqlException`. `PostgresTestDatabase` turns that into an `InvalidOperationException` that names `docker compose -f deploy/compose.yaml up -d --wait` |
+| `postgres.env` changed after the volume was created | Postgres reads `POSTGRES_PASSWORD` only when it creates the data directory, so the database keeps the old password and every connection fails with `28P01`, see [Troubleshooting](../operations/troubleshooting.md) |
+| A migration is invalid | The transaction rolls back, `MigrateAsync` throws the `PostgresException` and the database is unchanged |
+
+## Tests
+
+| Class | What it covers |
+|---|---|
+| `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store. It needs no database |
+| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a verdict before its proposal |
+| `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
+
+The last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md).

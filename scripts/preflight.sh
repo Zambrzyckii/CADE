@@ -102,11 +102,46 @@ check_secrets_keys() {
   fi
 }
 
+check_postgres_env_file() {
+  local postgres_env_file=$1
+  if [ ! -f "$postgres_env_file" ]; then
+    check_fail "postgres env file" "$postgres_env_file does not exist"
+  elif is_private_file "$postgres_env_file"; then
+    check_pass "postgres env file"
+  else
+    check_fail "postgres env file" "$postgres_env_file has mode $(stat -L -c %a "$postgres_env_file" 2>/dev/null), group and other must have no permission bit"
+  fi
+}
+
+check_postgres_env_key() {
+  local postgres_env_file=$1
+  local repeated first repeat repeated_key
+  if [ ! -f "$postgres_env_file" ]; then
+    check_fail "postgres env key" "$postgres_env_file does not exist"
+    return
+  fi
+  if repeated=$(repeated_secret_key "$postgres_env_file" POSTGRES_PASSWORD); then
+    read -r first repeat repeated_key <<<"$repeated"
+    if [ -n "$repeated_key" ]; then
+      check_fail "postgres env key" "$repeated_key is set more than once"
+    else
+      check_fail "postgres env key" "lines $first and $repeat set the same key"
+    fi
+    return
+  fi
+  if read_secret "$postgres_env_file" POSTGRES_PASSWORD >/dev/null; then
+    check_pass "postgres env key"
+  else
+    check_fail "postgres env key" "missing or empty key POSTGRES_PASSWORD"
+  fi
+}
+
 main() {
   require_no_extra_args 0 0 "usage: scripts/preflight.sh" "$@"
   load_shared_values
-  local secrets_file
+  local secrets_file postgres_env_file
   secrets_file=$(cade_secrets_file) || exit 1
+  postgres_env_file=$(cade_postgres_env_file) || exit 1
 
   if docker info >/dev/null 2>&1; then
     check_pass "docker"
@@ -132,6 +167,8 @@ main() {
   check_disk
   check_secrets_file "$secrets_file"
   check_secrets_keys "$secrets_file"
+  check_postgres_env_file "$postgres_env_file"
+  check_postgres_env_key "$postgres_env_file"
   finish_checks
 }
 

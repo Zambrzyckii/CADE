@@ -88,6 +88,7 @@ below. `SharedValuesTests` fails when a copy it checks drifts from the file.
 | `tests/Cade.Tests/Support/TestImages.cs` | yes, `Sandbox`, `FakeClaude` and `Alpine` |
 | `tests/Cade.Tests/Support/DockerTestEnvironment.cs`, `SandboxNetwork` | yes, against `SANDBOX_NETWORK` |
 | `deploy/compose.yaml`, the network name and the bridge name | yes, against `SANDBOX_NETWORK` and `SANDBOX_BRIDGE` |
+| `deploy/compose.yaml`, the image of `cade-postgres` | yes, against `POSTGRES_IMAGE` |
 
 The pages under `docs/` that name the tag need the same change. `grep -rn 2.1.340` over the repository finds them and
 also finds sample data that needs no change, such as `claude_code_version` in the fake agent's `.jsonl` files and in

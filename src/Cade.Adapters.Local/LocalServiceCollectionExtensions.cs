@@ -27,6 +27,8 @@ public static class LocalServiceCollectionExtensions
         services.AddSingleton(provider => new RunDirectoryLayout(provider.GetRequiredService<StorageLayout>().Runs));
         services.AddSingleton<ISecretStore>(provider => new SecretsFileStore(
             provider.GetRequiredService<StorageLayout>().SecretsFile, provider.GetServices<RequiredSecret>()));
+        services.AddKeyedSingleton<ISecretStore>(SecretStores.Database, (provider, _) => new SecretsFileStore(
+            provider.GetRequiredService<StorageLayout>().PostgresEnvFile, provider.GetKeyedServices<RequiredSecret>(SecretStores.Database)));
         services.AddSingleton<IRunOutputStore, FileRunOutputStore>();
         services.AddSingleton<IRunRecordStore, FileRunRecordStore>();
         return services;

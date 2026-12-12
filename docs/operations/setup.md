@@ -1,7 +1,7 @@
 # Setup
 
-This page lists what the PC needs before CADE stage 0 can run, how the owner creates the two secrets, and how
-to check everything with `scripts/preflight.sh`.
+This page lists what the PC needs before CADE stage 0 can run, how the owner creates the two secrets and the
+database password, and how to check everything with `scripts/preflight.sh`.
 
 ## What the PC needs
 
@@ -47,11 +47,13 @@ ok gh auth
 ok disk
 ok secrets file
 ok secrets keys
+ok postgres env file
+ok postgres env key
 ```
 
 A failing check prints `FAIL <check>: <reason>`. The script reads the secrets file and the data root from the same
-settings as the worker, so `Cade__Storage__SecretsFile` and `Cade__Storage__DataRoot` also move the preflight, see
-[Configuration](configuration.md#paths).
+settings as the worker, so `Cade__Storage__SecretsFile`, `Cade__Storage__PostgresEnvFile` and `Cade__Storage__DataRoot`
+also move the preflight, see [Configuration](configuration.md#paths).
 
 | Check | Passes when |
 |---|---|
@@ -63,18 +65,42 @@ settings as the worker, so `Cade__Storage__SecretsFile` and `Cade__Storage__Data
 | `disk` | at least 20 GB are free on the filesystem of the data root, measured on its nearest existing ancestor |
 | `secrets file` | the file exists and its mode has no group bit and no other bit, so `600`, `400` and `700` pass and `640` fails |
 | `secrets keys` | `CLAUDE_CODE_OAUTH_TOKEN` and `CADE_GITHUB_TOKEN` each have a non-empty value and no key is set on more than one line, read with the rules in [Configuration](configuration.md#secrets-file). A repeated registered key prints `FAIL secrets keys: <KEY> is set more than once`, and any other repeated key prints `FAIL secrets keys: lines <first> and <repeat> set the same key`, as the worker rejects such a file too |
+| `postgres env file` | the database password file exists and its mode has no group bit and no other bit |
+| `postgres env key` | `POSTGRES_PASSWORD` has a non-empty value and no key of the file is set on more than one line. A repeated `POSTGRES_PASSWORD` prints `FAIL postgres env key: POSTGRES_PASSWORD is set more than once`, and any other repeated key prints `FAIL postgres env key: lines <first> and <repeat> set the same key` |
 
-## Start the proxy
+## Database
 
-The sandbox network `cade-sandbox` has no route out and no IPv4 address on the host, and the proxy `cade-proxy` is the only way through. Start
-both from the repository root and then run the check.
+CADE keeps its state in Postgres, which runs as the compose service `cade-postgres`. Compose reads the database
+password from `~/.config/cade/postgres.env` (or `$XDG_CONFIG_HOME/cade/postgres.env`), and every `docker compose up`
+fails with `env file ... not found` while the file is missing. Create it before the next section. The `printf` line
+writes a random password and prints nothing.
 
 ```bash
-docker compose -f deploy/compose.yaml up -d
+mkdir -p ~/.config/cade
+printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > ~/.config/cade/postgres.env
+chmod 600 ~/.config/cade/postgres.env
+```
+
+The file holds one line, `POSTGRES_PASSWORD=<random>`. Do not paste the password into a chat, a command line or a
+commit. `scripts/preflight.sh` checks that the file exists, is private and holds the key, and never prints the value.
+The password is read when Postgres first creates its data directory, so changing the file later does not change the
+database, see [Troubleshooting](troubleshooting.md#a-changed-password-file-does-not-change-the-database). What the
+service holds, the schema and the migrations are in [Database](../architecture/database.md).
+
+## Start the proxy and the database
+
+The sandbox network `cade-sandbox` has no route out and no IPv4 address on the host, and the proxy `cade-proxy` is the
+only way through. The database `cade-postgres` sits on its own network `cade-db` and is published only on
+`127.0.0.1:55432`. Start both services from the repository root and then run the check.
+
+```bash
+docker compose -f deploy/compose.yaml up -d --wait
 scripts/check-egress.sh
 ```
 
-The first start pulls `ubuntu/squid:7.2-26.04_stable`. The check pulls `curlimages/curl:8.24.0` when it is
+The first start pulls `ubuntu/squid:7.2-26.04_stable` and `postgres:17.11`. `--wait` returns when both services are
+healthy and exits non-zero when one is not. Both services restart on their own after a reboot or a crash, unless you
+stopped them. The check pulls `curlimages/curl:8.24.0` when it is
 missing locally, and prints `cannot pull curlimages/curl:8.24.0` on stderr and exits 1 when that fails. The check
 waits for the proxy to answer, for about 30 seconds and up to about 40 when a probe is still running at the
 deadline. It then prints one line per probe and exits 1 unless the output is this.
@@ -86,11 +112,15 @@ blocked https://example.com
 blocked https://example.com (no proxy)
 blocked https://1.1.1.1 (no proxy)
 blocked host bridge
+blocked cade-postgres from the sandbox
 ```
 
-Leave the proxy running, because later steps start their sandboxes on `cade-sandbox`. Stop it with
-`docker compose -f deploy/compose.yaml stop`. Do not use `down -v`, which deletes the access log volume. What
-the proxy allows and how to read its log is in [Egress proxy](../architecture/egress-proxy.md).
+The last line is `error cade-postgres from the sandbox` followed by the reason when the database is not running,
+because a missing container must never read as blocked.
+
+Leave both services running, because later steps start their sandboxes on `cade-sandbox` and use the database. Stop
+them with `docker compose -f deploy/compose.yaml stop`. Do not use `down -v`, which deletes the access log volume and
+the database volume. What the proxy allows and how to read its log is in [Egress proxy](../architecture/egress-proxy.md).
 
 ## Run one task
 
