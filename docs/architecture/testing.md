@@ -154,8 +154,8 @@ the exit code and the text of stdout and stderr.
 | Class | What it covers |
 |---|---|
 | `RunOnceArgumentsTests` | the two valid orders of the options, and no command, a wrong command, a missing, a repeated and an unknown option and an extra argument |
-| `RunOnceCommandLineTests` | exit 2 for a usage error, also with a malformed `appsettings.json`, exit 3 for a malformed file, a retired key, an invalid task, task title or repository with nothing started, exit 0 and the three output lines, exit 1 for a failed agent, the warning for a kept workspace with its `.git`, the console logger on stderr, the two configuration sources and the console lifetime |
-| `OptionsValidationTests` | one row for each validation rule, which exits with 3 and names the key, a case with several bad values, and a valid configuration that starts |
+| `RunOnceCommandLineTests` | exit 2 for a usage error, also with a malformed `appsettings.json`, exit 3 for a malformed or unreadable file, a retired key, an invalid task, task title or repository with nothing started, exit 0 and the three output lines, exit 1 for a failed agent, the warning for a kept workspace with its `.git`, the console logger on stderr, the two configuration sources, which must be the only ones, and the console lifetime |
+| `OptionsValidationTests` | one row for each validation rule, which exits with 3 and names the key, a case that prints only the message under the shipped log levels, a case with several bad values, and a valid configuration that starts |
 | `CompositionTests` | every port resolves from the module extensions, and `AddGitWorkspaces` without `AddFileStorage` fails at composition |
 
 ### Fake Claude

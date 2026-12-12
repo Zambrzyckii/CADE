@@ -223,8 +223,8 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Symptom: exit code 3, a message on stderr and no container, run directory or record.
 - Cause: a configuration problem, which the command finds before it reads the task file. The message names the
   cause. A retired flat key such as `Cade__MaxBudgetUsd` prints the new name `Cade__Agent__MaxBudgetUsd`. A bad value
-  prints the key and the rule, for example `Cade:Agent:MaxTurns must be at least 1.`. A malformed `appsettings.json`
-  prints its path.
+  prints the key and the rule, for example `Cade:Agent:MaxTurns must be at least 1.`. A malformed or
+  unreadable `appsettings.json` prints its path.
 - Fix: rename the variable or correct the value. The keys and rules are in
   [Configuration](configuration.md#validation), and the retired keys are in
   [Configuration](configuration.md#retired-keys).

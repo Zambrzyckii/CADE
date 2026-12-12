@@ -1,3 +1,8 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+
 namespace Cade.Tests.Worker;
 
 public sealed class OptionsValidationTests : IDisposable
@@ -37,6 +42,27 @@ public sealed class OptionsValidationTests : IDisposable
     }
 
     [Fact]
+    public async Task Invalid_value_prints_only_its_message_under_the_shipped_log_levels()
+    {
+        _fixture.Set("Logging:LogLevel:Default", "Information");
+        _fixture.Set("Logging:LogLevel:Microsoft", "Warning");
+        _fixture.Set("Cade:Agent:MaxTurns", 0);
+        var logs = new CapturingLoggerProvider();
+
+        var result = await _fixture.RunAsync(
+            _fixture.ValidArguments,
+            services =>
+            {
+                services.RemoveAll<ILoggerProvider>();
+                services.AddSingleton<ILoggerProvider>(logs);
+            });
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Equal("Cade:Agent:MaxTurns must be at least 1." + Environment.NewLine, result.Error);
+        Assert.Empty(logs.Entries);
+    }
+
+    [Fact]
     public async Task Several_invalid_values_are_all_reported()
     {
         _fixture.Set("Cade:Agent:MaxTurns", 0);
@@ -56,5 +82,30 @@ public sealed class OptionsValidationTests : IDisposable
         var result = await _fixture.RunAsync(_fixture.ValidArguments);
 
         Assert.Equal(0, result.ExitCode);
+    }
+
+    private sealed class CapturingLoggerProvider : ILoggerProvider
+    {
+        private readonly ConcurrentQueue<string> _entries = new();
+
+        public IReadOnlyCollection<string> Entries => _entries;
+
+        public ILogger CreateLogger(string categoryName) => new CapturingLogger(categoryName, _entries);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class CapturingLogger(string category, ConcurrentQueue<string> entries) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+                entries.Enqueue($"{logLevel} {category} {formatter(state, exception)}");
+        }
     }
 }

@@ -57,6 +57,7 @@ internal static class RunOnceHostExtensions
 
         try
         {
+            host.Services.GetService<IStartupValidator>()?.Validate();
             await host.StartAsync();
             var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
             var exitCode = await host.Services.GetRequiredService<RunOnceCommand>()
@@ -103,6 +104,10 @@ internal static class RunOnceHostExtensions
         catch (InvalidDataException exception)
         {
             return exception.InnerException is { } inner ? $"{exception.Message} {inner.Message}" : exception.Message;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return exception.Message;
         }
 
         builder.Configuration.AddEnvironmentVariables();

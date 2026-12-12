@@ -1,10 +1,15 @@
+using System.Runtime.Versioning;
 using Cade.Adapters.Local.Workspaces;
 using Cade.Application.Ports;
 using Cade.Application.Workspaces;
 using Cade.Domain.Workspaces;
 using Cade.Worker.CommandLine;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
+using Microsoft.Extensions.Configuration.Json;
+using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
@@ -56,6 +61,28 @@ public sealed class RunOnceCommandLineTests : IDisposable
         _fixture.WriteAppsettings("{ not json");
 
         var result = await _fixture.RunAsync(_fixture.ValidArguments);
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Contains("appsettings.json", result.Error);
+        Assert.Equal("", result.Out);
+        Assert.False(Directory.Exists(_fixture.DataRoot));
+    }
+
+    [Fact]
+    [SupportedOSPlatform("linux")]
+    public async Task Unreadable_appsettings_exits_3()
+    {
+        var path = Path.Combine(_fixture.ContentRoot, "appsettings.json");
+        File.SetUnixFileMode(path, UnixFileMode.None);
+        (int ExitCode, string Out, string Error) result;
+        try
+        {
+            result = await _fixture.RunAsync(_fixture.ValidArguments);
+        }
+        finally
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
 
         Assert.Equal(3, result.ExitCode);
         Assert.Contains("appsettings.json", result.Error);
@@ -182,9 +209,19 @@ public sealed class RunOnceCommandLineTests : IDisposable
         _fixture.WriteContentFile("appsettings.Production.json", """{ "Cade": { "Agent": { "MaxTurns": 7 } } }""");
         using var host = _fixture.Build(_fixture.ValidArguments, new CommandOutput(TextWriter.Null, TextWriter.Null));
 
-        var configuration = host.Services.GetRequiredService<IConfiguration>();
+        var configuration = (IConfigurationRoot)host.Services.GetRequiredService<IConfiguration>();
 
         Assert.Equal("30", configuration["Cade:Agent:MaxTurns"]);
+        var file = Assert.Single(configuration.Providers.OfType<JsonConfigurationProvider>());
+        Assert.Equal("appsettings.json", file.Source.Path);
+        Assert.Equal(_fixture.ContentRoot, Path.TrimEndingDirectorySeparator(((PhysicalFileProvider)file.Source.FileProvider!).Root));
+        Assert.Single(configuration.Providers.OfType<EnvironmentVariablesConfigurationProvider>());
+        Assert.Equal(
+            [typeof(JsonConfigurationProvider), typeof(EnvironmentVariablesConfigurationProvider)],
+            configuration.Providers
+                .Where(provider => provider is not MemoryConfigurationProvider)
+                .Select(provider => provider.GetType())
+                .ToArray());
     }
 
     [Fact]

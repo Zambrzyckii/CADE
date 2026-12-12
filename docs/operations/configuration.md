@@ -40,7 +40,7 @@ process environment variables follow, so a `Cade__...` variable wins over the fi
 `Host.CreateEmptyApplicationBuilder` in `src/Cade.Worker/Program.cs` creates a host without defaults, and
 `AddRunOnceCommand` in `src/Cade.Worker/CommandLine/RunOnceHostExtensions.cs` adds the two sources. It adds them only
 when the command line is valid, so a usage error never turns into a configuration error. A malformed
-`appsettings.json` makes the command exit with code 3 and print the message of the file provider.
+or unreadable `appsettings.json` makes the command exit with code 3 and print the message of the file provider.
 
 Each module reads its own section, through an extension method on `IServiceCollection`.
 
@@ -56,8 +56,9 @@ Each module reads its own section, through an extension method on `IServiceColle
 
 ## Validation
 
-Every section is validated when the host starts, before the task file is read. A bad value makes the command print the
-message on stderr and exit with code 3, and nothing else runs. When several values are bad, every message is printed.
+Every section is validated before the host starts, and so before the task file is read. A bad value makes the command
+print the message on stderr and exit with code 3, and nothing else runs. When several values are bad, every message is
+printed.
 
 | Key | Rule |
 |---|---|
@@ -168,4 +169,4 @@ On Windows `Load` throws `PlatformNotSupportedException`, because the mode check
 | `HarnessOptionsTests` | the relative harness path made absolute against a given current directory |
 | `SecretsFileStoreTests` | the file format, the three failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
 | `OptionsValidationTests` | one row for each rule of the validation table, which must exit with code 3 and name the key, and the case of several bad values |
-| `RunOnceCommandLineTests` | the retired-key check, a malformed `appsettings.json` and the two configuration sources |
+| `RunOnceCommandLineTests` | the retired-key check, a malformed or unreadable `appsettings.json` and the two configuration sources |

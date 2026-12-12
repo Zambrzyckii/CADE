@@ -173,10 +173,11 @@ them only through these extensions. Each extension binds and validates its own s
 The command line lives in `src/Cade.Worker/CommandLine`. `RunOnceArguments.TryParse` checks the arguments before any
 configuration is read, so a usage error always wins. `RunCommandAsync` does these steps in order.
 
-1. A usage error prints the usage line and returns 2. A malformed `appsettings.json` prints its message and returns 3.
+1. A usage error prints the usage line and returns 2. A malformed or unreadable `appsettings.json` prints its message
+   and returns 3.
 2. A retired configuration key prints its new name and returns 3.
-3. `IHost.StartAsync` validates the options and lets `ConsoleLifetime` take Ctrl+C and SIGTERM. A bad value prints its
-   message and returns 3.
+3. `IStartupValidator` validates the options before the host starts, so the host has nothing to log. A bad value prints
+   its message and returns 3. `IHost.StartAsync` then lets `ConsoleLifetime` take Ctrl+C and SIGTERM.
 4. `RunOnceCommand` runs with the `ApplicationStopping` token as its cancellation token and returns 0 or 1.
 5. Any other exception prints its message and returns 3. An exception that is not a `CadeException` is also logged with
    its stack trace.
@@ -191,7 +192,7 @@ the `outcome:`, `pull request:` and `record:` lines. The levels come from the `L
 |---|---|
 | The secrets file, the task file or a harness file is invalid, or Docker cannot name the image | `RunService.RunAsync` or `TaskFile.Read` throws, `RunCommandAsync` prints the message on stderr and exits with 3. No container, run id or record exists. |
 | The repository argument is not `<owner>/<name>` or the base branch is empty or has whitespace or control characters | `RepositoryId.Parse` or `BranchName.Parse` throws `InvalidInputException` before anything is created. `RunCommandAsync` prints the message on stderr and exits with 3. No container, run id or record exists. |
-| An option has a bad value, a retired key is set, or `appsettings.json` is malformed | The command prints the message on stderr and exits with 3 before the task file is read, see [Configuration](../operations/configuration.md) |
+| An option has a bad value, a retired key is set, or `appsettings.json` is malformed or unreadable | The command prints the message on stderr and exits with 3 before the task file is read, see [Configuration](../operations/configuration.md) |
 | Any exception of a step, such as a failed mirror fetch | The record has `OrchestratorError` and the message, with both tokens replaced by `***`. The workspace stays once it exists. |
 | Ctrl+C or SIGTERM while the command runs | `ConsoleLifetime` cancels the `ApplicationStopping` token that `RunOnceCommand` passes to `RunService.RunAsync`. `SandboxSession` removes the container, the record has `OrchestratorError` with `The operation was canceled.` and the command exits with 1. A cancel during the input checks (the image id) reaches `RunCommandAsync`, which exits with 3 and writes no record. The mirror fetch, the clone, the commit, the secret scan and the push take no token, so a cancel during the fetch or clone takes effect at the agent start. After the agent exits a cancel is ignored, and the outcome is the one the run would have had, unless the run reaches the pull request request. There the cancel stops the wait for GitHub's answer, the record has `OrchestratorError` with `A task was canceled.` and the command exits with 1, with the `agent/` branch pushed and a pull request that may still have been created. The run therefore stops only at the input checks, during the agent and at the pull request request. |
 | The remote refuses the push | `PushBranchAsync` throws `PushRejectedException`, so the record has `OrchestratorError` and the workspace stays |
