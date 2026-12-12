@@ -117,8 +117,8 @@ final line without a newline is yielded when the stream ends. A trailing `\r` st
 
 ## Configuration
 
-`DockerSandboxOptions` is the only public type of `Cade.Adapters.Docker`. `DockerSandboxRuntime` and its helpers are
-`internal`.
+`DockerSandboxOptions` and `DockerServiceCollectionExtensions` are the only public types of `Cade.Adapters.Docker`.
+`DockerSandboxRuntime` and its helpers are `internal`.
 
 | Option | Meaning |
 |---|---|

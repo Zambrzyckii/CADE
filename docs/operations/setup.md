@@ -122,7 +122,7 @@ record: /home/<user>/.local/share/cade/runs/document-agent-branches-202612101200
 | 0 | `PullRequestOpened` or `NoChanges` |
 | 1 | `AgentFailed`, `TimedOut`, `OrchestratorError`, `SecretDetected` or `Cancelled`, see [Overview](../architecture/overview.md) for each |
 | 2 | The options are missing, repeated or unknown |
-| 3 | An exception stopped the command, and its message is on stderr. Either an input check failed and nothing ran (the secrets file, the task file, the repository name, the harness files, Docker not naming the image, a configuration key that is retired, malformed or invalid, or an unreadable `appsettings.json`), or `IRunRecordStore.SaveAsync` failed after the run started, so a container may have run, a pull request may exist and `record.json` is missing |
+| 3 | An exception stopped the command, and its message is on stderr. Either an input check failed and nothing ran (the secrets file, the task file, the repository name, the harness files, which must sit in a git repository with a commit that contains them, the git `user.name` and `user.email`, Docker not naming the image, a configuration key that is retired, malformed or invalid, or an unreadable `appsettings.json`), or `IRunRecordStore.SaveAsync` failed after the run started, so a container may have run, a pull request may exist and `record.json` is missing |
 
 Ctrl+C, SIGTERM and SIGQUIT cancel the run. A cancel during the input checks (the image id) exits with 3 and writes no
 record. After that the run checks for a cancel before each step, and the agent stops when it comes. The mirror fetch,

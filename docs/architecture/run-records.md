@@ -199,7 +199,7 @@ and `RunDirectoryLayout.StderrFile`, and the directory is `RunDirectoryLayout.Di
 `<DataRoot>/runs/<runId>/`. `OpenAsync` creates the directory when it is missing and overwrites an existing file. Both
 files flush after each line.
 
-A run that fails in the input checks (secrets file, task file, harness files, image id) creates no directory and no
+A run that fails in the input checks (secrets file, task file, harness files and the git repository that holds them, git identity, image id) creates no directory and no
 record. In the record, `Runtime` is `docker`, `ClaudeVersion` is the version from the init line or else the tag of
 the image, or the whole image reference when it has no tag, and `Model` is the model from the init line or else the
 configured one. `Duration` is the time of the

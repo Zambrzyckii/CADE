@@ -2,8 +2,10 @@
 
 ## Purpose
 
-This page lists the problems met while building and running stage 0, each with its symptom and its fix. Every
-entry was met for real, and the fix is in the code or the scripts at this commit. The entries are grouped by area.
+This page lists the problems met while building and running stage 0, and the risks found in code review, each with its
+symptom and its fix. Most entries were met in real runs. A symptom that says "found in review" came from a code
+review, and a symptom that says "none yet" marks a risk that has not happened. The fix is in the code or the scripts
+at this commit unless the entry says otherwise. The entries are grouped by area.
 
 | Area | Entries |
 |---|---|
@@ -250,7 +252,10 @@ entry was met for real, and the fix is in the code or the scripts at this commit
   command reads the task file. A retired flat key such as `Cade__MaxBudgetUsd` prints the new name
   `Cade__Agent__MaxBudgetUsd`. A bad value prints the key and the rule, for example `Cade:Agent:MaxTurns must be at
   least 1.`. A malformed or unreadable `appsettings.json` prints its path. An invalid task file, repository name, base
-  branch, secrets file or harness file gives the same symptom, and so does Docker not naming the image.
+  branch or secrets file gives the same symptom. So does a harness that cannot be read, which means a missing prompt
+  template or project `CLAUDE.md`, a harness folder that is not inside a git repository, a repository with no
+  commits, or a harness folder that is not committed at `HEAD`. A missing git `user.name` or `user.email` and Docker
+  not naming the image give it too.
 - Fix: rename the variable or correct the value, or fix the input that the message names. The keys and rules are in
   [Configuration](configuration.md#validation), and the retired keys are in
   [Configuration](configuration.md#retired-keys).
@@ -288,8 +293,9 @@ entry was met for real, and the fix is in the code or the scripts at this commit
   `scripts/preflight.sh` printed `FAIL secrets file` and `FAIL secrets keys` while the worker loaded the file without error.
 - Cause: the script accepted only mode `600` or `400` and matched keys with a `grep` pattern that wanted `KEY=` at
   the start of the line, while `SecretsFileStore` rejects only group or other bits and `SecretsFileParser` trims and unquotes.
-- Fix: `scripts/lib/secrets.sh` holds `read_secret` and `is_private_file`, which follow `SecretsFileParser.Parse` and
-  `SecretsFileStore.Load`. `scripts/preflight.sh` uses both, and `scripts/scan-transcript.sh` uses only `read_secret`.
+- Fix: `scripts/lib/secrets.sh` holds `read_secret`, `repeated_secret_key` and `is_private_file`, which follow
+  `SecretsFileParser.Parse` and `SecretsFileStore.Load`. `scripts/preflight.sh` uses all three, and
+  `scripts/scan-transcript.sh` uses `read_secret` and `repeated_secret_key`.
   The same file now gives `ok` from the preflight and a normal load in the worker.
 
 ### Preflight fails on `secrets file` and `secrets keys`

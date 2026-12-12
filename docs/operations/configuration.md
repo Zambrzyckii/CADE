@@ -56,9 +56,16 @@ Each module reads its own section, through an extension method on `IServiceColle
 
 ## Validation
 
-Every section is validated before the host starts, and so before the task file is read. A bad value makes the command
-print the message on stderr and exit with code 3, and nothing else runs. When several values are bad, every message is
-printed.
+Every section is validated before the host starts, and so before the task file is read. A value that breaks a rule
+makes the command print the message on stderr and exit with code 3, and nothing else runs. When several values break
+a rule, every message is printed on one line, as in the output
+`Cade:Agent:MaxTurns must be at least 1.; Cade:Agent:MaxBudgetUsd must be above 0.`
+
+A value that cannot be converted to the type of its option, such as `abc` for `Cade:Agent:MaxTurns`, never reaches
+these rules. The command still exits with code 3 and creates no run directory. Stderr starts with
+`Failed to convert configuration value 'abc' at 'Cade:Agent:MaxTurns' to type 'System.Int32'.`, followed by a logged
+`fail:` entry, `The command failed with an unexpected error` and a stack trace. The rule messages of other options
+are not printed in that case.
 
 | Key | Rule |
 |---|---|
@@ -81,7 +88,7 @@ printed.
 
 Earlier versions of the worker read flat keys such as `Cade:MaxBudgetUsd`. The worker ignores a key it does not know,
 so an old override would silently leave the default in place. For that reason the command checks the configuration
-before the host starts. When a retired key has a value, in `appsettings.json` or as an environment variable, it prints
+before the host starts. When a retired key is set, even to an empty value, in `appsettings.json` or as an environment variable, it prints
 `configuration key 'Cade:<old>' was renamed to 'Cade:<new>', set Cade__<new with __> instead.` and exits with code 3.
 `RetiredConfigurationKeys` in `src/Cade.Worker/CommandLine/RetiredConfigurationKeys.cs` holds the table.
 
