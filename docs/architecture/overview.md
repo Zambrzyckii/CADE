@@ -78,8 +78,9 @@ harness read-only at `/harness`, and removes the container before it returns. Th
 [Sandbox runtime](sandbox-runtime.md), and the proxy that is the only way out is in [Egress proxy](egress-proxy.md).
 How the harness folder is used is in [Harness](harness.md).
 
-**Parser.** `StreamJsonParser` turns each stdout line into events, and the runner keeps the session, the result and the
-tool call count. See [Agent run](agent-run.md).
+**Parser.** `AgentRunner` hands each stdout line to `IAgentCli.ParseLine`. The Claude Code adapter implements it with
+`StreamJsonParser`, which turns the line into events, and the runner keeps the session, the result and the tool call
+count. See [Agent run](agent-run.md).
 
 **Commit, push and pull request.** These run only after the container is gone, because the agent can write the
 workspace's `.git`. `WorkspaceCommitter.CommitAll` makes the one commit, `CommitSecretScan.Find` checks it,

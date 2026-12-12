@@ -1,8 +1,10 @@
+using Cade.Domain.Agents;
+
 namespace Cade.Worker.Agent;
 
 public sealed record AgentRunResult(
     SessionStarted? Session,
-    RunFinished? Finished,
+    SessionFinished? Finished,
     int ToolCalls,
     long? ExitCode,
     bool TimedOut,

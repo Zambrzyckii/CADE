@@ -1,3 +1,4 @@
+using Cade.Adapters.ClaudeCode;
 using Cade.Worker.Agent;
 using Cade.Worker.Git;
 using Cade.Worker.Sandbox;
@@ -132,7 +133,7 @@ public sealed class AgentRunnerTests : IDisposable
             MemoryBytes: 536870912,
             Cpus: 1,
             Timeout: timeout ?? TimeSpan.FromSeconds(60));
-        var runner = new AgentRunner(new DockerSandboxRuntime(docker), options, TimeProvider.System);
+        var runner = new AgentRunner(new DockerSandboxRuntime(docker), new ClaudeCodeCli(), options, TimeProvider.System);
         Directory.CreateDirectory(Path.GetDirectoryName(FakeFile("script"))!);
         File.WriteAllText(FakeFile("script"), scenario);
 

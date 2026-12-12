@@ -9,13 +9,14 @@ Docker tests need on the machine.
 
 `tests/Cade.Tests` is one xUnit v3 project that runs on the Microsoft.Testing.Platform runner, which
 `global.json` selects. The test project is an executable, as the test project of Claushh. The folders mirror the
-folders of `src/Cade.Worker`, so `Sandbox/DockerSandboxRuntimeTests.cs` tests `src/Cade.Worker/Sandbox`. Six folders
+folders of `src/Cade.Worker`, so `Sandbox/DockerSandboxRuntimeTests.cs` tests `src/Cade.Worker/Sandbox`. Seven folders
 are the exceptions.
 
 | Folder | Tests |
 |---|---|
 | `Domain` | `src/Cade.Domain`, the identifiers, the task spec and the secret types. The tests need no file, no Docker and no network |
 | `Application` | `src/Cade.Application`. It holds `SecretScanPolicyTests` |
+| `Adapters/ClaudeCode` | `src/Cade.Adapters.ClaudeCode`. It holds `ClaudeCodeCliTests`, which cover the command line and the parser, and `RecordedRunTests`, which parse the recording in `Recordings/first-real-run.jsonl`. The test project copies `Adapters/ClaudeCode/Recordings/*.jsonl` to its output. Neither class needs Docker |
 | `Adapters/Local` | `src/Cade.Adapters.Local`. It holds `SecretsFileStoreTests`, which read secrets files from a temporary directory |
 | `Worker` | `src/Cade.Worker/CommandLine`. It holds `TaskFileTests`, which read task files from a temporary directory |
 | `Shared` | no worker code. It holds `SharedValuesTests` |

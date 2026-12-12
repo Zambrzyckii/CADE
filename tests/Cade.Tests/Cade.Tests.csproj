@@ -17,7 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="Agent/Recordings/*.jsonl" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Adapters/ClaudeCode/Recordings/*.jsonl" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

@@ -217,7 +217,7 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Symptom: found in review. `StreamJsonParser.Parse` threw `InvalidOperationException` for valid JSON with an escaped
   lone surrogate in a string, instead of returning no events.
 - Fix: the `catch` filter covers `JsonException`, `InvalidOperationException` and `ArgumentException`
-  (`src/Cade.Worker/Agent/StreamJsonParser.cs`), and the tests have two lone surrogate cases. One unreadable string
+  (`src/Cade.Adapters.ClaudeCode/StreamJsonParser.cs`), and the tests have two lone surrogate cases. One unreadable string
   now drops the whole line.
 
 ## Real runs

@@ -88,7 +88,7 @@ enum is written as its name, for example `"outcome": "NoChanges"`.
 | `Error` | The error message when the outcome is `OrchestratorError`, or `null`. For a kept workspace whose `.git` could not be renamed, it holds that failure, after an earlier message when there is one. `RunOnce` passes the message of an exception through `SecretSet.Redact`, which replaces every loaded secret value with `***`. It replaces longer values first, so a value that contains another is masked whole. It never holds a secret value |
 
 `SessionId`, `Subtype`, `IsError`, `NumTurns` and `TotalCostUsd` have the same meaning as the fields of
-`SessionStarted` and `RunFinished` in [Agent run](agent-run.md).
+`SessionStarted` and `SessionFinished` in [Agent run](agent-run.md).
 
 ### Outcomes
 

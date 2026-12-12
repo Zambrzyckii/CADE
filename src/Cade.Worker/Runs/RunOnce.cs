@@ -60,7 +60,7 @@ public sealed class RunOnce(RunOnceContext context)
         RunRecord Record(RunOutcome outcome, Uri? pullRequest = null, string? error = null) => new(
             runId.Value, p.Task.Id.Value, p.Repository.ToString(), p.BaseBranch.Value, workspace?.BaseCommit ?? "",
             p.Snapshot.RepoCommit, p.Snapshot.RepoDirty, p.Snapshot.HarnessTree, p.Snapshot.HarnessDirty,
-            agent?.Session?.ClaudeCodeVersion ?? ImageTag(context.Options.Image),
+            agent?.Session?.CliVersion ?? ImageTag(context.Options.Image),
             agent?.Session?.Model ?? context.Options.Model,
             p.ImageId, RuntimeName,
             agent?.Session?.SessionId, agent?.Finished?.Subtype, agent?.Finished?.IsError,
@@ -84,7 +84,7 @@ public sealed class RunOnce(RunOnceContext context)
                 ["task"] = p.Task.Body
             });
 
-            agent = await new AgentRunner(context.Runtime, AgentOptions(), context.Clock).RunAsync(
+            agent = await new AgentRunner(context.Runtime, new ClaudeCodeCli(), AgentOptions(), context.Clock).RunAsync(
                 new AgentRunRequest(
                     runId.Value, prompt, workspace, p.Secrets.Get(ClaudeCodeSecretKeys.OAuthToken).Value,
                     Path.Combine(runDirectory, TranscriptFile), Path.Combine(runDirectory, StderrFile)),

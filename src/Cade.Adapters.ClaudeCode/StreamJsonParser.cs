@@ -1,8 +1,9 @@
 using System.Text.Json;
+using Cade.Domain.Agents;
 
-namespace Cade.Worker.Agent;
+namespace Cade.Adapters.ClaudeCode;
 
-public static class StreamJsonParser
+internal static class StreamJsonParser
 {
     public static IReadOnlyList<AgentEvent> Parse(string line)
     {
@@ -78,7 +79,7 @@ public static class StreamJsonParser
 
         return
         [
-            new RunFinished(
+            new SessionFinished(
                 sessionId,
                 subtype,
                 isError,
