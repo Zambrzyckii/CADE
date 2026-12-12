@@ -10,7 +10,7 @@ internal sealed class RepositoryMirror(StorageLayout layout)
     private const string RemoteName = "origin";
     private const string Refspec = "+refs/heads/*:refs/heads/*";
 
-    public string EnsureUpToDate(RemoteUrl cloneUrl, RepositoryId repository)
+    public string EnsureUpToDate(RemoteUrl cloneUrl, RepositoryId repository, CancellationToken ct)
     {
         var path = layout.MirrorFor(repository);
         if (!Repository.IsValid(path))
@@ -25,7 +25,17 @@ internal sealed class RepositoryMirror(StorageLayout layout)
             repo.Network.Remotes.Add(RemoteName, cloneUrl.Value, Refspec);
         }
 
-        Commands.Fetch(repo, RemoteName, [Refspec], new FetchOptions { Prune = true }, null);
+        var options = new FetchOptions { Prune = true, OnTransferProgress = _ => !ct.IsCancellationRequested };
+        try
+        {
+            Commands.Fetch(repo, RemoteName, [Refspec], options, null);
+        }
+        catch (UserCancelledException) when (ct.IsCancellationRequested)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw;
+        }
+
         return path;
     }
 }

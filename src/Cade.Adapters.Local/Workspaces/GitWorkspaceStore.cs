@@ -10,8 +10,10 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
     public Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct) =>
         Task.Run(() =>
         {
-            var mirror = new RepositoryMirror(layout).EnsureUpToDate(request.Remote, request.Repository);
-            return WorkspaceCloner.Clone(mirror, layout.WorkspaceFor(request.Run), request.Base, request.Branch);
+            ct.ThrowIfCancellationRequested();
+            var mirror = new RepositoryMirror(layout).EnsureUpToDate(request.Remote, request.Repository, ct);
+            ct.ThrowIfCancellationRequested();
+            return WorkspaceCloner.Clone(mirror, layout.WorkspaceFor(request.Run), request.Base, request.Branch, ct);
         });
 
     public RetainedWorkspace Retain(Workspace workspace) => WorkspaceRetention.Retain(workspace);

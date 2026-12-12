@@ -46,6 +46,8 @@ internal sealed class RunScenario : IAsyncDisposable
     private string? _createFailure;
     private string? _hideFailure;
     private string? _deleteFailure;
+    private bool _cancelAfterCreate;
+    private CancellationTokenSource? _runCancellation;
     private bool _seedPublished;
     private ServiceProvider? _provider;
 
@@ -125,6 +127,12 @@ internal sealed class RunScenario : IAsyncDisposable
         return this;
     }
 
+    public RunScenario CancelledAfterTheWorkspaceIsCreated()
+    {
+        _cancelAfterCreate = true;
+        return this;
+    }
+
     public RunScenario WithRuntime(ISandboxRuntime runtime)
     {
         _runtime = runtime;
@@ -161,7 +169,9 @@ internal sealed class RunScenario : IAsyncDisposable
             RepositoryId.Parse(_repository),
             BranchName.Parse("main"));
 
-        var report = await _provider.GetRequiredService<RunService>().RunAsync(request, ct);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _runCancellation = cancellation;
+        var report = await _provider.GetRequiredService<RunService>().RunAsync(request, cancellation.Token);
 
         var record = JsonSerializer.Deserialize<RunRecordDocument>(
             File.ReadAllText(report.RecordLocation), RunRecordDocument.JsonOptions)!;
@@ -246,7 +256,11 @@ internal sealed class RunScenario : IAsyncDisposable
 
         services.AddSingleton<ICommitAuthorSource>(new FixedCommitAuthor(new CommitAuthor("Owner", "owner@example.invalid")));
         services.AddSingleton<IWorkspaceStore>(provider => new FailingWorkspaceStore(
-            ActivatorUtilities.CreateInstance<GitWorkspaceStore>(provider), _createFailure, _hideFailure, _deleteFailure));
+            ActivatorUtilities.CreateInstance<GitWorkspaceStore>(provider),
+            _createFailure,
+            _hideFailure,
+            _deleteFailure,
+            _cancelAfterCreate ? () => _runCancellation!.Cancel() : null));
         services.AddSingleton<IRunRecordStore>(
             provider => new RecordingRunRecordStore(ActivatorUtilities.CreateInstance<FileRunRecordStore>(provider), this));
         if (_runtime is not null)
@@ -283,10 +297,20 @@ internal sealed class RunScenario : IAsyncDisposable
     }
 
     private sealed class FailingWorkspaceStore(
-        IWorkspaceStore inner, string? createFailure, string? hideFailure, string? deleteFailure) : IWorkspaceStore
+        IWorkspaceStore inner, string? createFailure, string? hideFailure, string? deleteFailure, Action? afterCreate)
+        : IWorkspaceStore
     {
-        public Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct) =>
-            createFailure is null ? inner.CreateAsync(request, ct) : throw new InvalidOperationException(createFailure);
+        public async Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct)
+        {
+            if (createFailure is not null)
+            {
+                throw new InvalidOperationException(createFailure);
+            }
+
+            var workspace = await inner.CreateAsync(request, ct);
+            afterCreate?.Invoke();
+            return workspace;
+        }
 
         public RetainedWorkspace Retain(Workspace workspace) =>
             hideFailure is null

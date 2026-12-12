@@ -8,10 +8,13 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
 {
     private readonly TaskCompletionSource _firstLineSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<string> _removed = [];
+    private readonly List<string> _started = [];
 
     public string Name => "scripted";
 
     public IReadOnlyList<string> Removed => _removed;
+
+    public IReadOnlyList<string> Started => _started;
 
     public Task FirstLineSent => _firstLineSent.Task;
 
@@ -20,6 +23,7 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
 
     public Task StartAsync(SandboxSpec spec, CancellationToken ct)
     {
+        _started.Add(spec.Name.Value);
         var workspace = spec.Workspace.Value;
         switch (scenario)
         {

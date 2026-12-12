@@ -97,7 +97,7 @@ public sealed class RunScenarioTests
 
         var run = await scenario.RunTaskAsync();
 
-        Assert.Equal(RunOutcome.OrchestratorError, run.Outcome);
+        Assert.Equal(RunOutcome.SecretDetected, run.Outcome);
         Assert.Equal("secret found in commit: CLAUDE_CODE_OAUTH_TOKEN", run.Record.Error);
         Assert.Empty(scenario.Host.Created);
         Assert.False(run.RemoteHasAgentBranch);
@@ -151,7 +151,7 @@ public sealed class RunScenarioTests
 
         var run = await scenario.RunTaskAsync();
 
-        Assert.Equal(RunOutcome.OrchestratorError, run.Outcome);
+        Assert.Equal(RunOutcome.SecretDetected, run.Outcome);
         Assert.Equal(
             "secret found in commit: CLAUDE_CODE_OAUTH_TOKEN. Also could not hide the workspace git directory: disk says no",
             run.Record.Error);
@@ -183,9 +183,25 @@ public sealed class RunScenarioTests
         await cancellation.CancelAsync();
         var run = await running;
 
-        Assert.Equal(RunOutcome.OrchestratorError, run.Outcome);
+        Assert.Equal(RunOutcome.Cancelled, run.Outcome);
         Assert.Equal([SandboxName.Prefix + run.Record.RunId], scenario.Sandbox.Removed);
         Assert.Equal(WorkspaceState.KeptWithGitHidden, run.Workspace);
         Assert.Empty(scenario.Host.Created);
+    }
+
+    [Fact]
+    public async Task A_run_cancelled_between_steps_starts_no_further_step()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme().CancelledAfterTheWorkspaceIsCreated();
+
+        var run = await scenario.RunTaskAsync();
+
+        Assert.Equal(RunOutcome.Cancelled, run.Outcome);
+        Assert.Null(run.Record.Error);
+        Assert.Empty(scenario.Sandbox!.Started);
+        Assert.Empty(scenario.Sandbox.Removed);
+        Assert.Equal(WorkspaceState.KeptWithGitHidden, run.Workspace);
+        Assert.Empty(scenario.Host.Created);
+        Assert.False(run.RemoteHasAgentBranch);
     }
 }

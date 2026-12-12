@@ -28,12 +28,13 @@ flowchart LR
 ### Mirror
 
 The sandbox never reaches GitHub, so the worker first keeps a local copy of the repository and
-clones every workspace from it. `RepositoryMirror.EnsureUpToDate(cloneUrl, repository)` does this and returns the
+clones every workspace from it. `RepositoryMirror.EnsureUpToDate(cloneUrl, repository, ct)` does this and returns the
 path of the mirror, `<DataRoot>/mirrors/<owner>/<name>.git`. `StorageLayout.MirrorFor(repository)` builds that path.
 
 - When the mirror does not exist, it is created with `Repository.Init(path, isBare: true)` and gets the remote
   `origin` with `cloneUrl`.
-- Every call then fetches `origin` with `Prune` set, so a branch deleted upstream disappears from the mirror.
+- Every call then fetches `origin` with `Prune` set, so a branch deleted upstream disappears from the mirror. The fetch
+  stops when the token is cancelled, see [Cancellation](#cancellation).
 - The fetch refspec is `+refs/heads/*:refs/heads/*`. Upstream branches land directly in `refs/heads/*` of the
   mirror, and no `refs/remotes/*` namespace exists. A forced update upstream is accepted because of the leading `+`.
 
@@ -47,7 +48,8 @@ names its base branch explicitly.
 `CreateAsync(request, ct)` takes a `WorkspaceRequest` with the run id, the repository, the clone URL, the base branch
 and the `AgentBranch`. It updates the mirror and then calls `WorkspaceCloner.Clone`, which gives each run its own
 directory, `<DataRoot>/workspaces/<runId>` (`StorageLayout.WorkspaceFor(run)`). The git work runs on a thread-pool
-thread, and the method does not observe its cancellation token. `Clone` throws `InvalidOperationException` when the
+thread. The method checks its cancellation token before the mirror and before the clone, and both steps stop when it is
+cancelled, see [Cancellation](#cancellation). `Clone` throws `InvalidOperationException` when the
 directory already exists, so two runs never share a workspace. The result is a `Workspace` record with the
 `WorkspaceLocation`, the `AgentBranch` and the `CommitId` of the base commit.
 
@@ -64,7 +66,7 @@ throws, `RunFinalizer` keeps the outcome, adds `could not delete the workspace: 
 
 `Retain(workspace)` is for a workspace that stays on disk. It renames the workspace's `.git` entry to `.git.untrusted`
 (`WorkspaceRetention.HiddenGitName`) and returns a `RetainedWorkspace`. `RunFinalizer` calls it for every workspace it
-keeps, that is after `TimedOut`, `AgentFailed` and `OrchestratorError`, and for a workspace whose delete failed. A kept workspace is meant to be read by the
+keeps, that is after `TimedOut`, `AgentFailed`, `OrchestratorError`, `SecretDetected` and `Cancelled`, and for a workspace whose delete failed. A kept workspace is meant to be read by the
 owner, and a git command there would run the `core.fsmonitor`, `core.pager` or hook the agent wrote into `.git/config`.
 The rename removes only that most obvious trigger. The agent can plant a bare repository layout (`HEAD`, `objects/`,
 `refs/`, `config`) at the workspace root or in any folder, and host git discovers it and reads its config. The
@@ -204,7 +206,8 @@ never the value. `PushBranchStep` gets the target from `IRepositoryHost.PushTarg
    when any arrived.
 5. The temporary directory is deleted in a `finally` block.
 
-`PushBranchAsync` runs the synchronous push and returns a completed task. It does not observe its cancellation token.
+`PushBranchAsync` runs the synchronous push and returns a completed task. The push and the fetch into the temporary
+repository stop when the token is cancelled, see [Cancellation](#cancellation).
 
 The push never goes through the workspace's own repository, because the agent can write its `.git/config`. A
 `url.<base>.insteadOf` entry there would redirect the push, and the GitHub token with it, to another host. The
@@ -251,6 +254,21 @@ Both pull request calls build a new Octokit `GitHubClient` with the `cade` produ
 `OpenPullRequestStep` calls the find first and the create only when it returned `null`, so a rerun of a task stays on
 the same pull request, because the force push already updated its branch. The token is the owner's fine-grained token.
 
+## Cancellation
+
+The cancellation token of the run reaches the three network transfers of git. `GitWorkspaceStore.CreateAsync` checks it
+before the mirror fetch and before the clone, and `BranchPusher.Push` checks it before it creates the temporary
+repository. During a transfer, `RepositoryMirror`, `WorkspaceCloner` and `BranchPusher` set `OnTransferProgress` on the
+fetch options, and the pusher also sets `OnPushTransferProgress`. Each handler returns `false` once the token is
+cancelled, which tells libgit2 to abort the transfer. LibGit2Sharp reports that abort as `UserCancelledException`, and
+the three classes turn it into `OperationCanceledException` when the token is cancelled. `RunService` ends such a run
+with `Cancelled`. The commit and the secret scan take no token, since they are local and short.
+
+A cancel during the mirror fetch leaves the mirror as the fetch left it, and the next run fetches again. A cancel
+during the clone returns no workspace to the run. A cancel during the push leaves the temporary repository to the
+`finally` block of the pusher, and the remote may or may not have received the branch, so a rerun of the task forces
+the branch again.
+
 ## Failure modes
 
 | Situation | Result |
@@ -264,6 +282,7 @@ the same pull request, because the force push already updated its branch. The to
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `PushBranchAsync` throws `PushRejectedException` naming the reference and the message |
 | A branch is not under `agent/`, or is exactly `agent/` | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the temporary repository |
+| The token is cancelled during the mirror fetch, the clone or the push | The transfer stops and an `OperationCanceledException` reaches `RunService`, which ends the run with `Cancelled`, see [Cancellation](#cancellation) |
 | A run keeps its workspace | the top-level `.git` is renamed to `.git.untrusted`, which removes only the most obvious trigger. The agent can plant a bare repository layout at the root or in any folder, and host git reads its config. Never run git or open a git-aware tool anywhere in a kept workspace, because it would run the agent's `core.fsmonitor`, `core.pager` or hooks on the host |
 | The delete of a finished run's workspace fails | the outcome and the pull request stay, `error` of `record.json` starts with `could not delete the workspace: <message>`, and `Retain` renames the `.git` of the leftover workspace to `.git.untrusted` |
 | The rename of `.git` fails | `Retain` returns the message in `HideFailure`, the outcome is unchanged, `error` of `record.json` names the failure (after an earlier message, if there is one) and `RunOnceCommand` prints a warning on stderr with the workspace path |
@@ -280,6 +299,7 @@ the "everything else" category of [Testing](testing.md).
 | `Mirror_tracks_every_branch` | a second branch of the source appears in `refs/heads/` of the mirror |
 | `Workspace_starts_on_agent_branch_at_base_commit` | the branch is `agent/t1`, `HEAD` and `BaseCommit` equal the source's `main`, the files are checked out |
 | `Workspace_has_no_alternates` | the clone has no `objects/info/alternates` |
+| `Cancelled_token_creates_no_workspace` | `CreateAsync` with a cancelled token throws `OperationCanceledException` and creates neither the workspace nor the mirror |
 | `Create_throws_when_the_run_directory_exists` | a second `CreateAsync` with the same run id throws `InvalidOperationException` |
 | `Workspace_shares_no_object_files_with_the_mirror` | `find -links +1` over the workspace's objects prints nothing |
 | `Workspace_has_no_origin_remote` | the workspace has no remote |
@@ -296,6 +316,7 @@ the "everything else" category of [Testing](testing.md).
 | `Commit_rejects_core_worktree_in_the_workspace_config` | `core.worktree` makes `CommitChanges` throw `UntrustedWorkspaceException` and `agent/t1` stays at the base commit |
 | `Merge_head_written_by_the_agent_adds_no_parent` | a `.git/MERGE_HEAD` naming an agent commit does not become a second parent |
 | `Ignored_files_are_not_committed` | a file under an ignored `bin/` is left out and a plain file is committed |
+| `Cancelled_token_pushes_nothing` | a push with a cancelled token throws `OperationCanceledException` and the remote has no agent branch |
 | `Rejected_push_throws` | a `refs/heads/agent/t1.lock` file in the remote makes the push throw `PushRejectedException` |
 | `Agent_branch_is_force_pushed_to_a_local_bare_remote` | a push and a push after an amend both leave the remote branch at the workspace `HEAD` |
 | `HideAgentGit_renames_a_git_directory` | `Retain` reports `Hidden` with no failure, `.git` is gone and `.git.untrusted/HEAD` exists |

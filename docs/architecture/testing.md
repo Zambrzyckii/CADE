@@ -231,6 +231,7 @@ is a copy of the one in `Program.cs`, so a new module needs a line in both.
 | `AgentEditsTheReadme()`, `AgentChangesNothing()`, `AgentFails()`, `AgentNeverFinishes()`, `AgentCommitsTheClaudeToken()` | The agent scenarios `success`, `nochange`, `fail`, `hang` and `leak`. `AgentNeverFinishes` sets a timeout of one second, or the number of seconds it is given. In Docker each method commits `.cade-fake-script` to the seed |
 | `PullRequestIsAlreadyOpen(url)` | `FakeRepositoryHost` finds an open pull request with that URL |
 | `WorkspaceCannotBeCreated`, `WorkspaceCannotBeHidden`, `WorkspaceCannotBeDeleted` | The real `IWorkspaceStore` is wrapped in a decorator that fails only `CreateAsync`, `Retain` or `Discard` with the given message |
+| `CancelledAfterTheWorkspaceIsCreated` | The same decorator cancels the token source of the run right after `CreateAsync` returns, so the run is cancelled between two steps |
 | `WithRuntime`, `WithSecrets`, `ForRepository` | Used by `RunPreparationTests` to swap in `SpyRuntime`, write another secrets file or ask for another repository |
 | `Host`, `Sandbox`, `Remote` | `FakeRepositoryHost`, the `ScriptedSandboxRuntime` (`null` in Docker) and the bare remote |
 | `SavedRecord`, `SavedRecordLocation` | The `RunRecord` and the path that `IRunRecordStore.SaveAsync` received and returned |
@@ -240,8 +241,8 @@ is a copy of the one in `Program.cs`, so a new module needs a line in both.
 the same files into the workspace of the spec, `fake-change.txt` for `success` and `leak.txt` with the Claude token
 from the command environment for `leak`, and it yields the lines of `FakeClaude/success.jsonl` or `failure.jsonl`,
 which it reads through `RepositoryRoot`. It returns exit code 0, or 1 for `fail`. For `hang` it yields the first line,
-completes `FirstLineSent` and then waits until its token is cancelled. `Removed` lists the container names it was asked
-to remove. The scenario names are a copy of the script, so a new scenario in `fake-claude.sh` needs a case in this
+completes `FirstLineSent` and then waits until its token is cancelled. `Started` lists the container names it was asked to
+start and `Removed` lists those it was asked to remove. The scenario names are a copy of the script, so a new scenario in `fake-claude.sh` needs a case in this
 class.
 
 To add a scenario, add a method to `RunScenario` that changes one thing of the world, write the test in

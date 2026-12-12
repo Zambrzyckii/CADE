@@ -12,7 +12,7 @@ public sealed class ScanCommitStep(IWorkspaceGit git) : IRunStep
         var found = git.FindSecret(context.Workspace, commit, SecretScanPolicy.NeedlesFor(context.Prepared.Secrets));
         return Task.FromResult(
             found is { } needle
-                ? StepResult.Finish(RunOutcome.OrchestratorError, $"secret found in commit: {needle.Label}")
+                ? StepResult.Finish(RunOutcome.SecretDetected, $"secret found in commit: {needle.Label}")
                 : StepResult.Continue);
     }
 }

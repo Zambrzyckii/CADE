@@ -50,6 +50,20 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Cancelled_token_creates_no_workspace()
+    {
+        var layout = TestStorage.Under(_data.Path);
+        var request = TestStorage.RequestFor(_source.Path);
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _store.CreateAsync(request, cancellation.Token));
+
+        Assert.False(Directory.Exists(layout.WorkspaceFor(request.Run)));
+        Assert.False(Directory.Exists(layout.MirrorFor(request.Repository)));
+    }
+
+    [Fact]
     public async Task Workspace_has_no_alternates()
     {
         var ws = await CreateWorkspace();

@@ -78,7 +78,7 @@ public sealed class RunScenarioDockerTests
 
         var run = await scenario.RunTaskAsync();
 
-        Assert.Equal(RunOutcome.OrchestratorError, run.Outcome);
+        Assert.Equal(RunOutcome.SecretDetected, run.Outcome);
         var error = Assert.Single(scenario.SavedRecord!.Result.Errors);
         Assert.Contains("CLAUDE_CODE_OAUTH_TOKEN", error);
         Assert.DoesNotContain(RunScenario.ClaudeToken, error);

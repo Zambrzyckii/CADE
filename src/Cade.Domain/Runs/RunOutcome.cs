@@ -7,4 +7,6 @@ public enum RunOutcome
     AgentFailed,
     TimedOut,
     OrchestratorError,
+    SecretDetected,
+    Cancelled,
 }

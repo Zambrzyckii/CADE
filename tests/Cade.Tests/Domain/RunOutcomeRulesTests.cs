@@ -10,6 +10,8 @@ public sealed class RunOutcomeRulesTests
     [InlineData(RunOutcome.AgentFailed, false)]
     [InlineData(RunOutcome.TimedOut, false)]
     [InlineData(RunOutcome.OrchestratorError, false)]
+    [InlineData(RunOutcome.SecretDetected, false)]
+    [InlineData(RunOutcome.Cancelled, false)]
     public void Success_and_retention_are_opposite(RunOutcome outcome, bool success)
     {
         Assert.Equal(success, outcome.IsSuccess);

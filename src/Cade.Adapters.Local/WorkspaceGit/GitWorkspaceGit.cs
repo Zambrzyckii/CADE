@@ -23,7 +23,7 @@ internal sealed class GitWorkspaceGit : IWorkspaceGit
     public Task PushBranchAsync(Workspace workspace, RemoteTarget target, CancellationToken ct)
     {
         using var verified = VerifiedWorkspaceRepository.Open(workspace);
-        BranchPusher.Push(verified, workspace, target);
+        BranchPusher.Push(verified, workspace, target, ct);
         return Task.CompletedTask;
     }
 }

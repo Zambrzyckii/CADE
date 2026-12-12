@@ -19,6 +19,10 @@ public sealed class RunService(
         {
             await pipeline.RunAsync(context, ct);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            run.Finish(RunOutcome.Cancelled);
+        }
         catch (Exception exception)
         {
             Log.RunFailed(logger, prepared.Secrets.Redact(exception.ToString()));

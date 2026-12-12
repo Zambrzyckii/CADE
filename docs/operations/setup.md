@@ -120,27 +120,26 @@ record: /home/<user>/.local/share/cade/runs/document-agent-branches-202612101200
 | Exit code | Meaning |
 |---|---|
 | 0 | `PullRequestOpened` or `NoChanges` |
-| 1 | `AgentFailed`, `TimedOut` or `OrchestratorError`, see [Overview](../architecture/overview.md) for each |
+| 1 | `AgentFailed`, `TimedOut`, `OrchestratorError`, `SecretDetected` or `Cancelled`, see [Overview](../architecture/overview.md) for each |
 | 2 | The options are missing, repeated or unknown |
 | 3 | An exception stopped the command, and its message is on stderr. Either an input check failed and nothing ran (the secrets file, the task file, the repository name, the harness files, Docker not naming the image, a configuration key that is retired, malformed or invalid, or an unreadable `appsettings.json`), or `IRunRecordStore.SaveAsync` failed after the run started, so a container may have run, a pull request may exist and `record.json` is missing |
 
-Ctrl+C and SIGTERM cancel the run, but the run checks for a cancel at only three places. A cancel during the input
-checks (the image id) exits with 3 and writes no record. A cancel while the agent runs, or before it starts, removes the
-container `cade-run-<runId>`, hides the workspace's `.git` and writes a record with `OrchestratorError` and the message
-`The operation was canceled.`, then exits with 1. The mirror fetch and the clone take no token, so a cancel during them
-takes effect when the agent would start. After the agent exits, a cancel is ignored until the pull request request. A
-run that ends as `TimedOut`, `AgentFailed`, `NoChanges` or with a secret found ends as if no cancel had come. A run that
-reaches delivery still commits and pushes the `agent/` branch, and the cancel stops it only while it waits for GitHub
-to answer the pull request request. That writes a record with `OrchestratorError` and the message
-`A task was canceled.`, then exits with 1. The request may already have reached GitHub, so check the repository for a
-pull request on the branch. SIGKILL cannot be handled, and after it the container keeps running until you remove it
-with `docker rm -f cade-run-<runId>`. The same cases are in the failure modes table of
+Ctrl+C, SIGTERM and SIGQUIT cancel the run. A cancel during the input checks (the image id) exits with 3 and writes no
+record. After that the run checks for a cancel before each step, and the agent, the mirror fetch, the clone, the push
+and the pull request request stop as soon as it comes. The command removes the container `cade-run-<runId>` if one exists, hides the
+workspace's `.git` and writes a record with `Cancelled` and no error text, then exits with 1. The commit and the secret
+scan take no token, so a cancel during them takes effect before the next step. A run that has already ended as
+`TimedOut`, `AgentFailed`, `NoChanges` or `SecretDetected` when the cancel arrives keeps that outcome. A cancel while
+the run waits for GitHub to answer the pull request request ends as `Cancelled` with the `agent/` branch already pushed.
+The request may already have reached GitHub, so check the repository for a pull request on the branch. A worker that a
+script starts in the background ignores SIGINT and SIGQUIT, so stop it with SIGTERM. SIGKILL cannot be handled, and after it the container keeps running until you remove
+it with `docker rm -f cade-run-<runId>`. The same cases are in the failure modes table of
 [Overview](../architecture/overview.md).
 
 The run directory is `<DataRoot>/runs/<runId>/`, by default `~/.local/share/cade/runs/<runId>/`. It holds `record.json`,
 `transcript.jsonl` and `stderr.log`, described in [Run records](../architecture/run-records.md). The record is missing
-only when `IRunRecordStore.SaveAsync` itself fails, which exits with 3. A run that ends in `AgentFailed` or `TimedOut`
-keeps its workspace in `<DataRoot>/workspaces/<runId>/`, so you can look at what the agent left. An `OrchestratorError`
+only when `IRunRecordStore.SaveAsync` itself fails, which exits with 3. A run that ends in `AgentFailed`, `TimedOut`,
+`SecretDetected` or `Cancelled` keeps its workspace in `<DataRoot>/workspaces/<runId>/`, so you can look at what the agent left. An `OrchestratorError`
 keeps it only when the workspace already existed, so a failed mirror fetch or clone leaves none. A run that ended in
 `PullRequestOpened` or `NoChanges` deletes its workspace, and when that delete fails the outcome stays and the leftover
 workspace is kept like the others. Before it writes the record, the worker renames the workspace's top-level `.git`

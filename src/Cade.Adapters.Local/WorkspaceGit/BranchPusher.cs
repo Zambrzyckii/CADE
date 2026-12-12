@@ -11,8 +11,9 @@ internal static class BranchPusher
     private const string SourceName = "workspace";
     private const string TargetName = "origin";
 
-    public static void Push(VerifiedWorkspaceRepository verified, Workspace workspace, RemoteTarget target)
+    public static void Push(VerifiedWorkspaceRepository verified, Workspace workspace, RemoteTarget target, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var refspec = $"+refs/heads/{workspace.Branch.Value}:refs/heads/{workspace.Branch.Value}";
         var scratch = Directory.CreateTempSubdirectory("cade-push-");
         try
@@ -20,12 +21,14 @@ internal static class BranchPusher
             Repository.Init(scratch.FullName, isBare: true);
             using var repo = new Repository(scratch.FullName);
             repo.Network.Remotes.Add(SourceName, workspace.Location.Value);
-            Commands.Fetch(repo, SourceName, [refspec], new FetchOptions(), null);
+            var fetchOptions = new FetchOptions { OnTransferProgress = _ => !ct.IsCancellationRequested };
+            Commands.Fetch(repo, SourceName, [refspec], fetchOptions, null);
             var remote = repo.Network.Remotes.Add(TargetName, target.Url.Value);
             var rejections = new List<string>();
             var options = new PushOptions
             {
                 CredentialsProvider = CredentialsFor(target.Credentials),
+                OnPushTransferProgress = (_, _, _) => !ct.IsCancellationRequested,
                 OnPushStatusError = error => rejections.Add($"{error.Reference}: {error.Message}")
             };
             repo.Network.Push(remote, refspec, options);
@@ -33,6 +36,11 @@ internal static class BranchPusher
             {
                 throw new PushRejectedException($"The remote rejected the push ({string.Join(", ", rejections)}).");
             }
+        }
+        catch (UserCancelledException) when (ct.IsCancellationRequested)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw;
         }
         finally
         {

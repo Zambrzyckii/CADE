@@ -9,8 +9,8 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 |---|---|
 | Sandbox image | 6 |
 | Network and proxy | 6 |
-| Git and delivery | 8 |
-| Configuration and tests | 3 |
+| Git and delivery | 12 |
+| Configuration and tests | 4 |
 | Real runs | 6 |
 
 ## Sandbox image
@@ -204,6 +204,30 @@ entry was met for real, and the fix is in the code or the scripts at this commit
   `refs/heads/agent/<task id>.lock` file in the remote. The pull request was not requested.
 - Fix: remove the cause on the remote and run the task again. A rerun force pushes the same branch. The workspace is kept.
 
+### The run ends with a secret found message
+
+- Symptom: the outcome is `SecretDetected`, the command exits with 1 and `Error` of `record.json` is `secret found in
+  commit: <label>`. The label is the name of a secret key such as `CLAUDE_CODE_OAUTH_TOKEN`, or `sk-ant- pattern`. Nothing
+  was pushed and no pull request exists.
+- Cause: `ScanCommitStep` found the value of a loaded secret, or the text `sk-ant-`, in the content or in a path of
+  the single commit the worker made from the workspace.
+- Fix: none is needed for the run, because refusing is the intended result. The workspace is kept with `.git` renamed
+  to `.git.untrusted`. Read its files without running git, find what made the agent write the value, and run the task
+  again. The record names the label and never the value.
+
+### The run ends with Cancelled
+
+- Symptom: the outcome is `Cancelled`, the command exits with 1 and `error` of `record.json` is `null`. The container
+  `cade-run-<runId>` is gone and the workspace is kept with `.git` renamed to `.git.untrusted`.
+- Cause: Ctrl+C, SIGTERM or SIGQUIT reached the worker, and `ConsoleLifetime` cancelled the token of the run. No step
+  starts after the cancel, and the agent, the mirror fetch, the clone and the push stop while they work. A cancel that
+  arrives while the command still checks its input (the image id) exits with 3 and writes no record instead.
+- Fix: none is needed for the run. Run the task again when you want it. A run that was stopped while it waited for
+  GitHub to answer the pull request request has already pushed the `agent/` branch, and a pull request may exist.
+- A worker that a script starts in the background with `cmd &` ignores SIGINT and SIGQUIT, because a non-interactive
+  shell starts such a command with both signals ignored. Stop that worker with SIGTERM (`kill <pid>`) to get the
+  `Cancelled` record. SIGKILL leaves the container running, so remove it with `docker rm -f cade-run-<runId>`.
+
 ### `run-once` exits with 3 after a pull request was opened
 
 - Symptom: exit code 3 and a message on stderr, but a pull request exists and `record.json` is missing.
@@ -213,7 +237,7 @@ entry was met for real, and the fix is in the code or the scripts at this commit
   data root is writable. The workspace is gone after a pull request, because `RunFinalizer` deletes it before
   `IRunRecordStore.SaveAsync` runs, unless the delete failed. `transcript.jsonl` and `stderr.log` were written during
   the run, so `<DataRoot>/runs/<runId>/` may still hold them. Only a run that kept its workspace (`AgentFailed`,
-  `TimedOut` or `OrchestratorError`, or a run whose delete failed) has a directory left in
+  `TimedOut`, `OrchestratorError`, `SecretDetected` or `Cancelled`, or a run whose delete failed) has a directory left in
   `<DataRoot>/workspaces/<runId>/`. The exit codes are in [Setup](setup.md#run-one-task).
 
 ## Configuration and tests
@@ -221,11 +245,12 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 ### `run-once` exits with 3 before anything runs
 
 - Symptom: exit code 3, a message on stderr and no container, run directory or record.
-- Cause: a configuration problem, which the command finds before it reads the task file. The message names the
-  cause. A retired flat key such as `Cade__MaxBudgetUsd` prints the new name `Cade__Agent__MaxBudgetUsd`. A bad value
-  prints the key and the rule, for example `Cade:Agent:MaxTurns must be at least 1.`. A malformed or
-  unreadable `appsettings.json` prints its path.
-- Fix: rename the variable or correct the value. The keys and rules are in
+- Cause: an input check failed, and the message names the cause. A configuration problem is found first, before the
+  command reads the task file. A retired flat key such as `Cade__MaxBudgetUsd` prints the new name
+  `Cade__Agent__MaxBudgetUsd`. A bad value prints the key and the rule, for example `Cade:Agent:MaxTurns must be at
+  least 1.`. A malformed or unreadable `appsettings.json` prints its path. An invalid task file, repository name, base
+  branch, secrets file or harness file gives the same symptom, and so does Docker not naming the image.
+- Fix: rename the variable or correct the value, or fix the input that the message names. The keys and rules are in
   [Configuration](configuration.md#validation), and the retired keys are in
   [Configuration](configuration.md#retired-keys).
 

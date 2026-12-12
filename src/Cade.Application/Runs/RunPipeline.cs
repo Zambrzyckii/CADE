@@ -9,6 +9,7 @@ public sealed class RunPipeline(IEnumerable<IRunStep> steps, ILogger<RunPipeline
     {
         foreach (var step in steps)
         {
+            ct.ThrowIfCancellationRequested();
             var name = step.GetType().Name;
             Log.StepStarted(logger, name);
             var result = await step.ExecuteAsync(context, ct);

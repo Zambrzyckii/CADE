@@ -304,4 +304,20 @@ public sealed class GitWorkspaceGitTests : IDisposable
         await Assert.ThrowsAsync<PushRejectedException>(
             () => _git.PushBranchAsync(_workspace, Target(remote.Path), CancellationToken.None));
     }
+
+    [Fact]
+    public async Task Cancelled_token_pushes_nothing()
+    {
+        using var remote = TempRepo.Create(bare: true);
+        File.WriteAllText(FullPath("a.txt"), "a");
+        _git.CommitChanges(_workspace, TaskTitle.Parse("Add first file"), Author, When);
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => _git.PushBranchAsync(_workspace, Target(remote.Path), cancellation.Token));
+
+        using var remoteRepo = new Repository(remote.Path);
+        Assert.Null(remoteRepo.Branches["agent/t1"]);
+    }
 }

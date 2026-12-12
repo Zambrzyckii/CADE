@@ -41,6 +41,35 @@ public sealed class RunPipelineTests
         Assert.Null(context.Run.Outcome);
     }
 
+    [Fact]
+    public async Task Cancelled_token_stops_before_the_next_step()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var calls = new List<string>();
+        var pipeline = new RunPipeline(
+            [
+                new CancellingStep("first", calls, cancellation),
+                new RecordingStep("second", calls, StepResult.Finish(RunOutcome.PullRequestOpened)),
+            ],
+            NullLogger<RunPipeline>.Instance);
+        var context = new RunContext(SampleRun.NewRun(), SampleRun.Prepared());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pipeline.RunAsync(context, cancellation.Token));
+
+        Assert.Equal(["first"], calls);
+        Assert.Null(context.Run.Outcome);
+    }
+
+    private sealed class CancellingStep(string name, List<string> calls, CancellationTokenSource cancellation) : IRunStep
+    {
+        public async Task<StepResult> ExecuteAsync(RunContext context, CancellationToken ct)
+        {
+            calls.Add(name);
+            await cancellation.CancelAsync();
+            return StepResult.Continue;
+        }
+    }
+
     private sealed class RecordingStep(string name, List<string> calls, StepResult result) : IRunStep
     {
         public Task<StepResult> ExecuteAsync(RunContext context, CancellationToken ct)

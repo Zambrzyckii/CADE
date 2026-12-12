@@ -128,10 +128,12 @@ the file.
 
 | Entry | Added by |
 |---|---|
-| the message of an exception | `RunService`, when the pipeline throws. It adds the raw message and finishes the run with `OrchestratorError` |
-| `secret found in commit: <label>` | `ScanCommitStep`, when it finishes the run with `OrchestratorError` |
+| the message of an exception | `RunService`, when the pipeline throws anything but a cancel. It adds the raw message and finishes the run with `OrchestratorError` |
+| `secret found in commit: <label>` | `ScanCommitStep`, when it finishes the run with `SecretDetected` |
 | `could not hide the workspace git directory: <message>` | `RunFinalizer`, for a kept workspace whose `.git` could not be renamed. It comes after the entries that are already there |
 | `could not delete the workspace: <message>` | `RunFinalizer`, for a workspace that could not be removed. The outcome stays as it was, and the workspace is retained as a kept one, so a hide failure can follow this entry |
+
+A cancelled run adds no entry, so its `Error` is `null` unless the finalizer adds one of the two entries below.
 
 `RunFinalizer` is the one place that redacts. It passes every entry of the list through `SecretSet.Redact` before it
 builds the `RunResult`. `SecretSet.Redact` replaces every loaded secret value with `***`. It replaces longer values
@@ -168,10 +170,13 @@ So `["first.", "second"]` is written as `first. Also second`.
 | `AgentFailed` | The agent run ended in an error |
 | `TimedOut` | The agent did not finish within `TimeoutSeconds` and was stopped |
 | `OrchestratorError` | The worker itself failed, and the agent did not |
+| `SecretDetected` | The commit holds a secret value or an `sk-ant-` string, so nothing was pushed. `Error` names the label of the secret and never its value |
+| `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be hidden |
 
 `RunOutcomeRules` in `src/Cade.Domain/Runs/RunOutcomeRules.cs` adds two extension members. `IsSuccess` is true for
 `PullRequestOpened` and `NoChanges`, and `KeepsWorkspace` is true for every other outcome. `RunFinalizer` uses
-`KeepsWorkspace` to decide which workspaces to retain, and `RunOnceCommand` uses `IsSuccess` for the exit code. It prints the
+`KeepsWorkspace` to decide which workspaces to retain, and it also retains a workspace whose delete failed.
+`RunOnceCommand` uses `IsSuccess` for the exit code. It prints the
 warning about a kept workspace when `RunReport.RetainedWorkspace` says the `.git` entry is still present.
 
 ### Files of a run

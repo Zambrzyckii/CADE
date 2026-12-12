@@ -203,9 +203,9 @@ callback is the one the caller sees. After a timeout the run returns a `TimedOut
 the failure, so a removal failure is thrown then. A container whose creation was still in flight at the daemon when the
 removal arrived is not covered, and the name `cade-run-<RunId>` then shows it in `docker ps -a`.
 
-`RunOnceCommand` passes the `ApplicationStopping` token of the host, which `ConsoleLifetime` cancels on Ctrl+C and
-SIGTERM. The handlers of `ConsoleLifetime` keep the process alive, so the `finally` block above runs, the container is
-removed, `RunService` ends the run with `OrchestratorError` and `RunFinalizer` writes the record. The host stops its
+`RunOnceCommand` passes the `ApplicationStopping` token of the host, which `ConsoleLifetime` cancels on Ctrl+C,
+SIGTERM and SIGQUIT. The handlers of `ConsoleLifetime` keep the process alive, so the `finally` block above runs, the container is
+removed, `RunService` ends the run with `Cancelled` and `RunFinalizer` writes the record. The host stops its
 handlers when it is disposed, so a late signal never breaks the process.
 
 ## Configuration
