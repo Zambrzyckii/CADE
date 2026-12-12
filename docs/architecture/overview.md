@@ -65,8 +65,8 @@ in the owner and `_` in the owner.
 **Secrets.** `SecretsFileStore` in `src/Cade.Adapters.Local/Secrets` implements the port `ISecretStore`. It reads the
 keys that `Program.cs` registers from a file that only the owner can access and returns them as a `SecretSet`.
 `RunOnce` passes the set to `AgentRunner`, and `ClaudeCodeCli.BuildCommand` takes the Claude token from it with
-`ClaudeCodeSecretKeys.OAuthToken`. `GitHubRepositoryHost` takes the GitHub token with `GitHubSecretKeys.Token`. The Claude token goes
-into the sandbox environment, the GitHub token is used by the orchestrator only. See
+`ClaudeCodeSecretKeys.OAuthToken`. `GitHubRepositoryHost` takes the GitHub token with `GitHubSecretKeys.Token`. The
+Claude token goes into the sandbox environment, the GitHub token is used by the orchestrator only. See
 [Configuration](../operations/configuration.md) and [Setup](../operations/setup.md).
 
 **Mirror and workspace.** `GitWorkspaceStore` implements the port `IWorkspaceStore`. Its `CreateAsync` keeps a bare

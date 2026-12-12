@@ -47,9 +47,9 @@ public sealed class FileRunRecordStoreTests : IDisposable
     [Fact]
     public async Task Outcome_is_written_as_a_string()
     {
-        using var json = await SaveAndRead(SampleRun.Record(RunOutcome.NoChanges));
+        var path = await _store.SaveAsync(SampleRun.Record(RunOutcome.NoChanges), CancellationToken.None);
 
-        Assert.Equal("NoChanges", json.RootElement.GetProperty("outcome").GetString());
+        Assert.Contains("\"outcome\": \"NoChanges\"", await File.ReadAllTextAsync(path));
     }
 
     [Fact]
