@@ -99,6 +99,8 @@ indented, and an enum is written as its name, for example `"outcome": "NoChanges
 the order of the file, under the names of the properties of `RunRecordDocument`. The first letter is lower case in
 the file.
 
+The field `kind`, written right after `runId`, changes the format of `record.json`. A reader of the file must accept it.
+
 | Field | Taken from | Meaning |
 |---|---|---|
 | `RunId` | `Identity.Run` | The run id |
