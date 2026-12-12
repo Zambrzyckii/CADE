@@ -62,7 +62,7 @@ settings as the worker, so `Cade__Storage__SecretsFile` and `Cade__Storage__Data
 | `gh auth` | `gh auth status` exits 0 |
 | `disk` | at least 20 GB are free on the filesystem of the data root, measured on its nearest existing ancestor |
 | `secrets file` | the file exists and its mode has no group bit and no other bit, so `600`, `400` and `700` pass and `640` fails |
-| `secrets keys` | `CLAUDE_CODE_OAUTH_TOKEN` and `CADE_GITHUB_TOKEN` each have a non-empty value and no key is set on more than one line, read with the rules in [Configuration](configuration.md#secrets-file). A repeated key prints `FAIL secrets keys: <KEY> is set more than once`, as the worker rejects such a file too |
+| `secrets keys` | `CLAUDE_CODE_OAUTH_TOKEN` and `CADE_GITHUB_TOKEN` each have a non-empty value and no key is set on more than one line, read with the rules in [Configuration](configuration.md#secrets-file). A repeated registered key prints `FAIL secrets keys: <KEY> is set more than once`, and any other repeated key prints `FAIL secrets keys: lines <first> and <repeat> set the same key`, as the worker rejects such a file too |
 
 ## Start the proxy
 
@@ -169,7 +169,8 @@ exits with 0 otherwise. Each of these cases exits with 2 and prints its message 
 | The transcript exists and cannot be read | `cannot read <path>`, and the scan never reports such a file as clean |
 | The secrets file does not exist | `secrets file <path> does not exist`, which names only the path |
 | A key is missing or has an empty value | `secrets file <path> has no value for <KEY>` |
-| A key is set on more than one line | `secrets file <path> sets <KEY> more than once` |
+| `CLAUDE_CODE_OAUTH_TOKEN` or `CADE_GITHUB_TOKEN` is set on more than one line | `secrets file <path> sets <KEY> more than once` |
+| Any other key is set on more than one line | `secrets file <path> sets the same key on lines <first> and <repeat>` |
 
 It never prints a value.
 

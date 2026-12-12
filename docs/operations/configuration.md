@@ -143,25 +143,31 @@ The format is one `KEY=VALUE` per line.
 - A leading UTF-8 byte order mark is dropped.
 - Keys that were not registered are ignored, unless one of them is set on more than one line.
 - A key that is set on more than one line is an error, also when the values are equal or one of them is empty.
-  When several keys repeat, the message names the key of the earliest line that sets a key already set above it.
+  When several keys repeat, the message is about the earliest line that sets a key already set above it.
+  The message names the key only when it is `CLAUDE_CODE_OAUTH_TOKEN` or `CADE_GITHUB_TOKEN`. For any other key it
+  gives the two line numbers and never prints the key, because the file may hold text that is not a key name.
+  Lines are counted from 1 and every line counts, blank lines and comments too.
 
 `scripts/preflight.sh` and `scripts/scan-transcript.sh` read the file through `read_secret` and `repeated_secret_key`
-in `scripts/lib/secrets.sh`, which apply the same rules line by line. `repeated_secret_key` prints the repeated key
-and returns 0, and `read_secret` returns 3 for a key that is set on more than one line. A value that is missing or
+in `scripts/lib/secrets.sh`, which apply the same rules line by line. `repeated_secret_key <file> [<key>...]` returns 1
+and prints nothing when no key repeats. Otherwise it returns 0 and prints the first line and the repeating line, and
+adds the key only when it is one of the keys given after the file. The two scripts give the names in
+`CADE_SECRET_KEYS` of `deploy/cade.env`. `read_secret` returns 3 for a key that is set on more than one line. A value that is missing or
 empty counts as missing. The scripts and the worker accept and reject the same files, except for three differences.
 `scripts/scan-transcript.sh` does not check the file mode, so it reads a file that the worker rejects for a group or
 other permission bit. A lone carriage return inside a line ends the line for the worker and not for the scripts.
 Whitespace outside ASCII is trimmed by the worker, and by the scripts only when the locale counts it as space.
 `SecretsParsingAgreementTests` leaves the last two inputs out and does not test the mode.
 
-`Load` throws `InvalidInputException` when a check fails. The message names the file or the key and never a
-value.
+`Load` throws `InvalidInputException` when a check fails. The message names the file, a registered key or two
+line numbers, and never a value.
 
 | Check | Message names |
 |---|---|
 | The file does not exist | the path |
 | The file mode has any group or other bit set | the path, and tells to run `chmod 600` on it |
-| A key is set on more than one line | the path and the key |
+| `CLAUDE_CODE_OAUTH_TOKEN` or `CADE_GITHUB_TOKEN` is set on more than one line | the path and the key |
+| Any other key is set on more than one line | the path and the two line numbers, as `sets the same key on lines 1 and 3` |
 | `CLAUDE_CODE_OAUTH_TOKEN` or `CADE_GITHUB_TOKEN` is missing or empty | the path and the key |
 
 The mode rule is the same in `is_private_file` in `scripts/lib/secrets.sh`, which only `scripts/preflight.sh` calls.

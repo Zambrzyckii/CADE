@@ -19,6 +19,8 @@ public sealed class SecretsParsingAgreementTests : IDisposable
 
     private static readonly string[] Keys = ["A_KEY", "B_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CADE_GITHUB_TOKEN"];
 
+    private static readonly HashSet<string> RegisteredKeys = [ClaudeCodeSecretKeys.OAuthToken.Name, GitHubSecretKeys.Token.Name];
+
     private const string ShellScript = """
         . "$1/scripts/lib/secrets.sh"
         for ((i = 0; i < $3; i++)); do
@@ -27,7 +29,7 @@ public sealed class SecretsParsingAgreementTests : IDisposable
             out=$(read_secret "$file" "$key"); code=$?
             printf 'K %s %s %s %s\n' "$i" "$key" "$code" "$(printf '%s' "$out" | base64 -w0)"
           done
-          out=$(repeated_secret_key "$file"); code=$?
+          out=$(repeated_secret_key "$file" CLAUDE_CODE_OAUTH_TOKEN CADE_GITHUB_TOKEN); code=$?
           printf 'R %s %s %s\n' "$i" "$code" "$(printf '%s' "$out" | base64 -w0)"
         done
         """;
@@ -82,22 +84,27 @@ public sealed class SecretsParsingAgreementTests : IDisposable
             }
         }
 
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var repeated = pairs.Select(pair => pair.Key).FirstOrDefault(key => !seen.Add(key));
+        var firstLines = new Dictionary<string, int>(StringComparer.Ordinal);
+        var repeat = pairs.FirstOrDefault(entry => !firstLines.TryAdd(entry.Key, entry.Line));
+        var registered = repeat is not null && RegisteredKeys.Contains(repeat.Key);
         var helper = script.Repeated.TryGetValue(index, out var found) ? found : (Code: -1, Value: "<no output>");
-        var oracle = repeated is null ? (Code: 1, Value: "") : (Code: 0, Value: repeated);
+        var oracle = repeat is null
+            ? (Code: 1, Value: "")
+            : (Code: 0, Value: $"{firstLines[repeat.Key]} {repeat.Line}" + (registered ? $" {repeat.Key}" : ""));
         if (helper != oracle)
         {
             mismatches.Add(Describe(index, content, "repeated_secret_key", helper.Code, helper.Value, oracle.Code, oracle.Value));
         }
 
-        var expectedMessage = helper.Code == 0 ? $"Secrets file '{path}' sets {helper.Value} more than once." : "";
+        var expectedMessage = repeat is null ? ""
+            : registered ? $"Secrets file '{path}' sets {repeat.Key} more than once."
+            : $"Secrets file '{path}' sets the same key on lines {firstLines[repeat.Key]} and {repeat.Line}.";
         var thrown = RepeatedMessageOf(path);
         if (thrown != expectedMessage)
         {
             mismatches.Add(Describe(
                 index, content, "store message against repeated_secret_key",
-                helper.Code, expectedMessage, thrown.Length > 0 ? 0 : 1, thrown));
+                oracle.Code, expectedMessage, thrown.Length > 0 ? 0 : 1, thrown));
         }
     }
 
@@ -109,7 +116,8 @@ public sealed class SecretsParsingAgreementTests : IDisposable
             store.Load();
             return "";
         }
-        catch (InvalidInputException error) when (error.Message.EndsWith(" more than once.", StringComparison.Ordinal))
+        catch (InvalidInputException error) when (error.Message.EndsWith(" more than once.", StringComparison.Ordinal)
+            || error.Message.Contains("sets the same key on lines", StringComparison.Ordinal))
         {
             return error.Message;
         }

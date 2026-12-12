@@ -2,11 +2,13 @@ namespace Cade.Adapters.Local.Secrets;
 
 internal static class SecretsFileParser
 {
-    public static IReadOnlyList<KeyValuePair<string, string>> Parse(IEnumerable<string> lines)
+    public static IReadOnlyList<SecretsFileEntry> Parse(IEnumerable<string> lines)
     {
-        var pairs = new List<KeyValuePair<string, string>>();
+        var entries = new List<SecretsFileEntry>();
+        var number = 0;
         foreach (var raw in lines)
         {
+            number++;
             var line = raw.Trim();
             var separator = line.IndexOf('=');
             if (line.Length == 0 || line[0] == '#' || separator < 0)
@@ -14,10 +16,10 @@ internal static class SecretsFileParser
                 continue;
             }
 
-            pairs.Add(new(line[..separator].Trim(), Unquote(line[(separator + 1)..].Trim())));
+            entries.Add(new(number, line[..separator].Trim(), Unquote(line[(separator + 1)..].Trim())));
         }
 
-        return pairs;
+        return entries;
     }
 
     private static string Unquote(string value) =>

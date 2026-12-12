@@ -34,15 +34,22 @@ main() {
   fi
   load_shared_values
 
-  local secrets_file key value repeated
+  local secrets_file key value repeated first repeat repeated_key
+  local -a registered
   secrets_file=$(cade_secrets_file) || exit 1
   if [ ! -f "$secrets_file" ]; then
     echo "secrets file $secrets_file does not exist" >&2
     exit 2
   fi
 
-  if repeated=$(repeated_secret_key "$secrets_file"); then
-    echo "secrets file $secrets_file sets $repeated more than once" >&2
+  read -r -a registered <<<"$CADE_SECRET_KEYS"
+  if repeated=$(repeated_secret_key "$secrets_file" "${registered[@]}"); then
+    read -r first repeat repeated_key <<<"$repeated"
+    if [ -n "$repeated_key" ]; then
+      echo "secrets file $secrets_file sets $repeated_key more than once" >&2
+    else
+      echo "secrets file $secrets_file sets the same key on lines $first and $repeat" >&2
+    fi
     exit 2
   fi
 

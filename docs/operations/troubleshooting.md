@@ -296,8 +296,9 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 - Symptom: `scripts/preflight.sh` prints `FAIL secrets file` and `FAIL secrets keys`, because the file does not exist.
   A file with a group or other permission bit prints `FAIL secrets file` with its mode, and a key that is missing or
-  empty prints `FAIL secrets keys` with the key name. A key that is set on more than one line prints
-  `FAIL secrets keys: <KEY> is set more than once`, because the worker rejects such a file too.
+  empty prints `FAIL secrets keys` with the key name. A registered key that is set on more than one
+  line prints `FAIL secrets keys: <KEY> is set more than once`. Any other repeated key prints
+  `FAIL secrets keys: lines <first> and <repeat> set the same key`. The worker rejects such a file too.
 - Fix: create the secrets file with mode 600 and the two keys, each on one line, as described in [Setup](setup.md#secrets),
   then run the preflight again. Eight `ok` lines mean the PC is ready.
 

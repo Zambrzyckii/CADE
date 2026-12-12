@@ -34,13 +34,15 @@ trim() {
 }
 
 # _secret_pairs <file>
-# Prints each assignment of the file as the key, a NUL, the value and a NUL, in file order.
+# Prints each assignment of the file as its line number, a NUL, the key, a NUL, the value and a NUL, in file order.
+# Every line counts, as File.ReadLines yields them, so the numbers match SecretsFileEntry.Line.
 _secret_pairs() {
   local file=$1
-  local line key value first=1
+  local line key value first=1 number=0
   local bom=$'\xEF\xBB\xBF'
   # The test after || keeps a last line that has no trailing newline, as File.ReadLines does.
   while IFS= read -r line || [ -n "$line" ]; do
+    number=$((number + 1))
     # Same rule as File.ReadLines, which drops a leading UTF-8 byte order mark.
     if [ "$first" -eq 1 ]; then
       line=${line#"$bom"}
@@ -59,24 +61,34 @@ _secret_pairs() {
     if [ "${#value}" -ge 2 ] && [ "${value:0:1}" = '"' ] && [ "${value: -1}" = '"' ]; then
       value=${value:1:${#value}-2}
     fi
-    printf '%s\0%s\0' "$key" "$value"
+    printf '%s\0%s\0%s\0' "$number" "$key" "$value"
   done < "$file"
 }
 
-# repeated_secret_key <file>
-# Prints the key of the earliest line that sets a key already set on an earlier line and returns 0,
-# or prints nothing and returns 1 when no key repeats. Same rule as SecretsFileStore.Load.
+# repeated_secret_key <file> [<key>...]
+# Returns 1 and prints nothing when no key repeats. Otherwise it returns 0 and prints the line where the earliest
+# repeated key was first set and the earliest line that repeats it, as "<first> <repeat>". The key is added, as
+# "<first> <repeat> <KEY>", only when it is one of the given keys, so a key that was not given is never printed.
+# Same rule as SecretsFileStore.Load, which reports the same lines and names only a registered key.
 repeated_secret_key() {
   local file=$1
-  local key value
-  # Keys are kept between newlines, which a key cannot contain, so any text is safe as a key.
-  local seen=$'\n'
-  while IFS= read -r -d '' key && IFS= read -r -d '' value; do
-    if [[ $seen == *$'\n'"$key"$'\n'* ]]; then
-      printf '%s' "$key"
+  shift
+  local number key value i given
+  local seen_keys=() seen_lines=()
+  while IFS= read -r -d '' number && IFS= read -r -d '' key && IFS= read -r -d '' value; do
+    for i in "${!seen_keys[@]}"; do
+      [ "${seen_keys[i]}" = "$key" ] || continue
+      for given in "$@"; do
+        if [ "$given" = "$key" ]; then
+          printf '%s %s %s' "${seen_lines[i]}" "$number" "$key"
+          return 0
+        fi
+      done
+      printf '%s %s' "${seen_lines[i]}" "$number"
       return 0
-    fi
-    seen+=$key$'\n'
+    done
+    seen_keys+=("$key")
+    seen_lines+=("$number")
   done < <(_secret_pairs "$file")
   return 1
 }
@@ -86,8 +98,8 @@ repeated_secret_key() {
 # Returns 3 and prints nothing when the key is set on more than one line.
 read_secret() {
   local file=$1 wanted=$2
-  local key value result="" count=0
-  while IFS= read -r -d '' key && IFS= read -r -d '' value; do
+  local number key value result="" count=0
+  while IFS= read -r -d '' number && IFS= read -r -d '' key && IFS= read -r -d '' value; do
     if [ "$key" = "$wanted" ]; then
       count=$((count + 1))
       result=$value

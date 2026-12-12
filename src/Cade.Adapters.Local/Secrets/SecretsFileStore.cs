@@ -29,16 +29,28 @@ internal sealed class SecretsFileStore(string path, IEnumerable<RequiredSecret> 
                 $"Secrets file '{path}' is accessible by group or others. Run chmod 600 '{path}'.");
         }
 
-        var pairs = SecretsFileParser.Parse(File.ReadLines(path));
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var repeated = pairs.Select(pair => pair.Key).FirstOrDefault(key => !seen.Add(key));
-        if (repeated is not null)
-        {
-            throw new InvalidInputException($"Secrets file '{path}' sets {repeated} more than once.");
-        }
+        var entries = SecretsFileParser.Parse(File.ReadLines(path));
+        RejectRepeatedKey(entries);
 
-        var values = pairs.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        var values = entries.ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
         return new SecretSet(required.Select(item => new Secret(item.Key, Require(values, item.Key))));
+    }
+
+    private void RejectRepeatedKey(IReadOnlyList<SecretsFileEntry> entries)
+    {
+        var firstLines = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            if (firstLines.TryAdd(entry.Key, entry.Line))
+            {
+                continue;
+            }
+
+            throw new InvalidInputException(
+                required.Any(item => item.Key.Name == entry.Key)
+                    ? $"Secrets file '{path}' sets {entry.Key} more than once."
+                    : $"Secrets file '{path}' sets the same key on lines {firstLines[entry.Key]} and {entry.Line}.");
+        }
     }
 
     private string Require(Dictionary<string, string> values, SecretKey key) =>

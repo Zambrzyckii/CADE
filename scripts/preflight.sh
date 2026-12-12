@@ -76,13 +76,20 @@ check_secrets_file() {
 
 check_secrets_keys() {
   local secrets_file=$1
-  local key repeated missing=""
+  local key repeated first repeat repeated_key missing=""
+  local -a registered
   if [ ! -f "$secrets_file" ]; then
     check_fail "secrets keys" "$secrets_file does not exist"
     return
   fi
-  if repeated=$(repeated_secret_key "$secrets_file"); then
-    check_fail "secrets keys" "$repeated is set more than once"
+  read -r -a registered <<<"$CADE_SECRET_KEYS"
+  if repeated=$(repeated_secret_key "$secrets_file" "${registered[@]}"); then
+    read -r first repeat repeated_key <<<"$repeated"
+    if [ -n "$repeated_key" ]; then
+      check_fail "secrets keys" "$repeated_key is set more than once"
+    else
+      check_fail "secrets keys" "lines $first and $repeat set the same key"
+    fi
     return
   fi
   for key in $CADE_SECRET_KEYS; do
