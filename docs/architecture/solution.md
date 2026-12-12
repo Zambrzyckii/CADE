@@ -8,9 +8,10 @@ technology, and `Cade.Worker` is the host that references the core and the adapt
 in one place and lets a test check the dependency rules instead of review alone.
 
 `Cade.Domain` holds the value objects for task, repository, branch, commit and run identity, the commit author, the
-pull request draft, the workspace and its location, the task spec parser, the secret types, the agent telemetry and
-the agent version, the harness version, and the run outcome with its rules. The run record is also there, with its
-three parts `RunIdentity`, `RunProvenance` and `RunResult`.
+pull request draft, the workspace, its location and its retained state, the task spec parser, the secret types, the
+agent events with the agent telemetry and the agent version, the harness version, the domain exceptions, and the run
+outcome with its rules. The run record is also there, with its four parts `RunIdentity`, `RunProvenance`,
+`AgentTelemetry` and `RunResult`.
 `Cade.Application` holds the ports `IAgentCli`, `IRunOutput`, `IRunOutputStore`, `IRunRecordStore`, `ISandboxRuntime`,
 `ISecretStore`, `IWorkspaceStore`, `IWorkspaceGit`, `IHarness`, `ICommitAuthorSource` and `IRepositoryHost`. It also
 holds the agent runner, the sandbox session and spec, the delivery types with the secret scan policy and the pull
