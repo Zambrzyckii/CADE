@@ -289,8 +289,8 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Cause: the script accepted only mode `600` or `400` and matched keys with a `grep` pattern that wanted `KEY=` at
   the start of the line, while `SecretsFileStore` rejects only group or other bits and `SecretsFileParser` trims and unquotes.
 - Fix: `scripts/lib/secrets.sh` holds `read_secret` and `is_private_file`, which follow `SecretsFileParser.Parse` and
-  `SecretsFileStore.Load`. `scripts/preflight.sh` and `scripts/scan-transcript.sh` use them. The same file now gives `ok`
-  from the preflight and a normal load in the worker.
+  `SecretsFileStore.Load`. `scripts/preflight.sh` uses both, and `scripts/scan-transcript.sh` uses only `read_secret`.
+  The same file now gives `ok` from the preflight and a normal load in the worker.
 
 ### Preflight fails on `secrets file` and `secrets keys`
 

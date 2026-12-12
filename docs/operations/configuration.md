@@ -148,10 +148,11 @@ The format is one `KEY=VALUE` per line.
 `scripts/preflight.sh` and `scripts/scan-transcript.sh` read the file through `read_secret` and `repeated_secret_key`
 in `scripts/lib/secrets.sh`, which apply the same rules line by line. `repeated_secret_key` prints the repeated key
 and returns 0, and `read_secret` returns 3 for a key that is set on more than one line. A value that is missing or
-empty counts as missing. The scripts and the worker accept and reject the same files, except for two inputs that
-they read differently. A lone carriage return inside a line ends the line for the worker and not for the scripts.
+empty counts as missing. The scripts and the worker accept and reject the same files, except for three differences.
+`scripts/scan-transcript.sh` does not check the file mode, so it reads a file that the worker rejects for a group or
+other permission bit. A lone carriage return inside a line ends the line for the worker and not for the scripts.
 Whitespace outside ASCII is trimmed by the worker, and by the scripts only when the locale counts it as space.
-`SecretsParsingAgreementTests` leaves both inputs out.
+`SecretsParsingAgreementTests` leaves the last two inputs out and does not test the mode.
 
 `Load` throws `InvalidInputException` when a check fails. The message names the file or the key and never a
 value.
@@ -163,8 +164,9 @@ value.
 | A key is set on more than one line | the path and the key |
 | `CLAUDE_CODE_OAUTH_TOKEN` or `CADE_GITHUB_TOKEN` is missing or empty | the path and the key |
 
-The mode rule is the same in `is_private_file` in `scripts/lib/secrets.sh`. It reads `stat -L -c %a` and requires a
-`0` in both the group and the other digit, so `700` passes and `640` fails. It is not a fixed `600`.
+The mode rule is the same in `is_private_file` in `scripts/lib/secrets.sh`, which only `scripts/preflight.sh` calls.
+It reads `stat -L -c %a` and requires a `0` in both the group and the other digit, so `700` passes and `640` fails.
+It is not a fixed `600`.
 
 On Windows `Load` throws `PlatformNotSupportedException`, because the mode check needs Unix permissions.
 
