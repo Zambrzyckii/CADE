@@ -28,7 +28,7 @@ of the second `ISecretStore`, the one that reads the database password file. The
 | `Cade.Adapters.Docker` | `DockerSandboxRuntime` behind `ISandboxRuntime`, with its container factory, output reader, proxy environment and `DockerSandboxOptions` |
 | `Cade.Adapters.Local` | `SecretsFileStore` behind `ISecretStore`, `FileRunOutputStore` behind `IRunOutputStore`, `FileRunRecordStore` behind `IRunRecordStore`, `GitWorkspaceStore` behind `IWorkspaceStore`, `GitWorkspaceGit` behind `IWorkspaceGit`, `GitHarness` behind `IHarness` and `GitConfigCommitAuthor` behind `ICommitAuthorSource`, and a second `SecretsFileStore` for the database password file, registered under the service key `SecretStores.Database` |
 | `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost`, its `GitHubOptions`, and the secret key of the GitHub token |
-| `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator`, the data source factory, `PostgresOptions`, the secret key of the database password and the migrations, see [Database](database.md) |
+| `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator`, the data source factory, `PostgresOptions`, the secret key of the database password, the migrations, the name maps for task states, task kinds and outbox types, and `OutboxPayloadCodec`, see [Database](database.md), [Task states](task-states.md) and [Outbox](outbox.md) |
 
 `Cade.Worker` is the composition root. `Program.cs` creates the host and calls the module extensions, and the folder
 `CommandLine` holds the `run-once` command, its arguments, its exit codes and `TaskFile`. The Worker holds no

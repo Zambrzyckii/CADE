@@ -16,6 +16,8 @@ turns tasks into pull requests.
 - [Git delivery](architecture/git-delivery.md)
 - [Run records](architecture/run-records.md)
 - [Database](architecture/database.md)
+- [Task states](architecture/task-states.md)
+- [Outbox](architecture/outbox.md)
 - [Testing](architecture/testing.md)
 
 ## Operations

@@ -23,14 +23,17 @@ the id with the time that `RunService` reads from its `TimeProvider`. The run id
 ### Task file
 
 `TaskFile.Read(path)` in `src/Cade.Worker/CommandLine/TaskFile.cs` reads a task and returns a `TaskSpec` with `Id`,
-`Title` and `Body`. The file name gives the id, and `TaskSpec.Parse` in `src/Cade.Domain/Tasks/TaskSpec.cs` checks the
+`Title`, `Body`, `Kind`, `Parent` and `DependsOn`. The file name gives the id, and `TaskSpec.Parse` in `src/Cade.Domain/Tasks/TaskSpec.cs` checks the
 text. A broken rule throws `InvalidInputException` with the message `Task file '<path>' is invalid, <rule>.`
 
 | Part | Rule |
 |---|---|
 | `Id` | The file name without `.md`. `TaskId` allows lowercase letters `a` to `z`, digits and single `-` between words, so `fix-login-page` is valid and `fix_login` or `fix--login` is not |
 | `Title` | The first line, written `# <Title>`. `TaskTitle` requires 3 to 8 words separated by single spaces, an uppercase first letter and no `.` at the end |
-| `Body` | The whole file. It must contain a line `## Goal` and a line `## Acceptance criteria` |
+| `Body` | The whole file. It must contain a line `## Goal`, a line `## Acceptance criteria` and a line `## Kind` |
+| `Kind` | The first non-empty line of the section `## Kind`, one of `spec`, `feature`, `fix` and `chore` |
+| `Parent` | The task id on the first non-empty line of the optional section `## Parent`, or none |
+| `DependsOn` | The task ids of the optional section `## Depends on`, one `- <task id>` line each, in file order. See [Task states](task-states.md#task-file-sections) |
 
 `TaskId` tests one character at a time and not with a regular expression that ends in `$`, which also matches before a
 trailing newline. A task id with a trailing newline is therefore refused. The id becomes part of the branch name and
@@ -273,6 +276,7 @@ None of these tests needs Docker or the network. The tests of the secret types, 
 | `Trailing_newline_is_rejected` | the id `fix-login\n` is refused |
 | `Invalid_titles_report_the_rule` | `TaskTitle.TryParse` returns the text of the broken rule |
 | `Missing_heading_is_named` | a task without `## Goal` or without `## Acceptance criteria` is refused with the heading in the message |
+| `Missing_kind_is_rejected` | a task without `## Kind` is refused with the heading in the message |
 | `Message_starts_with_the_source` | the message of `TaskSpec.Parse` begins with the source it was given |
 | `Harness_tree_matches_the_folder_tree_at_HEAD` | `Harness.Sha` equals `git rev-parse HEAD:harness`, `Repository.Sha` equals `HEAD` and both states are `Clean` |
 | `Harness_tree_is_unchanged_by_commits_outside_the_harness` | a commit outside `harness/` changes `Repository.Sha` and not `Harness.Sha` |

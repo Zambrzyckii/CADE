@@ -72,8 +72,9 @@ finalizer runs on every path once the run id exists, because it is fixed code an
 
 ### The parts
 
-**Task file.** A markdown file whose name is the task id and whose first line is the title. `TaskFile.Read` checks
-both before anything is created, and the id check is what keeps the branch name `agent/<id>` safe to use in a refspec.
+**Task file.** A markdown file whose name is the task id and whose first line is the title. It also holds a `## Kind`
+section, and may hold `## Parent` and `## Depends on`, see [Task states](task-states.md). `TaskFile.Read` checks
+all of them before anything is created, and the id check is what keeps the branch name `agent/<id>` safe to use in a refspec.
 See [Run records](run-records.md).
 
 **Input rules.** The identifiers a run starts from are value objects in `src/Cade.Domain`. `TaskId`, `TaskTitle`,

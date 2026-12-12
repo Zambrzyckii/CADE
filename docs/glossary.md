@@ -4,11 +4,13 @@
 |---|---|
 | Agent CLI | The command-line agent that works inside the sandbox. Claude Code today |
 | Agent ref | The branch `agent/<task-id>`. It is the only kind of ref the orchestrator pushes |
+| Attempt | One claim of a task by a worker. The number only grows, and idempotency keys contain it |
 | CADE | Controlled Agent Development Engine. The self-hosted harness in this repository that runs Claude Code in Docker sandboxes and turns tasks into pull requests |
 | Controller | The main Claude session that executes a plan and hands tasks to implementer and reviewer subagents |
 | Golden set | Past tasks with known success criteria, replayed to test harness changes |
 | Handoff | A file in which a run records its state for the next run or the reviewer |
 | Harness | Everything around the model that shapes its work. Prompts, skills, hooks, tools, verifiers, sandbox |
+| Idempotency key | The text `task/<task id>/attempt/<n>/<action type>`, plus `/<purpose>` when given, that makes an outbox action unique, so it is never written twice |
 | Mirror | The orchestrator's local bare copy of a target repository, fetched from GitHub. Workspaces are cloned from it |
 | Outcome | How a run ended. Every run that got past preparation has exactly one |
 | Policy gate | Deterministic rules applied to a run's diff before delivery |
@@ -25,4 +27,5 @@
 | Session | One agent CLI session inside a run, as the agent reports it. A run has at most one session in stage 0 |
 | Stage 0 | The walking skeleton. One task file goes through a sandbox to a pull request, with no queue and no policy gate |
 | Task file | A Markdown file that describes one task and is the input of stage 0. Its heading becomes the commit title |
+| Task kind | What a task is for, one of `spec`, `feature`, `fix` and `chore`. The task file names it in `## Kind` |
 | Workspace | The per-run clone of the target repository at the base commit, on the agent ref. The sandbox works in it |

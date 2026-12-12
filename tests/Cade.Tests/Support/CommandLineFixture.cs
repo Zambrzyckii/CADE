@@ -19,7 +19,7 @@ internal sealed class CommandLineFixture : IDisposable
     public const string RepositoryName = "test/sample";
 
     private const string ValidSecrets = "CLAUDE_CODE_OAUTH_TOKEN=test-claude-token\nCADE_GITHUB_TOKEN=test-github-token\n";
-    private const string ValidTask = "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n";
+    private const string ValidTask = "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
 
     private readonly TempDir _root = new();
     private readonly TempDir _config = new();

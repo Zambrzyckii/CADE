@@ -9,7 +9,7 @@ public sealed class TaskFileTests : IDisposable
 
     public void Dispose() => _dir.Dispose();
 
-    private string Write(string fileName, string title, string sections = "## Goal\nDo it.\n\n## Acceptance criteria\n- Done.\n")
+    private string Write(string fileName, string title, string sections = "## Goal\nDo it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n")
     {
         var path = Path.Combine(_dir.Path, fileName);
         File.WriteAllText(path, $"# {title}\n\n{sections}");

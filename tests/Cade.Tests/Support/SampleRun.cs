@@ -47,7 +47,7 @@ internal static class SampleRun
         new(Identity(), Provenance(), Agent(), Result(outcome, errors));
 
     public static TaskSpec Task() => TaskSpec.Parse(
-        TaskId.Parse("t1"), "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n", "sample");
+        TaskId.Parse("t1"), "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "sample");
 
     public static Workspace Workspace() => new(
         WorkspaceLocation.Parse("/tmp/cade-sample-workspace"), AgentBranch.Parse("agent/t1"), CommitId.Parse(BaseCommit));

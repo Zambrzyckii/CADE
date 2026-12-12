@@ -8,7 +8,7 @@ namespace Cade.Tests.Application;
 public sealed class PullRequestBodyTests
 {
     private static readonly TaskSpec Task = new(
-        TaskId.Parse("t1"), TaskTitle.Parse("Fix the login page"), "# Fix the login page\n\n## Goal\nDo it.\n");
+        TaskId.Parse("t1"), TaskTitle.Parse("Fix the login page"), "# Fix the login page\n\n## Goal\nDo it.\n", TaskKind.Chore, null, []);
 
     [Fact]
     public void Body_has_task_text_and_run_table()

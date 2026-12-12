@@ -32,7 +32,7 @@ internal sealed class RunScenario : IAsyncDisposable
     public const string ClaudeToken = "test-claude-token";
     public const string GitHubToken = "test-github-token";
 
-    private const string ValidTask = "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n";
+    private const string ValidTask = "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
     private const string ValidSecrets = $"CLAUDE_CODE_OAUTH_TOKEN={ClaudeToken}\nCADE_GITHUB_TOKEN={GitHubToken}\n";
 
     private readonly TempRepo _harnessRepo = TempRepo.Create();

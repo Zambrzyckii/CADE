@@ -125,7 +125,7 @@ public sealed class RunOnceCommandLineTests : IDisposable
     [Fact]
     public async Task Invalid_task_title_exits_3_and_starts_nothing()
     {
-        _fixture.WriteTask("# update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n");
+        _fixture.WriteTask("# update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n");
         var sandbox = new ScriptedSandboxRuntime("success");
 
         var result = await _fixture.RunAsync(_fixture.ValidArguments, services => services.AddSingleton<ISandboxRuntime>(sandbox));

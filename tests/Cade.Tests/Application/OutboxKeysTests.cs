@@ -1,0 +1,40 @@
+using Cade.Application.Outbox;
+
+namespace Cade.Tests.Application;
+
+public sealed class OutboxKeysTests
+{
+    [Fact]
+    public void Key_has_task_attempt_and_type()
+    {
+        Assert.Equal("task/42/attempt/1/push_branch", OutboxKeys.For(42, 1, OutboxActionType.PushBranch));
+    }
+
+    [Fact]
+    public void Key_with_purpose_appends_it()
+    {
+        Assert.Equal(
+            "task/42/attempt/2/post_comment/needs-human",
+            OutboxKeys.For(42, 2, OutboxActionType.PostComment, "needs-human"));
+    }
+
+    [Theory]
+    [InlineData("a/b")]
+    [InlineData("Upper")]
+    [InlineData("")]
+    public void Invalid_purpose_is_rejected(string purpose)
+    {
+        Assert.Throws<ArgumentException>(() => OutboxKeys.For(42, 1, OutboxActionType.PostComment, purpose));
+    }
+
+    [Fact]
+    public void Comment_marker_extends_the_cade_marker()
+    {
+        const string key = "task/42/attempt/1/post_comment";
+
+        var marker = OutboxMarker.ForKey(key);
+
+        Assert.Equal("<!-- cade key=" + key + " -->", marker);
+        Assert.StartsWith(OutboxMarker.Prefix, marker);
+    }
+}

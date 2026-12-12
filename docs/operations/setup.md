@@ -122,6 +122,38 @@ Leave both services running, because later steps start their sandboxes on `cade-
 them with `docker compose -f deploy/compose.yaml stop`. Do not use `down -v`, which deletes the access log volume and
 the database volume. What the proxy allows and how to read its log is in [Egress proxy](../architecture/egress-proxy.md).
 
+## Task file
+
+A task is one markdown file, and its name without `.md` is the task id. The id is lowercase words joined by `-`. The
+first line is the title, which has 3 to 8 words, starts with an uppercase letter and has no period at the end. Five
+sections are read, and `## Goal`, `## Acceptance criteria` and `## Kind` are required.
+
+```markdown
+# Add a health check endpoint
+
+## Goal
+Expose `/health` so the load balancer can probe the service.
+
+## Acceptance criteria
+- `GET /health` answers 200 with the body `ok`.
+
+## Kind
+feature
+
+## Parent
+add-health-spec
+
+## Depends on
+- add-liveness-flag
+- add-metrics-endpoint
+```
+
+`## Kind` holds one of `spec`, `feature`, `fix` and `chore`. `## Parent` holds one task id and `## Depends on` holds one
+`- <task id>` line per dependency. A task may not depend on itself, list a dependency twice, or depend on its parent.
+`run-once` checks these sections and otherwise ignores them. A file that breaks a rule makes the command exit with 3 and
+print the rule, see [Run records](../architecture/run-records.md#task-file). The files under `tasks/stage-0/` were
+written before `## Kind` existed, so `run-once` refuses them until the section is added to a copy.
+
 ## Run one task
 
 A run needs the pieces from the sections above. That means a passing `scripts/preflight.sh`, the images

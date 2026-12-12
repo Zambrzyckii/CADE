@@ -208,6 +208,14 @@ The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres
 `$HOME/.config/cade/postgres.env`, and it does not read `Cade:Storage:PostgresEnvFile`. Keep the default path unless you
 change both.
 
+### Names and payloads
+
+An enum crosses the database boundary only through the name maps in `src/Cade.Adapters.Postgres/Names/`, never through
+Dapper's enum mapping. `TaskStateNames`, `TaskKindNames` and `OutboxActionTypeNames` turn a value into its snake_case
+text and parse it back, so the text matches the `check` constraints above. `OutboxPayloadCodec` writes the `payload`
+column and reads it back through the `Parse` of each value object, see [Outbox](outbox.md) and
+[Task states](task-states.md). Nothing calls them yet.
+
 ## Failure modes
 
 | Situation | What happens |
@@ -224,6 +232,8 @@ change both.
 | Class | What it covers |
 |---|---|
 | `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store. It needs no database |
+| `NamesTests` | the round trip and the snake_case spelling of the name maps, and the error for an unknown name. It needs no database |
+| `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a `null` document and an unknown payload type. It needs no database |
 | `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a verdict before its proposal |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 

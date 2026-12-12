@@ -1,0 +1,123 @@
+# Task states
+
+## Purpose
+
+A task has a state, and the state says what CADE does with it next. This page lists the twelve states, the 30
+transitions between them, the task kinds and the rules for the task file sections that name a kind, a parent and
+dependencies. At this commit only the domain code and the name maps of the Postgres adapter exist. No code stores a
+state or moves a task yet.
+
+## How it works
+
+`TaskState` in `src/Cade.Domain/Tasks/TaskState.cs` is an enum, and `TaskTransitions` in the same folder is the only
+place that decides which change is allowed. The name is `TaskState` and not `TaskStatus`, because
+`System.Threading.Tasks.TaskStatus` is in the implicit usings.
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued
+    queued --> running
+    queued --> needs_human
+    queued --> closed
+    running --> verifying
+    running --> awaiting_answer
+    running --> needs_human
+    running --> queued
+    verifying --> reviewing
+    verifying --> fixing
+    verifying --> needs_human
+    verifying --> queued
+    reviewing --> gated
+    reviewing --> fixing
+    reviewing --> needs_human
+    reviewing --> queued
+    fixing --> verifying
+    fixing --> needs_human
+    fixing --> queued
+    gated --> delivering
+    gated --> awaiting_decision
+    gated --> needs_human
+    gated --> queued
+    awaiting_decision --> closed
+    awaiting_answer --> queued
+    awaiting_answer --> closed
+    delivering --> delivered
+    delivering --> needs_human
+    delivered --> closed
+    needs_human --> queued
+    needs_human --> closed
+    closed --> [*]
+```
+
+### Transitions
+
+`TaskTransitions.All` lists the pairs, `IsAllowed` tests one and `Ensure` throws `InvalidOperationException` with the
+message `Task state cannot change from <From> to <To>.` and the enum names. A wrong pair is a bug in the caller and not
+operator input, so it is not a `CadeException`.
+
+| From | Allowed next states | Who moves it |
+|---|---|---|
+| `queued` | `running`, `needs_human`, `closed` | the claim, a dependency closed without merge, the owner closing the issue |
+| `running` | `verifying`, `awaiting_answer`, `needs_human`, `queued` | the implement step, a question from the agent |
+| `verifying` | `reviewing`, `fixing`, `needs_human`, `queued` | the verifying step |
+| `reviewing` | `gated`, `fixing`, `needs_human`, `queued` | the reviewing step |
+| `fixing` | `verifying`, `needs_human`, `queued` | the fixing step |
+| `gated` | `delivering`, `awaiting_decision`, `needs_human`, `queued` | the gated step |
+| `awaiting_decision` | `closed` | the workflow patch comment |
+| `awaiting_answer` | `queued`, `closed` | an answer added to the spec, or the issue closed |
+| `delivering` | `delivered`, `needs_human` | the outbox dispatcher |
+| `delivered` | `closed` | the issue closed |
+| `needs_human` | `queued`, `closed` | `cade retry`, a retry comment, or a close |
+| `closed` | none | |
+
+Every leased state can also return to `queued`, which is what the reaper, a worker stop and an error before the agent
+started do, and can go to `needs_human` when the attempt limit is reached. A fix run ends in a commit that must be
+verified again, so `fixing` goes to `verifying` and not back to `running`.
+
+### Leased states
+
+A leased state is one in which a worker holds the task and runs a step. `TaskStateRules.Leased` lists them in order,
+`Running`, `Verifying`, `Reviewing`, `Fixing` and `Gated`, and `state.IsLeased` tests one. `Delivering` is not leased.
+The outbox dispatcher moves a delivering task on, not a worker.
+
+### Task kinds
+
+`TaskKind` has four values, `Spec`, `Feature`, `Fix` and `Chore`. The task file names the kind in a `## Kind` section.
+
+### Task file sections
+
+`TaskSpec.Parse` reads three sections besides the title, `## Goal` and `## Acceptance criteria`. A section runs up to the
+next line that starts with `## `, and its lines are trimmed. A broken rule throws `InvalidInputException` with the
+message `<source> is invalid, <rule>.`
+
+| Section | Rule |
+|---|---|
+| `## Kind` | Required. The first non-empty line is exactly `spec`, `feature`, `fix` or `chore`, otherwise `the kind must be one of spec, feature, fix, chore` |
+| `## Parent` | Optional. The first non-empty line is one task id, otherwise `the parent must be a task id` |
+| `## Depends on` | Optional. Every non-empty line is `- <task id>`, otherwise `each dependency must be a line '- <task id>'` |
+
+A dependency may not be listed twice (`dependency '<id>' is listed twice`), may not be the task itself
+(`a task cannot depend on itself`) and may not be the parent (`the parent cannot be a dependency`). `TaskSpec` keeps the
+result in `Kind`, `Parent` and `DependsOn`, and `Body` stays the whole file.
+
+### Names in the database
+
+`TaskStateNames` and `TaskKindNames` in `src/Cade.Adapters.Postgres/Names/` turn the enums into the snake_case text of
+the `status` and `kind` columns and back, for example `AwaitingDecision` and `awaiting_decision`. `Parse` throws
+`InvalidOperationException` that names an unknown value. The enums never cross the database boundary any other way, see
+[Database](database.md).
+
+### What the worker drives
+
+The worker that comes with the queue walks `running`, `verifying`, `reviewing`, `gated` and `delivering`. Its verifying,
+reviewing and gated steps pass at once. The states `fixing`, `awaiting_decision` and `awaiting_answer` are in the table
+so that later stages need no new transition, and no step moves a task into them yet.
+
+## Tests
+
+| Class | What it covers |
+|---|---|
+| `TaskStateRulesTests` | the leased states and their order, and that `Delivering` is not leased |
+| `TaskTransitionsTests` | the happy path, the fix loop, the way back to `queued` and `needs_human` from every leased state, a queued task going to `needs_human`, no skip from `running` to `delivering`, no way out of `closed`, the message of `Ensure` and the 30 pairs |
+| `TaskSpecTests` | the kind, parent and dependency rules above |
+| `NamesTests` | the round trip and the spelling of the name maps, and that the outbox type names equal the idempotency key names |
