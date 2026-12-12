@@ -61,5 +61,6 @@ internal static class SampleRun
         new ProjectInstructions("Sample."),
         Provenance().Harness,
         new HarnessLocation("/tmp/cade-sample-harness"),
-        new SandboxImage(ImageReference.Parse(image), "sha256:abc"));
+        new SandboxImage(ImageReference.Parse(image), "sha256:abc"),
+        new CommitAuthor("Owner", "owner@example.invalid"));
 }

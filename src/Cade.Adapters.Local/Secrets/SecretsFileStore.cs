@@ -29,7 +29,15 @@ internal sealed class SecretsFileStore(string path, IEnumerable<RequiredSecret> 
                 $"Secrets file '{path}' is accessible by group or others. Run chmod 600 '{path}'.");
         }
 
-        var values = SecretsFileParser.Parse(File.ReadLines(path));
+        var pairs = SecretsFileParser.Parse(File.ReadLines(path));
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var repeated = pairs.Select(pair => pair.Key).FirstOrDefault(key => !seen.Add(key));
+        if (repeated is not null)
+        {
+            throw new InvalidInputException($"Secrets file '{path}' sets {repeated} more than once.");
+        }
+
+        var values = pairs.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         return new SecretSet(required.Select(item => new Secret(item.Key, Require(values, item.Key))));
     }
 

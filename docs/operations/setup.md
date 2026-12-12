@@ -62,7 +62,7 @@ settings as the worker, so `Cade__Storage__SecretsFile` and `Cade__Storage__Data
 | `gh auth` | `gh auth status` exits 0 |
 | `disk` | at least 20 GB are free on the filesystem of the data root, measured on its nearest existing ancestor |
 | `secrets file` | the file exists and its mode has no group bit and no other bit, so `600`, `400` and `700` pass and `640` fails |
-| `secrets keys` | `CLAUDE_CODE_OAUTH_TOKEN` and `CADE_GITHUB_TOKEN` each have a non-empty value, read with the rules in [Configuration](configuration.md#secrets-file) |
+| `secrets keys` | `CLAUDE_CODE_OAUTH_TOKEN` and `CADE_GITHUB_TOKEN` each have a non-empty value and no key is set on more than one line, read with the rules in [Configuration](configuration.md#secrets-file). A repeated key prints `FAIL secrets keys: <KEY> is set more than once`, as the worker rejects such a file too |
 
 ## Start the proxy
 
@@ -156,10 +156,20 @@ rename fails, the worker prints `warning: the kept workspace '<path>' still has 
 failure is in `error` of `record.json`. Treat that workspace the same way.
 
 To check a transcript for a token before you publish it, run `scripts/scan-transcript.sh <file>`. It reads the secrets
-file with the same rules as the worker and honours `Cade__Storage__SecretsFile`. It prints `secret found: <KEY>` or
-`secret found: sk-ant- pattern` and exits with 1, and it prints `clean <file>` and exits with 0 otherwise. A wrong
-number of arguments prints the usage line, a transcript that does not exist prints `file <path> does not exist`, and
-a missing secrets file or an empty value prints a message that names the file and the key. All three exit with 2.
+file with the rules of the worker and honours `Cade__Storage__SecretsFile`. Two inputs are read differently, a lone
+carriage return inside a line and whitespace outside ASCII, see [Configuration](configuration.md#secrets-file). It
+prints `secret found: <KEY>` or `secret found: sk-ant- pattern` and exits with 1, and it prints `clean <file>` and
+exits with 0 otherwise. Each of these cases exits with 2 and prints its message on stderr.
+
+| Case | Message |
+|---|---|
+| A wrong number of arguments | the usage line |
+| The transcript does not exist | `file <path> does not exist` |
+| The transcript exists and cannot be read | `cannot read <path>`, and the scan never reports such a file as clean |
+| The secrets file does not exist | `secrets file <path> does not exist`, which names only the path |
+| A key is missing or has an empty value | `secrets file <path> has no value for <KEY>` |
+| A key is set on more than one line | `secrets file <path> sets <KEY> more than once` |
+
 It never prints a value.
 
 To measure the memory of a sandbox, start `scripts/sample-memory.sh <output-file> [container-name]` before the run.

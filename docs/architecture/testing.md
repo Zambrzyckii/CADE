@@ -21,7 +21,7 @@ projects under `src/`, so `Adapters/Local` tests `Cade.Adapters.Local` and `Appl
 | `Adapters/GitHub` | `src/Cade.Adapters.GitHub`. It holds `GitHubRepositoryHostTests`, which check the clone URL and the push target and need no Docker and no network |
 | `Adapters/Local` | `src/Cade.Adapters.Local`. It holds `SecretsFileStoreTests`, which read secrets files from a temporary directory, `FileRunOutputStoreTests`, which write a run directory below a temporary directory, `FileRunRecordStoreTests`, which write `record.json` there and read it back as JSON, `StorageLayoutTests`, which resolves paths from a fake environment, `HarnessOptionsTests`, which resolves a relative harness path against a given directory, `GitWorkspaceStoreTests` and `RepositoryMirrorTests`, which build mirrors and workspaces from a `TempRepo` below a temporary data root, `GitWorkspaceGitTests` and `WorkspaceGitTrustTests`, which commit, scan and push those workspaces, `GitHarnessTests`, which stamp and read a harness folder inside a `TempRepo`, and `GitConfigCommitAuthorTests`, which read the identity from the config of a `TempRepo` |
 | `Worker` | `src/Cade.Worker`. It holds `TaskFileTests`, `RunOnceArgumentsTests`, `RunOnceCommandLineTests`, `OptionsValidationTests` and `CompositionTests` |
-| `Shared` | It holds `SharedValuesTests` |
+| `Shared` | It holds `SharedValuesTests` and `SecretsParsingAgreementTests`. The second one writes 150 generated secrets files from a fixed seed, runs `read_secret` and `repeated_secret_key` of `scripts/lib/secrets.sh` on them in one `bash` process (it needs `bash` and `base64`), and compares each result with `SecretsFileParser` and `SecretsFileStore`. It leaves out a lone carriage return inside a line and whitespace outside ASCII |
 | `Architecture` | no worker code. It holds the solution rules, see below |
 
 ### Categories
@@ -232,7 +232,7 @@ is a copy of the one in `Program.cs`, so a new module needs a line in both.
 | `PullRequestIsAlreadyOpen(url)` | `FakeRepositoryHost` finds an open pull request with that URL |
 | `WorkspaceCannotBeCreated`, `WorkspaceCannotBeHidden`, `WorkspaceCannotBeDeleted` | The real `IWorkspaceStore` is wrapped in a decorator that fails only `CreateAsync`, `Retain` or `Discard` with the given message |
 | `CancelledAfterTheWorkspaceIsCreated` | The same decorator cancels the token source of the run right after `CreateAsync` returns, so the run is cancelled between two steps |
-| `WithRuntime`, `WithSecrets`, `ForRepository` | Used by `RunPreparationTests` to swap in `SpyRuntime`, write another secrets file or ask for another repository |
+| `WithRuntime`, `WithSecrets`, `ForRepository`, `GitIdentityIsMissing` | Used by `RunPreparationTests` to swap in `SpyRuntime`, write another secrets file, ask for another repository or make the commit author source throw `InvalidInputException` with the given message |
 | `Host`, `Sandbox`, `Remote` | `FakeRepositoryHost`, the `ScriptedSandboxRuntime` (`null` in Docker) and the bare remote |
 | `SavedRecord`, `SavedRecordLocation` | The `RunRecord` and the path that `IRunRecordStore.SaveAsync` received and returned |
 | `ScenarioResult` | The outcome, the pull request, the record as read back from `record.json`, a `WorkspaceState` of `Deleted`, `KeptWithGitHidden` or `KeptWithGitPresent`, and whether the remote has `agent/<task id>` |

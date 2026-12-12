@@ -143,4 +143,14 @@ public sealed class SecretsFileStoreTests : IDisposable
 
         Assert.Equal(2, secrets.All.Count);
     }
+
+    [Fact]
+    public void Repeated_key_is_rejected()
+    {
+        var path = Write("CLAUDE_CODE_OAUTH_TOKEN=a\nCADE_GITHUB_TOKEN=b\nCADE_GITHUB_TOKEN=c\n");
+
+        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Load());
+
+        Assert.Equal($"Secrets file '{path}' sets CADE_GITHUB_TOKEN more than once.", ex.Message);
+    }
 }

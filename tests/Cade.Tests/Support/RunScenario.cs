@@ -12,6 +12,7 @@ using Cade.Application;
 using Cade.Application.Ports;
 using Cade.Application.Runs;
 using Cade.Application.Workspaces;
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
@@ -47,6 +48,7 @@ internal sealed class RunScenario : IAsyncDisposable
     private string? _hideFailure;
     private string? _deleteFailure;
     private bool _cancelAfterCreate;
+    private string? _identityFailure;
     private CancellationTokenSource? _runCancellation;
     private bool _seedPublished;
     private ServiceProvider? _provider;
@@ -130,6 +132,12 @@ internal sealed class RunScenario : IAsyncDisposable
     public RunScenario CancelledAfterTheWorkspaceIsCreated()
     {
         _cancelAfterCreate = true;
+        return this;
+    }
+
+    public RunScenario GitIdentityIsMissing(string message)
+    {
+        _identityFailure = message;
         return this;
     }
 
@@ -254,7 +262,10 @@ internal sealed class RunScenario : IAsyncDisposable
             .AddGitHarness(configuration)
             .AddGitHubDelivery(configuration);
 
-        services.AddSingleton<ICommitAuthorSource>(new FixedCommitAuthor(new CommitAuthor("Owner", "owner@example.invalid")));
+        services.AddSingleton<ICommitAuthorSource>(
+            _identityFailure is null
+                ? new FixedCommitAuthor(new CommitAuthor("Owner", "owner@example.invalid"))
+                : new MissingCommitAuthor(_identityFailure));
         services.AddSingleton<IWorkspaceStore>(provider => new FailingWorkspaceStore(
             ActivatorUtilities.CreateInstance<GitWorkspaceStore>(provider),
             _createFailure,
@@ -294,6 +305,11 @@ internal sealed class RunScenario : IAsyncDisposable
     {
         using var remote = new Repository(Remote.Path);
         return remote.Branches[AgentBranchName] is not null;
+    }
+
+    private sealed class MissingCommitAuthor(string message) : ICommitAuthorSource
+    {
+        public CommitAuthor Read() => throw new InvalidInputException(message);
     }
 
     private sealed class FailingWorkspaceStore(

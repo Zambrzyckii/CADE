@@ -76,9 +76,13 @@ check_secrets_file() {
 
 check_secrets_keys() {
   local secrets_file=$1
-  local key missing=""
+  local key repeated missing=""
   if [ ! -f "$secrets_file" ]; then
     check_fail "secrets keys" "$secrets_file does not exist"
+    return
+  fi
+  if repeated=$(repeated_secret_key "$secrets_file"); then
+    check_fail "secrets keys" "$repeated is set more than once"
     return
   fi
   for key in $CADE_SECRET_KEYS; do

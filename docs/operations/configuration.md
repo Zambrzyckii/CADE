@@ -140,12 +140,18 @@ The format is one `KEY=VALUE` per line.
 - Blank lines and lines that start with `#` are skipped, and so is a line without `=`.
 - The key is trimmed. The value is everything after the first `=`, trimmed, with one pair of surrounding double
   quotes removed.
-- Keys that were not registered are ignored.
-- When a key appears twice, the later line wins, also when the later value is empty.
+- A leading UTF-8 byte order mark is dropped.
+- Keys that were not registered are ignored, unless one of them is set on more than one line.
+- A key that is set on more than one line is an error, also when the values are equal or one of them is empty.
+  When several keys repeat, the message names the key of the earliest line that sets a key already set above it.
 
-`scripts/preflight.sh` and `scripts/scan-transcript.sh` read the file through `read_secret` in
-`scripts/lib/secrets.sh`, which applies the same rules line by line, so the scripts and the worker accept and reject
-the same files. A value that is missing or empty counts as missing.
+`scripts/preflight.sh` and `scripts/scan-transcript.sh` read the file through `read_secret` and `repeated_secret_key`
+in `scripts/lib/secrets.sh`, which apply the same rules line by line. `repeated_secret_key` prints the repeated key
+and returns 0, and `read_secret` returns 3 for a key that is set on more than one line. A value that is missing or
+empty counts as missing. The scripts and the worker accept and reject the same files, except for two inputs that
+they read differently. A lone carriage return inside a line ends the line for the worker and not for the scripts.
+Whitespace outside ASCII is trimmed by the worker, and by the scripts only when the locale counts it as space.
+`SecretsParsingAgreementTests` leaves both inputs out.
 
 `Load` throws `InvalidInputException` when a check fails. The message names the file or the key and never a
 value.
@@ -154,6 +160,7 @@ value.
 |---|---|
 | The file does not exist | the path |
 | The file mode has any group or other bit set | the path, and tells to run `chmod 600` on it |
+| A key is set on more than one line | the path and the key |
 | `CLAUDE_CODE_OAUTH_TOKEN` or `CADE_GITHUB_TOKEN` is missing or empty | the path and the key |
 
 The mode rule is the same in `is_private_file` in `scripts/lib/secrets.sh`. It reads `stat -L -c %a` and requires a
@@ -167,6 +174,6 @@ On Windows `Load` throws `PlatformNotSupportedException`, because the mode check
 |---|---|
 | `StorageLayoutTests` | the defaults from `HOME`, the XDG variables, explicit options and the error for a missing `HOME`, all with a fake environment dictionary |
 | `HarnessOptionsTests` | the relative harness path made absolute against a given current directory |
-| `SecretsFileStoreTests` | the file format, the three failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
+| `SecretsFileStoreTests` | the file format, the four failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
 | `OptionsValidationTests` | one row for each rule of the validation table, which must exit with code 3 and name the key, and the case of several bad values |
 | `RunOnceCommandLineTests` | the retired-key check, a malformed or unreadable `appsettings.json` and the two configuration sources |

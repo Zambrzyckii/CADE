@@ -166,8 +166,9 @@ opens the workspace in no other way.
    the tree and the parent list directly, not with `repo.Commit`, because `repo.Commit` reads repository state such
    as `.git/MERGE_HEAD` and would add a parent the agent wrote there.
 
-The message is the `TaskTitle` of the task. The author is a `CommitAuthor`, which `CommitChangesStep` gets from
-`ICommitAuthorSource.Read()` (`src/Cade.Application/Ports/ICommitAuthorSource.cs`) at the time of the commit.
+The message is the `TaskTitle` of the task. The author is a `CommitAuthor`, which `RunPreparation` reads through
+`ICommitAuthorSource.Read()` (`src/Cade.Application/Ports/ICommitAuthorSource.cs`) before the run starts, and
+`CommitChangesStep` takes it from `PreparedRun.Author`.
 `GitConfigCommitAuthor` in `src/Cade.Adapters.Local/Harness/` implements it. It discovers the repository that holds the
 harness folder with `Repository.Discover`, builds a signature from that repository's effective git config, local first
 and then global, and returns only its name and email. It throws `InvalidInputException` with `git user.name and
@@ -277,7 +278,7 @@ the branch again.
 | The agent replaces `.git` with a file or a symlink, sets `core.worktree`, adds alternates or `commondir`, or links an entry inside `.git` | `VerifiedWorkspaceRepository.Open` throws `UntrustedWorkspaceException`, so no member of `IWorkspaceGit` changes anything |
 | `CommitChanges` finds no difference from the base commit | it returns `null` and `HEAD` stays at the base commit |
 | The agent commits, deletes `agent/<taskId>` or checks out another branch | `CommitChanges` resets the branch to the base commit and commits once on it |
-| `user.name` or `user.email` is not set | `GitConfigCommitAuthor.Read` throws `InvalidInputException` when `CommitChangesStep` asks for the author |
+| `user.name` or `user.email` is not set | `GitConfigCommitAuthor.Read` throws `InvalidInputException` when `RunPreparation` reads the author, so the command exits with 3 before any container, run id or record exists |
 | The agent writes `.git/MERGE_HEAD` | the commit still has the base commit as its only parent |
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `PushBranchAsync` throws `PushRejectedException` naming the reference and the message |
 | A branch is not under `agent/`, or is exactly `agent/` | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push |

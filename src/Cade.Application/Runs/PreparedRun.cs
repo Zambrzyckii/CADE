@@ -1,6 +1,7 @@
 using Cade.Application.Prompts;
 using Cade.Application.Sandbox;
 using Cade.Domain.Harness;
+using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 
 namespace Cade.Application.Runs;
@@ -11,4 +12,5 @@ public sealed record PreparedRun(
     ProjectInstructions Instructions,
     HarnessVersion Harness,
     HarnessLocation HarnessLocation,
-    SandboxImage Image);
+    SandboxImage Image,
+    CommitAuthor Author);

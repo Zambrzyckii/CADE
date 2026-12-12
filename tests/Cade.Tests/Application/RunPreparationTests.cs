@@ -33,4 +33,18 @@ public sealed class RunPreparationTests
         Assert.Equal(0, _runtime.StartCalls);
         Assert.True(scenario.RunsIsEmpty);
     }
+
+    [Fact]
+    public async Task Missing_git_identity_fails_before_any_container_starts()
+    {
+        await using var scenario = RunScenario.InProcess()
+            .WithRuntime(_runtime)
+            .GitIdentityIsMissing("git user.name and user.email must be set");
+
+        var error = await Assert.ThrowsAsync<InvalidInputException>(() => scenario.RunTaskAsync());
+
+        Assert.Contains("user.name", error.Message);
+        Assert.Equal(0, _runtime.StartCalls);
+        Assert.True(scenario.RunsIsEmpty);
+    }
 }

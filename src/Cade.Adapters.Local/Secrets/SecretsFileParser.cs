@@ -2,9 +2,9 @@ namespace Cade.Adapters.Local.Secrets;
 
 internal static class SecretsFileParser
 {
-    public static IReadOnlyDictionary<string, string> Parse(IEnumerable<string> lines)
+    public static IReadOnlyList<KeyValuePair<string, string>> Parse(IEnumerable<string> lines)
     {
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        var pairs = new List<KeyValuePair<string, string>>();
         foreach (var raw in lines)
         {
             var line = raw.Trim();
@@ -14,10 +14,10 @@ internal static class SecretsFileParser
                 continue;
             }
 
-            values[line[..separator].Trim()] = Unquote(line[(separator + 1)..].Trim());
+            pairs.Add(new(line[..separator].Trim(), Unquote(line[(separator + 1)..].Trim())));
         }
 
-        return values;
+        return pairs;
     }
 
     private static string Unquote(string value) =>

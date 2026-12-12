@@ -5,7 +5,7 @@ using Microsoft.Extensions.Options;
 namespace Cade.Application.Runs;
 
 public sealed class RunPreparation(
-    ISecretStore secrets, IHarness harness, ISandboxRuntime runtime, IOptions<SandboxOptions> sandbox)
+    ISecretStore secrets, IHarness harness, ICommitAuthorSource authors, ISandboxRuntime runtime, IOptions<SandboxOptions> sandbox)
 {
     public async Task<PreparedRun> PrepareAsync(RunRequest request, CancellationToken ct)
     {
@@ -13,7 +13,8 @@ public sealed class RunPreparation(
         var instructions = harness.ReadProjectInstructions(request.Repository);
         var template = harness.ReadPromptTemplate();
         var version = harness.ReadVersion();
+        var author = authors.Read();
         var image = await runtime.ResolveImageAsync(ImageReference.Parse(sandbox.Value.Image), ct);
-        return new PreparedRun(loaded, template, instructions, version, harness.Location, image);
+        return new PreparedRun(loaded, template, instructions, version, harness.Location, image, author);
     }
 }

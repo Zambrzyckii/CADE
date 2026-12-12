@@ -43,8 +43,9 @@ repository and the base branch, and `RunPreparation` checks the rest. Nothing is
    and the secrets file are both invalid, the error about the task file is the one reported, because the secrets file
    is not read until the next step.
 2. `RunPreparation.PrepareAsync` loads the secrets file, loads `harness/projects/<project>/CLAUDE.md` and
-   `harness/prompts/task.md`, reads the harness version and asks the sandbox runtime for the image id. A failure here
-   throws and leaves no run id, no run directory and no record. It returns a `PreparedRun`.
+   `harness/prompts/task.md`, reads the harness version, reads the commit author through `ICommitAuthorSource` and
+   asks the sandbox runtime for the image id. A failure here throws and leaves no run id, no run directory and no
+   record, so a missing git identity fails before a container starts. It returns a `PreparedRun`, which holds the author.
 3. `RunService` creates the `Run` with `Run.Start`, which builds the run id from the task id and the time of its
    `TimeProvider`. It opens a log scope with the run id and the task id.
 4. `RunPipeline` checks the cancellation token before each step, runs the steps in order and stops at the first one that
@@ -59,7 +60,7 @@ repository and the base branch, and `RunPreparation` checks the rest. Nothing is
 |---|---|---|
 | `CreateWorkspaceStep` | `IRepositoryHost.CloneUrl`, `IWorkspaceStore.CreateAsync` | nothing, it attaches the workspace to the run |
 | `RunAgentStep` | `AgentRunner`, `PromptTemplate.Render` | `TimedOut`, or `AgentFailed` when the agent did not finish cleanly |
-| `CommitChangesStep` | `ICommitAuthorSource`, `IWorkspaceGit.CommitChanges`, `TimeProvider` | `NoChanges` when the tree equals the base |
+| `CommitChangesStep` | `IWorkspaceGit.CommitChanges` with `PreparedRun.Author`, `TimeProvider` | `NoChanges` when the tree equals the base |
 | `ScanCommitStep` | `SecretScanPolicy.NeedlesFor`, `IWorkspaceGit.FindSecret` | `SecretDetected` with `secret found in commit: <label>` |
 | `PushBranchStep` | `IRepositoryHost.PushTarget`, `IWorkspaceGit.PushBranchAsync` | nothing |
 | `OpenPullRequestStep` | `PullRequestBody`, `IRepositoryHost.FindOpenPullRequestAsync` and `CreatePullRequestAsync` | `PullRequestOpened` |
@@ -193,7 +194,7 @@ the `outcome:`, `pull request:` and `record:` lines. The levels come from the `L
 
 | Situation | Result |
 |---|---|
-| The secrets file, the task file or a harness file is invalid, or Docker cannot name the image | `RunService.RunAsync` or `TaskFile.Read` throws, `RunCommandAsync` prints the message on stderr and exits with 3. No container, run id or record exists. |
+| The secrets file, the task file or a harness file is invalid, the git identity is missing, or Docker cannot name the image | `RunService.RunAsync` or `TaskFile.Read` throws, `RunCommandAsync` prints the message on stderr and exits with 3. No container, run id or record exists. |
 | The repository argument is not `<owner>/<name>` or the base branch is empty or has whitespace or control characters | `RepositoryId.Parse` or `BranchName.Parse` throws `InvalidInputException` before anything is created. `RunCommandAsync` prints the message on stderr and exits with 3. No container, run id or record exists. |
 | An option has a bad value, a retired key is set, or `appsettings.json` is malformed or unreadable | The command prints the message on stderr and exits with 3 before the task file is read, see [Configuration](../operations/configuration.md) |
 | Any other exception of a step, such as a failed mirror fetch | The record has `OrchestratorError` and the message, with both tokens replaced by `***`. The workspace stays once it exists. |
