@@ -76,8 +76,9 @@ The shared build files `Directory.Build.props`, `Directory.Build.targets` and `D
 ### InternalsVisibleTo
 
 `Directory.Build.props` gives every project except `Cade.Tests` two `InternalsVisibleTo` entries, one for `Cade.Tests`
-and one for `Cade.Worker`. The first lets the tests reach `internal` types. The second is temporary. The Worker still
-uses Docker.DotNet and Octokit directly, and the entry goes away when that code lives in the adapters.
+and one for `Cade.Worker`. The first lets the tests reach `internal` types. The second is temporary. `Program.cs` uses
+Docker.DotNet directly and constructs the internal adapter classes by hand, and the entry goes away when that code
+lives in the adapters.
 
 ## Tests
 
