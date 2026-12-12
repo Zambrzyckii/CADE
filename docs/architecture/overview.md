@@ -35,7 +35,7 @@ anything. The numbers in the list below are the order of the code.
 2. It creates the run id and the run directory, fetches the mirror, clones the workspace and renders the prompt.
 3. It runs the agent and gets the transcript, the stderr file and an `AgentTelemetry`.
 4. It picks the outcome and, only for a clean finish, commits, scans, pushes and opens the pull request.
-5. It writes `record.json` and returns the record.
+5. It saves the record as `record.json` through `IRunRecordStore` and returns the record and the path of the file.
 
 ### The parts
 
@@ -86,11 +86,12 @@ tool call count. See [Agent run](agent-run.md).
 
 **Commit, push and pull request.** These run only after the container is gone, because the agent can write the
 workspace's `.git`. `IWorkspaceGit.CommitChanges` makes the one commit, `FindSecret` checks it,
-`PushBranchAsync` publishes `agent/<id>`. `IRepositoryHost` finds an open pull request for the branch or creates one, and returns its URL. See
-[Git delivery](git-delivery.md).
+`PushBranchAsync` publishes `agent/<id>`. `RunOnce` then asks `IRepositoryHost` for an open pull request for the branch
+and asks it to create one only when there is none. See [Git delivery](git-delivery.md).
 
-**Run record.** `RunRecordStore.Write` stores `record.json` in `<DataRoot>/runs/<runId>/`, next to `transcript.jsonl`
-and `stderr.log`. See [Run records](run-records.md).
+**Run record.** `RunOnce` builds a `RunRecord` of four parts and hands it to `IRunRecordStore.SaveAsync`.
+`FileRunRecordStore` stores it as `record.json` in `<DataRoot>/runs/<runId>/`, next to `transcript.jsonl` and
+`stderr.log`, and returns the path. See [Run records](run-records.md).
 
 ### Outcome
 
@@ -103,7 +104,7 @@ and `stderr.log`. See [Run records](run-records.md).
 | `CommitChanges` returns `null` | `NoChanges` | deleted |
 | `FindSecret` returns a needle | `OrchestratorError` with `secret found in commit: <label>`, nothing pushed | kept |
 | Push and pull request succeed | `PullRequestOpened` with the URL | deleted |
-| Any other exception after the run directory step starts, except a failed `RunRecordStore.Write` | `OrchestratorError` with the exception message | kept once it exists, so a failed mirror fetch or clone leaves none |
+| Any other exception after the run directory step starts, except a failed `IRunRecordStore.SaveAsync` | `OrchestratorError` with the exception message | kept once it exists, so a failed mirror fetch or clone leaves none |
 
 Before the record is written, `RunOnce` renames the top-level `.git` of every kept workspace to `.git.untrusted`. That
 removes only the most obvious trigger, because the agent can plant a bare repository layout anywhere in the
@@ -122,7 +123,7 @@ shows the output.
 | Any other exception after the run directory step starts, such as a failed mirror fetch | The record has `OrchestratorError` and the message, with both tokens replaced by `***`. The workspace stays once it exists. |
 | Ctrl+C or SIGTERM while the command runs | `Program` cancels the token passed to `ExecuteAsync`. `SandboxSession` removes the container, the record has `OrchestratorError` with `The operation was canceled.` and the command exits with 1. A cancel during the input checks (the image id) reaches `Program`, which exits with 3 and writes no record. The mirror fetch, the clone, the commit, the secret scan and the push take no token, so a cancel during the fetch or clone takes effect at the agent start. After the agent exits a cancel is ignored, and the outcome is the one the run would have had, unless the run reaches the pull request request. There the cancel stops the wait for GitHub's answer, the record has `OrchestratorError` with `A task was canceled.` and the command exits with 1, with the `agent/` branch pushed and a pull request that may still have been created. The run therefore stops only at the input checks, during the agent and at the pull request request. |
 | The remote refuses the push | `PushBranchAsync` throws `PushRejectedException`, so the record has `OrchestratorError` and the workspace stays |
-| `RunRecordStore.Write` throws (for example `IOException` or `UnauthorizedAccessException`) after the run started | It is the only exception that escapes `ExecuteAsync` after the run directory step starts. `Program` prints the message on stderr and exits with 3, although a container may have run and a pull request may exist. `record.json` is missing, so check `<DataRoot>/runs/<runId>/` and the remote |
+| `IRunRecordStore.SaveAsync` throws (for example `IOException` or `UnauthorizedAccessException`) after the run started | It is the only exception that escapes `ExecuteAsync` after the run directory step starts. `Program` prints the message on stderr and exits with 3, although a container may have run and a pull request may exist. `record.json` is missing, so check `<DataRoot>/runs/<runId>/` and the remote |
 
 ## Tests
 
@@ -138,7 +139,7 @@ because `FakeRepositoryHost` stands in for GitHub. Both classes share `RunOnceFi
 | `Invalid_task_title_fails_before_any_container_starts` | a one word title throws with the same result |
 | `Invalid_repository_fails_before_any_container_starts` | the repository `test/sample` followed by a newline throws `InvalidInputException` with the same result |
 | `Missing_project_harness_fails_before_any_container_starts` | a repository whose project has no `CLAUDE.md` throws with the same result |
-| `Fake_success_ends_with_a_pull_request_and_a_record` | the outcome is `PullRequestOpened`, one draft goes out with the agent branch and the base `main`, the remote has `agent/<id>` with one commit over `main` by the given author, `record.json` reads back equal, the transcript has 5 lines and the workspace is gone |
+| `Fake_success_ends_with_a_pull_request_and_a_record` | the outcome is `PullRequestOpened`, one draft goes out with the agent branch and the base `main`, the remote has `agent/<id>` with one commit over `main` by the given author, `record.json` reads back equal to the document of the record and lies at the returned path, the transcript has 5 lines and the workspace is gone |
 | `Agent_without_changes_opens_no_pull_request` | `NoChanges`, no draft, no agent branch on the remote, workspace deleted |
 | `Failed_agent_keeps_workspace_and_records_AgentFailed` | `AgentFailed` with exit code 1, no draft, `record.json` present, the workspace kept with `.git` renamed to `.git.untrusted` |
 | `Commit_with_a_secret_is_not_pushed` | `OrchestratorError` naming `CLAUDE_CODE_OAUTH_TOKEN` and not its value, no draft, nothing pushed, workspace kept with `.git` renamed to `.git.untrusted` |

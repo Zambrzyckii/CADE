@@ -8,17 +8,19 @@ technology, and `Cade.Worker` is the host that references the core and the adapt
 in one place and lets a test check the dependency rules instead of review alone.
 
 `Cade.Domain` holds the value objects for task, repository, branch, commit and run identity, the commit author, the
-workspace and its location, the task spec parser, the secret types, the agent telemetry and the harness version.
-`Cade.Application` holds the ports `IAgentCli`, `IRunOutput`, `IRunOutputStore`, `ISandboxRuntime`, `ISecretStore`,
-`IWorkspaceStore`, `IWorkspaceGit`, `IHarness`, `ICommitAuthorSource` and `IRepositoryHost`. It also holds the agent runner, the sandbox
-session and spec, the delivery types with the secret scan policy, and the prompt template. The adapters hold one
-technology each.
+pull request draft, the workspace and its location, the task spec parser, the secret types, the agent telemetry and
+the agent version, the harness version, and the run outcome with its rules. The run record is also there, with its
+three parts `RunIdentity`, `RunProvenance` and `RunResult`.
+`Cade.Application` holds the ports `IAgentCli`, `IRunOutput`, `IRunOutputStore`, `IRunRecordStore`, `ISandboxRuntime`,
+`ISecretStore`, `IWorkspaceStore`, `IWorkspaceGit`, `IHarness`, `ICommitAuthorSource` and `IRepositoryHost`. It also
+holds the agent runner, the sandbox session and spec, the delivery types with the secret scan policy and the pull
+request body, and the prompt template. The adapters hold one technology each.
 
 | Project | Implements |
 |---|---|
 | `Cade.Adapters.ClaudeCode` | the agent command and the stream parser behind `IAgentCli`, and the secret key of the Claude token |
 | `Cade.Adapters.Docker` | `DockerSandboxRuntime` behind `ISandboxRuntime` |
-| `Cade.Adapters.Local` | `SecretsFileStore`, `FileRunOutputStore`, `GitWorkspaceStore`, `GitWorkspaceGit`, `GitHarness` and `GitConfigCommitAuthor` |
+| `Cade.Adapters.Local` | `SecretsFileStore`, `FileRunOutputStore`, `FileRunRecordStore` behind `IRunRecordStore`, `GitWorkspaceStore`, `GitWorkspaceGit`, `GitHarness` and `GitConfigCommitAuthor` |
 | `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost`, its `GitHubOptions`, and the secret key of the GitHub token |
 
 The rest of today's code is still in `src/Cade.Worker`, and the other pages describe it there.

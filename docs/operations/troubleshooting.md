@@ -134,7 +134,8 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 - Symptom: a local push fails with `local push doesn't (yet) support pushing to non-bare repos`.
 - Fix: a push target on the local disk must be bare. `RunOnceTests` seeds a repository, clones it with
-  `IsBare = true` (`RunOnceTests.Run` in `tests/Cade.Tests/Runs/RunOnceTests.cs`) and gives the clone path to `FakeRepositoryHost`, which returns it as the clone URL and the push target.
+  `IsBare = true` (`RunOnceTests.Run` in `tests/Cade.Tests/Runs/RunOnceTests.cs`) and gives the clone path to
+  `FakeRepositoryHost`, which returns it as the clone URL and the push target.
 
 ### The verified opening accepted a `.git` that points to another repository
 
@@ -207,10 +208,10 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 
 - Symptom: exit code 3 and a message on stderr, but a pull request exists and `record.json` is missing.
 - Cause: exit 3 covers two cases, an input check that failed before anything ran and a failed write of the record
-  after the run (`RunRecordStore.Write`), so a container may have run.
+  after the run (`IRunRecordStore.SaveAsync`), so a container may have run.
 - Fix: read the message on stderr. For a failed record write, look at GitHub for the pull request and check that the
   data root is writable. The workspace is gone after a pull request, because `DeliverAsync` deletes it before
-  `RunRecordStore.Write` runs. `transcript.jsonl` and `stderr.log` were written during the run, so
+  `IRunRecordStore.SaveAsync` runs. `transcript.jsonl` and `stderr.log` were written during the run, so
   `<DataRoot>/runs/<runId>/` may still hold them. Only a run that kept its workspace (`AgentFailed`, `TimedOut` or
   `OrchestratorError`) has a directory left in `<DataRoot>/workspaces/<runId>/`. The exit codes are in
   [Setup](setup.md#run-one-task).

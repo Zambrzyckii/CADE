@@ -76,8 +76,8 @@ the agent left at `.git.untrusted` is deleted first, without following a link, a
 gets read, write and execute permission on it and on every directory inside it before the delete. A rename that still
 fails does not throw. `Retain` returns the exception message in `HideFailure`, and `GitMetadata` is `StillPresent`
 when `WorkspaceRetention.HasGitEntry` still answers yes or cannot decide, otherwise `Hidden`. `RunOnce` writes
-`could not hide the workspace git directory: <message>` to `Error` of the record, appended to the message that is
-already there. `Program` also prints a warning on stderr that names the workspace when a kept workspace still has a
+`could not hide the workspace git directory: <message>` to `RunResult.Errors`, after the messages that are already there.
+`record.json` joins them into its `error` field, see [Run records](run-records.md#errors). `Program` also prints a warning on stderr that names the workspace when a kept workspace still has a
 `.git` entry. `HasGitEntry` answers yes when the root cannot be searched, because it cannot see inside.
 
 #### Opening a workspace after the agent ran
@@ -184,7 +184,8 @@ added, because the old path already exists in the base commit. The scanner does 
 
 `GitWorkspaceGit.PushBranchAsync(workspace, target, ct)` publishes the agent branch. `RemoteTarget` holds a `RemoteUrl`
 and optional `RemoteCredentials`, a user name and a `Secret`. The `ToString` of the credentials shows the key name and
-never the value. `RunOnce` gets the target from `IRepositoryHost.PushTarget`. `BranchPusher.Push(verified, workspace, target)` does the work.
+never the value. `RunOnce` gets the target from `IRepositoryHost.PushTarget`.
+`BranchPusher.Push(verified, workspace, target)` does the work.
 
 1. `VerifiedWorkspaceRepository.Open(workspace)` runs first and its result is the argument of `Push`. The branch is an
    `AgentBranch`, so the type already guarantees that it starts with `agent/` and has at least one character after
@@ -229,6 +230,11 @@ the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/
 `BranchName`, the `TaskTitle` and the body. The host reads the token from the `SecretSet`
 at each call. The text of a `RemoteTarget` shows the secret as `CADE_GITHUB_TOKEN(***)`.
 
+The body is built by `PullRequestBody.Build(task, identity, provenance, agent)` in
+`src/Cade.Application/Delivery/PullRequestBody.cs`. It takes the `TaskSpec`, the `RunIdentity` and `RunProvenance` of
+the run and the `AgentTelemetry` of the agent. It takes no `RunResult`, so `RunOnce` can build it before the pull request
+exists. The rows of the table are in [Run records](run-records.md#pull-request-body).
+
 Both pull request calls build a new Octokit `GitHubClient` with the `cade` product header, the base address
 `GitHubOptions.ApiBaseUrl` and the token as credentials. Each awaits Octokit through `WaitAsync(ct)`.
 
@@ -255,7 +261,7 @@ request, because the force push already updated its branch. The token is the own
 | A branch is not under `agent/`, or is exactly `agent/` | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the temporary repository |
 | A run keeps its workspace | the top-level `.git` is renamed to `.git.untrusted`, which removes only the most obvious trigger. The agent can plant a bare repository layout at the root or in any folder, and host git reads its config. Never run git or open a git-aware tool anywhere in a kept workspace, because it would run the agent's `core.fsmonitor`, `core.pager` or hooks on the host |
-| The rename of `.git` fails | `Retain` returns the message in `HideFailure`, the outcome is unchanged, `Error` of the record names the failure (after an earlier message, if there is one) and `Program` prints a warning on stderr with the workspace path |
+| The rename of `.git` fails | `Retain` returns the message in `HideFailure`, the outcome is unchanged, `error` of `record.json` names the failure (after an earlier message, if there is one) and `Program` prints a warning on stderr with the workspace path |
 
 ## Tests
 

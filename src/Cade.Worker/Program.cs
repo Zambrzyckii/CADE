@@ -3,10 +3,12 @@ using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local.Harness;
+using Cade.Adapters.Local.Runs;
 using Cade.Adapters.Local.Secrets;
 using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Local.Workspaces;
+using Cade.Domain.Runs;
 using Cade.Worker.Config;
 using Cade.Worker.Runs;
 using Docker.DotNet;
@@ -70,12 +72,13 @@ try
         new DockerSandboxRuntime(docker, Options.Create(new DockerSandboxOptions { Network = options.Network, ProxyUrl = options.ProxyUrl })),
         new GitHubRepositoryHost(Options.Create(new GitHubOptions { CloneUrlTemplate = options.CloneUrlTemplate })),
         new GitConfigCommitAuthor(harnessLayout),
+        new FileRunRecordStore(new RunDirectoryLayout(layout.Runs)),
         TimeProvider.System);
 
-    var record = await new RunOnce(context).ExecuteAsync(request, cancellation.Token);
+    var (record, recordLocation) = await new RunOnce(context).ExecuteAsync(request, cancellation.Token);
 
-    var keptWorkspace = Path.Combine(layout.Workspaces, record.RunId);
-    if (record.Outcome is not (RunOutcome.PullRequestOpened or RunOutcome.NoChanges)
+    var keptWorkspace = Path.Combine(layout.Workspaces, record.Identity.Run.Value);
+    if (record.Result.Outcome.KeepsWorkspace
         && Directory.Exists(keptWorkspace)
         && WorkspaceRetention.HasGitEntry(keptWorkspace))
     {
@@ -83,14 +86,14 @@ try
             $"warning: the kept workspace '{keptWorkspace}' still has a .git entry. Never run git or open a git-aware tool there.");
     }
 
-    Console.WriteLine($"outcome: {record.Outcome}");
-    if (record.PullRequest is not null)
+    Console.WriteLine($"outcome: {record.Result.Outcome}");
+    if (record.Result.PullRequest is not null)
     {
-        Console.WriteLine($"pull request: {record.PullRequest}");
+        Console.WriteLine($"pull request: {record.Result.PullRequest}");
     }
 
-    Console.WriteLine($"record: {Path.Combine(layout.Runs, record.RunId, RunRecordStore.FileName)}");
-    return record.Outcome is RunOutcome.PullRequestOpened or RunOutcome.NoChanges ? 0 : 1;
+    Console.WriteLine($"record: {recordLocation}");
+    return record.Result.Outcome.IsSuccess ? 0 : 1;
 }
 catch (Exception exception)
 {

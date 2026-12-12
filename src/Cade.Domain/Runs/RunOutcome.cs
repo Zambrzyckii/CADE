@@ -1,4 +1,4 @@
-namespace Cade.Worker.Runs;
+namespace Cade.Domain.Runs;
 
 public enum RunOutcome
 {

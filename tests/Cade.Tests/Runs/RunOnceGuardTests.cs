@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local.Harness;
+using Cade.Adapters.Local.Runs;
 using Cade.Adapters.Local.Secrets;
 using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
@@ -10,6 +11,7 @@ using Cade.Application.Ports;
 using Cade.Application.Sandbox;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 using Cade.Worker.Config;
 using Cade.Worker.Runs;
 
@@ -68,6 +70,7 @@ internal sealed class RunOnceFixture : IDisposable
             runtime,
             Host,
             new FixedCommitAuthor(new CommitAuthor("Owner", "owner@example.invalid")),
+            new FileRunRecordStore(new RunDirectoryLayout(Layout.Runs)),
             new FixedClock(Now)));
     }
 
@@ -85,7 +88,7 @@ internal sealed class RunOnceFixture : IDisposable
 
     public void WriteTask(string content) => File.WriteAllText(TaskFilePath, content);
 
-    public string RunDirectory(RunRecord record) => Path.Combine(Layout.Runs, record.RunId);
+    public string RunDirectory(RunRecord record) => Path.Combine(Layout.Runs, record.Identity.Run.Value);
 
     public bool RunsIsEmpty() => !Directory.Exists(Layout.Runs) || Directory.GetFileSystemEntries(Layout.Runs).Length == 0;
 

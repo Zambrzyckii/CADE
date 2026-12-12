@@ -2,6 +2,7 @@ using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Local.Runs;
 using Cade.Application.Agents;
 using Cade.Application.Delivery;
+using Cade.Application.Ports;
 using Cade.Application.Prompts;
 using Cade.Application.Sandbox;
 using Cade.Application.Workspaces;
@@ -32,7 +33,7 @@ internal sealed class RunOnce(RunOnceContext context)
         HarnessVersion Version,
         string ImageId);
 
-    public async Task<RunRecord> ExecuteAsync(RunOnceRequest request, CancellationToken ct)
+    public async Task<(RunRecord Record, string RecordLocation)> ExecuteAsync(RunOnceRequest request, CancellationToken ct)
     {
         var secrets = context.SecretStore.Load();
         var task = TaskFile.Read(request.TaskFilePath);
@@ -47,26 +48,25 @@ internal sealed class RunOnce(RunOnceContext context)
             new Prepared(task, secrets, repository, baseBranch, projectInstructions, promptTemplate, version, image.Id), ct);
     }
 
-    private async Task<RunRecord> RunAsync(Prepared p, CancellationToken ct)
+    private async Task<(RunRecord Record, string RecordLocation)> RunAsync(Prepared p, CancellationToken ct)
     {
         var runId = RunId.For(p.Task.Id, context.Clock.GetUtcNow());
         var runDirectory = Path.Combine(context.Layout.Runs, runId.Value);
+        var cli = new ClaudeCodeCli();
         var startedAt = context.Clock.GetUtcNow();
         var started = context.Clock.GetTimestamp();
         Workspace? workspace = null;
         AgentTelemetry? agent = null;
 
         RunRecord Record(RunOutcome outcome, Uri? pullRequest = null, string? error = null) => new(
-            runId.Value, p.Task.Id.Value, p.Repository.ToString(), p.BaseBranch.Value, workspace?.BaseCommit.Value ?? "",
-            p.Version.Repository.Sha, p.Version.Repository.State == WorkingTreeState.Dirty,
-            p.Version.Harness.Sha, p.Version.Harness.State == WorkingTreeState.Dirty,
-            agent?.Session?.CliVersion ?? ImageTag(context.Options.Image),
-            agent?.Session?.Model ?? context.Options.Model,
-            p.ImageId, context.Runtime.Name,
-            agent?.Session?.SessionId, agent?.Finished?.Subtype, agent?.Finished?.IsError,
-            agent?.Finished?.NumTurns, agent?.Finished?.TotalCostUsd, agent?.ToolCalls ?? 0,
-            agent?.ExitCode, startedAt, context.Clock.GetElapsedTime(started),
-            outcome, pullRequest, error);
+            new RunIdentity(runId, p.Task.Id, p.Repository, p.BaseBranch, workspace?.BaseCommit),
+            new RunProvenance(
+                p.Version, p.ImageId, context.Runtime.Name,
+                new AgentVersion(cli.Name, agent?.Session?.CliVersion ?? ImageTag(context.Options.Image)),
+                agent?.Session?.Model ?? context.Options.Model),
+            agent,
+            new RunResult(
+                outcome, pullRequest, error is null ? [] : [error], startedAt, context.Clock.GetElapsedTime(started)));
 
         RunRecord record;
         try
@@ -77,7 +77,7 @@ internal sealed class RunOnce(RunOnceContext context)
                 new WorkspaceRequest(runId, p.Repository, context.RepositoryHost.CloneUrl(p.Repository), p.BaseBranch, branch), ct);
             var prompt = p.PromptTemplate.Render(new TaskPrompt(p.Repository, branch, p.ProjectInstructions, p.Task));
 
-            agent = await NewAgentRunner().RunAsync(
+            agent = await NewAgentRunner(cli).RunAsync(
                 new AgentRunRequest(
                     runId, prompt, workspace.Location, context.Harness.Location,
                     p.Secrets, ImageReference.Parse(context.Options.Image)),
@@ -91,13 +91,14 @@ internal sealed class RunOnce(RunOnceContext context)
         }
 
         record = RetainKeptWorkspace(workspace, record);
-        RunRecordStore.Write(runDirectory, record);
-        return record;
+        // A cancelled run must still leave its record.
+        var location = await context.Records.SaveAsync(record, CancellationToken.None);
+        return (record, location);
     }
 
     private RunRecord RetainKeptWorkspace(Workspace? workspace, RunRecord record)
     {
-        if (workspace is null || record.Outcome is RunOutcome.PullRequestOpened or RunOutcome.NoChanges)
+        if (workspace is null || !record.Result.Outcome.KeepsWorkspace)
         {
             return record;
         }
@@ -108,8 +109,7 @@ internal sealed class RunOnce(RunOnceContext context)
         }
 
         var failure = $"could not hide the workspace git directory: {message}";
-        var earlier = record.Error is { } error && error.EndsWith('.') ? error[..^1] : record.Error;
-        return record with { Error = string.IsNullOrEmpty(earlier) ? failure : $"{earlier}. Also {failure}" };
+        return record with { Result = record.Result with { Errors = [.. record.Result.Errors, failure] } };
     }
 
     private async Task<RunRecord> DeliverAsync(
@@ -140,7 +140,8 @@ internal sealed class RunOnce(RunOnceContext context)
         await context.Git.PushBranchAsync(workspace, context.RepositoryHost.PushTarget(p.Repository, p.Secrets), ct);
 
         var interim = record(RunOutcome.PullRequestOpened);
-        var draft = new PullRequestDraft(p.Repository, branch, p.BaseBranch, p.Task.Title, PullRequestBody.Build(p.Task, interim));
+        var body = PullRequestBody.Build(p.Task, interim.Identity, interim.Provenance, agent);
+        var draft = new PullRequestDraft(p.Repository, branch, p.BaseBranch, p.Task.Title, body);
         var pullRequest = await context.RepositoryHost.FindOpenPullRequestAsync(draft, p.Secrets, ct)
             ?? await context.RepositoryHost.CreatePullRequestAsync(draft, p.Secrets, ct);
 
@@ -148,8 +149,8 @@ internal sealed class RunOnce(RunOnceContext context)
         return record(RunOutcome.PullRequestOpened, pullRequest);
     }
 
-    private AgentRunner NewAgentRunner() => new(
-        new ClaudeCodeCli(),
+    private AgentRunner NewAgentRunner(IAgentCli cli) => new(
+        cli,
         new FileRunOutputStore(new RunDirectoryLayout(context.Layout.Runs)),
         new SandboxSession(context.Runtime, context.Clock),
         Options.Create(new AgentOptions

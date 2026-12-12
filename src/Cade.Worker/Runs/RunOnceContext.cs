@@ -15,4 +15,5 @@ internal sealed record RunOnceContext(
     ISandboxRuntime Runtime,
     IRepositoryHost RepositoryHost,
     ICommitAuthorSource Authors,
+    IRunRecordStore Records,
     TimeProvider Clock);

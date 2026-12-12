@@ -122,7 +122,7 @@ record: /home/<user>/.local/share/cade/runs/document-agent-branches-202612101200
 | 0 | `PullRequestOpened` or `NoChanges` |
 | 1 | `AgentFailed`, `TimedOut` or `OrchestratorError`, see [Overview](../architecture/overview.md) for each |
 | 2 | The options are missing, repeated or unknown |
-| 3 | An exception stopped the command, and its message is on stderr. Either an input check failed and nothing ran (the secrets file, the task file, the repository name, the harness files, Docker not naming the image, the configuration), or `RunRecordStore.Write` failed after the run started, so a container may have run, a pull request may exist and `record.json` is missing |
+| 3 | An exception stopped the command, and its message is on stderr. Either an input check failed and nothing ran (the secrets file, the task file, the repository name, the harness files, Docker not naming the image, the configuration), or `IRunRecordStore.SaveAsync` failed after the run started, so a container may have run, a pull request may exist and `record.json` is missing |
 
 Ctrl+C and SIGTERM cancel the run, but the run checks for a cancel at only three places. A cancel during the input
 checks (the image id) exits with 3 and writes no record. A cancel while the agent runs, or before it starts, removes the
@@ -139,7 +139,7 @@ with `docker rm -f cade-run-<runId>`. The same cases are in the failure modes ta
 
 The run directory is `<DataRoot>/runs/<runId>/`, by default `~/.local/share/cade/runs/<runId>/`. It holds
 `record.json`, `transcript.jsonl` and `stderr.log`, described in [Run records](../architecture/run-records.md). The
-record is missing only when `RunRecordStore.Write` itself fails, which exits with 3. A run that ends in `AgentFailed`
+record is missing only when `IRunRecordStore.SaveAsync` itself fails, which exits with 3. A run that ends in `AgentFailed`
 or `TimedOut` keeps its workspace in `<DataRoot>/workspaces/<runId>/`, so you can look at what the agent left. An
 `OrchestratorError` keeps it only when the workspace already existed, so a failed mirror fetch or clone leaves none.
 Before it writes the record, the worker renames the workspace's top-level `.git` entry to

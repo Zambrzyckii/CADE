@@ -1,8 +1,9 @@
 using System.Globalization;
+using Cade.Application.Delivery;
+using Cade.Domain.Agents;
 using Cade.Domain.Tasks;
-using Cade.Worker.Runs;
 
-namespace Cade.Tests.Runs;
+namespace Cade.Tests.Application;
 
 public sealed class PullRequestBodyTests
 {
@@ -16,13 +17,13 @@ public sealed class PullRequestBodyTests
         CultureInfo.CurrentCulture = new CultureInfo("pl-PL");
         try
         {
-            var body = PullRequestBody.Build(Task, RunRecordStoreTests.Sample());
+            var body = PullRequestBody.Build(Task, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent());
 
             Assert.StartsWith(Task.Body.TrimEnd(), body);
             Assert.Contains("\n---\n", body);
             Assert.Contains("| Field | Value |", body);
             Assert.Contains("| Run | t1-20261210080910 |", body);
-            Assert.Contains("| Base commit | b1 |", body);
+            Assert.Contains($"| Base commit | {SampleRun.BaseCommit} |", body);
             Assert.Contains("| CADE commit | a1 (dirty) |", body);
             Assert.Contains("| Harness tree | h1 |", body);
             Assert.Contains("| Claude Code | 2.1.340 |", body);
@@ -40,9 +41,9 @@ public sealed class PullRequestBodyTests
     [Fact]
     public void Missing_cost_shows_not_reported()
     {
-        var record = RunRecordStoreTests.Sample() with { TotalCostUsd = null };
+        var agent = SampleRun.Agent() with { Finished = new SessionFinished("s1", "success", false, 7, null, 95000, null) };
 
-        var body = PullRequestBody.Build(Task, record);
+        var body = PullRequestBody.Build(Task, SampleRun.Identity(), SampleRun.Provenance(), agent);
 
         Assert.Contains("| Cost (USD, estimate) | not reported |", body);
     }

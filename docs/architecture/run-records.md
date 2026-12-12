@@ -4,8 +4,11 @@
 
 This page describes what the worker stores about one run and how a run is identified. A run record is a JSON file
 with the outcome of the run and the versions of everything that took part, so a result can be traced back to the
-task, the image, the model and the harness. The code is in `src/Cade.Domain/`, `src/Cade.Worker/Runs/`, `src/Cade.Worker/CommandLine/`,
-`src/Cade.Application/Ports/IHarness.cs` and `src/Cade.Adapters.Local/Harness/GitHarness.cs`.
+task, the image, the model and the harness. The record types are in `src/Cade.Domain/Runs/`, the port is
+`src/Cade.Application/Ports/IRunRecordStore.cs`, the pull request body is in `src/Cade.Application/Delivery/`, and
+the file store is in `src/Cade.Adapters.Local/Runs/`. `src/Cade.Worker/Runs/RunOnce.cs` builds the record,
+`src/Cade.Worker/CommandLine/` reads the task file, and `src/Cade.Application/Ports/IHarness.cs` and
+`src/Cade.Adapters.Local/Harness/GitHarness.cs` give the harness version.
 
 ## How it works
 
@@ -34,9 +37,10 @@ the run id, and a line break there would end up in a git refspec and in a path.
 
 ### Harness version
 
-`IHarness.ReadVersion()` finds the git repository that contains the harness folder with `Repository.Discover` and
-returns a `HarnessVersion`. It holds two `TreeVersion` values, each with a `Sha` and a `WorkingTreeState` of `Clean`
-or `Dirty`. `RunOnce` writes them into four fields of the record, and `Dirty` becomes `true`.
+`IHarness.ReadVersion()` returns a `HarnessVersion`. It holds two `TreeVersion` values, each with a `Sha` and a
+`WorkingTreeState` of `Clean` or `Dirty`. `GitHarness` implements the port. It finds the git repository that contains
+the harness folder with `Repository.Discover`. `RunOnce` keeps the value in `RunProvenance.Harness`, and
+`FileRunRecordStore` writes it into four fields of `record.json`, where `Dirty` becomes `true`.
 
 | Record field | Value |
 |---|---|
@@ -45,8 +49,8 @@ or `Dirty`. `RunOnce` writes them into four fields of the record, and `Dirty` be
 | `HarnessTree` | `Harness.Sha`, the sha of the tree of the harness folder at `HEAD`, the same value as `git rev-parse HEAD:harness` |
 | `HarnessDirty` | `Harness.State`, whether there are uncommitted changes under the harness folder only |
 
-`ReadVersion` throws `InvalidInputException` when the folder is not inside a repository, when the repository has no
-commit, or when the folder is not committed at `HEAD`. The texts are in [Harness](harness.md#version-stamp).
+`GitHarness.ReadVersion` throws `InvalidInputException` when the folder is not inside a repository, when the
+repository has no commit, or when the folder is not committed at `HEAD`. The texts are in [Harness](harness.md#version-stamp).
 
 The harness is versioned by this tree hash because it lives in the same repository as the worker.
 A commit outside `harness/` leaves
@@ -56,40 +60,75 @@ marked, and its tree hash does not describe what actually ran.
 
 ### Run record
 
-`RunRecordStore.Write(runDirectory, record)` creates the directory when needed, writes `record.json` in it and
-returns the path. `RunRecordStore.Read(path)` reads it back. The JSON uses camelCase names and is indented, and an
-enum is written as its name, for example `"outcome": "NoChanges"`.
+`RunRecord` in `src/Cade.Domain/Runs/RunRecord.cs` has four parts.
 
-| Field | Meaning |
-|---|---|
-| `RunId` | The run id |
-| `TaskId` | The id of the task file |
-| `Repo` | The target repository as `<owner>/<name>` |
-| `BaseBranch` | The branch the workspace was cloned from |
-| `BaseCommit` | The commit of that branch the run started from |
-| `RepoCommit` | The commit of the CADE repository, from `HarnessVersion` |
-| `RepoDirty` | Whether the CADE repository had uncommitted changes |
-| `HarnessTree` | The tree hash of `harness/`, from `HarnessVersion` |
-| `HarnessDirty` | Whether `harness/` had uncommitted changes |
-| `ClaudeVersion` | The Claude Code version |
-| `Model` | The model name |
-| `ImageId` | The id of the sandbox image |
-| `Runtime` | The sandbox runtime that ran the agent |
-| `SessionId` | The Claude Code session id, or `null` when no session started |
-| `Subtype` | The `subtype` of the result line, or `null` when there was no result |
-| `IsError` | The `is_error` of the result line, or `null` |
-| `NumTurns` | The number of turns the result line reports, or `null` |
-| `TotalCostUsd` | The cost the result line reports, or `null`. It is an estimate |
-| `ToolCalls` | The number of tool calls counted in the transcript |
-| `ExitCode` | The exit code of the container, or `null` when it was not read, for example after a timeout |
-| `StartedAt` | When the run started |
-| `Duration` | How long the run took, written as a `TimeSpan` string |
-| `Outcome` | One of the outcomes below |
-| `PullRequest` | The URL of the pull request, or `null` |
-| `Error` | The error message when the outcome is `OrchestratorError`, or `null`. For a kept workspace whose `.git` could not be renamed, it holds that failure, after an earlier message when there is one. `RunOnce` passes the message of an exception through `SecretSet.Redact`, which replaces every loaded secret value with `***`. It replaces longer values first, so a value that contains another is masked whole. It never holds a secret value |
+| Part | Type | Holds |
+|---|---|---|
+| `Identity` | `RunIdentity` | the `RunId`, the `TaskId`, the `RepositoryId`, the base `BranchName` and the base `CommitId`, which is `null` when the failure came before the workspace existed |
+| `Provenance` | `RunProvenance` | the `HarnessVersion`, the image id, the runtime name, the `AgentVersion` and the model |
+| `Agent` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
+| `Result` | `RunResult` | the `RunOutcome`, the pull request `Uri`, the list of error messages, the start time and the duration |
+
+`AgentVersion` holds the name of the agent CLI, `Claude Code`, taken from `IAgentCli.Name`, and a version. `RunOnce`
+takes the version from the init line of the session when it reports one. Otherwise it takes the tag of the image
+reference, or the whole reference when it has no tag. `RunOnce` builds the record when the outcome is known, from the
+telemetry it has by then.
+
+`IRunRecordStore.SaveAsync(record, ct)` in `src/Cade.Application/Ports/IRunRecordStore.cs` stores a record and returns
+where an operator finds it. `FileRunRecordStore` in `src/Cade.Adapters.Local/Runs/` creates the run directory when
+needed, writes `record.json` in it and returns the path. The directory comes from `RunDirectoryLayout.DirectoryFor`
+and the file name is `RunDirectoryLayout.RecordFile`. `RunOnce` saves with `CancellationToken.None`, so a cancelled
+run still leaves its record. `Program` prints the returned path as the `record:` line.
+
+The file does not change its format. `RunRecordDocument` in the same folder holds one flat property for each field of
+the file, and `RunRecordDocument.From(record)` maps the four parts onto them. The JSON uses camelCase names and is
+indented, and an enum is written as its name, for example `"outcome": "NoChanges"`. The table lists the fields in
+the order of the file, under the names of the properties of `RunRecordDocument`. The first letter is lower case in
+the file.
+
+| Field | Taken from | Meaning |
+|---|---|---|
+| `RunId` | `Identity.Run` | The run id |
+| `TaskId` | `Identity.Task` | The id of the task file |
+| `Repo` | `Identity.Repository` | The target repository as `<owner>/<name>` |
+| `BaseBranch` | `Identity.BaseBranch` | The branch the workspace was cloned from |
+| `BaseCommit` | `Identity.BaseCommit` | The commit of that branch the run started from, or an empty string when there is none |
+| `RepoCommit` | `Provenance.Harness.Repository.Sha` | The commit of the CADE repository |
+| `RepoDirty` | `Provenance.Harness.Repository.State` | Whether the CADE repository had uncommitted changes |
+| `HarnessTree` | `Provenance.Harness.Harness.Sha` | The tree hash of `harness/` |
+| `HarnessDirty` | `Provenance.Harness.Harness.State` | Whether `harness/` had uncommitted changes |
+| `ClaudeVersion` | `Provenance.Agent.Version` | The Claude Code version |
+| `Model` | `Provenance.Model` | The model name |
+| `ImageId` | `Provenance.ImageId` | The id of the sandbox image |
+| `Runtime` | `Provenance.Runtime` | The sandbox runtime that ran the agent |
+| `SessionId` | `Agent.Session` | The Claude Code session id, or `null` when no session started |
+| `Subtype` | `Agent.Finished` | The `subtype` of the result line, or `null` when there was no result |
+| `IsError` | `Agent.Finished` | The `is_error` of the result line, or `null` |
+| `NumTurns` | `Agent.Finished` | The number of turns the result line reports, or `null` |
+| `TotalCostUsd` | `Agent.Finished` | The cost the result line reports, or `null`. It is an estimate |
+| `ToolCalls` | `Agent` | The number of tool calls counted in the transcript, or 0 when the agent never started |
+| `ExitCode` | `Agent` | The exit code of the container, or `null` when it was not read, for example after a timeout |
+| `StartedAt` | `Result.StartedAt` | When the run started |
+| `Duration` | `Result.Duration` | How long the run took, written as a `TimeSpan` string |
+| `Outcome` | `Result.Outcome` | One of the outcomes below |
+| `PullRequest` | `Result.PullRequest` | The URL of the pull request, or `null` |
+| `Error` | `Result.Errors` | The error messages joined as described below, or `null` when there are none |
 
 `SessionId`, `Subtype`, `IsError`, `NumTurns` and `TotalCostUsd` have the same meaning as the fields of
 `SessionStarted` and `SessionFinished` in [Agent run](agent-run.md).
+
+#### Errors
+
+`RunResult.Errors` is a list. `RunOnce` adds the message of an exception, passed through `SecretSet.Redact`, or the text
+`secret found in commit: <label>`. For a kept workspace whose `.git` could not be renamed, it appends
+`could not hide the workspace git directory: <message>` after the messages that are already there. `SecretSet.Redact`
+replaces every loaded secret value with `***`. It replaces longer values first, so a value that contains another is
+masked whole. The list never holds a secret value.
+
+`RunRecordDocument` joins the list into the one string of the `Error` field. An empty list gives `null`. A list with
+one message gives that message. For more, it takes each next message in turn. It removes one trailing period from the
+text so far, and then appends `. Also ` and the next message. An empty text so far is replaced by the next message.
+So `["first.", "second"]` is written as `first. Also second`.
 
 ### Outcomes
 
@@ -101,15 +140,21 @@ enum is written as its name, for example `"outcome": "NoChanges"`.
 | `TimedOut` | The agent did not finish within `TimeoutSeconds` and was stopped |
 | `OrchestratorError` | The worker itself failed, and the agent did not |
 
+`RunOutcomeRules` in `src/Cade.Domain/Runs/RunOutcomeRules.cs` adds two extension members. `IsSuccess` is true for
+`PullRequestOpened` and `NoChanges`, and `KeepsWorkspace` is true for every other outcome. `RunOnce` uses
+`KeepsWorkspace` to decide which workspaces to retain, and `Program` uses `IsSuccess` for the exit code and
+`KeepsWorkspace` for the warning about a kept workspace.
+
 ### Files of a run
 
 `RunOnce` ([Overview](overview.md)) creates one directory per run, `<DataRoot>/runs/<runId>/`, before it starts the
-agent. `StorageLayout.Runs` is `<DataRoot>/runs`. `RunRecordStore.Write` gets the directory and adds the file name
-`RunRecordStore.FileName`. The two other files are written by the run output store, see below.
+agent. `StorageLayout.Runs` is `<DataRoot>/runs`. `FileRunRecordStore` builds the path of the record from
+`RunDirectoryLayout`, as `<DataRoot>/runs/<runId>/record.json`. The two other files are written by the run output
+store, see below.
 
 | File | Written by |
 |---|---|
-| `record.json` | `RunRecordStore.Write`, at the end of every run that got past the input checks, unless the write itself throws |
+| `record.json` | `FileRunRecordStore.SaveAsync`, at the end of every run that got past the input checks, unless the write itself throws |
 | `transcript.jsonl` | `FileRunOutputStore`, one line per stdout line of the sandbox, noise included |
 | `stderr.log` | `FileRunOutputStore`, one line per stderr line of the sandbox |
 
@@ -126,24 +171,26 @@ whole run, and `BaseCommit` is empty when the failure came before the workspace 
 
 ### Pull request body
 
-`PullRequestBody.Build(task, record)` returns the task body, a blank line, a line `---`, a blank line, and a two-column table
+`PullRequestBody.Build(task, identity, provenance, agent)` in `src/Cade.Application/Delivery/PullRequestBody.cs`
+returns the task body, a blank line, a line `---`, a blank line, and a two-column table
 with the header `| Field | Value |`.
 
 | Row | Value |
 |---|---|
-| Run | `RunId` |
-| Base commit | `BaseCommit` |
-| CADE commit | `RepoCommit`, followed by ` (dirty)` when `RepoDirty` is true |
-| Harness tree | `HarnessTree`, followed by ` (dirty)` when `HarnessDirty` is true |
-| Claude Code | `ClaudeVersion` |
-| Model | `Model` |
-| Image | `ImageId` |
-| Turns | `NumTurns`, or `not reported` when it is `null` |
-| Cost (USD, estimate) | `TotalCostUsd`, or `not reported` when it is `null` |
+| Run | `identity.Run` |
+| Base commit | `identity.BaseCommit`, or an empty text when it is `null` |
+| CADE commit | `provenance.Harness.Repository.Sha`, followed by ` (dirty)` when its state is `Dirty` |
+| Harness tree | `provenance.Harness.Harness.Sha`, followed by ` (dirty)` when its state is `Dirty` |
+| Claude Code | `provenance.Agent.Version` |
+| Model | `provenance.Model` |
+| Image | `provenance.ImageId` |
+| Turns | `agent.Finished.NumTurns`, or `not reported` when there is no result line |
+| Cost (USD, estimate) | `agent.Finished.TotalCostUsd`, or `not reported` when there is no result line or it reports no cost |
 
 Numbers are formatted with `CultureInfo.InvariantCulture`, so the cost of `0.12m` is `0.12` on a machine with a
-Polish culture too. The method reads only these record fields, so the caller can build the body before the outcome
-is known.
+Polish culture too. The method takes no `RunResult`, so the caller can build the body before the outcome is known.
+`RunOnce` builds an interim record with the outcome `PullRequestOpened` and passes its identity and provenance, and
+the telemetry of the agent.
 
 ### Secret scan
 
@@ -172,8 +219,8 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 |---|---|
 | A task file breaks a rule | `TaskFile.Read` throws `InvalidInputException` naming the path and the rule |
 | The harness folder is outside a repository, the repository has no commit, or the folder is not committed | `IHarness.ReadVersion` throws `InvalidInputException` |
-| `record.json` is empty or not valid JSON | `RunRecordStore.Read` throws `JsonException` |
-| `record.json` holds the JSON value `null` | `RunRecordStore.Read` throws `InvalidOperationException` naming the path |
+| The run directory or `record.json` cannot be written | `FileRunRecordStore.SaveAsync` throws the `IOException` or `UnauthorizedAccessException`. `RunOnce` does not catch it, so `Program` prints the message and exits with 3 |
+| `record.json` already exists in the run directory | `SaveAsync` overwrites it |
 | The workspace's `.git` fails the checks of `VerifiedWorkspaceRepository.Open` | `FindSecret` throws `UntrustedWorkspaceException` before it reads any file |
 | The commit or the base commit is not in the workspace | `FindSecret` throws `InvalidOperationException` |
 
@@ -196,10 +243,15 @@ None of these tests needs Docker or the network. The tests of the secret types, 
 | `Harness_tree_is_unchanged_by_commits_outside_the_harness` | a commit outside `harness/` changes `Repository.Sha` and not `Harness.Sha` |
 | `Dirty_flags_follow_uncommitted_changes` | an untracked file outside the harness makes only `Repository.State` `Dirty`, a change inside makes both `Dirty` |
 | `Run_id_is_task_id_and_utc_timestamp` | the time `2026-12-10T10:09:10+02:00` gives `t1-20261210080910`, so the time is converted to UTC |
-| `Record_round_trips` | a record written and read back is equal, and it is stored as `record.json` |
-| `Outcome_is_written_as_a_string` | `record.json` contains `"outcome": "NoChanges"` |
+| `Success_and_retention_are_opposite` | for each of the five outcomes, `IsSuccess` is true for `PullRequestOpened` and `NoChanges` only, and `KeepsWorkspace` is its opposite |
+| `Record_is_written_with_the_documented_field_names` | `record.json` has the 25 property names in the documented order, with the values taken from the four parts |
+| `Outcome_is_written_as_a_string` | `record.json` has `"outcome": "NoChanges"` |
+| `Errors_are_joined_with_Also` | the errors `first.` and `second` are written as `first. Also second` |
+| `No_errors_write_null` | an empty error list writes `null` |
+| `Missing_agent_writes_nulls_and_zero_tool_calls` | without a base commit and without telemetry, `baseCommit` is an empty string, the session and result fields and the exit code are `null` and `toolCalls` is 0 |
+| `Save_returns_the_record_path` | `SaveAsync` returns `<runs>/<runId>/record.json` and the file exists |
 | `Body_has_task_text_and_run_table` | the body starts with the task and has the table rows, with the cost as `0.12` under the `pl-PL` culture |
-| `Missing_cost_shows_not_reported` | a `null` cost shows `not reported` |
+| `Missing_cost_shows_not_reported` | a result line without a cost shows `not reported` |
 | `Token_value_in_a_new_file_is_found` | a new file with the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
 | `Token_value_in_a_file_name_is_found` | a new file whose name holds the GitHub token gives `CADE_GITHUB_TOKEN` |
 | `Token_value_in_a_directory_name_is_found` | a new file in a directory named like the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
