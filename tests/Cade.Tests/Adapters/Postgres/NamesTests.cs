@@ -1,5 +1,6 @@
 using Cade.Adapters.Postgres;
 using Cade.Application.Outbox;
+using Cade.Application.Queue;
 using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Adapters.Postgres;
@@ -23,6 +24,19 @@ public sealed class NamesTests
     public void Task_kind_names_round_trip()
     {
         Assert.All(Enum.GetValues<TaskKind>(), kind => Assert.Equal(kind, TaskKindNames.Parse(TaskKindNames.ToDb(kind))));
+    }
+
+    [Fact]
+    public void Task_source_names_round_trip()
+    {
+        Assert.All(Enum.GetValues<TaskSource>(), source => Assert.Equal(source, TaskSourceNames.Parse(TaskSourceNames.ToDb(source))));
+    }
+
+    [Fact]
+    public void Task_source_names_are_snake_case()
+    {
+        Assert.Equal("file", TaskSourceNames.ToDb(TaskSource.File));
+        Assert.Equal("github_issue", TaskSourceNames.ToDb(TaskSource.GitHubIssue));
     }
 
     [Fact]

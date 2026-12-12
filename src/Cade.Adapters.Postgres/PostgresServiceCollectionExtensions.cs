@@ -23,6 +23,8 @@ public static class PostgresServiceCollectionExtensions
             provider.GetRequiredService<IOptions<PostgresOptions>>().Value,
             provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Database).Load()));
         services.AddSingleton<ISchemaMigrator, PostgresSchemaMigrator>();
+        services.AddSingleton<ITaskQueue, PostgresTaskQueue>();
+        services.AddSingleton<IRepositoryLock, PostgresRepositoryLock>();
         return services;
     }
 

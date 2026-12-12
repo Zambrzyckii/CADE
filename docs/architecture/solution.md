@@ -20,7 +20,9 @@ the types they pass around (`RunRequest`, `PreparedRun`, `RunContext`, `RunRepor
 that implement `IRunStep`. The step order is written in one place, the list in `AddCadeApplication`, and a new step is
 one class and one line there. `AddCadeApplication` also registers `TimeProvider.System` when nothing else is registered,
 and `AddRequiredSecret` registers the secret keys that the secrets file must hold. `SecretStores` holds the service key
-of the second `ISecretStore`, the one that reads the database password file. The adapters hold one technology each.
+of the second `ISecretStore`, the one that reads the database password file. `DecorationExtensions.Decorate` wraps a
+registered service in a decorator, and `AddMirrorLock` uses it to wrap `IWorkspaceStore`, see
+[Task queue](task-queue.md#mirror-lock). The adapters hold one technology each.
 
 | Project | Implements |
 |---|---|
@@ -28,7 +30,7 @@ of the second `ISecretStore`, the one that reads the database password file. The
 | `Cade.Adapters.Docker` | `DockerSandboxRuntime` behind `ISandboxRuntime`, with its container factory, output reader, proxy environment and `DockerSandboxOptions` |
 | `Cade.Adapters.Local` | `SecretsFileStore` behind `ISecretStore`, `FileRunOutputStore` behind `IRunOutputStore`, `FileRunRecordStore` behind `IRunRecordStore`, `GitWorkspaceStore` behind `IWorkspaceStore`, `GitWorkspaceGit` behind `IWorkspaceGit`, `GitHarness` behind `IHarness` and `GitConfigCommitAuthor` behind `ICommitAuthorSource`, and a second `SecretsFileStore` for the database password file, registered under the service key `SecretStores.Database` |
 | `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost`, its `GitHubOptions`, and the secret key of the GitHub token |
-| `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator`, the data source factory, `PostgresOptions`, the secret key of the database password, the migrations, the name maps for task states, task kinds and outbox types, and `OutboxPayloadCodec`, see [Database](database.md), [Task states](task-states.md) and [Outbox](outbox.md) |
+| `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator`, `PostgresTaskQueue` behind `ITaskQueue`, `PostgresRepositoryLock` behind `IRepositoryLock`, the data source factory, `PostgresOptions`, the secret key of the database password, the migrations, the name maps for task states, task kinds, task sources and outbox types, and `OutboxPayloadCodec`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
 
 `Cade.Worker` is the composition root. `Program.cs` creates the host and calls the module extensions, and the folder
 `CommandLine` holds the `run-once` command, its arguments, its exit codes and `TaskFile`. The Worker holds no
@@ -40,7 +42,7 @@ Each project that registers services exposes one public static class in its root
 
 | Project | Class | Extension methods |
 |---|---|---|
-| `Cade.Application` | `ApplicationServiceCollectionExtensions` | `AddCadeApplication`, `AddRequiredSecret` |
+| `Cade.Application` | `ApplicationServiceCollectionExtensions` | `AddCadeApplication`, `AddMirrorLock`, `AddRequiredSecret` |
 | `Cade.Adapters.ClaudeCode` | `ClaudeCodeServiceCollectionExtensions` | `AddClaudeCodeAgent` |
 | `Cade.Adapters.Docker` | `DockerServiceCollectionExtensions` | `AddDockerSandbox` |
 | `Cade.Adapters.Local` | `LocalServiceCollectionExtensions` | `AddFileStorage`, `AddGitWorkspaces`, `AddGitHarness` |

@@ -17,6 +17,7 @@ turns tasks into pull requests.
 - [Run records](architecture/run-records.md)
 - [Database](architecture/database.md)
 - [Task states](architecture/task-states.md)
+- [Task queue](architecture/task-queue.md)
 - [Outbox](architecture/outbox.md)
 - [Testing](architecture/testing.md)
 

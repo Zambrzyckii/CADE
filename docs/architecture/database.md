@@ -4,8 +4,10 @@
 
 CADE keeps its tasks, runs, outbox actions and decisions in one Postgres database. The database is a compose service
 next to the proxy, and the adapter project `Cade.Adapters.Postgres` is the only code that talks to it. This page
-describes the service, the password file, the schema, the migrations and the test databases. At this commit only the
-migrator touches the database, and no code reads or writes the rows of the tables yet.
+describes the service, the password file, the schema, the migrations and the test databases. At this commit the
+migrator, the task queue and the repository lock use the database. The task queue reads and writes `tasks` and
+`task_dependencies` and writes `outbox_actions`, see [Task queue](task-queue.md), and no code touches `runs` or
+`decisions` yet.
 
 ## How it works
 
@@ -202,7 +204,8 @@ the value.
 | accepted by `NpgsqlConnectionStringBuilder` | `Cade:Postgres:ConnectionString is not a valid connection string.` |
 | no password | `Cade:Postgres:ConnectionString must not hold a password, it comes from postgres.env.` |
 
-`AddPostgres` also registers `ISchemaMigrator` and the data source. The Worker does not call it yet.
+`AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IRepositoryLock` and the data source. The Worker does not
+call it yet.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
 `$HOME/.config/cade/postgres.env`, and it does not read `Cade:Storage:PostgresEnvFile`. Keep the default path unless you
@@ -211,10 +214,10 @@ change both.
 ### Names and payloads
 
 An enum crosses the database boundary only through the name maps in `src/Cade.Adapters.Postgres/Names/`, never through
-Dapper's enum mapping. `TaskStateNames`, `TaskKindNames` and `OutboxActionTypeNames` turn a value into its snake_case
-text and parse it back, so the text matches the `check` constraints above. `OutboxPayloadCodec` writes the `payload`
-column and reads it back through the `Parse` of each value object, see [Outbox](outbox.md) and
-[Task states](task-states.md). Nothing calls them yet.
+Dapper's enum mapping. `TaskStateNames`, `TaskKindNames`, `TaskSourceNames` and `OutboxActionTypeNames` turn a value
+into its snake_case text and parse it back, so the text matches the `check` constraints above. `OutboxPayloadCodec`
+writes the `payload` column and reads it back through the `Parse` of each value object, see [Outbox](outbox.md) and
+[Task states](task-states.md). `PostgresTaskQueue` uses the name maps and the codec.
 
 ## Failure modes
 
@@ -237,4 +240,5 @@ column and reads it back through the `Parse` of each value object, see [Outbox](
 | `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a verdict before its proposal |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
-The last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md).
+The last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
+queue and the lock have their own classes, see [Task queue](task-queue.md#tests).

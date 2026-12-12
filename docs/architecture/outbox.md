@@ -6,7 +6,8 @@ Everything that leaves CADE and cannot be taken back, such as a push or a pull r
 a task does not call GitHub. It describes the action, and a later part of the system writes the action in the same
 transaction as the state change and runs it. A crash between the call and its record then runs the action again, and the
 action is written so that a second run changes nothing. This page describes the types the actions are made of. At this
-commit no code stores or runs an action yet.
+commit the task queue stores the actions in the transaction of a state change, see
+[Task queue](task-queue.md#transitions-and-the-outbox), and no code runs them yet.
 
 ## How it works
 

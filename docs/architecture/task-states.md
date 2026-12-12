@@ -4,8 +4,7 @@
 
 A task has a state, and the state says what CADE does with it next. This page lists the twelve states, the 30
 transitions between them, the task kinds and the rules for the task file sections that name a kind, a parent and
-dependencies. At this commit only the domain code and the name maps of the Postgres adapter exist. No code stores a
-state or moves a task yet.
+dependencies. The task queue stores the state and moves a task along these transitions, see [Task queue](task-queue.md).
 
 ## How it works
 

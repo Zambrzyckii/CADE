@@ -1,0 +1,314 @@
+using Cade.Application.Outbox;
+using Cade.Application.Ports;
+using Cade.Application.Queue;
+using Cade.Domain.Errors;
+using Cade.Domain.Repositories;
+using Cade.Domain.Tasks;
+using Dapper;
+using Npgsql;
+
+namespace Cade.Adapters.Postgres;
+
+internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
+{
+    private const int RetryGrant = 3;
+
+    private static readonly string[] LeasedNames = [.. TaskStateRules.Leased.Select(TaskStateNames.ToDb)];
+
+    public async Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct)
+    {
+        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        var spec = task.Spec;
+
+        var id = await connection.QuerySingleOrDefaultAsync<long?>(new CommandDefinition(
+            """
+            insert into tasks (source, external_id, slug, kind, repo, base_branch, title, spec, priority)
+            values (@source, @externalId, @slug, @kind, @repo, @baseBranch, @title, @spec, @priority)
+            on conflict (source, external_id) do nothing
+            returning id
+            """,
+            new
+            {
+                source = TaskSourceNames.ToDb(task.Source),
+                externalId = task.ExternalId,
+                slug = spec.Id.Value,
+                kind = TaskKindNames.ToDb(spec.Kind),
+                repo = task.Repository.ToString(),
+                baseBranch = task.BaseBranch.Value,
+                title = spec.Title.Value,
+                spec = spec.Body,
+                priority = task.Priority,
+            },
+            transaction,
+            cancellationToken: ct));
+        if (id is null)
+        {
+            var existing = await connection.QuerySingleAsync<StateRow>(new CommandDefinition(
+                """select id, status from tasks where source = @source and external_id = @externalId""",
+                new { source = TaskSourceNames.ToDb(task.Source), externalId = task.ExternalId },
+                transaction,
+                cancellationToken: ct));
+            return new EnqueueResult(existing.Id, false, TaskStateNames.Parse(existing.Status));
+        }
+
+        await LinkAsync(connection, transaction, id.Value, spec, ct);
+        await transaction.CommitAsync(ct);
+        return new EnqueueResult(id.Value, true, TaskState.Queued);
+    }
+
+    public async Task<Claim?> ClaimAsync(string owner, TimeSpan duration, CancellationToken ct)
+    {
+        await using var connection = await db.OpenConnectionAsync(ct);
+        var row = await connection.QuerySingleOrDefaultAsync<ClaimRow>(new CommandDefinition(
+            """
+            update tasks
+            set status = 'running', attempt = attempt + 1, lease_owner = @owner,
+                lease_expires_at = now() + @duration, status_reason = null, updated_at = now()
+            where id = (
+                select t.id from tasks t
+                where t.status = 'queued' and t.available_at <= now()
+                  and not exists (
+                      select 1 from task_dependencies d join tasks p on p.id = d.depends_on_id
+                      where d.task_id = t.id and p.merge_state is distinct from 'merged')
+                order by t.priority desc, t.id
+                for update of t skip locked
+                limit 1)
+            returning id, slug, repo, base_branch, spec, attempt
+            """,
+            new { owner, duration },
+            cancellationToken: ct));
+        if (row is null)
+        {
+            return null;
+        }
+
+        var spec = TaskSpec.Parse(TaskId.Parse(row.Slug), row.Spec, $"Task {row.Slug} in the database");
+        var task = new QueuedTask(row.Id, spec, RepositoryId.Parse(row.Repo), BranchName.Parse(row.BaseBranch));
+        return new Claim(task, new Lease(row.Id, row.Attempt, owner));
+    }
+
+    public async Task RenewAsync(Lease lease, TimeSpan duration, CancellationToken ct)
+    {
+        await using var connection = await db.OpenConnectionAsync(ct);
+        var updated = await connection.ExecuteAsync(new CommandDefinition(
+            """
+            update tasks set lease_expires_at = now() + @duration, updated_at = now()
+            where id = @taskId and attempt = @attempt and lease_owner = @owner and status = any(@leased)
+            """,
+            new { taskId = lease.TaskId, attempt = lease.Attempt, owner = lease.Owner, duration, leased = LeasedNames },
+            cancellationToken: ct));
+        if (updated == 0)
+        {
+            throw new LeaseLostException(lease);
+        }
+    }
+
+    public async Task TransitionAsync(
+        Lease lease, TaskState from, TaskState to, string? reason, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
+    {
+        TaskTransitions.Ensure(from, to);
+        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+
+        var updated = await connection.ExecuteAsync(new CommandDefinition(
+            """
+            update tasks
+            set status = @to, status_reason = @reason, updated_at = now(),
+                lease_owner = case when @keepLease then lease_owner end,
+                lease_expires_at = case when @keepLease then lease_expires_at end
+            where id = @taskId and attempt = @attempt and lease_owner = @owner and status = @from
+            """,
+            new
+            {
+                taskId = lease.TaskId,
+                attempt = lease.Attempt,
+                owner = lease.Owner,
+                from = TaskStateNames.ToDb(from),
+                to = TaskStateNames.ToDb(to),
+                reason,
+                keepLease = to.IsLeased,
+            },
+            transaction,
+            cancellationToken: ct));
+        if (updated == 0)
+        {
+            throw new LeaseLostException(lease);
+        }
+
+        foreach (var action in actions)
+        {
+            await connection.ExecuteAsync(new CommandDefinition(
+                """
+                insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload)
+                select @taskId, @attempt, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb
+                from outbox_actions where task_id = @taskId
+                on conflict (idempotency_key) do nothing
+                """,
+                new
+                {
+                    taskId = lease.TaskId,
+                    attempt = lease.Attempt,
+                    type = OutboxActionTypeNames.ToDb(action.Type),
+                    key = OutboxKeys.For(lease.TaskId, lease.Attempt, action.Type, action.Purpose),
+                    payload = OutboxPayloadCodec.Serialize(action.Payload),
+                },
+                transaction,
+                cancellationToken: ct));
+        }
+
+        await transaction.CommitAsync(ct);
+    }
+
+    public async Task<TaskState> RequeueAsync(Lease lease, TaskState from, string reason, TimeSpan delay, CancellationToken ct)
+    {
+        TaskTransitions.Ensure(from, TaskState.Queued);
+        TaskTransitions.Ensure(from, TaskState.NeedsHuman);
+        await using var connection = await db.OpenConnectionAsync(ct);
+        var status = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+            """
+            update tasks
+            set status = case when attempt >= max_attempt then 'needs_human' else 'queued' end,
+                status_reason = case when attempt >= max_attempt then @reason || ', no attempts left' else @reason end,
+                available_at = case when attempt >= max_attempt then available_at else now() + @delay end,
+                lease_owner = null, lease_expires_at = null, updated_at = now()
+            where id = @taskId and attempt = @attempt and lease_owner = @owner and status = @from
+            returning status
+            """,
+            new
+            {
+                taskId = lease.TaskId,
+                attempt = lease.Attempt,
+                owner = lease.Owner,
+                from = TaskStateNames.ToDb(from),
+                reason,
+                delay,
+            },
+            cancellationToken: ct));
+        return status is null ? throw new LeaseLostException(lease) : TaskStateNames.Parse(status);
+    }
+
+    public async Task<IReadOnlyList<ReapedTask>> ReapAsync(CancellationToken ct)
+    {
+        await using var connection = await db.OpenConnectionAsync(ct);
+        var rows = await connection.QueryAsync<ReapedRow>(new CommandDefinition(
+            """
+            update tasks
+            set status = case when attempt >= max_attempt then 'needs_human' else 'queued' end,
+                status_reason = case when attempt >= max_attempt then 'lease expired, no attempts left' else 'lease expired' end,
+                available_at = case when attempt >= max_attempt then available_at else now() end,
+                lease_owner = null, lease_expires_at = null, updated_at = now()
+            where lease_expires_at < now() and status = any(@leased)
+            returning id, status
+            """,
+            new { leased = LeasedNames },
+            cancellationToken: ct));
+        return [.. rows.Select(row => new ReapedTask(row.Id, TaskStateNames.Parse(row.Status)))];
+    }
+
+    public async Task<RetryResult> RetryAsync(TaskId task, CancellationToken ct)
+    {
+        await using var connection = await db.OpenConnectionAsync(ct);
+        var requeued = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+            """
+            update tasks
+            set status = 'queued', status_reason = null, available_at = now(), max_attempt = attempt + @grant, updated_at = now()
+            where slug = @slug and status = 'needs_human'
+            returning status
+            """,
+            new { slug = task.Value, grant = RetryGrant },
+            cancellationToken: ct));
+        return requeued is null
+            ? new RetryResult(false, await StateOfAsync(task, ct))
+            : new RetryResult(true, TaskStateNames.Parse(requeued));
+    }
+
+    public async Task<TaskState?> StateOfAsync(TaskId task, CancellationToken ct)
+    {
+        await using var connection = await db.OpenConnectionAsync(ct);
+        var status = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+            """select status from tasks where slug = @slug""", new { slug = task.Value }, cancellationToken: ct));
+        return status is null ? null : TaskStateNames.Parse(status);
+    }
+
+    private static async Task LinkAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, long id, TaskSpec spec, CancellationToken ct)
+    {
+        var slugs = spec.DependsOn.Select(d => d.Value).Concat(spec.Parent is null ? [] : [spec.Parent.Value]).ToArray();
+        var known = (await connection.QueryAsync<LinkedRow>(new CommandDefinition(
+            """select id, slug, kind from tasks where slug = any(@slugs)""", new { slugs }, transaction, cancellationToken: ct)))
+            .ToDictionary(row => row.Slug);
+
+        foreach (var dependency in spec.DependsOn.Where(d => !known.ContainsKey(d.Value)))
+        {
+            throw new InvalidInputException($"Task {spec.Id} depends on unknown task {dependency}.");
+        }
+
+        if (spec.Parent is { } parent && !known.ContainsKey(parent.Value))
+        {
+            throw new InvalidInputException($"Task {spec.Id} has unknown parent {parent}.");
+        }
+
+        var dependsOnSpec = spec.DependsOn.Any(d => TaskKindNames.Parse(known[d.Value].Kind) == TaskKind.Spec);
+        if (spec.Kind == TaskKind.Feature && !dependsOnSpec)
+        {
+            throw new InvalidInputException($"Task {spec.Id} is a feature and must depend on a spec task.");
+        }
+
+        if (spec.Parent is { } linked)
+        {
+            await connection.ExecuteAsync(new CommandDefinition(
+                """update tasks set parent_id = @parentId where id = @id""",
+                new { parentId = known[linked.Value].Id, id },
+                transaction,
+                cancellationToken: ct));
+        }
+
+        foreach (var dependency in spec.DependsOn)
+        {
+            await connection.ExecuteAsync(new CommandDefinition(
+                """insert into task_dependencies (task_id, depends_on_id) values (@id, @dependsOnId)""",
+                new { id, dependsOnId = known[dependency.Value].Id },
+                transaction,
+                cancellationToken: ct));
+        }
+    }
+
+    private sealed class StateRow
+    {
+        public long Id { get; set; }
+
+        public string Status { get; set; } = "";
+    }
+
+    private sealed class LinkedRow
+    {
+        public long Id { get; set; }
+
+        public string Slug { get; set; } = "";
+
+        public string Kind { get; set; } = "";
+    }
+
+    private sealed class ClaimRow
+    {
+        public long Id { get; set; }
+
+        public string Slug { get; set; } = "";
+
+        public string Repo { get; set; } = "";
+
+        public string BaseBranch { get; set; } = "";
+
+        public string Spec { get; set; } = "";
+
+        public int Attempt { get; set; }
+    }
+
+    private sealed class ReapedRow
+    {
+        public long Id { get; set; }
+
+        public string Status { get; set; } = "";
+    }
+}

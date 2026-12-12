@@ -1,8 +1,11 @@
 using Cade.Application.Agents;
+using Cade.Application.Composition;
+using Cade.Application.Ports;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Steps;
 using Cade.Application.Sandbox;
 using Cade.Application.Secrets;
+using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Secrets;
 using Microsoft.Extensions.Configuration;
@@ -54,6 +57,10 @@ public static class ApplicationServiceCollectionExtensions
 
         return services;
     }
+
+    public static IServiceCollection AddMirrorLock(this IServiceCollection services) =>
+        services.Decorate<IWorkspaceStore>(
+            (provider, inner) => new MirrorLockedWorkspaceStore(inner, provider.GetRequiredService<IRepositoryLock>()));
 
     public static IServiceCollection AddRequiredSecret(this IServiceCollection services, SecretKey key) =>
         services.AddSingleton(new RequiredSecret(key));
