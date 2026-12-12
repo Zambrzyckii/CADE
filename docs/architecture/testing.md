@@ -26,11 +26,15 @@ projects under `src/`, so `Adapters/Local` tests `Cade.Adapters.Local` and `Appl
 
 ### Cancellation tokens
 
-A test passes `TestContext.Current.CancellationToken` to every call that accepts a `CancellationToken`. This covers
-Docker.DotNet calls, `File.ReadAllTextAsync`, `Task.WaitAsync` and the helpers of the test project such as
-`RunScenario.RunTaskAsync`. A test that checks cancellation passes its own token source instead. The xUnit analyzer
-`xUnit1051` is on, and `TreatWarningsAsErrors` makes a call without a token fail the build. The token ends the call
-when the test run is cancelled or the test times out.
+The xUnit analyzer `xUnit1051` is on, and `TreatWarningsAsErrors` turns its warning into a build error. It flags a
+call inside a test method that accepts a `CancellationToken` and leaves it out. Such a call passes
+`TestContext.Current.CancellationToken`, for example `File.ReadAllTextAsync`, `Task.WaitAsync`, the Docker.DotNet
+inspect calls and the test helper `RunScenario.RunTaskAsync`. The token ends the call when the test run is cancelled or
+the test times out.
+
+The analyzer does not check a token that the call passes explicitly, and it does not check code outside test methods,
+such as `DockerTestEnvironment`. Those tokens stay as written. Many tests pass `CancellationToken.None`, for example
+to the sandbox runtime and to the stores, and a test that checks cancellation passes its own token source.
 
 ### Categories
 
