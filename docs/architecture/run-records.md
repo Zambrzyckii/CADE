@@ -131,7 +131,7 @@ the file.
 | the message of an exception | `RunService`, when the pipeline throws. It adds the raw message and finishes the run with `OrchestratorError` |
 | `secret found in commit: <label>` | `ScanCommitStep`, when it finishes the run with `OrchestratorError` |
 | `could not hide the workspace git directory: <message>` | `RunFinalizer`, for a kept workspace whose `.git` could not be renamed. It comes after the entries that are already there |
-| `could not delete the workspace: <message>` | `RunFinalizer`, for a deleted workspace that could not be removed. The outcome stays as it was |
+| `could not delete the workspace: <message>` | `RunFinalizer`, for a workspace that could not be removed. The outcome stays as it was, and the workspace is retained as a kept one, so a hide failure can follow this entry |
 
 `RunFinalizer` is the one place that redacts. It passes every entry of the list through `SecretSet.Redact` before it
 builds the `RunResult`. `SecretSet.Redact` replaces every loaded secret value with `***`. It replaces longer values
@@ -150,12 +150,14 @@ So `["first.", "second"]` is written as `first. Also second`.
 
 1. When the run has a workspace, it keeps or deletes it by `RunOutcome.KeepsWorkspace`. It calls
    `IWorkspaceStore.Retain` and logs the retained workspace, or calls `IWorkspaceStore.Discard`. A delete that throws
-   is caught and added to the errors, so the outcome and the pull request URL survive it.
+   is caught and added to the errors, and the workspace is then retained like a kept one. The outcome and the pull
+   request URL survive it.
 2. It builds the `RunProvenance` with `ProvenanceFactory` and the `RunResult` with the redacted errors.
 3. It saves the `RunRecord` with `CancellationToken.None`. An exception from the store escapes and `Program` exits
    with 3.
 4. It returns a `RunReport` with the outcome, the pull request, the path of the record and the `RetainedWorkspace`,
-   which is `null` when the workspace was deleted or never existed. The report carries no errors.
+   which is `null` when the workspace was deleted or never existed. A workspace whose delete failed is retained, so the
+   report carries it. The report carries no errors.
 
 ### Outcomes
 
@@ -291,9 +293,9 @@ None of these tests needs Docker or the network. The tests of the secret types, 
 | `Errors_keep_their_order` | an error added before `Finish`, the error of `Finish` and an error added after it come out in that order |
 | `Identity_carries_the_base_commit_of_the_workspace` | `Run.Identity` has no base commit until a workspace is attached, and then the commit of that workspace |
 | `Agent_version_comes_from_the_session` | the version in the init line wins over the image tag |
-| `Agent_version_falls_back_to_the_image_tag` | without a session or without a version in it, the tag of the image is used |
+| `Agent_version_falls_back_to_the_image_tag` | with no telemetry, or telemetry without a session, the tag of the image is used |
 | `Agent_version_without_a_tag_is_the_image_reference` | an image reference with no tag gives the whole reference |
 | `Model_falls_back_to_the_configured_model` | without a session the model is `AgentOptions.Model` |
 | `A_run_whose_workspace_cannot_be_created_records_the_error_without_the_token` | the error of the record holds `***` where the message held the GitHub token |
 | `A_run_whose_workspace_cannot_be_hidden_records_why` | the hide failure is appended to the earlier error as `<error>. Also could not hide the workspace git directory: <message>` |
-| `A_run_whose_workspace_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome is `PullRequestOpened`, the URL is kept and the error is `could not delete the workspace: <message>` |
+| `A_run_whose_workspace_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome is `PullRequestOpened`, the URL is kept, the error is `could not delete the workspace: <message>` and the leftover workspace has its `.git` renamed |

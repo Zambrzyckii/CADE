@@ -141,9 +141,10 @@ The run directory is `<DataRoot>/runs/<runId>/`, by default `~/.local/share/cade
 `transcript.jsonl` and `stderr.log`, described in [Run records](../architecture/run-records.md). The record is missing
 only when `IRunRecordStore.SaveAsync` itself fails, which exits with 3. A run that ends in `AgentFailed` or `TimedOut`
 keeps its workspace in `<DataRoot>/workspaces/<runId>/`, so you can look at what the agent left. An `OrchestratorError`
-keeps it only when the workspace already existed, so a failed mirror fetch or clone leaves none. Before it writes the
-record, the worker renames the workspace's top-level `.git` entry to `.git.untrusted`. That removes only the most
-obvious trigger.
+keeps it only when the workspace already existed, so a failed mirror fetch or clone leaves none. A run that ended in
+`PullRequestOpened` or `NoChanges` deletes its workspace, and when that delete fails the outcome stays and the leftover
+workspace is kept like the others. Before it writes the record, the worker renames the workspace's top-level `.git`
+entry to `.git.untrusted`. That removes only the most obvious trigger.
 
 Never run git in a kept workspace, and never open one in an IDE or a shell prompt that runs git, at the root or in any
 folder. The agent wrote the files there, and it can plant a bare repository layout (`HEAD`, `objects/`, `refs/` and

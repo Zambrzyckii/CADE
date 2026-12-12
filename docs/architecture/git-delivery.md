@@ -58,7 +58,9 @@ directory already exists, so two runs never share a workspace. The result is a `
 3. The base commit is read from `HEAD`, then the branch of the request is created and checked out. The base commit is
    the commit the run started from.
 
-`Discard(workspace)` removes the directory with everything in it, and does nothing when the directory is gone.
+`Discard(workspace)` removes the directory with everything in it, and does nothing when the directory is gone. When it
+throws, `RunFinalizer` keeps the outcome, adds `could not delete the workspace: <message>` to the errors and calls
+`Retain` on that workspace, so the leftover directory gets the same treatment as any kept workspace.
 
 `Retain(workspace)` is for a workspace that stays on disk. It renames the workspace's `.git` entry to `.git.untrusted`
 (`WorkspaceRetention.HiddenGitName`) and returns a `RetainedWorkspace`. `RunFinalizer` calls it for every workspace it
@@ -166,12 +168,12 @@ opens the workspace in no other way.
 The message is the `TaskTitle` of the task. The author is a `CommitAuthor`, which `CommitChangesStep` gets from
 `ICommitAuthorSource.Read()` (`src/Cade.Application/Ports/ICommitAuthorSource.cs`) at the time of the commit.
 `GitConfigCommitAuthor` in `src/Cade.Adapters.Local/Harness/` implements it. It discovers the repository that holds the
-harness folder with `Repository.Discover`, builds a signature from that repository's effective git config, local
-first and then global, and returns only its name and email. It throws `InvalidInputException` with
-`git user.name and user.email must be set` when either value is missing, and with
-`'<path>' is not inside a git repository.` when the harness folder is not inside one. The time of the commit is the `when` argument of
-`CommitChanges`, which is `context.Clock.GetUtcNow()`. The sandbox holds no identity, so the one commit of a run
-carries the owner's name. The agent's own `.git` is untrusted, which is why step 1 comes first.
+harness folder with `Repository.Discover`, builds a signature from that repository's effective git config, local first
+and then global, and returns only its name and email. It throws `InvalidInputException` with `git user.name and
+user.email must be set` when either value is missing, and with `'<path>' is not inside a git repository.` when the
+harness folder is not inside one. The time of the commit is the `when` argument of `CommitChanges`, which is
+`GetUtcNow()` of the `TimeProvider` that `CommitChangesStep` receives. The sandbox holds no identity, so the one commit
+of a run carries the owner's name. The agent's own `.git` is untrusted, which is why step 1 comes first.
 
 ### Secret scan
 
@@ -264,6 +266,7 @@ the same pull request, because the force push already updated its branch. The to
 | A branch is not under `agent/`, or is exactly `agent/` | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the temporary repository |
 | A run keeps its workspace | the top-level `.git` is renamed to `.git.untrusted`, which removes only the most obvious trigger. The agent can plant a bare repository layout at the root or in any folder, and host git reads its config. Never run git or open a git-aware tool anywhere in a kept workspace, because it would run the agent's `core.fsmonitor`, `core.pager` or hooks on the host |
+| The delete of a finished run's workspace fails | the outcome and the pull request stay, `error` of `record.json` starts with `could not delete the workspace: <message>`, and `Retain` renames the `.git` of the leftover workspace to `.git.untrusted` |
 | The rename of `.git` fails | `Retain` returns the message in `HideFailure`, the outcome is unchanged, `error` of `record.json` names the failure (after an earlier message, if there is one) and `Program` prints a warning on stderr with the workspace path |
 
 ## Tests

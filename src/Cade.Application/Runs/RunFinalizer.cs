@@ -33,9 +33,8 @@ public sealed class RunFinalizer(
             return null;
         }
 
-        if (!outcome.KeepsWorkspace)
+        if (!outcome.KeepsWorkspace && TryDiscard(run, workspace))
         {
-            Discard(run, workspace);
             return null;
         }
 
@@ -49,15 +48,17 @@ public sealed class RunFinalizer(
         return retained;
     }
 
-    private void Discard(Run run, Workspace workspace)
+    private bool TryDiscard(Run run, Workspace workspace)
     {
         try
         {
             workspaces.Discard(workspace);
+            return true;
         }
         catch (Exception exception)
         {
             run.AddError($"could not delete the workspace: {exception.Message}");
+            return false;
         }
     }
 }

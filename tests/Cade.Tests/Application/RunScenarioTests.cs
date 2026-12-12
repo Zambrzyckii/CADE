@@ -169,7 +169,7 @@ public sealed class RunScenarioTests
         Assert.Equal(FirstPullRequest, run.PullRequest);
         Assert.Equal(FirstPullRequest, run.Record.PullRequest);
         Assert.Equal("could not delete the workspace: device is busy", run.Record.Error);
-        Assert.Equal(WorkspaceState.KeptWithGitPresent, run.Workspace);
+        Assert.Equal(WorkspaceState.KeptWithGitHidden, run.Workspace);
     }
 
     [Fact]

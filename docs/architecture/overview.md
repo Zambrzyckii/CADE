@@ -144,8 +144,10 @@ fails, the message is added to the errors of the record and `Program` prints a w
 [Git delivery](git-delivery.md).
 
 A failure to delete the workspace of a run that ended with `PullRequestOpened` or `NoChanges` does not change the
-outcome. `RunFinalizer` keeps the outcome and the pull request URL and adds
-`could not delete the workspace: <message>` to the errors of the record. The command then still exits with 0.
+outcome. `RunFinalizer` keeps the outcome and the pull request URL and adds `could not delete the workspace: <message>`
+to the errors of the record. It then retains the leftover workspace like any kept one, so its `.git` is renamed to
+`.git.untrusted`, a rename failure is added to the errors and `Program` prints the warning when the `.git` entry stays.
+The command still exits with 0.
 
 The command exits with 0 for `PullRequestOpened` and `NoChanges` and with 1 for the rest.
 [Setup](../operations/setup.md) shows the output.
@@ -184,7 +186,7 @@ directory and opens no real pull request, because `FakeRepositoryHost` stands in
 | `A_run_whose_workspace_cannot_be_created_records_the_error_without_the_token` | the error of the record holds `***` where the message held the GitHub token |
 | `A_run_that_fails_after_it_started_still_writes_its_record` | `record.json` exists, the outcome is `OrchestratorError` and `baseCommit` is empty |
 | `A_run_whose_workspace_cannot_be_hidden_records_why` | the hide failure follows the earlier error in the joined `error` field |
-| `A_run_whose_workspace_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome and the pull request URL stay, and the record says why the workspace is still there |
+| `A_run_whose_workspace_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome and the pull request URL stay, the record says why the workspace is still there and its `.git` is renamed to `.git.untrusted` |
 | `A_cancelled_run_removes_its_sandbox_and_keeps_its_workspace_with_git_hidden` | a cancel after the first line of agent output removes the container and keeps the workspace with `.git` renamed. The outcome is `OrchestratorError` |
 | `Fake_success_ends_with_a_pull_request_and_a_record` | the Docker run of the first scenario, with the same checks |
 | `Agent_without_changes_opens_no_pull_request` | the Docker run of the no change scenario |

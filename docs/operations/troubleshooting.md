@@ -210,11 +210,11 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Cause: exit 3 covers two cases, an input check that failed before anything ran and a failed write of the record
   after the run (`IRunRecordStore.SaveAsync`), so a container may have run.
 - Fix: read the message on stderr. For a failed record write, look at GitHub for the pull request and check that the
-  data root is writable. The workspace is gone after a pull request, because `DeliverAsync` deletes it before
-  `IRunRecordStore.SaveAsync` runs. `transcript.jsonl` and `stderr.log` were written during the run, so
-  `<DataRoot>/runs/<runId>/` may still hold them. Only a run that kept its workspace (`AgentFailed`, `TimedOut` or
-  `OrchestratorError`) has a directory left in `<DataRoot>/workspaces/<runId>/`. The exit codes are in
-  [Setup](setup.md#run-one-task).
+  data root is writable. The workspace is gone after a pull request, because `RunFinalizer` deletes it before
+  `IRunRecordStore.SaveAsync` runs, unless the delete failed. `transcript.jsonl` and `stderr.log` were written during
+  the run, so `<DataRoot>/runs/<runId>/` may still hold them. Only a run that kept its workspace (`AgentFailed`,
+  `TimedOut` or `OrchestratorError`, or a run whose delete failed) has a directory left in
+  `<DataRoot>/workspaces/<runId>/`. The exit codes are in [Setup](setup.md#run-one-task).
 
 ## Configuration and tests
 
