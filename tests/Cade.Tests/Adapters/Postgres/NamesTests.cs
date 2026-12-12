@@ -1,6 +1,7 @@
 using Cade.Adapters.Postgres;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
+using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Adapters.Postgres;
@@ -51,6 +52,21 @@ public sealed class NamesTests
     public void Outbox_type_names_match_the_key_names()
     {
         Assert.All(Enum.GetValues<OutboxActionType>(), type => Assert.Equal(type.KeyName, OutboxActionTypeNames.ToDb(type)));
+    }
+
+    [Fact]
+    public void Run_kind_names_are_lowercase()
+    {
+        Assert.Equal("implement", RunKindNames.ToDb(RunKind.Implement));
+        Assert.Equal("fix", RunKindNames.ToDb(RunKind.Fix));
+    }
+
+    [Fact]
+    public void Pull_request_outcome_is_not_stored()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => RunOutcomeNames.ToDb(RunOutcome.PullRequestOpened));
+
+        Assert.Equal("A run that opened a pull request is not stored.", error.Message);
     }
 
     [Fact]

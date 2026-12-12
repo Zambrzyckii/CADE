@@ -8,7 +8,7 @@ public sealed class FileRunRecordStoreTests : IDisposable
 {
     private static readonly string[] FieldNames =
     [
-        "runId", "taskId", "repo", "baseBranch", "baseCommit", "repoCommit", "repoDirty", "harnessTree",
+        "runId", "kind", "taskId", "repo", "baseBranch", "baseCommit", "repoCommit", "repoDirty", "harnessTree",
         "harnessDirty", "claudeVersion", "model", "imageId", "runtime", "sessionId", "subtype", "isError", "numTurns",
         "totalCostUsd", "toolCalls", "exitCode", "startedAt", "duration", "outcome", "pullRequest", "error"
     ];
@@ -50,6 +50,14 @@ public sealed class FileRunRecordStoreTests : IDisposable
         Assert.Equal(new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero), root.GetProperty("startedAt").GetDateTimeOffset());
         Assert.Equal("00:01:35", root.GetProperty("duration").GetString());
         Assert.Equal("https://github.com/acme/widgets/pull/1", root.GetProperty("pullRequest").GetString());
+    }
+
+    [Fact]
+    public async Task Record_names_its_kind()
+    {
+        using var json = await SaveAndRead(SampleRun.Record());
+
+        Assert.Equal("Implement", json.RootElement.GetProperty("kind").GetString());
     }
 
     [Fact]

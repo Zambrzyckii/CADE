@@ -118,4 +118,23 @@ public sealed class PostgresModuleTests : IDisposable
         Assert.DoesNotContain(databaseSecrets.All, secret => secret.Key == ClaudeCodeSecretKeys.OAuthToken);
         Assert.Equal("test-db-password", databaseSecrets.Get(PostgresSecretKeys.Password).Value);
     }
+
+    [Fact]
+    public void Run_record_store_is_decorated()
+    {
+        var postgresEnv = WritePrivate("postgres.env", "POSTGRES_PASSWORD=test-db-password\n");
+        using var provider = Compose(ValidConnectionString, postgresEnvFile: postgresEnv);
+
+        Assert.IsType<PostgresRunRecordStore>(provider.GetRequiredService<IRunRecordStore>());
+    }
+
+    [Fact]
+    public void Postgres_without_file_storage_throws()
+    {
+        var configuration = new ConfigurationBuilder().Build();
+
+        var error = Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddPostgres(configuration));
+
+        Assert.Equal("AddPostgres needs AddFileStorage first.", error.Message);
+    }
 }

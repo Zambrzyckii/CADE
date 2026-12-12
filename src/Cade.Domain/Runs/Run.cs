@@ -9,9 +9,10 @@ public sealed class Run
 {
     private readonly List<string> _errors = [];
 
-    private Run(RunId id, TaskSpec task, RepositoryId repository, BranchName baseBranch, DateTimeOffset startedAt)
+    private Run(RunId id, RunKind kind, TaskSpec task, RepositoryId repository, BranchName baseBranch, DateTimeOffset startedAt)
     {
         Id = id;
+        Kind = kind;
         Task = task;
         Repository = repository;
         BaseBranch = baseBranch;
@@ -20,6 +21,8 @@ public sealed class Run
     }
 
     public RunId Id { get; }
+
+    public RunKind Kind { get; }
 
     public TaskSpec Task { get; }
 
@@ -43,10 +46,11 @@ public sealed class Run
 
     public IReadOnlyList<string> Errors => _errors;
 
-    public RunIdentity Identity => new(Id, Task.Id, Repository, BaseBranch, Workspace?.BaseCommit);
+    public RunIdentity Identity => new(Id, Task.Id, Repository, BaseBranch, Workspace?.BaseCommit, Kind);
 
-    public static Run Start(TaskSpec task, RepositoryId repository, BranchName baseBranch, DateTimeOffset startedAt) =>
-        new(RunId.For(task.Id, startedAt), task, repository, baseBranch, startedAt);
+    public static Run Start(
+        RunKind kind, TaskSpec task, RepositoryId repository, BranchName baseBranch, DateTimeOffset startedAt) =>
+        new(RunId.For(task.Id, startedAt), kind, task, repository, baseBranch, startedAt);
 
     public void AttachWorkspace(Workspace workspace) => Workspace = Once(Workspace, workspace, "workspace");
 

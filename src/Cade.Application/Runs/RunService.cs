@@ -10,7 +10,7 @@ public sealed class RunService(
     {
         var prepared = await preparation.PrepareAsync(request, ct);
         var started = clock.GetTimestamp();
-        var run = Run.Start(request.Task, request.Repository, request.BaseBranch, clock.GetUtcNow());
+        var run = Run.Start(request.Kind, request.Task, request.Repository, request.BaseBranch, clock.GetUtcNow());
         var context = new RunContext(run, prepared);
 
         using var scope = logger.BeginScope(

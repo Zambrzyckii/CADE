@@ -185,6 +185,7 @@ internal sealed class RunScenario : IAsyncDisposable
         PublishSeed();
         _provider ??= BuildServices();
         var request = new RunRequest(
+            RunKind.Implement,
             TaskSpec.Parse(TaskId.Parse(TaskName), ValidTask, "scenario task"),
             RepositoryId.Parse(_repository),
             BranchName.Parse("main"));

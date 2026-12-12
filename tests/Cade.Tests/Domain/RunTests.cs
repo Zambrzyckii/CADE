@@ -38,6 +38,15 @@ public sealed class RunTests
     }
 
     [Fact]
+    public void Run_keeps_its_kind_in_the_identity()
+    {
+        var run = Run.Start(
+            RunKind.Review, SampleRun.Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), DateTimeOffset.UnixEpoch);
+
+        Assert.Equal(RunKind.Review, run.Identity.Kind);
+    }
+
+    [Fact]
     public void Errors_keep_their_order()
     {
         var run = SampleRun.NewRun();

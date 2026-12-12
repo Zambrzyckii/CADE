@@ -13,7 +13,7 @@ internal sealed class RunOnceCommand(RunService runs, CommandOutput output)
         var repository = RepositoryId.Parse(arguments.Repository);
         var baseBranch = BranchName.Parse(arguments.BaseBranch);
 
-        var report = await runs.RunAsync(new RunRequest(task, repository, baseBranch), ct);
+        var report = await runs.RunAsync(new RunRequest(RunKind.Implement, task, repository, baseBranch), ct);
 
         if (report.RetainedWorkspace is { GitMetadata: GitMetadataState.StillPresent } kept)
         {

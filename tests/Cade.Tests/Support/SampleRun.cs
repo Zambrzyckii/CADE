@@ -20,7 +20,8 @@ internal static class SampleRun
         TaskId.Parse("t1"),
         RepositoryId.Parse("acme/widgets"),
         BranchName.Parse("main"),
-        CommitId.Parse(BaseCommit));
+        CommitId.Parse(BaseCommit),
+        RunKind.Implement);
 
     public static RunProvenance Provenance() => new(
         new HarnessVersion(new TreeVersion("a1", WorkingTreeState.Dirty), new TreeVersion("h1", WorkingTreeState.Clean)),
@@ -53,7 +54,7 @@ internal static class SampleRun
         WorkspaceLocation.Parse("/tmp/cade-sample-workspace"), AgentBranch.Parse("agent/t1"), CommitId.Parse(BaseCommit));
 
     public static Run NewRun() => Run.Start(
-        Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
+        RunKind.Implement, Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
 
     public static PreparedRun Prepared(string image = TestImages.Sandbox) => new(
         new SecretSet([]),

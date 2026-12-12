@@ -4,9 +4,10 @@
 
 This page describes what the worker stores about one run and how a run is identified. A run record is a JSON file
 with the outcome of the run and the versions of everything that took part, so a result can be traced back to the
-task, the image, the model and the harness. The record types are in `src/Cade.Domain/Runs/`, the port is
-`src/Cade.Application/Ports/IRunRecordStore.cs`, the pull request body is in `src/Cade.Application/Delivery/`, and
-the file store is in `src/Cade.Adapters.Local/Runs/`. The `Run` entity in `src/Cade.Domain/Runs/Run.cs` collects the
+task, the image, the model and the harness. The same facts also go into one row of the `runs` table. The record types
+are in `src/Cade.Domain/Runs/`, the port is `src/Cade.Application/Ports/IRunRecordStore.cs`, the pull request body is
+in `src/Cade.Application/Delivery/`, the file store is in `src/Cade.Adapters.Local/Runs/` and the table store is
+`src/Cade.Adapters.Postgres/PostgresRunRecordStore.cs`. The `Run` entity in `src/Cade.Domain/Runs/Run.cs` collects the
 facts of a run, `RunFinalizer` in `src/Cade.Application/Runs/` builds the record from them,
 `src/Cade.Worker/CommandLine/` reads the task file, and `src/Cade.Application/Ports/IHarness.cs` and
 `src/Cade.Adapters.Local/Harness/GitHarness.cs` give the harness version.
@@ -70,10 +71,14 @@ marked, and its tree hash does not describe what actually ran.
 
 | Part | Type | Holds |
 |---|---|---|
-| `Identity` | `RunIdentity` | the `RunId`, the `TaskId`, the `RepositoryId`, the base `BranchName` and the base `CommitId`, which is `null` when the failure came before the workspace existed |
+| `Identity` | `RunIdentity` | the `RunId`, the `TaskId`, the `RepositoryId`, the base `BranchName`, the base `CommitId`, which is `null` when the failure came before the workspace existed, and the `RunKind` |
 | `Provenance` | `RunProvenance` | the `HarnessVersion`, the image id, the runtime name, the `AgentVersion` and the model |
 | `Agent` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
 | `Result` | `RunResult` | the `RunOutcome`, the pull request `Uri`, the list of error messages, the start time and the duration |
+
+`RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review` or `Fix`. `RunRequest.Kind` carries it into
+`RunService`, which passes it to `Run.Start`, and `Run.Identity` returns it. `RunOnceCommand` passes
+`RunKind.Implement`, and the other two values are not used yet.
 
 `ProvenanceFactory.For(prepared, telemetry)` builds the `RunProvenance`. `AgentVersion` holds the name of the agent CLI,
 `Claude Code`, taken from `IAgentCli.Name`, and a version. The version is the one in the init line of the session when
@@ -88,7 +93,7 @@ needed, writes `record.json` in it and returns the path. The directory comes fro
 and the file name is `RunDirectoryLayout.RecordFile`. `RunFinalizer` saves with `CancellationToken.None`, so a cancelled
 run still leaves its record. `RunOnceCommand` prints the returned path as the `record:` line.
 
-The file does not change its format. `RunRecordDocument` in the same folder holds one flat property for each field of
+`RunRecordDocument` in the same folder holds one flat property for each field of
 the file, and `RunRecordDocument.From(record)` maps the four parts onto them. The JSON uses camelCase names and is
 indented, and an enum is written as its name, for example `"outcome": "NoChanges"`. The table lists the fields in
 the order of the file, under the names of the properties of `RunRecordDocument`. The first letter is lower case in
@@ -97,6 +102,7 @@ the file.
 | Field | Taken from | Meaning |
 |---|---|---|
 | `RunId` | `Identity.Run` | The run id |
+| `Kind` | `Identity.Kind` | The kind of the run, written as the name of the `RunKind`, for example `Implement` |
 | `TaskId` | `Identity.Task` | The id of the task file |
 | `Repo` | `Identity.Repository` | The target repository as `<owner>/<name>` |
 | `BaseBranch` | `Identity.BaseBranch` | The branch the workspace was cloned from |
@@ -144,8 +150,10 @@ first, so a value that contains another is masked whole. The list of the record 
 step or exception the text came from. `RunService` logs the text of an exception only after the same replacement, and
 it never hands the exception object to the logger.
 
-`RunRecordDocument` joins the list into the one string of the `Error` field. An empty list gives `null`. A list with
-one message gives that message. For more, it takes each next message in turn. It removes one trailing period from the
+`RunResult.Error` in `src/Cade.Domain/Runs/RunResult.cs` joins the list into one string. `RunRecordDocument` writes it as
+the `Error` field and `PostgresRunRecordStore` stores it in the column `error`, so the file and the table never join
+differently. An empty list gives `null`. A list with one message gives that message. For more, it takes each next
+message in turn. It removes one trailing period from the
 text so far, and then appends `. Also ` and the next message. An empty text so far is replaced by the next message.
 So `["first.", "second"]` is written as `first. Also second`.
 
@@ -163,6 +171,28 @@ So `["first.", "second"]` is written as `first. Also second`.
 4. It returns a `RunReport` with the outcome, the pull request, the path of the record and the `RetainedWorkspace`,
    which is `null` when the workspace was deleted or never existed. A workspace whose delete failed is retained, so the
    report carries it. The report carries no errors.
+
+### Runs table
+
+`PostgresRunRecordStore` in `src/Cade.Adapters.Postgres/` decorates `IRunRecordStore`, and `AddPostgres` registers the
+decoration over the store that `AddFileStorage` registered. `AddPostgres` throws `InvalidOperationException` with
+`AddPostgres needs AddFileStorage first.` when no `IRunRecordStore` is registered. The columns are described in
+[Database](database.md#runs).
+
+1. `SaveAsync` saves through the inner store first, so `record.json` exists whatever happens next.
+2. It runs one `insert ... select` from the `tasks` row whose `slug` is the task id of the run. The row gives `task_id`
+   and `attempt`, because only the worker that holds the lease of that task runs it.
+3. It returns the location that the inner store returned.
+
+The other columns come from the record. `base_commit` is `null` when the record has no base commit, where `record.json`
+has an empty string. `duration_ms` is the whole milliseconds of the duration, `error` is `RunResult.Error` and
+`record_path` is the location of the inner store. `RunKindNames` and `RunOutcomeNames` in
+`src/Cade.Adapters.Postgres/Names/` write the kind and the outcome as the lowercase database names. A run that ended
+in `PullRequestOpened` is not stored. `RunOutcomeNames.ToDb` throws `InvalidOperationException` for it, because the
+worker never ends a run that way.
+
+The table is the source of truth for queries and the files stay for the operator. The agent fingerprint has no column
+of its own. It is derived from `claude_version` and `model` of each `runs` row.
 
 ### Outcomes
 
@@ -257,6 +287,8 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 |---|---|
 | A task file breaks a rule | `TaskFile.Read` throws `InvalidInputException` naming the path and the rule |
 | The harness folder is outside a repository, the repository has no commit, or the folder is not committed | `IHarness.ReadVersion` throws `InvalidInputException` |
+| No `tasks` row has the slug of the run | `PostgresRunRecordStore.SaveAsync` throws `InvalidOperationException` with `No task <slug> exists for run <run id>.` after `record.json` was written |
+| The insert into `runs` fails, for example because the database is down | `SaveAsync` throws the Npgsql exception after `record.json` was written |
 | The run directory or `record.json` cannot be written | `FileRunRecordStore.SaveAsync` throws the `IOException` or `UnauthorizedAccessException`. `RunFinalizer` does not catch it, so `RunCommandAsync` prints the message and exits with 3 |
 | `record.json` already exists in the run directory | `SaveAsync` overwrites it |
 | The workspace's `.git` fails the checks of `VerifiedWorkspaceRepository.Open` | `FindSecret` throws `UntrustedWorkspaceException` before it reads any file |
@@ -264,7 +296,7 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 
 ## Tests
 
-None of these tests needs Docker or the network. The tests of the secret types, the secrets file and the paths are listed in
+None of these tests needs the sandbox images or the network. The ones that write to the `runs` table need the service `cade-postgres` and carry the Postgres trait, see [Testing](testing.md). The tests of the secret types, the secrets file and the paths are listed in
 [Configuration](../operations/configuration.md) and [Testing](testing.md).
 
 | Test | What it proves |
@@ -283,7 +315,8 @@ None of these tests needs Docker or the network. The tests of the secret types, 
 | `Dirty_flags_follow_uncommitted_changes` | an untracked file outside the harness makes only `Repository.State` `Dirty`, a change inside makes both `Dirty` |
 | `Run_id_is_task_id_and_utc_timestamp` | the time `2026-12-10T10:09:10+02:00` gives `t1-20261210080910`, so the time is converted to UTC |
 | `Success_and_retention_are_opposite` | for each of the seven outcomes, `IsSuccess` is true for `PullRequestOpened` and `NoChanges` only, and `KeepsWorkspace` is its opposite |
-| `Record_is_written_with_the_documented_field_names` | `record.json` has the 25 property names in the documented order, with the values taken from the four parts |
+| `Record_is_written_with_the_documented_field_names` | `record.json` has the 26 property names in the documented order, with the values taken from the four parts |
+| `Record_names_its_kind` | `record.json` has `"kind": "Implement"` right after `runId` |
 | `Outcome_is_written_as_a_string` | `record.json` has `"outcome": "NoChanges"` |
 | `Errors_are_joined_with_Also` | the errors `first.` and `second` are written as `first. Also second` |
 | `No_errors_write_null` | an empty error list writes `null` |
@@ -297,6 +330,15 @@ None of these tests needs Docker or the network. The tests of the secret types, 
 | `Sk_ant_pattern_in_a_modified_file_is_found` | a tracked file that gains `sk-ant-abc` gives `sk-ant- pattern` |
 | `Clean_commit_returns_null` | a commit without a secret gives `null` |
 | `FindSecret_finds_a_token_in_the_old_path_of_a_renamed_file` | with `diff.renames` set to true, a file renamed away from a path that holds the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
+| `Run_keeps_its_kind_in_the_identity` | the kind given to `Run.Start` is the `Kind` of `Run.Identity` |
+| `No_errors_give_null`, `One_error_is_unchanged`, `Two_errors_are_joined_with_Also`, `A_trailing_period_is_dropped_before_Also` and `Three_errors_are_joined_in_order` | `RunResult.Error` joins the errors with the rule above |
+| `Saved_record_becomes_a_row_with_every_value` | every column of the `runs` row equals the value of the record, with the kind `implement` and the outcome `agent_failed`. It needs `cade-postgres` |
+| `Row_takes_the_attempt_of_the_task` | the row carries the `attempt` of the `tasks` row. It needs `cade-postgres` |
+| `Record_without_a_base_commit_stores_null` | the column `base_commit` is `null`. It needs `cade-postgres` |
+| `Run_without_a_task_row_throws_after_the_file_is_written` | the exception names the task and `record.json` exists. It needs `cade-postgres` |
+| `Every_stored_outcome_name_is_accepted_by_the_database` | the `check` constraint of `runs.outcome` accepts every name that `RunOutcomeNames.ToDb` returns. It needs `cade-postgres` |
+| `Run_kind_names_are_lowercase` and `Pull_request_outcome_is_not_stored` | `RunKindNames` writes `implement` and `fix`, and `RunOutcomeNames` refuses `PullRequestOpened` |
+| `Run_record_store_is_decorated` and `Postgres_without_file_storage_throws` | `AddPostgres` wraps the file store and refuses to run without it |
 | `Outcome_is_set_once` | a second `Run.Finish` throws `InvalidOperationException` and the first outcome stays |
 | `Facts_are_recorded_once` | the workspace, the agent result, the commit and the pull request each throw `InvalidOperationException` when they are recorded a second time |
 | `Errors_keep_their_order` | an error added before `Finish`, the error of `Finish` and an error added after it come out in that order |

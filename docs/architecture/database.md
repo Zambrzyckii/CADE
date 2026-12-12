@@ -5,9 +5,9 @@
 CADE keeps its tasks, runs, outbox actions and decisions in one Postgres database. The database is a compose service
 next to the proxy, and the adapter project `Cade.Adapters.Postgres` is the only code that talks to it. This page
 describes the service, the password file, the schema, the migrations and the test databases. At this commit the
-migrator, the task queue and the repository lock use the database. The task queue reads and writes `tasks` and
-`task_dependencies` and writes `outbox_actions`, see [Task queue](task-queue.md), and no code touches `runs` or
-`decisions` yet.
+migrator, the task queue, the repository lock and the run record store use the database. The task queue reads and
+writes `tasks` and `task_dependencies` and writes `outbox_actions`, see [Task queue](task-queue.md). The run record
+store writes `runs`, see [Run records](run-records.md#runs-table), and no code touches `decisions` yet.
 
 ## How it works
 
@@ -105,7 +105,10 @@ index `task_dependencies_target` finds the tasks that wait for a given one.
 #### `runs`
 
 One row per run of the agent. The columns copy the fields of `record.json` with the same meaning, see
-[Run records](run-records.md).
+[Run records](run-records.md). `PostgresRunRecordStore` inserts the row after it saved `record.json`. It takes `task_id`
+and `attempt` from the `tasks` row of the run. After a lost lease a row can therefore carry a newer attempt than the
+one that made the run, because the row is written when the old run finalizes. `record.json` stays the full record of
+each run.
 
 | Column | Meaning |
 |---|---|
@@ -118,7 +121,7 @@ One row per run of the agent. The columns copy the fields of `record.json` with 
 | `session_id`, `subtype`, `is_error`, `num_turns`, `total_cost_usd`, `exit_code` | The telemetry of the agent. Each is null when the agent never started or reported none |
 | `tool_calls` | The number of tool calls in the transcript |
 | `started_at`, `duration_ms` | When the run started and how long it took |
-| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected` or `cancelled` |
+| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected` or `cancelled`. `RunOutcomeNames` writes all but `committed`, which no `RunOutcome` maps to yet |
 | `error` | The error messages, or null |
 | `record_path` | Where `record.json` is |
 | `result` | A JSON document for a result that does not fit a column. A later stage stores a reviewer verdict here |
@@ -234,11 +237,12 @@ writes the `payload` column and reads it back through the `Parse` of each value 
 
 | Class | What it covers |
 |---|---|
-| `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store. It needs no database |
-| `NamesTests` | the round trip and the snake_case spelling of the name maps, and the error for an unknown name. It needs no database |
+| `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store, the decoration of `IRunRecordStore` and the error without `AddFileStorage`. It needs no database |
+| `NamesTests` | the round trip and the snake_case spelling of the name maps, the run kind names, the refused pull request outcome and the error for an unknown name. It needs no database |
 | `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document and an unknown payload type. It needs no database |
 | `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a verdict before its proposal |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
 The last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
-queue and the lock have their own classes, see [Task queue](task-queue.md#tests).
+queue and the lock have their own classes, see [Task queue](task-queue.md#tests). `PostgresRunRecordStoreTests` also
+needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests.
