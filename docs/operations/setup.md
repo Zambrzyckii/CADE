@@ -125,9 +125,11 @@ record: /home/<user>/.local/share/cade/runs/document-agent-branches-202612101200
 | 3 | An exception stopped the command, and its message is on stderr. Either an input check failed and nothing ran (the secrets file, the task file, the repository name, the harness files, Docker not naming the image, a configuration key that is retired, malformed or invalid, or an unreadable `appsettings.json`), or `IRunRecordStore.SaveAsync` failed after the run started, so a container may have run, a pull request may exist and `record.json` is missing |
 
 Ctrl+C, SIGTERM and SIGQUIT cancel the run. A cancel during the input checks (the image id) exits with 3 and writes no
-record. After that the run checks for a cancel before each step, and the agent, the mirror fetch, the clone, the push
-and the pull request request stop as soon as it comes. The command removes the container `cade-run-<runId>` if one exists, hides the
-workspace's `.git` and writes a record with `Cancelled` and no error text, then exits with 1. The commit and the secret
+record. After that the run checks for a cancel before each step, and the agent stops when it comes. The mirror fetch,
+the clone and the push observe the cancel while data is transferred, and each checks it before it starts. A cancel
+during the pull request request stops the wait for GitHub's answer. The command removes the container
+`cade-run-<runId>` if one exists, hides the workspace's `.git` and writes a record with `Cancelled` and no error text,
+then exits with 1. The commit and the secret
 scan take no token, so a cancel during them takes effect before the next step. A run that has already ended as
 `TimedOut`, `AgentFailed`, `NoChanges` or `SecretDetected` when the cancel arrives keeps that outcome. A cancel while
 the run waits for GitHub to answer the pull request request ends as `Cancelled` with the `agent/` branch already pushed.

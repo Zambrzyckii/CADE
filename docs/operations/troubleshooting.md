@@ -220,8 +220,9 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Symptom: the outcome is `Cancelled`, the command exits with 1 and `error` of `record.json` is `null`. The container
   `cade-run-<runId>` is gone and the workspace is kept with `.git` renamed to `.git.untrusted`.
 - Cause: Ctrl+C, SIGTERM or SIGQUIT reached the worker, and `ConsoleLifetime` cancelled the token of the run. No step
-  starts after the cancel, and the agent, the mirror fetch, the clone and the push stop while they work. A cancel that
-  arrives while the command still checks its input (the image id) exits with 3 and writes no record instead.
+  starts after the cancel, and the agent stops. The mirror fetch, the clone and the push observe the cancel while
+  data is transferred, and each checks it before it starts. A cancel that arrives while the command still checks its
+  input (the image id) exits with 3 and writes no record instead.
 - Fix: none is needed for the run. Run the task again when you want it. A run that was stopped while it waited for
   GitHub to answer the pull request request has already pushed the `agent/` branch, and a pull request may exist.
 - A worker that a script starts in the background with `cmd &` ignores SIGINT and SIGQUIT, because a non-interactive

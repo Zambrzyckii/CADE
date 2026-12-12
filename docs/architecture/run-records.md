@@ -133,7 +133,7 @@ the file.
 | `could not hide the workspace git directory: <message>` | `RunFinalizer`, for a kept workspace whose `.git` could not be renamed. It comes after the entries that are already there |
 | `could not delete the workspace: <message>` | `RunFinalizer`, for a workspace that could not be removed. The outcome stays as it was, and the workspace is retained as a kept one, so a hide failure can follow this entry |
 
-A cancelled run adds no entry, so its `Error` is `null` unless the finalizer adds one of the two entries below.
+A cancelled run adds no entry, so its `Error` is `null` unless the finalizer adds the hide failure above.
 
 `RunFinalizer` is the one place that redacts. It passes every entry of the list through `SecretSet.Redact` before it
 builds the `RunResult`. `SecretSet.Redact` replaces every loaded secret value with `***`. It replaces longer values
@@ -278,7 +278,7 @@ None of these tests needs Docker or the network. The tests of the secret types, 
 | `Harness_tree_is_unchanged_by_commits_outside_the_harness` | a commit outside `harness/` changes `Repository.Sha` and not `Harness.Sha` |
 | `Dirty_flags_follow_uncommitted_changes` | an untracked file outside the harness makes only `Repository.State` `Dirty`, a change inside makes both `Dirty` |
 | `Run_id_is_task_id_and_utc_timestamp` | the time `2026-12-10T10:09:10+02:00` gives `t1-20261210080910`, so the time is converted to UTC |
-| `Success_and_retention_are_opposite` | for each of the five outcomes, `IsSuccess` is true for `PullRequestOpened` and `NoChanges` only, and `KeepsWorkspace` is its opposite |
+| `Success_and_retention_are_opposite` | for each of the seven outcomes, `IsSuccess` is true for `PullRequestOpened` and `NoChanges` only, and `KeepsWorkspace` is its opposite |
 | `Record_is_written_with_the_documented_field_names` | `record.json` has the 25 property names in the documented order, with the values taken from the four parts |
 | `Outcome_is_written_as_a_string` | `record.json` has `"outcome": "NoChanges"` |
 | `Errors_are_joined_with_Also` | the errors `first.` and `second` are written as `first. Also second` |
