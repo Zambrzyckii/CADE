@@ -1,16 +1,17 @@
-using Cade.Worker.Config;
+using Cade.Adapters.Local.Storage;
+using Cade.Domain.Errors;
 
-namespace Cade.Tests.Config;
+namespace Cade.Tests.Adapters.Local;
 
-public sealed class CadePathsTests
+public sealed class StorageLayoutTests
 {
-    private static CadePaths Resolve(CadeOptions options, Dictionary<string, string?> environment) =>
-        CadePaths.Resolve(options, environment, "/repo");
+    private static StorageLayout Resolve(StorageOptions options, Dictionary<string, string?> environment) =>
+        StorageLayout.Resolve(options, environment);
 
     [Fact]
     public void Defaults_come_from_HOME()
     {
-        var paths = Resolve(new CadeOptions(), new() { ["HOME"] = "/h" });
+        var paths = Resolve(new StorageOptions(), new() { ["HOME"] = "/h" });
 
         Assert.Equal("/h/.local/share/cade", paths.DataRoot);
         Assert.Equal("/h/.config/cade/secrets.env", paths.SecretsFile);
@@ -23,7 +24,7 @@ public sealed class CadePathsTests
     public void XDG_variables_win_over_HOME()
     {
         var paths = Resolve(
-            new CadeOptions(),
+            new StorageOptions(),
             new() { ["HOME"] = "/h", ["XDG_DATA_HOME"] = "/d", ["XDG_CONFIG_HOME"] = "/c" });
 
         Assert.Equal("/d/cade", paths.DataRoot);
@@ -33,7 +34,7 @@ public sealed class CadePathsTests
     [Fact]
     public void Explicit_options_win_over_environment()
     {
-        var options = new CadeOptions { DataRoot = "/data", SecretsFile = "/etc/secrets.env" };
+        var options = new StorageOptions { DataRoot = "/data", SecretsFile = "/etc/secrets.env" };
 
         var paths = Resolve(options, new() { ["HOME"] = "/h", ["XDG_DATA_HOME"] = "/d", ["XDG_CONFIG_HOME"] = "/c" });
 
@@ -43,10 +44,10 @@ public sealed class CadePathsTests
     }
 
     [Fact]
-    public void Relative_harness_path_is_resolved_against_current_directory()
+    public void Missing_HOME_without_XDG_variables_is_invalid_input()
     {
-        var paths = Resolve(new CadeOptions { HarnessPath = "harness" }, new() { ["HOME"] = "/h" });
+        var error = Assert.Throws<InvalidInputException>(() => Resolve(new StorageOptions(), new()));
 
-        Assert.Equal("/repo/harness", paths.HarnessPath);
+        Assert.Equal("Neither XDG_DATA_HOME nor HOME is set, so the default path cannot be resolved.", error.Message);
     }
 }

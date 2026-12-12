@@ -1,5 +1,6 @@
 using System.Text;
 using Cade.Application.Delivery;
+using Cade.Domain.Workspaces;
 using Cade.Worker.Git;
 using LibGit2Sharp;
 
@@ -10,8 +11,8 @@ public static class CommitSecretScan
     public static SecretNeedle? Find(Workspace workspace, string commitSha, IReadOnlyList<SecretNeedle> needles)
     {
         using var repo = Workspaces.OpenVerified(workspace);
-        var baseCommit = repo.Lookup<Commit>(workspace.BaseCommit)
-            ?? throw new InvalidOperationException($"Base commit '{workspace.BaseCommit}' is missing from the workspace.");
+        var baseCommit = repo.Lookup<Commit>(workspace.BaseCommit.Value)
+            ?? throw new InvalidOperationException($"Base commit '{workspace.BaseCommit.Value}' is missing from the workspace.");
         var commit = repo.Lookup<Commit>(commitSha)
             ?? throw new InvalidOperationException($"Commit '{commitSha}' is missing from the workspace.");
 

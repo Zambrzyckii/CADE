@@ -8,7 +8,6 @@ using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
-using Cade.Worker.Git;
 using Docker.DotNet;
 using Microsoft.Extensions.Options;
 
@@ -18,8 +17,7 @@ namespace Cade.Tests.Application;
 public sealed class AgentRunnerTests : IDisposable
 {
     private readonly TempRepo _source = TempRepo.Create();
-    private readonly TempDir _mirrors = new();
-    private readonly TempDir _workspaces = new();
+    private readonly TempDir _data = new();
     private readonly TempDir _harness = new();
     private readonly TempDir _runs = new();
     private readonly RunId _run = RunId.For(
@@ -28,22 +26,20 @@ public sealed class AgentRunnerTests : IDisposable
 
     public AgentRunnerTests()
     {
-        var mirrorPath = new RepoMirror(_mirrors.Path).EnsureUpToDate(_source.Path, "acme/widgets");
-        _workspace = Workspaces.Create(mirrorPath, _workspaces.Path, "t1", "main", _run.Value);
+        _workspace = TestStorage.CreateWorkspace(_data.Path, _source.Path, _run);
     }
 
     public void Dispose()
     {
         _runs.Dispose();
         _harness.Dispose();
-        _workspaces.Dispose();
-        _mirrors.Dispose();
+        _data.Dispose();
         _source.Dispose();
     }
 
     private string TranscriptPath => Path.Combine(_runs.Path, _run.Value, RunDirectoryLayout.TranscriptFile);
 
-    private string FakeFile(string name) => Path.Combine(_workspace.Path, ".git", "cade-fake", name);
+    private string FakeFile(string name) => Path.Combine(_workspace.Location.Value, ".git", "cade-fake", name);
 
     [Fact]
     public async Task Successful_run_returns_session_result_and_tool_count()
@@ -55,7 +51,7 @@ public sealed class AgentRunnerTests : IDisposable
         Assert.Equal(1, result.ToolCalls);
         Assert.Equal(0, result.ExitCode);
         Assert.Equal(Termination.Exited, result.Termination);
-        Assert.True(File.Exists(Path.Combine(_workspace.Path, "fake-change.txt")));
+        Assert.True(File.Exists(Path.Combine(_workspace.Location.Value, "fake-change.txt")));
     }
 
     [Fact]
@@ -152,7 +148,7 @@ public sealed class AgentRunnerTests : IDisposable
             new AgentRunRequest(
                 _run,
                 "Do the thing.",
-                WorkspaceLocation.Parse(_workspace.Path),
+                _workspace.Location,
                 new HarnessLocation(_harness.Path),
                 new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-token")]),
                 ImageReference.Parse(TestImages.FakeClaude)),

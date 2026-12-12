@@ -5,6 +5,7 @@ using Cade.Adapters.Local.Runs;
 using Cade.Application.Agents;
 using Cade.Application.Delivery;
 using Cade.Application.Sandbox;
+using Cade.Application.Workspaces;
 using Cade.Domain.Agents;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
@@ -21,7 +22,7 @@ using Microsoft.Extensions.Options;
 
 namespace Cade.Worker.Runs;
 
-public sealed class RunOnce(RunOnceContext context)
+internal sealed class RunOnce(RunOnceContext context)
 {
     private delegate RunRecord RecordFor(RunOutcome outcome, Uri? pullRequest = null, string? error = null);
 
@@ -41,9 +42,9 @@ public sealed class RunOnce(RunOnceContext context)
         var task = TaskFile.Read(request.TaskFilePath);
         var repository = RepositoryId.Parse(request.Repo);
         var baseBranch = BranchName.Parse(request.BaseBranch);
-        var projectInstructions = ReadHarnessFile(Path.Combine(context.Paths.HarnessPath, "projects", repository.Name.ToLowerInvariant(), "CLAUDE.md"));
-        var promptTemplate = ReadHarnessFile(Path.Combine(context.Paths.HarnessPath, "prompts", "task.md"));
-        var snapshot = HarnessSnapshot.Take(context.Paths.HarnessPath);
+        var projectInstructions = ReadHarnessFile(Path.Combine(context.Harness.Value, "projects", repository.Name.ToLowerInvariant(), "CLAUDE.md"));
+        var promptTemplate = ReadHarnessFile(Path.Combine(context.Harness.Value, "prompts", "task.md"));
+        var snapshot = HarnessSnapshot.Take(context.Harness.Value);
         var image = await context.Runtime.ResolveImageAsync(ImageReference.Parse(context.Options.Image), ct);
 
         return await RunAsync(
@@ -53,14 +54,14 @@ public sealed class RunOnce(RunOnceContext context)
     private async Task<RunRecord> RunAsync(Prepared p, CancellationToken ct)
     {
         var runId = RunId.For(p.Task.Id, context.Clock.GetUtcNow());
-        var runDirectory = Path.Combine(context.Paths.Runs, runId.Value);
+        var runDirectory = Path.Combine(context.Layout.Runs, runId.Value);
         var startedAt = context.Clock.GetUtcNow();
         var started = context.Clock.GetTimestamp();
         Workspace? workspace = null;
         AgentTelemetry? agent = null;
 
         RunRecord Record(RunOutcome outcome, Uri? pullRequest = null, string? error = null) => new(
-            runId.Value, p.Task.Id.Value, p.Repository.ToString(), p.BaseBranch.Value, workspace?.BaseCommit ?? "",
+            runId.Value, p.Task.Id.Value, p.Repository.ToString(), p.BaseBranch.Value, workspace?.BaseCommit.Value ?? "",
             p.Snapshot.RepoCommit, p.Snapshot.RepoDirty, p.Snapshot.HarnessTree, p.Snapshot.HarnessDirty,
             agent?.Session?.CliVersion ?? ImageTag(context.Options.Image),
             agent?.Session?.Model ?? context.Options.Model,
@@ -75,9 +76,9 @@ public sealed class RunOnce(RunOnceContext context)
         {
             Directory.CreateDirectory(runDirectory);
             var cloneUrl = string.Format(CultureInfo.InvariantCulture, context.Options.CloneUrlTemplate, p.Repository.ToString());
-            var mirror = new RepoMirror(context.Paths.Mirrors).EnsureUpToDate(cloneUrl, p.Repository.ToString());
-            workspace = Workspaces.Create(mirror, context.Paths.Workspaces, p.Task.Id.Value, p.BaseBranch.Value, runId.Value);
             var branch = AgentBranch.For(p.Task.Id);
+            workspace = await context.WorkspaceStore.CreateAsync(
+                new WorkspaceRequest(runId, p.Repository, RemoteUrl.Parse(cloneUrl), p.BaseBranch, branch), ct);
             var prompt = PromptRenderer.Render(p.PromptTemplate, new Dictionary<string, string>
             {
                 ["repo"] = p.Repository.ToString(),
@@ -88,7 +89,7 @@ public sealed class RunOnce(RunOnceContext context)
 
             agent = await NewAgentRunner().RunAsync(
                 new AgentRunRequest(
-                    runId, prompt, WorkspaceLocation.Parse(workspace.Path), new HarnessLocation(context.Paths.HarnessPath),
+                    runId, prompt, workspace.Location, context.Harness,
                     p.Secrets, ImageReference.Parse(context.Options.Image)),
                 ct);
 
@@ -99,31 +100,26 @@ public sealed class RunOnce(RunOnceContext context)
             record = Record(RunOutcome.OrchestratorError, error: p.Secrets.Redact(exception.Message));
         }
 
-        record = HideKeptGit(workspace, record);
+        record = RetainKeptWorkspace(workspace, record);
         RunRecordStore.Write(runDirectory, record);
         return record;
     }
 
-    private static RunRecord HideKeptGit(Workspace? workspace, RunRecord record)
+    private RunRecord RetainKeptWorkspace(Workspace? workspace, RunRecord record)
     {
-        if (workspace is null
-            || record.Outcome is RunOutcome.PullRequestOpened or RunOutcome.NoChanges
-            || !Directory.Exists(workspace.Path))
+        if (workspace is null || record.Outcome is RunOutcome.PullRequestOpened or RunOutcome.NoChanges)
         {
             return record;
         }
 
-        try
+        if (context.WorkspaceStore.Retain(workspace).HideFailure is not { } message)
         {
-            Workspaces.HideAgentGit(workspace);
             return record;
         }
-        catch (Exception exception)
-        {
-            var failure = $"could not hide the workspace git directory: {exception.Message}";
-            var earlier = record.Error is { } error && error.EndsWith('.') ? error[..^1] : record.Error;
-            return record with { Error = string.IsNullOrEmpty(earlier) ? failure : $"{earlier}. Also {failure}" };
-        }
+
+        var failure = $"could not hide the workspace git directory: {message}";
+        var earlier = record.Error is { } error && error.EndsWith('.') ? error[..^1] : record.Error;
+        return record with { Error = string.IsNullOrEmpty(earlier) ? failure : $"{earlier}. Also {failure}" };
     }
 
     private async Task<RunRecord> DeliverAsync(
@@ -142,7 +138,7 @@ public sealed class RunOnce(RunOnceContext context)
         var sha = WorkspaceCommitter.CommitAll(workspace, p.Task.Title.Value, context.AuthorFor(context.Clock.GetUtcNow()));
         if (sha is null)
         {
-            Workspaces.Delete(workspace);
+            context.WorkspaceStore.Discard(workspace);
             return record(RunOutcome.NoChanges);
         }
 
@@ -159,13 +155,13 @@ public sealed class RunOnce(RunOnceContext context)
             p.Repository.Owner, p.Repository.Name, branch.Value, p.BaseBranch.Value, p.Task.Title.Value, PullRequestBody.Build(p.Task, interim));
         var pullRequest = await context.OpenerFor(p.Secrets.Get(GitHubSecretKeys.Token).Value).OpenOrReuseAsync(draft, ct);
 
-        Workspaces.Delete(workspace);
+        context.WorkspaceStore.Discard(workspace);
         return record(RunOutcome.PullRequestOpened, pullRequest);
     }
 
     private AgentRunner NewAgentRunner() => new(
         new ClaudeCodeCli(),
-        new FileRunOutputStore(new RunDirectoryLayout(context.Paths.Runs)),
+        new FileRunOutputStore(new RunDirectoryLayout(context.Layout.Runs)),
         new SandboxSession(context.Runtime, context.Clock),
         Options.Create(new AgentOptions
         {

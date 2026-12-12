@@ -2,7 +2,11 @@ using System.Runtime.InteropServices;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
+using Cade.Adapters.Local.Harness;
 using Cade.Adapters.Local.Secrets;
+using Cade.Adapters.Local.Storage;
+using Cade.Adapters.Local.Workspaces;
+using Cade.Application.Sandbox;
 using Cade.Worker.Config;
 using Cade.Worker.Delivery;
 using Cade.Worker.Git;
@@ -55,26 +59,29 @@ try
     var environment = Environment.GetEnvironmentVariables()
         .Cast<System.Collections.DictionaryEntry>()
         .ToDictionary(e => (string)e.Key, e => (string?)e.Value);
-    var paths = CadePaths.Resolve(options, environment, Directory.GetCurrentDirectory());
+    var layout = StorageLayout.Resolve(new StorageOptions { DataRoot = options.DataRoot, SecretsFile = options.SecretsFile }, environment);
+    var harness = new HarnessLocation(new HarnessOptions { Path = options.HarnessPath }.ResolvePath(Directory.GetCurrentDirectory()));
 
     using var docker = new DockerClientBuilder().Build();
     var context = new RunOnceContext(
         options,
-        paths,
-        new SecretsFileStore(paths.SecretsFile, [new(ClaudeCodeSecretKeys.OAuthToken), new(GitHubSecretKeys.Token)]),
+        layout,
+        harness,
+        new GitWorkspaceStore(layout),
+        new SecretsFileStore(layout.SecretsFile, [new(ClaudeCodeSecretKeys.OAuthToken), new(GitHubSecretKeys.Token)]),
         new DockerSandboxRuntime(docker, Options.Create(new DockerSandboxOptions { Network = options.Network, ProxyUrl = options.ProxyUrl })),
         token => new GitHubPullRequestOpener(token),
         when => GitIdentity.Read(
-            Repository.Discover(paths.HarnessPath) ?? throw new InvalidOperationException($"'{paths.HarnessPath}' is not inside a git repository."),
+            Repository.Discover(harness.Value) ?? throw new InvalidOperationException($"'{harness.Value}' is not inside a git repository."),
             when),
         TimeProvider.System);
 
     var record = await new RunOnce(context).ExecuteAsync(request, cancellation.Token);
 
-    var keptWorkspace = Path.Combine(paths.Workspaces, record.RunId);
+    var keptWorkspace = Path.Combine(layout.Workspaces, record.RunId);
     if (record.Outcome is not (RunOutcome.PullRequestOpened or RunOutcome.NoChanges)
         && Directory.Exists(keptWorkspace)
-        && Workspaces.HasGitEntry(keptWorkspace))
+        && WorkspaceRetention.HasGitEntry(keptWorkspace))
     {
         Console.Error.WriteLine(
             $"warning: the kept workspace '{keptWorkspace}' still has a .git entry. Never run git or open a git-aware tool there.");
@@ -86,7 +93,7 @@ try
         Console.WriteLine($"pull request: {record.PullRequest}");
     }
 
-    Console.WriteLine($"record: {Path.Combine(paths.Runs, record.RunId, RunRecordStore.FileName)}");
+    Console.WriteLine($"record: {Path.Combine(layout.Runs, record.RunId, RunRecordStore.FileName)}");
     return record.Outcome is RunOutcome.PullRequestOpened or RunOutcome.NoChanges ? 0 : 1;
 }
 catch (Exception exception)

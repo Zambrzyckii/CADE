@@ -150,7 +150,7 @@ entry was met for real, and the fix is in the code or the scripts at this commit
 - Symptom: none yet, and the point is to keep it that way. A failed run keeps its workspace, and the agent wrote the
   `.git/config` there. A `git status`, a git-aware shell prompt or an IDE opened in that directory would run its
   `core.fsmonitor`, `core.pager` or a hook as you, where the secrets file is readable.
-- Fix: `RunOnce` calls `Workspaces.HideAgentGit` for every kept workspace, which renames the top-level `.git` entry
+- Fix: `RunOnce` calls `IWorkspaceStore.Retain` for every kept workspace, which renames the top-level `.git` entry
   (a directory, a file or a symlink, and it never follows a link) to `.git.untrusted`. That removes only the most
   obvious trigger. The agent can plant a bare repository layout (`HEAD`, `objects/`, `refs/`, `config`) at the
   workspace root or in any folder, and host git reads its config. The protection is the rule never to run git or

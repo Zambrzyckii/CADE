@@ -69,8 +69,9 @@ keys that `Program.cs` registers from a file that only the owner can access and 
 into the sandbox environment, the GitHub token is used by the orchestrator only. See
 [Configuration](../operations/configuration.md) and [Setup](../operations/setup.md).
 
-**Mirror and workspace.** `RepoMirror` keeps a bare copy of the target repository and `Workspaces.Create` clones a
-per-run workspace from it, so the sandbox never reaches GitHub. See [Git delivery](git-delivery.md).
+**Mirror and workspace.** `GitWorkspaceStore` implements the port `IWorkspaceStore`. Its `CreateAsync` keeps a bare
+copy of the target repository up to date through `RepositoryMirror` and clones a per-run workspace from it, so the
+sandbox never reaches GitHub. See [Git delivery](git-delivery.md).
 
 **Sandbox.** `AgentRunner` builds the `SandboxSpec` and `SandboxSession` starts the sandbox image through
 `ISandboxRuntime` with the workspace at `/workspace` and the harness read-only at `/harness`. The session removes the

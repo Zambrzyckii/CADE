@@ -5,7 +5,9 @@
 This page describes the host-side git pieces of a run. A bare mirror keeps a local copy of the target repository,
 and a fresh workspace is cloned from it for each run. The sandbox mounts that workspace and the agent edits files
 in it. After the sandbox is gone, the orchestrator turns the workspace into one commit, pushes the agent branch and
-opens or reuses a pull request. The code is in `src/Cade.Worker/Git/` and `src/Cade.Worker/Delivery/`.
+opens or reuses a pull request. The mirror, the clone and the retention of a kept workspace are in
+`src/Cade.Adapters.Local/Workspaces/` behind the port `IWorkspaceStore`. The verified opening of a workspace is in
+`src/Cade.Worker/Git/` and the commit, scan and push are in `src/Cade.Worker/Delivery/`.
 
 ## How it works
 
@@ -24,8 +26,8 @@ flowchart LR
 ### Mirror
 
 The sandbox never reaches GitHub, so the worker first keeps a local copy of the repository and
-clones every workspace from it. `RepoMirror.EnsureUpToDate(cloneUrl, ownerAndName)` does this and returns the path
-of the mirror, `<mirrorsRoot>/<owner>/<name>.git`.
+clones every workspace from it. `RepositoryMirror.EnsureUpToDate(cloneUrl, repository)` does this and returns the
+path of the mirror, `<DataRoot>/mirrors/<owner>/<name>.git`. `StorageLayout.MirrorFor(repository)` builds that path.
 
 - When the mirror does not exist, it is created with `Repository.Init(path, isBare: true)` and gets the remote
   `origin` with `cloneUrl`.
@@ -34,41 +36,47 @@ of the mirror, `<mirrorsRoot>/<owner>/<name>.git`.
   mirror, and no `refs/remotes/*` namespace exists. A forced update upstream is accepted because of the leading `+`.
 
 The remote is added only when the mirror is created. A later call with another `cloneUrl` for the same
-`ownerAndName` still fetches from the URL stored first. The mirror's own `HEAD` is never used, because a workspace
+repository still fetches from the URL stored first. The mirror's own `HEAD` is never used, because a workspace
 names its base branch explicitly.
 
 ### Workspace
 
-`Workspaces.Create(mirrorPath, workspacesRoot, taskId, baseBranch, runId)` gives each run its own directory,
-`<workspacesRoot>/<runId>`. It throws `InvalidOperationException` when that directory already exists, so two runs
-never share a workspace. The result is a `Workspace` record with the path, the branch `agent/<taskId>`, the base
-commit, the run id and the task id.
+`GitWorkspaceStore` implements `IWorkspaceStore`, the port that `Cade.Application` defines for workspaces.
+`CreateAsync(request, ct)` takes a `WorkspaceRequest` with the run id, the repository, the clone URL, the base branch
+and the `AgentBranch`. It updates the mirror and then calls `WorkspaceCloner.Clone`, which gives each run its own
+directory, `<DataRoot>/workspaces/<runId>` (`StorageLayout.WorkspaceFor(run)`). The git work runs on a thread-pool
+thread, and the method does not observe its cancellation token. `Clone` throws `InvalidOperationException` when the
+directory already exists, so two runs never share a workspace. The result is a `Workspace` record with the
+`WorkspaceLocation`, the `AgentBranch` and the `CommitId` of the base commit.
 
-1. The mirror is cloned from `"file://" + mirrorPath` on `baseBranch`. A clone from a plain local path would
+1. The mirror is cloned from `"file://" + mirrorPath` on the base branch. A clone from a plain local path would
    hardlink the mirror's object files, and the sandbox user could then rewrite files that belong to the mirror. The
    `file://` URL makes libgit2 copy the objects instead, so the workspace shares no file with the mirror.
 2. The remote `origin` is removed. Its URL is a path on the host, which means nothing inside the sandbox.
-3. `BaseCommit` is read from `HEAD`, then `agent/<taskId>` is created and checked out. The base commit is the commit
-   the run started from.
+3. The base commit is read from `HEAD`, then the branch of the request is created and checked out. The base commit is
+   the commit the run started from.
 
-`Workspaces.Delete(workspace)` removes the directory with everything in it.
+`Discard(workspace)` removes the directory with everything in it, and does nothing when the directory is gone.
 
-`Workspaces.HideAgentGit(workspace)` renames the workspace's `.git` entry to `.git.untrusted`. `RunOnce` calls it for
-every workspace it keeps, that is after `TimedOut`, `AgentFailed` and `OrchestratorError` while the directory still
-exists. A kept workspace is meant to be read by the owner, and a git command there would run the `core.fsmonitor`,
-`core.pager` or hook the agent wrote into `.git/config`. The rename removes only that most obvious trigger. The agent
-can plant a bare repository layout (`HEAD`, `objects/`, `refs/`, `config`) at the workspace root or in any folder, and
-host git discovers it and reads its config. The protection is the rule never to run git or open a git-aware tool
-anywhere in a kept workspace. The entry is renamed without following it, so a directory, a gitfile and a symbolic link
-are moved as they are, a dangling link included.
+`Retain(workspace)` is for a workspace that stays on disk. It renames the workspace's `.git` entry to `.git.untrusted`
+(`WorkspaceRetention.HiddenGitName`) and returns a `RetainedWorkspace`. `RunOnce` calls it for every workspace it
+keeps, that is after `TimedOut`, `AgentFailed` and `OrchestratorError`. A kept workspace is meant to be read by the
+owner, and a git command there would run the `core.fsmonitor`, `core.pager` or hook the agent wrote into
+`.git/config`. The rename removes only that most obvious trigger. The agent can plant a bare repository layout
+(`HEAD`, `objects/`, `refs/`, `config`) at the workspace root or in any folder, and host git discovers it and reads
+its config. The protection is the rule never to run git or open a git-aware tool anywhere in a kept workspace. The
+entry is renamed without following it, so a directory, a gitfile and a symbolic link are moved as they are, a
+dangling link included. When the workspace directory no longer exists, `Retain` returns `Hidden` and touches nothing.
 
 The agent runs as the host user, so it can remove access to the workspace root, for example with mode 555 or 000.
-Before it looks for `.git`, `HideAgentGit` gives the owner read, write and execute permission on the root. An entry
+Before it looks for `.git`, `Retain` gives the owner read, write and execute permission on the root. An entry
 the agent left at `.git.untrusted` is deleted first, without following a link, and when it is a directory the owner
 gets read, write and execute permission on it and on every directory inside it before the delete. A rename that still
-fails does not change the outcome. The failure is written to `Error` of the record, appended to the message that is
+fails does not throw. `Retain` returns the exception message in `HideFailure`, and `GitMetadata` is `StillPresent`
+when `WorkspaceRetention.HasGitEntry` still answers yes or cannot decide, otherwise `Hidden`. `RunOnce` writes
+`could not hide the workspace git directory: <message>` to `Error` of the record, appended to the message that is
 already there. `Program` also prints a warning on stderr that names the workspace when a kept workspace still has a
-`.git` entry. `Workspaces.HasGitEntry` answers yes when the root cannot be searched, because it cannot see inside.
+`.git` entry. `HasGitEntry` answers yes when the root cannot be searched, because it cannot see inside.
 
 #### Opening a workspace after the agent ran
 
@@ -120,19 +128,18 @@ commit of a run carries the owner's name. The agent's own `.git` is untrusted, w
 `BranchPusher.Push(workspace, remoteUrl)` publishes the agent branch. The constructor takes an optional LibGit2Sharp
 `CredentialsHandler`.
 
-1. `AgentBranch.Parse(workspace.Branch)` throws `InvalidInputException` unless the branch starts with
-   `agent/` and has at least one character after it. This runs before anything else, so a push outside `agent/`
-   never reaches the network.
-2. `Workspaces.OpenVerified(workspace)` runs once more and its repository is disposed at once.
-3. A temporary bare repository is created with `Directory.CreateTempSubdirectory("cade-push-")`. It gets the remote
+1. `Workspaces.OpenVerified(workspace)` runs once more and its repository is disposed at once. The branch is an
+   `AgentBranch`, so the type already guarantees that it starts with `agent/` and has at least one character after
+   it, and a push outside `agent/` cannot be asked for.
+2. A temporary bare repository is created with `Directory.CreateTempSubdirectory("cade-push-")`. It gets the remote
    `workspace` with the workspace path and fetches `+refs/heads/<branch>:refs/heads/<branch>` from it.
-4. The remote `origin` is added with `remoteUrl`, and the same refspec is pushed with the leading `+`, so the push is
+3. The remote `origin` is added with `remoteUrl`, and the same refspec is pushed with the leading `+`, so the push is
    forced. Forcing is safe because the branch belongs to the agent, and a rerun of a task replaces its earlier
    commit.
-5. libgit2 reports a ref the remote refused only through `PushOptions.OnPushStatusError`, and `Push` itself returns
+4. libgit2 reports a ref the remote refused only through `PushOptions.OnPushStatusError`, and `Push` itself returns
    normally. The pusher collects each reference with its message and throws `InvalidOperationException` naming them
    when any arrived.
-6. The temporary directory is deleted in a `finally` block.
+5. The temporary directory is deleted in a `finally` block.
 
 The push never goes through the workspace's own repository, because the agent can write its `.git/config`. A
 `url.<base>.insteadOf` entry there would redirect the push, and the GitHub token with it, to another host. The
@@ -141,8 +148,8 @@ the push. LibGit2Sharp runs no git hooks,
 filter drivers or `core.fsmonitor`, so the worker never starts the `git` CLI on a workspace.
 
 `AgentBranch` in `src/Cade.Domain/Repositories/AgentBranch.cs` is the one source of the `agent/` prefix.
-`AgentBranch.For(task)` builds the branch name `agent/<taskId>`, `AgentBranch.Prefix` is `agent/` and `Workspaces.Create`
-uses that constant for the branch it creates. The credentials handler is passed to `PushOptions.CredentialsProvider`, and `null` means no credentials, which is enough
+`AgentBranch.For(task)` builds the branch name `agent/<taskId>` and `AgentBranch.Prefix` is `agent/`. `RunOnce` puts
+that branch in the `WorkspaceRequest`, and `WorkspaceCloner.Clone` creates it in the workspace. The credentials handler is passed to `PushOptions.CredentialsProvider`, and `null` means no credentials, which is enough
 for a local remote.
 
 ### Pull request
@@ -164,21 +171,21 @@ branch. The token is the owner's fine-grained token.
 
 | Situation | Result |
 |---|---|
-| `<workspacesRoot>/<runId>` already exists | `Create` throws `InvalidOperationException` before it clones |
+| `<DataRoot>/workspaces/<runId>` already exists | `CreateAsync` throws `InvalidOperationException` before it clones |
 | The agent replaces `.git` with a file or a symlink, sets `core.worktree`, adds alternates or `commondir`, or links an entry inside `.git` | `OpenVerified` throws `InvalidOperationException` |
 | `CommitAll` finds no difference from the base commit | it returns `null` and `HEAD` stays at the base commit |
 | The agent commits, deletes `agent/<taskId>` or checks out another branch | `CommitAll` resets the branch to the base commit and commits once on it |
 | `user.name` or `user.email` is not set | `GitIdentity.Read` throws `InvalidOperationException` |
 | The agent writes `.git/MERGE_HEAD` | the commit still has the base commit as its only parent |
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `Push` throws `InvalidOperationException` naming the reference and the message |
-| The branch is not under `agent/`, or is exactly `agent/` | `AgentBranch.Parse` throws `InvalidInputException` before any network call |
+| A branch is not under `agent/`, or is exactly `agent/` | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the temporary repository |
 | A run keeps its workspace | the top-level `.git` is renamed to `.git.untrusted`, which removes only the most obvious trigger. The agent can plant a bare repository layout at the root or in any folder, and host git reads its config. Never run git or open a git-aware tool anywhere in a kept workspace, because it would run the agent's `core.fsmonitor`, `core.pager` or hooks on the host |
-| The rename of `.git` fails | the outcome is unchanged, `Error` of the record names the failure (after an earlier message, if there is one) and `Program` prints a warning on stderr with the workspace path |
+| The rename of `.git` fails | `Retain` returns the message in `HideFailure`, the outcome is unchanged, `Error` of the record names the failure (after an earlier message, if there is one) and `Program` prints a warning on stderr with the workspace path |
 
 ## Tests
 
-`tests/Cade.Tests/Git/` and `tests/Cade.Tests/Delivery/` need no Docker and no network. Every test builds its
+`tests/Cade.Tests/Adapters/Local/`, `tests/Cade.Tests/Git/` and `tests/Cade.Tests/Delivery/` need no Docker and no network. Every test builds its
 repositories with `TempRepo` in `tests/Cade.Tests/Support/` under a temporary directory, so these tests belong to
 the "everything else" category of [Testing](testing.md).
 
@@ -188,7 +195,7 @@ the "everything else" category of [Testing](testing.md).
 | `Mirror_tracks_every_branch` | a second branch of the source appears in `refs/heads/` of the mirror |
 | `Workspace_starts_on_agent_branch_at_base_commit` | the branch is `agent/t1`, `HEAD` and `BaseCommit` equal the source's `main`, the files are checked out |
 | `Workspace_has_no_alternates` | the clone has no `objects/info/alternates` |
-| `Create_throws_when_the_run_directory_exists` | a second `Create` with the same run id throws |
+| `Create_throws_when_the_run_directory_exists` | a second `CreateAsync` with the same run id throws `InvalidOperationException` |
 | `Workspace_shares_no_object_files_with_the_mirror` | `find -links +1` over the workspace's objects prints nothing |
 | `Workspace_has_no_origin_remote` | the workspace has no remote |
 | `OpenVerified_accepts_a_fresh_workspace` | a clean workspace opens on `agent/t1` |
@@ -211,17 +218,18 @@ the "everything else" category of [Testing](testing.md).
 | `Commit_rejects_core_worktree_in_the_workspace_config` | `core.worktree` makes `CommitAll` throw and `agent/t1` stays at the base commit |
 | `Merge_head_written_by_the_agent_adds_no_parent` | a `.git/MERGE_HEAD` naming an agent commit does not become a second parent |
 | `Ignored_files_are_not_committed` | a file under an ignored `bin/` is left out and a plain file is committed |
-| `Push_outside_agent_refs_throws_before_any_network_call` | with `main`, `feature/x` and `agentx/1` existing in the workspace, each push throws and the remote has no refs |
 | `Rejected_push_throws` | a `refs/heads/agent/t1.lock` file in the remote makes the push throw |
 | `Agent_branch_is_force_pushed_to_a_local_bare_remote` | a push and a push after an amend both leave the remote branch at the workspace `HEAD` |
-| `HideAgentGit_renames_a_git_directory` | `.git` is gone and `.git.untrusted/HEAD` exists |
+| `HideAgentGit_renames_a_git_directory` | `Retain` reports `Hidden` with no failure, `.git` is gone and `.git.untrusted/HEAD` exists |
 | `HideAgentGit_renames_a_git_file_without_reading_it` | a gitfile is moved to `.git.untrusted` |
 | `HideAgentGit_renames_a_symlink_without_following_it` | a symlink to a directory is moved as a link and its target is untouched |
 | `HideAgentGit_renames_a_dangling_symlink` | a link to a missing target is moved as a link |
 | `HideAgentGit_replaces_an_entry_the_agent_left_at_the_target_name` | a non-empty `.git.untrusted` directory made by the agent is replaced by the real `.git` |
 | `HideAgentGit_works_when_the_agent_made_the_workspace_root_read_only` | a workspace root with mode 555 is hidden |
 | `HideAgentGit_works_when_the_agent_removed_all_access_to_the_workspace_root` | a workspace root with mode 000 that holds `.git` is hidden |
-| `HasGitEntry_is_true_when_the_workspace_root_cannot_be_searched` | a root with mode 000 counts as having a `.git` entry |
+| `HasGitEntry_is_true_when_the_workspace_root_cannot_be_searched` | `WorkspaceRetention.HasGitEntry` counts a root with mode 000 as having a `.git` entry |
+| `Retain_of_a_missing_directory_reports_Hidden` | a workspace whose directory does not exist is reported `Hidden` and nothing is created |
+| `Discard_deletes_the_workspace_directory` | `Discard` removes the directory |
 | `HideAgentGit_replaces_a_squatter_that_contains_a_read_only_directory` | a squatter `.git.untrusted` with read-only subdirectories is removed and `.git` is hidden |
 | `HideAgentGit_does_nothing_without_a_git_entry` | no `.git` means no change and no error |
 | `Push_ignores_remote_redirects_in_the_workspace_config` | an `insteadOf` entry in the workspace config does not move the push to the decoy repository |

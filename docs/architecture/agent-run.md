@@ -237,8 +237,8 @@ proxy URL belong to `DockerSandboxOptions`, see [Sandbox runtime](sandbox-runtim
 `AgentRunRequest` holds what differs per run, which is `Run` (a `RunId` value), `Prompt`, `Workspace` (a
 `WorkspaceLocation`), `Harness` (a `HarnessLocation`), `Secrets` (a `SecretSet`) and `Image` (an `ImageReference`).
 
-`RunOnce` builds the runner from `CadeOptions` for each run. The runs root of the output store is `CadePaths.Runs`, the
-harness is `CadePaths.HarnessPath` and the secrets are the set that `ISecretStore.Load` returned.
+`RunOnce` builds the runner from `CadeOptions` for each run. The runs root of the output store is `StorageLayout.Runs`, the
+harness is the `HarnessLocation` of the context and the secrets are the set that `ISecretStore.Load` returned.
 
 ## Failure modes
 

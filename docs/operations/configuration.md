@@ -11,7 +11,9 @@ secrets file. The settings are in `src/Cade.Worker/appsettings.json` under the s
 overridden with an environment variable that has the prefix `Cade__`, for example `Cade__MaxBudgetUsd=0.01`. This
 is the standard .NET configuration naming. `Program.cs` builds the configuration with `Host.CreateApplicationBuilder`, with the content root set to
 `AppContext.BaseDirectory` so that `appsettings.json` is found next to the program, and binds the section `Cade` to
-`CadeOptions`. It then calls `CadePaths.Resolve` with the process environment and the current directory.
+`CadeOptions`. It then copies `DataRoot` and `SecretsFile` into a `StorageOptions` and calls `StorageLayout.Resolve`
+with the process environment. It copies `HarnessPath` into a `HarnessOptions` and calls `ResolvePath` with the current
+directory.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -31,9 +33,10 @@ is the standard .NET configuration naming. `Program.cs` builds the configuration
 
 ## Paths
 
-`CadePaths.Resolve(options, environment, currentDirectory)` turns the options into the paths the worker uses. It
-reads the environment from the dictionary it is given, so a test never depends on the process environment. An
-empty environment variable counts as unset.
+`StorageLayout.Resolve(options, environment)` in `Cade.Adapters.Local` turns a `StorageOptions` into the paths the
+worker uses. It reads the environment from the dictionary it is given, so a test never depends on the process
+environment. An empty environment variable counts as unset. `HarnessOptions.ResolvePath(currentDirectory)` in the same
+project resolves the harness path.
 
 | Path | Rule |
 |---|---|
@@ -44,7 +47,7 @@ empty environment variable counts as unset.
 | `Workspaces` | `<DataRoot>/workspaces` |
 | `Runs` | `<DataRoot>/runs` |
 
-`Resolve` throws `InvalidOperationException` when a default is needed and neither the XDG variable nor `HOME` is
+`Resolve` throws `InvalidInputException` when a default is needed and neither the XDG variable nor `HOME` is
 set. Both locations are outside the repository, which is public and must hold no secrets.
 
 `scripts/preflight.sh` and `scripts/scan-transcript.sh` resolve the two paths with the same rules. `cade_data_root`
@@ -98,5 +101,6 @@ On Windows `Load` throws `PlatformNotSupportedException`, because the mode check
 
 | Class | What it covers |
 |---|---|
-| `CadePathsTests` | the defaults from `HOME`, the XDG variables, explicit options and the relative harness path, all with a fake environment dictionary |
+| `StorageLayoutTests` | the defaults from `HOME`, the XDG variables, explicit options and the error for a missing `HOME`, all with a fake environment dictionary |
+| `HarnessOptionsTests` | the relative harness path made absolute against a given current directory |
 | `SecretsFileStoreTests` | the file format, the three failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |

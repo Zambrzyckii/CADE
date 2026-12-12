@@ -2,7 +2,7 @@
 # Path and secrets file helpers that follow the worker's rules. Source this file, never execute it.
 # The parsing rules mirror SecretsFileParser.Parse and SecretsFileStore.Load in src/Cade.Adapters.Local/Secrets.
 
-# Same rule as CadePaths.Resolve, where an empty variable counts as unset.
+# Same rule as StorageLayout.Resolve, where an empty variable counts as unset.
 cade_data_root() {
   if [ -n "${Cade__DataRoot:-}" ]; then
     printf '%s\n' "$Cade__DataRoot"

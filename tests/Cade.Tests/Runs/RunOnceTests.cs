@@ -60,7 +60,7 @@ public sealed class RunOnceTests : IDisposable
         var runDirectory = _fixture.RunDirectory(record);
         Assert.Equal(record, RunRecordStore.Read(Path.Combine(runDirectory, RunRecordStore.FileName)));
         Assert.Equal(5, File.ReadAllLines(Path.Combine(runDirectory, "transcript.jsonl")).Length);
-        Assert.False(Directory.Exists(Path.Combine(_fixture.Paths.Workspaces, record.RunId)));
+        Assert.False(Directory.Exists(Path.Combine(_fixture.Layout.Workspaces, record.RunId)));
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class RunOnceTests : IDisposable
         Assert.Equal(RunOutcome.NoChanges, record.Outcome);
         Assert.Empty(_fixture.Opener.Drafts);
         Assert.False(SourceHasAgentBranch());
-        Assert.False(Directory.Exists(Path.Combine(_fixture.Paths.Workspaces, record.RunId)));
+        Assert.False(Directory.Exists(Path.Combine(_fixture.Layout.Workspaces, record.RunId)));
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class RunOnceTests : IDisposable
 
     private void AssertWorkspaceKeptWithGitHidden(RunRecord record)
     {
-        var workspace = Path.Combine(_fixture.Paths.Workspaces, record.RunId);
+        var workspace = Path.Combine(_fixture.Layout.Workspaces, record.RunId);
         Assert.True(Directory.Exists(workspace));
         Assert.False(Directory.Exists(Path.Combine(workspace, ".git")));
         Assert.True(Directory.Exists(Path.Combine(workspace, ".git.untrusted")));

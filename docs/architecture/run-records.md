@@ -13,7 +13,7 @@ task, the image, the model and the harness. The code is in `src/Cade.Domain/`, `
 
 `RunId.For(task, startedAt)` in `src/Cade.Domain/Runs/RunId.cs` returns `<taskId>-<UTC yyyyMMddHHmmss>`, for example
 `t1-20261210080910`. The time is converted to UTC and formatted with `CultureInfo.InvariantCulture`. `RunOnce` passes
-the time of its `TimeProvider`. The run id names the workspace directory (`Workspaces.Create`) and the container,
+the time of its `TimeProvider`. The run id names the workspace directory (`StorageLayout.WorkspaceFor`) and the container,
 `cade-run-<runId>` (`SandboxName.For`).
 
 ### Task file
@@ -103,7 +103,7 @@ enum is written as its name, for example `"outcome": "NoChanges"`.
 ### Files of a run
 
 `RunOnce` ([Overview](overview.md)) creates one directory per run, `<DataRoot>/runs/<runId>/`, before it starts the
-agent. `CadePaths.Runs` is `<DataRoot>/runs`. `RunRecordStore.Write` gets the directory and adds the file name
+agent. `StorageLayout.Runs` is `<DataRoot>/runs`. `RunRecordStore.Write` gets the directory and adds the file name
 `RunRecordStore.FileName`. The two other files are written by the run output store, see below.
 
 | File | Written by |

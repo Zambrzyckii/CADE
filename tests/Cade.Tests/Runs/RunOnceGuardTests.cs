@@ -1,8 +1,12 @@
 using System.Runtime.Versioning;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.GitHub;
+using Cade.Adapters.Local.Harness;
 using Cade.Adapters.Local.Secrets;
+using Cade.Adapters.Local.Storage;
+using Cade.Adapters.Local.Workspaces;
 using Cade.Application.Ports;
+using Cade.Application.Sandbox;
 using Cade.Domain.Errors;
 using Cade.Worker.Config;
 using Cade.Worker.Runs;
@@ -49,14 +53,15 @@ internal sealed class RunOnceFixture : IDisposable
             Cpus = 1,
             TimeoutSeconds = 60,
             HarnessPath = Path.Combine(_harnessRepo.Path, "harness"),
-            DataRoot = _data.Path,
-            SecretsFile = secretsFile,
             CloneUrlTemplate = cloneUrlTemplate
         };
-        Paths = CadePaths.Resolve(options, new Dictionary<string, string?>(), Directory.GetCurrentDirectory());
+        Layout = StorageLayout.Resolve(
+            new StorageOptions { DataRoot = _data.Path, SecretsFile = secretsFile }, new Dictionary<string, string?>());
         Subject = new RunOnce(new RunOnceContext(
             options,
-            Paths,
+            Layout,
+            new HarnessLocation(new HarnessOptions { Path = options.HarnessPath }.ResolvePath(Directory.GetCurrentDirectory())),
+            new GitWorkspaceStore(Layout),
             new SecretsFileStore(secretsFile, [new(ClaudeCodeSecretKeys.OAuthToken), new(GitHubSecretKeys.Token)]),
             runtime,
             token =>
@@ -72,7 +77,7 @@ internal sealed class RunOnceFixture : IDisposable
 
     public RunOnce Subject { get; }
 
-    public CadePaths Paths { get; }
+    public StorageLayout Layout { get; }
 
     public RecordingOpener Opener { get; } = new();
 
@@ -84,9 +89,9 @@ internal sealed class RunOnceFixture : IDisposable
 
     public void WriteTask(string content) => File.WriteAllText(TaskFilePath, content);
 
-    public string RunDirectory(RunRecord record) => Path.Combine(Paths.Runs, record.RunId);
+    public string RunDirectory(RunRecord record) => Path.Combine(Layout.Runs, record.RunId);
 
-    public bool RunsIsEmpty() => !Directory.Exists(Paths.Runs) || Directory.GetFileSystemEntries(Paths.Runs).Length == 0;
+    public bool RunsIsEmpty() => !Directory.Exists(Layout.Runs) || Directory.GetFileSystemEntries(Layout.Runs).Length == 0;
 
     public void Dispose()
     {

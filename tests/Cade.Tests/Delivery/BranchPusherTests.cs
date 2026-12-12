@@ -1,6 +1,5 @@
-using Cade.Domain.Errors;
+using Cade.Domain.Workspaces;
 using Cade.Worker.Delivery;
-using Cade.Worker.Git;
 using LibGit2Sharp;
 
 namespace Cade.Tests.Delivery;
@@ -11,20 +10,17 @@ public sealed class BranchPusherTests : IDisposable
         new("Owner", "owner@example.invalid", new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
 
     private readonly TempRepo _source = TempRepo.Create();
-    private readonly TempDir _mirrors = new();
-    private readonly TempDir _workspaces = new();
+    private readonly TempDir _data = new();
     private readonly Workspace _workspace;
 
     public BranchPusherTests()
     {
-        var mirrorPath = new RepoMirror(_mirrors.Path).EnsureUpToDate(_source.Path, "acme/widgets");
-        _workspace = Workspaces.Create(mirrorPath, _workspaces.Path, "t1", "main", "r1");
+        _workspace = TestStorage.CreateWorkspace(_data.Path, _source.Path);
     }
 
     public void Dispose()
     {
-        _workspaces.Dispose();
-        _mirrors.Dispose();
+        _data.Dispose();
         _source.Dispose();
     }
 
@@ -34,40 +30,18 @@ public sealed class BranchPusherTests : IDisposable
         return repo.Refs["refs/heads/agent/t1"].TargetIdentifier;
     }
 
-    [Theory]
-    [InlineData("main")]
-    [InlineData("feature/x")]
-    [InlineData("agentx/1")]
-    public void Push_outside_agent_refs_throws_before_any_network_call(string branch)
-    {
-        using var remote = TempRepo.Create(bare: true);
-        using (var repo = new Repository(_workspace.Path))
-        {
-            if (repo.Branches[branch] is null)
-            {
-                repo.CreateBranch(branch);
-            }
-        }
-
-        Assert.Throws<InvalidInputException>(() =>
-            new BranchPusher(null).Push(_workspace with { Branch = branch }, remote.Path));
-
-        using var remoteRepo = new Repository(remote.Path);
-        Assert.Empty(remoteRepo.Refs);
-    }
-
     [Fact]
     public void Agent_branch_is_force_pushed_to_a_local_bare_remote()
     {
         using var remote = TempRepo.Create(bare: true);
-        File.WriteAllText(Path.Combine(_workspace.Path, "a.txt"), "a");
+        File.WriteAllText(Path.Combine(_workspace.Location.Value, "a.txt"), "a");
         WorkspaceCommitter.CommitAll(_workspace, "First", Author);
         var pusher = new BranchPusher(null);
 
         pusher.Push(_workspace, remote.Path);
 
         string headSha;
-        using (var repo = new Repository(_workspace.Path))
+        using (var repo = new Repository(_workspace.Location.Value))
         {
             headSha = repo.Head.Tip.Sha;
             Assert.Equal(headSha, RemoteBranchSha(remote.Path));
@@ -86,14 +60,14 @@ public sealed class BranchPusherTests : IDisposable
     {
         using var real = TempRepo.Create(bare: true);
         using var decoy = TempRepo.Create(bare: true);
-        using (var repo = new Repository(_workspace.Path))
+        using (var repo = new Repository(_workspace.Location.Value))
         {
             repo.Config.Set($"url.{decoy.Path}.insteadOf", real.Path);
         }
 
         new BranchPusher(null).Push(_workspace, real.Path);
 
-        Assert.Equal(_workspace.BaseCommit, RemoteBranchSha(real.Path));
+        Assert.Equal(_workspace.BaseCommit.Value, RemoteBranchSha(real.Path));
         using var decoyRepo = new Repository(decoy.Path);
         Assert.Empty(decoyRepo.Refs);
     }

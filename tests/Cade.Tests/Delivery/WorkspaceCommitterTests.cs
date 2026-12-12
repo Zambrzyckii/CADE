@@ -1,5 +1,5 @@
+using Cade.Domain.Workspaces;
 using Cade.Worker.Delivery;
-using Cade.Worker.Git;
 using LibGit2Sharp;
 
 namespace Cade.Tests.Delivery;
@@ -10,24 +10,21 @@ public sealed class WorkspaceCommitterTests : IDisposable
         new("Owner", "owner@example.invalid", new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
 
     private readonly TempRepo _source = TempRepo.Create();
-    private readonly TempDir _mirrors = new();
-    private readonly TempDir _workspaces = new();
+    private readonly TempDir _data = new();
     private readonly Workspace _workspace;
 
     public WorkspaceCommitterTests()
     {
-        var mirrorPath = new RepoMirror(_mirrors.Path).EnsureUpToDate(_source.Path, "acme/widgets");
-        _workspace = Workspaces.Create(mirrorPath, _workspaces.Path, "t1", "main", "r1");
+        _workspace = TestStorage.CreateWorkspace(_data.Path, _source.Path);
     }
 
     public void Dispose()
     {
-        _workspaces.Dispose();
-        _mirrors.Dispose();
+        _data.Dispose();
         _source.Dispose();
     }
 
-    private string FullPath(string file) => Path.Combine(_workspace.Path, file);
+    private string FullPath(string file) => Path.Combine(_workspace.Location.Value, file);
 
     [Fact]
     public void All_changes_become_one_commit_by_the_given_author()
@@ -38,10 +35,10 @@ public sealed class WorkspaceCommitterTests : IDisposable
         var sha = WorkspaceCommitter.CommitAll(_workspace, "Do the task", Author);
 
         Assert.NotNull(sha);
-        using var repo = new Repository(_workspace.Path);
+        using var repo = new Repository(_workspace.Location.Value);
         var head = repo.Head.Tip;
         Assert.Equal(sha, head.Sha);
-        Assert.Equal([_workspace.BaseCommit], head.Parents.Select(p => p.Sha));
+        Assert.Equal([_workspace.BaseCommit.Value], head.Parents.Select(p => p.Sha));
         Assert.Equal("owner@example.invalid", head.Author.Email);
         Assert.Equal("owner@example.invalid", head.Committer.Email);
         Assert.Equal("Do the task", head.Message.Trim());
@@ -52,7 +49,7 @@ public sealed class WorkspaceCommitterTests : IDisposable
     [Fact]
     public void Agent_commits_are_folded_into_one_commit()
     {
-        using (var repo = new Repository(_workspace.Path))
+        using (var repo = new Repository(_workspace.Location.Value))
         {
             File.WriteAllText(FullPath("one.txt"), "1");
             Commands.Stage(repo, "one.txt");
@@ -65,9 +62,9 @@ public sealed class WorkspaceCommitterTests : IDisposable
         var sha = WorkspaceCommitter.CommitAll(_workspace, "Do the task", Author);
 
         Assert.NotNull(sha);
-        using var check = new Repository(_workspace.Path);
+        using var check = new Repository(_workspace.Location.Value);
         var head = check.Head.Tip;
-        Assert.Equal([_workspace.BaseCommit], head.Parents.Select(p => p.Sha));
+        Assert.Equal([_workspace.BaseCommit.Value], head.Parents.Select(p => p.Sha));
         Assert.NotNull(head.Tree["one.txt"]);
         Assert.NotNull(head.Tree["two.txt"]);
     }
@@ -78,14 +75,14 @@ public sealed class WorkspaceCommitterTests : IDisposable
         var sha = WorkspaceCommitter.CommitAll(_workspace, "Do the task", Author);
 
         Assert.Null(sha);
-        using var repo = new Repository(_workspace.Path);
-        Assert.Equal(_workspace.BaseCommit, repo.Head.Tip.Sha);
+        using var repo = new Repository(_workspace.Location.Value);
+        Assert.Equal(_workspace.BaseCommit.Value, repo.Head.Tip.Sha);
     }
 
     [Fact]
     public void Commit_lands_on_the_agent_branch_after_the_agent_checked_out_another()
     {
-        using (var repo = new Repository(_workspace.Path))
+        using (var repo = new Repository(_workspace.Location.Value))
         {
             Commands.Checkout(repo, repo.CreateBranch("other"));
         }
@@ -94,10 +91,10 @@ public sealed class WorkspaceCommitterTests : IDisposable
 
         var sha = WorkspaceCommitter.CommitAll(_workspace, "Do the task", Author);
 
-        using var check = new Repository(_workspace.Path);
+        using var check = new Repository(_workspace.Location.Value);
         var branch = check.Branches["agent/t1"];
         Assert.Equal(sha, branch.Tip.Sha);
-        Assert.Equal([_workspace.BaseCommit], branch.Tip.Parents.Select(p => p.Sha));
+        Assert.Equal([_workspace.BaseCommit.Value], branch.Tip.Parents.Select(p => p.Sha));
         Assert.Equal("changed", ((Blob)branch.Tip.Tree["README.md"].Target).GetContentText());
         Assert.Equal("refs/heads/agent/t1", check.Refs.Head.TargetIdentifier);
     }
@@ -107,22 +104,22 @@ public sealed class WorkspaceCommitterTests : IDisposable
     {
         using var outside = new TempDir();
         File.WriteAllText(Path.Combine(outside.Path, "secrets.env"), "KEY=value");
-        using (var repo = new Repository(_workspace.Path))
+        using (var repo = new Repository(_workspace.Location.Value))
         {
             repo.Config.Set("core.worktree", outside.Path);
         }
 
         Assert.Throws<InvalidOperationException>(() => WorkspaceCommitter.CommitAll(_workspace, "Do the task", Author));
 
-        using var check = new Repository(_workspace.Path);
-        Assert.Equal(_workspace.BaseCommit, check.Branches["agent/t1"].Tip.Sha);
+        using var check = new Repository(_workspace.Location.Value);
+        Assert.Equal(_workspace.BaseCommit.Value, check.Branches["agent/t1"].Tip.Sha);
     }
 
     [Fact]
     public void Ignored_files_are_not_committed()
     {
         File.WriteAllText(FullPath(".gitignore"), "bin/\n");
-        using (var repo = new Repository(_workspace.Path))
+        using (var repo = new Repository(_workspace.Location.Value))
         {
             Commands.Stage(repo, ".gitignore");
             repo.Commit("ignore bin", Author, Author);
@@ -134,7 +131,7 @@ public sealed class WorkspaceCommitterTests : IDisposable
 
         WorkspaceCommitter.CommitAll(_workspace, "Do the task", Author);
 
-        using var check = new Repository(_workspace.Path);
+        using var check = new Repository(_workspace.Location.Value);
         var tree = check.Head.Tip.Tree;
         Assert.NotNull(tree["a.txt"]);
         Assert.Null(tree["bin/x"]);
@@ -144,19 +141,19 @@ public sealed class WorkspaceCommitterTests : IDisposable
     public void Merge_head_written_by_the_agent_adds_no_parent()
     {
         string forgedSha;
-        using (var repo = new Repository(_workspace.Path))
+        using (var repo = new Repository(_workspace.Location.Value))
         {
             File.WriteAllText(FullPath("forged.txt"), "forged");
             Commands.Stage(repo, "forged.txt");
             forgedSha = repo.Commit("forged", Author, Author).Sha;
-            File.WriteAllText(Path.Combine(_workspace.Path, ".git", "MERGE_HEAD"), forgedSha + "\n");
+            File.WriteAllText(Path.Combine(_workspace.Location.Value, ".git", "MERGE_HEAD"), forgedSha + "\n");
         }
 
         File.WriteAllText(FullPath("README.md"), "changed");
 
         WorkspaceCommitter.CommitAll(_workspace, "Do the task", Author);
 
-        using var check = new Repository(_workspace.Path);
-        Assert.Equal([_workspace.BaseCommit], check.Head.Tip.Parents.Select(p => p.Sha));
+        using var check = new Repository(_workspace.Location.Value);
+        Assert.Equal([_workspace.BaseCommit.Value], check.Head.Tip.Parents.Select(p => p.Sha));
     }
 }

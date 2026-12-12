@@ -1,4 +1,4 @@
-using Cade.Domain.Repositories;
+using Cade.Domain.Workspaces;
 using Cade.Worker.Git;
 using LibGit2Sharp;
 using LibGit2Sharp.Handlers;
@@ -12,16 +12,15 @@ public sealed class BranchPusher(CredentialsHandler? credentials)
 
     public void Push(Workspace workspace, string remoteUrl)
     {
-        AgentBranch.Parse(workspace.Branch);
         Workspaces.OpenVerified(workspace).Dispose();
 
-        var refspec = $"+refs/heads/{workspace.Branch}:refs/heads/{workspace.Branch}";
+        var refspec = $"+refs/heads/{workspace.Branch.Value}:refs/heads/{workspace.Branch.Value}";
         var scratch = Directory.CreateTempSubdirectory("cade-push-");
         try
         {
             Repository.Init(scratch.FullName, isBare: true);
             using var repo = new Repository(scratch.FullName);
-            repo.Network.Remotes.Add(SourceName, workspace.Path);
+            repo.Network.Remotes.Add(SourceName, workspace.Location.Value);
             Commands.Fetch(repo, SourceName, [refspec], new FetchOptions(), null);
             var remote = repo.Network.Remotes.Add(TargetName, remoteUrl);
             var rejections = new List<string>();
