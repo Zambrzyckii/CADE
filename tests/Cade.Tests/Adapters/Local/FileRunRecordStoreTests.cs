@@ -28,18 +28,26 @@ public sealed class FileRunRecordStoreTests : IDisposable
         var root = json.RootElement;
         Assert.Equal(FieldNames, root.EnumerateObject().Select(p => p.Name));
         Assert.Equal("t1-20261210080910", root.GetProperty("runId").GetString());
+        Assert.Equal("t1", root.GetProperty("taskId").GetString());
         Assert.Equal("acme/widgets", root.GetProperty("repo").GetString());
+        Assert.Equal("main", root.GetProperty("baseBranch").GetString());
         Assert.Equal(SampleRun.BaseCommit, root.GetProperty("baseCommit").GetString());
         Assert.Equal("a1", root.GetProperty("repoCommit").GetString());
         Assert.True(root.GetProperty("repoDirty").GetBoolean());
         Assert.Equal("h1", root.GetProperty("harnessTree").GetString());
         Assert.False(root.GetProperty("harnessDirty").GetBoolean());
         Assert.Equal("2.1.340", root.GetProperty("claudeVersion").GetString());
+        Assert.Equal("claude-sonnet-5-5", root.GetProperty("model").GetString());
+        Assert.Equal("sha256:abc", root.GetProperty("imageId").GetString());
+        Assert.Equal("docker", root.GetProperty("runtime").GetString());
         Assert.Equal("s1", root.GetProperty("sessionId").GetString());
+        Assert.Equal("success", root.GetProperty("subtype").GetString());
+        Assert.False(root.GetProperty("isError").GetBoolean());
         Assert.Equal(7, root.GetProperty("numTurns").GetInt32());
         Assert.Equal(0.12m, root.GetProperty("totalCostUsd").GetDecimal());
         Assert.Equal(5, root.GetProperty("toolCalls").GetInt32());
         Assert.Equal(0, root.GetProperty("exitCode").GetInt64());
+        Assert.Equal(new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero), root.GetProperty("startedAt").GetDateTimeOffset());
         Assert.Equal("00:01:35", root.GetProperty("duration").GetString());
         Assert.Equal("https://github.com/acme/widgets/pull/1", root.GetProperty("pullRequest").GetString());
     }
