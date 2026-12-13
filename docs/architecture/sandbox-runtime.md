@@ -44,13 +44,15 @@ Kubernetes one, only has to produce the same lines.
 | `Workspace` | The `WorkspaceLocation`, a host directory that the sandbox sees at `SandboxLayout.WorkspacePath` (`/workspace`) |
 | `Harness` | The `HarnessLocation`, a host directory that the sandbox sees read-only at `SandboxLayout.HarnessPath` (`/harness`), or `null` for none |
 | `Limits` | `ResourceLimits` with `MemoryBytes` and `Cpus` |
+| `Network` | The `RunNetworkName` of the run. The container joins this network and no other |
+| `Role` | A `SandboxRole`, `Agent` for the agent's sandbox or `Verifier` for a container that runs checks |
 
 The mount targets and the `cade-run-` prefix are named constants in code and no configuration changes them.
 `ImageReference.Parse` rejects empty text and text with whitespace and throws `InvalidInputException`.
 `ImageReference.Tag` is the text after the last `:` that follows the last `/`, or `null`.
 `WorkspaceLocation.Parse` rejects empty or whitespace only text.
 
-The spec holds no network, no proxy and no label. Those belong to the Docker adapter, which adds them.
+The spec holds no proxy and no label. Those belong to the Docker adapter, which adds them.
 
 ```mermaid
 sequenceDiagram
@@ -88,12 +90,12 @@ are all the settings it makes.
 | Command | `SandboxCommand.Arguments`, passed as `Cmd` |
 | Mount `/workspace` | `SandboxSpec.Workspace`, read-write |
 | Mount `/harness` | `SandboxSpec.Harness`, read-only, only when it is set |
-| Network | `DockerSandboxOptions.Network`, in practice `cade-sandbox` (see [Egress proxy](egress-proxy.md)) |
+| Network | `SandboxSpec.Network`, the run network of the spec (see [Run networks](#run-networks)) |
 | Memory | `ResourceLimits.MemoryBytes`, and the swap limit is set to the same value, so the container cannot use swap |
 | CPU | `ResourceLimits.Cpus` converted to `NanoCPUs` (`Cpus` times one billion) |
 | Init process | on, so a Docker init process runs as PID 1 and reaps child processes |
 | Environment | each entry of `SandboxCommand.Environment` as `KEY=VALUE`, then the six proxy variables |
-| Labels | `cade.run-id=<RunId>` and `cade.role=sandbox` |
+| Labels | `cade.run-id=<RunId>` and `cade.role`, which is `sandbox` for `SandboxRole.Agent` and `verifier` for `SandboxRole.Verifier` |
 | TTY | off, so the daemon keeps stdout and stderr apart |
 
 The six proxy variables come from `ProxyEnvironment.For(DockerSandboxOptions.ProxyUrl)`. `HTTPS_PROXY`, `HTTP_PROXY`,
@@ -111,9 +113,9 @@ Every call after `StartAsync` addresses the container by its name, which Docker 
 created and rethrows the original exception, so the name is free again. `RemoveAsync` treats
 `DockerContainerNotFoundException` as success, so it can be called after a cancelled create and twice in a row.
 
-`RemoveAllAsync` lists the containers that match `DockerSandboxRuntime.SandboxFilter()`, which is the single label
-filter `cade.role=sandbox`, with stopped ones included. It force removes each and counts it, and a container that
-vanished in between is skipped. It never lists or removes a container without the label, a network, a volume or an
+`RemoveAllAsync` lists the containers once for each filter of `DockerSandboxRuntime.ContainerFilters()`, which are the
+label filters `cade.role=sandbox` and `cade.role=verifier`, with stopped ones included. It force removes each match and
+counts it, and a container that vanished in between is skipped. It never lists or removes a container without the label, a network, a volume or an
 image. It exists for the case where a worker was killed and left its sandbox running. Any other exception reaches the
 caller.
 
@@ -129,8 +131,13 @@ final line without a newline is yielded when the stream ends. A trailing `\r` st
 
 A run network is an internal Docker network of one run. Its name is `cade-run-<RunId>`, which `RunNetworkName.For`
 builds from `SandboxName.Prefix`, so it has the text of the sandbox name of the same run. A network and a container are
-different kinds of resource, so the two names do not clash. The port and the Docker adapter have these members. No
-caller in the worker creates a run network yet.
+different kinds of resource, so the two names do not clash. The port and the Docker adapter have these members.
+
+`AgentRunner` is the caller. It opens a `RunEnvironment` for the run, which calls `CreateNetworkAsync`, and starts the
+sandbox on `OpenRunEnvironment.Network`. Disposing the `OpenRunEnvironment` calls `RemoveNetworkAsync` with
+`CancellationToken.None`, so the network is removed after a cancel too. A failure of that removal is logged as a
+warning that names the network and is never thrown, because the exception that is already leaving must reach the
+caller. `StartupSweep` removes the networks that a crash left behind.
 
 `DockerRunNetworks.CreateParameters` builds the create request. These are all its settings.
 
@@ -182,21 +189,20 @@ sequenceDiagram
 
 | Option | Meaning |
 |---|---|
-| `Network` | Docker network the container attaches to |
 | `ProxyUrl` | Egress proxy, set in the four proxy variables |
 | `ProxyContainer` | Container that `CreateNetworkAsync` attaches to every run network |
 
 `DockerSandboxRuntime` gets an `IDockerClient`, which `AddDockerSandbox` builds with `new DockerClientBuilder().Build()`
 on first use, and the options as `IOptions<DockerSandboxOptions>`. The builder resolves the endpoint like the `docker` CLI does, from
-`DOCKER_HOST` first and then from the active Docker context. `AddDockerSandbox` fills the three options from `Cade:Docker:Network`,
-`Cade:Docker:ProxyUrl` and `Cade:Docker:ProxyContainer` and validates them when the host starts.
+`DOCKER_HOST` first and then from the active Docker context. `AddDockerSandbox` fills the two options from `Cade:Docker:ProxyUrl` and `Cade:Docker:ProxyContainer` and validates
+them when the host starts. The key `Cade:Docker:Network` is retired, see [Configuration](../operations/configuration.md#retired-keys).
 
 ## Failure modes
 
 | Situation | What happens |
 |---|---|
 | The image is not on the host | `ResolveImageAsync` throws `InvalidInputException` with the message that names the build script, and `StartAsync` throws the Docker exception for an image that is gone by then. The adapter never pulls, which keeps a missing `cade/*` image from being replaced by a stranger's image of the same name. |
-| The network does not exist | The container is created, and `StartContainerAsync` fails with a `DockerContainerNotFoundException` whose message names the network. The adapter removes the created container and rethrows. |
+| The network of the spec does not exist | The create or the start fails with a `DockerApiException`. When the container was created, the adapter removes it and rethrows. |
 | The Docker daemon is not reachable | The first call throws `HttpRequestException`. |
 | The command exits with a non-zero code | Not an error. `WaitAsync` returns the code and the caller decides. |
 | `RemoveAsync` is called twice, or after the container is gone | The second call does nothing. |
@@ -216,9 +222,11 @@ container settings are checked on the create request.
 | `Binds_the_workspace_writable_and_the_harness_read_only` | the binds are `<workspace>:/workspace:rw` and `<harness>:/harness:ro` |
 | `Omits_the_harness_bind_without_a_harness` | without a harness there is only the workspace bind |
 | `Sets_the_role_and_run_labels` | the name is `cade-run-<RunId>` and the labels are `cade.role=sandbox` and `cade.run-id=<RunId>` |
+| `Verifier_container_is_labelled_as_a_verifier` | a spec with `SandboxRole.Verifier` gets the label `cade.role=verifier` |
+| `Container_joins_the_run_network_of_its_spec` | `NetworkMode` is the name of `SandboxSpec.Network` |
 | `Adds_the_proxy_variables_to_the_command_environment` | the environment is the command variables plus the six proxy variables |
 | `Proxy_variables_win_over_the_command_environment` | a proxy variable in the command is replaced by the configured value |
-| `Applies_limits_without_swap_with_init_on_the_sandbox_network` | memory and swap are equal, the CPU limit is in nano CPUs, `Init` is on and the network is the configured one |
+| `Applies_limits_without_swap_with_init` | memory and swap are equal, the CPU limit is in nano CPUs and `Init` is on |
 | `Six_variables_with_the_fixed_no_proxy` | `ProxyEnvironment.For` returns the six variables with the fixed `NO_PROXY` value |
 
 `tests/Cade.Tests/Adapters/Docker/DockerSandboxFilterTests.cs` needs no Docker and carries no trait. No test calls
@@ -226,7 +234,7 @@ container settings are checked on the create request.
 
 | Test | What it proves |
 |---|---|
-| `Remove_all_filters_on_the_sandbox_label` | the filter of `RemoveAllAsync` is the one label `cade.role=sandbox` and nothing else |
+| `Remove_all_filters_on_every_container_role` | `RemoveAllAsync` uses two filters, each with the one label `cade.role=sandbox` or `cade.role=verifier` and nothing else |
 
 `tests/Cade.Tests/Adapters/Docker/DockerRunNetworksTests.cs` needs no Docker and carries no trait.
 
@@ -238,11 +246,21 @@ container settings are checked on the create request.
 `tests/Cade.Tests/Application/RunNetworkNameTests.cs` has `Network_is_named_after_the_run`, which pins the name
 `cade-run-<RunId>`.
 
+`tests/Cade.Tests/Application/RunEnvironmentTests.cs` runs `RunEnvironment` against `ScriptedSandboxRuntime` and needs
+no Docker.
+
+| Test | What it proves |
+|---|---|
+| `Open_creates_the_network_of_the_run` | the only runtime call is `create-network cade-run-<RunId>` and the environment names that network |
+| `Dispose_removes_the_network_after_a_cancel` | the network is removed although the token of the run was cancelled before the dispose |
+| `Failed_removal_is_logged_not_thrown` | a runtime that throws on removal gives one warning that names the network and the dispose does not throw |
+
 `tests/Cade.Tests/Application/ImageReferenceTests.cs`, `SandboxNameTests.cs` and
 `tests/Cade.Tests/Domain/WorkspaceLocationTests.cs` cover the value objects of the spec.
 
 `tests/Cade.Tests/Adapters/Docker/DockerSandboxRuntimeTests.cs` runs real containers. The class carries
-`[Trait("Category", "Docker")]`, and [Testing](testing.md) says what it needs.
+`[Trait("Category", "Docker")]`, and [Testing](testing.md) says what it needs. It creates one run network in
+`InitializeAsync` through `TestRunNetwork`, passes it in every spec and removes it afterwards.
 
 | Test | What it proves |
 |---|---|
@@ -251,8 +269,8 @@ container settings are checked on the create request.
 | `Mounts_workspace_writable_and_harness_read_only` | a file written to `/workspace` appears on the host, and a write to `/harness` fails |
 | `Applies_labels_and_name` | the container has the given name, the `cade.run-id` label and `cade.role=sandbox` |
 | `Remove_stops_a_running_container_and_can_repeat` | a running container is removed and a second `RemoveAsync` does not throw |
-| `Failed_start_removes_the_created_container` | with a network that does not exist, `StartAsync` throws a `DockerApiException` and no container with that name is left |
-| `Container_has_no_swap_an_init_process_and_the_sandbox_network` | the created container has equal memory and swap limits, an init process and the network `cade-sandbox` |
+| `Failed_start_removes_the_created_container` | with a run network that does not exist, `StartAsync` throws a `DockerApiException` and no container with that name is left |
+| `Container_has_no_swap_an_init_process_and_the_sandbox_network` | the created container has equal memory and swap limits, an init process and the run network of its spec |
 | `Resolve_returns_the_local_image_id` | `ResolveImageAsync` returns the id that `docker inspect` shows |
 | `Image_that_was_never_built_is_invalid_input` | a missing image gives `InvalidInputException` with the message that names `scripts/build-sandbox-image.sh`, and nothing is pulled |
 

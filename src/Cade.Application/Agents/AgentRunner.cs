@@ -6,15 +6,16 @@ using Microsoft.Extensions.Options;
 namespace Cade.Application.Agents;
 
 public sealed class AgentRunner(
-    IAgentCli cli, IRunOutputStore outputs, SandboxSession session,
+    IAgentCli cli, IRunOutputStore outputs, SandboxSession session, RunEnvironment environments,
     IOptions<AgentOptions> agent, IOptions<SandboxOptions> sandbox)
 {
     public async Task<AgentTelemetry> RunAsync(AgentRunRequest request, CancellationToken ct)
     {
+        await using var environment = await environments.OpenAsync(request.Run, ct);
         var spec = new SandboxSpec(
             SandboxName.For(request.Run), request.Run, request.Image,
             cli.BuildCommand(agent.Value.ToInvocation(request.Prompt), request.Secrets),
-            request.Workspace, request.Harness, sandbox.Value.ToLimits());
+            request.Workspace, request.Harness, sandbox.Value.ToLimits(), environment.Network, SandboxRole.Agent);
         var events = new AgentEventAccumulator();
         await using var output = await outputs.OpenAsync(request.Run, ct);
         var exit = await session.RunAsync(spec, async line =>

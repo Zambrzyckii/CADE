@@ -119,7 +119,7 @@ blocked cade-postgres from the sandbox
 The last line is `error cade-postgres from the sandbox` followed by the reason when the database is not running,
 because a missing container must never read as blocked.
 
-Leave both services running, because later steps start their sandboxes on `cade-sandbox`. Stop
+Leave both services running, because later steps attach `cade-proxy` to the network of each run. Stop
 them with `docker compose -f deploy/compose.yaml stop`. Do not use `down -v`, which deletes the access log volume and
 the database volume. What the proxy allows and how to read its log is in [Egress proxy](../architecture/egress-proxy.md).
 
@@ -169,8 +169,8 @@ dotnet run --project src/Cade.Worker -- worker
 ```
 
 The worker applies the database migrations first, so a fresh database needs no extra step. It then removes the
-sandboxes and archives the workspaces that a worker that died left behind, and logs one line with the three counts, for
-example `Startup sweep removed 0 sandboxes, archived 0 workspaces and removed 0 git directories`. After that it claims
+sandboxes and run networks and archives the workspaces that a worker that died left behind, and logs one line with the
+four counts, for example `Startup sweep removed 0 sandboxes and 0 run networks, archived 0 workspaces and removed 0 git directories`. After that it claims
 tasks, two at a time. Every log line goes to stderr. The scope of a line shows `Task <task id> attempt <n>` for the claim, and during a run also
 `Run <run id> task <task id>`. The worker prints nothing on stdout. A second worker on the same host would lose its sandboxes to that sweep,
 so start one worker only.

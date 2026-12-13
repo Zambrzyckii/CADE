@@ -31,7 +31,6 @@ public sealed class TestRunNetwork : IAsyncDisposable
     public static ISandboxRuntime NewRuntime(IDockerClient docker, string proxyContainer) =>
         new DockerSandboxRuntime(docker, Options.Create(new DockerSandboxOptions
         {
-            Network = DockerTestEnvironment.SandboxNetwork,
             ProxyUrl = "http://cade-proxy:3128",
             ProxyContainer = proxyContainer,
         }));

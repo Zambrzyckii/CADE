@@ -59,14 +59,17 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Information, Message = "Task {TaskId} lost its worker and is now {State}")]
     public static partial void TaskReaped(ILogger logger, long taskId, TaskState state);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Startup sweep removed {Sandboxes} sandboxes, archived {Workspaces} workspaces and removed {GitDirectories} git directories")]
-    public static partial void StartupSweepFinished(ILogger logger, int sandboxes, int workspaces, int gitDirectories);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Startup sweep removed {Sandboxes} sandboxes and {Networks} run networks, archived {Workspaces} workspaces and removed {GitDirectories} git directories")]
+    public static partial void StartupSweepFinished(ILogger logger, int sandboxes, int networks, int workspaces, int gitDirectories);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Startup sweep could not clean {Failure}")]
     public static partial void StartupSweepFailed(ILogger logger, string failure);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not remove sandbox {Sandbox} after another failure: {Error}")]
     public static partial void SandboxRemovalFailed(ILogger logger, string sandbox, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not remove run network {Network}: {Error}")]
+    public static partial void RunNetworkRemovalFailed(ILogger logger, string network, string error);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Pull request {Number} of task {Task} is now {Status}")]
     public static partial void PullRequestFinished(ILogger logger, int number, string task, PullRequestStatus status);

@@ -7,7 +7,8 @@ internal static class DockerContainerFactory
 {
     internal const string RoleLabel = "cade.role";
     private const string RunLabel = "cade.run-id";
-    internal const string SandboxRole = "sandbox";
+    internal const string AgentRoleValue = "sandbox";
+    internal const string VerifierRoleValue = "verifier";
 
     public static CreateContainerParameters Create(SandboxSpec spec, DockerSandboxOptions options)
     {
@@ -32,13 +33,13 @@ internal static class DockerContainerFactory
             Labels = new Dictionary<string, string>
             {
                 [RunLabel] = spec.Run.Value,
-                [RoleLabel] = SandboxRole
+                [RoleLabel] = RoleValue(spec.Role)
             },
             Tty = false,
             HostConfig = new HostConfig
             {
                 Binds = binds,
-                NetworkMode = options.Network,
+                NetworkMode = spec.Network.Value,
                 Memory = spec.Limits.MemoryBytes,
                 MemorySwap = spec.Limits.MemoryBytes,
                 NanoCPUs = (long)(spec.Limits.Cpus * 1e9),
@@ -46,4 +47,12 @@ internal static class DockerContainerFactory
             }
         };
     }
+
+    internal static string RoleValue(SandboxRole role) =>
+        role switch
+        {
+            SandboxRole.Agent => AgentRoleValue,
+            SandboxRole.Verifier => VerifierRoleValue,
+            _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown sandbox role.")
+        };
 }

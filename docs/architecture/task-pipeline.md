@@ -187,6 +187,6 @@ shuts down or when the keeper finds the lease lost.
 | `Record_save_failure_after_the_agent_ends_in_needs_human` | a failing record store gives `could not save the run record: disk full`, the pipeline releases the git directory and no action exists |
 | `Step_error_after_the_agent_goes_to_needs_human_without_the_token_and_releases_the_git_directory` | the GitHub token in the message of a failing step is `***` in the reason, and the git directory is released |
 | `Step_error_before_the_agent_requeues` | a failing first step requeues the task with the message |
-| `Fake_agent_in_docker_reaches_delivering` | the same success path against the container, with two actions and the container removed. It needs the fake Claude image and the sandbox network |
+| `Fake_agent_in_docker_reaches_delivering` | the same success path against the container, with two actions and the container removed. It needs the fake Claude image and the proxy container |
 | `Steps_of_the_run_kind_run_in_order` and `Missing_step_list_throws` | `RunPipeline` runs the list of the run kind and throws `No step list is registered for run kind Fix.` when there is none |
 | `Body_names_the_runtime` and `Body_lists_step_notes_after_the_record` | the runtime row and the note rows of the pull request body |

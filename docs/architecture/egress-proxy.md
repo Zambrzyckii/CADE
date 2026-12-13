@@ -2,8 +2,8 @@
 
 ## Purpose
 
-The egress proxy is the only way out of the sandbox. Sandbox containers sit on a network with no route to the
-outside and no IPv4 address on the host, and the proxy forwards only the hosts on an allowlist. A compromised agent
+The egress proxy is the only way out of the sandbox. Each sandbox container sits on the network of its own run, which
+has no route to the outside and no IPv4 address on the host, and the proxy forwards only the hosts on an allowlist. A compromised agent
 can then reach the Claude API and the package registries and nothing else.
 
 ## How it works
@@ -15,7 +15,7 @@ networks for it. The proxy is attached to both. The proxy publishes nothing on t
 
 | Network | Type | Who is attached |
 |---|---|---|
-| `cade-sandbox` | internal, bridge without an IPv4 address on the host | the proxy and every sandbox container |
+| `cade-sandbox` | internal, bridge without an IPv4 address on the host | the proxy and the probe containers of `scripts/check-egress.sh` |
 | `cade-egress` | ordinary bridge | the proxy only |
 
 Three settings on `cade-sandbox` in `deploy/compose.yaml` keep a container off the host and off the internet.
@@ -27,13 +27,14 @@ Three settings on `cade-sandbox` in `deploy/compose.yaml` keep a container off t
 | `com.docker.network.bridge.name: br-cade-sandbox` | A fixed bridge name, so `scripts/check-egress.sh` can ask the host for the bridge's IPv4 addresses. |
 
 A container on `cade-sandbox` can therefore reach the other containers on it, by container name, and nothing
-else. The proxy is the one container that also sits on `cade-egress`, and that network has a route to the
+else. Sandboxes do not join it. Each run gets an internal network `cade-run-<RunId>` with the same settings, and the
+worker attaches the proxy to it for the run, see [Sandbox runtime](sandbox-runtime.md#run-networks). The proxy is the one container that also sits on `cade-egress`, and that network has a route to the
 internet. A sandbox gets the proxy by setting `HTTPS_PROXY` and `https_proxy` to `http://cade-proxy:3128`. A
 request that does not use the proxy has nowhere to go.
 
 ```mermaid
 flowchart LR
-    S["Sandbox container"] -- "cade-sandbox, internal" --> P["cade-proxy, Squid"]
+    S["Sandbox container"] -- "run network, internal" --> P["cade-proxy, Squid"]
     P -- "allowed host" --> I["Internet through cade-egress"]
     P -- "any other host" --> D["403, TCP_DENIED"]
     S -. "no proxy, no route" .-> X["Connection fails"]

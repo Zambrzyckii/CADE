@@ -5,6 +5,7 @@ using Cade.Application.Ports;
 using Cade.Application.Sandbox;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
+using Cade.Domain.Tasks;
 using LibGit2Sharp;
 
 namespace Cade.Tests.Application;
@@ -42,6 +43,27 @@ public sealed class RunScenarioTests
             RunRecordDocument.From(scenario.SavedRecord!),
             JsonSerializer.Deserialize<RunRecordDocument>(File.ReadAllText(recordFile), RunRecordDocument.JsonOptions));
         Assert.Equal(5, File.ReadAllLines(Path.Combine(runDirectory, RunDirectoryLayout.TranscriptFile)).Length);
+    }
+
+    [Fact]
+    public async Task A_run_starts_its_sandbox_on_its_own_network_and_removes_it()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        var spec = Assert.Single(scenario.Sandbox!.StartedSpecs);
+        Assert.Equal("update-readme-file-20261210080910", run.Record.RunId);
+        Assert.Equal(RunNetworkName.For(RunId.For(TaskId.Parse("update-readme-file"), RunScenario.Now)), spec.Network);
+        Assert.Equal(SandboxRole.Agent, spec.Role);
+        Assert.Equal(
+            [
+                "create-network cade-run-" + run.Record.RunId,
+                "start cade-run-" + run.Record.RunId,
+                "remove cade-run-" + run.Record.RunId,
+                "remove-network cade-run-" + run.Record.RunId
+            ],
+            scenario.Sandbox.Events);
     }
 
     [Fact]

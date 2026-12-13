@@ -10,4 +10,6 @@ public sealed record SandboxSpec(
     SandboxCommand Command,
     WorkspaceLocation Workspace,
     HarnessLocation? Harness,
-    ResourceLimits Limits);
+    ResourceLimits Limits,
+    RunNetworkName Network,
+    SandboxRole Role);

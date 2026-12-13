@@ -1,5 +1,4 @@
 using Cade.Adapters.ClaudeCode;
-using Cade.Adapters.Docker;
 using Cade.Adapters.Local.Runs;
 using Cade.Application.Agents;
 using Cade.Application.Sandbox;
@@ -126,15 +125,12 @@ public sealed class AgentRunnerTests : IDisposable
     {
         DockerTestEnvironment.Require(TestImages.FakeClaude);
         using var docker = new DockerClientBuilder().Build();
+        var runtime = TestRunNetwork.NewRuntime(docker, DockerTestEnvironment.ProxyContainer);
         var runner = new AgentRunner(
             new ClaudeCodeCli(),
             new FileRunOutputStore(new RunDirectoryLayout(_runs.Path), TestStorage.Under(_runs.Path)),
-            new SandboxSession(
-                new DockerSandboxRuntime(
-                    docker,
-                    Options.Create(new DockerSandboxOptions { Network = DockerTestEnvironment.SandboxNetwork, ProxyUrl = "http://cade-proxy:3128" })),
-                TimeProvider.System,
-                NullLogger<SandboxSession>.Instance),
+            new SandboxSession(runtime, TimeProvider.System, NullLogger<SandboxSession>.Instance),
+            new RunEnvironment(runtime, NullLogger<RunEnvironment>.Instance),
             Options.Create(new AgentOptions
             {
                 Model = "claude-sonnet-5-5",

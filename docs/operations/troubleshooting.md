@@ -109,11 +109,21 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 ### A missing network leaves a created container behind
 
-- Symptom: `StartContainerAsync` throws because the network `cade-sandbox` does not exist, and the container is already
+- Symptom: `StartContainerAsync` throws because the network of the spec does not exist, and the container is already
   created. Its name stays taken and the caller has no handle to remove it.
 - Fix: `DockerSandboxRuntime.StartAsync` removes the container and rethrows when the start fails
-  (`src/Cade.Adapters.Docker/DockerSandboxRuntime.cs`). Start the proxy first with
-  `docker compose -f deploy/compose.yaml up -d`, which creates the network. See [Sandbox runtime](../architecture/sandbox-runtime.md).
+  (`src/Cade.Adapters.Docker/DockerSandboxRuntime.cs`). See [Sandbox runtime](../architecture/sandbox-runtime.md).
+
+### A run network is left behind
+
+- Symptom: `docker network ls --filter label=cade.role=run-network` lists a network `cade-run-<run id>` after the run
+  ended. The worker logs the warning `Could not remove run network <name>` when the removal failed, and a killed worker
+  logs nothing.
+- Cause: Docker deletes a network only when no container is attached, and the worker removes the network after the
+  sandbox. A killed worker never gets to remove it, and a daemon that was busy can fail the removal.
+- Fix: none is needed. The startup sweep of the next worker removes every network with the label
+  `cade.role=run-network` and logs the count. To remove one by hand, run `docker network disconnect -f <network> cade-proxy`
+  and then `docker network rm <network>`. See [Worker](../architecture/worker.md#startup-sweep).
 
 ### NuGet restore floods the proxy log with denied requests
 
@@ -253,11 +263,12 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: after `kill -9` or a power loss, a container labelled `cade.role=sandbox` still runs, a folder is left in
   `<DataRoot>/workspaces/`, and a task is in `running` with a lease that has not expired yet. The next `cade worker` logs
-  `Startup sweep removed <n> sandboxes, archived <n> workspaces and removed <n> git directories`.
+  `Startup sweep removed <n> sandboxes and <n> run networks, archived <n> workspaces and removed <n> git directories`.
 - Cause: a worker that is killed cannot hand its tasks back or remove its sandbox. The reaper of a later worker takes the
   task back when the lease runs out, which takes 60 seconds by default. The sweep runs before any slot claims a task and assumes that
   no other worker runs on the host.
-- Fix: none is needed. The sweep removes every container with the label `cade.role=sandbox`, archives every folder in
+- Fix: none is needed. The sweep removes every container with the label `cade.role=sandbox` or `cade.role=verifier`,
+  removes every network with the label `cade.role=run-network`, archives every folder in
   `<DataRoot>/workspaces/` to `<DataRoot>/kept/<folder>.tar`, and deletes every git directory under `<DataRoot>/gitdirs/`
   except those that a `push_branch` action of a `delivering` or `needs_human` task still needs. It touches no container
   without the label. A workspace folder or git directory that cannot be archived or deleted is a warning that names it, and

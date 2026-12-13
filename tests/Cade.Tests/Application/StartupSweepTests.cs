@@ -73,7 +73,18 @@ public sealed class StartupSweepTests : IAsyncLifetime
         var report = await SweepWith(runtime).RunAsync(Ct);
 
         Assert.Equal(2, report.SandboxesRemoved);
-        Assert.Equal([nameof(SpyRuntime.RemoveAllAsync)], runtime.Calls);
+        Assert.Equal([nameof(SpyRuntime.RemoveAllAsync), nameof(SpyRuntime.RemoveAllNetworksAsync)], runtime.Calls);
+    }
+
+    [Fact]
+    public async Task Startup_sweep_removes_leftover_run_networks()
+    {
+        var runtime = new SpyRuntime { RemovableNetworks = 3 };
+
+        var report = await SweepWith(runtime).RunAsync(Ct);
+
+        Assert.Equal(3, report.NetworksRemoved);
+        Assert.Equal([nameof(SpyRuntime.RemoveAllAsync), nameof(SpyRuntime.RemoveAllNetworksAsync)], runtime.Calls);
     }
 
     [Fact]

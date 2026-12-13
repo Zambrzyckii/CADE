@@ -72,18 +72,21 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
 
     public async Task<int> RemoveAllAsync(CancellationToken ct)
     {
-        var sandboxes = await docker.Containers.ListContainersAsync(
-            new ContainersListParameters { All = true, Filters = SandboxFilter() }, ct);
         var removed = 0;
-        foreach (var sandbox in sandboxes)
+        foreach (var filters in ContainerFilters())
         {
-            try
+            var containers = await docker.Containers.ListContainersAsync(
+                new ContainersListParameters { All = true, Filters = filters }, ct);
+            foreach (var container in containers)
             {
-                await docker.Containers.RemoveContainerAsync(sandbox.ID, new ContainerRemoveParameters { Force = true }, ct);
-                removed++;
-            }
-            catch (DockerContainerNotFoundException)
-            {
+                try
+                {
+                    await docker.Containers.RemoveContainerAsync(container.ID, new ContainerRemoveParameters { Force = true }, ct);
+                    removed++;
+                }
+                catch (DockerContainerNotFoundException)
+                {
+                }
             }
         }
 
@@ -148,9 +151,12 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
         }
     }
 
-    internal static IDictionary<string, IDictionary<string, bool>> SandboxFilter() =>
+    internal static IReadOnlyList<IDictionary<string, IDictionary<string, bool>>> ContainerFilters() =>
+        [RoleFilter(DockerContainerFactory.AgentRoleValue), RoleFilter(DockerContainerFactory.VerifierRoleValue)];
+
+    private static Dictionary<string, IDictionary<string, bool>> RoleFilter(string role) =>
         new Dictionary<string, IDictionary<string, bool>>
         {
-            ["label"] = new Dictionary<string, bool> { [$"{DockerContainerFactory.RoleLabel}={DockerContainerFactory.SandboxRole}"] = true }
+            ["label"] = new Dictionary<string, bool> { [$"{DockerContainerFactory.RoleLabel}={role}"] = true }
         };
 }

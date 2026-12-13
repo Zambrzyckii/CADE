@@ -24,18 +24,13 @@ public sealed class SharedValuesTests
     }
 
     [Fact]
-    public void Appsettings_network_and_proxy_are_the_shared_values()
+    public void Appsettings_proxy_is_the_shared_value()
     {
         var shared = ReadSharedValues();
-        var network = ReadCadeSetting("Docker", "Network");
         var proxy = ReadCadeSetting("Docker", "ProxyUrl");
 
-        Assert.True(network == shared["SANDBOX_NETWORK"],
-            $"appsettings.json has {network}, deploy/cade.env has {shared["SANDBOX_NETWORK"]}");
         Assert.True(proxy == shared["PROXY_URL"],
             $"appsettings.json has {proxy}, deploy/cade.env has {shared["PROXY_URL"]}");
-        Assert.True(DockerTestEnvironment.SandboxNetwork == shared["SANDBOX_NETWORK"],
-            $"DockerTestEnvironment.cs has {DockerTestEnvironment.SandboxNetwork}, deploy/cade.env has {shared["SANDBOX_NETWORK"]}");
     }
 
     [Fact]

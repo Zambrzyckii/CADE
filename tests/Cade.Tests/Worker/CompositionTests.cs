@@ -35,7 +35,6 @@ public sealed class CompositionTests
                 ["Cade:Sandbox:Image"] = TestImages.FakeClaude,
                 ["Cade:Sandbox:MemoryBytes"] = "536870912",
                 ["Cade:Sandbox:Cpus"] = "1",
-                ["Cade:Docker:Network"] = DockerTestEnvironment.SandboxNetwork,
                 ["Cade:Docker:ProxyUrl"] = "http://cade-proxy:3128",
                 ["Cade:Docker:ProxyContainer"] = DockerTestEnvironment.ProxyContainer,
                 ["Cade:Storage:DataRoot"] = "/tmp/cade-composition",

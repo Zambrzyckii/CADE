@@ -10,6 +10,7 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
     private readonly List<string> _events = [];
     private readonly List<string> _removed = [];
     private readonly List<string> _started = [];
+    private readonly List<SandboxSpec> _startedSpecs = [];
 
     public string Name => "scripted";
 
@@ -19,6 +20,10 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
 
     public IReadOnlyList<string> Started => _started;
 
+    public IReadOnlyList<SandboxSpec> StartedSpecs => _startedSpecs;
+
+    public string? NetworkRemovalFailure { get; init; }
+
     public Task FirstLineSent => _firstLineSent.Task;
 
     public Task<SandboxImage> ResolveImageAsync(ImageReference image, CancellationToken ct) =>
@@ -27,6 +32,7 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
     public Task StartAsync(SandboxSpec spec, CancellationToken ct)
     {
         _started.Add(spec.Name.Value);
+        _startedSpecs.Add(spec);
         _events.Add("start " + spec.Name.Value);
         var workspace = spec.Workspace.Value;
         switch (scenario)
@@ -83,6 +89,12 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
 
     public Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        if (NetworkRemovalFailure is not null)
+        {
+            throw new InvalidOperationException(NetworkRemovalFailure);
+        }
+
         _events.Add("remove-network " + network.Value);
         return Task.CompletedTask;
     }

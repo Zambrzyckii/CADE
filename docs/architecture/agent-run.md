@@ -94,13 +94,14 @@ start a run.
 ### Runner
 
 `AgentRunner.RunAsync(AgentRunRequest, CancellationToken)` runs one session and returns an `AgentTelemetry`. The
-constructor takes an `IAgentCli`, an `IRunOutputStore`, a `SandboxSession` and the `AgentOptions` and
-`SandboxOptions` as `IOptions`. The runner does not know Docker or files. It reaches the agent CLI, the run output and
+constructor takes an `IAgentCli`, an `IRunOutputStore`, a `SandboxSession`, a `RunEnvironment` and the `AgentOptions`
+and `SandboxOptions` as `IOptions`. The runner does not know Docker or files. It reaches the agent CLI, the run output and
 the sandbox only through these types.
 
 | Part | Owns |
 |---|---|
-| `AgentRunner` | Builds the `SandboxSpec`, opens the run output, and sends every output line to the output and every stdout line to the parser |
+| `AgentRunner` | Opens the run environment, builds the `SandboxSpec`, opens the run output, and sends every output line to the output and every stdout line to the parser |
+| `RunEnvironment` | Creates the run network, `cade-run-<RunId>`, and returns an `OpenRunEnvironment` that removes it on dispose |
 | `SandboxSession` | Starts the container, streams its output, waits for the exit, applies the timeout and always removes the container |
 | `AgentEventAccumulator` | Folds the parsed events into the fields of `AgentTelemetry` |
 | `IAgentCli` | The command line and the parser of one agent CLI |
@@ -127,7 +128,7 @@ claude -p <prompt> --output-format stream-json --verbose --model <Model> --max-t
 | Workspace | `AgentRunRequest.Workspace`, mounted at `/workspace` |
 | Harness | `AgentRunRequest.Harness`, mounted at `/harness` read-only |
 | Memory, CPU | `MemoryBytes` and `Cpus` of `SandboxOptions`, passed as `ResourceLimits` |
-| Network | Not set by the runner. The Docker adapter takes it from its own options |
+| Network | `OpenRunEnvironment.Network`, the run network of the run, with `SandboxRole.Agent` |
 
 The sandbox image adds `DISABLE_UPDATES` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` to the environment
 ([Sandbox image](sandbox-image.md)).
@@ -141,6 +142,7 @@ sequenceDiagram
     participant S as ISandboxRuntime
     participant P as IAgentCli
     C->>A: RunAsync(request)
+    A->>S: CreateNetworkAsync(network)
     A->>P: BuildCommand(invocation, secrets)
     P-->>A: SandboxCommand
     A->>O: OpenAsync(run)
@@ -160,11 +162,15 @@ sequenceDiagram
     X->>S: RemoveAsync(name)
     X-->>A: SandboxExit
     A->>O: DisposeAsync
+    A->>S: RemoveNetworkAsync(network)
     A-->>C: AgentTelemetry
 ```
 
-The output gets every line, stdout and stderr, before the parser sees it. Only stdout lines are parsed. The output
-is opened before the container starts and is disposed after the session returns, so every line reaches it first.
+The output gets every line, stdout and stderr, before the parser sees it. Only stdout lines are parsed. The run
+network is created before the output is opened. The output is opened before the container starts and is disposed after
+the session returns, so every line reaches it first. The network is removed last, after the session removed the
+container, because Docker deletes a network only when no container is attached. The removal uses
+`CancellationToken.None`, so it also runs after a timeout, a cancel and an exception.
 `FileRunOutputStore` in `src/Cade.Adapters.Local/Runs/` implements `IRunOutputStore`. `OpenAsync` creates the run
 directory `<runs root>/<RunId>` and opens `transcript.jsonl` for the stdout lines, noise that is not JSON included, and
 `stderr.log` for the stderr lines. Both writers flush after each line, so the files are complete up to the last line
@@ -229,8 +235,8 @@ handlers when it is disposed, so a late signal never breaks the process.
 | `MemoryBytes` | Memory limit in bytes, returned by `ToLimits` |
 | `Cpus` | CPU limit, returned by `ToLimits` |
 
-The runner starts the image of `AgentRunRequest.Image` and does not read `SandboxOptions.Image`. The network and the
-proxy URL belong to `DockerSandboxOptions`, see [Sandbox runtime](sandbox-runtime.md).
+The runner starts the image of `AgentRunRequest.Image` and does not read `SandboxOptions.Image`. The proxy URL belongs to
+`DockerSandboxOptions`, and the network comes from the run environment, see [Sandbox runtime](sandbox-runtime.md).
 
 `AgentRunRequest` holds what differs per run, which is `Run` (a `RunId` value), `Prompt`, `Workspace` (a
 `WorkspaceLocation`), `Harness` (a `HarnessLocation`), `Secrets` (a `SecretSet`) and `Image` (an `ImageReference`).
@@ -248,7 +254,9 @@ proxy URL belong to `DockerSandboxOptions`, see [Sandbox runtime](sandbox-runtim
 | The agent exits with a non-zero code | Not an error. `ExitCode` holds the code and `Finished` holds the result line when the agent printed one. |
 | The agent prints no result line | `Finished` is `null` and `FinishedCleanly` is `false`. |
 | The removal of the container fails | The exception is thrown after a timeout and after a normal exit. It is swallowed while another exception is leaving, and that one reaches the caller. The swallowed one is logged as a warning with the sandbox name and the redacted message. |
-| The image is missing or the network does not exist | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
+| The image is missing | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
+| The run network cannot be created, for example because `cade-proxy` is not running | `RunAsync` throws before anything starts. The exception reaches the caller, and the run network is not left behind. |
+| The removal of the run network fails | It is logged as a warning that names the network and is not thrown. The next startup sweep removes the network. |
 
 ## Tests
 

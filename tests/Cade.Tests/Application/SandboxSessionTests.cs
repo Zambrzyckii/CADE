@@ -126,7 +126,9 @@ public sealed class SandboxSessionTests
         new SandboxCommand(["claude"], new Dictionary<string, string>()),
         WorkspaceLocation.Parse("/nonexistent"),
         new HarnessLocation("/nonexistent"),
-        new ResourceLimits(536870912, 1));
+        new ResourceLimits(536870912, 1),
+        RunNetworkName.For(RunFor(task)),
+        SandboxRole.Agent);
 
     private abstract class FakeRuntime : ISandboxRuntime
     {

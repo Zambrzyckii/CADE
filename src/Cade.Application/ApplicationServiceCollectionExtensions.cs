@@ -42,6 +42,7 @@ public static class ApplicationServiceCollectionExtensions
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<SandboxSession>();
+        services.AddSingleton<RunEnvironment>();
         services.AddSingleton<AgentRunner>();
         services.AddSingleton<ProvenanceFactory>();
         services.AddSingleton<RunPreparation>();

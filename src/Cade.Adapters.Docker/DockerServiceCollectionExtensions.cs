@@ -11,7 +11,6 @@ public static class DockerServiceCollectionExtensions
     {
         services.AddOptions<DockerSandboxOptions>()
             .Bind(configuration.GetSection(DockerSandboxOptions.SectionName))
-            .Validate(options => !string.IsNullOrWhiteSpace(options.Network), $"{DockerSandboxOptions.SectionName}:Network must not be empty.")
             .Validate(options => IsHttpUrl(options.ProxyUrl), $"{DockerSandboxOptions.SectionName}:ProxyUrl must be an absolute http URL.")
             .Validate(options => !string.IsNullOrWhiteSpace(options.ProxyContainer), $"{DockerSandboxOptions.SectionName}:ProxyContainer must not be empty.")
             .ValidateOnStart();

@@ -16,7 +16,7 @@ public static class DockerTestEnvironment
             RequireImage(docker, image);
         }
 
-        RequireNetwork(docker, SandboxNetwork);
+        RequireContainer(docker, ProxyContainer);
     }
 
     private static void RequireImage(DockerClient docker, string image)
@@ -34,16 +34,16 @@ public static class DockerTestEnvironment
         }
     }
 
-    private static void RequireNetwork(DockerClient docker, string network)
+    private static void RequireContainer(DockerClient docker, string container)
     {
         try
         {
-            docker.Networks.InspectNetworkAsync(network).GetAwaiter().GetResult();
+            docker.Containers.InspectContainerAsync(container).GetAwaiter().GetResult();
         }
-        catch (DockerNetworkNotFoundException)
+        catch (DockerContainerNotFoundException)
         {
             throw new InvalidOperationException(
-                $"Docker network {network} is missing. Run docker compose -f deploy/compose.yaml up -d.");
+                $"Docker container {container} is missing. Run docker compose -f deploy/compose.yaml up -d --wait.");
         }
     }
 }
