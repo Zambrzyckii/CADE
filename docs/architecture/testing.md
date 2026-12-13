@@ -246,7 +246,7 @@ base commit, so it never counts as a change.
 | `hang` | Prints the first line of `success.jsonl` and then sleeps for an hour |
 
 `review-approve.jsonl` is the recording of a real review run, with the verdict `approve`. `review-changes.jsonl` is the same
-recording with the verdict `request_changes`, and `review-none.jsonl` is the same recording with no `structured_output`.
+recording with the verdict `request_changes` and the reason `Add the missing test for the empty list`, and `review-none.jsonl` is the same recording with no `structured_output`.
 Only the first is copied into the image. The other two are read by `ScriptedSandboxRuntime`.
 
 `success.jsonl` has five lines, which are an init line, an assistant line with one `tool_use`, a line of plain text
@@ -289,7 +289,7 @@ is a copy of the one in `Program.cs`, so a new module needs a line in both.
 | `ConfigureServices(configure)` | An action that runs last when the service provider is built, after every override of the scenario. `PipelineFixture` uses it to add the Postgres module and the test database |
 | `Services` | The service provider. It publishes the seed repository and builds the provider once, and in Docker it checks the image and the proxy container first |
 | `GitDirectoryOf(run)`, `RunDirectoryOf(run)`, `WorkspaceStateOf(run)` | The path of the git directory and of the run directory of a run id, and whether its workspace is deleted, archived or still on disk |
-| `WithRuntime`, `WithSecrets`, `ForRepository`, `GitIdentityIsMissing`, `WithHarnessFile` | Used by `RunPreparationTests` to swap in `SpyRuntime`, write another secrets file, ask for another repository, make the commit author source throw `InvalidInputException` with the given message or commit another content for a file of the harness repository |
+| `WithRuntime`, `WithSecrets`, `ForRepository`, `GitIdentityIsMissing`, `WithHarnessFile`, `WithVerifiers` | Used by `RunPreparationTests` to swap in `SpyRuntime`, write another secrets file, ask for another repository, make the commit author source throw `InvalidInputException` with the given message or commit another content for a file of the harness repository. `WithVerifiers(json)` commits another `verifiers.json` for the sample project. The source repository of every scenario also holds `tests/a.test` with the line `Assert.True(x)`, which the scenario `delete-test` removes |
 | `Host`, `Sandbox`, `Remote` | `FakeRepositoryHost`, the `ScriptedSandboxRuntime` (`null` in Docker) and the bare remote |
 | `SavedRecord`, `SavedRecordLocation` | The `RunRecord` and the path that `IRunRecordStore.SaveAsync` received and returned |
 | `RunAsync(request)`, `FixRequest(head, failure, handoff, sequence)`, `ReviewRequest(commit, diff, handoff, sequence)` | `RunAsync` runs any `RunRequest` through the same services. `RunTaskAsync` is `RunAsync` of an implement request. The other two build a fix request that continues from the workspace and commit of an earlier `ScenarioResult`, and a review request |
@@ -301,13 +301,13 @@ queues another one. Agent sandboxes take the queued scenarios in order and the l
 pipeline with the default scenario gets an approving verdict. The scenarios `fix-success` (appends a line with a counter
 to `fix-change.txt` and writes a handoff, so every round changes the tree), `two-files` (writes `a.txt` and `b.txt`) and
 `delete-test` (deletes `tests/a.test`) exist only here, and `review-approve`, `review-changes` and `review-none` print the
-file of the same name. A sandbox with no workspace writes no file. It writes
+file of the same name. Only a review scenario runs without a workspace. An agent scenario whose spec has no workspace throws `InvalidOperationException`. An agent scenario writes
 the same files into the workspace of the spec, `fake-change.txt` for `success` and `leak.txt` with the Claude token
 from the command environment for `leak`, and it yields the lines of `FakeClaude/success.jsonl` or `failure.jsonl`,
 which it reads through `RepositoryRoot`. It returns exit code 0, or 1 for `fail`. For `hang` it yields the first line,
 completes `FirstLineSent` and then waits until its token is cancelled. `Started` lists the container names it was asked to
 start, `StartedSpecs` the specs, and `Removed` the names it was asked to remove. `NetworkRemovalFailure`, when set, makes
-`RemoveNetworkAsync` throw, and `RemoveNetworkAsync` throws `OperationCanceledException` for a cancelled token. `Events` holds both in order as `start <name>` and `remove <name>`, together with `create-network <name>` and `remove-network <name>` for the run networks. `StartedSidecars` lists the `SidecarSpec` of every sidecar it started, and `StartSidecarAsync` adds the event `start-sidecar <name>`. `FailingSidecar`, when set to an alias, makes that sidecar throw `InvalidOperationException`. `HangingSidecar` makes a sidecar wait until its token is cancelled. `SidecarRemovalFailure`, when set, makes `RemoveAsync` throw for the name of a sidecar. A spec with the role `Verifier` is not a scenario. The runtime adds it to `VerifierSpecs` and to `Events` as `start <name>`, and writes nothing into its workspace. `Check(name, passes)` scripts a check with one `ScriptedCheck(ExitCode, Lines)` for each pass, counted per name and with the last one repeating. Its lines are stdout lines. A check that is not scripted exits 0 with `ok <name> (0 s)`. `FailingCheck`, when set to a check name, makes the start of that check throw `InvalidOperationException`. `RemoveAllAsync` and `RemoveAllNetworksAsync` remove nothing and return 0. The scenario names are a copy of the script, so a new scenario in `fake-claude.sh` needs a case in this
+`RemoveNetworkAsync` throw, and `RemoveNetworkAsync` throws `OperationCanceledException` for a cancelled token. `Events` holds both in order as `start <name>` and `remove <name>`, together with `create-network <name>` and `remove-network <name>` for the run networks. `StartedSidecars` lists the `SidecarSpec` of every sidecar it started, and `StartSidecarAsync` adds the event `start-sidecar <name>`. `FailingSidecar`, when set to an alias, makes that sidecar throw `InvalidOperationException`. `HangingSidecar` makes a sidecar wait until its token is cancelled. `SidecarRemovalFailure`, when set, makes `RemoveAsync` throw for the name of a sidecar. A spec with the role `Verifier` is not a scenario. The runtime adds it to `VerifierSpecs` and to `Events` as `start <name>`, and writes nothing into its workspace. `Check(name, passes)` scripts a check with one `ScriptedCheck(ExitCode, Lines)` for each pass, counted per name and with the last one repeating. Its lines are stdout lines. A check that is not scripted exits 0 with `ok <name> (0 s)`. `FailingCheck`, when set to a check name, makes the start of that check throw `InvalidOperationException`. `RemoveAllAsync` and `RemoveAllNetworksAsync` remove nothing and return 0. The runtime guards its lists and dictionaries with one lock, because two queue slots of `WorkerHostTests` start sandboxes and checks at the same time. The scenario names are a copy of the script, so a new scenario in `fake-claude.sh` needs a case in this
 class.
 
 To add a scenario, add a method to `RunScenario` that changes one thing of the world, write the test in
@@ -326,7 +326,7 @@ database-free.
 
 `EnqueueAsync` inserts a task of the scenario's task file under a slug the test chooses and `ClaimAsync` claims it as
 `w1`. `Pipeline` is the composed `TaskPipeline`. `ActionsAsync` reads the outbox rows back through `OutboxPayloadCodec`.
-`Scalar` and `Execute` run SQL against the test database. `DisposeAsync` disposes the scenario before the database. A
+`WithVerifiers(json)` forwards to the scenario and must run before the first call that builds the services, such as `EnqueueAsync`. `FixRunIdOf(slug, sequence)` gives the id of a fix run. `Scalar` and `Execute` run SQL against the test database. `DisposeAsync` disposes the scenario before the database. A
 test passes its own services action to change a part, for example to decorate `IRunRecordStore` or to replace the
 `ITaskStep` list.
 

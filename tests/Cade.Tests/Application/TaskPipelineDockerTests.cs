@@ -1,7 +1,8 @@
 using System.Runtime.Versioning;
 using Cade.Application.Sandbox;
-using Cade.Domain.Tasks;
 using Docker.DotNet;
+using Docker.DotNet.Models;
+using TaskState = Cade.Domain.Tasks.TaskState;
 
 namespace Cade.Tests.Application;
 
@@ -20,9 +21,16 @@ public sealed class TaskPipelineDockerTests
 
         Assert.Equal(TaskState.Delivering, state);
         Assert.Equal(2, (await fixture.ActionsAsync()).Count);
+        var run = PipelineFixture.RunIdOf("pipeline-docker");
+        Assert.Equal(
+            "true", await fixture.Scalar<string>("select result->'verification'->>'passed' from runs where kind = 'implement'"));
+        Assert.Equal(run + "-verify-1", await fixture.Scalar<string>("select result->'verification'->>'verifierRun' from runs where kind = 'implement'"));
+        Assert.Equal("reviewed", await fixture.Scalar<string>("select outcome from runs where id = @id", new { id = run + "-review-1" }));
         using var docker = new DockerClientBuilder().Build();
-        await Assert.ThrowsAsync<DockerContainerNotFoundException>(
-            () => docker.Containers.InspectContainerAsync(
-                SandboxName.Prefix + PipelineFixture.RunIdOf("pipeline-docker"), TestContext.Current.CancellationToken));
+        var filters = new Dictionary<string, IDictionary<string, bool>> { ["name"] = new Dictionary<string, bool> { [SandboxName.Prefix + run] = true } };
+        Assert.Empty(await docker.Containers.ListContainersAsync(
+            new ContainersListParameters { All = true, Filters = filters }, TestContext.Current.CancellationToken));
+        Assert.Empty(await docker.Networks.ListNetworksAsync(
+            new NetworksListParameters { Filters = filters }, TestContext.Current.CancellationToken));
     }
 }

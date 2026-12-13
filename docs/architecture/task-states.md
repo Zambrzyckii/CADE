@@ -85,13 +85,13 @@ Each state is left by the parts that the table names, see [Worker](worker.md).
 | State | Moved out by |
 |---|---|
 | `queued` | a queue slot of the worker, whose claim moves the task to `running`, and the merge observer, which on every pass moves a task to `needs_human` when a task it depends on has a pull request closed without merge. That includes a task that `cade retry` queued again or that was enqueued after the close |
-| `running`, `verifying`, `reviewing`, `gated` | `TaskPipeline` in the slot that holds the lease. It moves the task along the path to `delivering`, to `needs_human` or back to `queued` |
+| `running`, `verifying`, `reviewing`, `fixing`, `gated` | `TaskPipeline` in the slot that holds the lease. It moves the task along the path to `delivering`, to `needs_human` or back to `queued` |
 | any leased state | the reaper, when the lease has expired. It moves the task to `queued`, or to `needs_human` at the attempt limit |
 | `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action that fails for good moves it to `needs_human` |
 | `needs_human` | the command `cade retry`, which moves the task back to `queued` through `ITaskQueue.RetryAsync` |
 
 No part of the worker moves a task out of `awaiting_answer`, `awaiting_decision`, `delivered` and `closed` at this
-commit, and only the operator moves one out of `needs_human`. Nothing puts a task in `fixing` yet, and the reaper would move it like any other leased state.
+commit, and only the operator moves one out of `needs_human`. `VerifyingStep` and `ReviewingStep` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStep` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
 
 ### Task kinds
 

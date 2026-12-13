@@ -363,9 +363,9 @@ the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/
 `OpenPullRequest` is a `PullRequestRef` with the body that GitHub holds. The host reads the token from the `SecretSet`
 at each call. The text of a `RemoteTarget` shows the secret as `CADE_GITHUB_TOKEN(***)`.
 
-The body is built by `PullRequestBody.Build(task, identity, provenance, agent)` in
+The body is built by `PullRequestBody.Build(task, identity, provenance, agent, notes)` in
 `src/Cade.Application/Delivery/PullRequestBody.cs`. It takes the `TaskSpec`, the `RunIdentity` and `RunProvenance` of
-the run, the `AgentTelemetry` of the agent and the notes of the steps that did not run. It takes no `RunResult`, so
+the implement run, the `AgentTelemetry` of the agent and the notes of the ladder, the review, the fix rounds and the steps that did not run. It takes no `RunResult`, so
 `DeliveryActions` can build it before the pull request exists. The rows of the table are in [Run records](run-records.md#pull-request-body).
 
 Each of the four pull request calls builds a new Octokit `GitHubClient` with the `cade` product header, the base address

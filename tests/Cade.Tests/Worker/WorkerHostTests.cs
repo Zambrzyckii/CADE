@@ -91,7 +91,7 @@ public sealed class WorkerHostTests
         Assert.Equal(2, await fixture.Scalar<int>("select count(*) from outbox_actions where status = 'done'"));
         Assert.Equal("https://example.invalid/pr/1", await fixture.Scalar<string>("select pull_request_url from tasks"));
         Assert.False(Directory.Exists(fixture.Scenario.GitDirectoryOf(PipelineFixture.RunIdOf("worker-delivers"))));
-        Assert.Equal("committed", await fixture.Scalar<string>("select outcome from runs"));
+        Assert.Equal("committed", await fixture.Scalar<string>("select outcome from runs where kind = 'implement'"));
     }
 
     [Fact]

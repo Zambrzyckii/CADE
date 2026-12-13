@@ -47,11 +47,11 @@ public sealed class TaskPipelineTests
         Assert.StartsWith(RunScenario.ValidTask.TrimEnd(), draft.Body);
         Assert.Contains(runId, draft.Body);
         Assert.Contains("| Runtime | ", draft.Body);
-        Assert.Contains("| Verification | not run in this version |", draft.Body);
-        Assert.Contains("| Review | not run in this version |", draft.Body);
+        Assert.Contains("| Verification | passed: ok |", draft.Body);
+        Assert.Contains("| Review | approved, merge as is |", draft.Body);
         Assert.Contains("| Policy gate | not run in this version |", draft.Body);
-        Assert.Equal("implement", await fixture.Scalar<string>("select kind from runs"));
-        Assert.Equal("committed", await fixture.Scalar<string>("select outcome from runs"));
+        Assert.Equal("implement,review", await fixture.Scalar<string>("select string_agg(kind, ',' order by kind) from runs"));
+        Assert.Equal("committed", await fixture.Scalar<string>("select outcome from runs where kind = 'implement'"));
         Assert.Equal(WorkspaceState.Deleted, fixture.Scenario.WorkspaceStateOf(runId));
         Assert.False(fixture.Scenario.GitDirectoriesAreEmpty);
     }
@@ -282,6 +282,176 @@ public sealed class TaskPipelineTests
 
         Assert.Equal(TaskState.Queued, state);
         Assert.Equal("orchestrator error before the agent: no step can start", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Passing_ladder_and_approving_review_reach_delivering()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(RunScenario.InProcess().AgentEditsTheReadme());
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-pass");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        Assert.Equal("committed", await fixture.Scalar<string>("select outcome from runs where kind = 'implement'"));
+        Assert.Equal("reviewed", await fixture.Scalar<string>("select outcome from runs where kind = 'review'"));
+        Assert.Equal(
+            "true", await fixture.Scalar<string>("select result->'verification'->>'passed' from runs where kind = 'implement'"));
+        static string Review(string key) => $"select result->'verdict'->>'{key}' from runs where kind = 'review'";
+        Assert.Equal("approve", await fixture.Scalar<string>(Review("decision")));
+        Assert.Equal("merge_as_is", await fixture.Scalar<string>(Review("recommendation")));
+        Assert.NotNull(await fixture.Scalar<string>("select result->>'recordedAt' from runs where kind = 'review'"));
+        var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
+        Assert.Contains("| Verification | passed: ok |", body);
+        Assert.Contains("| Specification gate | not configured for this project |", body);
+        Assert.Contains("| Review | approved, merge as is |", body);
+        Assert.Contains("| Fix rounds | 0 |", body);
+    }
+
+    [Fact]
+    public async Task Failed_check_goes_through_a_fix_round_and_delivers()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Check("ok", new ScriptedCheck(1, "error CS0103"), new ScriptedCheck(0, "ok ok (0 s)"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-fix");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var implement = PipelineFixture.RunIdOf("ladder-fix");
+        var fixRun = PipelineFixture.FixRunIdOf("ladder-fix", 1);
+        var push = Assert.IsType<PushBranchPayload>((await fixture.ActionsAsync())[0].Payload);
+        using (var gitDirectory = new Repository(scenario.GitDirectoryOf(fixRun)))
+        {
+            var commit = gitDirectory.Branches["agent/ladder-fix"].Tip;
+            Assert.Equal(commit.Sha, push.Commit.Value);
+            var parent = commit.Parents.Single();
+            Assert.NotNull(parent["fake-change.txt"]);
+            Assert.Null(parent["fix-change.txt"]);
+            Assert.Equal(parent.Sha, push.BaseCommit.Value);
+            using var remote = new Repository(scenario.Remote.Path);
+            Assert.Equal(remote.Branches["main"].Tip.Sha, parent.Parents.Single().Sha);
+        }
+
+        Assert.False(Directory.Exists(scenario.GitDirectoryOf(implement)));
+        Assert.Equal(
+            "false", await fixture.Scalar<string>("select result->'verification'->>'passed' from runs where kind = 'implement'"));
+        Assert.Equal(
+            "true", await fixture.Scalar<string>("select result->'verification'->>'passed' from runs where kind = 'fix'"));
+        var fixSpec = scenario.Sandbox.StartedSpecs.Single(spec => spec.Name.Value.EndsWith("-fix-1", StringComparison.Ordinal));
+        Assert.Contains("error CS0103", fixSpec.Command.Arguments[fixSpec.Command.Arguments.ToList().IndexOf("-p") + 1]);
+        var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
+        Assert.Contains($"| Fix rounds | 1 ({fixRun}) |", body);
+    }
+
+    [Fact]
+    public async Task Third_failure_ends_in_needs_human_with_a_failure_report()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Check("ok", new ScriptedCheck(1, "error CS0103"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-third");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            "verification failed after 2 fix rounds: Verification: failed: ok (exit 1)",
+            await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Equal(2, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'fix'"));
+        Assert.Equal(3, scenario.Sandbox.VerifierSpecs.Count);
+        Assert.Empty(await fixture.ActionsAsync());
+        Assert.True(scenario.GitDirectoriesAreEmpty);
+    }
+
+    [Fact]
+    public async Task Reviewer_request_for_changes_starts_a_fix_round()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Then("review-changes").Then("review-approve");
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-review");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var fixSpec = scenario.Sandbox.StartedSpecs.Single(spec => spec.Name.Value.EndsWith("-fix-1", StringComparison.Ordinal));
+        Assert.Contains(
+            "Add the missing test for the empty list", fixSpec.Command.Arguments[fixSpec.Command.Arguments.ToList().IndexOf("-p") + 1]);
+        Assert.Equal(2, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'review'"));
+        Assert.Equal(
+            "request_changes", await fixture.Scalar<string>("select result->'verdict'->>'decision' from runs where id like '%-review-1'"));
+    }
+
+    [Fact]
+    public async Task Over_the_size_limit_twice_ends_with_a_split_suggestion()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("two-files").Then("fix-success"));
+        await using var fixture = (await PipelineFixture.CreateAsync(scenario)).WithVerifiers(
+            SampleRun.VerifiersJson.Replace("\"productionFiles\": 6", "\"productionFiles\": 1", StringComparison.Ordinal));
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-size");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.StartsWith(
+            "change is over the size limit after a fix round, split the task", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Equal(1, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'fix'"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Integrity_rules_are_recorded_but_do_not_block()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("delete-test"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-integrity");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
+        Assert.Contains(
+            "| Integrity | rules fired: deleted-test-file (tests/a.test), fewer-assertions (1 removed, 0 added) |", body);
+        Assert.Equal(
+            "deleted-test-file (tests/a.test)",
+            await fixture.Scalar<string>(
+                "select result->'verification'->'rungs'->1->'fired'->>0 from runs where kind = 'implement'"));
+        Assert.Equal(
+            "fewer-assertions (1 removed, 0 added)",
+            await fixture.Scalar<string>(
+                "select result->'verification'->'rungs'->1->'fired'->>1 from runs where kind = 'implement'"));
+    }
+
+    [Fact]
+    public async Task Missing_verdict_ends_in_needs_human_without_a_fix_round()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("review-none");
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-none");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.StartsWith("review 1 failed", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'fix'"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Verifier_infrastructure_error_ends_in_needs_human()
+    {
+        var runtime = new ScriptedSandboxRuntime("success") { FailingCheck = "ok" };
+        await using var fixture = await PipelineFixture.CreateAsync(RunScenario.InProcess().WithRuntime(runtime));
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-infra");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.StartsWith("orchestrator error", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
     }
 
     private sealed class CancellingAfterSaveStore(IRunRecordStore inner, CancellationTokenSource stop) : IRunRecordStore

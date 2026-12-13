@@ -11,7 +11,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 |---|---|
 | Sandbox image | 6 |
 | Network and proxy | 9 |
-| Git and delivery | 14 |
+| Git and delivery | 15 |
 | Configuration and tests | 5 |
 | Real runs | 6 |
 
@@ -314,6 +314,28 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   where the folder is the last part of the `workspace` in the payload of the push action. It stays on disk until a
   task is `delivered`, because the dispatcher releases it only then, and `IOutboxStore.WorkspacesInUseAsync` lists it for
   the startup sweep of the worker, which must keep it. See [Outbox](../architecture/outbox.md#retries-and-failure).
+
+### A task is in `needs_human` after verification or review
+
+- Symptom: the task is in `needs_human` and `tasks.status_reason` holds one of the reasons below, and no row exists in
+  `outbox_actions` for the attempt.
+- Cause: the table names the reason, its cause and where the details are. The details of a verification live in
+  `runs.result` under `verification` for the head run, which is the implement run or the last fix run, and the verdict
+  lives in `runs.result` under `verdict` for the review run.
+
+| Reason starts with | Cause | Look at |
+|---|---|---|
+| `verification failed after 2 fix rounds: <rung>: <summary>` | a rung still failed after two fix runs | `select id, result->'verification' from runs where task_id = <id> order by started_at` |
+| `change is over the size limit after a fix round, split the task` | the size round did not make the change small enough | the summary names the exceeded values. Split the task into smaller tasks |
+| `reviewer requested changes after 2 fix rounds` | the reviewer still asked for changes after two fix runs. The first reason follows | `result->'verdict'->'reasons'` of the last review run |
+| `review <n> failed (...)` | the review run did not give a valid verdict, it timed out or it failed. No fix round was spent | the record of the run `<task>-<yyyyMMddHHmmss>-review-<n>`, see [Run records](../architecture/run-records.md) |
+| `fix round <n> made no changes`, `failed`, `timed out` | the fix run did not commit | the record of the run `<task>-<yyyyMMddHHmmss>-fix-<n>`. A failed fix run keeps an archive of its workspace |
+| `orchestrator error: <message>` | an exception after the agent started, for example a check container that could not start, or a pending scenarios file that does not parse at the base commit | the worker log. No fix round was spent |
+| `orchestrator error before review <n>` or `before fix round <n>` | the prompt of the run was rejected, for example over 120000 bytes | the message names the limit |
+
+- Fix: remove the cause and run `cade retry <task>`, see [Setup](setup.md#retry-a-task). The retry starts a new attempt
+  with a new implement run, and the two fix rounds start again. The ladder is in
+  [Verification ladder](../architecture/verification-ladder.md#how-the-steps-drive-the-ladder).
 
 ## Configuration and tests
 

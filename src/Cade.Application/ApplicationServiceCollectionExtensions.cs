@@ -97,8 +97,9 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton(provider => new RunStepList(RunKind.Review, [provider.GetRequiredService<RunReviewerStep>()]));
 
         services.AddSingleton<ITaskStep, ImplementStep>();
-        services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Verifying, TaskState.Reviewing, new StepNote("Verification", NotRun)));
-        services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Reviewing, TaskState.Gated, new StepNote("Review", NotRun)));
+        services.AddSingleton<ITaskStep, VerifyingStep>();
+        services.AddSingleton<ITaskStep, ReviewingStep>();
+        services.AddSingleton<ITaskStep, FixingStep>();
         services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Gated, TaskState.Delivering, new StepNote("Policy gate", NotRun)));
         services.AddSingleton<TaskPipeline>();
 

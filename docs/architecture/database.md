@@ -134,8 +134,8 @@ each run.
 implements both. Each one runs a single `update runs ... where id = @run`. The statement merges new keys into
 `result` with `coalesce(result, '{}'::jsonb) || jsonb_build_object(...)`, so a second write keeps the keys of the
 first. When no row has the id, the method throws `InvalidOperationException` with `No run <id> exists.`. The
-timestamps come from the database's `now()`, never from the worker's clock. At this commit no pipeline step calls the
-store yet.
+timestamps come from the database's `now()`, never from the worker's clock. `VerifyingStep` calls `SaveVerificationAsync` on the head run
+and `ReviewingStep` calls `SaveVerdictAsync` on the review run, each only after `RunService` returned that run.
 
 | Method | Keys it sets in `result` |
 |---|---|

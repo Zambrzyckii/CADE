@@ -7,7 +7,7 @@ runs each one in a Docker sandbox through the task pipeline and delivers the res
 the process, the three commands, the task file and the exit codes, and then follows one run through `RunService` in
 `src/Cade.Application/Runs/RunService.cs`, which runs one task from a prepared input to a saved record. The command line
 and the composition root are in `src/Cade.Worker`. A run ends after the secret scan with the outcome `Committed`, and the
-push and the pull request are outbox actions that `TaskPipeline` writes, see [Task pipeline](task-pipeline.md). The
+push and the pull request are outbox actions that `TaskPipeline` writes, see [Task pipeline](task-pipeline.md). Before delivery, the pipeline verifies the commit, asks a reviewer and starts at most two fix runs, see [Verification ladder](verification-ladder.md#how-the-steps-drive-the-ladder). The
 projects of the solution and the rules between them are in [Solution](solution.md).
 
 ## How it works

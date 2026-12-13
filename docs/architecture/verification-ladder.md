@@ -15,10 +15,11 @@ order in which they are meant to run once all of them exist.
 The order goes from the checks a machine decides to the check that costs a model session, and the checks that cost the
 least come before the checks that cost the most. A change that fails a cheap rung never pays for a later one.
 
-The rungs are built one at a time. At this commit the page covers the files that configure them, which are read before a
-run starts, the verifier run, which executes the checks of the first and the fifth rung in containers, and five rungs
-that are evaluated over that evidence, the project verifiers, the integrity checks, the size limit, the specification gate
-and the architecture rung. The reviewer does not exist yet. Nothing calls the ladder yet.
+The page covers the files that configure the rungs, which are read before a run starts, the verifier run, which executes
+the checks of the first and the fifth rung in containers, the five rungs that are evaluated over that evidence, the
+project verifiers, the integrity checks, the size limit, the specification gate and the architecture rung, and the three
+task steps that drive them. `VerifyingStep` runs the deterministic rungs, `ReviewingStep` runs the reviewer and
+`FixingStep` starts a fix run when either fails, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing).
 
 ## How it works
 
@@ -376,6 +377,45 @@ A feature task removes the lines of its spec, so its verification runs those sce
 Claushh has no scenario driver yet, so `harness/projects/claushh/verifiers.json` has no `specification` and the gate is
 skipped for it with `not configured for this project`.
 
+### How the steps drive the ladder
+
+One attempt runs the steps below. Every rung is evaluated every time, in ladder order, and the fix brief names every
+failed rung. A rung with the status `Recorded` or `Skipped` never starts a fix round.
+
+```mermaid
+flowchart TD
+    I[implement run commits] --> V[VerifyingStep]
+    V --> C[Compare base commit and head commit]
+    C --> VR[Verifier run, checks in containers]
+    VR --> L[VerificationLadder.Evaluate]
+    L --> S[SaveVerificationAsync on the head run]
+    S --> P{FixPolicy.AfterVerification}
+    P -->|passed| RV[ReviewingStep]
+    P -->|failed, fewer than 2 rounds, size round not used| F[FixingStep]
+    P -->|failed otherwise| H[needs_human with a failure report]
+    RV --> RR[Review run, verdict]
+    RR --> SV[SaveVerdictAsync on the review run]
+    SV --> Q{FixPolicy.AfterReview}
+    Q -->|approve| G[gated, then delivering]
+    Q -->|request changes, fewer than 2 rounds| F
+    Q -->|request changes, 2 rounds used| H
+    RR -. no verdict .-> H
+    F --> FR[Fix run commits on top of the head]
+    FR --> V
+```
+
+| Part | Rule |
+|---|---|
+| Evidence | The `ChangeSet` is `IWorkspaceGit.Compare(head workspace, Attempt.BaseCommit, head commit)`. The pending scenarios file is read with `IWorkspaceGit.ReadFile` at both commits when `verifiers.json` has a `specification`. The checks are the `CheckResult` list of the verifier run |
+| Where the report goes | `IRunResultStore.SaveVerificationAsync` writes it into `runs.result` of the head run, the implement run or the last fix run, under `verification`. The verifier run has no row of its own |
+| Where the verdict goes | `IRunResultStore.SaveVerdictAsync` writes it into `runs.result` of the review run, with the commit and the database time |
+| Rounds | `FixPolicy.MaxRounds` is 2 for the whole attempt. A failed rung and a request for changes draw from the same two rounds |
+| Size limit | A failed `Size limit` rung gets one fix round that asks for a smaller change. When the change is over the limit again, the task goes to `needs_human` with a suggestion to split it. This happens even with a round left |
+| No verdict | A review run with no valid verdict is a reviewer failure. The task goes to `needs_human` with `review <n> failed (...)` and no fix round is spent |
+| Pending file at the base | An unparseable pending file at the base commit makes `SpecificationGateRung` throw. The step lets the exception end the attempt in `needs_human` without a fix round |
+| Fix brief | `FixBrief.For` lists every failed rung, led by the first, or the reasons of the reviewer, see [Task pipeline](task-pipeline.md#fix-policy) |
+| Delivery | The push carries the commit of the head run. The body shows one row for each rung, the review and the fix rounds, see [Run records](run-records.md#pull-request-body) |
+
 ### The diff the reviewer gets
 
 `ReviewDiff.Build(changes, leftOut)` in `src/Cade.Application/Verification/ReviewDiff.cs` turns the `ChangeSet` of a
@@ -407,6 +447,14 @@ worker fails before the run id exists, and the pipeline queues the task again as
 [Task pipeline](task-pipeline.md#steps). See also
 [Troubleshooting](../operations/troubleshooting.md#a-command-exits-with-3-before-anything-runs).
 
+| Failure of a step | Result |
+|---|---|
+| A verifier run throws, for example a check container cannot start | the attempt ends in `needs_human` with `orchestrator error: <message>`, and no fix round is spent |
+| The change fails a rung twice after two fix rounds | `needs_human` with `verification failed after 2 fix rounds: <rung>: <summary>` |
+| The change is over the size limit after the size round | `needs_human` with `change is over the size limit after a fix round, split the task: <summary>` |
+| The reviewer asks for changes after two fix rounds | `needs_human` with `reviewer requested changes after 2 fix rounds: <first reason>` |
+| The reviewer returns no verdict | `needs_human` with `review <n> failed (...)` |
+
 | Failure of a verifier run | Result |
 |---|---|
 | The checkout, the sidecars or the start of a check container fail | `VerifierRunner.RunAsync` throws the exception after it has removed the containers, the run network and the checkout. No later check runs |
@@ -426,6 +474,8 @@ worker fails before the run id exists, and the pipeline queues the task again as
 | `ProjectVerifiersRungTests`, `IntegrityRungTests`, `SizeLimitRungTests` and `ArchitectureRungTests` | The results of each rung, every integrity rule, the limits with ignored, binary and renamed files, and the skipped architecture rung. They build `LadderEvidence` through `LadderSamples` and need no Docker |
 | `PendingScenariosTests` | The lines that are read, the ignored lines, a missing file, each malformed line with its line number, the 200 character limit and a repeated scenario |
 | `SpecificationGateRungTests` | The skipped gate, a broken base file that throws, an invalid pending file, a pending file or a folder of it replaced by a link, then every rule of each task kind, among them a feature that changes a scenario, keeps a line of its spec or removes a line of another task, a spec that adds a line for another task, and a fix that edits an existing scenario line. They need no Docker |
+| `FixPolicyTests`, `FixBriefTests` and `LadderNotesTests` | The rows of the fix policy, the brief of a report and of a verdict with its cut at 24 KiB, the two largest prompts below the argument limit, and the notes of the pull request body |
+| `TaskPipelineTests` | The steps end to end on `ScriptedSandboxRuntime`, from a passing ladder to a third failure, a size failure, recorded integrity rules, a missing verdict and a verifier infrastructure error, see [Task pipeline](task-pipeline.md#tests) |
 | `VerificationLadderTests` | The registration order, that every rung runs after a failure, the failures of a report, and the rungs that `AddCadeApplication` registers |
 | `ItemListTests` | The cut at 5 items with the count of the rest, and the replaced characters |
 | `RunIdTests` and `SandboxNameTests` | `Verifier_run_id_carries_its_sequence` and `Check_name_extends_the_run_name` |

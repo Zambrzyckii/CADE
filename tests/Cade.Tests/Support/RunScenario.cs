@@ -64,6 +64,8 @@ internal sealed class RunScenario : IAsyncDisposable
         _harnessRepo.Commit("harness/prompts/review.md", SampleRun.ReviewTemplate, "Add review prompt");
         _harnessRepo.Commit("harness/projects/sample/review-skill.md", SampleRun.ReviewSkill, "Add sample review skill");
 
+        _seed.Commit("tests/a.test", "Assert.True(x)\n", "Add sample test");
+
         if (inDocker)
         {
             CommitCadeCheck();
@@ -200,6 +202,8 @@ internal sealed class RunScenario : IAsyncDisposable
         _repository = repository;
         return this;
     }
+
+    public RunScenario WithVerifiers(string json) => WithHarnessFile("projects/sample/verifiers.json", json);
 
     public RunScenario WithHarnessFile(string relativePath, string content)
     {

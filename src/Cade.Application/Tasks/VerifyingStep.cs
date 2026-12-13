@@ -1,0 +1,38 @@
+using Cade.Application.Ports;
+using Cade.Application.Verification;
+using Cade.Domain.Tasks;
+
+namespace Cade.Application.Tasks;
+
+public sealed class VerifyingStep(
+    IHarness harness, IWorkspaceGit git, VerifierRunner verifiers, VerificationLadder ladder, IRunResultStore results) : ITaskStep
+{
+    public TaskState Handles => TaskState.Verifying;
+
+    public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+    {
+        var head = attempt.Head ?? throw new InvalidOperationException("The attempt has no run to verify.");
+        var workspace = head.Workspace ?? throw new InvalidOperationException("The head run kept no workspace to verify.");
+        var commit = head.Commit ?? throw new InvalidOperationException("The head run made no commit to verify.");
+        var (task, repository) = (attempt.Task.Spec, attempt.Task.Repository);
+
+        var project = harness.ReadVerification(repository);
+        var sidecars = harness.ReadSidecars(repository);
+        var changes = git.Compare(workspace, attempt.BaseCommit, commit);
+        var pending = project.Specification?.PendingFile;
+        var pendingAtBase = pending is null ? null : git.ReadFile(workspace, attempt.BaseCommit, pending);
+        var pendingAtHead = pending is null ? null : git.ReadFile(workspace, commit, pending);
+
+        attempt.Verifications++;
+        var run = await verifiers.RunAsync(new VerifierRunRequest(task, workspace, commit, project, sidecars, attempt.Verifications), ct);
+        var report = ladder.Evaluate(run.Run, new LadderEvidence(task, project, changes, run.Checks, pendingAtBase, pendingAtHead));
+        await results.SaveVerificationAsync(head.Record.Identity.Run, report, ct);
+
+        attempt.Changes = changes;
+        attempt.Verification = report;
+        var decision = FixPolicy.AfterVerification(report, attempt.FixRounds, attempt.SizeRoundUsed);
+        attempt.FixBrief = decision.Brief;
+        attempt.SizeRoundUsed |= decision.SizeRound;
+        return decision.Result;
+    }
+}

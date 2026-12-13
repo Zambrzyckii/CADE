@@ -36,10 +36,14 @@ public static class PullRequestBody
             "| Field | Value |",
             "|---|---|",
         };
-        lines.AddRange(rows.Select(r => $"| {r.Field} | {r.Value} |"));
-        lines.AddRange(notes.Select(note => $"| {note.Step} | {note.Result} |"));
+        lines.AddRange(rows.Select(r => Row(r.Field, r.Value)));
+        lines.AddRange(notes.Select(note => Row(note.Step, note.Result)));
         return string.Join('\n', lines) + "\n";
     }
+
+    private static string Row(string field, string value) => $"| {Cell(field)} | {Cell(value)} |";
+
+    private static string Cell(string text) => text.Replace("|", "\\|").Replace('\r', ' ').Replace('\n', ' ');
 
     private static string WithState(TreeVersion tree) =>
         tree.Sha + (tree.State == WorkingTreeState.Dirty ? " (dirty)" : "");

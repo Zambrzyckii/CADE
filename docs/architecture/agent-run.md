@@ -288,7 +288,7 @@ handlers when it is disposed, so a late signal never breaks the process.
 
 A fix run continues an attempt from its head commit. `RunRequest.Fix` is a `FixInput` with the `Workspace` of the head run, the
 head `CommitId`, the failure text and the handoff text of the earlier run. The caller has already read the handoff,
-so the prompt takes that text and the fix run never reads the handoff store.
+so the prompt takes that text and the fix run never reads the handoff store. `FixingStep` and `ReviewingStep` are the callers, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing).
 
 | Step | What it does for a fix run |
 |---|---|
@@ -304,7 +304,7 @@ and the head. It never releases or discards the workspace it continues from, so 
 stays on disk. A fix run that changes nothing ends with `NoChanges`.
 
 A run id carries the kind and a sequence, so the runs of one attempt differ even when the clock stands still. An implement
-run keeps `<task>-<yyyyMMddHHmmss>`. A fix run is `<id>-fix-<n>` and a review run `<id>-review-<n>`, where `n` is
+run keeps `<task>-<yyyyMMddHHmmss>`. A fix run is `<task>-<yyyyMMddHHmmss>-fix-<n>` and a review run `<task>-<yyyyMMddHHmmss>-review-<n>`, where the time is the start of that run and `n` is
 `RunRequest.Sequence`, which counts the runs of that kind in the attempt from 1. `RunId.For(task, startedAt, kind, sequence)`
 builds them, and the verifier runs have `-verify-<n>` from `RunId.ForVerifier`.
 
@@ -369,7 +369,7 @@ attempt's agent has already started. A cancel is the only row that queues the ta
 | `MaxBudgetUsd` | 1 |
 | `TimeoutSeconds` | 600 |
 
-The reviewer reads one diff and has no files to explore, so its limits are about half of the agent's.
+The reviewer reads one diff and has no files to explore, so it gets 15 turns and a budget of 1 USD, and its timeout is 600 seconds against 2400 for the agent.
 
 `SandboxOptions` holds the container settings.
 
@@ -486,7 +486,7 @@ The runtime takes its scenarios in order, the last one repeating, and answers a 
 
 | Test | What it proves |
 |---|---|
-| `A_fix_run_commits_on_top_of_the_earlier_commit` | the fix run is `Committed`, has kind `Fix` and the id `<implement id>-fix-1`, its commit has the earlier commit as its only parent, and the git directory of the head run is still there |
+| `A_fix_run_commits_on_top_of_the_earlier_commit` | the fix run is `Committed`, has kind `Fix` and the id `<task>-<yyyyMMddHHmmss>-fix-1`, its commit has the earlier commit as its only parent, and the git directory of the head run is still there |
 | `A_fix_run_prompt_holds_the_failure_and_the_handoff` | the prompt ends with the failure and the handoff text, and the fix run has its own handoff folder |
 | `A_review_run_returns_the_verdict_without_a_workspace` | the run is `Reviewed` with the verdict `approve`, the sandbox spec has no workspace and no handoff, no sidecar starts, the command holds `--json-schema` and the review model and limits, and no workspace or git directory exists |
 | `A_review_run_without_a_verdict_is_an_agent_failure` | a session without a verdict ends with `AgentFailed` and the error `the reviewer returned no verdict` |

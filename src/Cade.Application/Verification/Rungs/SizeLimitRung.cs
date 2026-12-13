@@ -4,7 +4,9 @@ namespace Cade.Application.Verification.Rungs;
 
 public sealed class SizeLimitRung : ILadderRung
 {
-    public string Name => "Size limit";
+    public const string RungName = "Size limit";
+
+    public string Name => RungName;
 
     public RungResult Evaluate(LadderEvidence evidence)
     {

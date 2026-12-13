@@ -225,7 +225,7 @@ decoration over the store that `AddFileStorage` registered. `AddPostgres` throws
 3. It returns the location that the inner store returned.
 
 The other columns come from the record. `base_commit` is `null` when the record has no base commit, where `record.json`
-has an empty string. `duration_ms` is the whole milliseconds of the duration, `error` is `RunResult.Error` and
+has an empty string. The base commit of a fix run is the head commit that it continued from, not the base commit of the attempt. `duration_ms` is the whole milliseconds of the duration, `error` is `RunResult.Error` and
 `record_path` is the location of the inner store. `RunKindNames` and `RunOutcomeNames` in
 `src/Cade.Adapters.Postgres/Names/` write the kind and the outcome as the lowercase database names. A run that ended
 in `Committed` is stored as `committed`, and the outcome `Reviewed` is stored as `reviewed`. The migration
@@ -307,7 +307,10 @@ with the header `| Field | Value |`.
 Numbers are formatted with `CultureInfo.InvariantCulture`, so the cost of `0.12m` is `0.12` on a machine with a
 Polish culture too. The method takes no `RunResult`, so the caller can build the body before the outcome is known.
 `DeliveryActions.For` passes the identity, the provenance and the telemetry of the agent from the `RunRecord` of the
-implement run, and the notes of the attempt, such as `Verification` with `not run in this version`.
+implement run, and the notes of the attempt, which are the ladder notes of `LadderNotes.For(attempt)` followed by the note `Policy gate` with `not run in this version`.
+The telemetry comes from the implement run even when fix runs followed, and the push carries the commit of the head run.
+
+Every cell of the table is escaped. A `|` becomes `\|`, and a carriage return or a line feed becomes a space, so a note cannot break the table.
 
 ### Secret scan
 

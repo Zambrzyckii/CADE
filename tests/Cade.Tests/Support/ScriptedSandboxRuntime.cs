@@ -14,6 +14,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
     private const string DefaultReviewScenario = "review-approve";
     private const string ReviewPrefix = "review-";
 
+    private readonly object _gate = new();
     private readonly TaskCompletionSource _firstLineSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<string> _events = [];
     private readonly List<string> _removed = [];
@@ -83,11 +84,16 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             return StartCheck(spec);
         }
 
-        _started.Add(spec.Name.Value);
-        _startedSpecs.Add(spec);
-        _events.Add("start " + spec.Name.Value);
-        var scenario = NextScenario(spec);
-        _scenarioOf[spec.Name.Value] = scenario;
+        string scenario;
+        lock (_gate)
+        {
+            _started.Add(spec.Name.Value);
+            _startedSpecs.Add(spec);
+            _events.Add("start " + spec.Name.Value);
+            scenario = NextScenario(spec);
+            _scenarioOf[spec.Name.Value] = scenario;
+        }
+
         switch (scenario)
         {
             case "success":
@@ -118,7 +124,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 
     public async IAsyncEnumerable<OutputLine> ReadOutputAsync(SandboxName name, [EnumeratorCancellation] CancellationToken ct)
     {
-        if (_runningChecks.TryGetValue(name.Value, out var check))
+        if (RunningCheck(name) is { } check)
         {
             foreach (var line in check.Lines)
             {
@@ -129,7 +135,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             yield break;
         }
 
-        var scenario = _scenarioOf[name.Value];
+        var scenario = ScenarioOf(name);
         foreach (var line in Output(scenario))
         {
             ct.ThrowIfCancellationRequested();
@@ -144,7 +150,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
     }
 
     public Task<long> WaitAsync(SandboxName name, CancellationToken ct) =>
-        Task.FromResult(_runningChecks.TryGetValue(name.Value, out var check) ? check.ExitCode : ExitCodeOf(_scenarioOf[name.Value]));
+        Task.FromResult(RunningCheck(name) is { } check ? check.ExitCode : ExitCodeOf(ScenarioOf(name)));
 
     public async Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct)
     {
@@ -153,8 +159,12 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             throw new InvalidOperationException($"Sidecar {spec.Alias} did not become ready: unhealthy");
         }
 
-        _startedSidecars.Add(spec);
-        _events.Add("start-sidecar " + spec.Name.Value);
+        lock (_gate)
+        {
+            _startedSidecars.Add(spec);
+            _events.Add("start-sidecar " + spec.Name.Value);
+        }
+
         if (spec.Alias == HangingSidecar)
         {
             await Task.Delay(Timeout.Infinite, ct);
@@ -163,8 +173,13 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 
     public Task RemoveAsync(SandboxName name, CancellationToken ct)
     {
-        _removed.Add(name.Value);
-        _events.Add("remove " + name.Value);
+        lock (_gate)
+        {
+            _removed.Add(name.Value);
+            _events.Add("remove " + name.Value);
+        }
+
+
         return SidecarRemovalFailure is not null && name.Value.Contains("-sidecar-", StringComparison.Ordinal)
             ? Task.FromException(new InvalidOperationException(SidecarRemovalFailure))
             : Task.CompletedTask;
@@ -174,7 +189,11 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 
     public Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct)
     {
-        _events.Add("create-network " + network.Value);
+        lock (_gate)
+        {
+            _events.Add("create-network " + network.Value);
+        }
+
         return Task.CompletedTask;
     }
 
@@ -186,7 +205,11 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             throw new InvalidOperationException(NetworkRemovalFailure);
         }
 
-        _events.Add("remove-network " + network.Value);
+        lock (_gate)
+        {
+            _events.Add("remove-network " + network.Value);
+        }
+
         return Task.CompletedTask;
     }
 
@@ -195,19 +218,39 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
     private Task StartCheck(SandboxSpec spec)
     {
         var check = spec.Command.Arguments[1];
-        _verifierSpecs.Add(spec);
-        _events.Add("start " + spec.Name.Value);
-        if (check == FailingCheck)
+        lock (_gate)
         {
-            throw new InvalidOperationException($"The runtime could not start check {check}.");
+            _verifierSpecs.Add(spec);
+            _events.Add("start " + spec.Name.Value);
+            if (check == FailingCheck)
+            {
+                throw new InvalidOperationException($"The runtime could not start check {check}.");
+            }
+
+            var pass = _checkPasses.GetValueOrDefault(check);
+            _checkPasses[check] = pass + 1;
+            _runningChecks[spec.Name.Value] = _checks.TryGetValue(check, out var passes) && passes.Length > 0
+                ? passes[Math.Min(pass, passes.Length - 1)]
+                : new ScriptedCheck(0, $"ok {check} (0 s)");
         }
 
-        var pass = _checkPasses.GetValueOrDefault(check);
-        _checkPasses[check] = pass + 1;
-        _runningChecks[spec.Name.Value] = _checks.TryGetValue(check, out var passes) && passes.Length > 0
-            ? passes[Math.Min(pass, passes.Length - 1)]
-            : new ScriptedCheck(0, $"ok {check} (0 s)");
         return Task.CompletedTask;
+    }
+
+    private ScriptedCheck? RunningCheck(SandboxName name)
+    {
+        lock (_gate)
+        {
+            return _runningChecks.GetValueOrDefault(name.Value);
+        }
+    }
+
+    private string ScenarioOf(SandboxName name)
+    {
+        lock (_gate)
+        {
+            return _scenarioOf[name.Value];
+        }
     }
 
     private static long ExitCodeOf(string scenario) =>

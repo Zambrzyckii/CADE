@@ -8,14 +8,15 @@ public static class DeliveryActions
 {
     public static IReadOnlyList<NewOutboxAction> For(Attempt attempt)
     {
-        var report = attempt.Implement ?? throw Missing("run report");
-        var workspace = report.Workspace ?? throw Missing("workspace");
-        var commit = report.Commit ?? throw Missing("commit");
-        var record = report.Record;
+        var implement = attempt.Implement ?? throw Missing("run report");
+        var head = attempt.Head ?? throw Missing("run report");
+        var workspace = head.Workspace ?? throw Missing("workspace");
+        var commit = head.Commit ?? throw Missing("commit");
+        var record = implement.Record;
         var agent = record.Agent ?? throw Missing("agent result");
 
         var (spec, repository) = (attempt.Task.Spec, attempt.Task.Repository);
-        var body = PullRequestBody.Build(spec, record.Identity, record.Provenance, agent, attempt.Notes);
+        var body = PullRequestBody.Build(spec, record.Identity, record.Provenance, agent, [.. LadderNotes.For(attempt), .. attempt.Notes]);
         return
         [
             new NewOutboxAction(
