@@ -225,6 +225,12 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
         public Task RemoveAsync(SandboxName name, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<int> RemoveAllAsync(CancellationToken ct) => throw (failure ?? new InvalidInputException("The sandboxes cannot be listed."));
+
+        public Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<int> RemoveAllNetworksAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class StopAfterSweepProvider(Func<IHostApplicationLifetime> lifetime) : ILoggerProvider

@@ -90,6 +90,64 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
         return removed;
     }
 
+    public async Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct)
+    {
+        await docker.Networks.CreateNetworkAsync(DockerRunNetworks.CreateParameters(network), ct);
+        try
+        {
+            await docker.Networks.ConnectNetworkAsync(
+                network.Value, new NetworkConnectParameters { Container = options.Value.ProxyContainer }, ct);
+        }
+        catch (DockerApiException exception)
+        {
+            await docker.Networks.DeleteNetworkAsync(network.Value, CancellationToken.None);
+            throw new InvalidInputException(
+                $"The egress proxy container '{options.Value.ProxyContainer}' could not join run network '{network.Value}'. "
+                + "Start it with docker compose -f deploy/compose.yaml up -d --wait.",
+                exception);
+        }
+    }
+
+    public async Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct) =>
+        await DeleteNetworkAsync(network.Value, ct);
+
+    public async Task<int> RemoveAllNetworksAsync(CancellationToken ct)
+    {
+        var networks = await docker.Networks.ListNetworksAsync(DockerRunNetworks.Filter(), ct);
+        var removed = 0;
+        foreach (var network in networks)
+        {
+            if (await DeleteNetworkAsync(network.Name, ct))
+            {
+                removed++;
+            }
+        }
+
+        return removed;
+    }
+
+    private async Task<bool> DeleteNetworkAsync(string network, CancellationToken ct)
+    {
+        try
+        {
+            await docker.Networks.DisconnectNetworkAsync(
+                network, new NetworkDisconnectParameters { Container = options.Value.ProxyContainer, Force = true }, ct);
+        }
+        catch (DockerApiException)
+        {
+        }
+
+        try
+        {
+            await docker.Networks.DeleteNetworkAsync(network, ct);
+            return true;
+        }
+        catch (DockerNetworkNotFoundException)
+        {
+            return false;
+        }
+    }
+
     internal static IDictionary<string, IDictionary<string, bool>> SandboxFilter() =>
         new Dictionary<string, IDictionary<string, bool>>
         {

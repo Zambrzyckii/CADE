@@ -49,6 +49,8 @@ public sealed class SharedValuesTests
             $"TestImages.cs has {TestImages.FakeClaude}, deploy/cade.env has {shared["FAKE_CLAUDE_IMAGE"]}");
         Assert.True(TestImages.Alpine == shared["ALPINE_IMAGE"],
             $"TestImages.cs has {TestImages.Alpine}, deploy/cade.env has {shared["ALPINE_IMAGE"]}");
+        Assert.True(TestImages.Curl == shared["CURL_IMAGE"],
+            $"TestImages.cs has {TestImages.Curl}, deploy/cade.env has {shared["CURL_IMAGE"]}");
     }
 
     [Fact]

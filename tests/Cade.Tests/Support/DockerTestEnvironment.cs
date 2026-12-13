@@ -6,6 +6,8 @@ public static class DockerTestEnvironment
 {
     public const string SandboxNetwork = "cade-sandbox";
 
+    public const string ProxyContainer = "cade-proxy";
+
     public static void Require(params string[] images)
     {
         using var docker = new DockerClientBuilder().Build();

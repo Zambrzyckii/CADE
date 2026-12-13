@@ -227,5 +227,11 @@ public sealed class RunScenarioTests
         public Task RemoveAsync(SandboxName name, CancellationToken ct) => Task.CompletedTask;
 
         public Task<int> RemoveAllAsync(CancellationToken ct) => Task.FromResult(0);
+
+        public Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct) => Task.CompletedTask;
+
+        public Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct) => Task.CompletedTask;
+
+        public Task<int> RemoveAllNetworksAsync(CancellationToken ct) => Task.FromResult(0);
     }
 }

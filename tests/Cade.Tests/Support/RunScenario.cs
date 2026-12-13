@@ -282,6 +282,7 @@ internal sealed class RunScenario : IAsyncDisposable
                 ["Cade:Sandbox:Cpus"] = "1",
                 ["Cade:Docker:Network"] = DockerTestEnvironment.SandboxNetwork,
                 ["Cade:Docker:ProxyUrl"] = "http://cade-proxy:3128",
+                ["Cade:Docker:ProxyContainer"] = DockerTestEnvironment.ProxyContainer,
                 ["Cade:Storage:DataRoot"] = _layout.DataRoot,
                 ["Cade:Storage:SecretsFile"] = _layout.SecretsFile,
                 ["Cade:Harness:Path"] = Path.Combine(_harnessRepo.Path, "harness"),

@@ -10,7 +10,7 @@ outside it.
 
 ## How it works
 
-The port has a name and six methods. A container is addressed by its `SandboxName`, which is
+The port has a name and nine methods. A container is addressed by its `SandboxName`, which is
 `cade-run-<RunId>` (`SandboxName.Prefix` and `SandboxName.For`), so the caller never holds a runtime specific
 handle.
 
@@ -23,6 +23,9 @@ handle.
 | `WaitAsync(SandboxName)` | Returns the exit code. |
 | `RemoveAsync(SandboxName)` | Force removes the container. It is not an error when the container is already gone. |
 | `RemoveAllAsync()` | Removes every sandbox the runtime created, running or not, and returns how many it removed. Only the startup sweep calls it, see [Worker](worker.md#startup-sweep). |
+| `CreateNetworkAsync(RunNetworkName)` | Creates the run network and attaches the egress proxy to it, see [Run networks](#run-networks). |
+| `RemoveNetworkAsync(RunNetworkName)` | Detaches the proxy and removes the network. A missing network is success. |
+| `RemoveAllNetworksAsync()` | Removes every run network the runtime created and returns how many it removed. |
 
 An `OutputLine` is an `OutputChannel` (`StdOut` or `StdErr`) and the text of one line. The runtime does not parse
 or filter the lines. What a line means is the business of the caller, so another adapter, such as a planned
@@ -122,6 +125,56 @@ container exits. `DockerOutputReader` reads the multiplexed stream in blocks of 
 has its own UTF-8 decoder, so a character split across two blocks is decoded correctly. Text is cut at `\n`, and a
 final line without a newline is yielded when the stream ends. A trailing `\r` stays in the text.
 
+## Run networks
+
+A run network is an internal Docker network of one run. Its name is `cade-run-<RunId>`, which `RunNetworkName.For`
+builds from `SandboxName.Prefix`, so it has the text of the sandbox name of the same run. A network and a container are
+different kinds of resource, so the two names do not clash. The port and the Docker adapter have these members. No
+caller in the worker creates a run network yet.
+
+`DockerRunNetworks.CreateParameters` builds the create request. These are all its settings.
+
+| Setting | Value |
+|---|---|
+| Name | `RunNetworkName.Value` |
+| Driver | `bridge` |
+| Internal | on, so the network has no route out |
+| Options | `com.docker.network.bridge.gateway_mode_ipv4` set to `isolated`, so the host has no address on the network |
+| Labels | `cade.role=run-network` |
+
+No bridge name is set. Linux limits an interface name to 15 characters and a run id is longer, so Docker names the
+bridge `br-` and the first 12 characters of the network id.
+
+`CreateNetworkAsync` creates the network and then connects the container named by `DockerSandboxOptions.ProxyContainer`.
+Docker resolves the container name on the new network, so `cade-proxy` is the proxy host there. A sandbox on the
+network reaches the proxy and nothing else. Two run networks are separate bridges, so a container on one cannot connect to
+a container on the other. When the connect fails with a `DockerApiException`, the adapter deletes the network again
+with `CancellationToken.None` and throws `InvalidInputException` with the message
+`The egress proxy container '<proxy>' could not join run network '<network>'. Start it with docker compose -f deploy/compose.yaml up -d --wait.`
+
+`RemoveNetworkAsync` disconnects the proxy with `Force` on and ignores a `DockerApiException`, because the network may
+never have held it. It then deletes the network and ignores `DockerNetworkNotFoundException`, so it can be called twice
+and after a failed create.
+
+`RemoveAllNetworksAsync` lists the networks that match `DockerRunNetworks.Filter()`, which is the single label filter
+`cade.role=run-network`, and removes each the same way. It counts the networks it deleted. A network can be deleted
+only when no container is attached, so the startup sweep calls it after `RemoveAllAsync`. Any other Docker exception
+reaches the caller.
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant R as DockerSandboxRuntime
+    participant D as Docker daemon
+    C->>R: CreateNetworkAsync(network)
+    R->>D: CreateNetwork (internal, isolated, labelled)
+    R->>D: ConnectNetwork (proxy container)
+    Note over R,D: A DockerApiException here deletes the network and throws InvalidInputException
+    C->>R: RemoveNetworkAsync(network)
+    R->>D: DisconnectNetwork (proxy container, force)
+    R->>D: DeleteNetwork
+```
+
 ## Configuration
 
 `DockerSandboxOptions` and `DockerServiceCollectionExtensions` are the only public types of `Cade.Adapters.Docker`.
@@ -131,11 +184,12 @@ final line without a newline is yielded when the stream ends. A trailing `\r` st
 |---|---|
 | `Network` | Docker network the container attaches to |
 | `ProxyUrl` | Egress proxy, set in the four proxy variables |
+| `ProxyContainer` | Container that `CreateNetworkAsync` attaches to every run network |
 
 `DockerSandboxRuntime` gets an `IDockerClient`, which `AddDockerSandbox` builds with `new DockerClientBuilder().Build()`
 on first use, and the options as `IOptions<DockerSandboxOptions>`. The builder resolves the endpoint like the `docker` CLI does, from
-`DOCKER_HOST` first and then from the active Docker context. `AddDockerSandbox` fills the two options from `Cade:Docker:Network` and
-`Cade:Docker:ProxyUrl` and validates them when the host starts.
+`DOCKER_HOST` first and then from the active Docker context. `AddDockerSandbox` fills the three options from `Cade:Docker:Network`,
+`Cade:Docker:ProxyUrl` and `Cade:Docker:ProxyContainer` and validates them when the host starts.
 
 ## Failure modes
 
@@ -147,6 +201,9 @@ on first use, and the options as `IOptions<DockerSandboxOptions>`. The builder r
 | The command exits with a non-zero code | Not an error. `WaitAsync` returns the code and the caller decides. |
 | `RemoveAsync` is called twice, or after the container is gone | The second call does nothing. |
 | `RemoveAllAsync` finds no labelled container | It returns 0. |
+| The proxy container is missing or stopped when a run network is created | `CreateNetworkAsync` deletes the network and throws `InvalidInputException` that names the container and the compose command. |
+| `RemoveNetworkAsync` is called twice, or after a failed create | The second call does nothing. |
+| `RemoveAllNetworksAsync` finds no labelled network | It returns 0. |
 | The token passed to `ReadOutputAsync` is cancelled | Reading stops and the container keeps running. The caller stops it with `RemoveAsync`. |
 
 ## Tests
@@ -171,6 +228,16 @@ container settings are checked on the create request.
 |---|---|
 | `Remove_all_filters_on_the_sandbox_label` | the filter of `RemoveAllAsync` is the one label `cade.role=sandbox` and nothing else |
 
+`tests/Cade.Tests/Adapters/Docker/DockerRunNetworksTests.cs` needs no Docker and carries no trait.
+
+| Test | What it proves |
+|---|---|
+| `Run_network_is_internal_isolated_and_labelled` | the create request has the driver `bridge`, `Internal` on, exactly the gateway mode option `isolated` and exactly the label `cade.role=run-network` |
+| `Filter_selects_the_run_network_role` | the list filter is the one label `cade.role=run-network` and nothing else |
+
+`tests/Cade.Tests/Application/RunNetworkNameTests.cs` has `Network_is_named_after_the_run`, which pins the name
+`cade-run-<RunId>`.
+
 `tests/Cade.Tests/Application/ImageReferenceTests.cs`, `SandboxNameTests.cs` and
 `tests/Cade.Tests/Domain/WorkspaceLocationTests.cs` cover the value objects of the spec.
 
@@ -188,3 +255,17 @@ container settings are checked on the create request.
 | `Container_has_no_swap_an_init_process_and_the_sandbox_network` | the created container has equal memory and swap limits, an init process and the network `cade-sandbox` |
 | `Resolve_returns_the_local_image_id` | `ResolveImageAsync` returns the id that `docker inspect` shows |
 | `Image_that_was_never_built_is_invalid_input` | a missing image gives `InvalidInputException` with the message that names `scripts/build-sandbox-image.sh`, and nothing is pulled |
+
+`tests/Cade.Tests/Adapters/Docker/RunNetworkTests.cs` creates real run networks and probes them with
+`curlimages/curl:8.24.0` and `alpine:3.25.0` containers from `NetworkProbe`. The class carries
+`[Trait("Category", "Docker")]` and needs `cade-proxy` running. No test calls `RemoveAllNetworksAsync`, for the
+reason that `RemoveAllAsync` is not called. Each test removes only the networks it created.
+
+| Test | What it proves |
+|---|---|
+| `Created_network_matches_the_parameters_and_holds_the_proxy` | the network is internal, has the isolated gateway mode and the role label, and holds an endpoint named `cade-proxy` |
+| `Sandbox_reaches_the_proxy_on_its_run_network` | a curl probe on the network connects to `http://cade-proxy:3128` |
+| `Runs_on_different_networks_cannot_reach_each_other` | a listener on one network answers a probe on the same network and a probe on another network cannot connect to it |
+| `Direct_route_out_is_blocked` | a curl probe on the network cannot connect to `https://1.1.1.1` |
+| `Remove_detaches_the_proxy_and_can_repeat` | after removal the network is gone, the proxy no longer lists it and a second removal does nothing |
+| `Missing_proxy_leaves_no_network` | with a proxy container that does not exist, `CreateNetworkAsync` throws `InvalidInputException` and the network does not exist |

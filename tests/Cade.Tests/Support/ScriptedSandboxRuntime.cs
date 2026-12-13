@@ -7,10 +7,13 @@ namespace Cade.Tests.Support;
 public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
 {
     private readonly TaskCompletionSource _firstLineSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly List<string> _events = [];
     private readonly List<string> _removed = [];
     private readonly List<string> _started = [];
 
     public string Name => "scripted";
+
+    public IReadOnlyList<string> Events => _events;
 
     public IReadOnlyList<string> Removed => _removed;
 
@@ -24,6 +27,7 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
     public Task StartAsync(SandboxSpec spec, CancellationToken ct)
     {
         _started.Add(spec.Name.Value);
+        _events.Add("start " + spec.Name.Value);
         var workspace = spec.Workspace.Value;
         switch (scenario)
         {
@@ -65,10 +69,25 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
     public Task RemoveAsync(SandboxName name, CancellationToken ct)
     {
         _removed.Add(name.Value);
+        _events.Add("remove " + name.Value);
         return Task.CompletedTask;
     }
 
     public Task<int> RemoveAllAsync(CancellationToken ct) => Task.FromResult(0);
+
+    public Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct)
+    {
+        _events.Add("create-network " + network.Value);
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct)
+    {
+        _events.Add("remove-network " + network.Value);
+        return Task.CompletedTask;
+    }
+
+    public Task<int> RemoveAllNetworksAsync(CancellationToken ct) => Task.FromResult(0);
 
     private IEnumerable<OutputLine> Output() =>
         scenario switch

@@ -19,6 +19,7 @@ public sealed class OptionsValidationTests : IDisposable
         { "Cade:Sandbox:Cpus", "0", "must be above 0" },
         { "Cade:Docker:Network", "\"\"", "must not be empty" },
         { "Cade:Docker:ProxyUrl", "\"ftp://x\"", "must be an absolute http URL" },
+        { "Cade:Docker:ProxyContainer", "\"\"", "must not be empty" },
         { "Cade:Harness:Path", "\"\"", "must not be empty" },
         { "Cade:GitHub:CloneUrlTemplate", "\"https://github.com/x.git\"", "must contain {0}" },
         { "Cade:GitHub:ApiBaseUrl", "\"http://api.github.com/\"", "must be an absolute https URL" },

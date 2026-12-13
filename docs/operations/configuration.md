@@ -22,6 +22,7 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Sandbox:Cpus` | `2` | The CPU limit of the sandbox container |
 | `Cade:Docker:Network` | `cade-sandbox` | The Docker network the sandbox joins, see [Egress proxy](../architecture/egress-proxy.md) |
 | `Cade:Docker:ProxyUrl` | `http://cade-proxy:3128` | The proxy the sandbox uses for outbound traffic |
+| `Cade:Docker:ProxyContainer` | `cade-proxy` | The container that `CreateNetworkAsync` attaches to every run network, see [Sandbox runtime](../architecture/sandbox-runtime.md#run-networks) |
 | `Cade:Storage:DataRoot` | empty | The folder for mirrors, workspaces, git directories, archives and runs. Empty means the default below |
 | `Cade:Storage:SecretsFile` | empty | The path of the secrets file. Empty means the default below |
 | `Cade:Storage:PostgresEnvFile` | empty | The path of the database password file. Empty means the default below |
@@ -96,6 +97,7 @@ start.
 | `Cade:Sandbox:Cpus` | above 0 |
 | `Cade:Docker:Network` | not empty |
 | `Cade:Docker:ProxyUrl` | an absolute `http` URL |
+| `Cade:Docker:ProxyContainer` | not empty |
 | `Cade:Harness:Path` | not empty |
 | `Cade:GitHub:CloneUrlTemplate` | contains `{0}` |
 | `Cade:GitHub:ApiBaseUrl` | an absolute `https` URL |

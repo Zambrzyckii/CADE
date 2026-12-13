@@ -19,4 +19,14 @@ public interface ISandboxRuntime
     // Removes every sandbox the runtime created, running or not, and returns how many. For the startup sweep, which
     // assumes no other worker shares the runtime.
     Task<int> RemoveAllAsync(CancellationToken ct);
+
+    // An internal network with no route out and no address on the host, with the egress proxy attached. When attaching
+    // fails it removes the network again and throws InvalidInputException naming the proxy container.
+    Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct);
+
+    // Detaches the proxy and removes the network. A missing network is success.
+    Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct);
+
+    // Removes every run network the runtime created and returns how many. Call it after RemoveAllAsync.
+    Task<int> RemoveAllNetworksAsync(CancellationToken ct);
 }

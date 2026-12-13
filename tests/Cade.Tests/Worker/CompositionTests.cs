@@ -37,6 +37,7 @@ public sealed class CompositionTests
                 ["Cade:Sandbox:Cpus"] = "1",
                 ["Cade:Docker:Network"] = DockerTestEnvironment.SandboxNetwork,
                 ["Cade:Docker:ProxyUrl"] = "http://cade-proxy:3128",
+                ["Cade:Docker:ProxyContainer"] = DockerTestEnvironment.ProxyContainer,
                 ["Cade:Storage:DataRoot"] = "/tmp/cade-composition",
                 ["Cade:Storage:SecretsFile"] = "/tmp/cade-composition/secrets.env",
                 ["Cade:Storage:PostgresEnvFile"] = postgresEnvFile,

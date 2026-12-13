@@ -13,6 +13,8 @@ public sealed class SpyRuntime : ISandboxRuntime
 
     public int RemovableSandboxes { get; init; }
 
+    public int RemovableNetworks { get; init; }
+
     public string Name => "spy";
 
     public Task<SandboxImage> ResolveImageAsync(ImageReference image, CancellationToken ct) =>
@@ -46,5 +48,23 @@ public sealed class SpyRuntime : ISandboxRuntime
     {
         _calls.Add(nameof(RemoveAllAsync));
         return Task.FromResult(RemovableSandboxes);
+    }
+
+    public Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct)
+    {
+        _calls.Add(nameof(CreateNetworkAsync));
+        throw new InvalidOperationException("The network must not be created in this test.");
+    }
+
+    public Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct)
+    {
+        _calls.Add(nameof(RemoveNetworkAsync));
+        throw new InvalidOperationException("The network must not be removed in this test.");
+    }
+
+    public Task<int> RemoveAllNetworksAsync(CancellationToken ct)
+    {
+        _calls.Add(nameof(RemoveAllNetworksAsync));
+        return Task.FromResult(RemovableNetworks);
     }
 }

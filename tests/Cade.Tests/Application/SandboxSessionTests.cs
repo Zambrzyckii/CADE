@@ -149,6 +149,14 @@ public sealed class SandboxSessionTests
 
         public Task<int> RemoveAllAsync(CancellationToken ct) => Task.FromResult(0);
 
+        public Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct) =>
+            throw new InvalidOperationException("No network is created.");
+
+        public Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct) =>
+            throw new InvalidOperationException("No network is removed.");
+
+        public Task<int> RemoveAllNetworksAsync(CancellationToken ct) => Task.FromResult(0);
+
         public Task RemoveAsync(SandboxName name, CancellationToken ct)
         {
             Removed.Add(name.Value);
