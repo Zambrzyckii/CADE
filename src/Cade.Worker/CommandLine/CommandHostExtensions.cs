@@ -129,7 +129,7 @@ internal static class CommandHostExtensions
         try
         {
             await host.Services.GetRequiredService<ISchemaMigrator>().MigrateAsync(signals.Token);
-            return true;
+            return !signals.Token.IsCancellationRequested;
         }
         catch (OperationCanceledException) when (signals.Token.IsCancellationRequested)
         {

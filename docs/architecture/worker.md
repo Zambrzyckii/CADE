@@ -92,8 +92,9 @@ does three things and returns a `StartupReport` with the three counts.
 | Git directories | The same `Sweep` call deletes every directory under `<DataRoot>/gitdirs` except those named by `IOutboxStore.WorkspacesInUseAsync`, which are the workspaces of `push_branch` actions of tasks in `delivering` or `needs_human` |
 
 A git directory in that set may still be read by a push, so it stays. Any other git directory belongs to a task that
-runs again from the start, or that is over. The sweep never stops at one failure. Each folder or directory that could
-not be archived or deleted is logged as a warning that names it, and the totals are logged in one line.
+runs again from the start, or that is over. The sweep goes on after a failure to archive a folder or delete a git directory. Each one that could
+not be archived or deleted is logged as a warning that names it, and the totals are logged in one line. A sandbox that
+cannot be removed is different, `RemoveAllAsync` rethrows it and the sweep fails, see [Failure modes](#failure-modes).
 
 The sweep assumes one worker process per host. It removes every sandbox and every workspace folder on the host, so a
 second worker on the same host would lose the sandbox it is running. The reaper and the outbox loop do not wait for the
@@ -121,7 +122,8 @@ makes it independent of the run length, so a dead worker is noticed within about
 | Situation | What happens |
 |---|---|
 | The worker is killed with `kill -9` | Its sandbox keeps running and its lease runs out. A reaper, in this or another process, returns the task to `queued`, or to `needs_human` after the last attempt. The next worker start removes the orphan sandbox and archives the leftover workspace |
-| Docker or Postgres is not reachable at start, or a sandbox cannot be removed | The sweep throws and `QueueWorkerService` records the exception in `WorkerFailure`, which ends the wait of `WorkerCommand`. No slot has claimed anything. The command rethrows the exception, prints its message as one line and exits with 3 when it is a `CadeException`, and otherwise logs it through `Log.CommandFailed` and exits with 3. A cancel that is not a stop, such as a timeout of the Docker client, fails the worker the same way. Ctrl+C or SIGTERM during the sweep is not a failure, and the command exits with 0 |
+| Postgres is not reachable at start | The migration fails before the host starts, so no loop and no sweep runs. Npgsql's error is not a `CadeException`, so the command prints its message, logs the stack trace through `Log.CommandFailed` and exits with 3 |
+| Docker is not reachable at start, or a sandbox cannot be removed | The sweep throws and `QueueWorkerService` records the exception in `WorkerFailure`, which ends the wait of `WorkerCommand`. No slot has claimed anything. The command rethrows the exception, prints its message as one line and exits with 3 when it is a `CadeException`, and otherwise logs it through `Log.CommandFailed` and exits with 3. A cancel that is not a stop, such as a timeout of the Docker client, fails the worker the same way. Ctrl+C or SIGTERM during the sweep is not a failure, and the command exits with 0 |
 | A worker pauses past its lease and another worker takes the task | The next renewal throws `LeaseLostException`, the keeper cancels its token and sets `Lost`, and the pipeline writes nothing more |
 | A renewal fails for a reason other than a lost lease | A warning is logged and the next tick retries. If the database stays away past the lease, the task is reaped and the next renewal finds the lease lost |
 | The host stops while a task runs | The attempt is cancelled and the task returns to `queued` with its attempt count kept, unless the run had settled an outcome. The host waits up to 60 seconds |

@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
@@ -17,8 +18,13 @@ namespace Cade.Tests.Worker;
 public sealed class CompositionTests
 {
     [Fact]
+    [SupportedOSPlatform("linux")]
     public void Every_port_resolves_from_the_module_extensions()
     {
+        using var config = new TempDir();
+        var postgresEnvFile = Path.Combine(config.Path, "postgres.env");
+        File.WriteAllText(postgresEnvFile, "POSTGRES_PASSWORD=test-db-password\n");
+        File.SetUnixFileMode(postgresEnvFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -33,6 +39,7 @@ public sealed class CompositionTests
                 ["Cade:Docker:ProxyUrl"] = "http://cade-proxy:3128",
                 ["Cade:Storage:DataRoot"] = "/tmp/cade-composition",
                 ["Cade:Storage:SecretsFile"] = "/tmp/cade-composition/secrets.env",
+                ["Cade:Storage:PostgresEnvFile"] = postgresEnvFile,
                 ["Cade:Harness:Path"] = "harness",
                 ["Cade:GitHub:CloneUrlTemplate"] = "https://github.com/{0}.git",
                 ["Cade:GitHub:ApiBaseUrl"] = "https://api.github.com/",

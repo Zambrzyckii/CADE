@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Internal;
@@ -139,15 +140,25 @@ public sealed class CommandLineTests : IDisposable
     [Fact]
     public async Task Unconvertible_value_prints_one_line_and_exits_3()
     {
+        _fixture.Set("Logging:LogLevel:Default", "Information");
+        _fixture.Set("Logging:LogLevel:Microsoft", "Warning");
         _fixture.Set("Cade:Agent:MaxTurns", "abc");
+        var logs = new CapturingLoggerProvider();
 
-        var result = await _fixture.RunAsync(_fixture.ValidArguments);
+        var result = await _fixture.RunAsync(
+            _fixture.ValidArguments,
+            services =>
+            {
+                services.RemoveAll<ILoggerProvider>();
+                services.AddSingleton<ILoggerProvider>(logs);
+            });
 
         Assert.Equal(3, result.ExitCode);
         var line = Assert.Single(result.Error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
         Assert.StartsWith("Failed to convert configuration value", line);
         Assert.Contains("Cade:Agent:MaxTurns", line);
         Assert.Equal("", result.Out);
+        Assert.Empty(logs.Entries);
     }
 
     [Fact]

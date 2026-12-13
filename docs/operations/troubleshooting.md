@@ -257,10 +257,12 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Fix: none is needed. The sweep removes every container with the label `cade.role=sandbox`, archives every folder in
   `<DataRoot>/workspaces/` to `<DataRoot>/kept/<folder>.tar`, and deletes every git directory under `<DataRoot>/gitdirs/`
   except those that a `push_branch` action of a `delivering` or `needs_human` task still needs. It touches no container
-  without the label. Each item that cannot be removed or archived is a warning that names it, and the sweep goes on. A
-  sweep that cannot start at all, because Docker or Postgres is down, ends the command with exit code 3 and one line when
-  the error is an `InvalidInputException` or another `CadeException`. Any other error also exits with 3, and its stack trace
-  is logged. See [Worker](../architecture/worker.md#startup-sweep).
+  without the label. A workspace folder or git directory that cannot be archived or deleted is a warning that names it, and
+  the sweep goes on. A sandbox that cannot be removed fails the sweep, and so does a Docker daemon that is down. The worker
+  then prints the message of the error, logs its stack trace and exits with 3, and a `CadeException` prints only its message.
+  Postgres that is down fails earlier, in the migration that runs before the host starts. Npgsql's error is not a
+  `CadeException`, so the worker prints its message, logs the stack trace and exits with 3. See
+  [Worker](../architecture/worker.md#startup-sweep).
 
 ### A task is in `needs_human` after a failed outbox action
 

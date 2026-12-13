@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -82,14 +81,24 @@ public sealed class OptionsValidationTests : IDisposable
     [Fact]
     public async Task Unconvertible_value_is_reported_alone()
     {
+        _fixture.Set("Logging:LogLevel:Default", "Information");
+        _fixture.Set("Logging:LogLevel:Microsoft", "Warning");
         _fixture.Set("Cade:Agent:MaxTurns", "abc");
         _fixture.Set("Cade:Docker:Network", "");
+        var logs = new CapturingLoggerProvider();
 
-        var result = await _fixture.RunAsync(_fixture.ValidArguments);
+        var result = await _fixture.RunAsync(
+            _fixture.ValidArguments,
+            services =>
+            {
+                services.RemoveAll<ILoggerProvider>();
+                services.AddSingleton<ILoggerProvider>(logs);
+            });
 
         Assert.Equal(3, result.ExitCode);
         var line = Assert.Single(result.Error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
         Assert.StartsWith("Failed to convert configuration value", line);
+        Assert.Empty(logs.Entries);
     }
 
     [Fact]
@@ -102,30 +111,5 @@ public sealed class OptionsValidationTests : IDisposable
         var result = await _fixture.RunAsync(_fixture.ValidArguments);
 
         Assert.Equal(0, result.ExitCode);
-    }
-
-    private sealed class CapturingLoggerProvider : ILoggerProvider
-    {
-        private readonly ConcurrentQueue<string> _entries = new();
-
-        public IReadOnlyCollection<string> Entries => _entries;
-
-        public ILogger CreateLogger(string categoryName) => new CapturingLogger(categoryName, _entries);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class CapturingLogger(string category, ConcurrentQueue<string> entries) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(
-                LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-                entries.Enqueue($"{logLevel} {category} {formatter(state, exception)}");
-        }
     }
 }
