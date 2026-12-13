@@ -201,6 +201,20 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Archive_that_fails_in_the_middle_of_an_entry_reports_a_failure_and_keeps_the_folder()
+    {
+        var ws = await CreateWorkspace();
+        File.WriteAllBytes(Path.Combine(ws.Location.Value, "big.bin"), new byte[1024 * 1024]);
+
+        var retained = WorkspaceArchive.Retain(_layout, ws.Location, stream => new FailingStream(stream, 64 * 1024));
+
+        Assert.Null(retained.Archive);
+        Assert.Contains("No space left on device", retained.Failure);
+        Assert.True(Directory.Exists(ws.Location.Value));
+        Assert.False(File.Exists(Path.Combine(_layout.Kept, $"{TestStorage.DefaultRun.Value}.tar")));
+    }
+
+    [Fact]
     public void Retain_of_a_missing_folder_reports_a_failure()
     {
         var missing = new Workspace(
@@ -338,5 +352,52 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         _store.Discard(ws);
 
         Assert.False(Directory.Exists(ws.Location.Value));
+    }
+
+    private sealed class FailingStream(Stream inner, int limit) : Stream
+    {
+        public override bool CanRead => false;
+
+        public override bool CanSeek => true;
+
+        public override bool CanWrite => true;
+
+        public override long Length => inner.Length;
+
+        public override long Position
+        {
+            get => inner.Position;
+            set => inner.Position = value;
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (inner.Position + buffer.Length > limit)
+            {
+                throw new IOException("No space left on device");
+            }
+
+            inner.Write(buffer);
+        }
+
+        public override void Flush() => inner.Flush();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
+
+        public override void SetLength(long value) => inner.SetLength(value);
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 }

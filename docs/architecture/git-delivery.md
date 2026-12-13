@@ -104,8 +104,10 @@ set.
    gives the owner read, write and execute permission on every directory and read permission on every file. It
    skips symbolic links and never follows one.
 3. The tar is written to `<runId>.tar.partial` in the Pax format. The entries are relative to the workspace root, for
-   example `README.md` and `.git/HEAD`. A symbolic link becomes a link entry and is never followed. A file of a type the
-   tar writer cannot store, such as a Unix socket the agent bound, is left out, so it cannot stop the archive. The file is then
+   example `README.md` and `.git/HEAD`. A symbolic link becomes a link entry and is never followed. An entry that the
+   tar writer refuses before it writes any byte, such as a Unix socket the agent bound, is left out and the archive goes
+   on. The code checks that the position of the archive stream did not move. Every other error, including a write that
+   fails in the middle of an entry, ends the archive as a failure. The file is then
    moved to `<runId>.tar`, so a crash leaves no half archive under the final name.
 4. The folder is deleted.
 
@@ -113,7 +115,8 @@ Two outputs changed with the archive. The record error `could not hide the works
 and `could not archive the workspace: <message>` replaces it, and `run-once` no longer prints the stderr warning that
 named a kept workspace with a `.git` entry. The error `could not delete the git directory: <message>` is new.
 
-Any exception in these steps is caught and returned as `Failure`. The folder then stays where it was, and
+Any exception in these steps, except an entry that the tar writer refused before writing a byte, is caught and returned
+as `Failure`. The folder then stays where it was, and
 `RunFinalizer` adds `could not archive the workspace: <message>` to the errors, after the messages that are already
 there. `record.json` joins them into its `error` field, see [Run records](run-records.md#errors). When the tar is
 written but the delete of the folder fails, `Failure` holds the delete message and the tar stays in `kept/`.
@@ -390,6 +393,7 @@ the "everything else" category of [Testing](testing.md).
 | `Sweep_archives_the_good_folder_and_names_the_one_that_cannot_be_archived` | one folder is archived, the other stays and `Failures` has one line that starts with its path |
 | `Sweep_goes_on_after_a_git_directory_that_cannot_be_deleted` | the git directory that cannot be deleted is named in `Failures` and the next one is still removed |
 | `Archive_leaves_out_a_unix_socket_and_still_removes_the_folder` | a bound Unix socket is not in the tar, `Failure` is `null` and the folder is gone |
+| `Archive_that_fails_in_the_middle_of_an_entry_reports_a_failure_and_keeps_the_folder` | a write error after some bytes of a large file gives a `Failure`, leaves the folder and leaves no `.tar` |
 | `Sweep_of_an_empty_data_root_reports_nothing` | the report is zero, zero and no failures |
 | `Git_directory_of_a_location_outside_the_workspaces_is_refused` | `UntrustedWorkspaceException` from `Release` and `GitDirFor` |
 | `Discard_deletes_the_workspace_directory` | `Discard` removes the directory |

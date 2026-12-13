@@ -10,7 +10,10 @@ internal static class WorkspaceArchive
     private const string PartialSuffix = ".partial";
     private const UnixFileMode OwnerAccess = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
-    public static RetainedWorkspace Retain(StorageLayout layout, WorkspaceLocation workspace)
+    public static RetainedWorkspace Retain(StorageLayout layout, WorkspaceLocation workspace) =>
+        Retain(layout, workspace, stream => stream);
+
+    internal static RetainedWorkspace Retain(StorageLayout layout, WorkspaceLocation workspace, Func<Stream, Stream> wrap)
     {
         try
         {
@@ -24,7 +27,7 @@ internal static class WorkspaceArchive
             layout.EnsureDataRoot();
             Directory.CreateDirectory(layout.Kept);
             AllowOwnerAccess(new DirectoryInfo(folder));
-            WriteAtomically(folder, archive);
+            WriteAtomically(folder, archive, wrap);
             Directory.Delete(folder, recursive: true);
             return new RetainedWorkspace(workspace, archive, null);
         }
@@ -34,15 +37,16 @@ internal static class WorkspaceArchive
         }
     }
 
-    private static void WriteAtomically(string folder, string archive)
+    private static void WriteAtomically(string folder, string archive, Func<Stream, Stream> wrap)
     {
         var partial = archive + PartialSuffix;
         try
         {
-            using (var stream = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var file = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var stream = wrap(file))
             using (var writer = new TarWriter(stream, TarEntryFormat.Pax))
             {
-                AddChildren(writer, new DirectoryInfo(folder), "");
+                AddChildren(writer, stream, new DirectoryInfo(folder), "");
             }
 
             File.Move(partial, archive, overwrite: true);
@@ -54,26 +58,28 @@ internal static class WorkspaceArchive
         }
     }
 
-    private static void AddChildren(TarWriter writer, DirectoryInfo directory, string prefix)
+    private static void AddChildren(TarWriter writer, Stream stream, DirectoryInfo directory, string prefix)
     {
         foreach (var entry in directory.EnumerateFileSystemInfos())
         {
             var name = prefix + entry.Name;
             var isFolder = entry is DirectoryInfo && entry.LinkTarget is null;
+            var before = stream.Position;
             try
             {
                 writer.WriteEntry(entry.FullName, name);
             }
-            catch (IOException) when (!isFolder && entry.LinkTarget is null)
+            catch (IOException) when (!isFolder && entry.LinkTarget is null && stream.Position == before)
             {
-                // The tar writer refuses a file type it cannot store, such as a Unix socket. It refuses before it
-                // writes a byte, so the entry is left out and the rest of the archive stays intact.
+                // The tar writer refuses a file type it cannot store, such as a Unix socket, before it writes a
+                // byte. Only then is the entry left out. An error after any byte was written is rethrown, so the
+                // archive ends as a failure and never as a damaged tar.
                 continue;
             }
 
             if (isFolder)
             {
-                AddChildren(writer, (DirectoryInfo)entry, name + "/");
+                AddChildren(writer, stream, (DirectoryInfo)entry, name + "/");
             }
         }
     }
