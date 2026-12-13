@@ -263,7 +263,7 @@ retry runs the task again from the start, and the failed outbox rows stay as his
 ## Stop the worker
 
 Stop the worker with Ctrl+C or SIGTERM. The worker cancels every running attempt, removes its sandboxes, hands every
-task back as `queued` with the reason `attempt cancelled` and exits with 0. The hosted services get up to 60 seconds for
+task back as `queued` with the reason `attempt cancelled`, spends no attempt of the task and exits with 0. The hosted services get up to 60 seconds for
 that. A worker that a script starts in the background with `cmd &` ignores SIGINT and SIGQUIT, because a non-interactive
 shell starts such a command with both signals ignored, so stop it with SIGTERM (`kill <pid>`). After SIGKILL or a power
 loss the sandbox keeps running and the task keeps its lease until it expires. The reaper of the next worker returns the

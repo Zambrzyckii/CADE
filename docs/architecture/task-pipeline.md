@@ -36,7 +36,8 @@ which `TaskState.IsLeased` tests.
 1. It takes the step whose `Handles` is the state. A leased state with no step throws `InvalidOperationException`.
 2. It runs the step and gets a `TaskStepResult` with the next state, a reason and a retry delay. It redacts the reason
    with `ISecretStore` before it writes it.
-3. When the next state is `queued`, it calls `ITaskQueue.RequeueAsync` and returns the state the queue reports.
+3. When the result equals `TaskStepResult.Cancelled` and the token is cancelled, it calls `ITaskQueue.RequeueStoppedAsync`.
+   Any other result with the next state `queued` calls `ITaskQueue.RequeueAsync`. Both return the state the queue reports.
 4. Otherwise it calls `ITaskQueue.TransitionAsync` from the state to the next state. The transition to `delivering`
    carries the actions of `DeliveryActions.For`, every other transition carries none.
 
@@ -71,7 +72,8 @@ it holds the `RunReport` of the implement step, the list of `StepNote` values an
 
 `AgentStarted` is true when the record of the implement report has an agent result. `TaskStepResult.To(next, reason)`
 moves on, and `TaskStepResult.Retry(reason, delay)` asks for the task to be queued again. `TaskStepResult.Cancelled` is
-the retry with the reason `attempt cancelled` and no delay.
+the retry with the reason `attempt cancelled` and no delay. The pipeline turns it into a stop that spends no attempt when its
+token is cancelled, see [Cancellation and lost leases](#cancellation-and-lost-leases).
 
 The notes reach the pull request body. `DeliveryActions.For` passes `LadderNotes.For(attempt)` followed by `attempt.Notes`
 to `PullRequestBody.Build`, which writes one row `| <Step> | <Result> |` for each note after the row of the cost. The
@@ -172,7 +174,8 @@ matches wins. The errors of the run were redacted by `RunFinalizer` before they 
 
 Only a cancel or an error before the agent started returns the task to the queue by itself, because a run after the
 agent started has cost money and may have changed files. The queue sends a requeued task to `needs_human` with the suffix `, no attempts left`
-when it has used its attempts, see [Task queue](task-queue.md#requeue-and-the-attempt-limit).
+when it has used its attempts, see [Task queue](task-queue.md#requeue-and-the-attempt-limit). A cancel that a stop caused
+is the exception, it spends no attempt.
 
 An attempt counts as started when the record has an agent result. `RunAgentStep` records the agent only after the
 sandbox returned, so an exception while the sandbox runs leaves no agent result. Such a run is retried as an error
@@ -220,10 +223,14 @@ because that run never joins `Fixes`. A failed release is logged and changes not
 The caller of `RunAsync` owns the token of the attempt and cancels it to stop the attempt, for example when the worker
 shuts down or when the keeper finds the lease lost.
 
-- A cancel during the run makes `RunService` finish it as `Cancelled`, and the attempt is requeued with the reason
-  `attempt cancelled`. The workspace is archived, so the work is not lost.
+- A cancel during the run makes `RunService` finish it as `Cancelled`. The step returns `TaskStepResult.Cancelled`, and the
+  pipeline sees the cancelled token and requeues the attempt with `ITaskQueue.RequeueStoppedAsync` and the reason
+  `attempt cancelled`. This holds for an implement, a fix and a review run. The workspace is archived, so the work is not lost.
 - A cancel outside the run, for example between two steps, ends in the same requeue through the
   `OperationCanceledException` handler of the pipeline.
+- `RequeueStoppedAsync` raises `max_attempt` by one, so a stop spends no attempt and never ends in `needs_human`, even on
+  the last attempt. A `Cancelled` result while the token is not cancelled goes through `RequeueAsync` and counts, like any
+  other retry. A lease that expires after a crash or `kill -9` is taken by the reaper and counts.
 - Every write to the queue uses `CancellationToken.None`. The attempt is still handed back after a cancel, and an
   outcome the run already settled is written even when the stop arrives after the run finished, so such a run is never
   requeued by a stop. Only the step itself observes the token.
@@ -272,7 +279,10 @@ shuts down or when the keeper finds the lease lost.
 | `Hanging_agent_times_out_into_needs_human` | `agent timed out` and an archived workspace |
 | `Commit_with_a_secret_ends_in_needs_human_without_actions` | the reason names `CLAUDE_CODE_OAUTH_TOKEN`, the token is in no column of the task or the run, and no action is written |
 | `Lost_lease_ends_the_attempt_without_writing_the_task` | after another worker took the lease, `RunAsync` returns `null`, the row keeps the other owner and its state, and no action exists |
-| `Cancelled_attempt_returns_the_task_to_queued` | a cancel during the agent requeues the task at once on attempt 1 and archives the workspace |
+| `Cancelled_attempt_returns_the_task_to_queued` | a cancel during the agent requeues the task at once on attempt 1 with `max_attempt` 4 and archives the workspace |
+| `Stop_on_the_last_attempt_requeues_instead_of_parking` | with `max_attempt` 1 a stop queues the task with `max_attempt` 2 and the reason `attempt cancelled` |
+| `Stop_reported_by_a_later_step_spends_no_attempt` | a verifying step that cancels the token and returns `TaskStepResult.Cancelled` queues the task with `max_attempt` 4 |
+| `Cancelled_result_without_a_stop_still_counts` | the same result without a cancelled token queues the task through `RequeueAsync` with `max_attempt` 3 |
 | `Error_before_the_agent_requeues_with_a_delay` | a failed workspace creation requeues the task with `available_at` more than 55 seconds ahead and a run row `orchestrator_error` |
 | `Error_before_the_agent_at_the_limit_goes_to_needs_human` | with `max_attempt` 1 the reason ends with `, no attempts left` |
 | `Missing_project_harness_requeues_before_any_sandbox` | an unknown project requeues the task, no sandbox starts and no run directory exists |

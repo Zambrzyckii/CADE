@@ -401,6 +401,53 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Stopped_attempt_is_queued_without_spending_an_attempt()
+    {
+        await Add("sample");
+        var claim = await ClaimAsync();
+
+        var state = await _queue.RequeueStoppedAsync(claim.Lease, TaskState.Running, "attempt cancelled", Ct);
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal("queued", await StatusOf(claim.Lease.TaskId));
+        Assert.Equal("attempt cancelled", await Scalar<string>("select status_reason from tasks"));
+        Assert.Equal(1, await Scalar<int>("select attempt from tasks"));
+        Assert.Equal(4, await Scalar<int>("select max_attempt from tasks"));
+        Assert.True(await Scalar<bool>("select available_at <= now() from tasks"));
+        Assert.Null(await Scalar<string>("select lease_owner from tasks"));
+        Assert.Null(await Scalar<DateTime?>("select lease_expires_at from tasks"));
+    }
+
+    [Fact]
+    public async Task Stop_on_the_last_attempt_still_queues()
+    {
+        await Add("sample");
+        await Execute("update tasks set max_attempt = 1");
+        var claim = await ClaimAsync();
+
+        var state = await _queue.RequeueStoppedAsync(claim.Lease, TaskState.Running, "attempt cancelled", Ct);
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal(2, await Scalar<int>("select max_attempt from tasks"));
+        Assert.Equal("attempt cancelled", await Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Stopped_requeue_with_a_lost_lease_throws()
+    {
+        await Add("sample");
+        var claim = await ClaimAsync("w1");
+        var stranger = claim.Lease with { Owner = "w2" };
+
+        await Assert.ThrowsAsync<LeaseLostException>(
+            () => _queue.RequeueStoppedAsync(stranger, TaskState.Running, "attempt cancelled", Ct));
+
+        Assert.Equal("running", await StatusOf(claim.Lease.TaskId));
+        Assert.Equal("w1", await Scalar<string>("select lease_owner from tasks"));
+        Assert.Equal(3, await Scalar<int>("select max_attempt from tasks"));
+    }
+
+    [Fact]
     public async Task Expired_lease_returns_the_task_to_queued()
     {
         var added = await Add("sample");

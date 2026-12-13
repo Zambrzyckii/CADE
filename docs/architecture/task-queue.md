@@ -23,6 +23,7 @@ A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval
 | `RenewAsync` | extends a lease |
 | `TransitionAsync` | moves a leased task to another state and writes outbox actions |
 | `RequeueAsync` | returns a leased task to the queue, or to `needs_human` at the attempt limit |
+| `RequeueStoppedAsync` | returns a leased task to the queue after a graceful stop and spends no attempt |
 | `ReapAsync` | takes back every task whose lease expired |
 | `RetryAsync` | moves a `needs_human` task back to `queued` |
 | `StateOfAsync` | reads the state of a task by its id |
@@ -159,6 +160,13 @@ port. The adapter owns the transaction, and the port only states the guarantee, 
 Both cases clear the lease. The method returns the new state. `max_attempt` is 3 for a new task, so a task that is
 requeued after every claim goes to `needs_human` at its third attempt.
 
+`RequeueStoppedAsync` hands a task back after a graceful stop of the worker. It is fenced the same way and checks `from`
+to `queued` against the transition table. One `update` sets the state to `queued`, writes the reason, sets `available_at`
+to now, clears the lease and raises `max_attempt` by one. The claim already raised `attempt`, so the raise gives the attempt
+back and the stop spends none. The task never goes to `needs_human`, even on its last attempt. The method returns
+`queued` and throws `LeaseLostException` when the lease is no longer held. A lease that expires after a crash or `kill -9`
+still goes through `ReapAsync` and counts as an attempt, because the queue cannot tell it from any other expiry.
+
 ### Reaper
 
 `ReapAsync` looks at every task in a leased state whose `lease_expires_at` is in the past. It applies the same limit as
@@ -276,7 +284,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 
 | Class | What it covers |
 |---|---|
-| `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the reaper, retry and the database accepting every state name |
+| `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the stopped requeue that raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry and the database accepting every state name |
 | `MergeStateTests` | a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one that sends its queued dependents to `needs_human`, a retried dependent and a task enqueued after the close that `ParkBlockedTasksAsync` sends to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, and the list of open deliveries |
 | `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |
 | `MirrorLockedWorkspaceStoreTests` | `CreateAsync` runs inside the lock, the lock is released when it throws, and `CheckOutAsync`, `Retain`, `Discard`, `Release` and `Sweep` skip the lock |

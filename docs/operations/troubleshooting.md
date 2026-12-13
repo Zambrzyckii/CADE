@@ -259,8 +259,9 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   starts after the cancel, and the agent stops. The mirror fetch and the clone observe the cancel while
   data is transferred, and each checks it before it starts. A cancel before the run id exists leaves no record, and the
   task is queued again the same way.
-- A stop counts as an attempt, because the claim raised the attempt count before the stop. Three stops during runs leave
-  the task in `needs_human` with the reason `attempt cancelled, no attempts left`, and `cade retry` grants three more.
+- A stop spends no attempt. The queue raises `max_attempt` by one when it hands the task back, so any number of stops leaves
+  the task in `queued` and never in `needs_human`. A worker that dies without a stop, for example after SIGKILL, leaves the
+  lease to expire, and the reaper counts that as an attempt.
 - Fix: none is needed for the run. The next worker claims the task again.
 - A worker that a script starts in the background with `cmd &` ignores SIGINT and SIGQUIT, because a non-interactive
   shell starts such a command with both signals ignored. Stop that worker with SIGTERM (`kill <pid>`) to get the

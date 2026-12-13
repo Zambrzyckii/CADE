@@ -150,8 +150,74 @@ public sealed class TaskPipelineTests
         Assert.Equal(TaskState.Queued, state);
         Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
         Assert.Equal(1, await fixture.Scalar<int>("select attempt from tasks"));
+        Assert.Equal(4, await fixture.Scalar<int>("select max_attempt from tasks"));
         Assert.True(await fixture.Scalar<bool>("select available_at <= now() from tasks"));
         Assert.Equal(WorkspaceState.Archived, fixture.Scenario.WorkspaceStateOf(PipelineFixture.RunIdOf("pipeline-cancel")));
+    }
+
+    [Fact]
+    public async Task Stop_on_the_last_attempt_requeues_instead_of_parking()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(RunScenario.InProcess().AgentNeverFinishes(timeoutSeconds: 60));
+        await fixture.EnqueueAsync("pipeline-stop-last");
+        await fixture.Execute("update tasks set max_attempt = 1");
+        var claim = await fixture.ClaimAsync();
+        using var cancellation = new CancellationTokenSource();
+
+        var running = fixture.Pipeline.RunAsync(claim, cancellation.Token);
+        await fixture.Scenario.Sandbox!.FirstLineSent.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await cancellation.CancelAsync();
+        var state = await running;
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(2, await fixture.Scalar<int>("select max_attempt from tasks"));
+        Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Stop_reported_by_a_later_step_spends_no_attempt()
+    {
+        using var stop = new CancellationTokenSource();
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess().AgentEditsTheReadme(),
+            services =>
+            {
+                services.RemoveAll<ITaskStep>();
+                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
+                services.AddSingleton<ITaskStep>(new ResultStep(TaskState.Verifying, TaskStepResult.Cancelled, stop));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-stop-later");
+
+        var state = await fixture.Pipeline.RunAsync(claim, stop.Token);
+
+        Assert.True(stop.IsCancellationRequested);
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(4, await fixture.Scalar<int>("select max_attempt from tasks"));
+        Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.True(fixture.Scenario.GitDirectoriesAreEmpty);
+    }
+
+    [Fact]
+    public async Task Cancelled_result_without_a_stop_still_counts()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess().AgentEditsTheReadme(),
+            services =>
+            {
+                services.RemoveAll<ITaskStep>();
+                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
+                services.AddSingleton<ITaskStep>(new ResultStep(TaskState.Verifying, TaskStepResult.Cancelled));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-no-stop");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(3, await fixture.Scalar<int>("select max_attempt from tasks"));
+        Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
     }
 
     [Fact]
@@ -534,10 +600,14 @@ public sealed class TaskPipelineTests
         }
     }
 
-    private sealed class ResultStep(TaskState handles, TaskStepResult result) : ITaskStep
+    private sealed class ResultStep(TaskState handles, TaskStepResult result, CancellationTokenSource? stop = null) : ITaskStep
     {
         public TaskState Handles => handles;
 
-        public Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct) => Task.FromResult(result);
+        public Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+        {
+            stop?.Cancel();
+            return Task.FromResult(result);
+        }
     }
 }

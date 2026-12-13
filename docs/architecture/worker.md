@@ -65,9 +65,10 @@ another reason, such as a database error, is logged as a warning and tried again
 held until it expires.
 
 A stop cancels the token of every attempt. The pipeline hands the task back as `queued` with the reason
-`attempt cancelled`, unless the run had already settled an outcome, which is written as usual. The claim raised the
-attempt count, so a stop uses one of the remaining attempts, and a stop that uses the last one sends the task to `needs_human`. Every slot
-returns once its attempt is handed back.
+`attempt cancelled`, unless the run had already settled an outcome, which is written as usual. The pipeline uses
+`ITaskQueue.RequeueStoppedAsync`, which raises `max_attempt` by one, so a stop spends no attempt and never sends the task
+to `needs_human`. A lease that expires after a crash or `kill -9` still counts as an attempt, because the reaper cannot
+tell it from any other expiry. Every slot returns once its attempt is handed back.
 
 An exception that leaves an attempt is logged as `Queue slot <n> failed and goes on`, and the slot waits `PollSeconds`
 before it claims again, so one failing task does not stop the worker or spin it.
@@ -160,7 +161,7 @@ makes it independent of the run length, so a dead worker is noticed within about
 | Docker is not reachable at start, or a sandbox or a run network cannot be removed | The sweep throws and `QueueWorkerService` records the exception in `WorkerFailure`, which ends the wait of `WorkerCommand`. No slot has claimed anything. The command rethrows the exception and prints its message as one line. It exits with 3, and it also logs the exception through `Log.CommandFailed` when it is not a `CadeException`. A cancel that is not a stop, such as a timeout of the Docker client, fails the worker the same way. Ctrl+C or SIGTERM during the sweep is not a failure, and the command exits with 0 |
 | A worker pauses past its lease and another worker takes the task | The next renewal throws `LeaseLostException`, the keeper cancels its token and sets `Lost`, and the pipeline writes nothing more |
 | A renewal fails for a reason other than a lost lease | A warning is logged and the next tick retries. If the database stays away past the lease, the task is reaped and the next renewal finds the lease lost |
-| The host stops while a task runs | The attempt is cancelled and the task returns to `queued`, unless the run had settled an outcome. The claim already raised the attempt count, so a stop counts as one of the three attempts. Three stops during runs leave the task in `needs_human` with `attempt cancelled, no attempts left`, and `cade retry` grants three more. The host waits up to 60 seconds |
+| The host stops while a task runs | The attempt is cancelled and the task returns to `queued`, unless the run had settled an outcome. The stop raises `max_attempt` by one, so it spends no attempt, however many stops a task meets. A crash or `kill -9` leaves the lease to expire, and the reaper counts that as an attempt. The host waits up to 60 seconds |
 | An attempt throws out of the pipeline | The error is logged with its stack and the slot waits `PollSeconds` before it claims again |
 | The reaper or the outbox loop throws | The error is logged and the loop goes on after `PollSeconds` |
 | GitHub cannot be reached, or refuses a read, for one pull request | The merge observer logs a warning for that delivery, records the others and tries the failed one at the next pass |
