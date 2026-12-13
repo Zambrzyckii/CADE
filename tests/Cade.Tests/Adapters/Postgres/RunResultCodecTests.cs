@@ -69,4 +69,38 @@ public sealed class RunResultCodecTests
         Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("verifierRun").ValueKind);
         Assert.True(json.RootElement.GetProperty("passed").GetBoolean());
     }
+
+    [Fact]
+    public void Report_replaces_a_NUL_character_in_every_string()
+    {
+        var report = new VerificationReport(
+            VerifierRun,
+            [new RungResult("Ver\0ification", RungStatus.Failed, "sum\0mary", "det\0ails", ["fi\0red"])]);
+
+        var text = RunResultCodec.Serialize(report);
+
+        Assert.DoesNotContain("\\u0000", text);
+        using var json = JsonDocument.Parse(text);
+        var rung = json.RootElement.GetProperty("rungs")[0];
+        Assert.Equal("Ver\uFFFDification", rung.GetProperty("rung").GetString());
+        Assert.Equal("sum\uFFFDmary", rung.GetProperty("summary").GetString());
+        Assert.Equal("det\uFFFDails", rung.GetProperty("details").GetString());
+        Assert.Equal("fi\uFFFDred", rung.GetProperty("fired")[0].GetString());
+    }
+
+    [Fact]
+    public void Verdict_replaces_a_NUL_character_in_every_string()
+    {
+        var verdict = ReviewVerdict.Create(
+            ReviewDecision.RequestChanges, ["rea\0son"], MergeRecommendation.NeedsOwner, [new ReviewFinding("te\0xt", "src/\0A.cs")]);
+
+        var text = RunResultCodec.Serialize(verdict);
+
+        Assert.DoesNotContain("\\u0000", text);
+        using var json = JsonDocument.Parse(text);
+        Assert.Equal("rea\uFFFDson", json.RootElement.GetProperty("reasons")[0].GetString());
+        var finding = json.RootElement.GetProperty("findings")[0];
+        Assert.Equal("te\uFFFDxt", finding.GetProperty("text").GetString());
+        Assert.Equal("src/\uFFFDA.cs", finding.GetProperty("path").GetString());
+    }
 }

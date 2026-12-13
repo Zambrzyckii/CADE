@@ -100,4 +100,14 @@ public sealed class PostgresRunResultStoreTests : IAsyncLifetime
         Assert.Equal($"No run {other.Value} exists.", verification.Message);
         Assert.Equal($"No run {other.Value} exists.", verdict.Message);
     }
+
+    [Fact]
+    public async Task Report_with_a_NUL_character_is_stored_with_a_replacement()
+    {
+        var report = new VerificationReport(null, [new RungResult("Verification", RungStatus.Failed, "failed", "### tests\nbo\0om", [])]);
+
+        await _store.SaveVerificationAsync(Run, report, Ct);
+
+        Assert.Equal("### tests\nbo\uFFFDom", await ScalarAsync<string>("select result->'verification'->'rungs'->0->>'details' from runs where id = @id"));
+    }
 }

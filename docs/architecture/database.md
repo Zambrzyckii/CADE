@@ -143,7 +143,9 @@ store yet.
 | `SaveVerdictAsync` | `verdict`, the review verdict, `commit`, the commit that was reviewed, and `recordedAt` |
 
 `RunResultCodec` in `src/Cade.Adapters.Postgres/` writes the two documents with `System.Text.Json` and camelCase
-property names. An enumeration is written in lowercase snake_case, and a missing value is written as `null`.
+property names. An enumeration is written in lowercase snake_case, and a missing value is written as `null`. Every
+string is written with each NUL character replaced by U+FFFD, because `jsonb` rejects the escape `\u0000` with SQL state
+`22P05`. Check output and the text of a reviewer can hold such a character, and it would otherwise fail the whole save.
 
 | Document | Properties |
 |---|---|
@@ -268,7 +270,7 @@ writes the `payload` column and reads it back through the `Parse` of each value 
 | `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store, the decoration of `IRunRecordStore` and the error without `AddFileStorage`. It needs no database |
 | `NamesTests` | the round trip and the snake_case spelling of the name maps, the pull request status names, the run kind names, the refused pull request outcome and the error for an unknown name. It needs no database |
 | `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document and an unknown payload type. It needs no database |
-| `RunResultCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path. It needs no database |
+| `RunResultCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, and the replacement of a NUL character in every string of both documents. It needs no database |
 | `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a verdict before its proposal |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
@@ -276,4 +278,4 @@ The last two classes carry `[Trait("Category", "Postgres")]` and need `cade-post
 queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
 needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests. So does `PostgresRunResultStoreTests`, which
 stores a report and a verdict on a `runs` row, checks the database time of `recordedAt`, checks that a verdict keeps an
-earlier verification of the same row and checks the error for a missing run.
+earlier verification of the same row, checks that a NUL character in a report is stored as U+FFFD and checks the error for a missing run.

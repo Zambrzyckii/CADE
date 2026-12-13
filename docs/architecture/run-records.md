@@ -109,7 +109,7 @@ indented, and an enum is written as its name, for example `"outcome": "NoChanges
 the order of the file, under the names of the properties of `RunRecordDocument`. The first letter is lower case in
 the file.
 
-Three changes of `record.json` need a reader of the file to change.
+Four changes of `record.json` need a reader of the file to change.
 
 - The field `kind`, written right after `runId`, is new.
 - The outcome `Committed` replaces the earlier outcome of a run that opened a pull request. The run now ends after the
@@ -219,7 +219,7 @@ The other columns come from the record. `base_commit` is `null` when the record 
 has an empty string. `duration_ms` is the whole milliseconds of the duration, `error` is `RunResult.Error` and
 `record_path` is the location of the inner store. `RunKindNames` and `RunOutcomeNames` in
 `src/Cade.Adapters.Postgres/Names/` write the kind and the outcome as the lowercase database names. A run that ended
-in `Committed` is stored as `committed`, and a review run is stored as `reviewed`. The migration
+in `Committed` is stored as `committed`, and the outcome `Reviewed` is stored as `reviewed`. The migration
 `0002_review_outcome.sql` added that name to the `check` constraint of the column. `PostgresRunResultStore` fills the
 column `result` of the row, see [Database](database.md#result-document).
 
