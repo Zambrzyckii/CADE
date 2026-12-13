@@ -238,7 +238,7 @@ names the sidecar or the network and the removal goes on.
 `StartSidecarAsync` creates the container, starts it and inspects it every 500 milliseconds until the health status is
 `healthy`. A status of `unhealthy`, or a container that is not running, throws `InvalidOperationException` with
 `Sidecar <alias> did not become ready: <state>`, where the state is the health status or the container status with its
-exit code. Any failure, a failed create included, removes the container by name with `CancellationToken.None` and rethrows. A
+exit code. Any failure, a failed create included, removes the container by name with `CancellationToken.None` and rethrows. That also removes a container of the same name that already existed, which is the right result because the name holds a leftover of the same run. A
 `DockerImageNotFoundException` from the create becomes `InvalidInputException` with
 `Sidecar image '<image>' is not on this machine. Run docker pull <image>.` The adapter never pulls.
 

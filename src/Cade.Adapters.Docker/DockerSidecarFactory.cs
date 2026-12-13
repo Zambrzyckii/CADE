@@ -27,15 +27,8 @@ internal static class DockerSidecarFactory
                 Timeout = HealthTimeout,
                 Retries = HealthRetries
             },
-            HostConfig = new HostConfig
-            {
-                NetworkMode = spec.Network.Value,
-                Memory = spec.Limits.MemoryBytes,
-                MemorySwap = spec.Limits.MemoryBytes,
-                NanoCPUs = (long)(spec.Limits.Cpus * 1e9),
-                Init = true,
-                Tmpfs = spec.Tmpfs.ToDictionary(path => path, _ => "")
-            },
+            HostConfig = DockerContainerFactory.WithLimits(
+                new HostConfig { Tmpfs = spec.Tmpfs.ToDictionary(path => path, _ => "") }, spec.Network, spec.Limits),
             NetworkingConfig = new NetworkingConfig
             {
                 EndpointsConfig = new Dictionary<string, EndpointSettings>

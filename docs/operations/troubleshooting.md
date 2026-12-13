@@ -128,7 +128,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 ### A sidecar is not ready
 
-- Symptom: the task goes back to `queued` with the reason `orchestrator error before the agent: Sidecar postgres did not
+- Symptom: none yet. The task would go back to `queued` with the reason `orchestrator error before the agent: Sidecar postgres did not
   become ready: <state>` or `Sidecar postgres was not ready within 60 s.` No sandbox started, and no container or network
   of that run is left.
 - Cause: the container of the sidecar stopped, for example because of a wrong value in `environment`, its healthcheck
@@ -140,7 +140,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 ### A sidecar image is missing
 
-- Symptom: the task goes back to `queued` with the reason `orchestrator error before the agent: Sidecar image
+- Symptom: none yet. The task would go back to `queued` with the reason `orchestrator error before the agent: Sidecar image
   'postgres:17.11' is not on this machine. Run docker pull postgres:17.11.`
 - Cause: the adapter never pulls an image, so an image that is not on the host stops the run. The sidecar image of Claushh
   is the `POSTGRES_IMAGE` of `deploy/cade.env`, which `cade-postgres` normally pulls.

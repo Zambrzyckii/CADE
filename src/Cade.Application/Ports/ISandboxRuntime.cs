@@ -16,13 +16,14 @@ public interface ISandboxRuntime
 
     Task RemoveAsync(SandboxName name, CancellationToken ct);
 
-    // Removes every sandbox and sidecar the runtime created, running or not, and returns how many. For the startup
-    // sweep, which assumes no other worker shares the runtime.
+    // Removes every sandbox, verifier and sidecar the runtime created, running or not, and returns how many. For the
+    // startup sweep, which assumes no other worker shares the runtime.
     Task<int> RemoveAllAsync(CancellationToken ct);
 
     // Starts the sidecar on its run network under its alias and returns once its ready command succeeds. Throws
-    // InvalidOperationException when the container reports unhealthy or stops. Removes what it created when it throws.
-    // RemoveAsync(spec.Name) removes it later.
+    // InvalidOperationException when the container reports unhealthy or stops. When it throws, it removes the container
+    // named spec.Name, whether the create failed, was cancelled mid-flight or the container never became ready. That
+    // includes a container of the same name that already existed. RemoveAsync(spec.Name) removes it later.
     Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct);
 
     // An internal network with no route out and no address on the host, with the egress proxy attached. When attaching

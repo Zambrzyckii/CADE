@@ -67,7 +67,9 @@ public sealed class SidecarTests : IAsyncLifetime
     public async Task Sidecar_data_lives_in_memory()
     {
         var spec = ClaushhSpec();
-        await StartAsync(spec, TestContext.Current.CancellationToken);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(RunEnvironment.SidecarReadyTimeout);
+        await StartAsync(spec, timeout.Token);
 
         var inspected = await _docker.Containers.InspectContainerAsync(spec.Name.Value, TestContext.Current.CancellationToken);
 

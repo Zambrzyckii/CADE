@@ -37,16 +37,18 @@ internal static class DockerContainerFactory
                 [RoleLabel] = RoleValue(spec.Role)
             },
             Tty = false,
-            HostConfig = new HostConfig
-            {
-                Binds = binds,
-                NetworkMode = spec.Network.Value,
-                Memory = spec.Limits.MemoryBytes,
-                MemorySwap = spec.Limits.MemoryBytes,
-                NanoCPUs = (long)(spec.Limits.Cpus * 1e9),
-                Init = true
-            }
+            HostConfig = WithLimits(new HostConfig { Binds = binds }, spec.Network, spec.Limits)
         };
+    }
+
+    internal static HostConfig WithLimits(HostConfig host, RunNetworkName network, ResourceLimits limits)
+    {
+        host.NetworkMode = network.Value;
+        host.Memory = limits.MemoryBytes;
+        host.MemorySwap = limits.MemoryBytes;
+        host.NanoCPUs = (long)(limits.Cpus * 1e9);
+        host.Init = true;
+        return host;
     }
 
     internal static string RoleValue(SandboxRole role) =>
