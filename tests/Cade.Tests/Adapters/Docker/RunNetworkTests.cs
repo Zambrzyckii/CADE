@@ -65,9 +65,15 @@ public sealed class RunNetworkTests : IAsyncLifetime
         var target = $"telnet://{address}:8080";
 
         var control = await Curl(second.Network, target, maxSeconds: 3);
-        var blocked = await Curl(first.Network, target, maxSeconds: 3);
+        var deadline = DateTime.UtcNow.AddSeconds(90);
+        while (TimeConnect(control) <= 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(500, TestContext.Current.CancellationToken);
+            control = await Curl(second.Network, target, maxSeconds: 3);
+        }
 
         Assert.True(TimeConnect(control) > 0, $"The listener did not answer on its own network, time_connect was '{control.StdOut}'");
+        var blocked = await Curl(first.Network, target, maxSeconds: 3);
         Assert.Equal(0, TimeConnect(blocked));
         Assert.Contains(blocked.ExitCode.ToString(CultureInfo.InvariantCulture), BlockedExitCodes);
     }

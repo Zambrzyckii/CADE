@@ -125,7 +125,7 @@ container exits. `DockerOutputReader` reads the multiplexed stream in blocks of 
 has its own UTF-8 decoder, so a character split across two blocks is decoded correctly. Text is cut at `\n`, and a
 final line without a newline is yielded when the stream ends. A trailing `\r` stays in the text.
 
-## Run networks
+### Run networks
 
 A run network is an internal Docker network of one run. Its name is `cade-run-<RunId>`, which `RunNetworkName.For`
 builds from `SandboxName.Prefix`, so it has the text of the sandbox name of the same run. A network and a container are
@@ -201,7 +201,7 @@ on first use, and the options as `IOptions<DockerSandboxOptions>`. The builder r
 | The command exits with a non-zero code | Not an error. `WaitAsync` returns the code and the caller decides. |
 | `RemoveAsync` is called twice, or after the container is gone | The second call does nothing. |
 | `RemoveAllAsync` finds no labelled container | It returns 0. |
-| The proxy container is missing or stopped when a run network is created | `CreateNetworkAsync` deletes the network and throws `InvalidInputException` that names the container and the compose command. |
+| The proxy container does not exist when a run network is created | `CreateNetworkAsync` deletes the network and throws `InvalidInputException` that names the container and the compose command. |
 | `RemoveNetworkAsync` is called twice, or after a failed create | The second call does nothing. |
 | `RemoveAllNetworksAsync` finds no labelled network | It returns 0. |
 | The token passed to `ReadOutputAsync` is cancelled | Reading stops and the container keeps running. The caller stops it with `RemoveAsync`. |
