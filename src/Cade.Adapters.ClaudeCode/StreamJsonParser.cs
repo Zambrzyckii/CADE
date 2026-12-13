@@ -116,10 +116,23 @@ internal static class StreamJsonParser
         }
     }
 
+    internal static bool TryGetProperty(JsonElement element, string name, out JsonElement value)
+    {
+        try
+        {
+            return element.TryGetProperty(name, out value);
+        }
+        catch (InvalidOperationException)
+        {
+            value = default;
+            return false;
+        }
+    }
+
     private static bool TryGetBool(JsonElement element, string name, out bool result)
     {
         result = false;
-        if (!element.TryGetProperty(name, out var value))
+        if (!TryGetProperty(element, name, out var value))
         {
             return false;
         }
@@ -138,7 +151,7 @@ internal static class StreamJsonParser
 
     private static bool TryGet(JsonElement element, string name, JsonValueKind kind, out JsonElement value)
     {
-        if (element.TryGetProperty(name, out value) && value.ValueKind == kind)
+        if (TryGetProperty(element, name, out value) && value.ValueKind == kind)
         {
             return true;
         }

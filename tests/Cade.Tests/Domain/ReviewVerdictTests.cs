@@ -44,4 +44,26 @@ public sealed class ReviewVerdictTests
         Assert.Throws<InvalidInputException>(() =>
             ReviewVerdict.Create(ReviewDecision.Approve, [], MergeRecommendation.MergeAsIs, findings));
     }
+
+    [Fact]
+    public void More_than_fifty_reasons_are_refused()
+    {
+        var reasons = Enumerable.Repeat("r", ReviewVerdict.MaxItems + 1).ToList();
+
+        Assert.Throws<InvalidInputException>(() =>
+            ReviewVerdict.Create(ReviewDecision.RequestChanges, reasons, MergeRecommendation.NeedsOwner, []));
+    }
+
+    [Fact]
+    public void Limits_themselves_are_accepted()
+    {
+        var text = new string('a', ReviewVerdict.MaxTextLength);
+        var reasons = Enumerable.Repeat(text, ReviewVerdict.MaxItems).ToList();
+        var findings = Enumerable.Repeat(new ReviewFinding(text, "src/A.cs"), ReviewVerdict.MaxItems).ToList();
+
+        var verdict = ReviewVerdict.Create(ReviewDecision.RequestChanges, reasons, MergeRecommendation.NeedsOwner, findings);
+
+        Assert.Equal(ReviewVerdict.MaxItems, verdict.Reasons.Count);
+        Assert.Equal(ReviewVerdict.MaxItems, verdict.Findings.Count);
+    }
 }

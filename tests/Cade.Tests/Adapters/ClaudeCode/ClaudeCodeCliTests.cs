@@ -56,6 +56,9 @@ public sealed class ClaudeCodeCliTests
     [InlineData("[1,2]")]
     [InlineData("{\"type\":\"result\",\"subtype\":\"success\"}")]
     [InlineData("{\"type\":\"\\ud800\"}")]
+    [InlineData("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"num_turns\":1,\"session_id\":\"s\",\"\\ud800\":1}")]
+    [InlineData("{\"\\ud800\":1}")]
+    [InlineData("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"\\ud800\":1}]}}")]
     [InlineData("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"\\ud800\"}]}}")]
     public void Noise_and_unknown_lines_yield_nothing(string line)
     {
@@ -188,7 +191,9 @@ public sealed class ClaudeCodeCliTests
         """{"decision":"approve","reasons":null,"recommendation":"merge_as_is","findings":{}}""",
         """["approve"]""",
         """{"decision":"approve","reasons":["\ud800"],"recommendation":"merge_as_is","findings":[]}""",
-        """{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[{"text":"x","path":"\ud800"}]}"""
+        """{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[{"text":"x","path":"\ud800"}]}""",
+        """{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[{"text":"x","\ud800":1}]}""",
+        """{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[],"\ud800":1}"""
     };
 
     [Theory]

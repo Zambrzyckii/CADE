@@ -63,7 +63,7 @@ internal static class VerdictReader
     private static bool TryReadReasons(JsonElement output, out List<string> reasons)
     {
         reasons = [];
-        if (!output.TryGetProperty("reasons", out var array) || array.ValueKind != JsonValueKind.Array)
+        if (!StreamJsonParser.TryGetProperty(output, "reasons", out var array) || array.ValueKind != JsonValueKind.Array)
         {
             return false;
         }
@@ -84,7 +84,7 @@ internal static class VerdictReader
     private static bool TryReadFindings(JsonElement output, out List<ReviewFinding> findings)
     {
         findings = [];
-        if (!output.TryGetProperty("findings", out var array) || array.ValueKind != JsonValueKind.Array)
+        if (!StreamJsonParser.TryGetProperty(output, "findings", out var array) || array.ValueKind != JsonValueKind.Array)
         {
             return false;
         }
@@ -105,7 +105,7 @@ internal static class VerdictReader
     private static bool TryReadFinding(JsonElement item, out ReviewFinding finding)
     {
         finding = null!;
-        var hasPath = item.TryGetProperty("path", out var pathElement);
+        var hasPath = StreamJsonParser.TryGetProperty(item, "path", out var pathElement);
         if (item.EnumerateObject().Count() != (hasPath ? 2 : 1)
             || StreamJsonParser.GetString(item, "text") is not { } text)
         {

@@ -67,8 +67,10 @@ looks at the position of a line, so a caller finds the result by searching the p
 not by taking the last one. `AgentEventAccumulator` keeps the last `SessionFinished` it sees and does not assume that it is the last line.
 
 `Parse` catches `JsonException` only. Every read checks the JSON kind of a value first, so a well-formed line of an
-unexpected shape gives no event and no other exception. The one read that can still throw is the decoding of a string
-that holds a lone surrogate, which `StreamJsonParser.ReadString` turns into `null` on the spot.
+unexpected shape gives no event and no other exception. Two reads can still throw `InvalidOperationException`, the
+decoding of a string that holds a lone surrogate and a property lookup that passes a name holding one.
+`StreamJsonParser.ReadString` and `StreamJsonParser.TryGetProperty` catch it at the read and report the value as missing.
+Every property lookup of the parser and of `VerdictReader` goes through `TryGetProperty`.
 
 ### Verdict
 
@@ -337,7 +339,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Assistant_tool_uses_become_ToolCalled_in_order` | text items are skipped and each `tool_use` item gives a `ToolCalled` in order |
 | `Result_line_becomes_SessionFinished` | a full result line gives a `SessionFinished` with cost, duration and stop reason |
 | `Result_without_optional_fields_has_nulls` | a result without cost, duration and stop reason gives `null` for each |
-| `Noise_and_unknown_lines_yield_nothing` | an empty line, text, a cut-off line, an unknown type, a non-object root, a result without required fields and two lines with an escaped lone surrogate give an empty list |
+| `Noise_and_unknown_lines_yield_nothing` | an empty line, text, a cut-off line, an unknown type, a non-object root, a result without required fields, two lines with an escaped lone surrogate in a value and three lines with one in a property name give an empty list |
 | `Builds_the_exact_command_line` | the arguments are `claude` and the flags above in order, and the environment holds exactly `CLAUDE_CODE_OAUTH_TOKEN` with the secret value, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` |
 | `Command_raises_the_bash_time_limits` | the environment holds `BASH_DEFAULT_TIMEOUT_MS` as `600000` and `BASH_MAX_TIMEOUT_MS` as `1800000` next to the token |
 | `Budget_is_written_with_the_invariant_culture` | under the culture `pl-PL`, a budget of `2.5` is written as `2.5` |
@@ -345,7 +347,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Schema_is_closed_and_requires_every_field` | the schema has `additionalProperties` `false` on the verdict and on a finding, and requires the four verdict fields and the finding `text` |
 | `Result_with_a_valid_verdict_yields_it` | a result with a valid `structured_output` gives `SessionFinished` and then `VerdictReturned` with the mapped values |
 | `Result_without_structured_output_has_no_verdict` | a result without `structured_output` gives only `SessionFinished` |
-| `Malformed_verdict_is_ignored` | fifteen shapes of `structured_output` give only `SessionFinished`. They cover an unknown decision, an extra property, a missing property, a string where a list belongs, a request for changes without a reason, values of the wrong JSON type and a lone surrogate |
+| `Malformed_verdict_is_ignored` | seventeen shapes of `structured_output` give only `SessionFinished`. They cover an unknown decision, an extra property, a missing property, a string where a list belongs, a request for changes without a reason, values of the wrong JSON type and a lone surrogate in a value or a property name |
 | `Structured_output_tool_call_is_only_a_tool_call` | an assistant line with a `StructuredOutput` tool call gives one `ToolCalled` and no verdict |
 
 `tests/Cade.Tests/Adapters/ClaudeCode/RecordedRunTests.cs` parses two recordings of real runs,
