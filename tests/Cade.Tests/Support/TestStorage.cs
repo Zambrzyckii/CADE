@@ -23,12 +23,13 @@ internal static class TestStorage
             },
             new Dictionary<string, string?>());
 
-    public static WorkspaceRequest RequestFor(string sourcePath, RunId? run = null) => new(
+    public static WorkspaceRequest RequestFor(string sourcePath, RunId? run = null, WorkspaceStart? start = null) => new(
         run ?? DefaultRun,
         RepositoryId.Parse("acme/widgets"),
         RemoteUrl.Parse(sourcePath),
         BranchName.Parse("main"),
-        AgentBranch.Parse("agent/t1"));
+        AgentBranch.Parse("agent/t1"),
+        start);
 
     public static Workspace CreateWorkspace(string dataRoot, string sourcePath, RunId? run = null) =>
         new GitWorkspaceStore(Under(dataRoot)).CreateAsync(RequestFor(sourcePath, run), CancellationToken.None).GetAwaiter().GetResult();

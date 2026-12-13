@@ -1,7 +1,9 @@
 using Cade.Application.Prompts;
 using Cade.Application.Sandbox;
+using Cade.Application.Verification;
 using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 
 namespace Cade.Application.Ports;
 
@@ -11,7 +13,13 @@ public interface IHarness
 
     HarnessVersion ReadVersion();
 
-    PromptTemplate ReadPromptTemplate();
+    PromptTemplate ReadPromptTemplate(RunKind kind);
 
     ProjectInstructions ReadProjectInstructions(RepositoryId repository);
+
+    string ReadReviewSkill(RepositoryId repository);
+
+    ProjectVerification ReadVerification(RepositoryId repository);
+
+    IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository);
 }

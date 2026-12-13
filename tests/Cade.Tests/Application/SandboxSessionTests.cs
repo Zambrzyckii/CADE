@@ -126,7 +126,9 @@ public sealed class SandboxSessionTests
         new SandboxCommand(["claude"], new Dictionary<string, string>()),
         WorkspaceLocation.Parse("/nonexistent"),
         new HarnessLocation("/nonexistent"),
-        new ResourceLimits(536870912, 1));
+        new ResourceLimits(536870912, 1),
+        RunNetworkName.For(RunFor(task)),
+        SandboxRole.Agent);
 
     private abstract class FakeRuntime : ISandboxRuntime
     {
@@ -148,6 +150,17 @@ public sealed class SandboxSessionTests
         public abstract Task<long> WaitAsync(SandboxName name, CancellationToken ct);
 
         public Task<int> RemoveAllAsync(CancellationToken ct) => Task.FromResult(0);
+
+        public Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct) =>
+            throw new InvalidOperationException("No sidecar is started.");
+
+        public Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct) =>
+            throw new InvalidOperationException("No network is created.");
+
+        public Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct) =>
+            throw new InvalidOperationException("No network is removed.");
+
+        public Task<int> RemoveAllNetworksAsync(CancellationToken ct) => Task.FromResult(0);
 
         public Task RemoveAsync(SandboxName name, CancellationToken ct)
         {

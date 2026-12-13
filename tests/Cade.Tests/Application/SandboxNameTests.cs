@@ -17,4 +17,26 @@ public sealed class SandboxNameTests
         Assert.Equal("cade-run-t1-20261210080910", name.ToString());
         Assert.StartsWith(SandboxName.Prefix, name.Value, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Sidecar_name_extends_the_run_name()
+    {
+        var run = RunId.For(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
+
+        var name = SandboxName.ForSidecar(run, "postgres");
+
+        Assert.Equal("cade-run-t1-20261210080910-sidecar-postgres", name.Value);
+        Assert.StartsWith(SandboxName.For(run).Value, name.Value, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Check_name_extends_the_run_name()
+    {
+        var run = RunId.For(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
+
+        var name = SandboxName.ForCheck(run, "backend-tests");
+
+        Assert.Equal("cade-run-t1-20261210080910-check-backend-tests", name.Value);
+        Assert.StartsWith(SandboxName.For(run).Value, name.Value, StringComparison.Ordinal);
+    }
 }

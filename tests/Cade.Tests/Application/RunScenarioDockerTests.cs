@@ -1,7 +1,11 @@
 using System.Runtime.Versioning;
 using System.Text.Json;
 using Cade.Adapters.Local.Runs;
+using Cade.Domain.Repositories;
+using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
+using Docker.DotNet;
+using Docker.DotNet.Models;
 using LibGit2Sharp;
 
 namespace Cade.Tests.Application;
@@ -82,5 +86,30 @@ public sealed class RunScenarioDockerTests
         Assert.Empty(scenario.Host.Created);
         Assert.False(run.RemoteHasAgentBranch);
         Assert.Equal(WorkspaceState.Archived, run.Workspace);
+    }
+
+    [Fact]
+    public async Task A_review_run_in_docker_returns_the_verdict()
+    {
+        await using var scenario = RunScenario.InDocker();
+        using var docker = new DockerClientBuilder().Build();
+
+        var run = await scenario.RunAsync(
+            scenario.ReviewRequest(CommitId.Parse(new string('a', 40)), "the diff", null), TestContext.Current.CancellationToken);
+
+        Assert.Equal(RunOutcome.Reviewed, run.Outcome);
+        Assert.Equal(ReviewDecision.Approve, run.Report.Record.Agent?.Verdict?.Decision);
+        Assert.Equal(WorkspaceState.Deleted, run.Workspace);
+        await Assert.ThrowsAsync<DockerContainerNotFoundException>(
+            () => docker.Containers.InspectContainerAsync("cade-run-" + run.Record.RunId, TestContext.Current.CancellationToken));
+        Assert.Empty(await docker.Networks.ListNetworksAsync(
+            new NetworksListParameters
+            {
+                Filters = new Dictionary<string, IDictionary<string, bool>>
+                {
+                    ["name"] = new Dictionary<string, bool> { ["cade-run-" + run.Record.RunId] = true }
+                }
+            },
+            TestContext.Current.CancellationToken));
     }
 }

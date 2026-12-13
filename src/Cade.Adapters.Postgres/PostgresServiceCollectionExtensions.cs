@@ -32,6 +32,7 @@ public static class PostgresServiceCollectionExtensions
         services.AddSingleton<ITaskQueue, PostgresTaskQueue>();
         services.AddSingleton<IOutboxStore, PostgresOutboxStore>();
         services.AddSingleton<IRepositoryLock, PostgresRepositoryLock>();
+        services.AddSingleton<IRunResultStore, PostgresRunResultStore>();
         services.Decorate<IRunRecordStore>((provider, inner) => new PostgresRunRecordStore(inner, provider.GetRequiredService<NpgsqlDataSource>()));
         return services;
     }

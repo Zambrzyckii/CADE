@@ -144,6 +144,21 @@ public sealed class CommandLineTests : IDisposable
     }
 
     [Fact]
+    public async Task Retired_network_key_is_reported()
+    {
+        _fixture.Set("Cade:Docker:Network", "cade-sandbox");
+
+        var result = await _fixture.RunAsync(_fixture.ValidArguments);
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Equal(
+            "configuration key 'Cade:Docker:Network' is no longer used, every run gets its own network. Remove Cade__Docker__Network."
+            + Environment.NewLine,
+            result.Error);
+        Assert.Equal("", result.Out);
+    }
+
+    [Fact]
     public async Task Unconvertible_value_prints_one_line_and_exits_3()
     {
         _fixture.Set("Logging:LogLevel:Default", "Information");

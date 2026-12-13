@@ -4,7 +4,7 @@ namespace Cade.Tests.Support;
 
 public static class DockerTestEnvironment
 {
-    public const string SandboxNetwork = "cade-sandbox";
+    public const string ProxyContainer = "cade-proxy";
 
     public static void Require(params string[] images)
     {
@@ -14,7 +14,7 @@ public static class DockerTestEnvironment
             RequireImage(docker, image);
         }
 
-        RequireNetwork(docker, SandboxNetwork);
+        RequireContainer(docker, ProxyContainer);
     }
 
     private static void RequireImage(DockerClient docker, string image)
@@ -25,23 +25,31 @@ public static class DockerTestEnvironment
         }
         catch (DockerImageNotFoundException)
         {
-            var fix = image.StartsWith("cade/sandbox", StringComparison.Ordinal)
-                ? "scripts/build-sandbox-image.sh"
-                : "scripts/build-test-images.sh";
+            var fix = image switch
+            {
+                _ when image.StartsWith("cade/sandbox", StringComparison.Ordinal) => "scripts/build-sandbox-image.sh",
+                TestImages.Postgres => "docker compose -f deploy/compose.yaml up -d --wait",
+                _ => "scripts/build-test-images.sh"
+            };
             throw new InvalidOperationException($"Docker image {image} is missing. Run {fix}.");
         }
     }
 
-    private static void RequireNetwork(DockerClient docker, string network)
+    private static void RequireContainer(DockerClient docker, string container)
     {
         try
         {
-            docker.Networks.InspectNetworkAsync(network).GetAwaiter().GetResult();
+            var inspected = docker.Containers.InspectContainerAsync(container).GetAwaiter().GetResult();
+            if (inspected.State is not { Running: true })
+            {
+                throw new InvalidOperationException(
+                    $"Docker container {container} is not running. Run docker compose -f deploy/compose.yaml up -d --wait.");
+            }
         }
-        catch (DockerNetworkNotFoundException)
+        catch (DockerContainerNotFoundException)
         {
             throw new InvalidOperationException(
-                $"Docker network {network} is missing. Run docker compose -f deploy/compose.yaml up -d.");
+                $"Docker container {container} is missing. Run docker compose -f deploy/compose.yaml up -d --wait.");
         }
     }
 }

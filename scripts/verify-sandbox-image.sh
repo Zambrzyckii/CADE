@@ -60,6 +60,12 @@ INNER
   check_equals "gid" "$(id -g)" probe id -g
   check_equals "node" "v$NODE_VERSION" probe node --version
   check_prefix "dotnet" "10." probe dotnet --version
+  check_equals "tmux" "tmux $TMUX_VERSION" probe tmux -V
+  # sort -V puts the lower version first, so the minimum comes first when git is at least that version.
+  # shellcheck disable=SC2016 # "$1" must reach sh unexpanded, the container shell expands it
+  check_exit "git 2.45 or later" 0 probe sh -c 'v=$(git --version | cut -d" " -f3); [ "$(printf "%s\n%s\n" "$1" "$v" | sort -V | head -n 1)" = "$1" ]' _ 2.45
+  check_exit "tmux starts a server" 0 probe sh -c 'tmux -S /tmp/check.sock new-session -d && tmux -S /tmp/check.sock kill-server'
+  check_exit "less" 0 probe sh -c 'command -v less >/dev/null'
   check_exit "managed settings read-only" 0 probe sh -c "$file_read_only" _ "$settings"
   check_exit "node not writable by agent" 0 probe sh -c "$read_only_with_dir" _ /usr/local/bin/node
   check_exit "hooks not writable by agent" 0 probe sh -c "$read_only_with_dir" _ "$hook" "$hook_reader" "$hook_dir"

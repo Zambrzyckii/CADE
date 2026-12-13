@@ -8,20 +8,15 @@ namespace Cade.Adapters.Local.WorkspaceGit;
 
 internal static class CommitSecretScanner
 {
-    private static readonly CompareOptions RenameDetection = new() { Similarity = SimilarityOptions.Renames };
-
     public static SecretNeedle? Find(
         OwnedGitDirectory owned, Workspace workspace, CommitId commitId, IReadOnlyList<SecretNeedle> needles)
     {
-        var repo = owned.Repository;
-        var baseCommit = repo.Lookup<Commit>(workspace.BaseCommit.Value)
-            ?? throw new InvalidOperationException($"Base commit '{workspace.BaseCommit.Value}' is missing from the git directory.");
-        var commit = repo.Lookup<Commit>(commitId.Value)
-            ?? throw new InvalidOperationException($"Commit '{commitId.Value}' is missing from the git directory.");
+        var baseCommit = CommitDiff.Lookup(owned, workspace.BaseCommit, "Base commit");
+        var commit = CommitDiff.Lookup(owned, commitId);
 
         var encoded = needles.Select(needle => (Needle: needle, Bytes: Encoding.UTF8.GetBytes(needle.Text))).ToArray();
 
-        foreach (var change in repo.Diff.Compare<TreeChanges>(baseCommit.Tree, commit.Tree, RenameDetection))
+        foreach (var change in CommitDiff.Compare<TreeChanges>(owned, baseCommit, commit))
         {
             if (change.Status == ChangeKind.Deleted)
             {

@@ -7,7 +7,7 @@ services:
     volumes:
       - ./squid.conf:/etc/squid/squid.conf:ro
       - cade-squid-logs:/var/log/squid
-    networks: [cade-sandbox, cade-egress]
+    networks: [cade-egress]
     labels:
       cade.role: proxy
   cade-postgres:
@@ -30,14 +30,6 @@ services:
     labels:
       cade.role: database
 networks:
-  cade-sandbox:
-    name: cade-sandbox
-    internal: true
-    driver_opts:
-      com.docker.network.bridge.gateway_mode_ipv4: isolated
-      com.docker.network.bridge.name: br-cade-sandbox
-    labels:
-      cade.role: sandbox-network
   cade-egress:
     name: cade-egress
     labels:

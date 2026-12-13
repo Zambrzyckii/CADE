@@ -1,0 +1,273 @@
+#!/usr/bin/env node
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+const { StringDecoder } = require('string_decoder');
+
+const WORKSPACE = '/workspace';
+const LOG_DIRECTORY = '/tmp/cade-check';
+const KEPT_LINES = 5000;
+const EXCERPT_LINES = 30;
+const EXCERPT_LINE_LENGTH = 300;
+const MAX_PENDING_CHARS = 65536;
+const KILL_GRACE_MS = 5000;
+const MATCH = /error|fail|exception|assert/i;
+const FORWARDED_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
+
+let running = null;
+
+function stop(reason) {
+  process.stderr.write(`cade-check: ${reason}\n`);
+  process.exit(2);
+}
+
+function loadChecks() {
+  const project = process.env.CADE_PROJECT;
+  if (!project) {
+    stop('CADE_PROJECT is not set');
+  }
+
+  const file = `/harness/projects/${project}/verifiers.json`;
+  let document;
+  try {
+    document = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (error) {
+    stop(error instanceof SyntaxError ? `${file} is not valid JSON` : `cannot read ${file} (${error.code})`);
+  }
+
+  if (document === null || typeof document !== 'object') {
+    stop(`${file} must hold a JSON object`);
+  }
+
+  const lists = [document.verifiers, document.architecture === undefined ? [] : document.architecture];
+  const checks = [];
+  for (const list of lists) {
+    if (!Array.isArray(list)) {
+      stop(`${file} must hold the lists verifiers and architecture`);
+    }
+    for (const check of list) {
+      const valid = check && typeof check.name === 'string' && typeof check.run === 'string'
+        && Number.isFinite(check.timeoutSeconds) && check.timeoutSeconds > 0;
+      if (!valid) {
+        stop(`${file} holds a check without a name, a run command or a timeoutSeconds`);
+      }
+      checks.push(check);
+    }
+  }
+  return checks;
+}
+
+function shorten(line) {
+  const characters = Array.from(line);
+  return characters.length > EXCERPT_LINE_LENGTH ? characters.slice(0, EXCERPT_LINE_LENGTH).join('') : line;
+}
+
+function excerpt(lines) {
+  const matching = [];
+  const seen = new Set();
+  for (const line of lines) {
+    if (MATCH.test(line) && !seen.has(line)) {
+      seen.add(line);
+      matching.push(line);
+      if (matching.length === EXCERPT_LINES) {
+        break;
+      }
+    }
+  }
+  return (matching.length > 0 ? matching : lines.slice(-EXCERPT_LINES)).map(shorten);
+}
+
+function runCheck(check) {
+  return new Promise((resolve) => {
+    const logFile = path.join(LOG_DIRECTORY, `${check.name}.log`);
+    const log = fs.openSync(logFile, 'w');
+    const started = process.hrtime.bigint();
+    let kept = [];
+    let exitCode = null;
+    let exitSignal = null;
+    let timedOut = false;
+    let finished = false;
+    let timer;
+    let grace;
+    let drain;
+
+    const finish = () => {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      clearTimeout(timer);
+      clearTimeout(grace);
+      clearTimeout(drain);
+      running = null;
+      fs.closeSync(log);
+      const seconds = Number((process.hrtime.bigint() - started) / 1000000000n);
+      const code = exitCode !== null ? exitCode : 128 + (os.constants.signals[exitSignal] || 0);
+      resolve({ check, timedOut, code, seconds, lines: kept.slice(-KEPT_LINES), logFile });
+    };
+
+    const keep = (line) => {
+      kept.push(line);
+      if (kept.length > 2 * KEPT_LINES) {
+        kept = kept.slice(-KEPT_LINES);
+      }
+    };
+
+    const stream = () => {
+      const decoder = new StringDecoder('utf8');
+      let pending = '';
+      const take = (text) => {
+        pending += text;
+        let newline = pending.indexOf('\n');
+        while (newline !== -1) {
+          keep(pending.slice(0, newline).replace(/\r$/, ''));
+          pending = pending.slice(newline + 1);
+          newline = pending.indexOf('\n');
+        }
+        if (pending.length > MAX_PENDING_CHARS) {
+          keep(pending);
+          pending = '';
+        }
+      };
+      return {
+        write: (chunk) => {
+          fs.writeSync(log, chunk);
+          take(decoder.write(chunk));
+        },
+        end: () => {
+          take(decoder.end());
+          if (pending.length > 0) {
+            keep(pending.replace(/\r$/, ''));
+            pending = '';
+          }
+        }
+      };
+    };
+
+    let child;
+    try {
+      child = spawn('bash', ['-c', check.run], { cwd: WORKSPACE, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (error) {
+      keep(`cannot start the check: ${error.message}`);
+      exitCode = 127;
+      finish();
+      return;
+    }
+
+    const out = stream();
+    const err = stream();
+    child.stdout.on('data', out.write);
+    child.stderr.on('data', err.write);
+
+    const killGroup = () => {
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch (error) {
+        // The group has already ended.
+      }
+    };
+
+    const abandon = () => {
+      killGroup();
+      child.stdout.destroy();
+      child.stderr.destroy();
+      out.end();
+      err.end();
+      finish();
+    };
+
+    running = child;
+    timer = setTimeout(() => {
+      if (exitCode === null && exitSignal === null) {
+        timedOut = true;
+      }
+      killGroup();
+      grace = setTimeout(abandon, KILL_GRACE_MS);
+    }, check.timeoutSeconds * 1000);
+
+    child.on('error', (error) => {
+      keep(`cannot run the check: ${error.message}`);
+      exitCode = 127;
+      finish();
+    });
+    child.on('exit', (code, signal) => {
+      exitCode = code;
+      exitSignal = signal;
+      drain = setTimeout(abandon, KILL_GRACE_MS);
+    });
+    child.on('close', () => {
+      out.end();
+      err.end();
+      finish();
+    });
+  });
+}
+
+function forwardSignals() {
+  for (const name of FORWARDED_SIGNALS) {
+    process.on(name, () => {
+      if (running !== null) {
+        try {
+          process.kill(-running.pid, 'SIGKILL');
+        } catch (error) {
+          // The group has already ended.
+        }
+      }
+      process.exit(128 + os.constants.signals[name]);
+    });
+  }
+}
+
+function report(result) {
+  const { check, timedOut, code, seconds, lines, logFile } = result;
+  if (!timedOut && code === 0) {
+    return [`ok ${check.name} (${seconds} s)`];
+  }
+  const header = timedOut
+    ? `FAIL ${check.name} (timed out after ${check.timeoutSeconds} s)`
+    : `FAIL ${check.name} (exit ${code}, ${seconds} s)`;
+  return [header, ...excerpt(lines), `full output: ${logFile}`];
+}
+
+async function main() {
+  const names = process.argv.slice(2);
+  if (names.length > 1) {
+    process.stderr.write('usage: cade-check [check name]\n');
+    process.exit(2);
+  }
+
+  const all = loadChecks();
+  const selected = names.length === 0 ? all : all.filter((check) => check.name === names[0]);
+  if (selected.length === 0) {
+    stop(`no check named '${names[0]}'. Known checks: ${all.map((check) => check.name).join(', ')}.`);
+  }
+
+  try {
+    fs.mkdirSync(LOG_DIRECTORY, { recursive: true });
+  } catch (error) {
+    stop(`cannot create ${LOG_DIRECTORY} (${error.code})`);
+  }
+
+  forwardSignals();
+  let passed = 0;
+  let failed = 0;
+  for (const check of selected) {
+    const result = await runCheck(check);
+    if (!result.timedOut && result.code === 0) {
+      passed += 1;
+    } else {
+      failed += 1;
+    }
+    process.stdout.write(report(result).join('\n') + '\n');
+  }
+
+  if (selected.length > 1) {
+    process.stdout.write(`cade-check: ${passed} passed, ${failed} failed\n`);
+  }
+  process.exitCode = failed === 0 ? 0 : 1;
+}
+
+main();

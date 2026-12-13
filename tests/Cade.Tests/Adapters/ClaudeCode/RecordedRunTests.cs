@@ -1,5 +1,7 @@
 using Cade.Adapters.ClaudeCode;
+using Cade.Application.Agents;
 using Cade.Domain.Agents;
+using Cade.Domain.Reviews;
 
 namespace Cade.Tests.Adapters.ClaudeCode;
 
@@ -17,5 +19,25 @@ public sealed class RecordedRunTests
         var finished = Assert.Single(events.OfType<SessionFinished>());
         Assert.Equal("success", finished.Subtype);
         Assert.NotEmpty(events.OfType<ToolCalled>());
+    }
+
+    [Fact]
+    public void Recorded_review_run_returns_its_verdict()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Adapters", "ClaudeCode", "Recordings", "review-verdict.jsonl");
+        var accumulator = new AgentEventAccumulator();
+
+        foreach (var line in File.ReadLines(path))
+        {
+            accumulator.AddRange(StreamJsonParser.Parse(line));
+        }
+
+        var telemetry = accumulator.ToTelemetry(0, Termination.Exited);
+        Assert.True(telemetry.FinishedCleanly);
+        var verdict = Assert.IsType<ReviewVerdict>(telemetry.Verdict);
+        Assert.Equal(ReviewDecision.Approve, verdict.Decision);
+        Assert.Equal(["fixture"], verdict.Reasons);
+        Assert.Equal(MergeRecommendation.MergeAsIs, verdict.Recommendation);
+        Assert.Empty(verdict.Findings);
     }
 }

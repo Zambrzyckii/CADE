@@ -1,4 +1,6 @@
 using Cade.Application.Workspaces;
+using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 using Cade.Domain.Workspaces;
 
 namespace Cade.Application.Ports;
@@ -6,7 +8,16 @@ namespace Cade.Application.Ports;
 public interface IWorkspaceStore
 {
     // Also creates the orchestrator's git directory for the workspace and fetches the base branch into it.
+    // With request.Start, the workspace folder is cloned through file:// from the orchestrator git directory of
+    // Start.Source at its agent branch, origin removed, and must be at Start.Commit. The new git directory fetches the
+    // base from the mirror as before, then the agent branch from the source git directory, and must hold Start.Commit.
+    // The returned Workspace has BaseCommit Start.Commit, so the next commit's parent is Start.Commit.
     Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct);
+
+    // Creates workspaces/<run> with the files of commit, cloned through file:// from the orchestrator git directory of
+    // source at its agent branch, and throws InvalidOperationException unless that branch is at commit. The checkout
+    // gets no orchestrator git directory of its own. Discard deletes it. It never reads the agent's workspace folder.
+    Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct);
 
     // Archives the folder into the kept folder and deletes it. Never throws for a failed archive, it reports it.
     RetainedWorkspace Retain(Workspace workspace);

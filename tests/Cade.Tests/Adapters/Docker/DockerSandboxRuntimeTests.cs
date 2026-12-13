@@ -12,9 +12,28 @@ using Microsoft.Extensions.Options;
 namespace Cade.Tests.Adapters.Docker;
 
 [Trait("Category", "Docker")]
-public sealed class DockerSandboxRuntimeTests
+public sealed class DockerSandboxRuntimeTests : IAsyncLifetime
 {
     private const long Memory = 536870912;
+
+    private readonly DockerClient _docker = new DockerClientBuilder().Build();
+    private TestRunNetwork _network = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        DockerTestEnvironment.Require();
+        _network = await TestRunNetwork.CreateAsync(_docker, TestContext.Current.CancellationToken);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_network is not null)
+        {
+            await _network.DisposeAsync();
+        }
+
+        _docker.Dispose();
+    }
 
     [Fact]
     public async Task Runs_command_and_streams_stdout_and_stderr_lines()
@@ -142,13 +161,39 @@ public sealed class DockerSandboxRuntimeTests
     }
 
     [Fact]
+    public async Task Remove_deletes_the_anonymous_volume_of_the_container()
+    {
+        DockerTestEnvironment.Require(TestImages.Postgres);
+        using var workspace = new TempDir();
+        using var docker = new DockerClientBuilder().Build();
+        var runtime = NewRuntime(docker);
+        var spec = NewSpec(TestImages.Postgres, ["true"], workspace.Path);
+        try
+        {
+            await runtime.StartAsync(spec, CancellationToken.None);
+            await runtime.WaitAsync(spec.Name, CancellationToken.None);
+            var inspect = await docker.Containers.InspectContainerAsync(spec.Name.Value, TestContext.Current.CancellationToken);
+            var volume = Assert.Single(inspect.Mounts, mount => mount.Type == "volume").Name;
+
+            await runtime.RemoveAsync(spec.Name, CancellationToken.None);
+
+            var volumes = await docker.Volumes.ListAsync(TestContext.Current.CancellationToken);
+            Assert.DoesNotContain(volumes.Volumes ?? [], listed => listed.Name == volume);
+        }
+        finally
+        {
+            await runtime.RemoveAsync(spec.Name, CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task Failed_start_removes_the_created_container()
     {
         DockerTestEnvironment.Require(TestImages.Alpine);
         using var workspace = new TempDir();
         using var docker = new DockerClientBuilder().Build();
-        var runtime = NewRuntime(docker, "cade-no-such-network");
-        var spec = NewSpec(TestImages.Alpine, ["true"], workspace.Path);
+        var runtime = NewRuntime(docker);
+        var spec = NewSpec(TestImages.Alpine, ["true"], workspace.Path) with { Network = TestRunNetwork.NewName() };
         try
         {
             await Assert.ThrowsAnyAsync<DockerApiException>(() => runtime.StartAsync(spec, CancellationToken.None));
@@ -179,7 +224,7 @@ public sealed class DockerSandboxRuntimeTests
             Assert.NotNull(inspect.HostConfig);
             Assert.Equal(inspect.HostConfig.Memory, inspect.HostConfig.MemorySwap);
             Assert.True(inspect.HostConfig.Init);
-            Assert.Equal(DockerTestEnvironment.SandboxNetwork, inspect.HostConfig.NetworkMode);
+            Assert.Equal(_network.Network.Value, inspect.HostConfig.NetworkMode);
         }
         finally
         {
@@ -214,10 +259,10 @@ public sealed class DockerSandboxRuntimeTests
         Assert.Equal("Sandbox image 'cade/never-built:0' is not built. Run scripts/build-sandbox-image.sh.", error.Message);
     }
 
-    private static DockerSandboxRuntime NewRuntime(IDockerClient docker, string network = DockerTestEnvironment.SandboxNetwork) =>
-        new(docker, Options.Create(new DockerSandboxOptions { Network = network, ProxyUrl = "http://cade-proxy:3128" }));
+    private static DockerSandboxRuntime NewRuntime(IDockerClient docker) =>
+        new(docker, Options.Create(new DockerSandboxOptions { ProxyUrl = "http://cade-proxy:3128" }));
 
-    private static SandboxSpec NewSpec(string image, IReadOnlyList<string> command, string workspace)
+    private SandboxSpec NewSpec(string image, IReadOnlyList<string> command, string workspace)
     {
         var run = RunId.For(
             TaskId.Parse("t" + Guid.NewGuid().ToString("N")), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
@@ -228,7 +273,9 @@ public sealed class DockerSandboxRuntimeTests
             new SandboxCommand(command, new Dictionary<string, string>()),
             WorkspaceLocation.Parse(workspace),
             null,
-            new ResourceLimits(Memory, 1));
+            new ResourceLimits(Memory, 1),
+            _network.Network,
+            SandboxRole.Agent);
     }
 
     private static async Task<List<OutputLine>> ReadAll(DockerSandboxRuntime runtime, SandboxName name)

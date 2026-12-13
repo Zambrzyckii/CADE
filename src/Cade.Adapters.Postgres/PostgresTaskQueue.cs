@@ -191,6 +191,30 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         return status is null ? throw new LeaseLostException(lease) : TaskStateNames.Parse(status);
     }
 
+    public async Task<TaskState> RequeueStoppedAsync(Lease lease, TaskState from, string reason, CancellationToken ct)
+    {
+        TaskTransitions.Ensure(from, TaskState.Queued);
+        await using var connection = await db.OpenConnectionAsync(ct);
+        var status = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+            """
+            update tasks
+            set status = 'queued', status_reason = @reason, available_at = now(), max_attempt = max_attempt + 1,
+                lease_owner = null, lease_expires_at = null, updated_at = now()
+            where id = @taskId and attempt = @attempt and lease_owner = @owner and status = @from
+            returning status
+            """,
+            new
+            {
+                taskId = lease.TaskId,
+                attempt = lease.Attempt,
+                owner = lease.Owner,
+                from = TaskStateNames.ToDb(from),
+                reason,
+            },
+            cancellationToken: ct));
+        return status is null ? throw new LeaseLostException(lease) : TaskStateNames.Parse(status);
+    }
+
     public async Task<IReadOnlyList<ReapedTask>> ReapAsync(CancellationToken ct)
     {
         await using var connection = await db.OpenConnectionAsync(ct);

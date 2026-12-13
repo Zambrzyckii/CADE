@@ -1,4 +1,19 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0-noble
+FROM mcr.microsoft.com/dotnet/sdk:10.0-resolute AS tmux
+ARG TMUX_VERSION
+ARG TMUX_SHA256
+RUN test -n "$TMUX_VERSION" && test -n "$TMUX_SHA256" || { echo "build this image with scripts/build-sandbox-image.sh" >&2; exit 1; }
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential bison pkg-config libevent-dev libncurses-dev curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSLo /tmp/tmux.tar.gz "https://github.com/tmux/tmux/releases/download/${TMUX_VERSION}/tmux-${TMUX_VERSION}.tar.gz" \
+ && echo "${TMUX_SHA256}  /tmp/tmux.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/tmux.tar.gz -C /tmp \
+ && cd "/tmp/tmux-${TMUX_VERSION}" \
+ && ./configure --prefix=/usr/local \
+ && make -j"$(nproc)" \
+ && make install
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0-resolute
 
 ARG AGENT_UID=1000
 ARG AGENT_GID=1000
@@ -9,7 +24,7 @@ ARG NODE_SHA256
 RUN test -n "$CLAUDE_CODE_VERSION" && test -n "$NODE_VERSION" && test -n "$NODE_SHA256" || { echo "build this image with scripts/build-sandbox-image.sh" >&2; exit 1; }
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl ca-certificates xz-utils git \
+ && apt-get install -y --no-install-recommends curl ca-certificates xz-utils git less libevent-core-2.1-7t64 libtinfo6 \
  && rm -rf /var/lib/apt/lists/*
 
 RUN curl -fsSLo /tmp/node.tar.xz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
@@ -17,7 +32,9 @@ RUN curl -fsSLo /tmp/node.tar.xz "https://nodejs.org/dist/v${NODE_VERSION}/node-
  && tar --no-same-owner -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 \
  && rm /tmp/node.tar.xz
 
-RUN userdel -r ubuntu \
+COPY --from=tmux /usr/local/bin/tmux /usr/local/bin/tmux
+
+RUN (! id ubuntu >/dev/null 2>&1 || userdel -r ubuntu) \
  && (getent group "${AGENT_GID}" >/dev/null || groupadd -g "${AGENT_GID}" agent) \
  && useradd -m -u "${AGENT_UID}" -g "${AGENT_GID}" -s /bin/bash agent
 

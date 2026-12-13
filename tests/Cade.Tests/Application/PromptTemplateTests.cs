@@ -11,12 +11,11 @@ public sealed class PromptTemplateTests
 
     private static readonly TaskId Id = TaskId.Parse("fix-login-page");
 
+    private static TaskSpec SpecWith(string taskBody) =>
+        new(Id, TaskTitle.Parse("Fix the login page"), taskBody, TaskKind.Chore, null, []);
+
     private static TaskPrompt PromptFor(string taskBody = "# Fix the login page\n\n## Goal\nDo it.\n\n## Acceptance criteria\n- Done.\n") =>
-        new(
-            RepositoryId.Parse("a/b"),
-            AgentBranch.Parse("agent/t1"),
-            new ProjectInstructions("Be careful."),
-            new TaskSpec(Id, TaskTitle.Parse("Fix the login page"), taskBody, TaskKind.Chore, null, []));
+        new(RepositoryId.Parse("a/b"), AgentBranch.Parse("agent/t1"), new ProjectInstructions("Be careful."), SpecWith(taskBody));
 
     [Fact]
     public void Renders_all_placeholders()
@@ -50,5 +49,45 @@ public sealed class PromptTemplateTests
             () => new PromptTemplate("{{repo}} {{branch}} {{project_instructions}}").Render(PromptFor()));
 
         Assert.Equal("No placeholder in the template for the values: task.", error.Message);
+    }
+
+    [Fact]
+    public void Fix_prompt_fills_failure_and_handoff()
+    {
+        var prompt = new FixPrompt(PromptFor("the task body"), "backend-tests failed", "I changed the readme.");
+
+        var result = new PromptTemplate(AllPlaceholders + "\n{{failure}}\n{{handoff}}").Render(prompt);
+
+        Assert.Equal("a/b on agent/t1\nBe careful.\nthe task body\nbackend-tests failed\nI changed the readme.", result);
+    }
+
+    [Fact]
+    public void Fix_prompt_without_a_handoff_says_so()
+    {
+        var prompt = new FixPrompt(PromptFor("the task body"), "backend-tests failed", null);
+
+        var result = new PromptTemplate(AllPlaceholders + "\n{{failure}}\n{{handoff}}").Render(prompt);
+
+        Assert.EndsWith(FixPrompt.NoHandoff, result, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Review_prompt_fills_its_four_values()
+    {
+        var prompt = new ReviewPrompt(SpecWith("the task body"), "Check the criteria.", "+added line", "I changed the readme.");
+
+        var result = new PromptTemplate("{{review_skill}}|{{task}}|{{handoff}}|{{diff}}").Render(prompt);
+
+        Assert.Equal("Check the criteria.|the task body|I changed the readme.|+added line", result);
+    }
+
+    [Fact]
+    public void Review_prompt_without_a_handoff_says_so()
+    {
+        var prompt = new ReviewPrompt(SpecWith("the task body"), "Check the criteria.", "+added line", null);
+
+        var result = new PromptTemplate("{{review_skill}}|{{task}}|{{handoff}}|{{diff}}").Render(prompt);
+
+        Assert.Equal($"Check the criteria.|the task body|{FixPrompt.NoHandoff}|+added line", result);
     }
 }

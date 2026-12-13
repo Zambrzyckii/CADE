@@ -90,8 +90,8 @@ service holds, the schema and the migrations are in [Database](../architecture/d
 
 ## Start the proxy and the database
 
-The sandbox network `cade-sandbox` has no route out and no IPv4 address on the host, and the proxy `cade-proxy` is the
-only way through. The database `cade-postgres` sits on its own network `cade-db` and is published only on
+The network of each run has no route out and no IPv4 address on the host, and the proxy `cade-proxy` is the
+only way through. The worker creates a run network and attaches the proxy to it for the length of the run. The database `cade-postgres` sits on its own network `cade-db` and is published only on
 `127.0.0.1:55432`. Start both services from the repository root and then run the check.
 
 ```bash
@@ -119,9 +119,29 @@ blocked cade-postgres from the sandbox
 The last line is `error cade-postgres from the sandbox` followed by the reason when the database is not running,
 because a missing container must never read as blocked.
 
-Leave both services running, because later steps start their sandboxes on `cade-sandbox`. Stop
+The check creates its own probe network, `cade-run-egress-check-<pid>`, attaches `cade-proxy` to it and removes it when
+it ends. It prints `cannot create <network>, is cade-proxy running?` and exits 1 when the proxy container does not exist.
+
+Leave both services running, because later steps attach `cade-proxy` to the network of each run. Stop
 them with `docker compose -f deploy/compose.yaml stop`. Do not use `down -v`, which deletes the access log volume and
 the database volume. What the proxy allows and how to read its log is in [Egress proxy](../architecture/egress-proxy.md).
+
+## Upgrade an existing installation
+
+An installation made before this update has the sandbox image on an older base. The image now has tmux 3.8a, git 2.45
+or later and the pager `less`, so rebuild it and the test images once.
+
+```bash
+scripts/build-sandbox-image.sh
+scripts/build-test-images.sh
+```
+
+An installation made before run networks has a network `cade-sandbox`. The compose file no longer defines it, and
+`cade-proxy` leaves it when compose recreates the container. Remove the old network once after the update.
+
+```bash
+docker network rm cade-sandbox
+```
 
 ## Task file
 
@@ -169,8 +189,8 @@ dotnet run --project src/Cade.Worker -- worker
 ```
 
 The worker applies the database migrations first, so a fresh database needs no extra step. It then removes the
-sandboxes and archives the workspaces that a worker that died left behind, and logs one line with the three counts, for
-example `Startup sweep removed 0 sandboxes, archived 0 workspaces and removed 0 git directories`. After that it claims
+sandboxes and run networks and archives the workspaces that a worker that died left behind, and logs one line with the
+four counts, for example `Startup sweep removed 0 sandboxes and 0 run networks, archived 0 workspaces and removed 0 git directories`. After that it claims
 tasks, two at a time. Every log line goes to stderr. The scope of a line shows `Task <task id> attempt <n>` for the claim, and during a run also
 `Run <run id> task <task id>`. The worker prints nothing on stdout. A second worker on the same host would lose its sandboxes to that sweep,
 so start one worker only.
@@ -192,9 +212,11 @@ line on stderr and exits with 2.
 usage: cade worker | cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>] | cade retry <task>
 ```
 
-The command checks the task file, the repository name, the base branch and the two harness files. The project
-instructions come from `harness/projects/claushh/CLAUDE.md`, because the project is the repository name in lower case,
-and the prompt template is `harness/prompts/task.md`. A task that fails one of these checks is never inserted. The
+The command checks the task file, the repository name, the base branch and the harness files. The project
+instructions come from `harness/projects/claushh/CLAUDE.md`, because the project is the repository name in lower case.
+The checks come from `harness/projects/claushh/verifiers.json` and the optional services from
+`harness/projects/claushh/sidecars.json` in the same folder. The prompt templates are `harness/prompts/task.md`, `fix.md` and `review.md`, and the review rules are in `review-skill.md` of the project folder. A task
+that fails one of these checks is never inserted. The
 command then inserts the task with the source `file` and the task id as its external id, and prints one line on stdout.
 
 | Output | Meaning |
@@ -243,7 +265,7 @@ retry runs the task again from the start, and the failed outbox rows stay as his
 ## Stop the worker
 
 Stop the worker with Ctrl+C or SIGTERM. The worker cancels every running attempt, removes its sandboxes, hands every
-task back as `queued` with the reason `attempt cancelled` and exits with 0. The hosted services get up to 60 seconds for
+task back as `queued` with the reason `attempt cancelled`, spends no attempt of the task and exits with 0. The hosted services get up to 60 seconds for
 that. A worker that a script starts in the background with `cmd &` ignores SIGINT and SIGQUIT, because a non-interactive
 shell starts such a command with both signals ignored, so stop it with SIGTERM (`kill <pid>`). After SIGKILL or a power
 loss the sandbox keeps running and the task keeps its lease until it expires. The reaper of the next worker returns the
@@ -270,8 +292,11 @@ Any other exception, such as a Docker daemon that is down, also exits with 3, pr
 
 Every attempt that reaches the sandbox leaves a run directory `<DataRoot>/runs/<runId>/`, by default
 `~/.local/share/cade/runs/<runId>/`. It holds `record.json`, `transcript.jsonl` and `stderr.log`, described in
-[Run records](../architecture/run-records.md). The record is missing only when `IRunRecordStore.SaveAsync` itself fails.
-The task then goes to `needs_human` with the reason `could not save the run record: <message>`. A run that ends in
+[Run records](../architecture/run-records.md). The record of an agent run is missing only when
+`IRunRecordStore.SaveAsync` itself fails. The task then goes to `needs_human` with the reason
+`could not save the run record: <message>`. A verifier run has a folder of its own,
+`<taskId>-<yyyyMMddHHmmss>-verify-<n>`, with the check output in `transcript.jsonl` and `stderr.log` and never a
+`record.json`. A run that ends in
 `AgentFailed`, `TimedOut`, `SecretDetected` or `Cancelled` archives its workspace to `<DataRoot>/kept/<runId>.tar`, so you
 can look at what the agent left. An `OrchestratorError` archives it only when the workspace already existed, so a failed
 mirror fetch or clone leaves none. A run that ended in `Committed` or `NoChanges` deletes its workspace, and when that

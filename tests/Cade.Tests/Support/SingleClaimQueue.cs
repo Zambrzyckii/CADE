@@ -35,6 +35,9 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
     public Task<TaskState> RequeueAsync(Lease lease, TaskState from, string reason, TimeSpan delay, CancellationToken ct) =>
         throw new NotSupportedException();
 
+    public Task<TaskState> RequeueStoppedAsync(Lease lease, TaskState from, string reason, CancellationToken ct) =>
+        throw new NotSupportedException();
+
     public Task<IReadOnlyList<ReapedTask>> ReapAsync(CancellationToken ct) => throw new NotSupportedException();
 
     public Task<RetryResult> RetryAsync(TaskId task, CancellationToken ct) => throw new NotSupportedException();

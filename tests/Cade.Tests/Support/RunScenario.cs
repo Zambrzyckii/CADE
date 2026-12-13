@@ -58,7 +58,18 @@ internal sealed class RunScenario : IAsyncDisposable
     private RunScenario(bool inDocker)
     {
         _harnessRepo.Commit("harness/projects/sample/CLAUDE.md", "Sample.\n", "Add sample project");
-        _harnessRepo.Commit("harness/prompts/task.md", "{{repo}} {{branch}} {{project_instructions}} {{task}}", "Add prompt");
+        _harnessRepo.Commit("harness/projects/sample/verifiers.json", SampleRun.VerifiersJson, "Add sample verifiers");
+        _harnessRepo.Commit("harness/prompts/task.md", SampleRun.TaskTemplate, "Add prompt");
+        _harnessRepo.Commit("harness/prompts/fix.md", SampleRun.FixTemplate, "Add fix prompt");
+        _harnessRepo.Commit("harness/prompts/review.md", SampleRun.ReviewTemplate, "Add review prompt");
+        _harnessRepo.Commit("harness/projects/sample/review-skill.md", SampleRun.ReviewSkill, "Add sample review skill");
+
+        _seed.Commit("tests/a.test", "Assert.True(x)\n", "Add sample test");
+
+        if (inDocker)
+        {
+            CommitCadeCheck();
+        }
 
         var secretsFile = Path.Combine(_config.Path, "secrets.env");
         _layout = StorageLayout.Resolve(
@@ -192,6 +203,14 @@ internal sealed class RunScenario : IAsyncDisposable
         return this;
     }
 
+    public RunScenario WithVerifiers(string json) => WithHarnessFile("projects/sample/verifiers.json", json);
+
+    public RunScenario WithHarnessFile(string relativePath, string content)
+    {
+        _harnessRepo.Commit("harness/" + relativePath, content, "Change harness file");
+        return this;
+    }
+
     public string RunDirectoryOf(ScenarioResult run) => RunDirectoryOf(run.Record.RunId);
 
     public string RunDirectoryOf(string run) => Path.Combine(_layout.Runs, run);
@@ -208,15 +227,25 @@ internal sealed class RunScenario : IAsyncDisposable
         return File.Exists(Path.Combine(_layout.Kept, run + ".tar")) ? WorkspaceState.Archived : WorkspaceState.Deleted;
     }
 
-    public async Task<ScenarioResult> RunTaskAsync(CancellationToken ct = default)
+    public Task<ScenarioResult> RunTaskAsync(CancellationToken ct = default) => RunAsync(TaskRequest(RunKind.Implement), ct);
+
+    public RunRequest FixRequest(ScenarioResult head, string failure, string? handoff, int sequence = 1) =>
+        TaskRequest(RunKind.Fix) with
+        {
+            Fix = new FixInput(
+                head.Report.Workspace ?? throw new InvalidOperationException("The run kept no workspace."),
+                head.Report.Commit ?? throw new InvalidOperationException("The run made no commit."),
+                failure,
+                handoff),
+            Sequence = sequence
+        };
+
+    public RunRequest ReviewRequest(CommitId commit, string diff, string? handoff, int sequence = 1) =>
+        TaskRequest(RunKind.Review) with { Review = new ReviewInput(commit, diff, handoff), Sequence = sequence };
+
+    public async Task<ScenarioResult> RunAsync(RunRequest request, CancellationToken ct = default)
     {
         var provider = Services;
-        var request = new RunRequest(
-            RunKind.Implement,
-            TaskSpec.Parse(TaskId.Parse(TaskName), ValidTask, "scenario task"),
-            RepositoryId.Parse(_repository),
-            BranchName.Parse("main"));
-
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _runCancellation = cancellation;
         var report = await provider.GetRequiredService<RunService>().RunAsync(request, cancellation.Token);
@@ -224,7 +253,7 @@ internal sealed class RunScenario : IAsyncDisposable
         var record = JsonSerializer.Deserialize<RunRecordDocument>(
             File.ReadAllText(report.RecordLocation ?? throw new InvalidOperationException("The run record was not saved.")),
             RunRecordDocument.JsonOptions)!;
-        return new ScenarioResult(report.Outcome, record, WorkspaceStateOf(record.RunId), RemoteHasAgentBranch());
+        return new ScenarioResult(report.Outcome, record, WorkspaceStateOf(record.RunId), RemoteHasAgentBranch(), report);
     }
 
     public async ValueTask DisposeAsync()
@@ -240,6 +269,12 @@ internal sealed class RunScenario : IAsyncDisposable
         _config.Dispose();
         _data.Dispose();
     }
+
+    private RunRequest TaskRequest(RunKind kind) => new(
+        kind,
+        TaskSpec.Parse(TaskId.Parse(TaskName), ValidTask, "scenario task"),
+        RepositoryId.Parse(_repository),
+        BranchName.Parse("main"));
 
     private RunScenario Script(string scenario)
     {
@@ -268,6 +303,14 @@ internal sealed class RunScenario : IAsyncDisposable
         _seedPublished = true;
     }
 
+    private void CommitCadeCheck()
+    {
+        var script = Path.Combine(_harnessRepo.Path, "harness", "bin", "cade-check");
+        Directory.CreateDirectory(Path.GetDirectoryName(script)!);
+        File.Copy(Path.Combine(RepositoryRoot.Path, "harness", "bin", "cade-check"), script);
+        _harnessRepo.Commit("harness/bin/cade-check", File.ReadAllText(script), "Add cade-check");
+    }
+
     private ServiceProvider BuildServices()
     {
         var configuration = new ConfigurationBuilder()
@@ -277,11 +320,15 @@ internal sealed class RunScenario : IAsyncDisposable
                 ["Cade:Agent:MaxTurns"] = "30",
                 ["Cade:Agent:MaxBudgetUsd"] = "2",
                 ["Cade:Agent:TimeoutSeconds"] = _timeoutSeconds.ToString(CultureInfo.InvariantCulture),
+                ["Cade:Review:Model"] = "claude-sonnet-5-5",
+                ["Cade:Review:MaxTurns"] = "15",
+                ["Cade:Review:MaxBudgetUsd"] = "1",
+                ["Cade:Review:TimeoutSeconds"] = "600",
                 ["Cade:Sandbox:Image"] = TestImages.FakeClaude,
                 ["Cade:Sandbox:MemoryBytes"] = "536870912",
                 ["Cade:Sandbox:Cpus"] = "1",
-                ["Cade:Docker:Network"] = DockerTestEnvironment.SandboxNetwork,
                 ["Cade:Docker:ProxyUrl"] = "http://cade-proxy:3128",
+                ["Cade:Docker:ProxyContainer"] = DockerTestEnvironment.ProxyContainer,
                 ["Cade:Storage:DataRoot"] = _layout.DataRoot,
                 ["Cade:Storage:SecretsFile"] = _layout.SecretsFile,
                 ["Cade:Harness:Path"] = Path.Combine(_harnessRepo.Path, "harness"),
@@ -351,6 +398,9 @@ internal sealed class RunScenario : IAsyncDisposable
             afterCreate?.Invoke();
             return workspace;
         }
+
+        public Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct) =>
+            inner.CheckOutAsync(source, commit, run, ct);
 
         public RetainedWorkspace Retain(Workspace workspace) =>
             archiveFailure is null

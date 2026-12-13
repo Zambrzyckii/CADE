@@ -1,6 +1,6 @@
-using Cade.Application.Prompts;
 using Cade.Application.Runs;
 using Cade.Application.Sandbox;
+using Cade.Application.Verification;
 using Cade.Domain.Agents;
 using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
@@ -14,6 +14,23 @@ namespace Cade.Tests.Support;
 internal static class SampleRun
 {
     public const string BaseCommit = "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1";
+
+    public const string TaskTemplate = "{{repo}} {{branch}} {{project_instructions}} {{task}}";
+
+    public const string FixTemplate = TaskTemplate + " FIX {{failure}} HANDOFF {{handoff}}";
+
+    public const string ReviewTemplate = "REVIEW {{review_skill}} TASK {{task}} HANDOFF {{handoff}} DIFF {{diff}}";
+
+    public const string ReviewSkill = "Sample review rules.\n";
+
+    public const string VerifiersJson = """
+        {
+          "verifiers": [ { "name": "ok", "run": "true", "timeoutSeconds": 60 } ],
+          "testFiles": ["tests/**"],
+          "sizeLimit": { "productionFiles": 6, "productionLines": 200, "testFiles": 6, "testLines": 400 },
+          "integrity": { "testCaseMarkers": ["[Fact"], "skipMarkers": ["Skip ="], "assertionMarkers": ["Assert."], "configFiles": [] }
+        }
+        """;
 
     public static RunIdentity Identity() => new(
         RunId.For(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero)),
@@ -58,12 +75,25 @@ internal static class SampleRun
     public static Run NewRun() => Run.Start(
         RunKind.Implement, Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
 
+    public static RunRequest Request(RunKind kind = RunKind.Implement) =>
+        new(kind, Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"));
+
     public static PreparedRun Prepared(string image = TestImages.Sandbox) => new(
         new SecretSet([]),
-        new PromptTemplate("{{repo}} {{branch}} {{project_instructions}} {{task}}"),
-        new ProjectInstructions("Sample."),
+        "Sample prompt.",
         Provenance().Harness,
         new HarnessLocation("/tmp/cade-sample-harness"),
         new SandboxImage(ImageReference.Parse(image), "sha256:abc"),
-        new CommitAuthor("Owner", "owner@example.invalid"));
+        new CommitAuthor("Owner", "owner@example.invalid"),
+        Verification(),
+        []);
+
+    public static ProjectVerification Verification() => new(
+        "widgets",
+        [new CheckCommand("ok", "true", 60)],
+        [],
+        [PathGlob.Parse("tests/**")],
+        new SizeLimit(6, 200, 6, 400, []),
+        new IntegrityRules(["[Fact"], ["Skip ="], ["Assert."], []),
+        null);
 }

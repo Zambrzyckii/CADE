@@ -14,11 +14,15 @@ public sealed class OptionsValidationTests : IDisposable
         { "Cade:Agent:MaxTurns", "0", "must be at least 1" },
         { "Cade:Agent:MaxBudgetUsd", "0", "must be above 0" },
         { "Cade:Agent:TimeoutSeconds", "0", "must be at least 1" },
+        { "Cade:Review:Model", "\"\"", "must not be empty" },
+        { "Cade:Review:MaxTurns", "0", "must be at least 1" },
+        { "Cade:Review:MaxBudgetUsd", "0", "must be above 0" },
+        { "Cade:Review:TimeoutSeconds", "0", "must be at least 1" },
         { "Cade:Sandbox:Image", "\"\"", "must be a valid image reference" },
         { "Cade:Sandbox:MemoryBytes", "0", "must be above 0" },
         { "Cade:Sandbox:Cpus", "0", "must be above 0" },
-        { "Cade:Docker:Network", "\"\"", "must not be empty" },
         { "Cade:Docker:ProxyUrl", "\"ftp://x\"", "must be an absolute http URL" },
+        { "Cade:Docker:ProxyContainer", "\"\"", "must not be empty" },
         { "Cade:Harness:Path", "\"\"", "must not be empty" },
         { "Cade:GitHub:CloneUrlTemplate", "\"https://github.com/x.git\"", "must contain {0}" },
         { "Cade:GitHub:ApiBaseUrl", "\"http://api.github.com/\"", "must be an absolute https URL" },
@@ -68,13 +72,13 @@ public sealed class OptionsValidationTests : IDisposable
     public async Task Several_invalid_values_are_all_reported()
     {
         _fixture.Set("Cade:Agent:MaxTurns", 0);
-        _fixture.Set("Cade:Docker:Network", "");
+        _fixture.Set("Cade:Docker:ProxyContainer", "");
 
         var result = await _fixture.RunAsync(_fixture.ValidArguments);
 
         Assert.Equal(3, result.ExitCode);
         Assert.Contains("Cade:Agent:MaxTurns must be at least 1.", result.Error);
-        Assert.Contains("Cade:Docker:Network must not be empty.", result.Error);
+        Assert.Contains("Cade:Docker:ProxyContainer must not be empty.", result.Error);
         Assert.DoesNotContain("One or more errors occurred", result.Error);
     }
 
@@ -84,7 +88,7 @@ public sealed class OptionsValidationTests : IDisposable
         _fixture.Set("Logging:LogLevel:Default", "Information");
         _fixture.Set("Logging:LogLevel:Microsoft", "Warning");
         _fixture.Set("Cade:Agent:MaxTurns", "abc");
-        _fixture.Set("Cade:Docker:Network", "");
+        _fixture.Set("Cade:Docker:ProxyContainer", "");
         var logs = new CapturingLoggerProvider();
 
         var result = await _fixture.RunAsync(

@@ -3,9 +3,15 @@ using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local;
+using Cade.Adapters.Local.Harness;
 using Cade.Adapters.Postgres;
 using Cade.Application;
+using Cade.Application.Agents;
 using Cade.Application.Secrets;
+using Cade.Domain.Errors;
+using Cade.Domain.Repositories;
+using Cade.Domain.Secrets;
+using Cade.Tests.Support;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -13,6 +19,8 @@ namespace Cade.Tests.Shared;
 
 public sealed class SharedValuesTests
 {
+    private static readonly string[] PostgresReady = ["pg_isready"];
+
     [Fact]
     public void Appsettings_image_is_the_shared_name_and_claude_version()
     {
@@ -24,18 +32,18 @@ public sealed class SharedValuesTests
     }
 
     [Fact]
-    public void Appsettings_network_and_proxy_are_the_shared_values()
+    public void Appsettings_proxy_is_the_shared_value()
     {
         var shared = ReadSharedValues();
-        var network = ReadCadeSetting("Docker", "Network");
         var proxy = ReadCadeSetting("Docker", "ProxyUrl");
+        var container = ReadCadeSetting("Docker", "ProxyContainer");
 
-        Assert.True(network == shared["SANDBOX_NETWORK"],
-            $"appsettings.json has {network}, deploy/cade.env has {shared["SANDBOX_NETWORK"]}");
         Assert.True(proxy == shared["PROXY_URL"],
             $"appsettings.json has {proxy}, deploy/cade.env has {shared["PROXY_URL"]}");
-        Assert.True(DockerTestEnvironment.SandboxNetwork == shared["SANDBOX_NETWORK"],
-            $"DockerTestEnvironment.cs has {DockerTestEnvironment.SandboxNetwork}, deploy/cade.env has {shared["SANDBOX_NETWORK"]}");
+        Assert.True(container == shared["PROXY_CONTAINER"],
+            $"appsettings.json has {container}, deploy/cade.env has {shared["PROXY_CONTAINER"]}");
+        Assert.True(DockerTestEnvironment.ProxyContainer == shared["PROXY_CONTAINER"],
+            $"DockerTestEnvironment.cs has {DockerTestEnvironment.ProxyContainer}, deploy/cade.env has {shared["PROXY_CONTAINER"]}");
     }
 
     [Fact]
@@ -49,18 +57,71 @@ public sealed class SharedValuesTests
             $"TestImages.cs has {TestImages.FakeClaude}, deploy/cade.env has {shared["FAKE_CLAUDE_IMAGE"]}");
         Assert.True(TestImages.Alpine == shared["ALPINE_IMAGE"],
             $"TestImages.cs has {TestImages.Alpine}, deploy/cade.env has {shared["ALPINE_IMAGE"]}");
+        Assert.True(TestImages.Curl == shared["CURL_IMAGE"],
+            $"TestImages.cs has {TestImages.Curl}, deploy/cade.env has {shared["CURL_IMAGE"]}");
+        Assert.True(TestImages.Postgres == shared["POSTGRES_IMAGE"],
+            $"TestImages.cs has {TestImages.Postgres}, deploy/cade.env has {shared["POSTGRES_IMAGE"]}");
     }
 
     [Fact]
-    public void Compose_defines_the_shared_network_and_bridge()
+    public void Compose_names_the_shared_proxy_container()
     {
         var shared = ReadSharedValues();
         var compose = File.ReadAllText(Path.Combine(RepositoryRoot.Path, "deploy", "compose.yaml"));
-        var network = "name: " + shared["SANDBOX_NETWORK"];
-        var bridge = "com.docker.network.bridge.name: " + shared["SANDBOX_BRIDGE"];
+        var line = "container_name: " + shared["PROXY_CONTAINER"];
 
-        Assert.True(compose.Contains(network, StringComparison.Ordinal), $"compose.yaml has no line {network}, deploy/cade.env has {shared["SANDBOX_NETWORK"]}");
-        Assert.True(compose.Contains(bridge, StringComparison.Ordinal), $"compose.yaml has no line {bridge}, deploy/cade.env has {shared["SANDBOX_BRIDGE"]}");
+        Assert.True(compose.Contains(line, StringComparison.Ordinal), $"compose.yaml has no line {line}, deploy/cade.env has {shared["PROXY_CONTAINER"]}");
+        Assert.False(compose.Contains("cade-sandbox", StringComparison.Ordinal), "compose.yaml still names cade-sandbox");
+    }
+
+    [Fact]
+    public void Probe_network_is_created_like_a_run_network()
+    {
+        var shared = ReadSharedValues();
+        var helpers = File.ReadAllText(Path.Combine(RepositoryRoot.Path, "scripts", "lib", "docker.sh"));
+        var expected = new[]
+        {
+            "--driver bridge",
+            "--internal",
+            "-o " + DockerRunNetworks.GatewayModeOption + "=" + DockerRunNetworks.GatewayMode,
+            "--label \"$ROLE_LABEL=$RUN_NETWORK_ROLE\""
+        };
+
+        foreach (var fragment in expected)
+        {
+            Assert.True(helpers.Contains(fragment, StringComparison.Ordinal), $"scripts/lib/docker.sh has no {fragment}");
+        }
+
+        Assert.True(shared["RUN_NETWORK_ROLE"] == DockerRunNetworks.Role,
+            $"deploy/cade.env has {shared["RUN_NETWORK_ROLE"]}, DockerRunNetworks.cs has {DockerRunNetworks.Role}");
+        Assert.True(shared["ROLE_LABEL"] == DockerContainerFactory.RoleLabel,
+            $"deploy/cade.env has {shared["ROLE_LABEL"]}, DockerContainerFactory.cs has {DockerContainerFactory.RoleLabel}");
+    }
+
+    [Fact]
+    public void Tmux_is_pinned_with_its_checksum()
+    {
+        var shared = ReadSharedValues();
+        var script = File.ReadAllText(Path.Combine(RepositoryRoot.Path, "scripts", "lib", "common.sh"));
+
+        Assert.Matches("^[0-9]+\\.[0-9]+[a-z]?$", shared["TMUX_VERSION"]);
+        Assert.Matches("^[0-9a-f]{64}$", shared["TMUX_SHA256"]);
+        Assert.True(script.Contains(" TMUX_VERSION ", StringComparison.Ordinal), "scripts/lib/common.sh has no TMUX_VERSION in its key list");
+        Assert.True(script.Contains(" TMUX_SHA256 ", StringComparison.Ordinal), "scripts/lib/common.sh has no TMUX_SHA256 in its key list");
+    }
+
+    [Fact]
+    public void Every_image_stage_uses_one_base()
+    {
+        const string Base = "mcr.microsoft.com/dotnet/sdk:10.0-resolute";
+        var dockerfile = File.ReadAllLines(Path.Combine(RepositoryRoot.Path, "harness", "image", "Dockerfile"));
+        var stages = dockerfile.Where(line => line.StartsWith("FROM ", StringComparison.Ordinal)).ToList();
+
+        Assert.NotEmpty(stages);
+        foreach (var stage in stages)
+        {
+            Assert.True(stage.Split(' ')[1] == Base, $"harness/image/Dockerfile has \"{stage}\", expected a stage from {Base}");
+        }
     }
 
     [Fact]
@@ -71,6 +132,70 @@ public sealed class SharedValuesTests
         var image = "image: " + shared["POSTGRES_IMAGE"];
 
         Assert.True(compose.Contains(image, StringComparison.Ordinal), $"compose.yaml has no line {image}, deploy/cade.env has {shared["POSTGRES_IMAGE"]}");
+    }
+
+    [Fact]
+    public void Claushh_verification_files_are_valid()
+    {
+        var harness = new GitHarness(new HarnessLayout(Path.Combine(RepositoryRoot.Path, "harness")));
+        var claushh = RepositoryId.Parse("Zambrzyckii/Claushh");
+
+        var verification = harness.ReadVerification(claushh);
+        var sidecar = Assert.Single(harness.ReadSidecars(claushh));
+
+        Assert.Equal(["backend-build", "backend-tests", "web-tests", "web-build"], verification.Verifiers.Select(check => check.Name));
+        Assert.Empty(verification.Architecture);
+        Assert.Null(verification.Specification);
+        Assert.Equal("postgres", sidecar.Name);
+        Assert.Equal("CLAUSHH_TEST_DATABASE", sidecar.ConnectionVariable);
+    }
+
+    [Fact]
+    public void Sidecar_variables_cannot_take_the_names_of_the_agent_command_environment()
+    {
+        var secrets = new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-claude-token")]);
+        var command = new ClaudeCodeCli().BuildCommand(new AgentInvocation("Do the thing.", "claude-sonnet-5-5", 30, 2m), secrets);
+        var names = command.Environment.Keys.Where(name => name != ClaudeCodeSecretKeys.OAuthToken.Name).ToList();
+        Assert.NotEmpty(names);
+        using var repo = TempRepo.Create();
+        var harness = new GitHarness(new HarnessLayout(Path.Combine(repo.Path, "harness")));
+        var project = RepositoryId.Parse("test/sample");
+        var directory = Directory.CreateDirectory(Path.Combine(repo.Path, "harness", "projects", "sample")).FullName;
+
+        void WriteSidecar(string variable) =>
+            File.WriteAllText(Path.Combine(directory, "sidecars.json"), JsonSerializer.Serialize(new
+            {
+                sidecars = new[]
+                {
+                    new
+                    {
+                        name = "db", image = "postgres:17.11", ready = PostgresReady, memoryBytes = 536870912, cpus = 1,
+                        connection = new { variable, value = "x" }
+                    }
+                }
+            }));
+
+        WriteSidecar("TEST_DATABASE");
+        Assert.Single(harness.ReadSidecars(project));
+        foreach (var name in names)
+        {
+            WriteSidecar(name);
+
+            var error = Assert.Throws<InvalidInputException>(() => harness.ReadSidecars(project));
+            Assert.Contains("variable must be upper-case letters", error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Claushh_sidecar_uses_the_shared_postgres_image()
+    {
+        var shared = ReadSharedValues();
+        var harness = new GitHarness(new HarnessLayout(Path.Combine(RepositoryRoot.Path, "harness")));
+
+        var sidecar = Assert.Single(harness.ReadSidecars(RepositoryId.Parse("Zambrzyckii/Claushh")));
+
+        Assert.True(sidecar.Image.Value == shared["POSTGRES_IMAGE"],
+            $"harness/projects/claushh/sidecars.json has {sidecar.Image.Value}, deploy/cade.env has {shared["POSTGRES_IMAGE"]}");
     }
 
     [Fact]

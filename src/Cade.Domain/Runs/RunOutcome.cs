@@ -9,4 +9,5 @@ public enum RunOutcome
     OrchestratorError,
     SecretDetected,
     Cancelled,
+    Reviewed,
 }

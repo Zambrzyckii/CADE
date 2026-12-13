@@ -6,15 +6,27 @@ namespace Cade.Adapters.Docker;
 internal static class DockerContainerFactory
 {
     internal const string RoleLabel = "cade.role";
-    private const string RunLabel = "cade.run-id";
-    internal const string SandboxRole = "sandbox";
+    internal const string RunLabel = "cade.run-id";
+    internal const string AgentRoleValue = "sandbox";
+    internal const string VerifierRoleValue = "verifier";
+    internal const string SidecarRoleValue = "sidecar";
 
     public static CreateContainerParameters Create(SandboxSpec spec, DockerSandboxOptions options)
     {
-        var binds = new List<string> { $"{spec.Workspace.Value}:{SandboxLayout.WorkspacePath}:rw" };
+        var binds = new List<string>();
+        if (spec.Workspace is not null)
+        {
+            binds.Add($"{spec.Workspace.Value}:{SandboxLayout.WorkspacePath}:rw");
+        }
+
         if (spec.Harness is not null)
         {
             binds.Add($"{spec.Harness.Value}:{SandboxLayout.HarnessPath}:ro");
+        }
+
+        if (spec.Handoff is not null)
+        {
+            binds.Add($"{spec.Handoff.Value}:{SandboxLayout.HandoffPath}:rw");
         }
 
         var environment = new Dictionary<string, string>(spec.Command.Environment);
@@ -32,18 +44,28 @@ internal static class DockerContainerFactory
             Labels = new Dictionary<string, string>
             {
                 [RunLabel] = spec.Run.Value,
-                [RoleLabel] = SandboxRole
+                [RoleLabel] = RoleValue(spec.Role)
             },
             Tty = false,
-            HostConfig = new HostConfig
-            {
-                Binds = binds,
-                NetworkMode = options.Network,
-                Memory = spec.Limits.MemoryBytes,
-                MemorySwap = spec.Limits.MemoryBytes,
-                NanoCPUs = (long)(spec.Limits.Cpus * 1e9),
-                Init = true
-            }
+            HostConfig = WithLimits(new HostConfig { Binds = binds }, spec.Network, spec.Limits)
         };
     }
+
+    internal static HostConfig WithLimits(HostConfig host, RunNetworkName network, ResourceLimits limits)
+    {
+        host.NetworkMode = network.Value;
+        host.Memory = limits.MemoryBytes;
+        host.MemorySwap = limits.MemoryBytes;
+        host.NanoCPUs = (long)(limits.Cpus * 1e9);
+        host.Init = true;
+        return host;
+    }
+
+    internal static string RoleValue(SandboxRole role) =>
+        role switch
+        {
+            SandboxRole.Agent => AgentRoleValue,
+            SandboxRole.Verifier => VerifierRoleValue,
+            _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown sandbox role.")
+        };
 }

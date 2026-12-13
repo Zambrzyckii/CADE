@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Checks that the sandbox network reaches only the allowlisted hosts, that its bridge has no host IPv4 address
-# and that it cannot reach the database container.
+# Creates a probe run network like the ones the worker creates, and checks that it reaches only the allowlisted
+# hosts, that its bridge has no host IPv4 address and that it cannot reach the database container.
 # Called by hand and by CI after docker compose -f deploy/compose.yaml up -d --wait.
-# Exit codes: 0 every line matched, 1 a line differed or the shared values failed.
+# Exit codes: 0 every line matched, 1 a line differed, the shared values failed or the probe network could not be created.
 set -uo pipefail
 
 # shellcheck source=scripts/lib/common.sh
@@ -10,13 +10,14 @@ set -uo pipefail
 # shellcheck source=scripts/lib/docker.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/docker.sh"
 
-# Same value as NoProxy in src/Cade.Worker/Agent/AgentRunner.cs.
+# Same value as NoProxy in src/Cade.Adapters.Docker/ProxyEnvironment.cs.
 readonly NO_PROXY_HOSTS="localhost,127.0.0.1"
 readonly CURL_TIMEOUT_SECONDS=10
 readonly DATABASE_CONTAINER="cade-postgres"
 readonly DATABASE_NETWORK="cade-db"
 readonly DATABASE_PORT=5432
 readonly DATABASE_TIMEOUT_SECONDS=3
+readonly PROBE_NETWORK="cade-run-egress-check-$$"
 
 # The six variables the worker sets in a sandbox, so a proxied probe takes the same route as the agent.
 PROXY_ENV=()
@@ -36,7 +37,7 @@ ensure_curl_image() {
 # Returns the exit code of the probe container, which is the exit code of curl when the container started.
 probe_exit_code() {
   local url=$1 use_proxy=$2
-  local docker_args=(--network "$SANDBOX_NETWORK")
+  local docker_args=(--network "$PROBE_NETWORK")
   [ "$use_proxy" = yes ] && docker_args+=("${PROXY_ENV[@]}")
   run_curl_probe "${docker_args[@]}" -- -s -o /dev/null --max-time "$CURL_TIMEOUT_SECONDS" "$url" >/dev/null 2>&1
 }
@@ -58,11 +59,12 @@ probe_line() {
 }
 
 bridge_line() {
-  local addresses
+  local addresses id
+  id=$(docker network inspect -f '{{.Id}}' "$PROBE_NETWORK" 2>/dev/null)
   # ip runs on this machine, so this machine must be the Docker host. Elsewhere it reads another bridge.
   # When ip fails, for example because the bridge does not exist, the check cannot show that host
   # ports are out of reach, so the line says allowed.
-  if addresses=$(ip -4 -o addr show dev "$SANDBOX_BRIDGE" 2>/dev/null) && [ -z "$addresses" ]; then
+  if addresses=$(ip -4 -o addr show dev "br-${id:0:12}" 2>/dev/null) && [ -z "$addresses" ]; then
     echo "blocked host bridge"
   else
     echo "allowed host bridge"
@@ -79,7 +81,7 @@ database_line() {
     echo "error $label: $DATABASE_CONTAINER has no address on $DATABASE_NETWORK"
     return
   fi
-  time_connect=$(run_curl_probe --network "$SANDBOX_NETWORK" -- -s -o /dev/null --max-time "$DATABASE_TIMEOUT_SECONDS" \
+  time_connect=$(run_curl_probe --network "$PROBE_NETWORK" -- -s -o /dev/null --max-time "$DATABASE_TIMEOUT_SECONDS" \
     -w '%{time_connect}' "telnet://$address:$DATABASE_PORT" 2>/dev/null)
   code=$?
   if [[ ! $time_connect =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
@@ -96,6 +98,8 @@ database_line() {
 main() {
   load_shared_values
   ensure_curl_image
+  trap 'remove_run_network "$PROBE_NETWORK"' EXIT
+  create_run_network "$PROBE_NETWORK" || die "cannot create $PROBE_NETWORK, is $PROXY_CONTAINER running?"
   PROXY_ENV=(
     -e "HTTPS_PROXY=$PROXY_URL" -e "HTTP_PROXY=$PROXY_URL"
     -e "https_proxy=$PROXY_URL" -e "http_proxy=$PROXY_URL"

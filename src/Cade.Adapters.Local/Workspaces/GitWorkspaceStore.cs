@@ -2,6 +2,8 @@ using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Application.Ports;
 using Cade.Application.Workspaces;
+using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 using Cade.Domain.Workspaces;
 
 namespace Cade.Adapters.Local.Workspaces;
@@ -15,9 +17,22 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
             layout.EnsureDataRoot();
             var mirror = new RepositoryMirror(layout).EnsureUpToDate(request.Remote, request.Repository, ct);
             ct.ThrowIfCancellationRequested();
-            var workspace = WorkspaceCloner.Clone(mirror, layout.WorkspaceFor(request.Run), request.Base, request.Branch, ct);
-            OwnedGitDirectory.Create(layout, workspace, mirror, request.Base);
+            var folder = layout.WorkspaceFor(request.Run);
+            var workspace = request.Start is { } start
+                ? WorkspaceCloner.CloneCommit(
+                    layout.GitDirFor(start.Source.Location), folder, start.Source.Branch, request.Branch, start.Commit, ct)
+                : WorkspaceCloner.Clone(mirror, folder, request.Base, request.Branch, ct);
+            OwnedGitDirectory.Create(layout, workspace, mirror, request.Base, request.Start?.Source);
             return workspace;
+        });
+
+    public Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct) =>
+        Task.Run(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+            layout.EnsureDataRoot();
+            return WorkspaceCloner.CloneCommit(
+                layout.GitDirFor(source.Location), layout.WorkspaceFor(run), source.Branch, source.Branch, commit, ct);
         });
 
     public RetainedWorkspace Retain(Workspace workspace) => WorkspaceArchive.Retain(layout, workspace.Location);

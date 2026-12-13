@@ -10,19 +10,19 @@ Docker tests need on the machine.
 `tests/Cade.Tests` is one xUnit v3 project that runs on the Microsoft.Testing.Platform runner, which
 `global.json` selects. The test project is an executable, as the test project of Claushh. The folders mirror the
 projects under `src/`, so `Adapters/Local` tests `Cade.Adapters.Local` and `Application` tests `Cade.Application`.
-`Shared` and `Architecture` test no project code.
+`Architecture` tests no project code, and `Shared` tests files that two parts of the repository must agree on.
 
 | Folder | Tests |
 |---|---|
-| `Domain` | `src/Cade.Domain`, the identifiers (`CommitId` included), the task spec, the secret types, `AgentTelemetry`, `RunOutcomeRules` and the `Run` entity (`RunTests`) and `RunResult` (`RunResultTests`). The tests need no file, no Docker and no network |
-| `Application` | `src/Cade.Application`. It holds `SecretScanPolicyTests`, `PullRequestBodyTests`, `RemoteUrlTests`, `ImageReferenceTests`, `SandboxNameTests`, `SandboxSessionTests`, `AgentEventAccumulatorTests`, `PromptTemplateTests`, `MirrorLockedWorkspaceStoreTests`, `DecorationExtensionsTests`, `OutboxKeysTests`, `OutboxRetryPolicyTests`, `PushBranchHandlerTests` and `PullRequestPublisherTests`, which need no Docker. The run flow has `RunPipelineTests`, `ProvenanceFactoryTests`, `RunPreparationTests`, `ImplementOutcomesTests` and `RunScenarioTests`, which need no Docker, see [Run scenarios](#run-scenarios). `QueueOptionsTests` needs nothing. `TaskPipelineTests`, `LeaseKeeperTests`, `StartupSweepTests` and `MergeObserverTests` need `cade-postgres` and carry the Postgres trait, see [Task pipeline](task-pipeline.md#tests) and [Worker](worker.md#tests). `AgentRunnerTests` and `RunScenarioDockerTests` run against real containers and carry the Docker trait, and `TaskPipelineDockerTests` carries both traits |
-| `Adapters/ClaudeCode` | `src/Cade.Adapters.ClaudeCode`. It holds `ClaudeCodeCliTests`, which cover the command line and the parser, and `RecordedRunTests`, which parse the recording in `Recordings/first-real-run.jsonl`. The test project copies `Adapters/ClaudeCode/Recordings/*.jsonl` to its output. Neither class needs Docker |
-| `Adapters/Docker` | `src/Cade.Adapters.Docker`. `DockerContainerFactoryTests`, `DockerSandboxFilterTests` and `ProxyEnvironmentTests` need no Docker and carry no trait. `DockerSandboxRuntimeTests` runs real containers and carries the Docker trait |
+| `Domain` | `src/Cade.Domain`, the identifiers (`CommitId` included), the task spec, the secret types, `AgentTelemetry`, `ReviewVerdict` (`ReviewVerdictTests`), `RunOutcomeRules` and the `Run` entity (`RunTests`) and `RunResult` (`RunResultTests`). The tests need no file, no Docker and no network |
+| `Application` | `src/Cade.Application`. It holds `SecretScanPolicyTests`, `PullRequestBodyTests`, `RemoteUrlTests`, `ImageReferenceTests`, `PathGlobTests`, `ReviewDiffTests`, `SandboxNameTests`, `RunNetworkNameTests`, `RunEnvironmentTests`, `SandboxSessionTests`, `VerifierRunnerTests`, `ProjectVerifiersRungTests`, `IntegrityRungTests`, `SizeLimitRungTests`, `PendingScenariosTests`, `SpecificationGateRungTests`, `ArchitectureRungTests`, `VerificationLadderTests`, `ItemListTests`, `AgentEventAccumulatorTests`, `PromptTemplateTests`, `MirrorLockedWorkspaceStoreTests`, `DecorationExtensionsTests`, `OutboxKeysTests`, `OutboxRetryPolicyTests`, `PushBranchHandlerTests` and `PullRequestPublisherTests`, which need no Docker. The run flow has `RunPipelineTests`, `ProvenanceFactoryTests`, `RunPreparationTests`, `ImplementOutcomesTests` and `RunScenarioTests`, which need no Docker, see [Run scenarios](#run-scenarios). `QueueOptionsTests` needs nothing. `TaskPipelineTests`, `LeaseKeeperTests`, `StartupSweepTests` and `MergeObserverTests` need `cade-postgres` and carry the Postgres trait, see [Task pipeline](task-pipeline.md#tests) and [Worker](worker.md#tests). `AgentRunnerTests`, `RunScenarioDockerTests` and `VerifierRunnerDockerTests` run against real containers and carry the Docker trait, and `TaskPipelineDockerTests` carries both traits |
+| `Adapters/ClaudeCode` | `src/Cade.Adapters.ClaudeCode`. It holds `ClaudeCodeCliTests`, which cover the command line and the parser, and `RecordedRunTests`, which parse the recordings `Recordings/first-real-run.jsonl` and `Recordings/review-verdict.jsonl`. The test project copies `Adapters/ClaudeCode/Recordings/*.jsonl` to its output. Neither class needs Docker |
+| `Adapters/Docker` | `src/Cade.Adapters.Docker`. `DockerContainerFactoryTests`, `DockerSidecarFactoryTests`, `DockerSandboxFilterTests`, `DockerRunNetworksTests` and `ProxyEnvironmentTests` need no Docker and carry no trait. `DockerSandboxRuntimeTests`, `RunNetworkTests` and `SidecarTests` run real containers and carry the Docker trait |
 | `Adapters/GitHub` | `src/Cade.Adapters.GitHub`. It holds `GitHubRepositoryHostTests`, which check the clone URL, the push target and the reading of a pull request state from a local listener, and need no Docker and no network |
-| `Adapters/Local` | `src/Cade.Adapters.Local`. It holds `SecretsFileStoreTests`, which read secrets files from a temporary directory, one of them unreadable, `FileRunOutputStoreTests`, which write a run directory below a temporary directory, `FileRunRecordStoreTests`, which write `record.json` there and read it back as JSON, `StorageLayoutTests`, which resolves paths from a fake environment, `HarnessOptionsTests`, which resolves a relative harness path against a given directory, `GitWorkspaceStoreTests` and `RepositoryMirrorTests`, which build mirrors and workspaces from a `TempRepo` below a temporary data root, `GitWorkspaceGitTests` and `WorkspaceGitTrustTests`, which commit, scan and push those workspaces, `GitHarnessTests`, which stamp and read a harness folder inside a `TempRepo`, and `GitConfigCommitAuthorTests`, which read the identity from the config of a `TempRepo` |
-| `Adapters/Postgres` | `src/Cade.Adapters.Postgres`. `PostgresModuleTests` checks the module extension and `NamesTests` checks the name maps, and neither needs a database. `PostgresSchemaMigratorTests`, `PostgresConnectionTests`, `PostgresTaskQueueTests`, `MergeStateTests`, `OutboxDispatcherTests`, `PostgresRepositoryLockTests` and `PostgresRunRecordStoreTests` run against `cade-postgres` and carry the Postgres trait, see [Database](database.md#tests), [Task queue](task-queue.md#tests) and [Outbox](outbox.md#tests) |
+| `Adapters/Local` | `src/Cade.Adapters.Local`. It holds `SecretsFileStoreTests`, which read secrets files from a temporary directory, one of them unreadable, `FileRunOutputStoreTests`, which write a run directory below a temporary directory, `FileHandoffStoreTests`, which create the handoff folder there, read `handoff.md` and read null when a link, a folder, a named pipe (writable or read-only), a socket, an empty file or an unreadable file is in its place, `FileRunRecordStoreTests`, which write `record.json` there and read it back as JSON, `StorageLayoutTests`, which resolves paths from a fake environment, `HarnessOptionsTests`, which resolves a relative harness path against a given directory, `GitWorkspaceStoreTests` and `RepositoryMirrorTests`, which build mirrors and workspaces from a `TempRepo` below a temporary data root, `GitWorkspaceGitTests`, `CommitComparerTests` and `WorkspaceGitTrustTests`, which commit, scan, compare and push those workspaces, `GitHarnessTests`, which stamp and read a harness folder, its templates and its review skill inside a `TempRepo`, `ProjectFilesTests`, which write `verifiers.json` and `sidecars.json` there and read them through `GitHarness`, and `GitConfigCommitAuthorTests`, which read the identity from the config of a `TempRepo` |
+| `Adapters/Postgres` | `src/Cade.Adapters.Postgres`. `PostgresModuleTests` checks the module extension, `NamesTests` checks the name maps and `RunResultCodecTests` checks the result documents. None of them needs a database. `PostgresSchemaMigratorTests`, `PostgresConnectionTests`, `PostgresTaskQueueTests`, `MergeStateTests`, `OutboxDispatcherTests`, `PostgresRepositoryLockTests`, `PostgresRunRecordStoreTests` and `PostgresRunResultStoreTests` run against `cade-postgres` and carry the Postgres trait, see [Database](database.md#tests), [Task queue](task-queue.md#tests) and [Outbox](outbox.md#tests) |
 | `Worker` | `src/Cade.Worker`. It holds `TaskFileTests`, `CommandArgumentsTests`, `CommandLineTests`, `OptionsValidationTests`, `CompositionTests` and `WorkerServiceCollectionExtensionsTests`. `WorkerHostTests` starts the real worker loops against `cade-postgres`, and `QueueCommandLineTests` runs the three commands against it, and both carry the Postgres trait, see [Worker](worker.md#tests). One case of `OptionsValidationTests` also carries it |
-| `Shared` | It holds `SharedValuesTests` and `SecretsParsingAgreementTests`. The second one writes 150 generated secrets files from a fixed seed, runs `read_secret` and `repeated_secret_key` of `scripts/lib/secrets.sh` on them in one `bash` process (it needs `bash` and `base64`), and compares each result, the line numbers of a repeated key included, with `SecretsFileParser` and `SecretsFileStore`. It leaves out a lone carriage return inside a line and whitespace outside ASCII |
+| `Shared` | It holds `SharedValuesTests`, `HarnessTemplatesTests`, `SecretsParsingAgreementTests` and `CadeCheckTests`. `CadeCheckTests` carries the Docker trait. It copies `harness/bin/cade-check` and a `verifiers.json` written per test into a temporary harness folder, runs the script in a `cade/fake-claude:test` container on a run network through `SandboxSession` and checks the output lines, the exit codes, the kill of a timed out check with its children, a check that ends while a child holds its output and the kill of the running check on `SIGTERM`. `HarnessTemplatesTests` reads the real `harness/` folder through `GitHarness`, renders each of the three templates with sample values and checks that the task and fix templates name the handoff file and `cade-check`, that the review template has no `/workspace` and that the Claushh instructions point at `cade-check`. `SecretsParsingAgreementTests` writes 150 generated secrets files from a fixed seed, runs `read_secret` and `repeated_secret_key` of `scripts/lib/secrets.sh` on them in one `bash` process (it needs `bash` and `base64`), and compares each result, the line numbers of a repeated key included, with `SecretsFileParser` and `SecretsFileStore`. It leaves out a lone carriage return inside a line and whitespace outside ASCII |
 | `Architecture` | no worker code. It holds the solution rules, see below |
 
 ### Cancellation tokens
@@ -69,15 +69,17 @@ Docker tests start real containers. They never pull an image, because Docker.Dot
 |---|---|
 | Image `cade/sandbox:2.1.340` | `scripts/build-sandbox-image.sh` |
 | Image `alpine:3.25.0` | `scripts/build-test-images.sh` |
+| Image `curlimages/curl:8.24.0` | `scripts/build-test-images.sh` |
+| Image `postgres:17.11` | `docker compose -f deploy/compose.yaml up -d --wait`, because the service `cade-postgres` pulls it |
 | Image `cade/fake-claude:test` | `scripts/build-test-images.sh`, which needs `cade/sandbox:2.1.340` first |
-| Network `cade-sandbox` | `docker compose -f deploy/compose.yaml up -d --wait` |
+| Container `cade-proxy`, for the run networks of the Docker tests | `docker compose -f deploy/compose.yaml up -d --wait` |
 
 Every Docker test calls `DockerTestEnvironment.Require(...)`, which lists the images it uses. A scenario test calls it
 through `RunScenario.RunTaskAsync`, and a pipeline test through `RunScenario.Services`. `Require`
-inspects each image and the network `cade-sandbox`. When one is missing it throws an `InvalidOperationException`
-that names the script above that creates it. An image whose name starts with `cade/sandbox` points to
-`scripts/build-sandbox-image.sh`, any other image to `scripts/build-test-images.sh`, and the network to the
-compose command.
+inspects each image and the container `cade-proxy`. When an image or the container is missing, or the container is not
+running, it throws an `InvalidOperationException` that names the script or command above that fixes it. An image whose
+name starts with `cade/sandbox` points to `scripts/build-sandbox-image.sh`, `postgres:17.11` and the proxy container to
+the compose command, and any other image to `scripts/build-test-images.sh`.
 
 ### What the Postgres tests need
 
@@ -90,15 +92,17 @@ ends. When the password file does not exist it throws an `InvalidOperationExcept
 `docker compose -f deploy/compose.yaml up -d --wait`. A wrong password is not turned into either message, and the
 `PostgresException` with state `28P01` reaches the test.
 
-The image `curlimages/curl:8.24.0` is not used by any Docker test. Only `scripts/check-egress.sh` needs it. That script
-pulls the image when it is missing, and `scripts/build-test-images.sh` also pulls it.
+`RunNetworkTests` uses the curl image for its probes, and `scripts/check-egress.sh` needs it too. That script pulls the
+image when it is missing, and `scripts/build-test-images.sh` also pulls it.
 
 ### Support classes
 
 | Class | Purpose |
 |---|---|
-| `DockerTestEnvironment` | Checks the images and the network, see above |
-| `TestImages` | The constants `Sandbox`, `FakeClaude` and `Alpine`. Every Docker test names an image through them and never spells the image string |
+| `DockerTestEnvironment` | Checks the images and the proxy container, see above. `ProxyContainer` is the name `cade-proxy` that the run network tests and the command line fixtures set |
+| `TestImages` | The constants `Sandbox`, `FakeClaude`, `Alpine`, `Curl` and `Postgres`. Every Docker test names an image through them and never spells the image string |
+| `NetworkProbe` | Runs one container `cade-probe-<guid>` with the label `cade.role=probe` on a run network, with no proxy variables. `RunAsync` waits for it, removes it and returns the exit code and the stdout. `StartAsync` returns the running probe, which removes itself on dispose and reports its address on a network |
+| `TestRunNetwork` | Creates a run network for a fresh run id through a real `DockerSandboxRuntime` and removes it on dispose. `NewRuntime` and `NewName` build a runtime with a given proxy container and a fresh network name |
 | `RepositoryRoot` | `Path` is the folder that holds `Cade.slnx`, found by walking up from `AppContext.BaseDirectory`. It throws an `InvalidOperationException` when no parent holds that file |
 | `TempRepo` | A git repository whose `HEAD` points at `main`, used as a source for the mirror and workspace tests. `TempRepo.Create()` makes one commit (`README.md`) and `TempRepo.Create(bare: true)` makes a repository with no commit. `Commit` and `CreateBranch` add more |
 | `HostIds` | `Uid` and `Gid` of the test process, read from `/proc/self/status`, for tests that compare them with the user inside the sandbox image |
@@ -106,19 +110,26 @@ pulls the image when it is missing, and `scripts/build-test-images.sh` also pull
 | `TestStorage` | Builds a `StorageLayout` under a data root, a `WorkspaceRequest` for a source repository and a ready `Workspace` through `GitWorkspaceStore`, for the tests that need a workspace |
 | `PostgresTestDatabase` | A fresh migrated database on `cade-postgres` for one test, see above. `DataSource` is built through `PostgresDataSourceFactory.Create`, so Dapper maps underscored column names whichever test runs first. `CreateAsync(migrate: false)` leaves the database empty for the migrator tests, and `ConnectionString` names the database for a host that is built from settings |
 | `TempDir` | A directory `cade-test-<guid>` in the system temp directory, deleted on `Dispose` |
-| `SpyRuntime` | An `ISandboxRuntime` named `spy`. It records the name of every call and throws `InvalidOperationException` on each one, except `ResolveImageAsync`, which returns the image id `sha256:spy` and is not counted as a start, and `RemoveAllAsync`, which returns `RemovableSandboxes` (0 unless a test sets it). `StartCalls` counts the starts, so a test proves that no container was started |
+| `SpyRuntime` | An `ISandboxRuntime` named `spy`. It records the name of every call and throws `InvalidOperationException` on each one, except `ResolveImageAsync`, which returns the image id `sha256:spy` and is not counted as a start, `RemoveAllAsync`, which returns `RemovableSandboxes` (0 unless a test sets it), and `RemoveAllNetworksAsync`, which returns `RemovableNetworks` (0 unless a test sets it). `StartCalls` counts the starts, so a test proves that no container was started |
 | `FixedCommitAuthor` | An `ICommitAuthorSource` that returns the `CommitAuthor` given to its constructor, so `RunScenario` needs no git config |
-| `SampleRun` | Builds a `RunIdentity`, a `RunProvenance`, an `AgentTelemetry`, a `RunResult` and a `RunRecord` with fixed values, so the record and pull request body tests share one sample run. `Record` takes an outcome and the errors, and its default outcome is `Committed`. `Report` wraps a record in a `RunReport` with or without an agent result and a record location. `Task`, `Workspace`, `NewRun` and `Prepared` build the inputs of a run for the entity, pipeline and provenance tests |
+| `SampleRun` | Builds a `RunIdentity`, a `RunProvenance`, an `AgentTelemetry`, a `RunResult` and a `RunRecord` with fixed values, so the record and pull request body tests share one sample run. `Record` takes an outcome and the errors, and its default outcome is `Committed`. `Report` wraps a record in a `RunReport` with or without an agent result and a record location. `Task`, `Workspace`, `NewRun` and `Prepared` build the inputs of a run for the entity, pipeline and provenance tests. `VerifiersJson` is the sample `verifiers.json` that the harness repositories of `RunScenario` and `CommandLineFixture` commit, and `Verification()` is the `ProjectVerification` that `Prepared` carries, with no sidecars |
 | `ScriptedSandboxRuntime` | An `ISandboxRuntime` named `scripted` that plays a scenario of `fake-claude.sh` in process, see [Run scenarios](#run-scenarios) |
+| `CommittedWorkspace` | `CreateAsync(services, file, content, ct)` creates a workspace of `test/sample` through the `IWorkspaceStore` of a `RunScenario`, writes the file and commits it through `IWorkspaceGit`. It returns the workspace and the commit, for the tests of `VerifierRunner` |
+| `LadderSamples` | Builds a `FileChange`, a `CheckResult` and a `LadderEvidence` with defaults, for the tests of the ladder rungs. The evidence carries `SampleRun.Task()` and `SampleRun.Verification()` unless a test gives its own `task` or `project`, and the pending scenario text at the base and at the head when a test gives `pendingAtBase` and `pendingAtHead` |
 | `CapturingLogger<T>` | An `ILogger<T>` that keeps the level and the formatted message of every entry in `Entries`, for a test that checks what was logged |
 | `CommandLineFixture` | The driver of the command line tests, see [Command line](#command-line) |
 | `RunScenario`, `ScenarioResult`, `WorkspaceState` | The driver of the run scenarios, see [Run scenarios](#run-scenarios) |
 | `PipelineFixture` | The driver of the task pipeline tests, see [Task pipeline](#task-pipeline) |
 | `FakeRepositoryHost` | An `IRepositoryHost` over a remote path given to its constructor. `CloneUrl` and `PushTarget` return that path with no credentials. It keeps its open pull requests by head and base. `FindOpenPullRequestAsync` returns the open pull request of the draft, or `null`. `CreatePullRequestAsync` keeps the draft in `Created` and the GitHub token it received in `CreateTokens`, numbers the pull requests from 1, returns `https://example.invalid/pr/<n>` and opens it with the body of the draft. `UpdatePullRequestBodyAsync` replaces the body and adds the number and the new body to `Updated`. `BodyOf(head)` returns the body of the open pull request of an agent branch. A test needs no GitHub |
 
-Every Docker test that starts a container names `cade-run-<run id>`, which `SandboxName.For` builds. The run id is
-`<task id>-<UTC yyyyMMddHHmmss>`. The task id is `t<guid>` in `DockerSandboxRuntimeTests`, `r<guid>` in
-`AgentRunnerTests`, the id of the task file in `RunScenarioDockerTests` and `pipeline-docker` in `TaskPipelineDockerTests`. `DockerSandboxRuntimeTests` removes its
+Every Docker test that starts a container names it after its run id. An agent container is `cade-run-<run id>` from
+`SandboxName.For`, a check container is `cade-run-<run id>-check-<name>` from `SandboxName.ForCheck` and a sidecar
+container is `cade-run-<run id>-sidecar-<name>` from `SandboxName.ForSidecar`, which `Checks_reach_the_sidecar` starts. The
+run id of an agent run is `<task id>-<UTC yyyyMMddHHmmss>`. The task id is `t<guid>` in `DockerSandboxRuntimeTests`, `r<guid>`
+in `AgentRunnerTests`, the id of the task file in `RunScenarioDockerTests` and `pipeline-docker` in
+`TaskPipelineDockerTests`. `VerifierRunnerDockerTests` runs verifier runs of the task `t1` from `SampleRun.Task()`, whose
+ids end in `-verify-1` (`<task id>-<UTC yyyyMMddHHmmss>-verify-<n>`), and `SandboxSession` removes their check containers.
+`DockerSandboxRuntimeTests` removes its
 container in a `finally` block, so a failed assertion leaves nothing behind. In `AgentRunnerTests` and
 `RunScenarioDockerTests`, `SandboxSession` removes the container itself.
 
@@ -163,17 +174,22 @@ set.
 | Test | What it compares |
 |---|---|
 | `Appsettings_image_is_the_shared_name_and_claude_version` | `Cade:Sandbox:Image` in `src/Cade.Worker/appsettings.json` with `SANDBOX_IMAGE_NAME` and `CLAUDE_CODE_VERSION` joined by a colon |
-| `Appsettings_network_and_proxy_are_the_shared_values` | `Cade:Docker:Network` and `Cade:Docker:ProxyUrl` with `SANDBOX_NETWORK` and `PROXY_URL`, and `DockerTestEnvironment.SandboxNetwork` with `SANDBOX_NETWORK` |
-| `Test_images_are_the_shared_values` | the three `TestImages` constants with the sandbox image, `FAKE_CLAUDE_IMAGE` and `ALPINE_IMAGE` |
-| `Compose_defines_the_shared_network_and_bridge` | `deploy/compose.yaml` must contain the lines `name: <SANDBOX_NETWORK>` and `com.docker.network.bridge.name: <SANDBOX_BRIDGE>` |
+| `Appsettings_proxy_is_the_shared_value` | `Cade:Docker:ProxyUrl` with `PROXY_URL`, and `Cade:Docker:ProxyContainer` and `DockerTestEnvironment.ProxyContainer` with `PROXY_CONTAINER` |
+| `Test_images_are_the_shared_values` | the five `TestImages` constants with the sandbox image, `FAKE_CLAUDE_IMAGE`, `ALPINE_IMAGE`, `CURL_IMAGE` and `POSTGRES_IMAGE` |
+| `Compose_names_the_shared_proxy_container` | `deploy/compose.yaml` must contain the line `container_name: <PROXY_CONTAINER>` and no `cade-sandbox` |
+| `Probe_network_is_created_like_a_run_network` | `scripts/lib/docker.sh` must contain `--driver bridge`, `--internal`, the gateway option of `DockerRunNetworks` with its value and `--label "$ROLE_LABEL=$RUN_NETWORK_ROLE"`, and `RUN_NETWORK_ROLE` and `ROLE_LABEL` must equal `DockerRunNetworks.Role` and `DockerContainerFactory.RoleLabel` |
+| `Tmux_is_pinned_with_its_checksum` | `TMUX_VERSION` in `deploy/cade.env` looks like a tmux release, `TMUX_SHA256` is 64 lowercase hex digits and both names are in the key list of `scripts/lib/common.sh` |
+| `Every_image_stage_uses_one_base` | every `FROM` line of `harness/image/Dockerfile` names `mcr.microsoft.com/dotnet/sdk:10.0-resolute` |
 | `Compose_uses_the_shared_postgres_image` | `deploy/compose.yaml` must contain the line `image: <POSTGRES_IMAGE>` |
+| `Claushh_verification_files_are_valid` | `harness/projects/claushh/verifiers.json` and `sidecars.json` read through `GitHarness` give the four check names, no architecture checks, no specification and one sidecar with the variable `CLAUSHH_TEST_DATABASE` |
+| `Claushh_sidecar_uses_the_shared_postgres_image` | the image of the Claushh sidecar in `harness/projects/claushh/sidecars.json` with `POSTGRES_IMAGE` |
 | `Composed_host_registers_the_shared_secret_keys` | the keys of the `RequiredSecret` registrations of a host composed with the module extensions with `CADE_SECRET_KEYS` |
 
 ### Command line
 
 `CommandLineFixture` builds a content root with a valid nested `appsettings.json` whose paths point into temporary
 directories, a secrets file, a database password file with a fake password, a task file, a harness repository and a bare
-remote that holds `main`. The connection string points at a database that does not exist, so the tests that stay away
+remote that holds `main`. The harness repository holds the project instructions, `verifiers.json`, the three prompt templates and the review skill of `test/sample`, and `WriteHarnessFile` replaces a file of it on disk. The connection string points at a database that does not exist, so the tests that stay away
 from the database never connect. `UseDatabase` points it at a `PostgresTestDatabase` and at the real password file. `Set` changes one
 key of the settings file and `WriteAppsettings` replaces the whole file, so a test never sets an environment variable.
 The console logger is switched off in that file, so the test output stays clean. `RunAsync(args, replace)` builds the
@@ -186,24 +202,26 @@ the exit code and the text of stdout and stderr.
 | Class | What it covers |
 |---|---|
 | `CommandArgumentsTests` | the three commands, the options of `enqueue` in any order with the priority defaulting to 0 and rejected when it is not an integer, and no command, a wrong command, the removed one-shot command, a missing, a repeated and an unknown option and an extra argument |
-| `CommandLineTests` | exit 2 with the usage line, also with a malformed `appsettings.json`, exit 3 for a malformed or unreadable file, a retired key, every retired key at once, a value that cannot be converted, a missing task file with one stderr line and no stack trace, an invalid task, task title or repository with nothing started, the console logger on stderr with log scopes, the two configuration sources, which must be the only ones, and the console lifetime. None of them needs a database |
-| `QueueCommandLineTests` | `enqueue` printing `queued` and then `already exists`, storing the priority, refusing an unknown dependency and a missing harness file or prompt template with nothing inserted, `retry` for each of its three answers, and `worker` migrating an empty database, stopping on request and exiting with 3 when its startup sweep fails. It uses a database of its own for each test |
+| `CommandLineTests` | exit 2 with the usage line, also with a malformed `appsettings.json`, exit 3 for a malformed or unreadable file, a retired key, a removed network key, every retired key at once, a value that cannot be converted, a missing task file with one stderr line and no stack trace, an invalid task, task title or repository with nothing started, the console logger on stderr with log scopes, the two configuration sources, which must be the only ones, and the console lifetime. None of them needs a database |
+| `QueueCommandLineTests` | `enqueue` printing `queued` and then `already exists`, storing the priority, refusing an unknown dependency, a missing harness file, prompt template or review skill and an invalid `verifiers.json` with nothing inserted, `retry` for each of its three answers, and `worker` migrating an empty database, stopping on request and exiting with 3 when its startup sweep fails. It uses a database of its own for each test |
 | `OptionsValidationTests` | one row for each validation rule, which exits with 3 and names the key, a case that prints only the message under the shipped log levels, a case with several bad values, and a valid configuration that starts against a test database |
 | `CompositionTests` | every port resolves from the module extensions including the Postgres ones, the worker loops are registered only for the command `worker`, and `AddGitWorkspaces` without `AddFileStorage` fails at composition |
 
 ### Fake Claude
 
 `AgentRunnerTests` and `RunScenarioDockerTests` run the agent against `cade/fake-claude:test`, so they use no real
-token and make no outbound calls. The containers still join the network `cade-sandbox`. The image is built by
+token and make no outbound calls. Each container joins the run network of its run. The image is built by
 `scripts/build-test-images.sh` from `tests/Cade.Tests/FakeClaude/`.
 
 The `Dockerfile` starts `FROM ${SANDBOX_IMAGE}`, and the build script passes `SANDBOX_IMAGE` as a build argument, so
-the fake agent runs in the same environment as the real one. It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the two scenario
+the fake agent runs in the same environment as the real one. It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the three scenario
 files in `/opt/fake-claude/`. The script that builds the image checks first that `cade/sandbox:2.1.340` exists and
 exits with `run scripts/build-sandbox-image.sh first` when it does not. It builds with `--pull=false`, because the
 `cade` namespace on Docker Hub belongs to someone else and a missing local image must never be pulled.
 
-`fake-claude.sh` records what it received and then plays a scenario.
+`fake-claude.sh` first looks for `--json-schema` among its arguments. A run that asks for a verdict is a review run, which
+has no workspace, so the script then prints `review-approve.jsonl` and exits 0 before it touches `/workspace`. Every other
+call records what it received and then plays a scenario.
 
 | File in `/workspace/.git/cade-fake/` | Content |
 |---|---|
@@ -227,6 +245,10 @@ base commit, so it never counts as a change.
 | `fail` | Prints `failure.jsonl` and exits 1 |
 | `hang` | Prints the first line of `success.jsonl` and then sleeps for an hour |
 
+`review-approve.jsonl` is the recording of a real review run, with the verdict `approve`. `review-changes.jsonl` is the same
+recording with the verdict `request_changes` and the reason `Add the missing test for the empty list`, and `review-none.jsonl` is the same recording with no `structured_output`.
+Only the first is copied into the image. The other two are read by `ScriptedSandboxRuntime`.
+
 `success.jsonl` has five lines, which are an init line, an assistant line with one `tool_use`, a line of plain text
 that is not JSON, an assistant line with text and a successful result. `failure.jsonl` has the init line and a
 result with `is_error` `true` and subtype `error_during_execution`. Any other scenario name makes the script exit
@@ -249,8 +271,8 @@ Assert.Equal(RunOutcome.NoChanges, run.Outcome);
 Assert.Equal(WorkspaceState.Deleted, run.Workspace);
 ```
 
-`RunScenario` holds the setup. It creates a harness repository with the prompt template and the project instructions
-of `test/sample`, a secrets file with the two test tokens, the task `update-readme-file`, a data root, a seed
+`RunScenario` holds the setup. It creates a harness repository with the three prompt templates, the project instructions, the review skill and `verifiers.json`
+of `test/sample`, a secrets file with the two test tokens, in Docker a committed copy of `harness/bin/cade-check`, the task `update-readme-file`, a data root, a seed
 repository and a bare remote that receives its `main`. The clock is a `FixedClock`. `RunTaskAsync` registers the
 module extensions of `Program.cs` in a `ServiceCollection` over an in-memory configuration with the same keys as
 `appsettings.json`. It then replaces the commit author source, the repository host and, in process, the sandbox
@@ -265,24 +287,36 @@ is a copy of the one in `Program.cs`, so a new module needs a line in both.
 | `WorkspaceCannotBeCreated`, `WorkspaceCannotBeArchived`, `WorkspaceCannotBeDeleted`, `GitDirectoryCannotBeDeleted` | The real `IWorkspaceStore` is wrapped in a decorator that fails only `CreateAsync`, `Retain`, `Discard` or `Release` with the given message. A failed `Retain` returns a `RetainedWorkspace` with that `Failure` and leaves the folder |
 | `CancelledAfterTheWorkspaceIsCreated` | The same decorator cancels the token source of the run right after `CreateAsync` returns, so the run is cancelled between two steps |
 | `ConfigureServices(configure)` | An action that runs last when the service provider is built, after every override of the scenario. `PipelineFixture` uses it to add the Postgres module and the test database |
-| `Services` | The service provider. It publishes the seed repository and builds the provider once, and in Docker it checks the image and the network first |
+| `Services` | The service provider. It publishes the seed repository and builds the provider once, and in Docker it checks the image and the proxy container first |
 | `GitDirectoryOf(run)`, `RunDirectoryOf(run)`, `WorkspaceStateOf(run)` | The path of the git directory and of the run directory of a run id, and whether its workspace is deleted, archived or still on disk |
-| `WithRuntime`, `WithSecrets`, `ForRepository`, `GitIdentityIsMissing` | Used by `RunPreparationTests` to swap in `SpyRuntime`, write another secrets file, ask for another repository or make the commit author source throw `InvalidInputException` with the given message |
+| `WithRuntime`, `WithSecrets`, `ForRepository`, `GitIdentityIsMissing`, `WithHarnessFile` | Used by `RunPreparationTests` to swap in `SpyRuntime`, write another secrets file, ask for another repository, make the commit author source throw `InvalidInputException` with the given message or commit another content for a file of the harness repository |
+| `WithVerifiers(json)` | Commits another `verifiers.json` for the sample project. Only `TaskPipelineTests` use it, through `PipelineFixture` |
 | `Host`, `Sandbox`, `Remote` | `FakeRepositoryHost`, the `ScriptedSandboxRuntime` (`null` in Docker) and the bare remote |
 | `SavedRecord`, `SavedRecordLocation` | The `RunRecord` and the path that `IRunRecordStore.SaveAsync` received and returned |
-| `ScenarioResult` | The outcome, the record as read back from `record.json`, a `WorkspaceState` of `Deleted`, `Archived` or `StillOnDisk`, and whether the remote has `agent/<task id>` |
+| `RunAsync(request)`, `FixRequest(head, failure, handoff, sequence)`, `ReviewRequest(commit, diff, handoff, sequence)` | `RunAsync` runs any `RunRequest` through the same services. `RunTaskAsync` is `RunAsync` of an implement request. The other two build a fix request that continues from the workspace and commit of an earlier `ScenarioResult`, and a review request |
+| `ScenarioResult` | The `RunReport`, the outcome, the record as read back from `record.json`, a `WorkspaceState` of `Deleted`, `Archived` or `StillOnDisk`, and whether the remote has `agent/<task id>` |
 
-`ScriptedSandboxRuntime(scenario)` plays the scenarios of `FakeClaude/fake-claude.sh` without a container. It writes
+The source repository of every scenario also holds `tests/a.test` with the line `Assert.True(x)`, which the scenario `delete-test` removes.
+
+`ScriptedSandboxRuntime(scenario)` plays the scenarios of `FakeClaude/fake-claude.sh` without a container. `Then(scenario)`
+queues another one. Agent sandboxes take the queued scenarios in order and the last one repeats. A sandbox whose command holds
+`--json-schema` takes the queued `review-` scenarios the same way and answers `review-approve` when none is queued, so a
+pipeline with the default scenario gets an approving verdict. The scenarios `fix-success` (appends a line with a counter
+to `fix-change.txt` and writes a handoff, so every round changes the tree), `two-files` (writes `a.txt` and `b.txt`) and
+`delete-test` (deletes `tests/a.test`) and `binary-pending` (writes a binary `pending.txt`) exist only here, and `review-approve`, `review-changes` and `review-none` print the
+file of the same name. The scenario `review-leak` prints `review-changes.jsonl` with a first reason of 190 characters, a space
+and the text of the property `LeakedSecret`, so a secret crosses character 200 of the reason. Only a review scenario runs without a workspace. An agent scenario whose spec has no workspace throws `InvalidOperationException`. An agent scenario writes
 the same files into the workspace of the spec, `fake-change.txt` for `success` and `leak.txt` with the Claude token
 from the command environment for `leak`, and it yields the lines of `FakeClaude/success.jsonl` or `failure.jsonl`,
 which it reads through `RepositoryRoot`. It returns exit code 0, or 1 for `fail`. For `hang` it yields the first line,
 completes `FirstLineSent` and then waits until its token is cancelled. `Started` lists the container names it was asked to
-start and `Removed` lists those it was asked to remove. `RemoveAllAsync` removes nothing and returns 0. The scenario names are a copy of the script, so a new scenario in `fake-claude.sh` needs a case in this
+start, `StartedSpecs` the specs, and `Removed` the names it was asked to remove. `NetworkRemovalFailure`, when set, makes
+`RemoveNetworkAsync` throw, and `RemoveNetworkAsync` throws `OperationCanceledException` for a cancelled token. `Events` holds both in order as `start <name>` and `remove <name>`, together with `create-network <name>` and `remove-network <name>` for the run networks. `StartedSidecars` lists the `SidecarSpec` of every sidecar it started, and `StartSidecarAsync` adds the event `start-sidecar <name>`. `FailingSidecar`, when set to an alias, makes that sidecar throw `InvalidOperationException`. `HangingSidecar` makes a sidecar wait until its token is cancelled. `SidecarRemovalFailure`, when set, makes `RemoveAsync` throw for the name of a sidecar. A spec with the role `Verifier` is not a scenario. The runtime adds it to `VerifierSpecs` and to `Events` as `start <name>`, and writes nothing into its workspace. `Check(name, passes)` scripts a check with one `ScriptedCheck(ExitCode, Lines)` for each pass, counted per name and with the last one repeating. Its lines are stdout lines. A check that is not scripted exits 0 with `ok <name> (0 s)`. `FailingCheck`, when set to a check name, makes the start of that check throw `InvalidOperationException`. `RemoveAllAsync` and `RemoveAllNetworksAsync` remove nothing and return 0. The runtime guards its lists and dictionaries with one lock, because two queue slots of `WorkerHostTests` start sandboxes and checks at the same time. The scenario names are a copy of the script, so a new scenario in `fake-claude.sh` needs a case in this
 class.
 
 To add a scenario, add a method to `RunScenario` that changes one thing of the world, write the test in
 `RunScenarioTests` with the usual three parts and name it as a sentence. A scenario that needs a new agent behavior
-needs a case in `fake-claude.sh` and in `ScriptedSandboxRuntime`. `RunScenarioDockerTests` runs four of the same cases
+needs a case in `fake-claude.sh` and in `ScriptedSandboxRuntime`. `RunScenarioDockerTests` runs four of the same cases and a review run
 against the real container.
 
 ### Task pipeline
@@ -296,7 +330,7 @@ database-free.
 
 `EnqueueAsync` inserts a task of the scenario's task file under a slug the test chooses and `ClaimAsync` claims it as
 `w1`. `Pipeline` is the composed `TaskPipeline`. `ActionsAsync` reads the outbox rows back through `OutboxPayloadCodec`.
-`Scalar` and `Execute` run SQL against the test database. `DisposeAsync` disposes the scenario before the database. A
+`WithVerifiers(json)` forwards to the scenario and must run before the first call that builds the services, such as `EnqueueAsync`. `FixRunIdOf(slug, sequence)` gives the id of a fix run. `Scalar` and `Execute` run SQL against the test database. `DisposeAsync` disposes the scenario before the database. A
 test passes its own services action to change a part, for example to decorate `IRunRecordStore` or to replace the
 `ITaskStep` list.
 
@@ -319,8 +353,8 @@ the same slug would start the same container name in Docker.
 | `scripts/verify-sandbox-image.sh` | runs the checks on the image, such as the managed settings and the push hook |
 | `scripts/build-test-images.sh` | pulls `alpine` and `curl`, then builds `cade/fake-claude:test` from the sandbox image |
 | write `~/.config/cade/postgres.env` | a random `POSTGRES_PASSWORD` from `openssl rand -hex 24` with mode 600, which compose and the Postgres tests read |
-| `docker compose -f deploy/compose.yaml up -d --wait` | starts the proxy and the database, creates the network `cade-sandbox` and returns when both are healthy |
-| `scripts/check-egress.sh` | checks that the sandbox network reaches only the allowlisted hosts |
+| `docker compose -f deploy/compose.yaml up -d --wait` | starts the proxy and the database and returns when both are healthy |
+| `scripts/check-egress.sh` | creates a probe run network and checks that it reaches only the allowlisted hosts |
 | `dotnet test` | runs every test, the Docker tests included |
 
 Both actions are pinned by commit SHA, with the tag in a trailing comment. A tag can be moved to other code, a SHA cannot.

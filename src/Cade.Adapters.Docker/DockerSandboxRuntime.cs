@@ -10,6 +10,13 @@ namespace Cade.Adapters.Docker;
 
 internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<DockerSandboxOptions> options) : ISandboxRuntime
 {
+    private const string HealthyStatus = "healthy";
+    private const string UnhealthyStatus = "unhealthy";
+
+    private static readonly TimeSpan HealthPollInterval = TimeSpan.FromMilliseconds(500);
+
+    private static readonly ContainerRemoveParameters RemoveParameters = new() { Force = true, RemoveVolumes = true };
+
     public string Name => "docker";
 
     public async Task<SandboxImage> ResolveImageAsync(ImageReference image, CancellationToken ct)
@@ -32,6 +39,27 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
         try
         {
             await docker.Containers.StartContainerAsync(spec.Name.Value, new ContainerStartParameters(), ct);
+        }
+        catch
+        {
+            await RemoveAsync(spec.Name, CancellationToken.None);
+            throw;
+        }
+    }
+
+    public async Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct)
+    {
+        try
+        {
+            await docker.Containers.CreateContainerAsync(DockerSidecarFactory.Create(spec), ct);
+            await docker.Containers.StartContainerAsync(spec.Name.Value, new ContainerStartParameters(), ct);
+            await WaitUntilHealthyAsync(spec, ct);
+        }
+        catch (DockerImageNotFoundException exception)
+        {
+            await RemoveAsync(spec.Name, CancellationToken.None);
+            throw new InvalidInputException(
+                $"Sidecar image '{spec.Image.Value}' is not on this machine. Run docker pull {spec.Image.Value}.", exception);
         }
         catch
         {
@@ -63,7 +91,7 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
     {
         try
         {
-            await docker.Containers.RemoveContainerAsync(name.Value, new ContainerRemoveParameters { Force = true }, ct);
+            await docker.Containers.RemoveContainerAsync(name.Value, RemoveParameters, ct);
         }
         catch (DockerContainerNotFoundException)
         {
@@ -72,27 +100,129 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
 
     public async Task<int> RemoveAllAsync(CancellationToken ct)
     {
-        var sandboxes = await docker.Containers.ListContainersAsync(
-            new ContainersListParameters { All = true, Filters = SandboxFilter() }, ct);
         var removed = 0;
-        foreach (var sandbox in sandboxes)
+        foreach (var filters in ContainerFilters())
         {
-            try
+            var containers = await docker.Containers.ListContainersAsync(
+                new ContainersListParameters { All = true, Filters = filters }, ct);
+            foreach (var container in containers)
             {
-                await docker.Containers.RemoveContainerAsync(sandbox.ID, new ContainerRemoveParameters { Force = true }, ct);
-                removed++;
-            }
-            catch (DockerContainerNotFoundException)
-            {
+                try
+                {
+                    await docker.Containers.RemoveContainerAsync(container.ID, RemoveParameters, ct);
+                    removed++;
+                }
+                catch (DockerContainerNotFoundException)
+                {
+                }
             }
         }
 
         return removed;
     }
 
-    internal static IDictionary<string, IDictionary<string, bool>> SandboxFilter() =>
+    public async Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct)
+    {
+        await docker.Networks.CreateNetworkAsync(DockerRunNetworks.CreateParameters(network), ct);
+        try
+        {
+            await docker.Networks.ConnectNetworkAsync(
+                network.Value, new NetworkConnectParameters { Container = options.Value.ProxyContainer }, ct);
+        }
+        catch (DockerApiException exception)
+        {
+            await DeleteNetworkAsync(network.Value, CancellationToken.None);
+            throw new InvalidInputException(
+                $"The egress proxy container '{options.Value.ProxyContainer}' could not join run network '{network.Value}'. "
+                + "Start it with docker compose -f deploy/compose.yaml up -d --wait.",
+                exception);
+        }
+        catch
+        {
+            await DeleteNetworkAsync(network.Value, CancellationToken.None);
+            throw;
+        }
+    }
+
+    public async Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct) =>
+        await DeleteNetworkAsync(network.Value, ct);
+
+    public async Task<int> RemoveAllNetworksAsync(CancellationToken ct)
+    {
+        var networks = await docker.Networks.ListNetworksAsync(DockerRunNetworks.Filter(), ct);
+        var removed = 0;
+        foreach (var network in networks)
+        {
+            if (await DeleteNetworkAsync(network.Name, ct))
+            {
+                removed++;
+            }
+        }
+
+        return removed;
+    }
+
+    private async Task WaitUntilHealthyAsync(SidecarSpec spec, CancellationToken ct)
+    {
+        while (true)
+        {
+            var inspected = await docker.Containers.InspectContainerAsync(spec.Name.Value, ct);
+            var state = inspected.State ?? throw new InvalidOperationException($"Sidecar {spec.Alias} has no state.");
+            var health = state.Health?.Status;
+            if (health == HealthyStatus)
+            {
+                return;
+            }
+
+            if (!state.Running)
+            {
+                throw NotReady(spec, $"{state.Status} with exit code {state.ExitCode}");
+            }
+
+            if (health == UnhealthyStatus)
+            {
+                throw NotReady(spec, UnhealthyStatus);
+            }
+
+            await Task.Delay(HealthPollInterval, ct);
+        }
+    }
+
+    private static InvalidOperationException NotReady(SidecarSpec spec, string state) =>
+        new($"Sidecar {spec.Alias} did not become ready: {state}");
+
+    private async Task<bool> DeleteNetworkAsync(string network, CancellationToken ct)
+    {
+        try
+        {
+            await docker.Networks.DisconnectNetworkAsync(
+                network, new NetworkDisconnectParameters { Container = options.Value.ProxyContainer, Force = true }, ct);
+        }
+        catch (DockerApiException)
+        {
+        }
+
+        try
+        {
+            await docker.Networks.DeleteNetworkAsync(network, ct);
+            return true;
+        }
+        catch (DockerNetworkNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    internal static IReadOnlyList<IDictionary<string, IDictionary<string, bool>>> ContainerFilters() =>
+    [
+        RoleFilter(DockerContainerFactory.AgentRoleValue),
+        RoleFilter(DockerContainerFactory.VerifierRoleValue),
+        RoleFilter(DockerContainerFactory.SidecarRoleValue)
+    ];
+
+    private static Dictionary<string, IDictionary<string, bool>> RoleFilter(string role) =>
         new Dictionary<string, IDictionary<string, bool>>
         {
-            ["label"] = new Dictionary<string, bool> { [$"{DockerContainerFactory.RoleLabel}={DockerContainerFactory.SandboxRole}"] = true }
+            ["label"] = new Dictionary<string, bool> { [$"{DockerContainerFactory.RoleLabel}={role}"] = true }
         };
 }

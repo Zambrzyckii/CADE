@@ -27,6 +27,7 @@ between lines, so the caller feeds it one line at a time.
 | `SessionStarted` | `type` `system` with `subtype` `init` | `session_id`, `model`, `claude_code_version` (optional, kept as `CliVersion`) |
 | `ToolCalled` | each `tool_use` item in `message.content` of a `type` `assistant` line | `name` |
 | `SessionFinished` | `type` `result` | `session_id`, `subtype`, `is_error`, `num_turns`, and optional `total_cost_usd`, `duration_ms`, `stop_reason` |
+| `VerdictReturned` | `structured_output` of the `type` `result` line, when it is a valid verdict | the `ReviewVerdict`, see [Verdict](#verdict) |
 
 One assistant line can carry several tool calls, so it yields one `ToolCalled` per `tool_use` item, in the order of
 the items. Items of other types, such as `text`, are skipped.
@@ -56,8 +57,9 @@ later Claude Code version does not break it.
 - Text, tool inputs and tool results inside assistant and user lines. Only the tool name is read.
 - Lines that are not JSON, are cut off, or whose root is not an object. Claude Code can write such noise, and
   `Parse` never throws on it.
-- Lines that are valid JSON but hold a string the parser cannot read, such as the escape `\ud800`, a lone
-  surrogate. The line yields no event and `Parse` does not throw.
+- A string that the parser cannot read, such as the escape `\ud800`, a lone surrogate, in a value or in a property
+  name. The parser reads it as missing. The line still yields every event whose own values it can read, and `Parse`
+  does not throw.
 
 #### The result is found by type
 
@@ -65,11 +67,52 @@ later Claude Code version does not break it.
 looks at the position of a line, so a caller finds the result by searching the parsed events for `SessionFinished` and
 not by taking the last one. `AgentEventAccumulator` keeps the last `SessionFinished` it sees and does not assume that it is the last line.
 
+`Parse` catches `JsonException` only. Every read checks the JSON kind of a value first, so a well-formed line of an
+unexpected shape gives no event and no other exception. Two reads can still throw `InvalidOperationException`, the
+decoding of a string that holds a lone surrogate and a property lookup that passes a name holding one.
+`StreamJsonParser.ReadString` and `StreamJsonParser.TryGetProperty` catch it at the read and report the value as missing.
+Every property lookup of the parser and of `VerdictReader` goes through `TryGetProperty`.
+
+### Verdict
+
+A review run asks for a verdict. The caller sets `AgentInvocation.RequestsVerdict`, and `ClaudeCodeCli.BuildCommand`
+then adds `--json-schema` and the constant `ReviewVerdictSchema.Json` right after `--max-budget-usd`. Without
+`RequestsVerdict` the command line is the one above. The schema is closed. Both objects have `additionalProperties`
+`false`, and `decision`, `reasons`, `recommendation` and `findings` are required.
+
+| Field | Values |
+|---|---|
+| `decision` | `approve` or `request_changes`, mapped to `ReviewDecision` |
+| `reasons` | a list of strings |
+| `recommendation` | `merge_as_is` or `needs_owner`, mapped to `MergeRecommendation` |
+| `findings` | a list of objects with a `text` and an optional `path`, each a `ReviewFinding` |
+
+The recording `tests/Cade.Tests/Adapters/ClaudeCode/Recordings/review-verdict.jsonl` shows where Claude Code 2.1.340 puts
+the verdict in `stream-json`. The model calls a tool named `StructuredOutput`, and the object it sends comes back as
+`structured_output` on the one line whose `type` is `result`. The parser looks the result up by its type, as for
+`SessionFinished`, and reads the verdict from that line only. A `StructuredOutput` tool call on an assistant line stays
+a `ToolCalled` and carries no verdict.
+
+`StreamJsonParser.ParseResult` returns `VerdictReturned` after `SessionFinished` when `structured_output` is an object
+that `VerdictReader.Read` accepts. `VerdictReader` returns `null`, and the parser returns only `SessionFinished`, in
+these cases.
+
+- A property is missing or extra, on the verdict or on a finding.
+- A value has the wrong JSON type, or `decision` or `recommendation` holds an unknown string.
+- `ReviewVerdict.Create` refuses the values, which happens for a `request_changes` without a reason, a reason or a
+  finding text that is empty or longer than `ReviewVerdict.MaxTextLength` (2000), an empty path, or more than
+  `ReviewVerdict.MaxItems` (50) reasons or findings.
+
+A verdict that breaks the schema counts as none. The text of a reason or a finding is written by the agent and stays
+data. `AgentEventAccumulator` keeps the last `VerdictReturned`, and `AgentTelemetry.Verdict` is `null` when none came.
+
 ### Prompt
 
-The prompt comes from the template `harness/prompts/task.md`. `IHarness.ReadPromptTemplate()` returns it as a
-`PromptTemplate`, and `PromptTemplate.Render(TaskPrompt)` replaces each placeholder of the form `{{name}}`, where
-`name` matches `[a-z_]+`, with the value of the same name. A `TaskPrompt` holds the `RepositoryId`, the `AgentBranch`,
+The prompt comes from the template of the run kind, `harness/prompts/task.md` for an implement run. See
+[Harness](harness.md#prompt-templates) for the other two. `IHarness.ReadPromptTemplate(kind)` returns it as a
+`PromptTemplate`, and `PromptTemplate.Render(IPromptValues)` replaces each placeholder of the form `{{name}}`, where
+`name` matches `[a-z_]+`, with the value of the same name. `TaskPrompt`, `FixPrompt` and `ReviewPrompt` implement
+`IPromptValues`. A `TaskPrompt` holds the `RepositoryId`, the `AgentBranch`,
 the `ProjectInstructions` and the `TaskSpec`, and its `Values` property maps the four placeholder names to text. The
 names are the constants `TaskPrompt.RepositoryPlaceholder`, `BranchPlaceholder`, `InstructionsPlaceholder` and
 `TaskPlaceholder`.
@@ -82,8 +125,22 @@ names are the constants `TaskPrompt.RepositoryPlaceholder`, `BranchPlaceholder`,
 | `{{task}}` | `TaskSpec.Body`, which is the whole task file including its title line |
 
 `PromptTemplate` does not read files. `RunPreparation` reads the template and the project instructions through
-`IHarness`, and `RunAgentStep` passes them in the `TaskPrompt`. The rules of a project reach the agent as part of the
+`IHarness`, renders the prompt of the run kind and checks its size, and the `PreparedRun` carries the text. `RunAgentStep`
+passes `PreparedRun.Prompt` on and does not know the run kind. A broken template or a prompt over
+`PromptTemplate.MaxPromptBytes` therefore fails before the run exists. The rules of a project reach the agent as part of the
 prompt and not as a file in the workspace, because they live in the harness folder, outside the workspace.
+
+A `FixPrompt` adds `{{failure}}` and `{{handoff}}` to the four values of its `TaskPrompt`. A `ReviewPrompt` has
+`{{task}}`, `{{review_skill}}`, `{{diff}}` and `{{handoff}}`. Both use `FixPrompt.NoHandoff` when there is no handoff.
+`RunRequest.Fix` and `RunRequest.Review` carry the input of those kinds, and a request of the kind without its input is a
+bug and throws `InvalidOperationException`.
+
+`RunPreparation` passes the handoff text through `SecretSet.Redact` before it fills `{{handoff}}`, in both prompts. The
+handoff is written by the agent in a sandbox that holds the Claude token, and the prompt reaches the container as an
+argument of `claude -p`, which the host can read. The failure and the diff are not redacted there. The failure is
+either the output of checks that ran in verifier containers, whose environment holds no token, or the verdict, which
+`ReviewingStep` redacts. The diff covers the change from the base commit to the head commit, and `ScanCommitStep`
+scanned each commit of it for the secrets before the ladder ran.
 
 `Render` makes one pass over the template with a generated regular expression. Text inside a value is never scanned
 again, so a task that contains Angular's `{{title}}` reaches the agent unchanged. `Render` throws
@@ -94,13 +151,15 @@ start a run.
 ### Runner
 
 `AgentRunner.RunAsync(AgentRunRequest, CancellationToken)` runs one session and returns an `AgentTelemetry`. The
-constructor takes an `IAgentCli`, an `IRunOutputStore`, a `SandboxSession` and the `AgentOptions` and
-`SandboxOptions` as `IOptions`. The runner does not know Docker or files. It reaches the agent CLI, the run output and
+constructor takes an `IAgentCli`, an `IRunOutputStore`, a `SandboxSession`, a `RunEnvironment` and the
+`SandboxOptions` as `IOptions`. The model, the limits and the timeout of a run come with the request, as an
+`AgentProfile`, so one runner serves the agent and the reviewer. The runner does not know Docker or files. It reaches the agent CLI, the run output and
 the sandbox only through these types.
 
 | Part | Owns |
 |---|---|
-| `AgentRunner` | Builds the `SandboxSpec`, opens the run output, and sends every output line to the output and every stdout line to the parser |
+| `AgentRunner` | Opens the run environment, builds the `SandboxSpec`, opens the run output, and sends every output line to the output and every stdout line to the parser |
+| `RunEnvironment` | Creates the run network, `cade-run-<RunId>`, starts the sidecars of the project on it and returns an `OpenRunEnvironment` that removes the sidecars and then the network on dispose |
 | `SandboxSession` | Starts the container, streams its output, waits for the exit, applies the timeout and always removes the container |
 | `AgentEventAccumulator` | Folds the parsed events into the fields of `AgentTelemetry` |
 | `IAgentCli` | The command line and the parser of one agent CLI |
@@ -110,8 +169,8 @@ the sandbox only through these types.
 `SecretSet`, and any other container run can use it unchanged. The runner passes the `SecretSet` of the request, which
 the session uses only to redact a log message.
 
-The runner builds an `AgentInvocation` from the prompt of the request and from `Model`, `MaxTurns` and `MaxBudgetUsd`
-of `AgentOptions`. It passes the `SecretSet` of the request to `IAgentCli.BuildCommand`, so the runner names no secret
+The runner builds an `AgentInvocation` with `AgentProfile.ToInvocation`, from the prompt of the request and from the
+`Model`, `MaxTurns`, `MaxBudgetUsd` and `RequestsVerdict` of `AgentRunRequest.Profile`. It passes the `SecretSet` of the request to `IAgentCli.BuildCommand`, so the runner names no secret
 key. The result is a `SandboxCommand` with the arguments and the environment of the agent. `ClaudeCodeCli` returns this
 command, where `MaxBudgetUsd` and `MaxTurns` are formatted with `CultureInfo.InvariantCulture`.
 
@@ -119,15 +178,27 @@ command, where `MaxBudgetUsd` and `MaxTurns` are formatted with `CultureInfo.Inv
 claude -p <prompt> --output-format stream-json --verbose --model <Model> --max-turns <MaxTurns> --max-budget-usd <MaxBudgetUsd> --permission-mode bypassPermissions
 ```
 
+`ClaudeCodeCli` puts two more variables into the environment of the command, next to the token. Claude Code stops a Bash
+command after 120 seconds by default, and one check of a project can take longer, for example `dotnet test` of Claushh.
+
+| Variable | Value |
+|---|---|
+| `BASH_DEFAULT_TIMEOUT_MS` | `ClaudeCodeCli.BashDefaultTimeoutMs`, 600000, the limit of a Bash command that sets none |
+| `BASH_MAX_TIMEOUT_MS` | `ClaudeCodeCli.BashMaxTimeoutMs`, 1800000, the highest limit the agent can ask for |
+
+Both are constants of the class and not configuration. The reader of the project files rejects a sidecar variable with one
+of these names, so a sidecar cannot replace them.
+
 | Setting | Value |
 |---|---|
 | Container name | `cade-run-<RunId>` |
 | Label | `cade.run-id=<RunId>` |
-| Environment | `CLAUDE_CODE_OAUTH_TOKEN` from the `SandboxCommand`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
-| Workspace | `AgentRunRequest.Workspace`, mounted at `/workspace` |
+| Environment | `CLAUDE_CODE_OAUTH_TOKEN`, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` from the `SandboxCommand`, the connection variable of every sidecar from `OpenRunEnvironment.Variables` and `CADE_PROJECT` with `AgentRunRequest.Project`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
+| Workspace | `AgentRunRequest.Workspace`, mounted at `/workspace`. Without one, nothing is mounted at `/workspace` and the folder stays the empty directory of the image, see [Review runs](#review-runs) |
+| Handoff | `AgentRunRequest.Handoff`, mounted at `/handoff` read-write. `RunAgentStep` creates the folder with `IHandoffStore.Create`, see [Harness](harness.md#the-handoff) |
 | Harness | `AgentRunRequest.Harness`, mounted at `/harness` read-only |
 | Memory, CPU | `MemoryBytes` and `Cpus` of `SandboxOptions`, passed as `ResourceLimits` |
-| Network | Not set by the runner. The Docker adapter takes it from its own options |
+| Network | `OpenRunEnvironment.Network`, the run network of the run, with `SandboxRole.Agent` |
 
 The sandbox image adds `DISABLE_UPDATES` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` to the environment
 ([Sandbox image](sandbox-image.md)).
@@ -141,6 +212,8 @@ sequenceDiagram
     participant S as ISandboxRuntime
     participant P as IAgentCli
     C->>A: RunAsync(request)
+    A->>S: CreateNetworkAsync(network)
+    A->>S: StartSidecarAsync(spec), once per sidecar
     A->>P: BuildCommand(invocation, secrets)
     P-->>A: SandboxCommand
     A->>O: OpenAsync(run)
@@ -160,18 +233,25 @@ sequenceDiagram
     X->>S: RemoveAsync(name)
     X-->>A: SandboxExit
     A->>O: DisposeAsync
+    A->>S: RemoveAsync(sidecar), once per sidecar
+    A->>S: RemoveNetworkAsync(network)
     A-->>C: AgentTelemetry
 ```
 
-The output gets every line, stdout and stderr, before the parser sees it. Only stdout lines are parsed. The output
-is opened before the container starts and is disposed after the session returns, so every line reaches it first.
+The output gets every line, stdout and stderr, before the parser sees it. Only stdout lines are parsed. The run
+network and its sidecars are created before the output is opened. Each sidecar gets its own random password, and the
+connection string that holds it reaches the sandbox only through the environment, see
+[Sandbox runtime](sandbox-runtime.md#sidecars). `AgentRunner` throws `InvalidOperationException` when the agent command
+already sets a name that the run adds. The output is opened before the container starts and is disposed after
+the session returns, so every line reaches it first. The sidecars are removed after the session removed the container, and the network is removed last, because Docker deletes a network only when no container is attached. The removal uses
+`CancellationToken.None`, so it also runs after a timeout, a cancel and an exception.
 `FileRunOutputStore` in `src/Cade.Adapters.Local/Runs/` implements `IRunOutputStore`. `OpenAsync` creates the run
 directory `<runs root>/<RunId>` and opens `transcript.jsonl` for the stdout lines, noise that is not JSON included, and
 `stderr.log` for the stderr lines. Both writers flush after each line, so the files are complete up to the last line
 even when the worker stops. An existing file at either path is overwritten.
 
-`AgentEventAccumulator.AddRange` keeps the first `SessionStarted`, the last `SessionFinished` and the number of
-`ToolCalled` events. It finds the result by event type and never assumes that it is the last line of the stream.
+`AgentEventAccumulator.AddRange` keeps the first `SessionStarted`, the last `SessionFinished`, the last
+`VerdictReturned` and the number of `ToolCalled` events. It finds the result by event type and never assumes that it is the last line of the stream.
 `ToTelemetry(exitCode, termination)` returns the `AgentTelemetry`.
 
 | Field of `AgentTelemetry` | Meaning |
@@ -181,12 +261,13 @@ even when the worker stops. An existing file at either path is overwritten.
 | `ToolCalls` | The number of `ToolCalled` events |
 | `ExitCode` | The exit code of the container, or `null` after a timeout |
 | `Termination` | `Exited`, or `TimedOut` when the run was stopped at the timeout |
+| `Verdict` | The verdict of the last `VerdictReturned`, or `null` when none was seen |
 | `FinishedCleanly` | `true` when `Termination` is `Exited`, `ExitCode` is 0 and `Finished` is not `null` and not an error |
 
 #### Timeout and cleanup
 
 `SandboxSession.RunAsync` starts the container, reads the output and waits for the exit under one token. It is linked
-to the caller's token and is cancelled after the timeout, which `AgentOptions.Timeout` gives the runner. A
+to the caller's token and is cancelled after the timeout, which `AgentProfile.Timeout` gives the runner. A
 cancellation counts as a timeout only when the timeout source is cancelled and the caller's token is not. The result
 then has `Termination` `TimedOut` and `ExitCode` `null`, and the runner keeps the session and tool count seen so far.
 When the caller's token is cancelled, the `OperationCanceledException` reaches the caller.
@@ -210,16 +291,92 @@ host, and `ConsoleLifetime` cancels that token on Ctrl+C, SIGTERM and SIGQUIT. T
 removed, `RunService` ends the run with `Cancelled` and `RunFinalizer` writes the record. The host stops its
 handlers when it is disposed, so a late signal never breaks the process.
 
+### Fix runs
+
+A fix run continues an attempt from its head commit. `RunRequest.Fix` is a `FixInput` with the `Workspace` of the head run, the
+head `CommitId`, the failure text and the handoff text of the earlier run. The caller has already read the handoff,
+so the prompt takes that text and the fix run never reads the handoff store. `FixingStep` and `ReviewingStep` are the callers, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing).
+
+| Step | What it does for a fix run |
+|---|---|
+| `RunPreparation` | Renders `fix.md` with a `FixPrompt`, which adds `{{failure}}` and `{{handoff}}` to the task values |
+| `CreateWorkspaceStep` | Passes `WorkspaceStart(fix.Head, fix.Commit)` in the `WorkspaceRequest`. The store clones the new workspace from the orchestrator git directory of the head run, at its agent branch, and checks that it is at the head commit |
+| `RunAgentStep` | Runs the agent with the agent profile, a new handoff folder and the sidecars of the project, as for an implement run |
+| `CommitChangesStep` | Commits what the agent changed. The parent of the new commit is the head commit, because the workspace starts there |
+| `ScanCommitStep` | Scans the commit for secrets, as for an implement run |
+| `FinishCommittedStep` | Ends the run with `Committed` |
+
+The list is registered as `RunStepList(RunKind.Fix, ...)`. The fix run owns a git directory of its own, which fetches the base
+and the head. It never releases or discards the workspace it continues from, so the git directory of the head run
+stays on disk. A fix run that changes nothing ends with `NoChanges`.
+
+A run id carries the kind and a sequence, so the runs of one attempt differ even when the clock stands still. An implement
+run keeps `<task>-<yyyyMMddHHmmss>`. A fix run is `<task>-<yyyyMMddHHmmss>-fix-<n>` and a review run `<task>-<yyyyMMddHHmmss>-review-<n>`, where the time is the start of that run and `n` is
+`RunRequest.Sequence`, which counts the runs of that kind in the attempt from 1. `RunId.For(task, startedAt, kind, sequence)`
+builds them, and the verifier runs have `-verify-<n>` from `RunId.ForVerifier`.
+
+### Review runs
+
+A review run is a Claude Code session without a workspace that returns a verdict. `RunRequest.Review` is a `ReviewInput` with
+the commit, the diff and the handoff text. `RunPreparation` renders `review.md` with a `ReviewPrompt`, so the diff and
+the handoff are inline in the prompt.
+
+The run has no workspace because Claude Code loads `CLAUDE.md` and the `.claude/` folder from its working directory. A
+checkout of the agent's commit would let the agent write the instructions of its own reviewer. Without a workspace, `/workspace`
+is the empty folder of the image, and `DockerContainerFactory` adds no bind for it. The run also gets no handoff folder
+and no sidecar. It still has the run network, the proxy and the read-only harness mount.
+
+`RunReviewerStep` is the only step of the list `RunStepList(RunKind.Review, ...)`. It records the agent and then ends the run.
+
+| Result of the session | Outcome |
+|---|---|
+| Stopped at the timeout | `TimedOut` |
+| Not finished cleanly | `AgentFailed` |
+| Finished cleanly without a verdict, or with one that breaks the schema | `AgentFailed`, with the error `the reviewer returned no verdict` |
+| Finished cleanly with a verdict | `Reviewed`, a success that keeps no workspace and no git directory |
+
+The verdict is in `AgentTelemetry.Verdict`. `ProvenanceFactory` stores the model of `ReviewOptions` as the model of a
+review run when the session reported none, so a review run that fails before the init line does not show the model of the agent.
+
+### Outcomes of follow-up runs
+
+`FollowUpOutcomes.FailureOf(report, label)` turns the report of a fix or review run into the next state of the task. The
+label is `fix round <n>` or `review <n>`. It returns `null` for `Committed` and `Reviewed`. No row retries, because the
+attempt's agent has already started. A cancel is the only row that queues the task again.
+
+| Report | Next state | Reason |
+|---|---|---|
+| The run record was not saved | `needs_human` | `could not save the run record: <message>` |
+| `NoChanges` | `needs_human` | `<label> made no changes` |
+| `AgentFailed` | `needs_human` | `<label> failed (<first error, else result subtype, else exit <code>>)` |
+| `TimedOut` | `needs_human` | `<label> timed out` |
+| `SecretDetected` | `needs_human` | the first error of the run |
+| `OrchestratorError` | `needs_human` | `orchestrator error in <label>: <first error>` |
+| `Cancelled` | `queued` | `attempt cancelled` |
+
 ## Configuration
 
-`AgentOptions` holds the agent settings that are the same for every run.
+`AgentOptions` holds the agent settings that are the same for every run of an agent. `ToProfile` turns them into an
+`AgentProfile` that does not ask for a verdict.
 
 | Field | Meaning |
 |---|---|
 | `Model` | Value of `--model` |
 | `MaxTurns` | Value of `--max-turns` |
 | `MaxBudgetUsd` | Value of `--max-budget-usd` |
-| `TimeoutSeconds` | Seconds after which the run is stopped. `Timeout` is the same value as a `TimeSpan` |
+| `TimeoutSeconds` | Seconds after which the run is stopped. The default in `appsettings.json` is 2400, so that one full `cade-check` and the work of the agent fit in one session |
+
+`ReviewOptions` in `src/Cade.Application/Reviews/` holds the same four settings for the reviewer, under `Cade:Review`.
+`ToProfile` turns them into an `AgentProfile` that asks for a verdict, which adds `--json-schema` to the command.
+
+| Field | Default in `appsettings.json` |
+|---|---|
+| `Model` | `claude-sonnet-5-5`, the same model as the agent |
+| `MaxTurns` | 15 |
+| `MaxBudgetUsd` | 1 |
+| `TimeoutSeconds` | 600 |
+
+The reviewer reads one diff and has no files to explore, so it gets 15 turns and a budget of 1 USD, and its timeout is 600 seconds against 2400 for the agent.
 
 `SandboxOptions` holds the container settings.
 
@@ -229,14 +386,19 @@ handlers when it is disposed, so a late signal never breaks the process.
 | `MemoryBytes` | Memory limit in bytes, returned by `ToLimits` |
 | `Cpus` | CPU limit, returned by `ToLimits` |
 
-The runner starts the image of `AgentRunRequest.Image` and does not read `SandboxOptions.Image`. The network and the
-proxy URL belong to `DockerSandboxOptions`, see [Sandbox runtime](sandbox-runtime.md).
+The runner starts the image of `AgentRunRequest.Image` and does not read `SandboxOptions.Image`. The proxy URL belongs to
+`DockerSandboxOptions`, and the network comes from the run environment, see [Sandbox runtime](sandbox-runtime.md).
 
 `AgentRunRequest` holds what differs per run, which is `Run` (a `RunId` value), `Prompt`, `Workspace` (a
-`WorkspaceLocation`), `Harness` (a `HarnessLocation`), `Secrets` (a `SecretSet`) and `Image` (an `ImageReference`).
+`WorkspaceLocation`, or `null` for a run without a workspace), `Harness` (a `HarnessLocation`), `Secrets` (a
+`SecretSet`), `Image` (an `ImageReference`), `Profile` (an `AgentProfile`), `Project` (the project name, which becomes
+`CADE_PROJECT`), `Sidecars` (the `SidecarDefinition` list of the project) and `Handoff` (a `HandoffLocation`, or `null`).
+`RunAgentStep` takes the project from the `PreparedRun`, from its `Verification`, and the sidecars from its `Sidecars`.
+It takes the profile from `AgentOptions.ToProfile` and creates the handoff folder. `RunReviewerStep` takes the profile
+from `ReviewOptions.ToProfile` and passes no workspace, no handoff and no sidecar.
 
 `RunAgentStep` calls the `AgentRunner` that `AddCadeApplication` registers. `AddCadeApplication` binds `AgentOptions` to
-`Cade:Agent` and `SandboxOptions` to `Cade:Sandbox`, and validates both when the host starts. The runs root of the output store is `StorageLayout.Runs`, the harness is the
+`Cade:Agent`, `ReviewOptions` to `Cade:Review` and `SandboxOptions` to `Cade:Sandbox`, and validates all three when the host starts. The runs root of the output store is `StorageLayout.Runs`, the harness is the
 `HarnessLocation` of the `PreparedRun` and the secrets are the set that `ISecretStore.Load` returned.
 
 ## Failure modes
@@ -248,7 +410,11 @@ proxy URL belong to `DockerSandboxOptions`, see [Sandbox runtime](sandbox-runtim
 | The agent exits with a non-zero code | Not an error. `ExitCode` holds the code and `Finished` holds the result line when the agent printed one. |
 | The agent prints no result line | `Finished` is `null` and `FinishedCleanly` is `false`. |
 | The removal of the container fails | The exception is thrown after a timeout and after a normal exit. It is swallowed while another exception is leaving, and that one reaches the caller. The swallowed one is logged as a warning with the sandbox name and the redacted message. |
-| The image is missing or the network does not exist | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
+| The image is missing | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
+| The run network cannot be created, for example because the proxy container does not exist | `RunAsync` throws before anything starts. The exception reaches the caller, and the run network is not left behind. |
+| A sidecar is not ready, or its image is missing | `RunAsync` throws before the sandbox starts. The sidecars that were started and the run network are removed first, see [Sandbox runtime](sandbox-runtime.md#sidecars). |
+| A review run returns no verdict | The run ends with `AgentFailed` and the error `the reviewer returned no verdict`. `FollowUpOutcomes.FailureOf` maps that to `needs_human`, because a fix run would have nothing to fix. |
+| The removal of the run network fails | It is logged as a warning that names the network and is not thrown. The next startup sweep removes the network. |
 
 ## Tests
 
@@ -261,19 +427,27 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Assistant_tool_uses_become_ToolCalled_in_order` | text items are skipped and each `tool_use` item gives a `ToolCalled` in order |
 | `Result_line_becomes_SessionFinished` | a full result line gives a `SessionFinished` with cost, duration and stop reason |
 | `Result_without_optional_fields_has_nulls` | a result without cost, duration and stop reason gives `null` for each |
-| `Noise_and_unknown_lines_yield_nothing` | an empty line, text, a cut-off line, an unknown type, a non-object root, a result without required fields and two lines with an escaped lone surrogate give an empty list |
-| `Builds_the_exact_command_line` | the arguments are `claude` and the flags above in order, and the environment holds only `CLAUDE_CODE_OAUTH_TOKEN` with the secret value |
+| `Noise_and_unknown_lines_yield_nothing` | an empty line, text, a cut-off line, an unknown type, a non-object root, a result without required fields, two lines with an escaped lone surrogate in a value and three lines with one in a property name give an empty list |
+| `Builds_the_exact_command_line` | the arguments are `claude` and the flags above in order, and the environment holds exactly `CLAUDE_CODE_OAUTH_TOKEN` with the secret value, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` |
+| `Command_raises_the_bash_time_limits` | the environment holds `BASH_DEFAULT_TIMEOUT_MS` as `600000` and `BASH_MAX_TIMEOUT_MS` as `1800000` next to the token |
 | `Budget_is_written_with_the_invariant_culture` | under the culture `pl-PL`, a budget of `2.5` is written as `2.5` |
+| `Verdict_request_adds_the_json_schema` | with `RequestsVerdict` the arguments hold `--json-schema` and `ReviewVerdictSchema.Json` right after the budget, and without it no `--json-schema` |
+| `Schema_is_closed_and_requires_every_field` | the schema has `additionalProperties` `false` on the verdict and on a finding, and requires the four verdict fields and the finding `text` |
+| `Result_with_a_valid_verdict_yields_it` | a result with a valid `structured_output` gives `SessionFinished` and then `VerdictReturned` with the mapped values |
+| `Result_without_structured_output_has_no_verdict` | a result without `structured_output` gives only `SessionFinished` |
+| `Malformed_verdict_is_ignored` | seventeen shapes of `structured_output` give only `SessionFinished`. They cover an unknown decision, an extra property, a missing property, a string where a list belongs, a request for changes without a reason, values of the wrong JSON type and a lone surrogate in a value or a property name |
+| `Structured_output_tool_call_is_only_a_tool_call` | an assistant line with a `StructuredOutput` tool call gives one `ToolCalled` and no verdict |
 
-`tests/Cade.Tests/Adapters/ClaudeCode/RecordedRunTests.cs` parses the recording
-`tests/Cade.Tests/Adapters/ClaudeCode/Recordings/first-real-run.jsonl`, a transcript of a real run.
+`tests/Cade.Tests/Adapters/ClaudeCode/RecordedRunTests.cs` parses two recordings of real runs,
+`tests/Cade.Tests/Adapters/ClaudeCode/Recordings/first-real-run.jsonl` and `review-verdict.jsonl` in the same folder.
 
 | Test | What it proves |
 |---|---|
 | `Real_transcript_yields_one_session_and_one_success` | the recording gives one `SessionStarted` for a `claude-sonnet-5-5` model, one `SessionFinished` with subtype `success` and at least one `ToolCalled` |
+| `Recorded_review_run_returns_its_verdict` | `Recordings/review-verdict.jsonl`, folded by an `AgentEventAccumulator`, finishes cleanly and carries the verdict `approve`, the reason `fixture`, `merge_as_is` and no findings |
 
 `tests/Cade.Tests/Application/PromptTemplateTests.cs` needs no Docker either. Each test renders a template through a
-`TaskPrompt`.
+`TaskPrompt`, a `FixPrompt` or a `ReviewPrompt`.
 
 | Test | What it proves |
 |---|---|
@@ -281,6 +455,10 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Values_are_not_expanded_again` | a `{{repo}}` inside the task body stays as it is |
 | `Placeholder_without_value_throws` | a template with `{{owner}}` gives an `InvalidInputException` that names `owner` |
 | `Value_without_placeholder_throws` | a template without `{{task}}` gives an `InvalidInputException` that names `task` |
+| `Fix_prompt_fills_failure_and_handoff` | `{{failure}}` and `{{handoff}}` are replaced next to the task values |
+| `Fix_prompt_without_a_handoff_says_so` | the handoff value is `FixPrompt.NoHandoff` |
+| `Review_prompt_fills_its_four_values` | `{{review_skill}}`, `{{task}}`, `{{handoff}}` and `{{diff}}` are replaced |
+| `Review_prompt_without_a_handoff_says_so` | the handoff value is `FixPrompt.NoHandoff` |
 
 `tests/Cade.Tests/Domain/AgentTelemetryTests.cs` needs no Docker.
 
@@ -294,6 +472,37 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | Test | What it proves |
 |---|---|
 | `First_session_wins_last_result_wins_and_tools_are_counted` | across two calls of `AddRange` the first `SessionStarted` and the last `SessionFinished` are kept, both tool calls are counted, and the exit code and termination are passed on |
+| `Verdict_reaches_the_telemetry` | a `VerdictReturned` gives `AgentTelemetry.Verdict`, and a run without one gives `null` |
+| `Later_verdict_replaces_an_earlier_one` | across two calls of `AddRange` the last verdict is kept |
+
+`tests/Cade.Tests/Domain/RunIdTests.cs` and `tests/Cade.Tests/Application/FollowUpOutcomesTests.cs` need no Docker.
+
+| Test | What it proves |
+|---|---|
+| `Implement_run_id_keeps_its_format` | an implement run is `<task>-<yyyyMMddHHmmss>` and accepts only sequence 1 |
+| `Review_and_fix_run_ids_carry_kind_and_sequence` | the ids end in `-review-1` and `-fix-2`, and a sequence below 1 throws |
+| `Runs_of_one_attempt_differ_under_a_fixed_clock` | an implement, two verifier, two review and two fix runs at one instant give seven distinct ids |
+| `Report_maps_to_the_next_state` | the nine rows of the table above, `Committed` and `Reviewed` giving no failure |
+| `Cancelled_run_returns_the_shared_cancelled_result` | the cancel row returns `TaskStepResult.Cancelled` itself |
+| `Failed_review_names_its_first_error` | a review without a verdict gives `review 1 failed (the reviewer returned no verdict)` |
+| `Failed_run_without_an_error_or_a_result_names_its_exit_code` | without an error and a result line the reason ends in `exit 137` |
+
+`tests/Cade.Tests/Application/RunScenarioTests.cs` runs the whole run service in process, over `ScriptedSandboxRuntime`.
+The runtime takes its scenarios in order, the last one repeating, and answers a command that holds `--json-schema` with
+`review-approve.jsonl` unless a `review-` scenario is queued.
+
+| Test | What it proves |
+|---|---|
+| `A_fix_run_commits_on_top_of_the_earlier_commit` | the fix run is `Committed`, has kind `Fix` and the id `<task>-<yyyyMMddHHmmss>-fix-1`, its commit has the earlier commit as its only parent, and the git directory of the head run is still there |
+| `A_fix_run_prompt_holds_the_failure_and_the_handoff` | the prompt ends with the failure and the handoff text, and the fix run has its own handoff folder |
+| `Fix_and_review_prompts_hold_the_handoff_without_the_token` | a handoff that holds the Claude token reaches the `-p` argument of the fix and the review run as `***` |
+| `A_review_run_returns_the_verdict_without_a_workspace` | the run is `Reviewed` with the verdict `approve`, the sandbox spec has no workspace and no handoff, no sidecar starts, the command holds `--json-schema` and the review model and limits, and no workspace or git directory exists |
+| `A_review_run_without_a_verdict_is_an_agent_failure` | a session without a verdict ends with `AgentFailed` and the error `the reviewer returned no verdict` |
+| `A_review_run_that_asks_for_changes_returns_that_verdict` | the verdict `request_changes` reaches the telemetry |
+
+`tests/Cade.Tests/Application/RunScenarioDockerTests.cs` carries `[Trait("Category", "Docker")]`. `A_review_run_in_docker_returns_the_verdict`
+runs a review run in the fake Claude image, which prints `review-approve.jsonl` and exits before it touches `/workspace`
+when `--json-schema` is among its arguments. The test proves the outcome `Reviewed`, the verdict `approve`, and that neither the container nor the run network is left.
 
 `tests/Cade.Tests/Application/SandboxSessionTests.cs` needs no Docker. The first three cases use a runtime whose
 `StartAsync` throws `OperationCanceledException`. The fourth and fifth use a runtime that returns scripted lines. The
@@ -327,3 +536,4 @@ sixth uses a runtime whose output stream and removal both throw.
 | `Hanging_agent_is_stopped_at_timeout_and_removed` | a hanging agent ends with `TimedOut`, a `null` exit code and the session seen, and the container is gone |
 | `Cancelled_run_removes_the_container_and_throws` | cancelling the caller's token during a hanging run throws `OperationCanceledException` and the container is gone |
 | `Failing_agent_reports_exit_code_and_error_result` | exit code 1 and a `SessionFinished` with `IsError` and subtype `error_during_execution` |
+| `Sandbox_sees_the_sidecar_variable_and_the_project` | with a `postgres:17.11` sidecar the agent sees the variable names `TEST_DATABASE` and `CADE_PROJECT`, and afterwards the sidecar container and the run network are gone |

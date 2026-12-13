@@ -66,12 +66,30 @@ public sealed class MirrorLockedWorkspaceStoreTests
         Assert.Equal(["retain", "discard", "release git directory", "sweep"], events);
     }
 
+    [Fact]
+    public async Task Checkout_passes_through_without_the_lock()
+    {
+        var events = new List<string>();
+        var store = new MirrorLockedWorkspaceStore(new RecordingStore(events), new RecordingLock(events));
+
+        var checkout = await store.CheckOutAsync(Sample, Sample.BaseCommit, Request().Run, TestContext.Current.CancellationToken);
+
+        Assert.Equal(Sample, checkout);
+        Assert.Equal(["checkout"], events);
+    }
+
     private sealed class RecordingStore(List<string> events, Exception? failure = null) : IWorkspaceStore
     {
         public Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct)
         {
             events.Add("create");
             return failure is null ? Task.FromResult(Sample) : Task.FromException<Workspace>(failure);
+        }
+
+        public Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct)
+        {
+            events.Add("checkout");
+            return Task.FromResult(Sample);
         }
 
         public RetainedWorkspace Retain(Workspace workspace)

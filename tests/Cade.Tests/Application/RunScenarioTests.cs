@@ -3,15 +3,36 @@ using System.Text.Json;
 using Cade.Adapters.Local.Runs;
 using Cade.Application.Ports;
 using Cade.Application.Sandbox;
+using Cade.Domain.Repositories;
+using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
+using Cade.Domain.Tasks;
 using LibGit2Sharp;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cade.Tests.Application;
 
 [SupportedOSPlatform("linux")]
 public sealed class RunScenarioTests
 {
+    private const string SampleSidecars = """
+        {
+          "sidecars": [
+            {
+              "name": "db",
+              "image": "postgres:17.11",
+              "environment": { "POSTGRES_PASSWORD": "{password}" },
+              "ready": ["pg_isready"],
+              "tmpfs": ["/var/lib/postgresql/data"],
+              "memoryBytes": 536870912,
+              "cpus": 1,
+              "connection": { "variable": "SAMPLE_DATABASE", "value": "Host=db;Password={password}" }
+            }
+          ]
+        }
+        """;
+
     [Fact]
     public async Task A_run_whose_agent_edits_the_readme_commits_it_and_keeps_its_git_directory()
     {
@@ -42,6 +63,76 @@ public sealed class RunScenarioTests
             RunRecordDocument.From(scenario.SavedRecord!),
             JsonSerializer.Deserialize<RunRecordDocument>(File.ReadAllText(recordFile), RunRecordDocument.JsonOptions));
         Assert.Equal(5, File.ReadAllLines(Path.Combine(runDirectory, RunDirectoryLayout.TranscriptFile)).Length);
+    }
+
+    [Fact]
+    public async Task A_run_starts_its_sandbox_on_its_own_network_and_removes_it()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        var spec = Assert.Single(scenario.Sandbox!.StartedSpecs);
+        Assert.Equal("update-readme-file-20261210080910", run.Record.RunId);
+        Assert.Equal(RunNetworkName.For(RunId.For(TaskId.Parse("update-readme-file"), RunScenario.Now)), spec.Network);
+        Assert.Equal(SandboxRole.Agent, spec.Role);
+        Assert.Equal(
+            [
+                "create-network cade-run-" + run.Record.RunId,
+                "start cade-run-" + run.Record.RunId,
+                "remove cade-run-" + run.Record.RunId,
+                "remove-network cade-run-" + run.Record.RunId
+            ],
+            scenario.Sandbox.Events);
+    }
+
+    [Fact]
+    public async Task A_run_mounts_its_handoff_folder_and_keeps_what_the_agent_wrote()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        var spec = Assert.Single(scenario.Sandbox!.StartedSpecs);
+        Assert.Equal(Path.Combine(scenario.RunDirectoryOf(run), "handoff"), spec.Handoff?.Value);
+        var id = RunId.For(TaskId.Parse(RunScenario.TaskName), RunScenario.Now);
+        Assert.Equal(ScriptedSandboxRuntime.HandoffText, scenario.Services.GetRequiredService<IHandoffStore>().Read(id));
+    }
+
+    [Fact]
+    public async Task A_run_without_sidecars_starts_none()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+
+        await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(scenario.Sandbox!.Events, e => e.StartsWith("start-sidecar", StringComparison.Ordinal));
+        Assert.Empty(scenario.Sandbox.StartedSidecars);
+    }
+
+    [Fact]
+    public async Task A_run_with_a_sidecar_starts_it_before_the_sandbox_and_passes_its_variable()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme()
+            .WithHarnessFile("projects/sample/sidecars.json", SampleSidecars);
+
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        var runId = run.Record.RunId;
+        Assert.Equal(
+            [
+                "create-network cade-run-" + runId,
+                "start-sidecar cade-run-" + runId + "-sidecar-db",
+                "start cade-run-" + runId,
+                "remove cade-run-" + runId,
+                "remove cade-run-" + runId + "-sidecar-db",
+                "remove-network cade-run-" + runId
+            ],
+            scenario.Sandbox!.Events);
+        var environment = Assert.Single(scenario.Sandbox.StartedSpecs).Command.Environment;
+        Assert.Equal("sample", environment["CADE_PROJECT"]);
+        Assert.StartsWith("Host=db;Password=", environment["SAMPLE_DATABASE"], StringComparison.Ordinal);
+        Assert.DoesNotContain("{password}", environment["SAMPLE_DATABASE"], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -209,6 +300,126 @@ public sealed class RunScenarioTests
         Assert.Contains(timeout.Message, run.Record.Error);
     }
 
+    [Fact]
+    public async Task A_fix_run_commits_on_top_of_the_earlier_commit()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success");
+        var first = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+        var earlier = first.Report.Commit!;
+
+        var fix = await scenario.RunAsync(
+            scenario.FixRequest(first, "the build failed", ScriptedSandboxRuntime.HandoffText), TestContext.Current.CancellationToken);
+
+        Assert.Equal(RunOutcome.Committed, fix.Outcome);
+        Assert.Equal(RunKind.Fix, fix.Record.Kind);
+        Assert.Equal(first.Record.RunId + "-fix-1", fix.Record.RunId);
+        Assert.Equal(earlier.Value, fix.Record.BaseCommit);
+        Assert.Equal(WorkspaceState.Deleted, fix.Workspace);
+        using (var gitDirectory = new Repository(scenario.GitDirectoryOf(fix.Record.RunId)))
+        {
+            var commit = gitDirectory.Branches[RunScenario.AgentBranchName].Tip;
+            Assert.Equal(earlier.Value, Assert.Single(commit.Parents).Sha);
+            Assert.NotNull(commit["fix-change.txt"]);
+            Assert.NotNull(commit["fake-change.txt"]);
+        }
+
+        Assert.True(Directory.Exists(scenario.GitDirectoryOf(first.Record.RunId)));
+    }
+
+    [Fact]
+    public async Task A_fix_run_prompt_holds_the_failure_and_the_handoff()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success");
+        var first = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        await scenario.RunAsync(
+            scenario.FixRequest(first, "the build failed", "earlier handoff text"), TestContext.Current.CancellationToken);
+
+        var fixSpec = scenario.Sandbox.StartedSpecs[1];
+        var prompt = fixSpec.Command.Arguments[fixSpec.Command.Arguments.ToList().IndexOf("-p") + 1];
+        Assert.EndsWith(" FIX the build failed HANDOFF earlier handoff text", prompt, StringComparison.Ordinal);
+        Assert.Equal(Path.Combine(scenario.RunDirectoryOf(first.Record.RunId + "-fix-1"), "handoff"), fixSpec.Handoff?.Value);
+    }
+
+    [Fact]
+    public async Task Fix_and_review_prompts_hold_the_handoff_without_the_token()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Then("review-approve");
+        var first = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+        var handoff = $"env dump {RunScenario.ClaudeToken} end";
+
+        await scenario.RunAsync(scenario.FixRequest(first, "the build failed", handoff), TestContext.Current.CancellationToken);
+        await scenario.RunAsync(
+            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", handoff), TestContext.Current.CancellationToken);
+
+        foreach (var spec in scenario.Sandbox.StartedSpecs.Skip(1))
+        {
+            var arguments = spec.Command.Arguments.ToList();
+            var prompt = arguments[arguments.IndexOf("-p") + 1];
+            Assert.Contains($"env dump {SecretSet.RedactionMarker} end", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain(RunScenario.ClaudeToken, prompt, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task A_review_run_returns_the_verdict_without_a_workspace()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme()
+            .WithHarnessFile("projects/sample/sidecars.json", SampleSidecars);
+        scenario.Sandbox!.Then("review-approve");
+
+        var review = await scenario.RunAsync(
+            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", null), TestContext.Current.CancellationToken);
+
+        Assert.Equal(RunOutcome.Reviewed, review.Outcome);
+        Assert.Equal(RunKind.Review, review.Record.Kind);
+        Assert.Equal("update-readme-file-20261210080910-review-1", review.Record.RunId);
+        Assert.Equal(ReviewDecision.Approve, review.Report.Record.Agent?.Verdict?.Decision);
+        var spec = Assert.Single(scenario.Sandbox.StartedSpecs);
+        Assert.Null(spec.Workspace);
+        Assert.Null(spec.Handoff);
+        Assert.Empty(scenario.Sandbox.StartedSidecars);
+        Assert.DoesNotContain(scenario.Sandbox.Events, e => e.StartsWith("start-sidecar", StringComparison.Ordinal));
+        var arguments = spec.Command.Arguments.ToList();
+        Assert.Contains("--json-schema", arguments);
+        Assert.Equal("claude-sonnet-5-5", arguments[arguments.IndexOf("--model") + 1]);
+        Assert.Equal("15", arguments[arguments.IndexOf("--max-turns") + 1]);
+        Assert.Equal("1", arguments[arguments.IndexOf("--max-budget-usd") + 1]);
+        Assert.Equal(WorkspaceState.Deleted, review.Workspace);
+        Assert.True(scenario.GitDirectoriesAreEmpty);
+        Assert.Null(review.Report.Workspace);
+    }
+
+    [Fact]
+    public async Task A_review_run_without_a_verdict_is_an_agent_failure()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("review-none");
+
+        var review = await scenario.RunAsync(
+            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", null), TestContext.Current.CancellationToken);
+
+        Assert.Equal(RunOutcome.AgentFailed, review.Outcome);
+        Assert.Contains("the reviewer returned no verdict", scenario.SavedRecord!.Result.Errors);
+        Assert.Null(review.Report.Record.Agent?.Verdict);
+    }
+
+    [Fact]
+    public async Task A_review_run_that_asks_for_changes_returns_that_verdict()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("review-changes");
+
+        var review = await scenario.RunAsync(
+            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", null), TestContext.Current.CancellationToken);
+
+        Assert.Equal(RunOutcome.Reviewed, review.Outcome);
+        Assert.Equal(ReviewDecision.RequestChanges, review.Report.Record.Agent?.Verdict?.Decision);
+    }
+
     private sealed class StartFailsRuntime(Exception failure) : ISandboxRuntime
     {
         public string Name => "start-fails";
@@ -227,5 +438,14 @@ public sealed class RunScenarioTests
         public Task RemoveAsync(SandboxName name, CancellationToken ct) => Task.CompletedTask;
 
         public Task<int> RemoveAllAsync(CancellationToken ct) => Task.FromResult(0);
+
+        public Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct) =>
+            throw new InvalidOperationException("The sandbox never started.");
+
+        public Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct) => Task.CompletedTask;
+
+        public Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct) => Task.CompletedTask;
+
+        public Task<int> RemoveAllNetworksAsync(CancellationToken ct) => Task.FromResult(0);
     }
 }

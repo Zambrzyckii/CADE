@@ -1,9 +1,11 @@
 using System.Runtime.Versioning;
+using System.Text.RegularExpressions;
 using Cade.Application.Composition;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Tasks;
 using Cade.Domain.Runs;
+using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using LibGit2Sharp;
 using Microsoft.Extensions.DependencyInjection;
@@ -47,11 +49,11 @@ public sealed class TaskPipelineTests
         Assert.StartsWith(RunScenario.ValidTask.TrimEnd(), draft.Body);
         Assert.Contains(runId, draft.Body);
         Assert.Contains("| Runtime | ", draft.Body);
-        Assert.Contains("| Verification | not run in this version |", draft.Body);
-        Assert.Contains("| Review | not run in this version |", draft.Body);
+        Assert.Contains("| Verification | passed: ok |", draft.Body);
+        Assert.Contains("| Review | approved, merge as is |", draft.Body);
         Assert.Contains("| Policy gate | not run in this version |", draft.Body);
-        Assert.Equal("implement", await fixture.Scalar<string>("select kind from runs"));
-        Assert.Equal("committed", await fixture.Scalar<string>("select outcome from runs"));
+        Assert.Equal("implement,review", await fixture.Scalar<string>("select string_agg(kind, ',' order by kind) from runs"));
+        Assert.Equal("committed", await fixture.Scalar<string>("select outcome from runs where kind = 'implement'"));
         Assert.Equal(WorkspaceState.Deleted, fixture.Scenario.WorkspaceStateOf(runId));
         Assert.False(fixture.Scenario.GitDirectoriesAreEmpty);
     }
@@ -149,8 +151,74 @@ public sealed class TaskPipelineTests
         Assert.Equal(TaskState.Queued, state);
         Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
         Assert.Equal(1, await fixture.Scalar<int>("select attempt from tasks"));
+        Assert.Equal(4, await fixture.Scalar<int>("select max_attempt from tasks"));
         Assert.True(await fixture.Scalar<bool>("select available_at <= now() from tasks"));
         Assert.Equal(WorkspaceState.Archived, fixture.Scenario.WorkspaceStateOf(PipelineFixture.RunIdOf("pipeline-cancel")));
+    }
+
+    [Fact]
+    public async Task Stop_on_the_last_attempt_requeues_instead_of_parking()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(RunScenario.InProcess().AgentNeverFinishes(timeoutSeconds: 60));
+        await fixture.EnqueueAsync("pipeline-stop-last");
+        await fixture.Execute("update tasks set max_attempt = 1");
+        var claim = await fixture.ClaimAsync();
+        using var cancellation = new CancellationTokenSource();
+
+        var running = fixture.Pipeline.RunAsync(claim, cancellation.Token);
+        await fixture.Scenario.Sandbox!.FirstLineSent.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await cancellation.CancelAsync();
+        var state = await running;
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(2, await fixture.Scalar<int>("select max_attempt from tasks"));
+        Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Stop_reported_by_a_later_step_spends_no_attempt()
+    {
+        using var stop = new CancellationTokenSource();
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess().AgentEditsTheReadme(),
+            services =>
+            {
+                services.RemoveAll<ITaskStep>();
+                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
+                services.AddSingleton<ITaskStep>(new ResultStep(TaskState.Verifying, TaskStepResult.Cancelled, stop));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-stop-later");
+
+        var state = await fixture.Pipeline.RunAsync(claim, stop.Token);
+
+        Assert.True(stop.IsCancellationRequested);
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(4, await fixture.Scalar<int>("select max_attempt from tasks"));
+        Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.True(fixture.Scenario.GitDirectoriesAreEmpty);
+    }
+
+    [Fact]
+    public async Task Cancelled_result_without_a_stop_still_counts()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess().AgentEditsTheReadme(),
+            services =>
+            {
+                services.RemoveAll<ITaskStep>();
+                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
+                services.AddSingleton<ITaskStep>(new ResultStep(TaskState.Verifying, TaskStepResult.Cancelled));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-no-stop");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(3, await fixture.Scalar<int>("select max_attempt from tasks"));
+        Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
     }
 
     [Fact]
@@ -284,6 +352,329 @@ public sealed class TaskPipelineTests
         Assert.Equal("orchestrator error before the agent: no step can start", await fixture.Scalar<string>("select status_reason from tasks"));
     }
 
+    [Fact]
+    public async Task Passing_ladder_and_approving_review_reach_delivering()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(RunScenario.InProcess().AgentEditsTheReadme());
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-pass");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        Assert.Equal("committed", await fixture.Scalar<string>("select outcome from runs where kind = 'implement'"));
+        Assert.Equal("reviewed", await fixture.Scalar<string>("select outcome from runs where kind = 'review'"));
+        Assert.Equal(
+            "true", await fixture.Scalar<string>("select result->'verification'->>'passed' from runs where kind = 'implement'"));
+        static string Review(string key) => $"select result->'verdict'->>'{key}' from runs where kind = 'review'";
+        Assert.Equal("approve", await fixture.Scalar<string>(Review("decision")));
+        Assert.Equal("merge_as_is", await fixture.Scalar<string>(Review("recommendation")));
+        Assert.NotNull(await fixture.Scalar<string>("select result->>'recordedAt' from runs where kind = 'review'"));
+        var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
+        Assert.Contains("| Verification | passed: ok |", body);
+        Assert.Contains("| Specification gate | not configured for this project |", body);
+        Assert.Contains("| Review | approved, merge as is |", body);
+        Assert.Contains("| Fix rounds | 0 |", body);
+    }
+
+    [Fact]
+    public async Task Failed_check_goes_through_a_fix_round_and_delivers()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Check("ok", new ScriptedCheck(1, "error CS0103"), new ScriptedCheck(0, "ok ok (0 s)"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-fix");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var implement = PipelineFixture.RunIdOf("ladder-fix");
+        var fixRun = PipelineFixture.FixRunIdOf("ladder-fix", 1);
+        var push = Assert.IsType<PushBranchPayload>((await fixture.ActionsAsync())[0].Payload);
+        using (var gitDirectory = new Repository(scenario.GitDirectoryOf(fixRun)))
+        {
+            var commit = gitDirectory.Branches["agent/ladder-fix"].Tip;
+            Assert.Equal(commit.Sha, push.Commit.Value);
+            var parent = commit.Parents.Single();
+            Assert.NotNull(parent["fake-change.txt"]);
+            Assert.Null(parent["fix-change.txt"]);
+            Assert.Equal(parent.Sha, push.BaseCommit.Value);
+            using var remote = new Repository(scenario.Remote.Path);
+            Assert.Equal(remote.Branches["main"].Tip.Sha, parent.Parents.Single().Sha);
+        }
+
+        Assert.False(Directory.Exists(scenario.GitDirectoryOf(implement)));
+        Assert.Equal(
+            "false", await fixture.Scalar<string>("select result->'verification'->>'passed' from runs where kind = 'implement'"));
+        Assert.Equal(
+            "true", await fixture.Scalar<string>("select result->'verification'->>'passed' from runs where kind = 'fix'"));
+        var fixSpec = scenario.Sandbox.StartedSpecs.Single(spec => spec.Name.Value.EndsWith("-fix-1", StringComparison.Ordinal));
+        Assert.Contains("error CS0103", fixSpec.Command.Arguments[fixSpec.Command.Arguments.ToList().IndexOf("-p") + 1]);
+        var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
+        Assert.Contains($"| Fix rounds | 1 ({fixRun}) |", body);
+    }
+
+    [Fact]
+    public async Task Third_failure_ends_in_needs_human_with_a_failure_report()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Check("ok", new ScriptedCheck(1, "error CS0103"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-third");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            "verification failed after 2 fix rounds: Verification: failed: ok (exit 1)",
+            await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Equal(2, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'fix'"));
+        Assert.Equal(
+            3, scenario.Sandbox.VerifierSpecs.Select(spec => Regex.Match(spec.Name.Value, @"-verify-\d+").Value).Distinct().Count());
+        Assert.Empty(await fixture.ActionsAsync());
+        Assert.True(scenario.GitDirectoriesAreEmpty);
+    }
+
+    [Fact]
+    public async Task Reviewer_request_for_changes_starts_a_fix_round()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Then("review-changes").Then("review-approve");
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-review");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var fixSpec = scenario.Sandbox.StartedSpecs.Single(spec => spec.Name.Value.EndsWith("-fix-1", StringComparison.Ordinal));
+        Assert.Contains(
+            "Add the missing test for the empty list", fixSpec.Command.Arguments[fixSpec.Command.Arguments.ToList().IndexOf("-p") + 1]);
+        Assert.Equal(2, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'review'"));
+        Assert.Equal(
+            "request_changes", await fixture.Scalar<string>("select result->'verdict'->>'decision' from runs where id like '%-review-1'"));
+    }
+
+    [Fact]
+    public async Task Over_the_size_limit_twice_ends_with_a_split_suggestion()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("two-files").Then("fix-success"));
+        await using var fixture = (await PipelineFixture.CreateAsync(scenario)).WithVerifiers(
+            SampleRun.VerifiersJson.Replace("\"productionFiles\": 6", "\"productionFiles\": 1", StringComparison.Ordinal));
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-size");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.StartsWith(
+            "change is over the size limit after a fix round, split the task", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Equal(1, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'fix'"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Binary_pending_file_fails_the_gate_and_gets_fix_rounds()
+    {
+        const string specification = "\"specification\": { \"scenarios\": [\"spec/**\"], \"driver\": [\"steps/**\"], \"pendingFile\": \"pending.txt\" }, \"integrity\"";
+        var scenario = RunScenario.InProcess()
+            .WithRuntime(new ScriptedSandboxRuntime("binary-pending").Then("fix-success"))
+            .WithVerifiers(SampleRun.VerifiersJson.Replace("\"integrity\"", specification, StringComparison.Ordinal));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-binary");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(2, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'fix'"));
+        var reason = await fixture.Scalar<string>("select status_reason from tasks");
+        Assert.StartsWith("verification failed after 2 fix rounds", reason, StringComparison.Ordinal);
+        Assert.Contains("pending.txt is not a regular file at the head commit", reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Integrity_rules_are_recorded_but_do_not_block()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("delete-test"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-integrity");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
+        Assert.Contains(
+            "| Integrity | rules fired: deleted-test-file (tests/a.test), fewer-assertions (1 removed, 0 added) |", body);
+        Assert.Equal(
+            "deleted-test-file (tests/a.test)",
+            await fixture.Scalar<string>(
+                "select result->'verification'->'rungs'->1->'fired'->>0 from runs where kind = 'implement'"));
+        Assert.Equal(
+            "fewer-assertions (1 removed, 0 added)",
+            await fixture.Scalar<string>(
+                "select result->'verification'->'rungs'->1->'fired'->>1 from runs where kind = 'implement'"));
+    }
+
+    [Fact]
+    public async Task Missing_verdict_ends_in_needs_human_without_a_fix_round()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("review-none");
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-none");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.StartsWith("review 1 failed", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'fix'"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Verifier_infrastructure_error_ends_in_needs_human()
+    {
+        var runtime = new ScriptedSandboxRuntime("success") { FailingCheck = "ok" };
+        await using var fixture = await PipelineFixture.CreateAsync(RunScenario.InProcess().WithRuntime(runtime));
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-infra");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.StartsWith("orchestrator error", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Fix_run_that_cannot_save_its_record_leaves_no_git_directory()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Check("ok", new ScriptedCheck(1, "error CS0103"));
+        await using var fixture = await PipelineFixture.CreateAsync(
+            scenario, services => services.Decorate<IRunRecordStore>((_, inner) => new FailingFixSaveStore(inner)));
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-unsaved-fix");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            "could not save the run record: disk full", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.True(scenario.GitDirectoriesAreEmpty);
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Reason_from_a_follow_up_step_is_redacted_before_it_is_stored()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess().AgentEditsTheReadme(),
+            services =>
+            {
+                services.RemoveAll<ITaskStep>();
+                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
+                services.AddSingleton<ITaskStep>(
+                    new ResultStep(
+                        TaskState.Verifying,
+                        TaskStepResult.To(
+                            TaskState.NeedsHuman, $"reviewer requested changes after 2 fix rounds: rotate {RunScenario.GitHubToken}")));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-reason");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            "reviewer requested changes after 2 fix rounds: rotate ***", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Reviewer_reason_with_a_token_at_the_cut_is_redacted_before_it_is_cut_and_stored()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Then("review-leak");
+        scenario.Sandbox.LeakedSecret = RunScenario.GitHubToken;
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-leak");
+        var prefix = RunScenario.GitHubToken[..8];
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        var reason = await fixture.Scalar<string>("select status_reason from tasks");
+        Assert.StartsWith("reviewer requested changes after 2 fix rounds: ", reason);
+        Assert.Contains("***", reason);
+        Assert.DoesNotContain(prefix, reason);
+        var verdicts = await fixture.Scalar<string>("select string_agg((result->'verdict')::text, ' ') from runs where kind = 'review'");
+        Assert.Contains("***", verdicts);
+        Assert.DoesNotContain(prefix, verdicts);
+        foreach (var fixSpec in scenario.Sandbox.StartedSpecs.Where(spec => spec.Name.Value.Contains("-fix-", StringComparison.Ordinal)))
+        {
+            Assert.DoesNotContain(prefix, string.Join('\n', fixSpec.Command.Arguments));
+        }
+    }
+
+    [Fact]
+    public async Task Stop_thrown_by_a_step_spends_no_attempt()
+    {
+        using var stop = new CancellationTokenSource();
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess().AgentEditsTheReadme(),
+            services =>
+            {
+                services.RemoveAll<ITaskStep>();
+                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
+                services.AddSingleton<ITaskStep>(new StoppingStep(TaskState.Verifying, stop));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-stop-thrown");
+
+        var state = await fixture.Pipeline.RunAsync(claim, stop.Token);
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(4, await fixture.Scalar<int>("select max_attempt from tasks"));
+        Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Step_reason_is_withheld_when_the_secrets_cannot_be_loaded()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess(),
+            services =>
+            {
+                services.RemoveAll<ITaskStep>();
+                services.AddSingleton<ITaskStep>(new ResultStep(TaskState.Running, TaskStepResult.To(TaskState.NeedsHuman, "any reason")));
+                services.RemoveAll<ISecretStore>();
+                services.AddSingleton<ISecretStore>(new UnreadableSecretStore());
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-withheld");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            "reason withheld because the secrets could not be loaded", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Stop_keeps_its_reason_when_the_secrets_cannot_be_loaded()
+    {
+        using var stop = new CancellationTokenSource();
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess(),
+            services =>
+            {
+                services.RemoveAll<ITaskStep>();
+                services.AddSingleton<ITaskStep>(new ResultStep(TaskState.Running, TaskStepResult.Cancelled, stop));
+                services.RemoveAll<ISecretStore>();
+                services.AddSingleton<ISecretStore>(new UnreadableSecretStore());
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-stop-unreadable");
+
+        var state = await fixture.Pipeline.RunAsync(claim, stop.Token);
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal(4, await fixture.Scalar<int>("select max_attempt from tasks"));
+        Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
     private sealed class CancellingAfterSaveStore(IRunRecordStore inner, CancellationTokenSource stop) : IRunRecordStore
     {
         public async Task<string> SaveAsync(RunRecord record, CancellationToken ct)
@@ -309,5 +700,41 @@ public sealed class TaskPipelineTests
 
         public Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct) =>
             Task.FromException<TaskStepResult>(new InvalidOperationException(message));
+    }
+
+    private sealed class FailingFixSaveStore(IRunRecordStore inner) : IRunRecordStore
+    {
+        public async Task<string> SaveAsync(RunRecord record, CancellationToken ct)
+        {
+            var location = await inner.SaveAsync(record, ct);
+            return record.Identity.Kind == RunKind.Fix ? throw new IOException("disk full") : location;
+        }
+    }
+
+    private sealed class ResultStep(TaskState handles, TaskStepResult result, CancellationTokenSource? stop = null) : ITaskStep
+    {
+        public TaskState Handles => handles;
+
+        public Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+        {
+            stop?.Cancel();
+            return Task.FromResult(result);
+        }
+    }
+
+    private sealed class StoppingStep(TaskState handles, CancellationTokenSource stop) : ITaskStep
+    {
+        public TaskState Handles => handles;
+
+        public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+        {
+            await stop.CancelAsync();
+            throw new OperationCanceledException(stop.Token);
+        }
+    }
+
+    private sealed class UnreadableSecretStore : ISecretStore
+    {
+        public SecretSet Load() => throw new IOException("secrets file is gone");
     }
 }

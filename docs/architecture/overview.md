@@ -7,7 +7,7 @@ runs each one in a Docker sandbox through the task pipeline and delivers the res
 the process, the three commands, the task file and the exit codes, and then follows one run through `RunService` in
 `src/Cade.Application/Runs/RunService.cs`, which runs one task from a prepared input to a saved record. The command line
 and the composition root are in `src/Cade.Worker`. A run ends after the secret scan with the outcome `Committed`, and the
-push and the pull request are outbox actions that `TaskPipeline` writes, see [Task pipeline](task-pipeline.md). The
+push and the pull request are outbox actions that `TaskPipeline` writes, see [Task pipeline](task-pipeline.md). Before delivery, the pipeline verifies the commit, asks a reviewer and starts at most two fix runs, see [Verification ladder](verification-ladder.md#how-the-steps-drive-the-ladder). The
 projects of the solution and the rules between them are in [Solution](solution.md).
 
 ## How it works
@@ -86,7 +86,7 @@ A run has a preparation phase and an execution phase. The line between them is t
 flowchart TD
     C[ImplementStep] -->|TaskSpec, RepositoryId, BranchName| S[RunService]
     S --> P[RunPreparation]
-    P -->|secrets, instructions, template, harness version, image| S
+    P -->|secrets, rendered prompt, harness version, image| S
     P -. exception, nothing created .-> X[the pipeline queues the task again]
     S --> R[Run.Start creates the run id]
     R --> L[RunPipeline]
@@ -111,10 +111,10 @@ of the code.
 
 1. `ImplementStep` builds the `RunRequest` from the claimed task. `cade enqueue` read the task file with `TaskFile.Read`
    and parsed the repository and the base branch when the task was queued, so a run reads no task file.
-2. `RunPreparation.PrepareAsync` loads the secrets file, loads `harness/projects/<project>/CLAUDE.md` and
-   `harness/prompts/task.md`, reads the harness version, reads the commit author through `ICommitAuthorSource` and
+2. `RunPreparation.PrepareAsync` loads the secrets file, loads `harness/projects/<project>/CLAUDE.md`,
+   `verifiers.json` and `sidecars.json` of the same folder, the prompt template of the run kind and, for a review, `review-skill.md`, renders the prompt, reads the harness version, reads the commit author through `ICommitAuthorSource` and
    asks the sandbox runtime for the image id. A failure here throws and leaves no run id, no run directory and no
-   record, so a missing git identity fails before a container starts. It returns a `PreparedRun`, which holds the author.
+   record, so a missing git identity fails before a container starts. It returns a `PreparedRun`, which holds the author, the verification files and the sidecars.
 3. `RunService` creates the `Run` with `Run.Start`, which builds the run id from the task id and the time of its
    `TimeProvider`. It opens a log scope with the run id and the task id.
 4. `RunPipeline` picks the `RunStepList` of the run kind, checks the cancellation token before each step, runs the steps in
@@ -128,7 +128,7 @@ of the code.
 | Step | Ports it uses | Ends the run with |
 |---|---|---|
 | `CreateWorkspaceStep` | `IRepositoryHost.CloneUrl`, `IWorkspaceStore.CreateAsync` | nothing, it attaches the workspace to the run |
-| `RunAgentStep` | `AgentRunner`, `PromptTemplate.Render` | `TimedOut`, or `AgentFailed` when the agent did not finish cleanly |
+| `RunAgentStep` | `AgentRunner`, `IHandoffStore.Create` | `TimedOut`, or `AgentFailed` when the agent did not finish cleanly |
 | `CommitChangesStep` | `IWorkspaceGit.CommitChanges` with `PreparedRun.Author`, `TimeProvider` | `NoChanges` when the tree equals the base |
 | `ScanCommitStep` | `SecretScanPolicy.NeedlesFor`, `IWorkspaceGit.FindSecret` | `SecretDetected` with `secret found in commit: <label>` |
 | `FinishCommittedStep` | none | `Committed` |
@@ -176,9 +176,10 @@ environment, the GitHub token is used by the orchestrator only. See [Configurati
 copy of the target repository up to date through `RepositoryMirror`, clones a per-run workspace from it and creates the orchestrator's own git directory for the run,
 so the sandbox never reaches GitHub. See [Git delivery](git-delivery.md).
 
-**Sandbox.** `AgentRunner` builds the `SandboxSpec` and `SandboxSession` starts the sandbox image through
-`ISandboxRuntime` with the workspace at `/workspace` and the harness read-only at `/harness`. The session removes the
-container before it returns. The image and its managed settings are in
+**Sandbox.** `AgentRunner` creates the run network and starts the sidecars of the project on it, builds the `SandboxSpec`
+and `SandboxSession` starts the sandbox image through `ISandboxRuntime` on that network, with the workspace at `/workspace`
+the harness read-only at `/harness` and the handoff folder of the run at `/handoff`. The session removes the container before it returns, and the runner then removes
+the sidecars and the network. The image and its managed settings are in
 [Sandbox image](sandbox-image.md) and [Managed settings](managed-settings.md). The runtime is in
 [Sandbox runtime](sandbox-runtime.md), and the proxy that is the only way out is in [Egress proxy](egress-proxy.md).
 How the harness folder is used is in [Harness](harness.md).
@@ -274,12 +275,12 @@ log scopes, so a line shows the task, the attempt and during a run the run id.
 
 | Situation | Result |
 |---|---|
-| The task file does not exist, cannot be read or is invalid, or a harness file for the repository is missing | `cade enqueue` prints one line on stderr and exits with 3. Nothing is inserted, see [Setup](../operations/setup.md#enqueue-a-task) |
+| The task file does not exist, cannot be read or is invalid, or a harness file for the repository is missing or invalid | `cade enqueue` prints one line on stderr and exits with 3. Nothing is inserted, see [Setup](../operations/setup.md#enqueue-a-task) |
 | The repository argument is not `<owner>/<name>` or the base branch is empty or has whitespace or control characters | `RepositoryId.Parse` or `BranchName.Parse` throws `InvalidInputException` before anything is inserted. The command prints the message on stderr and exits with 3 |
 | An option has a bad value, a retired key is set, or `appsettings.json` is malformed or unreadable | The command prints the message on stderr, one line for each retired key, and exits with 3 before it reads the task file, see [Configuration](../operations/configuration.md) |
 | The secrets file is invalid, the git identity is missing, or Docker cannot name the image, at the start of an attempt | `RunPreparation` throws before the run id exists, and `TaskPipeline` queues the task again after 60 seconds, see [Task pipeline](task-pipeline.md#failure-modes). No container, run id or record exists |
 | Any other exception of a step, such as a failed mirror fetch | The record has `OrchestratorError` and the message, with both tokens replaced by `***`. The workspace is archived once it exists. |
-| Ctrl+C, SIGTERM or SIGQUIT while the worker runs | `ConsoleLifetime` cancels the `ApplicationStopping` token, which stops every slot. The attempt is cancelled through the token of its lease keeper, `RunPipeline` checks it before each step, and `SandboxSession` removes the container when the agent is running. The mirror fetch and the clone observe the token while data is transferred, and each checks it before it starts. The commit and the secret scan take no token, so a cancel during them takes effect before the next step. A step that has already finished the run keeps its outcome, so a cancel that arrives after the agent exited with `TimedOut`, `AgentFailed`, `NoChanges` or `SecretDetected` changes nothing. A cancelled run has the outcome `Cancelled` with no error text, its workspace is archived and the task returns to `queued`, see [Worker](worker.md#slots-and-leases) |
+| Ctrl+C, SIGTERM or SIGQUIT while the worker runs | `ConsoleLifetime` cancels the `ApplicationStopping` token, which stops every slot. The attempt is cancelled through the token of its lease keeper, `RunPipeline` checks it before each step, and `SandboxSession` removes the container when the agent is running. The mirror fetch and the clone observe the token while data is transferred, and each checks it before it starts. The commit and the secret scan take no token, so a cancel during them takes effect before the next step. A step that has already finished the run keeps its outcome, so a cancel that arrives after the agent exited with `TimedOut`, `AgentFailed`, `NoChanges` or `SecretDetected` changes nothing. A cancelled run has the outcome `Cancelled` with no error text, its workspace is archived and the task returns to `queued` without spending an attempt, see [Worker](worker.md#slots-and-leases) |
 | `IRunRecordStore.SaveAsync` throws (for example `IOException` or `UnauthorizedAccessException`) after the run started | `RunFinalizer` catches it and returns a report with no record location and the error `could not save the run record: <message>`. The task goes to `needs_human` with that reason, although a container may have run. `record.json` is missing, so check `<DataRoot>/runs/<runId>/` |
 
 ## Tests
@@ -296,7 +297,14 @@ the real `RunService`, the real Local adapters and a `ScriptedSandboxRuntime`, s
 |---|---|
 | `Invalid_secrets_fail_before_any_container_starts` | a secrets file without `CADE_GITHUB_TOKEN` throws, no container starts and `<DataRoot>/runs` stays empty |
 | `Missing_project_harness_fails_before_any_container_starts` | a repository whose project has no `CLAUDE.md` throws with the same result |
+| `Fix_request_renders_the_fix_template`, `Review_request_renders_the_review_template_with_the_review_skill` | `RunPreparation` renders the template of the run kind with the input of the request |
+| `Broken_template_fails_before_the_run_exists`, `Prompt_over_the_argument_limit_fails_before_the_run_exists` | an unknown placeholder or a prompt over 120 000 bytes throws `InvalidInputException`, no container starts and `<DataRoot>/runs` stays empty |
+| `Fix_request_without_fix_input_is_a_bug`, `Review_request_without_review_input_is_a_bug` | a fix or review request without its input throws `InvalidOperationException` |
 | `A_run_whose_agent_edits_the_readme_commits_it_and_keeps_its_git_directory` | the outcome is `Committed`, no draft goes out, the remote has no agent branch, the git directory of the run holds `agent/<id>` with one commit over the base commit by the given author, the saved record reads back equal to `record.json` at the returned path, the transcript has 5 lines and the workspace is gone |
+| `A_run_starts_its_sandbox_on_its_own_network_and_removes_it` | the started spec has the run network of the run and the role `Agent`, and the events are `create-network`, `start`, `remove` and `remove-network` in that order |
+| `A_run_mounts_its_handoff_folder_and_keeps_what_the_agent_wrote` | the started spec mounts `<DataRoot>/runs/<runId>/handoff`, and `IHandoffStore.Read` returns the handoff that the scripted agent wrote there |
+| `A_run_without_sidecars_starts_none` | the sample project has no `sidecars.json`, so no `start-sidecar` event is recorded |
+| `A_run_with_a_sidecar_starts_it_before_the_sandbox_and_passes_its_variable` | with a `sidecars.json` the sidecar starts after the network and before the sandbox, the sandbox gets `CADE_PROJECT` and the connection variable without `{password}`, and the sidecar is removed before the network |
 | `A_run_whose_agent_changes_nothing_ends_with_NoChanges_and_deletes_its_workspace` | `NoChanges`, no draft, no agent branch on the remote, workspace deleted |
 | `A_run_whose_agent_fails_ends_with_AgentFailed_and_archives_its_workspace` | `AgentFailed` with exit code 1, no draft, the workspace archived in `kept/` and its git directory gone |
 | `A_run_whose_agent_never_finishes_ends_with_TimedOut` | `TimedOut` with no exit code, the container removed, the workspace archived |

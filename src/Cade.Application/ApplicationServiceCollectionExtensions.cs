@@ -4,11 +4,14 @@ using Cade.Application.Delivery;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
+using Cade.Application.Reviews;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Steps;
 using Cade.Application.Sandbox;
 using Cade.Application.Secrets;
 using Cade.Application.Tasks;
+using Cade.Application.Verification;
+using Cade.Application.Verification.Rungs;
 using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Runs;
@@ -33,6 +36,13 @@ public static class ApplicationServiceCollectionExtensions
             .Validate(options => options.MaxBudgetUsd > 0, $"{AgentOptions.SectionName}:MaxBudgetUsd must be above 0.")
             .Validate(options => options.TimeoutSeconds >= 1, $"{AgentOptions.SectionName}:TimeoutSeconds must be at least 1.")
             .ValidateOnStart();
+        services.AddOptions<ReviewOptions>()
+            .Bind(configuration.GetSection(ReviewOptions.SectionName))
+            .Validate(options => !string.IsNullOrWhiteSpace(options.Model), $"{ReviewOptions.SectionName}:Model must not be empty.")
+            .Validate(options => options.MaxTurns >= 1, $"{ReviewOptions.SectionName}:MaxTurns must be at least 1.")
+            .Validate(options => options.MaxBudgetUsd > 0, $"{ReviewOptions.SectionName}:MaxBudgetUsd must be above 0.")
+            .Validate(options => options.TimeoutSeconds >= 1, $"{ReviewOptions.SectionName}:TimeoutSeconds must be at least 1.")
+            .ValidateOnStart();
         services.AddOptions<SandboxOptions>()
             .Bind(configuration.GetSection(SandboxOptions.SectionName))
             .Validate(options => IsImageReference(options.Image), $"{SandboxOptions.SectionName}:Image must be a valid image reference.")
@@ -42,7 +52,15 @@ public static class ApplicationServiceCollectionExtensions
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<SandboxSession>();
+        services.AddSingleton<RunEnvironment>();
         services.AddSingleton<AgentRunner>();
+        services.AddSingleton<VerifierRunner>();
+        services.AddSingleton<ILadderRung, ProjectVerifiersRung>();
+        services.AddSingleton<ILadderRung, IntegrityRung>();
+        services.AddSingleton<ILadderRung, SizeLimitRung>();
+        services.AddSingleton<ILadderRung, SpecificationGateRung>();
+        services.AddSingleton<ILadderRung, ArchitectureRung>();
+        services.AddSingleton<VerificationLadder>();
         services.AddSingleton<ProvenanceFactory>();
         services.AddSingleton<RunPreparation>();
         services.AddSingleton<RunPipeline>();
@@ -57,6 +75,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<CommitChangesStep>();
         services.AddSingleton<ScanCommitStep>();
         services.AddSingleton<FinishCommittedStep>();
+        services.AddSingleton<RunReviewerStep>();
         services.AddSingleton(provider => new RunStepList(
             RunKind.Implement,
             [
@@ -66,10 +85,21 @@ public static class ApplicationServiceCollectionExtensions
                 provider.GetRequiredService<ScanCommitStep>(),
                 provider.GetRequiredService<FinishCommittedStep>(),
             ]));
+        services.AddSingleton(provider => new RunStepList(
+            RunKind.Fix,
+            [
+                provider.GetRequiredService<CreateWorkspaceStep>(),
+                provider.GetRequiredService<RunAgentStep>(),
+                provider.GetRequiredService<CommitChangesStep>(),
+                provider.GetRequiredService<ScanCommitStep>(),
+                provider.GetRequiredService<FinishCommittedStep>(),
+            ]));
+        services.AddSingleton(provider => new RunStepList(RunKind.Review, [provider.GetRequiredService<RunReviewerStep>()]));
 
         services.AddSingleton<ITaskStep, ImplementStep>();
-        services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Verifying, TaskState.Reviewing, new StepNote("Verification", NotRun)));
-        services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Reviewing, TaskState.Gated, new StepNote("Review", NotRun)));
+        services.AddSingleton<ITaskStep, VerifyingStep>();
+        services.AddSingleton<ITaskStep, ReviewingStep>();
+        services.AddSingleton<ITaskStep, FixingStep>();
         services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Gated, TaskState.Delivering, new StepNote("Policy gate", NotRun)));
         services.AddSingleton<TaskPipeline>();
 

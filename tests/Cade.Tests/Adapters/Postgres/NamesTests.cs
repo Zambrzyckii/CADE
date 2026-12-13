@@ -92,6 +92,9 @@ public sealed class NamesTests
     }
 
     [Fact]
+    public void Reviewed_outcome_name_is_reviewed() => Assert.Equal("reviewed", RunOutcomeNames.ToDb(RunOutcome.Reviewed));
+
+    [Fact]
     public void Unknown_name_throws()
     {
         var ex = Assert.Throws<InvalidOperationException>(() => TaskStateNames.Parse("bogus"));

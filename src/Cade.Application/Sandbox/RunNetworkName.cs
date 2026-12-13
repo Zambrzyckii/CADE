@@ -1,0 +1,14 @@
+using Cade.Domain.Runs;
+
+namespace Cade.Application.Sandbox;
+
+public sealed record RunNetworkName
+{
+    private RunNetworkName(string value) => Value = value;
+
+    public string Value { get; }
+
+    public static RunNetworkName For(RunId run) => new(SandboxName.Prefix + run.Value);
+
+    public override string ToString() => Value;
+}

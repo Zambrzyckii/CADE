@@ -17,7 +17,7 @@ public sealed class RunFinalizer(
         var secrets = context.Prepared.Secrets;
         var record = new RunRecord(
             run.Identity,
-            provenance.For(context.Prepared, run.Agent),
+            provenance.For(context.Prepared, run.Agent, run.Kind),
             run.Agent,
             new RunResult(outcome, [.. run.Errors.Select(secrets.Redact)], run.StartedAt, duration));
 

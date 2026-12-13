@@ -12,6 +12,7 @@ public sealed class RunOutcomeRulesTests
     [InlineData(RunOutcome.OrchestratorError, false)]
     [InlineData(RunOutcome.SecretDetected, false)]
     [InlineData(RunOutcome.Cancelled, false)]
+    [InlineData(RunOutcome.Reviewed, true)]
     public void Success_and_retention_are_opposite(RunOutcome outcome, bool success)
     {
         Assert.Equal(success, outcome.IsSuccess);
@@ -26,6 +27,7 @@ public sealed class RunOutcomeRulesTests
     [InlineData(RunOutcome.OrchestratorError, false)]
     [InlineData(RunOutcome.SecretDetected, false)]
     [InlineData(RunOutcome.Cancelled, false)]
+    [InlineData(RunOutcome.Reviewed, false)]
     public void Only_a_committed_run_keeps_its_git_directory(RunOutcome outcome, bool keeps) =>
         Assert.Equal(keeps, outcome.KeepsGitDirectory);
 }

@@ -1,0 +1,43 @@
+using Cade.Application.Agents;
+using Cade.Application.Reviews;
+using Cade.Domain.Agents;
+using Cade.Domain.Runs;
+using Microsoft.Extensions.Options;
+
+namespace Cade.Application.Runs.Steps;
+
+public sealed class RunReviewerStep(AgentRunner agents, IOptions<ReviewOptions> review) : IRunStep
+{
+    public const string NoVerdict = "the reviewer returned no verdict";
+
+    public async Task<StepResult> ExecuteAsync(RunContext context, CancellationToken ct)
+    {
+        var (run, prepared) = (context.Run, context.Prepared);
+        var agent = await agents.RunAsync(
+            new AgentRunRequest(
+                run.Id,
+                prepared.Prompt,
+                null,
+                prepared.HarnessLocation,
+                prepared.Secrets,
+                prepared.Image.Reference,
+                review.Value.ToProfile(),
+                prepared.Verification.Project,
+                [],
+                null),
+            ct);
+        run.RecordAgent(agent);
+
+        if (agent.Termination == Termination.TimedOut)
+        {
+            return StepResult.Finish(RunOutcome.TimedOut);
+        }
+
+        if (!agent.FinishedCleanly)
+        {
+            return StepResult.Finish(RunOutcome.AgentFailed);
+        }
+
+        return agent.Verdict is null ? StepResult.Finish(RunOutcome.AgentFailed, NoVerdict) : StepResult.Finish(RunOutcome.Reviewed);
+    }
+}

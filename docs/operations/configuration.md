@@ -16,12 +16,16 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Agent:Model` | `claude-sonnet-5-5` | The model passed to `claude --model` |
 | `Cade:Agent:MaxTurns` | `30` | The value of `claude --max-turns` |
 | `Cade:Agent:MaxBudgetUsd` | `2` | The value of `claude --max-budget-usd`, in US dollars |
-| `Cade:Agent:TimeoutSeconds` | `1200` | How long one agent run may take before it is stopped |
+| `Cade:Agent:TimeoutSeconds` | `2400` | How long one agent run may take before it is stopped. The default was 1200 and is now 2400, so that one full `cade-check` and the agent's own work fit in one session |
+| `Cade:Review:Model` | `claude-sonnet-5-5` | The model of the reviewer, passed to `claude --model` for a review run |
+| `Cade:Review:MaxTurns` | `15` | The value of `claude --max-turns` for a review run |
+| `Cade:Review:MaxBudgetUsd` | `1` | The value of `claude --max-budget-usd` for a review run, in US dollars |
+| `Cade:Review:TimeoutSeconds` | `600` | How long one review run may take before it is stopped |
 | `Cade:Sandbox:Image` | `cade/sandbox:2.1.340` | The sandbox image that runs Claude Code |
 | `Cade:Sandbox:MemoryBytes` | `4294967296` | The memory limit of the sandbox container, 4 GiB |
 | `Cade:Sandbox:Cpus` | `2` | The CPU limit of the sandbox container |
-| `Cade:Docker:Network` | `cade-sandbox` | The Docker network the sandbox joins, see [Egress proxy](../architecture/egress-proxy.md) |
 | `Cade:Docker:ProxyUrl` | `http://cade-proxy:3128` | The proxy the sandbox uses for outbound traffic |
+| `Cade:Docker:ProxyContainer` | `cade-proxy` | The container that `CreateNetworkAsync` attaches to every run network, see [Sandbox runtime](../architecture/sandbox-runtime.md#run-networks) |
 | `Cade:Storage:DataRoot` | empty | The folder for mirrors, workspaces, git directories, archives and runs. Empty means the default below |
 | `Cade:Storage:SecretsFile` | empty | The path of the secrets file. Empty means the default below |
 | `Cade:Storage:PostgresEnvFile` | empty | The path of the database password file. Empty means the default below |
@@ -91,11 +95,15 @@ start.
 | `Cade:Agent:MaxTurns` | at least 1 |
 | `Cade:Agent:MaxBudgetUsd` | above 0 |
 | `Cade:Agent:TimeoutSeconds` | at least 1 |
+| `Cade:Review:Model` | not empty |
+| `Cade:Review:MaxTurns` | at least 1 |
+| `Cade:Review:MaxBudgetUsd` | above 0 |
+| `Cade:Review:TimeoutSeconds` | at least 1 |
 | `Cade:Sandbox:Image` | an image reference without whitespace |
 | `Cade:Sandbox:MemoryBytes` | above 0 |
 | `Cade:Sandbox:Cpus` | above 0 |
-| `Cade:Docker:Network` | not empty |
 | `Cade:Docker:ProxyUrl` | an absolute `http` URL |
+| `Cade:Docker:ProxyContainer` | not empty |
 | `Cade:Harness:Path` | not empty |
 | `Cade:GitHub:CloneUrlTemplate` | contains `{0}` |
 | `Cade:GitHub:ApiBaseUrl` | an absolute `https` URL |
@@ -113,16 +121,23 @@ environment variable, it prints
 `configuration key 'Cade:<old>' was renamed to 'Cade:<new>', set Cade__<new with __> instead.` and then exits with code 3.
 It reports every retired key that is set, one line each in the order of the table below, so one run shows all of them.
 `RetiredConfigurationKeys` in `src/Cade.Worker/CommandLine/RetiredConfigurationKeys.cs` holds the table.
+A removed key has no new name. For it the command prints
+`configuration key 'Cade:<old>' is no longer used, <reason>. Remove Cade__<old with __>.` and the lines of removed keys
+come after the lines of renamed keys.
 
 | Retired | New |
 |---|---|
 | `Cade:Image` | `Cade:Sandbox:Image` |
 | `Cade:MemoryBytes`, `Cade:Cpus` | `Cade:Sandbox:MemoryBytes`, `Cade:Sandbox:Cpus` |
 | `Cade:Model`, `Cade:MaxTurns`, `Cade:MaxBudgetUsd`, `Cade:TimeoutSeconds` | the same names under `Cade:Agent` |
-| `Cade:Network`, `Cade:ProxyUrl` | the same names under `Cade:Docker` |
+| `Cade:ProxyUrl` | `Cade:Docker:ProxyUrl` |
 | `Cade:DataRoot`, `Cade:SecretsFile` | the same names under `Cade:Storage` |
 | `Cade:HarnessPath` | `Cade:Harness:Path` |
 | `Cade:CloneUrlTemplate` | `Cade:GitHub:CloneUrlTemplate` |
+
+| Removed | Reason |
+|---|---|
+| `Cade:Network`, `Cade:Docker:Network` | every run gets its own network |
 
 ## Paths
 

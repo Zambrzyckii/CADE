@@ -10,8 +10,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 | Area | Entries |
 |---|---|
 | Sandbox image | 6 |
-| Network and proxy | 6 |
-| Git and delivery | 14 |
+| Network and proxy | 9 |
+| Git and delivery | 15 |
 | Configuration and tests | 5 |
 | Real runs | 6 |
 
@@ -38,7 +38,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 ### Every image check prints `FAIL` with exit 125
 
-- Symptom: all fourteen lines of `scripts/verify-sandbox-image.sh` are `FAIL`, each with `exit 125` and the Docker
+- Symptom: all eighteen lines of `scripts/verify-sandbox-image.sh` are `FAIL`, each with `exit 125` and the Docker
   message `No such image`.
 - Cause: the image does not exist on this machine. The script passes `--pull=never`, so Docker does not look for it
   on Docker Hub.
@@ -80,13 +80,14 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 ### A sandbox reaches the host through the bridge gateway
 
-- Symptom: a probe container on `cade-sandbox` read the banner of the host's sshd on port 22 through the bridge
-  gateway address, although the network is `internal`.
-- Fix: `cade-sandbox` sets `com.docker.network.bridge.gateway_mode_ipv4: isolated`, so the bridge has no IPv4 address,
-  and a fixed bridge name `br-cade-sandbox` (`driver_opts` of `cade-sandbox` in `deploy/compose.yaml`). The sixth line of
-  `scripts/check-egress.sh`, `blocked host bridge`, asks the host for the bridge's IPv4 addresses. If it prints
-  `allowed host bridge`, recreate the network with `docker compose -f deploy/compose.yaml down` (never `-v`) and `up -d`.
-  See [Egress proxy](../architecture/egress-proxy.md).
+- Symptom: a probe container on the old network `cade-sandbox` read the banner of the host's sshd on port 22 through the
+  bridge gateway address, although the network is `internal`.
+- Fix: every run network sets `com.docker.network.bridge.gateway_mode_ipv4: isolated` (`DockerRunNetworks.CreateParameters`
+  in the worker), so the bridge has no IPv4 address. The probe network of `scripts/check-egress.sh` is created with the
+  same options by `create_run_network` in `scripts/lib/docker.sh`. The sixth line of the script, `blocked host bridge`,
+  asks the host for the IPv4 addresses of the probe network's bridge. If it prints `allowed host bridge`, compare the
+  options of `create_run_network` with `DockerRunNetworks.CreateParameters`. See
+  [Egress proxy](../architecture/egress-proxy.md).
 
 ### An IP address could pass the allowlist through reverse DNS
 
@@ -109,11 +110,42 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 ### A missing network leaves a created container behind
 
-- Symptom: `StartContainerAsync` throws because the network `cade-sandbox` does not exist, and the container is already
+- Symptom: `StartContainerAsync` throws because the network of the spec does not exist, and the container is already
   created. Its name stays taken and the caller has no handle to remove it.
 - Fix: `DockerSandboxRuntime.StartAsync` removes the container and rethrows when the start fails
-  (`src/Cade.Adapters.Docker/DockerSandboxRuntime.cs`). Start the proxy first with
-  `docker compose -f deploy/compose.yaml up -d`, which creates the network. See [Sandbox runtime](../architecture/sandbox-runtime.md).
+  (`src/Cade.Adapters.Docker/DockerSandboxRuntime.cs`). See [Sandbox runtime](../architecture/sandbox-runtime.md).
+
+### A run network is left behind
+
+- Symptom: `docker network ls --filter label=cade.role=run-network` lists a network `cade-run-<run id>` after the run
+  ended. The worker logs the warning `Could not remove run network <name>` when the removal failed, and a killed worker
+  logs nothing.
+- Cause: Docker deletes a network only when no container is attached, and the worker removes the network after the
+  sandbox. A killed worker never gets to remove it, and a daemon that was busy can fail the removal.
+- Fix: none is needed. The startup sweep of the next worker removes every network with the label
+  `cade.role=run-network` and logs the count. To remove one by hand, run `docker network disconnect -f <network> cade-proxy`
+  and then `docker network rm <network>`. See [Worker](../architecture/worker.md#startup-sweep).
+
+### A sidecar is not ready
+
+- Symptom: none yet. The task would go back to `queued` with the reason `orchestrator error before the agent: Sidecar postgres did not
+  become ready: <state>` or `Sidecar postgres was not ready within 60 s.` No sandbox started, and no container or network
+  of that run is left.
+- Cause: the container of the sidecar stopped, for example because of a wrong value in `environment`, its healthcheck
+  reported `unhealthy`, or the healthcheck did not succeed within 60 seconds. The `ready` command may be wrong, or the
+  memory limit may be too small for the service.
+- Fix: the failed sidecar is removed, so run the same image by hand with the `environment` of `sidecars.json` and read its
+  output. Then correct `ready`, `environment`, `tmpfs` or `memoryBytes` in `harness/projects/<project>/sidecars.json`. The
+  next attempt reads the file again. See [Sandbox runtime](../architecture/sandbox-runtime.md#sidecars).
+
+### A sidecar image is missing
+
+- Symptom: none yet. The task would go back to `queued` with the reason `orchestrator error before the agent: Sidecar image
+  'postgres:17.11' is not on this machine. Run docker pull postgres:17.11.`
+- Cause: the adapter never pulls an image, so an image that is not on the host stops the run. The sidecar image of Claushh
+  is the `POSTGRES_IMAGE` of `deploy/cade.env`, which `cade-postgres` normally pulls.
+- Fix: run the `docker pull` command from the message, or start the compose services with
+  `docker compose -f deploy/compose.yaml up -d --wait`. The next attempt starts the sidecar.
 
 ### NuGet restore floods the proxy log with denied requests
 
@@ -227,8 +259,9 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   starts after the cancel, and the agent stops. The mirror fetch and the clone observe the cancel while
   data is transferred, and each checks it before it starts. A cancel before the run id exists leaves no record, and the
   task is queued again the same way.
-- A stop counts as an attempt, because the claim raised the attempt count before the stop. Three stops during runs leave
-  the task in `needs_human` with the reason `attempt cancelled, no attempts left`, and `cade retry` grants three more.
+- A stop spends no attempt. The queue raises `max_attempt` by one when it hands the task back, so any number of stops leaves
+  the task in `queued` and never in `needs_human`. A worker that dies without a stop, for example after SIGKILL, leaves the
+  lease to expire, and the reaper counts that as an attempt.
 - Fix: none is needed for the run. The next worker claims the task again.
 - A worker that a script starts in the background with `cmd &` ignores SIGINT and SIGQUIT, because a non-interactive
   shell starts such a command with both signals ignored. Stop that worker with SIGTERM (`kill <pid>`) to get the
@@ -253,11 +286,12 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: after `kill -9` or a power loss, a container labelled `cade.role=sandbox` still runs, a folder is left in
   `<DataRoot>/workspaces/`, and a task is in `running` with a lease that has not expired yet. The next `cade worker` logs
-  `Startup sweep removed <n> sandboxes, archived <n> workspaces and removed <n> git directories`.
+  `Startup sweep removed <n> sandboxes and <n> run networks, archived <n> workspaces and removed <n> git directories`.
 - Cause: a worker that is killed cannot hand its tasks back or remove its sandbox. The reaper of a later worker takes the
   task back when the lease runs out, which takes 60 seconds by default. The sweep runs before any slot claims a task and assumes that
   no other worker runs on the host.
-- Fix: none is needed. The sweep removes every container with the label `cade.role=sandbox`, archives every folder in
+- Fix: none is needed. The sweep removes every container with the label `cade.role=sandbox`, `cade.role=verifier` or
+  `cade.role=sidecar`, removes every network with the label `cade.role=run-network`, archives every folder in
   `<DataRoot>/workspaces/` to `<DataRoot>/kept/<folder>.tar`, and deletes every git directory under `<DataRoot>/gitdirs/`
   except those that a `push_branch` action of a `delivering` or `needs_human` task still needs. It touches no container
   without the label. A workspace folder or git directory that cannot be archived or deleted is a warning that names it, and
@@ -282,6 +316,29 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   task is `delivered`, because the dispatcher releases it only then, and `IOutboxStore.WorkspacesInUseAsync` lists it for
   the startup sweep of the worker, which must keep it. See [Outbox](../architecture/outbox.md#retries-and-failure).
 
+### A task is in `needs_human` after verification or review
+
+- Symptom: the task is in `needs_human` and `tasks.status_reason` holds one of the reasons below, and no row exists in
+  `outbox_actions` for the attempt.
+- Cause: the table names the reason, its cause and where the details are. The details of a verification live in
+  `runs.result` under `verification` for the head run, which is the implement run or the last fix run, and the verdict
+  lives in `runs.result` under `verdict` for the review run.
+
+| Reason starts with | Cause | Look at |
+|---|---|---|
+| `verification failed after 2 fix rounds: <rung>: <summary>` | a rung still failed after two fix runs | `select id, result->'verification' from runs where task_id = <id> order by started_at` |
+| `change is over the size limit after a fix round, split the task` | the size round did not make the change small enough | the summary names the exceeded values. Split the task into smaller tasks |
+| `reviewer requested changes after 2 fix rounds` | the reviewer still asked for changes after two fix runs. The first reason follows | `result->'verdict'->'reasons'` of the last review run |
+| `review <n> failed (...)` or `review <n> timed out` | the review run did not give a valid verdict, it failed or it timed out. No fix round was spent | the record of the run `<task>-<yyyyMMddHHmmss>-review-<n>`, see [Run records](../architecture/run-records.md) |
+| `fix round <n> made no changes`, `failed`, `timed out` | the fix run did not commit | the record of the run `<task>-<yyyyMMddHHmmss>-fix-<n>`. A failed fix run keeps an archive of its workspace |
+| `orchestrator error: <message>` | an exception after the agent started, for example a check container that could not start, or a pending scenarios file that does not parse at the base commit | the worker log. No fix round was spent |
+| `orchestrator error in review <n>` or `orchestrator error in fix round <n>` | the run ended with an orchestrator error, for example a workspace that could not be created | the first error of the run record, see [Run records](../architecture/run-records.md) |
+| `orchestrator error before review <n>` or `before fix round <n>` | the prompt of the run was rejected, for example over 120000 bytes | the message names the limit |
+
+- Fix: remove the cause and run `cade retry <task>`, see [Setup](setup.md#retry-a-task). The retry starts a new attempt
+  with a new implement run, and the two fix rounds start again. The ladder is in
+  [Verification ladder](../architecture/verification-ladder.md#how-the-steps-drive-the-ladder).
+
 ## Configuration and tests
 
 ### A command exits with 3 before anything runs
@@ -294,7 +351,11 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   least 1.`, and a value of the wrong type prints `Failed to convert configuration value ...`. A malformed or unreadable
   `appsettings.json` prints its path. For `cade enqueue`, an invalid task file, a task file that does not exist or cannot
   be read (`Task file '<path>' does not exist.`), an invalid repository name or base branch, and a harness that
-  cannot be read give the same symptom. The harness check means a missing prompt template or project `CLAUDE.md`. An
+  cannot be read give the same symptom. The harness check means a missing prompt template (`task.md`, `fix.md` or `review.md`),
+  project `CLAUDE.md`, project `review-skill.md` or project `verifiers.json`
+  (`Harness file '<path>' does not exist.`), and a `verifiers.json` or `sidecars.json` that breaks a rule
+  (`Harness file '<path>' is invalid, <rule>.`). The rules are in
+  [Verification ladder](../architecture/verification-ladder.md#project-files). An
   unknown dependency and a `feature` task without a `spec` dependency are refused by the queue and print the same way.
   A database password file that does not exist (`Secrets file '<path>' does not exist.`), is unreadable (`Secrets file
   '<path>' cannot be read: <message>.`) or is open to the group or others stops every command that opens the database. A missing secrets file, a missing git `user.name` or

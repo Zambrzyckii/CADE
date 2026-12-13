@@ -8,5 +8,9 @@ internal sealed class RunDirectoryLayout(string runsRoot)
     public const string StderrFile = "stderr.log";
     public const string RecordFile = "record.json";
 
+    public const string HandoffFolder = "handoff";
+
     public string DirectoryFor(RunId run) => Path.Combine(runsRoot, run.Value);
+
+    public string HandoffDirectory(RunId run) => Path.Combine(DirectoryFor(run), HandoffFolder);
 }

@@ -3,6 +3,7 @@ using Cade.Adapters.Local.Harness;
 using Cade.Domain.Errors;
 using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 
 namespace Cade.Tests.Adapters.Local;
 
@@ -88,5 +89,41 @@ public sealed class GitHarnessTests : IDisposable
         var instructions = Harness.ReadProjectInstructions(RepositoryId.Parse("test/Sample"));
 
         Assert.Equal("Sample.\n", instructions.Text);
+    }
+
+    [Fact]
+    public void Template_is_read_for_each_run_kind()
+    {
+        _repo.Commit("harness/prompts/fix.md", "fix prompt", "Add fix prompt");
+        _repo.Commit("harness/prompts/review.md", "review prompt", "Add review prompt");
+
+        Assert.Equal("prompt", Harness.ReadPromptTemplate(RunKind.Implement).Text);
+        Assert.Equal("fix prompt", Harness.ReadPromptTemplate(RunKind.Fix).Text);
+        Assert.Equal("review prompt", Harness.ReadPromptTemplate(RunKind.Review).Text);
+    }
+
+    [Fact]
+    public void Missing_template_names_its_path()
+    {
+        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadPromptTemplate(RunKind.Review));
+
+        Assert.Equal($"Harness file '{Path.Combine(HarnessPath, "prompts", "review.md")}' does not exist.", error.Message);
+    }
+
+    [Fact]
+    public void Review_skill_is_read_from_the_project_folder()
+    {
+        _repo.Commit("harness/projects/sample/review-skill.md", "- Check the criteria.\n", "Add review skill");
+
+        Assert.Equal("- Check the criteria.\n", Harness.ReadReviewSkill(RepositoryId.Parse("test/Sample")));
+    }
+
+    [Fact]
+    public void Missing_review_skill_names_its_path()
+    {
+        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadReviewSkill(RepositoryId.Parse("test/sample")));
+
+        Assert.Equal(
+            $"Harness file '{Path.Combine(HarnessPath, "projects", "sample", "review-skill.md")}' does not exist.", error.Message);
     }
 }

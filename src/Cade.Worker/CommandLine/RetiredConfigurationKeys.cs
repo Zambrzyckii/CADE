@@ -13,7 +13,6 @@ internal static class RetiredConfigurationKeys
         ("Cade:MaxTurns", "Cade:Agent:MaxTurns"),
         ("Cade:MaxBudgetUsd", "Cade:Agent:MaxBudgetUsd"),
         ("Cade:TimeoutSeconds", "Cade:Agent:TimeoutSeconds"),
-        ("Cade:Network", "Cade:Docker:Network"),
         ("Cade:ProxyUrl", "Cade:Docker:ProxyUrl"),
         ("Cade:DataRoot", "Cade:Storage:DataRoot"),
         ("Cade:SecretsFile", "Cade:Storage:SecretsFile"),
@@ -21,8 +20,17 @@ internal static class RetiredConfigurationKeys
         ("Cade:CloneUrlTemplate", "Cade:GitHub:CloneUrlTemplate"),
     ];
 
+    private static readonly (string Key, string Reason)[] Removed =
+    [
+        ("Cade:Network", "every run gets its own network"),
+        ("Cade:Docker:Network", "every run gets its own network"),
+    ];
+
     public static IReadOnlyList<string> FindIn(IConfiguration configuration) =>
         [.. Renamed
             .Where(key => configuration[key.Retired] is not null)
-            .Select(key => $"configuration key '{key.Retired}' was renamed to '{key.Current}', set {key.Current.Replace(":", "__")} instead.")];
+            .Select(key => $"configuration key '{key.Retired}' was renamed to '{key.Current}', set {key.Current.Replace(":", "__")} instead."),
+        .. Removed
+            .Where(key => configuration[key.Key] is not null)
+            .Select(key => $"configuration key '{key.Key}' is no longer used, {key.Reason}. Remove {key.Key.Replace(":", "__")}.")];
 }

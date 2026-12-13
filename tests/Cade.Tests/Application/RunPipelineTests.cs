@@ -1,11 +1,14 @@
+using System.Runtime.Versioning;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Steps;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cade.Tests.Application;
 
+[SupportedOSPlatform("linux")]
 public sealed class RunPipelineTests
 {
     [Fact]
@@ -17,7 +20,7 @@ public sealed class RunPipelineTests
             new RecordingStep("first", calls, StepResult.Continue),
             new RecordingStep("second", calls, StepResult.Finish(RunOutcome.NoChanges)),
             new RecordingStep("third", calls, StepResult.Finish(RunOutcome.Committed)));
-        var context = new RunContext(SampleRun.NewRun(), SampleRun.Prepared());
+        var context = new RunContext(SampleRun.NewRun(), SampleRun.Prepared(), SampleRun.Request());
 
         await pipeline.RunAsync(context, CancellationToken.None);
 
@@ -33,7 +36,7 @@ public sealed class RunPipelineTests
             RunKind.Implement,
             new RecordingStep("first", calls, StepResult.Continue),
             new RecordingStep("second", calls, StepResult.Continue));
-        var context = new RunContext(SampleRun.NewRun(), SampleRun.Prepared());
+        var context = new RunContext(SampleRun.NewRun(), SampleRun.Prepared(), SampleRun.Request());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.RunAsync(context, CancellationToken.None));
 
@@ -50,7 +53,7 @@ public sealed class RunPipelineTests
             RunKind.Implement,
             new CancellingStep("first", calls, cancellation),
             new RecordingStep("second", calls, StepResult.Finish(RunOutcome.Committed)));
-        var context = new RunContext(SampleRun.NewRun(), SampleRun.Prepared());
+        var context = new RunContext(SampleRun.NewRun(), SampleRun.Prepared(), SampleRun.Request());
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pipeline.RunAsync(context, cancellation.Token));
 
@@ -73,7 +76,7 @@ public sealed class RunPipelineTests
                     ]),
             ],
             NullLogger<RunPipeline>.Instance);
-        var context = new RunContext(NewRun(RunKind.Fix), SampleRun.Prepared());
+        var context = new RunContext(NewRun(RunKind.Fix), SampleRun.Prepared(), SampleRun.Request(RunKind.Fix));
 
         await pipeline.RunAsync(context, CancellationToken.None);
 
@@ -86,13 +89,30 @@ public sealed class RunPipelineTests
     {
         var calls = new List<string>();
         var pipeline = PipelineOf(RunKind.Implement, new RecordingStep("implement", calls, StepResult.Finish(RunOutcome.Committed)));
-        var context = new RunContext(NewRun(RunKind.Fix), SampleRun.Prepared());
+        var context = new RunContext(NewRun(RunKind.Fix), SampleRun.Prepared(), SampleRun.Request(RunKind.Fix));
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.RunAsync(context, CancellationToken.None));
 
         Assert.Equal("No step list is registered for run kind Fix.", error.Message);
         Assert.Empty(calls);
         Assert.Null(context.Run.Outcome);
+    }
+
+    [Fact]
+    public async Task Fix_and_review_lists_are_registered()
+    {
+        await using var scenario = RunScenario.InProcess();
+
+        var lists = scenario.Services.GetServices<RunStepList>().ToDictionary(list => list.Kind);
+
+        Assert.Equal(
+            [
+                typeof(CreateWorkspaceStep), typeof(RunAgentStep), typeof(CommitChangesStep), typeof(ScanCommitStep),
+                typeof(FinishCommittedStep)
+            ],
+            lists[RunKind.Fix].Steps.Select(step => step.GetType()));
+        Assert.Equal([typeof(RunReviewerStep)], lists[RunKind.Review].Steps.Select(step => step.GetType()));
+        Assert.Equal(3, lists.Count);
     }
 
     private static RunPipeline PipelineOf(RunKind kind, params IRunStep[] steps) =>

@@ -1,4 +1,5 @@
 using Cade.Domain.Agents;
+using Cade.Domain.Reviews;
 
 namespace Cade.Application.Agents;
 
@@ -6,6 +7,7 @@ public sealed class AgentEventAccumulator
 {
     private SessionStarted? _session;
     private SessionFinished? _finished;
+    private ReviewVerdict? _verdict;
     private int _toolCalls;
 
     public void AddRange(IEnumerable<AgentEvent> events)
@@ -23,10 +25,13 @@ public sealed class AgentEventAccumulator
                 case SessionFinished finished:
                     _finished = finished;
                     break;
+                case VerdictReturned returned:
+                    _verdict = returned.Verdict;
+                    break;
             }
         }
     }
 
     public AgentTelemetry ToTelemetry(long? exitCode, Termination termination) =>
-        new(_session, _finished, _toolCalls, exitCode, termination);
+        new(_session, _finished, _toolCalls, exitCode, termination, _verdict);
 }

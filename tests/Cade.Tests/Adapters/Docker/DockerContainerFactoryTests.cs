@@ -10,7 +10,7 @@ public sealed class DockerContainerFactoryTests
 {
     private static readonly RunId Run = RunId.For(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
 
-    private static readonly DockerSandboxOptions Options = new() { Network = "cade-sandbox", ProxyUrl = "http://cade-proxy:3128" };
+    private static readonly DockerSandboxOptions Options = new() { ProxyUrl = "http://cade-proxy:3128" };
 
     [Fact]
     public void Binds_the_workspace_writable_and_the_harness_read_only()
@@ -22,12 +22,41 @@ public sealed class DockerContainerFactoryTests
     }
 
     [Fact]
+    public void Sandbox_without_a_workspace_mounts_no_workspace()
+    {
+        var parameters = DockerContainerFactory.Create(Spec(harness: new HarnessLocation("/srv/harness"), withWorkspace: false), Options);
+
+        Assert.NotNull(parameters.HostConfig);
+        Assert.Equal(["/srv/harness:/harness:ro"], parameters.HostConfig.Binds);
+    }
+
+    [Fact]
     public void Omits_the_harness_bind_without_a_harness()
     {
         var parameters = DockerContainerFactory.Create(Spec(), Options);
 
         Assert.NotNull(parameters.HostConfig);
         Assert.Equal(["/data/ws:/workspace:rw"], parameters.HostConfig.Binds);
+    }
+
+    [Fact]
+    public void Handoff_is_mounted_writable_at_its_path()
+    {
+        var parameters = DockerContainerFactory.Create(
+            Spec(harness: new HarnessLocation("/srv/harness"), handoff: new HandoffLocation("/data/runs/r1/handoff")), Options);
+
+        Assert.NotNull(parameters.HostConfig);
+        Assert.Equal(
+            ["/data/ws:/workspace:rw", "/srv/harness:/harness:ro", "/data/runs/r1/handoff:/handoff:rw"], parameters.HostConfig.Binds);
+    }
+
+    [Fact]
+    public void Spec_without_a_handoff_mounts_none()
+    {
+        var parameters = DockerContainerFactory.Create(Spec(harness: new HarnessLocation("/srv/harness")), Options);
+
+        Assert.NotNull(parameters.HostConfig);
+        Assert.DoesNotContain(parameters.HostConfig.Binds, bind => bind.Contains("/handoff", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -83,7 +112,7 @@ public sealed class DockerContainerFactoryTests
     }
 
     [Fact]
-    public void Applies_limits_without_swap_with_init_on_the_sandbox_network()
+    public void Applies_limits_without_swap_with_init()
     {
         var parameters = DockerContainerFactory.Create(Spec(), Options);
 
@@ -92,17 +121,43 @@ public sealed class DockerContainerFactoryTests
         Assert.Equal(536870912, parameters.HostConfig.MemorySwap);
         Assert.Equal(1_500_000_000, parameters.HostConfig.NanoCPUs);
         Assert.True(parameters.HostConfig.Init);
-        Assert.Equal("cade-sandbox", parameters.HostConfig.NetworkMode);
         Assert.False(parameters.Tty);
     }
 
-    private static SandboxSpec Spec(HarnessLocation? harness = null, IReadOnlyDictionary<string, string>? environment = null) =>
+    [Fact]
+    public void Container_joins_the_run_network_of_its_spec()
+    {
+        var parameters = DockerContainerFactory.Create(Spec(), Options);
+
+        Assert.NotNull(parameters.HostConfig);
+        Assert.Equal("cade-run-" + Run.Value, parameters.HostConfig.NetworkMode);
+    }
+
+    [Fact]
+    public void Verifier_container_is_labelled_as_a_verifier()
+    {
+        var parameters = DockerContainerFactory.Create(Spec(role: SandboxRole.Verifier), Options);
+
+        Assert.NotNull(parameters.Labels);
+        Assert.Equal("verifier", parameters.Labels["cade.role"]);
+        Assert.Equal(Run.Value, parameters.Labels["cade.run-id"]);
+    }
+
+    private static SandboxSpec Spec(
+        HarnessLocation? harness = null,
+        IReadOnlyDictionary<string, string>? environment = null,
+        SandboxRole role = SandboxRole.Agent,
+        HandoffLocation? handoff = null,
+        bool withWorkspace = true) =>
         new(
             SandboxName.For(Run),
             Run,
             ImageReference.Parse("alpine:3.25.0"),
             new SandboxCommand(["true"], environment ?? new Dictionary<string, string>()),
-            WorkspaceLocation.Parse("/data/ws"),
+            withWorkspace ? WorkspaceLocation.Parse("/data/ws") : null,
             harness,
-            new ResourceLimits(536870912, 1.5));
+            new ResourceLimits(536870912, 1.5),
+            RunNetworkName.For(Run),
+            role,
+            handoff);
 }

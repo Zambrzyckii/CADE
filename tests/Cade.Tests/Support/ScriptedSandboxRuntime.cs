@@ -1,38 +1,126 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Cade.Application.Ports;
 using Cade.Application.Sandbox;
 
 namespace Cade.Tests.Support;
 
-public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
+public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 {
+    public const string HandoffText = "## What I changed\nThe fake agent added fake-change.txt.\n";
+    public const string FixHandoffText = "## What I changed\nThe fake agent appended to fix-change.txt.\n";
+
+    private const string DefaultAgentScenario = "success";
+    private const string DefaultReviewScenario = "review-approve";
+    private const string ReviewPrefix = "review-";
+
+    private readonly object _gate = new();
     private readonly TaskCompletionSource _firstLineSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly List<string> _events = [];
     private readonly List<string> _removed = [];
     private readonly List<string> _started = [];
+    private readonly List<SandboxSpec> _startedSpecs = [];
+    private readonly List<SidecarSpec> _startedSidecars = [];
+    private readonly List<SandboxSpec> _verifierSpecs = [];
+    private readonly Dictionary<string, ScriptedCheck[]> _checks = [];
+    private readonly Dictionary<string, int> _checkPasses = [];
+    private readonly Dictionary<string, ScriptedCheck> _runningChecks = [];
+    private readonly List<string> _agentScenarios = [];
+    private readonly List<string> _reviewScenarios = [];
+    private readonly Dictionary<string, string> _scenarioOf = [];
+    private int _agentStarts;
+    private int _reviewStarts;
+    private int _fixCounter;
+
+    public ScriptedSandboxRuntime(string scenario) => Then(scenario);
 
     public string Name => "scripted";
+
+    public IReadOnlyList<string> Events => _events;
 
     public IReadOnlyList<string> Removed => _removed;
 
     public IReadOnlyList<string> Started => _started;
+
+    public IReadOnlyList<SandboxSpec> StartedSpecs => _startedSpecs;
+
+    public IReadOnlyList<SidecarSpec> StartedSidecars => _startedSidecars;
+
+    public IReadOnlyList<SandboxSpec> VerifierSpecs => _verifierSpecs;
+
+    public string? FailingCheck { get; init; }
+
+    public string? NetworkRemovalFailure { get; init; }
+
+    public string? SidecarRemovalFailure { get; init; }
+
+    public string? FailingSidecar { get; init; }
+
+    public string? HangingSidecar { get; init; }
+
+    public string? LeakedSecret { get; set; }
 
     public Task FirstLineSent => _firstLineSent.Task;
 
     public Task<SandboxImage> ResolveImageAsync(ImageReference image, CancellationToken ct) =>
         Task.FromResult(new SandboxImage(image, "sha256:scripted"));
 
+    public ScriptedSandboxRuntime Check(string name, params ScriptedCheck[] passes)
+    {
+        _checks[name] = passes;
+        return this;
+    }
+
+    // Agent sandboxes take the queued scenarios in order and the last one repeats. A sandbox whose command asks for a
+    // verdict takes the queued review scenarios the same way and answers review-approve when none is queued.
+    public ScriptedSandboxRuntime Then(string scenario)
+    {
+        (scenario.StartsWith(ReviewPrefix, StringComparison.Ordinal) ? _reviewScenarios : _agentScenarios).Add(scenario);
+        return this;
+    }
+
     public Task StartAsync(SandboxSpec spec, CancellationToken ct)
     {
-        _started.Add(spec.Name.Value);
-        var workspace = spec.Workspace.Value;
+        if (spec.Role == SandboxRole.Verifier)
+        {
+            return StartCheck(spec);
+        }
+
+        string scenario;
+        lock (_gate)
+        {
+            _started.Add(spec.Name.Value);
+            _startedSpecs.Add(spec);
+            _events.Add("start " + spec.Name.Value);
+            scenario = NextScenario(spec);
+            _scenarioOf[spec.Name.Value] = scenario;
+        }
+
         switch (scenario)
         {
             case "success":
-                File.WriteAllText(Path.Combine(workspace, "fake-change.txt"), "changed by the fake agent\n");
+                File.WriteAllText(Path.Combine(WorkspaceOf(spec), "fake-change.txt"), "changed by the fake agent\n");
+                WriteHandoff(spec, HandoffText);
+                break;
+            case "fix-success":
+                File.AppendAllText(
+                    Path.Combine(WorkspaceOf(spec), "fix-change.txt"),
+                    string.Create(CultureInfo.InvariantCulture, $"fix {Interlocked.Increment(ref _fixCounter)}\n"));
+                WriteHandoff(spec, FixHandoffText);
+                break;
+            case "two-files":
+                File.WriteAllText(Path.Combine(WorkspaceOf(spec), "a.txt"), "a\n");
+                File.WriteAllText(Path.Combine(WorkspaceOf(spec), "b.txt"), "b\n");
+                break;
+            case "delete-test":
+                File.Delete(Path.Combine(WorkspaceOf(spec), "tests", "a.test"));
+                break;
+            case "binary-pending":
+                File.WriteAllBytes(Path.Combine(WorkspaceOf(spec), "pending.txt"), [1, 0, 2, 0, 3]);
                 break;
             case "leak":
                 File.WriteAllText(
-                    Path.Combine(workspace, "leak.txt"), spec.Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"] + "\n");
+                    Path.Combine(WorkspaceOf(spec), "leak.txt"), spec.Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"] + "\n");
                 break;
         }
 
@@ -41,7 +129,19 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
 
     public async IAsyncEnumerable<OutputLine> ReadOutputAsync(SandboxName name, [EnumeratorCancellation] CancellationToken ct)
     {
-        foreach (var line in Output())
+        if (RunningCheck(name) is { } check)
+        {
+            foreach (var line in check.Lines)
+            {
+                ct.ThrowIfCancellationRequested();
+                yield return new OutputLine(OutputChannel.StdOut, line);
+            }
+
+            yield break;
+        }
+
+        var scenario = ScenarioOf(name);
+        foreach (var line in Output(scenario))
         {
             ct.ThrowIfCancellationRequested();
             yield return line;
@@ -55,31 +155,167 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
     }
 
     public Task<long> WaitAsync(SandboxName name, CancellationToken ct) =>
-        Task.FromResult(scenario switch
+        Task.FromResult(RunningCheck(name) is { } check ? check.ExitCode : ExitCodeOf(ScenarioOf(name)));
+
+    public async Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct)
+    {
+        if (spec.Alias == FailingSidecar)
         {
-            "fail" => 1L,
-            "success" or "nochange" or "leak" or "hang" => 0L,
-            _ => 2L,
-        });
+            throw new InvalidOperationException($"Sidecar {spec.Alias} did not become ready: unhealthy");
+        }
+
+        lock (_gate)
+        {
+            _startedSidecars.Add(spec);
+            _events.Add("start-sidecar " + spec.Name.Value);
+        }
+
+        if (spec.Alias == HangingSidecar)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+    }
 
     public Task RemoveAsync(SandboxName name, CancellationToken ct)
     {
-        _removed.Add(name.Value);
-        return Task.CompletedTask;
+        lock (_gate)
+        {
+            _removed.Add(name.Value);
+            _events.Add("remove " + name.Value);
+        }
+
+        return SidecarRemovalFailure is not null && name.Value.Contains("-sidecar-", StringComparison.Ordinal)
+            ? Task.FromException(new InvalidOperationException(SidecarRemovalFailure))
+            : Task.CompletedTask;
     }
 
     public Task<int> RemoveAllAsync(CancellationToken ct) => Task.FromResult(0);
 
-    private IEnumerable<OutputLine> Output() =>
+    public Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            _events.Add("create-network " + network.Value);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (NetworkRemovalFailure is not null)
+        {
+            throw new InvalidOperationException(NetworkRemovalFailure);
+        }
+
+        lock (_gate)
+        {
+            _events.Add("remove-network " + network.Value);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<int> RemoveAllNetworksAsync(CancellationToken ct) => Task.FromResult(0);
+
+    private Task StartCheck(SandboxSpec spec)
+    {
+        var check = spec.Command.Arguments[1];
+        lock (_gate)
+        {
+            _verifierSpecs.Add(spec);
+            _events.Add("start " + spec.Name.Value);
+            if (check == FailingCheck)
+            {
+                throw new InvalidOperationException($"The runtime could not start check {check}.");
+            }
+
+            var pass = _checkPasses.GetValueOrDefault(check);
+            _checkPasses[check] = pass + 1;
+            _runningChecks[spec.Name.Value] = _checks.TryGetValue(check, out var passes) && passes.Length > 0
+                ? passes[Math.Min(pass, passes.Length - 1)]
+                : new ScriptedCheck(0, $"ok {check} (0 s)");
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private ScriptedCheck? RunningCheck(SandboxName name)
+    {
+        lock (_gate)
+        {
+            return _runningChecks.GetValueOrDefault(name.Value);
+        }
+    }
+
+    private string ScenarioOf(SandboxName name)
+    {
+        lock (_gate)
+        {
+            return _scenarioOf[name.Value];
+        }
+    }
+
+    private static long ExitCodeOf(string scenario) =>
         scenario switch
         {
-            "success" or "nochange" or "leak" => Lines("success.jsonl"),
+            "fail" => 1L,
+            "success" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => 0L,
+            "review-approve" or "review-changes" or "review-none" or "review-leak" => 0L,
+            _ => 2L,
+        };
+
+    private IEnumerable<OutputLine> Output(string scenario) =>
+        scenario switch
+        {
+            "success" or "nochange" or "leak" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => Lines("success.jsonl"),
             "hang" => Lines("success.jsonl").Take(1),
             "fail" => Lines("failure.jsonl"),
+            "review-approve" or "review-changes" or "review-none" => Lines(scenario + ".jsonl"),
+            "review-leak" => LeakingReview(),
             _ => [new OutputLine(OutputChannel.StdErr, $"unknown scenario: {scenario}")],
         };
+
+    private string NextScenario(SandboxSpec spec)
+    {
+        if (spec.Command.Arguments.Contains("--json-schema"))
+        {
+            return Pick(_reviewScenarios, _reviewStarts++, DefaultReviewScenario);
+        }
+
+        return Pick(_agentScenarios, _agentStarts++, DefaultAgentScenario);
+    }
+
+    private static string Pick(List<string> queue, int index, string fallback) =>
+        queue.Count == 0 ? fallback : queue[Math.Min(index, queue.Count - 1)];
+
+    private static string WorkspaceOf(SandboxSpec spec) =>
+        spec.Workspace?.Value ?? throw new InvalidOperationException($"The sandbox {spec.Name} has no workspace.");
+
+    private static void WriteHandoff(SandboxSpec spec, string text)
+    {
+        if (spec.Handoff is not null)
+        {
+            File.WriteAllText(Path.Combine(spec.Handoff.Value, "handoff.md"), text);
+        }
+    }
+
+    // The recording of review-changes with a first reason of 190 characters and a space, followed by LeakedSecret, so the
+    // secret crosses character 200 of the reason.
+    private IEnumerable<OutputLine> LeakingReview() =>
+        Lines("review-changes.jsonl").Select(
+            line => line with
+            {
+                Text = line.Text.Replace(
+                    "Add the missing test for the empty list",
+                    new string('x', 190) + " " + LeakedSecret,
+                    StringComparison.Ordinal),
+            });
 
     private static IEnumerable<OutputLine> Lines(string file) =>
         File.ReadLines(Path.Combine(RepositoryRoot.Path, "tests", "Cade.Tests", "FakeClaude", file))
             .Select(line => new OutputLine(OutputChannel.StdOut, line));
 }
+
+public sealed record ScriptedCheck(long ExitCode, params string[] Lines);

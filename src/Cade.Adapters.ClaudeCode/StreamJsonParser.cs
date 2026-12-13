@@ -24,7 +24,7 @@ internal static class StreamJsonParser
                 _ => []
             };
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException)
+        catch (JsonException)
         {
             return [];
         }
@@ -77,30 +77,62 @@ internal static class StreamJsonParser
             return [];
         }
 
-        return
-        [
-            new SessionFinished(
-                sessionId,
-                subtype,
-                isError,
-                numTurns,
-                TryGet(root, "total_cost_usd", JsonValueKind.Number, out var cost) && cost.TryGetDecimal(out var costUsd)
-                    ? costUsd
-                    : null,
-                TryGet(root, "duration_ms", JsonValueKind.Number, out var duration) && duration.TryGetInt64(out var durationMs)
-                    ? durationMs
-                    : null,
-                GetString(root, "stop_reason"))
-        ];
+        var finished = new SessionFinished(
+            sessionId,
+            subtype,
+            isError,
+            numTurns,
+            TryGet(root, "total_cost_usd", JsonValueKind.Number, out var cost) && cost.TryGetDecimal(out var costUsd)
+                ? costUsd
+                : null,
+            TryGet(root, "duration_ms", JsonValueKind.Number, out var duration) && duration.TryGetInt64(out var durationMs)
+                ? durationMs
+                : null,
+            GetString(root, "stop_reason"));
+
+        return TryGet(root, "structured_output", JsonValueKind.Object, out var output)
+            && VerdictReader.Read(output) is { } verdict
+                ? [finished, new VerdictReturned(verdict)]
+                : [finished];
     }
 
-    private static string? GetString(JsonElement element, string name) =>
-        TryGet(element, name, JsonValueKind.String, out var value) ? value.GetString() : null;
+    internal static string? GetString(JsonElement element, string name) =>
+        TryGet(element, name, JsonValueKind.String, out var value) ? ReadString(value) : null;
+
+    internal static string? ReadString(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        try
+        {
+            return value.GetString();
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    internal static bool TryGetProperty(JsonElement element, string name, out JsonElement value)
+    {
+        try
+        {
+            return element.TryGetProperty(name, out value);
+        }
+        catch (InvalidOperationException)
+        {
+            value = default;
+            return false;
+        }
+    }
 
     private static bool TryGetBool(JsonElement element, string name, out bool result)
     {
         result = false;
-        if (!element.TryGetProperty(name, out var value))
+        if (!TryGetProperty(element, name, out var value))
         {
             return false;
         }
@@ -119,7 +151,7 @@ internal static class StreamJsonParser
 
     private static bool TryGet(JsonElement element, string name, JsonValueKind kind, out JsonElement value)
     {
-        if (element.TryGetProperty(name, out value) && value.ValueKind == kind)
+        if (TryGetProperty(element, name, out value) && value.ValueKind == kind)
         {
             return true;
         }

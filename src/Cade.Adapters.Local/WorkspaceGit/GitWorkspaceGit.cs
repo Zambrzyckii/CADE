@@ -1,6 +1,7 @@
 using Cade.Adapters.Local.Storage;
 using Cade.Application.Delivery;
 using Cade.Application.Ports;
+using Cade.Application.Verification;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
@@ -26,5 +27,17 @@ internal sealed class GitWorkspaceGit(StorageLayout layout) : IWorkspaceGit
         using var owned = OwnedGitDirectory.OpenBare(layout, workspace);
         BranchPusher.Push(owned, workspace, commit, target, ct);
         return Task.CompletedTask;
+    }
+
+    public ChangeSet Compare(Workspace workspace, CommitId from, CommitId to)
+    {
+        using var owned = OwnedGitDirectory.OpenBare(layout, workspace);
+        return CommitComparer.Compare(owned, from, to);
+    }
+
+    public string? ReadFile(Workspace workspace, CommitId commit, string path)
+    {
+        using var owned = OwnedGitDirectory.OpenBare(layout, workspace);
+        return CommitComparer.ReadFile(owned, commit, path);
     }
 }

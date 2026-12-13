@@ -65,9 +65,10 @@ another reason, such as a database error, is logged as a warning and tried again
 held until it expires.
 
 A stop cancels the token of every attempt. The pipeline hands the task back as `queued` with the reason
-`attempt cancelled`, unless the run had already settled an outcome, which is written as usual. The claim raised the
-attempt count, so a stop uses one of the remaining attempts, and a stop that uses the last one sends the task to `needs_human`. Every slot
-returns once its attempt is handed back.
+`attempt cancelled`, unless the run had already settled an outcome, which is written as usual. The pipeline uses
+`ITaskQueue.RequeueStoppedAsync`, which raises `max_attempt` by one, so a stop spends no attempt and never sends the task
+to `needs_human`. A lease that expires after a crash or `kill -9` still counts as an attempt, because the reaper cannot
+tell it from any other expiry. Every slot returns once its attempt is handed back.
 
 An exception that leaves an attempt is logged as `Queue slot <n> failed and goes on`, and the slot waits `PollSeconds`
 before it claims again, so one failing task does not stop the worker or spin it.
@@ -116,11 +117,12 @@ is a human action.
 ### Startup sweep
 
 `StartupSweep.RunAsync` runs before any slot claims a task, so everything it finds belongs to a worker that is gone. It
-does three things and returns a `StartupReport` with the three counts.
+does four things and returns a `StartupReport` with the four counts.
 
 | Step | What it does |
 |---|---|
-| Sandboxes | `ISandboxRuntime.RemoveAllAsync` removes every sandbox the runtime created, running or not. `DockerSandboxRuntime` lists the containers whose label is `cade.role=sandbox`, including stopped ones, and force removes each. It touches nothing else, so a container without that label stays |
+| Sandboxes | `ISandboxRuntime.RemoveAllAsync` removes every sandbox the runtime created, running or not. `DockerSandboxRuntime` lists the containers whose label is `cade.role=sandbox`, `cade.role=verifier` or `cade.role=sidecar`, including stopped ones, and force removes each together with its volumes. It touches nothing else, so a container without one of those labels stays |
+| Run networks | `ISandboxRuntime.RemoveAllNetworksAsync` runs right after the sandboxes are gone, because Docker deletes a network only when no container is attached. `DockerSandboxRuntime` lists the networks whose label is `cade.role=run-network`, detaches the proxy and deletes each |
 | Workspaces | `IWorkspaceStore.Sweep` archives every folder under `<DataRoot>/workspaces` as `<DataRoot>/kept/<folder>.tar` and deletes it |
 | Git directories | The same `Sweep` call deletes every directory under `<DataRoot>/gitdirs` except those named by `IOutboxStore.WorkspacesInUseAsync`, which are the workspaces of `push_branch` actions of tasks in `delivering` or `needs_human` |
 
@@ -129,7 +131,7 @@ runs again from the start, or that is over. The sweep goes on after a failure to
 not be archived or deleted is logged as a warning that names it, and the totals are logged in one line. A sandbox that
 cannot be removed is different, `RemoveAllAsync` rethrows it and the sweep fails, see [Failure modes](#failure-modes).
 
-The sweep assumes one worker process per host. It removes every sandbox and every workspace folder on the host, so a
+The sweep assumes one worker process per host. It removes every sandbox, every run network and every workspace folder on the host, so a
 second worker on the same host would lose the sandbox it is running. The reaper, the outbox loop and the merge observer do not
 wait for the sweep. None starts a sandbox or reads a git directory outside the keep set.
 
@@ -156,10 +158,10 @@ makes it independent of the run length, so a dead worker is noticed within about
 |---|---|
 | The worker is killed with `kill -9` | Its sandbox keeps running and its lease runs out. A reaper, in this or another process, returns the task to `queued`, or to `needs_human` after the last attempt. The next worker start removes the orphan sandbox and archives the leftover workspace. `<DataRoot>/runs/<run id>/` keeps `transcript.jsonl` and `stderr.log` and has no `record.json` and no `runs` row |
 | Postgres is not reachable at start | The migration fails before the host starts, so no loop and no sweep runs. Npgsql's error is not a `CadeException`, so the command prints its message, logs the stack trace through `Log.CommandFailed` and exits with 3 |
-| Docker is not reachable at start, or a sandbox cannot be removed | The sweep throws and `QueueWorkerService` records the exception in `WorkerFailure`, which ends the wait of `WorkerCommand`. No slot has claimed anything. The command rethrows the exception and prints its message as one line. It exits with 3, and it also logs the exception through `Log.CommandFailed` when it is not a `CadeException`. A cancel that is not a stop, such as a timeout of the Docker client, fails the worker the same way. Ctrl+C or SIGTERM during the sweep is not a failure, and the command exits with 0 |
+| Docker is not reachable at start, or a sandbox or a run network cannot be removed | The sweep throws and `QueueWorkerService` records the exception in `WorkerFailure`, which ends the wait of `WorkerCommand`. No slot has claimed anything. The command rethrows the exception and prints its message as one line. It exits with 3, and it also logs the exception through `Log.CommandFailed` when it is not a `CadeException`. A cancel that is not a stop, such as a timeout of the Docker client, fails the worker the same way. Ctrl+C or SIGTERM during the sweep is not a failure, and the command exits with 0 |
 | A worker pauses past its lease and another worker takes the task | The next renewal throws `LeaseLostException`, the keeper cancels its token and sets `Lost`, and the pipeline writes nothing more |
 | A renewal fails for a reason other than a lost lease | A warning is logged and the next tick retries. If the database stays away past the lease, the task is reaped and the next renewal finds the lease lost |
-| The host stops while a task runs | The attempt is cancelled and the task returns to `queued`, unless the run had settled an outcome. The claim already raised the attempt count, so a stop counts as one of the three attempts. Three stops during runs leave the task in `needs_human` with `attempt cancelled, no attempts left`, and `cade retry` grants three more. The host waits up to 60 seconds |
+| The host stops while a task runs | The attempt is cancelled and the task returns to `queued`, unless the run had settled an outcome. The stop raises `max_attempt` by one, so it spends no attempt, however many stops a task meets. A crash or `kill -9` leaves the lease to expire, and the reaper counts that as an attempt. The host waits up to 60 seconds |
 | An attempt throws out of the pipeline | The error is logged with its stack and the slot waits `PollSeconds` before it claims again |
 | The reaper or the outbox loop throws | The error is logged and the loop goes on after `PollSeconds` |
 | GitHub cannot be reached, or refuses a read, for one pull request | The merge observer logs a warning for that delivery, records the others and tries the failed one at the next pass |
@@ -176,14 +178,14 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Keeper_cancels_its_token_when_the_lease_is_taken` | after another claim raised the attempt, the token is cancelled within 2 seconds and `Lost` is true |
 | `Stopping_cancels_the_token_without_marking_the_lease_lost` | cancelling the stop token cancels the keeper token and `Lost` stays false |
 | `Keeper_renews_after_stopping_until_it_is_disposed` | after the stop token is cancelled the lease still moves forward, and it stops moving once the keeper is disposed |
-| `Startup_sweep_removes_orphan_sandboxes` | the count of `RemoveAllAsync` is the count in the report |
+| `Startup_sweep_removes_orphan_sandboxes` | the count of `RemoveAllAsync` is the count in the report, and the networks are removed after the sandboxes |
+| `Startup_sweep_removes_leftover_run_networks` | the count of `RemoveAllNetworksAsync` is `NetworksRemoved` in the report |
 | `Startup_sweep_archives_leftover_workspaces` | a leftover folder becomes `kept/r1.tar` and the folder is gone |
 | `Git_directory_of_a_task_waiting_for_delivery_is_kept` | the git directory named by a pending push of a delivering task stays and an unnamed one is removed |
-| `Remove_all_filters_on_the_sandbox_label` | the container filter of `RemoveAllAsync` is exactly the label `cade.role=sandbox` |
 | `QueueOptionsTests` | the defaults pass, a renewal interval that is not below the lease fails, and each value below 1 fails with its own message |
 | `Loops_are_registered_with_a_sixty_second_shutdown_timeout` | `AddWorkerLoops` registers the four services in order and sets the shutdown timeout |
 | `Worker_loops_are_registered_only_for_the_worker_command` | `AddCommand` registers the four services for `worker` and none for `enqueue` and `retry` |
-| `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies `0001_initial.sql`, logs the startup sweep, stops when the test asks it to and exits with 0 |
+| `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies `0001_initial.sql` and `0002_review_outcome.sql`, logs the startup sweep, stops when the test asks it to and exits with 0 |
 | `Failed_startup_sweep_prints_one_line_and_exits_3` | a sweep that throws `InvalidInputException` prints its message as the only stderr line and exits with 3 |
 | `Cancelled_call_that_is_not_a_stop_fails_the_worker` | a `TaskCanceledException` from the sweep exits with 3 and does not read as a stop |
 | `Worker_delivers_an_enqueued_task` | with real loops over a scripted sandbox, the task is delivered. The remote has one commit on `agent/<id>` by the configured author, one draft pull request exists, both actions are done, the git directory is gone and the run row is `committed`. The test waits up to 30 seconds |

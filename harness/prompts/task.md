@@ -8,4 +8,6 @@ Task:
 
 {{task}}
 
-When you finish, reply with a short summary of what you changed and anything you could not do.
+/harness/bin/cade-check builds and tests the project. It prints one line per passing check and the relevant errors of a failing one. While you work, run /harness/bin/cade-check <name> for the check your change affects. Before you finish, run /harness/bin/cade-check once without a name, which runs every check and can take several minutes.
+
+When you finish, write /handoff/handoff.md with four sections: what you changed, what you did not do, the result of your last cade-check, and your open questions. A later run and a reviewer read it. Then reply with a short summary of what you changed and anything you could not do.

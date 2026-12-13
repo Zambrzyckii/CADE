@@ -1,9 +1,11 @@
 using Cade.Application.Ports;
 using Cade.Application.Prompts;
 using Cade.Application.Sandbox;
+using Cade.Application.Verification;
 using Cade.Domain.Errors;
 using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 using LibGit2Sharp;
 
 namespace Cade.Adapters.Local.Harness;
@@ -30,10 +32,24 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
         return new HarnessVersion(new TreeVersion(tip.Sha, repositoryState), new TreeVersion(harnessTree, harnessState));
     }
 
-    public PromptTemplate ReadPromptTemplate() => new(ReadFile(layout.PromptTemplateFile));
+    public PromptTemplate ReadPromptTemplate(RunKind kind) => new(ReadFile(layout.PromptTemplateFile(kind)));
 
     public ProjectInstructions ReadProjectInstructions(RepositoryId repository) =>
         new(ReadFile(layout.ProjectInstructionsFile(repository)));
+
+    public string ReadReviewSkill(RepositoryId repository) => ReadFile(layout.ReviewSkillFile(repository));
+
+    public ProjectVerification ReadVerification(RepositoryId repository)
+    {
+        var path = layout.VerificationFile(repository);
+        return ProjectFiles.ParseVerification(HarnessLayout.ProjectName(repository), path, ReadFile(path));
+    }
+
+    public IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository)
+    {
+        var path = layout.SidecarsFile(repository);
+        return File.Exists(path) ? ProjectFiles.ParseSidecars(path, ReadFile(path)) : [];
+    }
 
     private static WorkingTreeState StateOf(bool dirty) => dirty ? WorkingTreeState.Dirty : WorkingTreeState.Clean;
 

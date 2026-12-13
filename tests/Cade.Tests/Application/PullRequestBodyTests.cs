@@ -68,4 +68,15 @@ public sealed class PullRequestBodyTests
         Assert.Equal("| Verification | not run in this version |", lines[cost + 1]);
         Assert.Equal("| Review | not run in this version |", lines[cost + 2]);
     }
+
+    [Fact]
+    public void Note_with_a_pipe_cannot_break_the_table()
+    {
+        var notes = new[] { new StepNote("Size limit", "a | b\nc") };
+
+        var body = PullRequestBody.Build(Task, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
+
+        Assert.Contains("\n| Size limit | a \\| b c |\n", body);
+        Assert.Equal(1, body.Split('\n').Count(line => line.StartsWith("| Size limit |", StringComparison.Ordinal)));
+    }
 }

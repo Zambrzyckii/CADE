@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -eu
 
+for argument in "$@"; do
+  if [ "$argument" = "--json-schema" ]; then
+    cat /opt/fake-claude/review-approve.jsonl
+    exit 0
+  fi
+done
+
 state=/workspace/.git/cade-fake
 mkdir -p "$state"
 printf '%s\n' "$@" > "$state/argv"

@@ -8,14 +8,15 @@ namespace Cade.Adapters.Local.WorkspaceGit;
 internal sealed class OwnedGitDirectory : IDisposable
 {
     private const string CloneScheme = "file://";
-    private const string MirrorName = "mirror";
+    private const string SourceName = "source";
     private const string IndexFile = "index";
 
     private OwnedGitDirectory(Repository repository) => Repository = repository;
 
     public Repository Repository { get; }
 
-    public static void Create(StorageLayout layout, Workspace workspace, string mirrorPath, BranchName baseBranch)
+    public static void Create(
+        StorageLayout layout, Workspace workspace, string mirrorPath, BranchName baseBranch, Workspace? continuedFrom = null)
     {
         var path = layout.GitDirFor(workspace.Location);
         if (Directory.Exists(path))
@@ -26,10 +27,15 @@ internal sealed class OwnedGitDirectory : IDisposable
         Directory.CreateDirectory(layout.GitDirs);
         Repository.Init(path, isBare: true);
         using var repo = new Repository(path);
-        var refspec = $"+refs/heads/{baseBranch.Value}:refs/heads/{baseBranch.Value}";
-        repo.Network.Remotes.Add(MirrorName, CloneScheme + mirrorPath, refspec);
-        Commands.Fetch(repo, MirrorName, [refspec], null, null);
-        repo.Network.Remotes.Remove(MirrorName);
+        FetchFrom(repo, mirrorPath, $"+refs/heads/{baseBranch.Value}:refs/heads/{baseBranch.Value}");
+        if (continuedFrom is not null)
+        {
+            FetchFrom(
+                repo,
+                layout.GitDirFor(continuedFrom.Location),
+                $"+refs/heads/{continuedFrom.Branch.Value}:refs/heads/{workspace.Branch.Value}");
+        }
+
         if (repo.Lookup<Commit>(workspace.BaseCommit.Value) is null)
         {
             throw new InvalidOperationException(
@@ -50,6 +56,13 @@ internal sealed class OwnedGitDirectory : IDisposable
 
     public static OwnedGitDirectory OpenBare(StorageLayout layout, Workspace workspace) =>
         new(new Repository(layout.GitDirFor(workspace.Location)));
+
+    private static void FetchFrom(Repository repo, string sourcePath, string refspec)
+    {
+        repo.Network.Remotes.Add(SourceName, CloneScheme + sourcePath, refspec);
+        Commands.Fetch(repo, SourceName, [refspec], null, null);
+        repo.Network.Remotes.Remove(SourceName);
+    }
 
     public void Dispose() => Repository.Dispose();
 }

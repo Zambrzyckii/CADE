@@ -33,7 +33,11 @@ internal sealed class CommandLineFixture : IDisposable
     public CommandLineFixture()
     {
         _harness.Commit("harness/projects/sample/CLAUDE.md", "Sample.\n", "Add sample project");
-        _harness.Commit("harness/prompts/task.md", "{{repo}} {{branch}} {{project_instructions}} {{task}}", "Add prompt");
+        _harness.Commit("harness/projects/sample/verifiers.json", SampleRun.VerifiersJson, "Add sample verifiers");
+        _harness.Commit("harness/prompts/task.md", SampleRun.TaskTemplate, "Add prompt");
+        _harness.Commit("harness/prompts/fix.md", SampleRun.FixTemplate, "Add fix prompt");
+        _harness.Commit("harness/prompts/review.md", SampleRun.ReviewTemplate, "Add review prompt");
+        _harness.Commit("harness/projects/sample/review-skill.md", SampleRun.ReviewSkill, "Add sample review skill");
 
         using (var seed = new Repository(_seed.Path))
         {
@@ -62,6 +66,13 @@ internal sealed class CommandLineFixture : IDisposable
                     ["MaxBudgetUsd"] = 2,
                     ["TimeoutSeconds"] = 60,
                 },
+                ["Review"] = new JsonObject
+                {
+                    ["Model"] = "claude-sonnet-5-5",
+                    ["MaxTurns"] = 15,
+                    ["MaxBudgetUsd"] = 1,
+                    ["TimeoutSeconds"] = 60,
+                },
                 ["Sandbox"] = new JsonObject
                 {
                     ["Image"] = TestImages.FakeClaude,
@@ -70,8 +81,8 @@ internal sealed class CommandLineFixture : IDisposable
                 },
                 ["Docker"] = new JsonObject
                 {
-                    ["Network"] = DockerTestEnvironment.SandboxNetwork,
                     ["ProxyUrl"] = "http://cade-proxy:3128",
+                    ["ProxyContainer"] = DockerTestEnvironment.ProxyContainer,
                 },
                 ["Storage"] = new JsonObject
                 {
@@ -110,6 +121,11 @@ internal sealed class CommandLineFixture : IDisposable
     }
 
     public void DeletePromptTemplate() => File.Delete(Path.Combine(_harness.Path, "harness", "prompts", "task.md"));
+
+    public void DeleteHarnessFile(string relativePath) => File.Delete(Path.Combine(_harness.Path, "harness", relativePath));
+
+    public void WriteHarnessFile(string relativePath, string content) =>
+        File.WriteAllText(Path.Combine(_harness.Path, "harness", relativePath), content);
 
     public void Set(string key, JsonNode? value)
     {

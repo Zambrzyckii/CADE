@@ -109,6 +109,20 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Enqueue_with_an_invalid_verifiers_file_exits_3()
+    {
+        _fixture.WriteHarnessFile(Path.Combine("projects", "sample", "verifiers.json"), "{ \"verifierz\": [] }");
+
+        var result = await _fixture.RunAsync(_fixture.ValidArguments);
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Contains(Path.Combine("projects", "sample", "verifiers.json"), result.Error);
+        Assert.Single(result.Error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        Assert.Equal("", result.Out);
+        Assert.Equal(0, await Scalar<int>("select count(*) from tasks"));
+    }
+
+    [Fact]
     public async Task Enqueue_without_a_prompt_template_exits_3()
     {
         _fixture.DeletePromptTemplate();
@@ -117,6 +131,22 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
 
         Assert.Equal(3, result.ExitCode);
         Assert.Contains("Harness file", result.Error);
+        Assert.Equal("", result.Out);
+        Assert.Equal(0, await Scalar<int>("select count(*) from tasks"));
+    }
+
+    [Theory]
+    [InlineData("prompts/fix.md")]
+    [InlineData("prompts/review.md")]
+    [InlineData("projects/sample/review-skill.md")]
+    public async Task Enqueue_without_a_template_or_review_skill_of_another_run_kind_exits_3(string file)
+    {
+        _fixture.DeleteHarnessFile(file);
+
+        var result = await _fixture.RunAsync(_fixture.ValidArguments);
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Contains(Path.Combine(file.Split('/')), result.Error);
         Assert.Equal("", result.Out);
         Assert.Equal(0, await Scalar<int>("select count(*) from tasks"));
     }
@@ -187,7 +217,7 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
         Assert.Equal("", result.Error);
         Assert.True(stopper!.SweepLogged);
         await using var connection = await fresh.DataSource.OpenConnectionAsync(Ct);
-        Assert.Equal(["0001_initial.sql"], (await connection.QueryAsync<string>("select name from schema_migrations")).ToList());
+        Assert.Equal(["0001_initial.sql", "0002_review_outcome.sql"], (await connection.QueryAsync<string>("select name from schema_migrations")).ToList());
     }
 
     [Fact]
@@ -225,6 +255,14 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
         public Task RemoveAsync(SandboxName name, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<int> RemoveAllAsync(CancellationToken ct) => throw (failure ?? new InvalidInputException("The sandboxes cannot be listed."));
+
+        public Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<int> RemoveAllNetworksAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class StopAfterSweepProvider(Func<IHostApplicationLifetime> lifetime) : ILoggerProvider

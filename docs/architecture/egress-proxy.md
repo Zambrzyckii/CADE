@@ -2,38 +2,44 @@
 
 ## Purpose
 
-The egress proxy is the only way out of the sandbox. Sandbox containers sit on a network with no route to the
-outside and no IPv4 address on the host, and the proxy forwards only the hosts on an allowlist. A compromised agent
+The egress proxy is the only way out of the sandbox. Each sandbox container sits on the network of its own run, which
+has no route to the outside and no IPv4 address on the host, and the proxy forwards only the hosts on an allowlist. A compromised agent
 can then reach the Claude API and the package registries and nothing else.
 
 ## How it works
 
-`deploy/compose.yaml` defines the proxy container `cade-proxy` (image `ubuntu/squid:7.2-26.04_stable`) and two
-networks for it. The proxy is attached to both. The proxy publishes nothing on the host, because its service has no
-`ports`. The file also defines the database service and its own network `cade-db`, which no sandbox joins, see
-[Database](database.md).
+`deploy/compose.yaml` defines the proxy container `cade-proxy` (image `ubuntu/squid:7.2-26.04_stable`) and attaches
+it to one network, `cade-egress`. The proxy publishes nothing on the host, because its service has no `ports`. The
+file also defines the database service and its own network `cade-db`, which no sandbox joins, see
+[Database](database.md). The sandbox side is not in the file. Each run gets its own network.
 
 | Network | Type | Who is attached |
 |---|---|---|
-| `cade-sandbox` | internal, bridge without an IPv4 address on the host | the proxy and every sandbox container |
-| `cade-egress` | ordinary bridge | the proxy only |
+| `cade-egress` | ordinary bridge, with a route to the internet | the proxy only |
+| `cade-run-<RunId>` | internal, bridge without an IPv4 address on the host | the sandbox of one run, and the proxy for the length of that run |
+| `cade-run-egress-check-<pid>` | the same as a run network | the probe containers of one `scripts/check-egress.sh` run, and the proxy until the script ends |
 
-Three settings on `cade-sandbox` in `deploy/compose.yaml` keep a container off the host and off the internet.
+The worker creates a run network with `DockerRunNetworks.CreateParameters` and attaches the proxy to it for the run,
+see [Sandbox runtime](sandbox-runtime.md#run-networks). Two settings keep a container on it off the host and off the
+internet. Both are set on a run network and on the probe network.
 
 | Setting | Effect |
 |---|---|
 | `internal: true` | Docker adds no route to the outside, so a request to an outside address fails. |
 | `com.docker.network.bridge.gateway_mode_ipv4: isolated` | The host bridge of the network gets no IPv4 address. Without it the host holds the gateway address of the network and its own services, such as sshd, answer a container on the network. |
-| `com.docker.network.bridge.name: br-cade-sandbox` | A fixed bridge name, so `scripts/check-egress.sh` can ask the host for the bridge's IPv4 addresses. |
 
-A container on `cade-sandbox` can therefore reach the other containers on it, by container name, and nothing
-else. The proxy is the one container that also sits on `cade-egress`, and that network has a route to the
-internet. A sandbox gets the proxy by setting `HTTPS_PROXY` and `https_proxy` to `http://cade-proxy:3128`. A
-request that does not use the proxy has nowhere to go.
+Run networks set no bridge name, so Docker names the bridge `br-` followed by the first 12 characters of the network id.
+
+A container on a run network can therefore reach the other containers on it, by container name, and nothing else. Two
+runs are isolated by their separate bridges, because a container on one run network has no address on another. The
+proxy is the one container on several run networks, and its allowlist decides by destination name, so it does not
+carry traffic from one run to another. The proxy is also the one container that sits on `cade-egress`, which has a
+route to the internet. A sandbox gets the proxy by setting `HTTPS_PROXY` and `https_proxy` to
+`http://cade-proxy:3128`. A request that does not use the proxy has nowhere to go.
 
 ```mermaid
 flowchart LR
-    S["Sandbox container"] -- "cade-sandbox, internal" --> P["cade-proxy, Squid"]
+    S["Sandbox container"] -- "run network, internal" --> P["cade-proxy, Squid"]
     P -- "allowed host" --> I["Internet through cade-egress"]
     P -- "any other host" --> D["403, TCP_DENIED"]
     S -. "no proxy, no route" .-> X["Connection fails"]
@@ -98,8 +104,8 @@ restarted with `docker compose -f deploy/compose.yaml restart cade-proxy` after 
 | Container name | `cade-proxy` | `deploy/compose.yaml` |
 | Proxy URL for sandboxes | `http://cade-proxy:3128` | `http_port 3128` in `deploy/squid.conf` |
 | Log volume | `cade-squid-logs`, mounted at `/var/log/squid` | `deploy/compose.yaml` |
-| Sandbox bridge | `br-cade-sandbox` with no IPv4 address | `deploy/compose.yaml` |
-| Resource labels | `cade.role` is `proxy`, `sandbox-network`, `egress-network` or `proxy-logs` for the proxy side, and `database`, `database-network` or `database-data` for the database side | `deploy/compose.yaml` |
+| Run network settings | `internal` and `gateway_mode_ipv4` set to `isolated` | `DockerRunNetworks` in the worker and `create_run_network` in `scripts/lib/docker.sh` |
+| Resource labels | `cade.role` is `proxy`, `egress-network` or `proxy-logs` for the proxy side, `database`, `database-network` or `database-data` for the database side, and `run-network` for every run network and the probe network | `deploy/compose.yaml` |
 | Restart policy | `unless-stopped` for the proxy and for the database | `deploy/compose.yaml` |
 
 `deploy/squid.conf` is mounted read-only at `/etc/squid/squid.conf`. How to start the proxy is in
@@ -111,16 +117,19 @@ restarted with `docker compose -f deploy/compose.yaml restart cade-proxy` after 
   its first probe every 2 seconds. It checks the 30 second deadline only between probes, and one probe may take up
   to 10 seconds, so the wait can reach about 40 seconds. At the deadline it prints
   `the proxy did not answer within 30 seconds` on stderr and still runs every row of the table.
-- The bridge `br-cade-sandbox` has no IPv4 address, but it has an IPv6 link-local address (`fe80::`), which the kernel
+- The bridge of a run network has no IPv4 address, but it has an IPv6 link-local address (`fe80::`), which the kernel
   assigns on its own. `scripts/check-egress.sh` asks the host only for IPv4 addresses. A sandbox container cannot use
   that address while IPv6 is disabled on its `eth0`. On this PC the command `docker run --rm --pull=never --label
-  cade.role=probe --network cade-sandbox --entrypoint cat cade/sandbox:2.1.340 /proc/sys/net/ipv6/conf/all/disable_ipv6`
+  cade.role=probe --network <run network> --entrypoint cat cade/sandbox:2.1.340 /proc/sys/net/ipv6/conf/all/disable_ipv6`
   prints `0`, but `all` is not what decides. The file for `eth0` reads `1`, `/proc/net/if_inet6` lists only the loopback
-  address `::1`, and `docker network inspect cade-sandbox` shows `EnableIPv6` as `false`. The isolation of host services
+  address `::1`, and `docker network inspect <run network>` shows `EnableIPv6` as `false`. The isolation of host services
   from the sandbox therefore depends on Docker leaving IPv6 off for a network that does not enable it (an observation on
   this PC, and the reason is an assumption). A host service that listens on `::` would be reachable on the link-local
   address if a sandbox ever got an IPv6 address on this bridge.
 - A sandbox started without the proxy variables cannot reach any host, including the allowed ones.
+- `scripts/check-egress.sh` creates its probe network before the first probe. When the network cannot be created, or
+  `cade-proxy` cannot join it, the script removes the network again, prints `cannot create <network>, is cade-proxy
+  running?` on stderr and exits 1 without probing. An `EXIT` trap removes the probe network when the script ends.
 - The proxy filters by destination host name and does not inspect the traffic. Inside an allowed host the
   agent can send anything. That is the residual risk of the container boundary, because the Claude token is readable in
   the sandbox and the Anthropic API stays reachable.
@@ -132,8 +141,11 @@ restarted with `docker compose -f deploy/compose.yaml restart cade-proxy` after 
 ## Tests
 
 `scripts/check-egress.sh` runs one row per line of a table in `main`, and each row holds a target, whether the probe uses
-the proxy, and the expected verdict. A probe is a short-lived `curlimages/curl:8.24.0` container on `cade-sandbox`
-with `--rm` and the label `cade.role=probe`. Rows 1 to 5 and row 7 are probes, one container each, plus one more
+the proxy, and the expected verdict. The script first creates a probe network named `cade-run-egress-check-<pid>` with
+`create_run_network` from `scripts/lib/docker.sh`, which uses the settings of `DockerRunNetworks.CreateParameters`, the
+label `cade.role=run-network` and the proxy attached. The `SharedValuesTests` case
+`Probe_network_is_created_like_a_run_network` keeps the helper and the worker in step for the gateway option and the labels, and `DockerRunNetworksTests.Run_network_is_internal_isolated_and_labelled` pins the driver and the internal flag, which are literals in both. A probe is a short-lived
+`curlimages/curl:8.24.0` container on that network with `--rm` and the label `cade.role=probe`. Rows 1 to 5 and row 7 are probes, one container each, plus one more
 container for each attempt of the wait loop, which is one when the proxy already answers. Row 6 asks the host about the
 bridge, and row 7 tries to reach the database. The script prints one line per row and exits 1 when any line differs
 from its expected verdict.
@@ -164,13 +176,13 @@ The check passes when the output is exactly these seven lines.
 | `blocked https://example.com` | a host that is not on the list is refused by the proxy |
 | `blocked https://example.com (no proxy)` | a sandbox that ignores the proxy cannot resolve a host name, so the request fails at name resolution |
 | `blocked https://1.1.1.1 (no proxy)` | a sandbox that ignores the proxy and uses a literal IP address still has no route out |
-| `blocked host bridge` | `ip -4 -o addr show dev br-cade-sandbox` succeeds on the host and prints nothing, so the bridge has no IPv4 address and no host service is reachable from the network over IPv4. Any IPv4 address on the bridge, or a missing bridge, prints `allowed host bridge`. The command runs on the machine that runs the script, which must be the Docker host |
-| `blocked cade-postgres from the sandbox` | a sandbox container has no route to the database container, which sits on `cade-db` and never on `cade-sandbox`. See below |
+| `blocked host bridge` | `ip -4 -o addr show dev br-<first 12 characters of the probe network id>` succeeds on the host and prints nothing, so the bridge has no IPv4 address and no host service is reachable from the network over IPv4. Any IPv4 address on the bridge, or a missing bridge, prints `allowed host bridge`. The command runs on the machine that runs the script, which must be the Docker host |
+| `blocked cade-postgres from the sandbox` | a sandbox container has no route to the database container, which sits on `cade-db` and never on a run network. See below |
 
 ### The database row
 
 The seventh row reads the address of `cade-postgres` on `cade-db` with `docker inspect -f` and a format that leaves out the
-environment, so the password never appears. It then runs curl on `cade-sandbox` without the proxy against
+environment, so the password never appears. It then runs curl on the probe network without the proxy against
 `telnet://<address>:5432` with `--max-time 3` and `-w '%{time_connect}'`. An exit code alone cannot decide this row,
 because a connection that succeeds and then idles also ends curl with exit 28. `time_connect` is the time curl needed to
 open the TCP connection, so it is above zero only when a connection was made.
