@@ -84,7 +84,7 @@ Each state is left by the parts that the table names, see [Worker](worker.md).
 
 | State | Moved out by |
 |---|---|
-| `queued` | a queue slot of the worker, whose claim moves the task to `running` |
+| `queued` | a queue slot of the worker, whose claim moves the task to `running`, and the merge observer, which moves a task to `needs_human` when a task it depends on has a pull request closed without merge |
 | `running`, `verifying`, `reviewing`, `gated` | `TaskPipeline` in the slot that holds the lease. It moves the task along the path to `delivering`, to `needs_human` or back to `queued` |
 | any leased state | the reaper, when the lease has expired. It moves the task to `queued`, or to `needs_human` at the attempt limit |
 | `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action that fails for good moves it to `needs_human` |

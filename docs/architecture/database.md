@@ -91,7 +91,7 @@ One row per task, with its state, its lease and its pull request.
 | `pull_request_number`, `pull_request_url` | The pull request of the task. Both are set or both are null |
 | `merge_state` | `open`, `merged` or `closed`, or null before a pull request exists. The outbox sets `open` when it opens the pull request, and the merge observer sets `merged` or `closed` once, see [Task queue](task-queue.md#dependencies-and-merges) |
 | `merged_sha` | The head commit GitHub reports at the merge. The merge observer sets it, and a closed pull request leaves it null |
-| `merge_changed_at` | When the pull request was merged or closed, as GitHub reports it. The merge observer sets it |
+| `merge_changed_at` | When the pull request was merged or closed, as GitHub reports it, or `now()` when GitHub reports none. The merge observer sets it |
 | `created_at`, `updated_at` | Row times, set by the database |
 
 Three partial indexes select rows. `tasks_claimable` orders queued rows by priority and id, `tasks_leased` covers rows

@@ -205,7 +205,7 @@ GitHub reports and the time of the change. It runs in one transaction.
    | closed without a merge | `closed` |
 
 4. For a closed pull request, every task in `queued` that depends on this one goes to `needs_human` with the reason
-   `dependency <id> was closed without merge`. The method returns the ids of those tasks.
+   `dependency <task id> was closed without merge`. The method returns the ids of those tasks.
 
 The verdict compares the head with `pushed_sha` because the owner may push commits to the branch before the merge, and
 GitHub refuses an approval from the author of the pull request. The factory acts with the owner's token, so review
