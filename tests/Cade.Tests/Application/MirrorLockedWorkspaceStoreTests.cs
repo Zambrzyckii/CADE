@@ -12,6 +12,8 @@ public sealed class MirrorLockedWorkspaceStoreTests
 {
     private static readonly RepositoryId Repository = RepositoryId.Parse("test/sample");
 
+    private static readonly SweepReport Swept = new(1, 2, []);
+
     private static readonly Workspace Sample = new(
         WorkspaceLocation.Parse("/data/workspaces/sample"),
         AgentBranch.Parse("agent/sample-task"),
@@ -60,7 +62,7 @@ public sealed class MirrorLockedWorkspaceStoreTests
         var report = store.Sweep([Sample.Location]);
 
         Assert.Equal(Sample.Location, retained.Workspace);
-        Assert.Equal(new SweepReport(1, 2), report);
+        Assert.Same(Swept, report);
         Assert.Equal(["retain", "discard", "release git directory", "sweep"], events);
     }
 
@@ -85,7 +87,7 @@ public sealed class MirrorLockedWorkspaceStoreTests
         public SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep)
         {
             events.Add("sweep");
-            return new SweepReport(1, 2);
+            return Swept;
         }
     }
 

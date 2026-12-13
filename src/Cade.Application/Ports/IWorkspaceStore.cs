@@ -18,6 +18,7 @@ public interface IWorkspaceStore
     void Release(Workspace workspace);
 
     // Archives every workspace folder on disk and deletes every git directory whose workspace is not in keep.
-    // Runs only before any claim, so nothing on disk belongs to a live attempt.
+    // Never stops at one failure. Each folder or git directory that could not be archived or deleted is named in
+    // SweepReport.Failures. Runs only before any claim, so nothing on disk belongs to a live attempt.
     SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep);
 }

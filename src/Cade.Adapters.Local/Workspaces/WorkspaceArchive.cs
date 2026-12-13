@@ -59,10 +59,21 @@ internal static class WorkspaceArchive
         foreach (var entry in directory.EnumerateFileSystemInfos())
         {
             var name = prefix + entry.Name;
-            writer.WriteEntry(entry.FullName, name);
-            if (entry is DirectoryInfo child && child.LinkTarget is null)
+            var isFolder = entry is DirectoryInfo && entry.LinkTarget is null;
+            try
             {
-                AddChildren(writer, child, name + "/");
+                writer.WriteEntry(entry.FullName, name);
+            }
+            catch (IOException) when (!isFolder && entry.LinkTarget is null)
+            {
+                // The tar writer refuses a file type it cannot store, such as a Unix socket. It refuses before it
+                // writes a byte, so the entry is left out and the rest of the archive stays intact.
+                continue;
+            }
+
+            if (isFolder)
+            {
+                AddChildren(writer, (DirectoryInfo)entry, name + "/");
             }
         }
     }

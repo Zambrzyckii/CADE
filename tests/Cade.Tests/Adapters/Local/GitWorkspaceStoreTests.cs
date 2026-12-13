@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Formats.Tar;
+using System.Net.Sockets;
 using System.Runtime.Versioning;
 using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.Workspaces;
@@ -184,6 +185,22 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Archive_leaves_out_a_unix_socket_and_still_removes_the_folder()
+    {
+        var ws = await CreateWorkspace();
+        using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        socket.Bind(new UnixDomainSocketEndPoint(Path.Combine(ws.Location.Value, "s.sock")));
+
+        var retained = _store.Retain(ws);
+
+        Assert.Null(retained.Failure);
+        Assert.False(Directory.Exists(ws.Location.Value));
+        var names = ReadArchive(retained.Archive!).Select(entry => entry.Name).ToList();
+        Assert.Contains("README.md", names);
+        Assert.DoesNotContain("s.sock", names);
+    }
+
+    [Fact]
     public void Retain_of_a_missing_folder_reports_a_failure()
     {
         var missing = new Workspace(
@@ -238,7 +255,9 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
         var report = _store.Sweep([keep]);
 
-        Assert.Equal(new SweepReport(2, 2), report);
+        Assert.Equal(2, report.WorkspacesArchived);
+        Assert.Equal(2, report.GitDirectoriesRemoved);
+        Assert.Empty(report.Failures);
         Assert.True(File.Exists(Path.Combine(_layout.Kept, "r1.tar")));
         Assert.True(File.Exists(Path.Combine(_layout.Kept, "r2.tar")));
         Assert.Empty(Directory.GetDirectories(_layout.Workspaces));
@@ -246,9 +265,57 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     }
 
     [Fact]
+    public void Sweep_archives_the_good_folder_and_names_the_one_that_cannot_be_archived()
+    {
+        foreach (var name in new[] { "bad", "good" })
+        {
+            Directory.CreateDirectory(Path.Combine(_layout.Workspaces, name));
+            File.WriteAllText(Path.Combine(_layout.Workspaces, name, "file.txt"), name);
+        }
+
+        Directory.CreateDirectory(Path.Combine(_layout.Kept, "bad.tar.partial"));
+
+        var report = _store.Sweep([]);
+
+        Assert.Equal(1, report.WorkspacesArchived);
+        Assert.True(File.Exists(Path.Combine(_layout.Kept, "good.tar")));
+        Assert.True(Directory.Exists(Path.Combine(_layout.Workspaces, "bad")));
+        Assert.False(Directory.Exists(Path.Combine(_layout.Workspaces, "good")));
+        var failure = Assert.Single(report.Failures);
+        Assert.StartsWith(Path.Combine(_layout.Workspaces, "bad") + ": ", failure, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [SupportedOSPlatform("linux")]
+    public void Sweep_goes_on_after_a_git_directory_that_cannot_be_deleted()
+    {
+        var stuck = Path.Combine(_layout.GitDirs, "r1.git", "inner");
+        Directory.CreateDirectory(Path.Combine(stuck, "deep"));
+        Directory.CreateDirectory(Path.Combine(_layout.GitDirs, "r2.git"));
+        File.SetUnixFileMode(stuck, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var report = _store.Sweep([]);
+
+            Assert.Equal(1, report.GitDirectoriesRemoved);
+            Assert.False(Directory.Exists(Path.Combine(_layout.GitDirs, "r2.git")));
+            var failure = Assert.Single(report.Failures);
+            Assert.StartsWith(Path.Combine(_layout.GitDirs, "r1.git") + ": ", failure, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.SetUnixFileMode(stuck, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
     public void Sweep_of_an_empty_data_root_reports_nothing()
     {
-        Assert.Equal(new SweepReport(0, 0), _store.Sweep([]));
+        var report = _store.Sweep([]);
+
+        Assert.Equal(0, report.WorkspacesArchived);
+        Assert.Equal(0, report.GitDirectoriesRemoved);
+        Assert.Empty(report.Failures);
     }
 
     [Fact]

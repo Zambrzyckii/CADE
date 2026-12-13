@@ -104,7 +104,8 @@ set.
    gives the owner read, write and execute permission on every directory and read permission on every file. It
    skips symbolic links and never follows one.
 3. The tar is written to `<runId>.tar.partial` in the Pax format. The entries are relative to the workspace root, for
-   example `README.md` and `.git/HEAD`. A symbolic link becomes a link entry and is never followed. The file is then
+   example `README.md` and `.git/HEAD`. A symbolic link becomes a link entry and is never followed. A file of a type the
+   tar writer cannot store, such as a Unix socket the agent bound, is left out, so it cannot stop the archive. The file is then
    moved to `<runId>.tar`, so a crash leaves no half archive under the final name.
 4. The folder is deleted.
 
@@ -120,7 +121,9 @@ written but the delete of the folder fails, `Failure` holds the delete message a
 `GitWorkspaceStore.Sweep(keep)` is for the start of a worker, before any task is claimed, so nothing on disk belongs to a
 live attempt. It archives every folder under `<DataRoot>/workspaces/` the same way and deletes every directory under
 `<DataRoot>/gitdirs/` whose workspace is not in `keep`. It returns a `SweepReport` with the number of archived
-workspaces and the number of deleted git directories. A folder that cannot be archived stays and is not counted.
+workspaces, the number of deleted git directories and `Failures`, one line for each folder or git directory that could
+not be archived or deleted. Each line names the path and the message. Sweep never stops at one failure. A folder that
+cannot be archived stays on disk and is not counted as archived.
 
 #### Opening git directories
 
@@ -384,7 +387,10 @@ the "everything else" category of [Testing](testing.md).
 | `Release_removes_only_the_git_directory` | the git directory is gone, the folder stays, and a second call does not throw |
 | `Discard_keeps_the_git_directory` | the folder is gone, the git directory stays |
 | `Sweep_archives_every_workspace_and_keeps_named_git_directories` | two archives, the kept git directory stays and two are removed |
-| `Sweep_of_an_empty_data_root_reports_nothing` | the report is zero and zero |
+| `Sweep_archives_the_good_folder_and_names_the_one_that_cannot_be_archived` | one folder is archived, the other stays and `Failures` has one line that starts with its path |
+| `Sweep_goes_on_after_a_git_directory_that_cannot_be_deleted` | the git directory that cannot be deleted is named in `Failures` and the next one is still removed |
+| `Archive_leaves_out_a_unix_socket_and_still_removes_the_folder` | a bound Unix socket is not in the tar, `Failure` is `null` and the folder is gone |
+| `Sweep_of_an_empty_data_root_reports_nothing` | the report is zero, zero and no failures |
 | `Git_directory_of_a_location_outside_the_workspaces_is_refused` | `UntrustedWorkspaceException` from `Release` and `GitDirFor` |
 | `Discard_deletes_the_workspace_directory` | `Discard` removes the directory |
 | `Git_directories_and_archives_live_under_the_data_root` | `GitDirs`, `Kept` and `GitDirFor` of `StorageLayout` |

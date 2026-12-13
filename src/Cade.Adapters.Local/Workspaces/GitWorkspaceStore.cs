@@ -36,13 +36,26 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
     public SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep)
     {
         var archived = 0;
+        var failures = new List<string>();
         if (Directory.Exists(layout.Workspaces))
         {
             foreach (var folder in Directory.GetDirectories(layout.Workspaces))
             {
-                if (WorkspaceArchive.Retain(layout, WorkspaceLocation.Parse(folder)).Archive is not null)
+                try
                 {
-                    archived++;
+                    var retained = WorkspaceArchive.Retain(layout, WorkspaceLocation.Parse(folder));
+                    if (retained.Archive is not null)
+                    {
+                        archived++;
+                    }
+                    else
+                    {
+                        failures.Add($"{folder}: {retained.Failure}");
+                    }
+                }
+                catch (Exception exception)
+                {
+                    failures.Add($"{folder}: {exception.Message}");
                 }
             }
         }
@@ -53,12 +66,19 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
         {
             foreach (var gitDirectory in Directory.GetDirectories(layout.GitDirs).Where(path => !kept.Contains(path)))
             {
-                DeleteGitDirectory(gitDirectory);
-                removed++;
+                try
+                {
+                    DeleteGitDirectory(gitDirectory);
+                    removed++;
+                }
+                catch (Exception exception)
+                {
+                    failures.Add($"{gitDirectory}: {exception.Message}");
+                }
             }
         }
 
-        return new SweepReport(archived, removed);
+        return new SweepReport(archived, removed, failures);
     }
 
     private static void DeleteGitDirectory(string path)
