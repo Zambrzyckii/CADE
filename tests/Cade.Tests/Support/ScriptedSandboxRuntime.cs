@@ -115,6 +115,9 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             case "delete-test":
                 File.Delete(Path.Combine(WorkspaceOf(spec), "tests", "a.test"));
                 break;
+            case "binary-pending":
+                File.WriteAllBytes(Path.Combine(WorkspaceOf(spec), "pending.txt"), [1, 0, 2, 0, 3]);
+                break;
             case "leak":
                 File.WriteAllText(
                     Path.Combine(WorkspaceOf(spec), "leak.txt"), spec.Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"] + "\n");
@@ -258,7 +261,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         scenario switch
         {
             "fail" => 1L,
-            "success" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test" => 0L,
+            "success" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => 0L,
             "review-approve" or "review-changes" or "review-none" or "review-leak" => 0L,
             _ => 2L,
         };
@@ -266,7 +269,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
     private IEnumerable<OutputLine> Output(string scenario) =>
         scenario switch
         {
-            "success" or "nochange" or "leak" or "fix-success" or "two-files" or "delete-test" => Lines("success.jsonl"),
+            "success" or "nochange" or "leak" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => Lines("success.jsonl"),
             "hang" => Lines("success.jsonl").Take(1),
             "fail" => Lines("failure.jsonl"),
             "review-approve" or "review-changes" or "review-none" => Lines(scenario + ".jsonl"),

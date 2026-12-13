@@ -325,7 +325,9 @@ The gate parses the base file first. A parse error there throws `InvalidInputExc
 `Failed` result, because the base file belongs to the owner's branch and no fix round can repair it.
 
 The head text is `null` when the file is missing and also when the path holds a symbolic link, a folder or a submodule,
-because `ReadFile` returns `null` for all of them. A link would let a task move its pending lines into another file and keep
+because `ReadFile` returns `null` for all of them. `VerifyingStep` also reads a binary head file as `null`, because it catches the
+`InvalidInputException` that `ReadFile` throws for a binary blob. A binary file at the base is not caught and ends the
+attempt, as a parse error at the base does. A link would let a task move its pending lines into another file and keep
 the driver skipping them. So when the head text is `null` and a change that is not a deletion has the pending file or one of
 its folders as its path, the gate fails with `the pending scenarios file is invalid: <P> is not a regular file at the head
 commit`. This rule applies to every task kind and comes before the table. A deleted pending file is fine and reads as an

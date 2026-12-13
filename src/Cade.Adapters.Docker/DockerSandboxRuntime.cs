@@ -131,11 +131,16 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
         }
         catch (DockerApiException exception)
         {
-            await docker.Networks.DeleteNetworkAsync(network.Value, CancellationToken.None);
+            await DeleteNetworkAsync(network.Value, CancellationToken.None);
             throw new InvalidInputException(
                 $"The egress proxy container '{options.Value.ProxyContainer}' could not join run network '{network.Value}'. "
                 + "Start it with docker compose -f deploy/compose.yaml up -d --wait.",
                 exception);
+        }
+        catch
+        {
+            await DeleteNetworkAsync(network.Value, CancellationToken.None);
+            throw;
         }
     }
 

@@ -303,7 +303,7 @@ queues another one. Agent sandboxes take the queued scenarios in order and the l
 `--json-schema` takes the queued `review-` scenarios the same way and answers `review-approve` when none is queued, so a
 pipeline with the default scenario gets an approving verdict. The scenarios `fix-success` (appends a line with a counter
 to `fix-change.txt` and writes a handoff, so every round changes the tree), `two-files` (writes `a.txt` and `b.txt`) and
-`delete-test` (deletes `tests/a.test`) exist only here, and `review-approve`, `review-changes` and `review-none` print the
+`delete-test` (deletes `tests/a.test`) and `binary-pending` (writes a binary `pending.txt`) exist only here, and `review-approve`, `review-changes` and `review-none` print the
 file of the same name. The scenario `review-leak` prints `review-changes.jsonl` with a first reason of 190 characters, a space
 and the text of the property `LeakedSecret`, so a secret crosses character 200 of the reason. Only a review scenario runs without a workspace. An agent scenario whose spec has no workspace throws `InvalidOperationException`. An agent scenario writes
 the same files into the workspace of the spec, `fake-change.txt` for `success` and `leak.txt` with the Claude token

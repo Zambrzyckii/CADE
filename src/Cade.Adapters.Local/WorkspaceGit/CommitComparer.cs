@@ -1,5 +1,6 @@
 using System.Text;
 using Cade.Application.Verification;
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using LibGit2Sharp;
 using ChangeKind = Cade.Application.Verification.ChangeKind;
@@ -34,7 +35,7 @@ internal static class CommitComparer
 
         if (blob.IsBinary)
         {
-            throw new InvalidOperationException($"File '{path}' at commit '{commitId.Value}' is binary.");
+            throw new InvalidInputException($"File '{path}' at commit '{commitId.Value}' is binary.");
         }
 
         using var stream = blob.GetContentStream();

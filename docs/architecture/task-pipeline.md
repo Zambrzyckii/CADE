@@ -273,6 +273,7 @@ shuts down or when the keeper finds the lease lost.
 | `Third_failure_ends_in_needs_human_with_a_failure_report` | a check that always fails gives two fix rounds, three verifier runs (three distinct `-verify-<n>` run ids), the reason `verification failed after 2 fix rounds: Verification: failed: ok (exit 1)`, no outbox row and no git directory |
 | `Reviewer_request_for_changes_starts_a_fix_round` | a first verdict `request_changes` starts a fix run whose prompt holds the reason, and the second verdict delivers |
 | `Over_the_size_limit_twice_ends_with_a_split_suggestion` | a project with one production file allowed gets one fix round and then `needs_human` with the split suggestion |
+| `Binary_pending_file_fails_the_gate_and_gets_fix_rounds` | an agent that makes the pending file binary fails the specification gate, gets two fix rounds and ends in `needs_human` with the gate failure as reason, not an orchestrator error |
 | `Integrity_rules_are_recorded_but_do_not_block` | a deleted test file still delivers, the body and the stored report name both fired rules |
 | `Fix_run_that_cannot_save_its_record_leaves_no_git_directory` | a fix run that commits but whose record save fails gives `could not save the run record: disk full` and no git directory is left |
 | `Reason_from_a_follow_up_step_is_redacted_before_it_is_stored` | a step result whose reason holds the GitHub token is stored with `***` |

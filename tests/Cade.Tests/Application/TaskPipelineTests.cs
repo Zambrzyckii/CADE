@@ -471,6 +471,25 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
+    public async Task Binary_pending_file_fails_the_gate_and_gets_fix_rounds()
+    {
+        const string specification = "\"specification\": { \"scenarios\": [\"spec/**\"], \"driver\": [\"steps/**\"], \"pendingFile\": \"pending.txt\" }, \"integrity\"";
+        var scenario = RunScenario.InProcess()
+            .WithRuntime(new ScriptedSandboxRuntime("binary-pending").Then("fix-success"))
+            .WithVerifiers(SampleRun.VerifiersJson.Replace("\"integrity\"", specification, StringComparison.Ordinal));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-binary");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(2, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'fix'"));
+        var reason = await fixture.Scalar<string>("select status_reason from tasks");
+        Assert.StartsWith("verification failed after 2 fix rounds", reason, StringComparison.Ordinal);
+        Assert.Contains("pending.txt is not a regular file at the head commit", reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Integrity_rules_are_recorded_but_do_not_block()
     {
         var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("delete-test"));

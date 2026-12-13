@@ -302,8 +302,8 @@ two trees with `SimilarityOptions.Renames` passed explicitly, so rename detectio
 the entry is not a regular file, which means its mode is neither `NonExecutableFile` nor `ExecutableFile`. A folder, a
 symbolic link and a submodule therefore read as `null`. A symbolic link is stored as a blob that holds its target path, so
 reading it would return the path of the target as if it were the content of the file. It throws
-`InvalidOperationException` when the blob is binary. Otherwise it
-returns the content decoded as UTF-8.
+`InvalidInputException` when the blob is binary, because a binary file is bad input from the agent and not a fault of the
+git directory. Otherwise it returns the content decoded as UTF-8.
 
 ### Push
 
@@ -479,7 +479,7 @@ the "everything else" category of [Testing](testing.md).
 | `Each_file_carries_its_own_patch` | the patch of one file holds its own added line and no line of another file |
 | `Agent_config_does_not_change_the_comparison` | `diff.renames` set to false in the agent's `.git/config` still gives a rename |
 | `Compare_throws_when_a_commit_is_missing` | a missing `from` or `to` commit throws `InvalidOperationException` |
-| `Read_file_returns_text_or_null` | a file gives its text, a missing path and a folder give `null`, and a binary file or a missing commit throws `InvalidOperationException` |
+| `Read_file_returns_text_or_null` | a file gives its text, a missing path and a folder give `null`, and a binary file throws `InvalidInputException` and a missing commit throws `InvalidOperationException` |
 | `Read_file_returns_null_for_a_symbolic_link` | a symbolic link committed under the name of a file gives `null`, and a regular file next to it still gives its text |
 | `Push_sends_the_expected_commit` | the remote branch equals the commit |
 | `Push_refuses_a_branch_that_is_not_at_the_expected_commit` | a push of another commit throws `InvalidOperationException` and the remote stays empty |

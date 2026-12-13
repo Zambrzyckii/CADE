@@ -162,9 +162,10 @@ bridge `br-` and the first 12 characters of the network id.
 `CreateNetworkAsync` creates the network and then connects the container named by `DockerSandboxOptions.ProxyContainer`.
 Docker resolves the container name on the new network, so `cade-proxy` is the proxy host there. A sandbox on the
 network reaches the proxy and nothing else. Two run networks are separate bridges, so a container on one cannot connect to
-a container on the other. When the connect fails with a `DockerApiException`, the adapter deletes the network again
-with `CancellationToken.None` and throws `InvalidInputException` with the message
+a container on the other. When the connect fails, the adapter removes the network again with `CancellationToken.None`,
+the same way as `RemoveNetworkAsync`, so a proxy that joined late is detached first. A `DockerApiException` then becomes an `InvalidInputException` with the message
 `The egress proxy container '<proxy>' could not join run network '<network>'. Start it with docker compose -f deploy/compose.yaml up -d --wait.`
+Any other exception, such as a cancel or a transport error, is rethrown unchanged after the network is removed.
 
 `RemoveNetworkAsync` disconnects the proxy with `Force` on and ignores a `DockerApiException`, because the network may
 never have held it. It then deletes the network and ignores `DockerNetworkNotFoundException`, so it can be called twice
@@ -295,6 +296,7 @@ them when the host starts. The key `Cade:Docker:Network` is retired, see [Config
 | The sidecar image is not on the host | `StartSidecarAsync` throws `InvalidInputException` that names `docker pull <image>`. The run network and the sidecars that were started are removed. |
 | A sidecar stops, turns unhealthy or is not ready within 60 seconds | `OpenAsync` throws `InvalidOperationException`, and the run network and every sidecar are removed before it leaves. |
 | The proxy container does not exist when a run network is created | `CreateNetworkAsync` deletes the network and throws `InvalidInputException` that names the container and the compose command. |
+| The connect of the proxy is cancelled or fails on the transport | `CreateNetworkAsync` deletes the network and rethrows the exception. |
 | `RemoveNetworkAsync` is called twice, or after a failed create | The second call does nothing. |
 | `RemoveAllNetworksAsync` finds no labelled network | It returns 0. |
 | The token passed to `ReadOutputAsync` is cancelled | Reading stops and the container keeps running. The caller stops it with `RemoveAsync`. |
@@ -406,3 +408,4 @@ reason that `RemoveAllAsync` is not called. Each test removes only the networks 
 | `Direct_route_out_is_blocked` | a curl probe on the network cannot connect to `https://1.1.1.1` |
 | `Remove_detaches_the_proxy_and_can_repeat` | after removal the network is gone, the proxy no longer lists it and a second removal does nothing |
 | `Missing_proxy_leaves_no_network` | with a proxy container that does not exist, `CreateNetworkAsync` throws `InvalidInputException` and the network does not exist |
+| `Transport_error_while_connecting_the_proxy_leaves_no_network` | with a connect that throws `HttpRequestException`, `CreateNetworkAsync` rethrows it and the network does not exist |

@@ -1,6 +1,7 @@
 using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Application.Verification;
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
@@ -155,7 +156,7 @@ public sealed class CommitComparerTests : IDisposable
         Assert.Null(_git.ReadFile(_workspace, _workspace.BaseCommit, "a.txt"));
         Assert.Null(_git.ReadFile(_workspace, commit, "nothing.txt"));
         Assert.Null(_git.ReadFile(_workspace, commit, "dir"));
-        Assert.Throws<InvalidOperationException>(() => _git.ReadFile(_workspace, commit, "image.bin"));
+        Assert.Throws<InvalidInputException>(() => _git.ReadFile(_workspace, commit, "image.bin"));
         Assert.Throws<InvalidOperationException>(
             () => _git.ReadFile(_workspace, CommitId.Parse(new string('a', 40)), "a.txt"));
     }

@@ -20,6 +20,7 @@ public interface IWorkspaceGit
     // InvalidOperationException when either commit is missing.
     ChangeSet Compare(Workspace workspace, CommitId from, CommitId to);
 
-    // The UTF-8 text of path at commit, or null when the commit has no such file. InvalidOperationException for a binary blob.
+    // The UTF-8 text of path at commit, or null when the commit has no such file or the entry is not a regular file.
+    // InvalidInputException for a binary blob, InvalidOperationException when the commit is missing.
     string? ReadFile(Workspace workspace, CommitId commit, string path);
 }

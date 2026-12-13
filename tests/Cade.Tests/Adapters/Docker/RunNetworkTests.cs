@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using Cade.Adapters.Docker;
 using Cade.Application.Sandbox;
 using Cade.Domain.Errors;
@@ -120,6 +121,31 @@ public sealed class RunNetworkTests : IAsyncLifetime
             () => _docker.Networks.InspectNetworkAsync(network.Value, TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task Transport_error_while_connecting_the_proxy_leaves_no_network()
+    {
+        var networks = DispatchProxy.Create<INetworkOperations, ConnectFailsProxy>();
+        ((ConnectFailsProxy)networks).Inner = _docker.Networks;
+        var client = DispatchProxy.Create<IDockerClient, NetworksReplacedProxy>();
+        ((NetworksReplacedProxy)client).Inner = _docker;
+        ((NetworksReplacedProxy)client).Networks = networks;
+        var runtime = TestRunNetwork.NewRuntime(client, DockerTestEnvironment.ProxyContainer);
+        var network = TestRunNetwork.NewName();
+        try
+        {
+            await Assert.ThrowsAsync<HttpRequestException>(
+                () => runtime.CreateNetworkAsync(network, TestContext.Current.CancellationToken));
+
+            await Assert.ThrowsAsync<DockerNetworkNotFoundException>(
+                () => _docker.Networks.InspectNetworkAsync(network.Value, TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            await TestRunNetwork.NewRuntime(_docker, DockerTestEnvironment.ProxyContainer)
+                .RemoveNetworkAsync(network, CancellationToken.None);
+        }
+    }
+
     private async Task<TestRunNetwork> NewNetworkAsync()
     {
         var network = await TestRunNetwork.CreateAsync(_docker, TestContext.Current.CancellationToken);
@@ -137,4 +163,24 @@ public sealed class RunNetworkTests : IAsyncLifetime
 
     private static double TimeConnect(ProbeResult result) =>
         double.Parse(result.StdOut.Trim(), CultureInfo.InvariantCulture);
+
+    public class ConnectFailsProxy : DispatchProxy
+    {
+        public INetworkOperations Inner { get; set; } = null!;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod!.Name == nameof(INetworkOperations.ConnectNetworkAsync)
+                ? Task.FromException(new HttpRequestException("connection to the daemon was lost"))
+                : targetMethod.Invoke(Inner, args);
+    }
+
+    public class NetworksReplacedProxy : DispatchProxy
+    {
+        public IDockerClient Inner { get; set; } = null!;
+
+        public INetworkOperations Networks { get; set; } = null!;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod!.Name == "get_" + nameof(IDockerClient.Networks) ? Networks : targetMethod.Invoke(Inner, args);
+    }
 }
