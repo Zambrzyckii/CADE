@@ -9,6 +9,9 @@ namespace Cade.Adapters.ClaudeCode;
 
 internal sealed class ClaudeCodeCli : IAgentCli
 {
+    public const int BashDefaultTimeoutMs = 600_000;
+    public const int BashMaxTimeoutMs = 1_800_000;
+
     public string Name => "Claude Code";
 
     public SandboxCommand BuildCommand(AgentInvocation invocation, SecretSet secrets) =>
@@ -24,7 +27,9 @@ internal sealed class ClaudeCodeCli : IAgentCli
             ],
             new Dictionary<string, string>
             {
-                [ClaudeCodeSecretKeys.OAuthToken.Name] = secrets.Get(ClaudeCodeSecretKeys.OAuthToken).Value
+                [ClaudeCodeSecretKeys.OAuthToken.Name] = secrets.Get(ClaudeCodeSecretKeys.OAuthToken).Value,
+                ["BASH_DEFAULT_TIMEOUT_MS"] = BashDefaultTimeoutMs.ToString(CultureInfo.InvariantCulture),
+                ["BASH_MAX_TIMEOUT_MS"] = BashMaxTimeoutMs.ToString(CultureInfo.InvariantCulture)
             });
 
     public IReadOnlyList<AgentEvent> ParseLine(string line) => StreamJsonParser.Parse(line);

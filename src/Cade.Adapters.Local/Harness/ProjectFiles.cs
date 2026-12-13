@@ -14,7 +14,7 @@ internal static class ProjectFiles
 
     private static readonly string[] ReservedPrefixes = ["CADE_", "CLAUDE_", "ANTHROPIC_"];
     private static readonly string[] ReservedSuffixes = ["_PROXY"];
-    private static readonly string[] ReservedNames = [];
+    private static readonly string[] ReservedNames = ["BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS"];
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -99,7 +99,7 @@ internal static class ProjectFiles
             if (!IsVariableName(variable))
             {
                 throw Invalid(path,
-                    $"sidecar '{name}' variable must be upper-case letters, digits and '_' and must not start with CADE_, CLAUDE_ or ANTHROPIC_ or end with _PROXY");
+                    $"sidecar '{name}' variable must be upper-case letters, digits and '_' and must not start with CADE_, CLAUDE_ or ANTHROPIC_ or end with _PROXY and must not be BASH_DEFAULT_TIMEOUT_MS or BASH_MAX_TIMEOUT_MS");
             }
 
             if (!variables.Add(variable))

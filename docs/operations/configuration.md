@@ -16,7 +16,7 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Agent:Model` | `claude-sonnet-5-5` | The model passed to `claude --model` |
 | `Cade:Agent:MaxTurns` | `30` | The value of `claude --max-turns` |
 | `Cade:Agent:MaxBudgetUsd` | `2` | The value of `claude --max-budget-usd`, in US dollars |
-| `Cade:Agent:TimeoutSeconds` | `1200` | How long one agent run may take before it is stopped |
+| `Cade:Agent:TimeoutSeconds` | `2400` | How long one agent run may take before it is stopped. The default was 1200 and is now 2400, so that one full `cade-check` and the agent's own work fit in one session |
 | `Cade:Sandbox:Image` | `cade/sandbox:2.1.340` | The sandbox image that runs Claude Code |
 | `Cade:Sandbox:MemoryBytes` | `4294967296` | The memory limit of the sandbox container, 4 GiB |
 | `Cade:Sandbox:Cpus` | `2` | The CPU limit of the sandbox container |

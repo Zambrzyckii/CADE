@@ -129,11 +129,22 @@ command, where `MaxBudgetUsd` and `MaxTurns` are formatted with `CultureInfo.Inv
 claude -p <prompt> --output-format stream-json --verbose --model <Model> --max-turns <MaxTurns> --max-budget-usd <MaxBudgetUsd> --permission-mode bypassPermissions
 ```
 
+`ClaudeCodeCli` puts two more variables into the environment of the command, next to the token. Claude Code stops a Bash
+command after 120 seconds by default, and one check of a project can take longer, for example `dotnet test` of Claushh.
+
+| Variable | Value |
+|---|---|
+| `BASH_DEFAULT_TIMEOUT_MS` | `ClaudeCodeCli.BashDefaultTimeoutMs`, 600000, the limit of a Bash command that sets none |
+| `BASH_MAX_TIMEOUT_MS` | `ClaudeCodeCli.BashMaxTimeoutMs`, 1800000, the highest limit the agent can ask for |
+
+Both are constants of the class and not configuration. The reader of the project files rejects a sidecar variable with one
+of these names, so a sidecar cannot replace them.
+
 | Setting | Value |
 |---|---|
 | Container name | `cade-run-<RunId>` |
 | Label | `cade.run-id=<RunId>` |
-| Environment | `CLAUDE_CODE_OAUTH_TOKEN` from the `SandboxCommand`, the connection variable of every sidecar from `OpenRunEnvironment.Variables` and `CADE_PROJECT` with `AgentRunRequest.Project`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
+| Environment | `CLAUDE_CODE_OAUTH_TOKEN`, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` from the `SandboxCommand`, the connection variable of every sidecar from `OpenRunEnvironment.Variables` and `CADE_PROJECT` with `AgentRunRequest.Project`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
 | Workspace | `AgentRunRequest.Workspace`, mounted at `/workspace` |
 | Handoff | `AgentRunRequest.Handoff`, mounted at `/handoff` read-write. `RunAgentStep` creates the folder with `IHandoffStore.Create`, see [Harness](harness.md#the-handoff) |
 | Harness | `AgentRunRequest.Harness`, mounted at `/harness` read-only |
@@ -239,7 +250,7 @@ handlers when it is disposed, so a late signal never breaks the process.
 | `Model` | Value of `--model` |
 | `MaxTurns` | Value of `--max-turns` |
 | `MaxBudgetUsd` | Value of `--max-budget-usd` |
-| `TimeoutSeconds` | Seconds after which the run is stopped. `Timeout` is the same value as a `TimeSpan` |
+| `TimeoutSeconds` | Seconds after which the run is stopped. `Timeout` is the same value as a `TimeSpan`. The default in `appsettings.json` is 2400, so that one full `cade-check` and the work of the agent fit in one session |
 
 `SandboxOptions` holds the container settings.
 
@@ -288,7 +299,8 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Result_line_becomes_SessionFinished` | a full result line gives a `SessionFinished` with cost, duration and stop reason |
 | `Result_without_optional_fields_has_nulls` | a result without cost, duration and stop reason gives `null` for each |
 | `Noise_and_unknown_lines_yield_nothing` | an empty line, text, a cut-off line, an unknown type, a non-object root, a result without required fields and two lines with an escaped lone surrogate give an empty list |
-| `Builds_the_exact_command_line` | the arguments are `claude` and the flags above in order, and the environment holds only `CLAUDE_CODE_OAUTH_TOKEN` with the secret value |
+| `Builds_the_exact_command_line` | the arguments are `claude` and the flags above in order, and the environment holds exactly `CLAUDE_CODE_OAUTH_TOKEN` with the secret value, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` |
+| `Command_raises_the_bash_time_limits` | the environment holds `BASH_DEFAULT_TIMEOUT_MS` as `600000` and `BASH_MAX_TIMEOUT_MS` as `1800000` next to the token |
 | `Budget_is_written_with_the_invariant_culture` | under the culture `pl-PL`, a budget of `2.5` is written as `2.5` |
 
 `tests/Cade.Tests/Adapters/ClaudeCode/RecordedRunTests.cs` parses the recording

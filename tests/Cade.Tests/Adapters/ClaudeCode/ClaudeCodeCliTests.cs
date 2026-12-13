@@ -71,9 +71,24 @@ public sealed class ClaudeCodeCliTests
                 "--max-turns", "30", "--max-budget-usd", "2", "--permission-mode", "bypassPermissions"
             ],
             command.Arguments);
-        var variable = Assert.Single(command.Environment);
-        Assert.Equal("CLAUDE_CODE_OAUTH_TOKEN", variable.Key);
-        Assert.Equal("test-claude-token", variable.Value);
+        Assert.Equal(
+            new Dictionary<string, string>
+            {
+                ["CLAUDE_CODE_OAUTH_TOKEN"] = "test-claude-token",
+                ["BASH_DEFAULT_TIMEOUT_MS"] = "600000",
+                ["BASH_MAX_TIMEOUT_MS"] = "1800000"
+            },
+            command.Environment);
+    }
+
+    [Fact]
+    public void Command_raises_the_bash_time_limits()
+    {
+        var command = Cli.BuildCommand(new AgentInvocation("Do the thing.", "claude-sonnet-5-5", 30, 2m), Secrets());
+
+        Assert.Equal("600000", command.Environment["BASH_DEFAULT_TIMEOUT_MS"]);
+        Assert.Equal("1800000", command.Environment["BASH_MAX_TIMEOUT_MS"]);
+        Assert.Equal("test-claude-token", command.Environment["CLAUDE_CODE_OAUTH_TOKEN"]);
     }
 
     [Fact]

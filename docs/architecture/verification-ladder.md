@@ -118,13 +118,13 @@ The text `{password}` is the constant `SidecarDefinition.PasswordPlaceholder`. T
 | `ready` is empty | `sidecar '<n>' needs a ready command` |
 | A `tmpfs` path does not start with `/` | `sidecar '<n>' tmpfs paths must be absolute` |
 | `memoryBytes` or `cpus` is missing or not above 0 | `sidecar '<n>' needs memoryBytes and cpus above 0` |
-| The variable is not made of upper-case letters, digits and `_`, or is reserved | `sidecar '<n>' variable must be upper-case letters, digits and '_' and must not start with CADE_, CLAUDE_ or ANTHROPIC_ or end with _PROXY` |
+| The variable is not made of upper-case letters, digits and `_`, or is reserved | `sidecar '<n>' variable must be upper-case letters, digits and '_' and must not start with CADE_, CLAUDE_ or ANTHROPIC_ or end with _PROXY and must not be BASH_DEFAULT_TIMEOUT_MS or BASH_MAX_TIMEOUT_MS` |
 | Two sidecars use one variable | `variable '<v>' is used twice` |
 | `sidecars`, or `ready`, `tmpfs` or `environment` of a sidecar, holds `null` | `sidecars must not hold null` or `sidecar '<n>' <key> must not hold null` |
 
 The reserved names are kept in three lists in `ProjectFiles`, the prefixes, the suffixes and the exact names. They keep
-a sidecar variable from taking a name that CADE, Claude Code or the proxy settings use. The list of exact names is empty
-at this commit.
+a sidecar variable from taking a name that CADE, Claude Code or the proxy settings use. The exact names are
+`BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS`, which the agent command sets, see [Agent run](agent-run.md#runner).
 
 #### Claushh
 
@@ -155,6 +155,14 @@ connection string goes into the variable `CLAUSHH_TEST_DATABASE`.
 | `tmpfs` of `/var/lib/postgresql/data` | The data of a test database is not kept. |
 | `ready` with `-h 127.0.0.1` | The init server of the image listens only on the Unix socket, so a check without the host reports ready before the real server runs. |
 
+### Running the checks
+
+The agent runs the checks of `verifiers.json` and `architecture` with `/harness/bin/cade-check`, see
+[Harness](harness.md#cade-check). The script takes everything from `/workspace`, `/harness` and the variable
+`CADE_PROJECT`, and it needs no secret. A verifier container can therefore run the same command on a fresh checkout and
+get the same lines and the same exit code as the agent. `SandboxRole.Verifier` and `SandboxSession` exist for it.
+Nothing starts a verifier container at this commit.
+
 ## Failure modes
 
 | Failure | Result |
@@ -174,5 +182,6 @@ worker fails before the run id exists, and the pipeline queues the task again as
 | `PathGlobTests` | The matching rules and the rejected patterns |
 | `ProjectFilesTests` | Reading both files, and every rule above through `GitHarness`, including an unknown key and a `null` entry in lists of both files |
 | `SharedValuesTests` | The Claushh files are valid and its sidecar uses the shared Postgres image |
+| `CadeCheckTests` | `cade-check` in a real container, see [Harness](harness.md#cade-check) |
 | `RunPreparationTests` | An invalid `verifiers.json` fails before the run exists, and so does a broken template |
 | `QueueCommandLineTests` | `cade enqueue` with an invalid `verifiers.json` exits with 3 |

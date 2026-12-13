@@ -1,4 +1,5 @@
 bin/
+!harness/bin/
 obj/
 TestResults/
 .vs/

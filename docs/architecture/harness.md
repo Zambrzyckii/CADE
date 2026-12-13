@@ -13,6 +13,7 @@ the CADE repository.
 | `harness/managed/managed-settings.json` | Permission rules and hooks baked into the image. See [Managed settings](managed-settings.md). |
 | `harness/managed/hooks/block-push.sh` | The hook that blocks `git push`. |
 | `harness/managed/hooks/read-command.js` | The Node program that reads the command out of the hook input for `block-push.sh`. |
+| `harness/bin/cade-check` | The script that runs the checks of a project, see [cade-check](#cade-check). |
 | `harness/projects/<project>/CLAUDE.md` | The rules for one target project. At this commit there is `claushh`. |
 | `harness/projects/<project>/verifiers.json` | The checks, the test file patterns, the size limit and the integrity markers of the project. See [Verification ladder](verification-ladder.md#project-files). |
 | `harness/projects/<project>/sidecars.json` | The services that the checks of the project need, optional. See [Verification ladder](verification-ladder.md#project-files). |
@@ -61,6 +62,40 @@ a finding and not a reason. `IHarness.ReadReviewSkill(repository)` reads it, and
 `review.md` does not mention `/workspace`. The reviewer has no repository, only the task, the handoff and the diff in its
 prompt. Claude Code loads `CLAUDE.md` and `.claude/` from its working directory, so a checkout of the agent's commit would
 let the agent write the reviewer's instructions. The prompt also calls the handoff the agent's own account, which may be wrong.
+
+### cade-check
+
+`harness/bin/cade-check` is a Node script with mode 0755. It uses Node built-ins only, because the image has Node and no
+`jq` and no package is installed. The sandbox mounts `harness/` at `/harness` read-only, so the path is
+`SandboxLayout.CheckCommand`, `/harness/bin/cade-check`. The agent runs it in its sandbox.
+
+It reads `/harness/projects/${CADE_PROJECT}/verifiers.json`. The checks are the `verifiers` entries and then the
+`architecture` entries, none when the key is absent. Each check runs `bash -c <run>` in `/workspace`.
+
+| Call | Result |
+|---|---|
+| `cade-check` | Runs every check in that order. When more than one ran, the last line is `cade-check: <p> passed, <f> failed`. |
+| `cade-check <name>` | Runs the check of that name alone, without a summary line. |
+| An unknown name | `cade-check: no check named '<name>'. Known checks: <names joined by ", ">.` on stderr, exit 2. |
+| More than one argument | `usage: cade-check [check name]` on stderr, exit 2. |
+| `CADE_PROJECT` unset, the file unreadable or not JSON | `cade-check: <reason>` on stderr, exit 2. |
+
+The exit code is 0 when every selected check passed and 1 otherwise. Every selected check runs, also after a failure.
+
+| Output | Form |
+|---|---|
+| A passing check | `ok <name> (<s> s)`, with `s` the whole seconds it took, rounded down |
+| A failing check | `FAIL <name> (exit <code>, <s> s)`, or `FAIL <name> (timed out after <timeoutSeconds> s)`, then the excerpt, then `full output: /tmp/cade-check/<name>.log` |
+
+The agent therefore reads a few lines and not the output of a build. The excerpt holds the lines that contain `error`,
+`fail`, `exception` or `assert` in any case, in output order, without exact repeats, at most 30 and each cut to 300
+characters. When no line matches, it holds the last 30 lines. The whole output, stdout and stderr in arrival order, is in
+`/tmp/cade-check/<name>.log`. The script keeps the last 5000 lines in memory for the excerpt. It prints nothing else and
+never prints an environment variable.
+
+Each check starts with `spawn` and `detached: true`, so it leads its own process group. After `timeoutSeconds` the script
+sends `SIGKILL` to the whole group, which ends the children of the shell too. A child that left the group and keeps the
+output pipes open is abandoned five seconds after the kill.
 
 ### The handoff
 

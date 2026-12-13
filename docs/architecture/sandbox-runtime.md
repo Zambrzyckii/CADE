@@ -216,7 +216,8 @@ password opens nothing once the network is removed with the run.
 
 `AgentRunner` adds `OpenRunEnvironment.Variables` and `CADE_PROJECT` (`SandboxLayout.ProjectVariable`) to the environment
 of the sandbox. It throws `InvalidOperationException` when the agent command already sets one of these names. The reader
-of the project files rejects a sidecar variable that starts with `CADE_`, `CLAUDE_` or `ANTHROPIC_` or ends with `_PROXY`.
+of the project files rejects a sidecar variable that starts with `CADE_`, `CLAUDE_` or `ANTHROPIC_`, ends with `_PROXY` or is
+`BASH_DEFAULT_TIMEOUT_MS` or `BASH_MAX_TIMEOUT_MS`.
 
 `RunEnvironment` starts each sidecar with a token that it cancels after `RunEnvironment.SidecarReadyTimeout`, which is 60
 seconds. When the time passes it throws `InvalidOperationException` with `Sidecar <name> was not ready within 60 s.` A
