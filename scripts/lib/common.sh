@@ -30,7 +30,7 @@ load_shared_values() {
   # shellcheck source=deploy/cade.env
   . "$(repo_root)/deploy/cade.env"
   for key in CLAUDE_CODE_VERSION NODE_VERSION NODE_SHA256 SANDBOX_IMAGE_NAME FAKE_CLAUDE_IMAGE \
-    ALPINE_IMAGE CURL_IMAGE SANDBOX_NETWORK SANDBOX_BRIDGE PROXY_URL ROLE_LABEL CADE_SECRET_KEYS; do
+    ALPINE_IMAGE CURL_IMAGE PROXY_URL PROXY_CONTAINER ROLE_LABEL RUN_NETWORK_ROLE CADE_SECRET_KEYS; do
     [ -n "${!key:-}" ] || die "deploy/cade.env has no value for $key"
   done
 }

@@ -181,7 +181,6 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Startup_sweep_removes_leftover_run_networks` | the count of `RemoveAllNetworksAsync` is `NetworksRemoved` in the report |
 | `Startup_sweep_archives_leftover_workspaces` | a leftover folder becomes `kept/r1.tar` and the folder is gone |
 | `Git_directory_of_a_task_waiting_for_delivery_is_kept` | the git directory named by a pending push of a delivering task stays and an unnamed one is removed |
-| `Remove_all_filters_on_the_sandbox_label` | the container filter of `RemoveAllAsync` is exactly the label `cade.role=sandbox` |
 | `QueueOptionsTests` | the defaults pass, a renewal interval that is not below the lease fails, and each value below 1 fails with its own message |
 | `Loops_are_registered_with_a_sixty_second_shutdown_timeout` | `AddWorkerLoops` registers the four services in order and sets the shutdown timeout |
 | `Worker_loops_are_registered_only_for_the_worker_command` | `AddCommand` registers the four services for `worker` and none for `enqueue` and `retry` |

@@ -35,7 +35,7 @@ flowchart LR
 | Health check | `pg_isready -U cade -d cade` every 2 seconds, up to 15 tries |
 | Labels | `cade.role` is `database`, `database-network` and `database-data` for the container, the network and the volume |
 
-The database never joins `cade-sandbox`, so an agent in a sandbox has no route to it. `scripts/check-egress.sh` proves
+The database never joins a run network, so an agent in a sandbox has no route to it. `scripts/check-egress.sh` proves
 this with its seventh row, see [Egress proxy](egress-proxy.md#tests). `docker compose -f deploy/compose.yaml up -d --wait`
 returns when both services are healthy.
 

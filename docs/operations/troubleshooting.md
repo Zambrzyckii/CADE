@@ -80,13 +80,14 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 ### A sandbox reaches the host through the bridge gateway
 
-- Symptom: a probe container on `cade-sandbox` read the banner of the host's sshd on port 22 through the bridge
-  gateway address, although the network is `internal`.
-- Fix: `cade-sandbox` sets `com.docker.network.bridge.gateway_mode_ipv4: isolated`, so the bridge has no IPv4 address,
-  and a fixed bridge name `br-cade-sandbox` (`driver_opts` of `cade-sandbox` in `deploy/compose.yaml`). The sixth line of
-  `scripts/check-egress.sh`, `blocked host bridge`, asks the host for the bridge's IPv4 addresses. If it prints
-  `allowed host bridge`, recreate the network with `docker compose -f deploy/compose.yaml down` (never `-v`) and `up -d`.
-  See [Egress proxy](../architecture/egress-proxy.md).
+- Symptom: a probe container on the old network `cade-sandbox` read the banner of the host's sshd on port 22 through the
+  bridge gateway address, although the network is `internal`.
+- Fix: every run network sets `com.docker.network.bridge.gateway_mode_ipv4: isolated` (`DockerRunNetworks.CreateParameters`
+  in the worker), so the bridge has no IPv4 address. The probe network of `scripts/check-egress.sh` is created with the
+  same options by `create_run_network` in `scripts/lib/docker.sh`. The sixth line of the script, `blocked host bridge`,
+  asks the host for the IPv4 addresses of the probe network's bridge. If it prints `allowed host bridge`, compare the
+  options of `create_run_network` with `DockerRunNetworks.CreateParameters`. See
+  [Egress proxy](../architecture/egress-proxy.md).
 
 ### An IP address could pass the allowlist through reverse DNS
 

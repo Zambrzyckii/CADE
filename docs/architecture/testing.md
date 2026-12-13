@@ -75,10 +75,10 @@ Docker tests start real containers. They never pull an image, because Docker.Dot
 
 Every Docker test calls `DockerTestEnvironment.Require(...)`, which lists the images it uses. A scenario test calls it
 through `RunScenario.RunTaskAsync`, and a pipeline test through `RunScenario.Services`. `Require`
-inspects each image and the container `cade-proxy`. When one is missing it throws an `InvalidOperationException`
-that names the script above that creates it. An image whose name starts with `cade/sandbox` points to
-`scripts/build-sandbox-image.sh`, any other image to `scripts/build-test-images.sh`, and the proxy container to the
-compose command.
+inspects each image and the container `cade-proxy`. When an image or the container is missing, or the container is not
+running, it throws an `InvalidOperationException` that names the script or command above that fixes it. An image whose
+name starts with `cade/sandbox` points to `scripts/build-sandbox-image.sh`, any other image to
+`scripts/build-test-images.sh`, and the proxy container to the compose command.
 
 ### What the Postgres tests need
 
@@ -166,9 +166,10 @@ set.
 | Test | What it compares |
 |---|---|
 | `Appsettings_image_is_the_shared_name_and_claude_version` | `Cade:Sandbox:Image` in `src/Cade.Worker/appsettings.json` with `SANDBOX_IMAGE_NAME` and `CLAUDE_CODE_VERSION` joined by a colon |
-| `Appsettings_proxy_is_the_shared_value` | `Cade:Docker:ProxyUrl` with `PROXY_URL` |
+| `Appsettings_proxy_is_the_shared_value` | `Cade:Docker:ProxyUrl` with `PROXY_URL`, and `Cade:Docker:ProxyContainer` and `DockerTestEnvironment.ProxyContainer` with `PROXY_CONTAINER` |
 | `Test_images_are_the_shared_values` | the four `TestImages` constants with the sandbox image, `FAKE_CLAUDE_IMAGE`, `ALPINE_IMAGE` and `CURL_IMAGE` |
-| `Compose_defines_the_shared_network_and_bridge` | `deploy/compose.yaml` must contain the lines `name: <SANDBOX_NETWORK>` and `com.docker.network.bridge.name: <SANDBOX_BRIDGE>` |
+| `Compose_names_the_shared_proxy_container` | `deploy/compose.yaml` must contain the line `container_name: <PROXY_CONTAINER>` and no `cade-sandbox` |
+| `Probe_network_is_created_like_a_run_network` | `scripts/lib/docker.sh` must contain `--driver bridge`, `--internal`, the gateway option of `DockerRunNetworks` with its value and `--label "$ROLE_LABEL=$RUN_NETWORK_ROLE"`, and `RUN_NETWORK_ROLE` and `ROLE_LABEL` must equal `DockerRunNetworks.Role` and `DockerContainerFactory.RoleLabel` |
 | `Compose_uses_the_shared_postgres_image` | `deploy/compose.yaml` must contain the line `image: <POSTGRES_IMAGE>` |
 | `Composed_host_registers_the_shared_secret_keys` | the keys of the `RequiredSecret` registrations of a host composed with the module extensions with `CADE_SECRET_KEYS` |
 
@@ -323,8 +324,8 @@ the same slug would start the same container name in Docker.
 | `scripts/verify-sandbox-image.sh` | runs the checks on the image, such as the managed settings and the push hook |
 | `scripts/build-test-images.sh` | pulls `alpine` and `curl`, then builds `cade/fake-claude:test` from the sandbox image |
 | write `~/.config/cade/postgres.env` | a random `POSTGRES_PASSWORD` from `openssl rand -hex 24` with mode 600, which compose and the Postgres tests read |
-| `docker compose -f deploy/compose.yaml up -d --wait` | starts the proxy and the database, creates the network `cade-sandbox` and returns when both are healthy |
-| `scripts/check-egress.sh` | checks that the sandbox network reaches only the allowlisted hosts |
+| `docker compose -f deploy/compose.yaml up -d --wait` | starts the proxy and the database and returns when both are healthy |
+| `scripts/check-egress.sh` | creates a probe run network and checks that it reaches only the allowlisted hosts |
 | `dotnet test` | runs every test, the Docker tests included |
 
 Both actions are pinned by commit SHA, with the tag in a trailing comment. A tag can be moved to other code, a SHA cannot.

@@ -86,7 +86,10 @@ below. `SharedValuesTests` fails when a copy it checks drifts from the file.
 | `src/Cade.Worker/appsettings.json`, `Cade:Sandbox:Image` | yes, it must equal `SANDBOX_IMAGE_NAME:CLAUDE_CODE_VERSION` |
 | `src/Cade.Worker/appsettings.json`, `Cade:Docker:ProxyUrl` | yes, against `PROXY_URL` |
 | `tests/Cade.Tests/Support/TestImages.cs` | yes, `Sandbox`, `FakeClaude`, `Alpine` and `Curl` |
-| `deploy/compose.yaml`, the network name and the bridge name | yes, against `SANDBOX_NETWORK` and `SANDBOX_BRIDGE` |
+| `src/Cade.Worker/appsettings.json`, `Cade:Docker:ProxyContainer` | yes, against `PROXY_CONTAINER` |
+| `tests/Cade.Tests/Support/DockerTestEnvironment.cs`, `ProxyContainer` | yes, against `PROXY_CONTAINER` |
+| `deploy/compose.yaml`, the `container_name` of the proxy | yes, against `PROXY_CONTAINER` |
+| `scripts/lib/docker.sh`, the options of the probe network | yes, `RUN_NETWORK_ROLE` and `ROLE_LABEL` against `DockerRunNetworks.Role` and `DockerContainerFactory.RoleLabel` |
 | `deploy/compose.yaml`, the image of `cade-postgres` | yes, against `POSTGRES_IMAGE` |
 
 The pages under `docs/` that name the tag need the same change. `grep -rn 2.1.340` over the repository finds them and

@@ -90,8 +90,8 @@ service holds, the schema and the migrations are in [Database](../architecture/d
 
 ## Start the proxy and the database
 
-The sandbox network `cade-sandbox` has no route out and no IPv4 address on the host, and the proxy `cade-proxy` is the
-only way through. The database `cade-postgres` sits on its own network `cade-db` and is published only on
+The network of each run has no route out and no IPv4 address on the host, and the proxy `cade-proxy` is the
+only way through. The worker creates a run network and attaches the proxy to it for the length of the run. The database `cade-postgres` sits on its own network `cade-db` and is published only on
 `127.0.0.1:55432`. Start both services from the repository root and then run the check.
 
 ```bash
@@ -118,6 +118,16 @@ blocked cade-postgres from the sandbox
 
 The last line is `error cade-postgres from the sandbox` followed by the reason when the database is not running,
 because a missing container must never read as blocked.
+
+The check creates its own probe network, `cade-run-egress-check-<pid>`, attaches `cade-proxy` to it and removes it when
+it ends. It prints `cannot create <network>, is cade-proxy running?` and exits 1 when the proxy is not running.
+
+An installation made before run networks has a network `cade-sandbox`. The compose file no longer defines it, and
+`cade-proxy` leaves it when compose recreates the container. Remove the old network once after the update.
+
+```bash
+docker network rm cade-sandbox
+```
 
 Leave both services running, because later steps attach `cade-proxy` to the network of each run. Stop
 them with `docker compose -f deploy/compose.yaml stop`. Do not use `down -v`, which deletes the access log volume and

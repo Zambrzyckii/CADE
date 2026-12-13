@@ -6,6 +6,7 @@ using Cade.Adapters.Local;
 using Cade.Adapters.Postgres;
 using Cade.Application;
 using Cade.Application.Secrets;
+using Cade.Tests.Support;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -28,9 +29,14 @@ public sealed class SharedValuesTests
     {
         var shared = ReadSharedValues();
         var proxy = ReadCadeSetting("Docker", "ProxyUrl");
+        var container = ReadCadeSetting("Docker", "ProxyContainer");
 
         Assert.True(proxy == shared["PROXY_URL"],
             $"appsettings.json has {proxy}, deploy/cade.env has {shared["PROXY_URL"]}");
+        Assert.True(container == shared["PROXY_CONTAINER"],
+            $"appsettings.json has {container}, deploy/cade.env has {shared["PROXY_CONTAINER"]}");
+        Assert.True(DockerTestEnvironment.ProxyContainer == shared["PROXY_CONTAINER"],
+            $"DockerTestEnvironment.cs has {DockerTestEnvironment.ProxyContainer}, deploy/cade.env has {shared["PROXY_CONTAINER"]}");
     }
 
     [Fact]
@@ -49,15 +55,38 @@ public sealed class SharedValuesTests
     }
 
     [Fact]
-    public void Compose_defines_the_shared_network_and_bridge()
+    public void Compose_names_the_shared_proxy_container()
     {
         var shared = ReadSharedValues();
         var compose = File.ReadAllText(Path.Combine(RepositoryRoot.Path, "deploy", "compose.yaml"));
-        var network = "name: " + shared["SANDBOX_NETWORK"];
-        var bridge = "com.docker.network.bridge.name: " + shared["SANDBOX_BRIDGE"];
+        var line = "container_name: " + shared["PROXY_CONTAINER"];
 
-        Assert.True(compose.Contains(network, StringComparison.Ordinal), $"compose.yaml has no line {network}, deploy/cade.env has {shared["SANDBOX_NETWORK"]}");
-        Assert.True(compose.Contains(bridge, StringComparison.Ordinal), $"compose.yaml has no line {bridge}, deploy/cade.env has {shared["SANDBOX_BRIDGE"]}");
+        Assert.True(compose.Contains(line, StringComparison.Ordinal), $"compose.yaml has no line {line}, deploy/cade.env has {shared["PROXY_CONTAINER"]}");
+        Assert.False(compose.Contains("cade-sandbox", StringComparison.Ordinal), "compose.yaml still names cade-sandbox");
+    }
+
+    [Fact]
+    public void Probe_network_is_created_like_a_run_network()
+    {
+        var shared = ReadSharedValues();
+        var helpers = File.ReadAllText(Path.Combine(RepositoryRoot.Path, "scripts", "lib", "docker.sh"));
+        var expected = new[]
+        {
+            "--driver bridge",
+            "--internal",
+            "-o " + DockerRunNetworks.GatewayModeOption + "=" + DockerRunNetworks.GatewayMode,
+            "--label \"$ROLE_LABEL=$RUN_NETWORK_ROLE\""
+        };
+
+        foreach (var fragment in expected)
+        {
+            Assert.True(helpers.Contains(fragment, StringComparison.Ordinal), $"scripts/lib/docker.sh has no {fragment}");
+        }
+
+        Assert.True(shared["RUN_NETWORK_ROLE"] == DockerRunNetworks.Role,
+            $"deploy/cade.env has {shared["RUN_NETWORK_ROLE"]}, DockerRunNetworks.cs has {DockerRunNetworks.Role}");
+        Assert.True(shared["ROLE_LABEL"] == DockerContainerFactory.RoleLabel,
+            $"deploy/cade.env has {shared["ROLE_LABEL"]}, DockerContainerFactory.cs has {DockerContainerFactory.RoleLabel}");
     }
 
     [Fact]

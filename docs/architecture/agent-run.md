@@ -255,7 +255,7 @@ The runner starts the image of `AgentRunRequest.Image` and does not read `Sandbo
 | The agent prints no result line | `Finished` is `null` and `FinishedCleanly` is `false`. |
 | The removal of the container fails | The exception is thrown after a timeout and after a normal exit. It is swallowed while another exception is leaving, and that one reaches the caller. The swallowed one is logged as a warning with the sandbox name and the redacted message. |
 | The image is missing | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
-| The run network cannot be created, for example because `cade-proxy` is not running | `RunAsync` throws before anything starts. The exception reaches the caller, and the run network is not left behind. |
+| The run network cannot be created, for example because the proxy container does not exist | `RunAsync` throws before anything starts. The exception reaches the caller, and the run network is not left behind. |
 | The removal of the run network fails | It is logged as a warning that names the network and is not thrown. The next startup sweep removes the network. |
 
 ## Tests

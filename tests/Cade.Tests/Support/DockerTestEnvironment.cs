@@ -4,8 +4,6 @@ namespace Cade.Tests.Support;
 
 public static class DockerTestEnvironment
 {
-    public const string SandboxNetwork = "cade-sandbox";
-
     public const string ProxyContainer = "cade-proxy";
 
     public static void Require(params string[] images)
@@ -38,7 +36,12 @@ public static class DockerTestEnvironment
     {
         try
         {
-            docker.Containers.InspectContainerAsync(container).GetAwaiter().GetResult();
+            var inspected = docker.Containers.InspectContainerAsync(container).GetAwaiter().GetResult();
+            if (inspected.State is not { Running: true })
+            {
+                throw new InvalidOperationException(
+                    $"Docker container {container} is not running. Run docker compose -f deploy/compose.yaml up -d --wait.");
+            }
         }
         catch (DockerContainerNotFoundException)
         {
