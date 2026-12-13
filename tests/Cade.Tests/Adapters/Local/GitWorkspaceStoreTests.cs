@@ -3,11 +3,14 @@ using System.Formats.Tar;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
 using Cade.Adapters.Local.Storage;
+using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Local.Workspaces;
+using Cade.Application.Delivery;
 using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
+using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 using LibGit2Sharp;
 
@@ -15,6 +18,12 @@ namespace Cade.Tests.Adapters.Local;
 
 public sealed class GitWorkspaceStoreTests : IDisposable
 {
+    private static readonly CommitAuthor Author = new("Owner", "owner@example.invalid");
+
+    private static readonly DateTimeOffset When = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+
+    private static readonly RunId NextRun = RunId.For(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 11, TimeSpan.Zero));
+
     private readonly TempRepo _source = TempRepo.Create();
     private readonly TempDir _data = new();
     private readonly StorageLayout _layout;
@@ -34,6 +43,15 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
     private Task<Workspace> CreateWorkspace(RunId? run = null) =>
         _store.CreateAsync(TestStorage.RequestFor(_source.Path, run), CancellationToken.None);
+
+    private CommitId CommitFile(Workspace workspace, string file, string content)
+    {
+        File.WriteAllText(Path.Combine(workspace.Location.Value, file), content);
+        return new GitWorkspaceGit(_layout).CommitChanges(workspace, TaskTitle.Parse("Do the task"), Author, When)!;
+    }
+
+    private Task<Workspace> Continue(Workspace source, CommitId commit) =>
+        _store.CreateAsync(TestStorage.RequestFor(_source.Path, NextRun, new WorkspaceStart(source, commit)), CancellationToken.None);
 
     private static List<TarEntry> ReadArchive(string archive)
     {
@@ -352,6 +370,119 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         _store.Discard(ws);
 
         Assert.False(Directory.Exists(ws.Location.Value));
+    }
+
+    [Fact]
+    public async Task Checkout_holds_the_commit_and_no_uncommitted_file()
+    {
+        var ws = await CreateWorkspace();
+        var commit = CommitFile(ws, "a.txt", "committed");
+        File.WriteAllText(Path.Combine(ws.Location.Value, "u.txt"), "uncommitted");
+
+        var checkout = await _store.CheckOutAsync(ws, commit, NextRun, CancellationToken.None);
+
+        Assert.Equal(_layout.WorkspaceFor(NextRun), checkout.Location.Value);
+        Assert.Equal(commit, checkout.BaseCommit);
+        Assert.Equal("committed", File.ReadAllText(Path.Combine(checkout.Location.Value, "a.txt")));
+        Assert.False(File.Exists(Path.Combine(checkout.Location.Value, "u.txt")));
+        using var repo = new Repository(checkout.Location.Value);
+        Assert.Equal(commit.Value, repo.Head.Tip.Sha);
+        Assert.Empty(repo.Network.Remotes);
+        Assert.False(Directory.Exists(_layout.GitDirFor(checkout.Location)));
+    }
+
+    [Fact]
+    public async Task Checkout_of_a_commit_that_is_not_the_branch_tip_is_refused()
+    {
+        var ws = await CreateWorkspace();
+        var first = CommitFile(ws, "a.txt", "one");
+        CommitFile(ws, "b.txt", "two");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _store.CheckOutAsync(ws, first, NextRun, CancellationToken.None));
+
+        Assert.False(Directory.Exists(_layout.WorkspaceFor(NextRun)));
+    }
+
+    [Fact]
+    public async Task Discard_removes_a_checkout()
+    {
+        var ws = await CreateWorkspace();
+        var commit = CommitFile(ws, "a.txt", "committed");
+        var checkout = await _store.CheckOutAsync(ws, commit, NextRun, CancellationToken.None);
+
+        _store.Discard(checkout);
+
+        Assert.False(Directory.Exists(checkout.Location.Value));
+        Assert.True(Directory.Exists(_layout.GitDirFor(ws.Location)));
+    }
+
+    [Fact]
+    public async Task Continued_workspace_starts_at_the_earlier_commit()
+    {
+        var earlier = await CreateWorkspace();
+        var commit = CommitFile(earlier, "a.txt", "committed");
+        File.WriteAllText(Path.Combine(earlier.Location.Value, "u.txt"), "uncommitted");
+
+        var continued = await Continue(earlier, commit);
+
+        Assert.Equal(commit, continued.BaseCommit);
+        Assert.Equal(earlier.Branch, continued.Branch);
+        Assert.Equal(_layout.WorkspaceFor(NextRun), continued.Location.Value);
+        Assert.Equal("committed", File.ReadAllText(Path.Combine(continued.Location.Value, "a.txt")));
+        Assert.False(File.Exists(Path.Combine(continued.Location.Value, "u.txt")));
+        using var repo = new Repository(continued.Location.Value);
+        Assert.Equal("agent/t1", repo.Head.FriendlyName);
+        Assert.Equal(commit.Value, repo.Head.Tip.Sha);
+        Assert.Empty(repo.Network.Remotes);
+        using var gitDirectory = new Repository(_layout.GitDirFor(continued.Location));
+        Assert.NotNull(gitDirectory.Lookup<Commit>(commit.Value));
+        Assert.NotNull(gitDirectory.Lookup<Commit>(earlier.BaseCommit.Value));
+    }
+
+    [Fact]
+    public async Task Commit_in_a_continued_workspace_has_the_earlier_commit_as_parent()
+    {
+        var earlier = await CreateWorkspace();
+        var commit = CommitFile(earlier, "a.txt", "one");
+        var continued = await Continue(earlier, commit);
+
+        var next = CommitFile(continued, "b.txt", "two");
+
+        using var gitDirectory = new Repository(_layout.GitDirFor(continued.Location));
+        var parent = Assert.Single(gitDirectory.Lookup<Commit>(next.Value).Parents);
+        Assert.Equal(commit.Value, parent.Sha);
+    }
+
+    [Fact]
+    public async Task Push_of_a_continued_workspace_carries_both_commits()
+    {
+        using var remote = TempRepo.Create(bare: true);
+        var earlier = await CreateWorkspace();
+        var commit = CommitFile(earlier, "a.txt", "one");
+        var continued = await Continue(earlier, commit);
+        var next = CommitFile(continued, "b.txt", "two");
+
+        await new GitWorkspaceGit(_layout).PushBranchAsync(
+            continued, next, new RemoteTarget(RemoteUrl.Parse(remote.Path), null), CancellationToken.None);
+
+        using var repo = new Repository(remote.Path);
+        Assert.Equal(next.Value, repo.Refs["refs/heads/agent/t1"].TargetIdentifier);
+        var pushed = repo.Lookup<Commit>(next.Value);
+        var parent = Assert.Single(pushed.Parents);
+        Assert.Equal(commit.Value, parent.Sha);
+        Assert.Equal(earlier.BaseCommit.Value, Assert.Single(parent.Parents).Sha);
+    }
+
+    [Fact]
+    public async Task Continued_workspace_needs_only_the_earlier_git_directory()
+    {
+        var earlier = await CreateWorkspace();
+        var commit = CommitFile(earlier, "a.txt", "committed");
+        _store.Discard(earlier);
+
+        var continued = await Continue(earlier, commit);
+
+        Assert.Equal("committed", File.ReadAllText(Path.Combine(continued.Location.Value, "a.txt")));
     }
 
     private sealed class FailingStream(Stream inner, int limit) : Stream

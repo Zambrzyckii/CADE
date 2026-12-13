@@ -362,6 +362,9 @@ internal sealed class RunScenario : IAsyncDisposable
             return workspace;
         }
 
+        public Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct) =>
+            inner.CheckOutAsync(source, commit, run, ct);
+
         public RetainedWorkspace Retain(Workspace workspace) =>
             archiveFailure is null
                 ? inner.Retain(workspace)

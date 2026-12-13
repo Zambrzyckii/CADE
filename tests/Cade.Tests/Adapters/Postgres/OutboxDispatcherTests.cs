@@ -7,6 +7,7 @@ using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Workspaces;
 using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
@@ -401,6 +402,9 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         public void Release(Workspace workspace) => _released.Add(workspace);
 
         public Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct) =>
+            throw new NotSupportedException();
 
         public RetainedWorkspace Retain(Workspace workspace) => throw new NotSupportedException();
 
