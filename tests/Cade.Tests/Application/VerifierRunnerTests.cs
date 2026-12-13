@@ -54,6 +54,20 @@ public sealed class VerifierRunnerTests
     }
 
     [Fact]
+    public async Task Sidecar_variable_named_like_the_project_variable_is_refused()
+    {
+        var runtime = new ScriptedSandboxRuntime("success");
+        await using var scenario = RunScenario.InProcess().WithRuntime(runtime);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => RunAsync(scenario, Postgres() with { ConnectionVariable = SandboxLayout.ProjectVariable }));
+
+        Assert.Contains(SandboxLayout.ProjectVariable, exception.Message);
+        Assert.Empty(runtime.VerifierSpecs);
+        Assert.Equal(WorkspaceState.Deleted, scenario.WorkspaceStateOf(VerifierRun));
+    }
+
+    [Fact]
     public async Task Results_keep_status_exit_and_output()
     {
         await using var scenario = RunScenario.InProcess();
@@ -114,7 +128,8 @@ public sealed class VerifierRunnerTests
             File.ReadAllLines(Path.Combine(scenario.RunDirectoryOf(VerifierRun), "transcript.jsonl")));
     }
 
-    private static async Task<(VerifierRun Run, ScriptedSandboxRuntime Runtime, Workspace Head)> RunAsync(RunScenario scenario)
+    private static async Task<(VerifierRun Run, ScriptedSandboxRuntime Runtime, Workspace Head)> RunAsync(
+        RunScenario scenario, SidecarDefinition? sidecar = null)
     {
         var services = scenario.Services;
         var (head, commit) = await CommittedWorkspace.CreateAsync(
@@ -127,7 +142,7 @@ public sealed class VerifierRunnerTests
         };
 
         var run = await services.GetRequiredService<VerifierRunner>().RunAsync(
-            new VerifierRunRequest(SampleRun.Task(), head, commit, project, [Postgres()], 1), TestContext.Current.CancellationToken);
+            new VerifierRunRequest(SampleRun.Task(), head, commit, project, [sidecar ?? Postgres()], 1), TestContext.Current.CancellationToken);
 
         return (run, scenario.Sandbox!, head);
     }

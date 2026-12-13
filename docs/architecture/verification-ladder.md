@@ -16,8 +16,9 @@ The order goes from the checks a machine decides to the check that costs a model
 least come before the checks that cost the most. A change that fails a cheap rung never pays for a later one.
 
 The rungs are built one at a time. At this commit the page covers the files that configure them, which are read before a
-run starts, and the verifier run, which executes the checks of the first and the fifth rung in containers. Nothing
-evaluates a rung over that evidence yet.
+run starts, the verifier run, which executes the checks of the first and the fifth rung in containers, and four rungs
+that are evaluated over that evidence, the project verifiers, the integrity checks, the size limit and the architecture
+rung. The specification gate and the reviewer do not exist yet. Nothing calls the ladder yet.
 
 ## How it works
 
@@ -194,15 +195,101 @@ sequenceDiagram
 | Checkout | `IWorkspaceStore.CheckOutAsync` clones the commit from the orchestrator git directory of the head workspace, see [Git delivery](git-delivery.md). The agent's own folder is never read, so a file that the agent left uncommitted is not there |
 | Environment | `RunEnvironment.OpenAsync` creates the run network and starts the sidecars. One environment serves every check of the run |
 | Containers | One container per check, named `cade-run-<run id>-check-<name>` (`SandboxName.ForCheck`), with the role `Verifier`, the checkout at `/workspace`, the harness at `/harness`, the limits of `Cade:Sandbox` and the run network. The command is `/harness/bin/cade-check <name>` and there is no handoff |
-| Environment variables | The variables of the sidecars, such as `CLAUSHH_TEST_DATABASE`, and `CADE_PROJECT`. The `SecretSet` is empty, so a verifier container holds no token |
+| Environment variables | The variables of the sidecars, such as `CLAUSHH_TEST_DATABASE`, and `CADE_PROJECT`, plus the proxy variables that `DockerContainerFactory` adds to every container (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower case forms). `VerifierRunner` never puts the token into the command environment, so a verifier container holds none. The empty `SecretSet` only turns the redaction off. A sidecar variable named `CADE_PROJECT` makes the run throw `InvalidOperationException` |
 | Order | Every check of `verifiers`, then every check of `architecture`. A failed check does not stop the next one |
 | Timeout | `timeoutSeconds` of the check plus `VerifierRunner.ContainerGrace` of 60 s. `cade-check` stops the check first, so the container timeout is only the last resort |
-| Status | Exit code 0 is `Passed`, a stopped container is `TimedOut` and any other exit is `Failed` |
+| Status | Exit code 0 is `Passed`, a container that ran past its timeout is `TimedOut` and any other exit is `Failed`, also for a container that was killed and has an exit code |
 | Output | Every stdout and stderr line goes to the run output, see [Run records](run-records.md#files-of-a-run). `CheckResult.Output` holds the stdout lines of the check joined with a line feed, and its last 64 KiB when it is longer |
 | Cleanup | The environment is disposed and the checkout is discarded also when a check throws. A failed discard is logged as a warning and not thrown |
 
-`CheckResult` also carries the `CheckRung`, `Verifiers` or `Architecture`, and the exit code, which is `null` for a
-container that was stopped.
+`CheckResult` also carries the `CheckRung`, `Verifiers` or `Architecture`, and the exit code, which is `null` when the
+container that ran past its timeout has none.
+
+### Rungs
+
+`VerificationLadder` in `src/Cade.Application/Verification/` evaluates the rungs over one `LadderEvidence` and returns a
+`VerificationReport`. The evidence holds the task, the `ProjectVerification`, the `ChangeSet` from the base commit to the
+head commit, the `CheckResult` list of a verifier run and the pending scenario text at the base and at the head. A rung
+is an `ILadderRung`, a pure policy with a `Name` and an `Evaluate` method. It never throws for evidence that it does not
+use. A new rung is one class and one registration line in `AddCadeApplication`.
+
+The ladder runs every rung in registration order. A failed rung does not stop the next one, because the cheap rungs cost
+nothing and one fix round can then address every failure. `AddCadeApplication` registers the rungs in this order.
+
+1. `ProjectVerifiersRung`
+2. `IntegrityRung`
+3. `SizeLimitRung`
+4. `ArchitectureRung`
+
+A `RungResult` holds the rung name, a `RungStatus`, a one line `Summary`, the `Details` and the `Fired` list.
+
+| Status | Meaning |
+|---|---|
+| `Passed` | The rule holds |
+| `Failed` | The rule is broken. The `Details` hold the text that a fix run reads |
+| `Skipped` | The project does not configure the rung |
+| `Recorded` | Something fired that is stored and shown and does not block |
+
+The summary has no `|` and no line break, because it goes into a table of the pull request and into a task reason. The
+`VerificationReport` has `Passed`, which is true when no rung is `Failed`, and `Failures`, which lists the failed rungs.
+`Recorded` and `Skipped` never fail a report. `VerifierRun` of the report is the run id of the verifier run that the
+checks came from, or `null`.
+
+| Rung | Rule | Result |
+|---|---|---|
+| `Verification` | The checks with the rung `Verifiers` | `Passed` with `passed: <names>`. Otherwise `Failed` with `failed: ` and `<name> (exit <code>)` or `<name> (timed out)` for each check that did not pass. A failed check with no exit code is written `<name> (no exit code)`, which a verifier run does not produce today |
+| `Integrity` | The rules below | `Passed` with `no rule fired`. Otherwise `Recorded` with `rules fired: ` and the entries. Never `Failed` |
+| `Size limit` | The four limits below | `Passed` with `<p> production files and <l> lines, <t> test files and <m> lines`. Otherwise `Failed` with `over the limit: ` and each exceeded value |
+| `Architecture` | The checks with the rung `Architecture` | `Skipped` with `not configured for this project` when the project has no architecture check. Otherwise as `Verification` |
+
+`ProjectVerifiersRung` and `ArchitectureRung` share `CheckRungResult`. The details of a failed rung hold, for each check
+that did not pass, a line `### <name>` and the last 8 KiB of the output of the check, in whole lines unless one line is longer than that, and a blank line
+between two checks. The cap is `ProjectVerifiersRung.MaxOutputBytesPerCheck`. A fix run needs the end of the output,
+where the error is, and the full output stays in the run directory.
+
+### Integrity rules
+
+`IntegrityRung` looks at how a change treats tests and test configuration. A change is a test file when its path or its
+old path matches `testFiles`. Counts are non-overlapping occurrences of each marker per line, summed over the lines. A
+marker is a literal substring, never a regular expression. An empty marker is not counted, and the project files do not
+allow one.
+
+| Rule | Fires when | Entry of `Fired` |
+|---|---|---|
+| `deleted-test-file` | A test file is deleted, or renamed to a path that is not a test file | `deleted-test-file (<paths>)`, with the old path of a renamed file |
+| `removed-test-case` | The `testCaseMarkers` in the removed lines of test files outnumber those in the added lines | `removed-test-case (<r> removed, <a> added)` |
+| `added-skip-marker` | An added line of a test file holds a `skipMarkers` entry | `added-skip-marker (<paths>)` |
+| `fewer-assertions` | The `assertionMarkers` in the added lines of test files are fewer than in the removed lines | `fewer-assertions (<r> removed, <a> added)` |
+| `changed-test-config` | Any change, in a test file or not, has a path or an old path that matches `configFiles` | `changed-test-config (<paths>)`, with the path that matched |
+
+A rule fires at most once, and the entries follow the order of this table. Lines of production files are not counted.
+`ItemList` in `src/Cade.Application/Verification/` writes the path lists. It shows at most 5 items and then `and <n> more`,
+and it replaces `|` and line breaks in an item with `?`, because the path of a file is chosen by the agent.
+
+| Why | Reason |
+|---|---|
+| The rung records and never blocks | A test can be removed or skipped for a good reason, for example when the code it covered is gone. A rule that blocks would send the agent to hide the change. The fired rules go to the run result and the pull request body, and the owner decides |
+| Markers are literal substrings | The markers run over text that an agent wrote. A literal match cannot backtrack, and a reader can predict every match. A marker such as ` it(` starts with a space so that it does not match `submit(` |
+| Removed and added lines are compared as totals | An edited test shows as one removed and one added line. A rewrite with the same number of assertions then fires nothing |
+
+### Size limit
+
+`SizeLimitRung` keeps a change small enough for one review. The four limits come from `sizeLimit` of `verifiers.json`.
+Claushh allows 6 production files and 200 lines, and 6 test files and 400 lines.
+
+| Part | Rule |
+|---|---|
+| Ignored files | A change is left out when its path matches an `ignored` pattern and, for a renamed file, its old path matches one too. A production file moved into an ignored folder is counted, because the move hides a change that nobody reviews |
+| Test file | A change whose path matches `testFiles`. Every other change is production, documentation included |
+| Lines | The added lines plus the removed lines of a file. A binary file counts as a file and has 0 lines |
+| Exceeded | A value above its limit. The summary lists each as `<n> production files (limit <x>)`, `<n> production lines (limit <x>)`, `<n> test files (limit <x>)` or `<n> test lines (limit <x>)`, in this order, joined by `, ` |
+
+The details of a failed rung say that the change is over the size limit, name the exceeded values and ask for a smaller
+change that still meets the task. When the task cannot be met within the limit, the agent keeps the change small and says
+so in the handoff.
+
+Tests have their own limits because a change of 200 lines of production code usually needs up to twice as many test
+lines, and one test file per production file keeps the file counts equal.
 
 ### The diff the reviewer gets
 
@@ -212,8 +299,10 @@ argument of `claude -p` and Linux refuses a single argument over 128 KiB, so the
 of 60 000.
 
 1. The files are taken in ordinal path order.
-2. The files whose path matches one of the `leftOut` patterns are not shown. When there is at least one, the first line is
-   `Left out of this diff, generated or lock files: ` followed by their paths joined with `, `.
+2. The files that the `leftOut` patterns cover are not shown. A file is covered when its path matches a pattern and, for a
+   renamed file, its old path matches one too. A production file renamed into an ignored folder is therefore shown. When
+   at least one file is left out, the first line is `Left out of this diff, generated or lock files: ` followed by their
+   paths joined with `, `.
 3. The `Patch` of every other file follows, line by line.
 4. `WholeLines.Within` keeps whole lines while the UTF-8 size of the kept text, with one byte for each line break, stays
    within `MaxBytes`. At the first line that does not fit, it adds the last line `[diff truncated]` and stops, so a line is
@@ -243,12 +332,15 @@ worker fails before the run id exists, and the pipeline queues the task again as
 | Class | Covers |
 |---|---|
 | `PathGlobTests` | The matching rules and the rejected patterns |
-| `ReviewDiffTests` | The patches in path order, the left out files that are named and not shown, and the cut at the byte limit with multi-byte lines |
+| `ReviewDiffTests` | The patches in path order, the left out files that are named and not shown, a renamed file that is left out only when both its paths match, and the cut at the byte limit with multi-byte lines |
 | `ProjectFilesTests` | Reading both files, and every rule above through `GitHarness`, including an unknown key and a `null` entry in lists of both files |
 | `SharedValuesTests` | The Claushh files are valid, its sidecar uses the shared Postgres image and a sidecar variable cannot take the name of an environment variable that `ClaudeCodeCli` sets, the token excluded |
 | `CadeCheckTests` | `cade-check` in a real container, see [Harness](harness.md#cade-check) |
-| `VerifierRunnerTests` | The container of each check, its name, network, role, command and workspace, the environment of a verifier container, the status, exit code and output of each result, the cut of a long output to whole lines within 64 KiB, the cleanup after a failed start and the run directory. They use `ScriptedSandboxRuntime` and need no Docker |
+| `VerifierRunnerTests` | The container of each check, its name, network, role, command and workspace, the environment of a verifier container, a sidecar variable that takes the name `CADE_PROJECT`, the status, exit code and output of each result, the cut of a long output to whole lines within 64 KiB, the cleanup after a failed start and the run directory. They use `ScriptedSandboxRuntime` and need no Docker |
 | `VerifierRunnerDockerTests` | A check that sees the committed file and not the uncommitted one, no container or network left behind, and a check that reaches the sidecar. They carry the Docker trait |
+| `ProjectVerifiersRungTests`, `IntegrityRungTests`, `SizeLimitRungTests` and `ArchitectureRungTests` | The results of each rung, every integrity rule, the limits with ignored, binary and renamed files, and the skipped architecture rung. They build `LadderEvidence` through `LadderSamples` and need no Docker |
+| `VerificationLadderTests` | The registration order, that every rung runs after a failure, the failures of a report, and the rungs that `AddCadeApplication` registers |
+| `ItemListTests` | The cut at 5 items with the count of the rest, and the replaced characters |
 | `RunIdTests` and `SandboxNameTests` | `Verifier_run_id_carries_its_sequence` and `Check_name_extends_the_run_name` |
 | `RunPreparationTests` | An invalid `verifiers.json` fails before the run exists, and so does a broken template |
 | `QueueCommandLineTests` | `cade enqueue` with an invalid `verifiers.json` exits with 3 |

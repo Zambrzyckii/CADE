@@ -11,8 +11,6 @@ namespace Cade.Tests.Application;
 [SupportedOSPlatform("linux")]
 public sealed class VerifierRunnerDockerTests : IAsyncLifetime
 {
-    private const string VerifierRun = "t1-20261210080910-verify-1";
-
     private readonly DockerClient _docker = new DockerClientBuilder().Build();
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
@@ -26,6 +24,7 @@ public sealed class VerifierRunnerDockerTests : IAsyncLifetime
     [Fact]
     public async Task Checks_run_against_a_fresh_checkout_of_the_commit()
     {
+        DockerTestEnvironment.Require(TestImages.FakeClaude);
         await using var scenario = RunScenario.InDocker().WithHarnessFile(
             "projects/sample/verifiers.json", VerifiersJson("fresh", "test -f committed.txt && test ! -e uncommitted.txt"));
         var services = scenario.Services;

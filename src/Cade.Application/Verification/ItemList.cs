@@ -1,0 +1,16 @@
+namespace Cade.Application.Verification;
+
+internal static class ItemList
+{
+    public const int MaxShown = 5;
+
+    // Items are paths and names that an agent can choose, so '|' and line breaks cannot reach a summary or a table cell.
+    public static string Format(IReadOnlyList<string> items)
+    {
+        var shown = string.Join(", ", items.Take(MaxShown).Select(OneLine));
+        return items.Count > MaxShown ? $"{shown} and {items.Count - MaxShown} more" : shown;
+    }
+
+    private static string OneLine(string item) =>
+        item.Replace('|', '?').Replace('\r', '?').Replace('\n', '?');
+}

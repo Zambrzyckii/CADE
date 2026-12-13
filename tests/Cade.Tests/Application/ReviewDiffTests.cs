@@ -38,6 +38,24 @@ public sealed class ReviewDiffTests
     }
 
     [Fact]
+    public void Renamed_file_is_left_out_only_when_both_paths_match()
+    {
+        var changes = new ChangeSet(
+        [
+            new FileChange(
+                "src/Data/Migrations/Moved.cs", "src/Orders/Moved.cs", ChangeKind.Renamed, false, [], [], "diff moved\n+code\n"),
+            new FileChange(
+                "src/Data/Migrations/New.cs", "src/Data/Migrations/Old.cs", ChangeKind.Renamed, false, [], [], "diff regenerated\n+gen\n"),
+        ]);
+
+        var diff = ReviewDiff.Build(changes, Globs("src/Data/Migrations/**"));
+
+        Assert.Equal(
+            "Left out of this diff, generated or lock files: src/Data/Migrations/New.cs\ndiff moved\n+code",
+            diff);
+    }
+
+    [Fact]
     public void Diff_without_left_out_files_has_no_first_line()
     {
         var diff = ReviewDiff.Build(new ChangeSet([Change("a.txt", "diff a\n")]), Globs("**/*.lock"));

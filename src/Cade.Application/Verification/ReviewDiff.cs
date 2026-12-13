@@ -10,7 +10,7 @@ public static class ReviewDiff
     public static string Build(ChangeSet changes, IReadOnlyList<PathGlob> leftOut)
     {
         var files = changes.Files.OrderBy(file => file.Path, StringComparer.Ordinal).ToArray();
-        var skipped = files.Where(file => leftOut.Any(glob => glob.Matches(file.Path))).ToArray();
+        var skipped = files.Where(file => file.IsCoveredBy(leftOut)).ToArray();
         var shown = files.Except(skipped);
 
         var lines = new List<string>();

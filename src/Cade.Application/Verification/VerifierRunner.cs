@@ -26,10 +26,12 @@ public sealed class VerifierRunner(
         {
             await using var environment = await environments.OpenAsync(run, request.Sidecars, ct);
             await using var output = await outputs.OpenAsync(run, ct);
-            var variables = new Dictionary<string, string>(environment.Variables)
+            var variables = new Dictionary<string, string>(environment.Variables);
+            if (!variables.TryAdd(SandboxLayout.ProjectVariable, request.Project.Project))
             {
-                [SandboxLayout.ProjectVariable] = request.Project.Project
-            };
+                throw new InvalidOperationException($"The variable {SandboxLayout.ProjectVariable} is already set by a sidecar.");
+            }
+
             var results = new List<CheckResult>();
             foreach (var (check, rung) in ChecksOf(request.Project))
             {
