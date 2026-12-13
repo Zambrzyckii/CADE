@@ -26,6 +26,7 @@ internal static class ProjectFiles
     public static ProjectVerification ParseVerification(string project, string path, string json)
     {
         var document = Deserialize<VerificationDocument>(path, json);
+        RejectNullEntries(path, document);
         var names = new HashSet<string>(StringComparer.Ordinal);
         var verifiers = Checks(path, document.Verifiers, names);
         if (verifiers.Count == 0)
@@ -58,6 +59,7 @@ internal static class ProjectFiles
     public static IReadOnlyList<SidecarDefinition> ParseSidecars(string path, string json)
     {
         var document = Deserialize<SidecarsDocument>(path, json);
+        RejectNulls(path, "sidecars", document.Sidecars);
         var names = new HashSet<string>(StringComparer.Ordinal);
         var variables = new HashSet<string>(StringComparer.Ordinal);
         var sidecars = new List<SidecarDefinition>();
@@ -74,6 +76,9 @@ internal static class ProjectFiles
                 throw Invalid(path, $"sidecar name '{name}' is used twice");
             }
 
+            RejectNulls(path, $"sidecar '{name}' ready", sidecar.Ready);
+            RejectNulls(path, $"sidecar '{name}' tmpfs", sidecar.Tmpfs);
+            RejectNulls(path, $"sidecar '{name}' environment", sidecar.Environment.Values);
             var image = ImageWithTag(sidecar.Image) ?? throw Invalid(path, $"sidecar '{name}' image must name a tag");
             if (sidecar.Ready.Count == 0)
             {
@@ -121,6 +126,31 @@ internal static class ProjectFiles
         catch (JsonException error)
         {
             throw Invalid(path, $"it is not valid JSON: {error.Message.TrimEnd('.')}");
+        }
+    }
+
+    private static void RejectNullEntries(string path, VerificationDocument document)
+    {
+        RejectNulls(path, "verifiers", document.Verifiers);
+        RejectNulls(path, "architecture", document.Architecture);
+        RejectNulls(path, "testFiles", document.TestFiles);
+        RejectNulls(path, "ignored", document.SizeLimit.Ignored);
+        RejectNulls(path, "testCaseMarkers", document.Integrity.TestCaseMarkers);
+        RejectNulls(path, "skipMarkers", document.Integrity.SkipMarkers);
+        RejectNulls(path, "assertionMarkers", document.Integrity.AssertionMarkers);
+        RejectNulls(path, "configFiles", document.Integrity.ConfigFiles);
+        if (document.Specification is not null)
+        {
+            RejectNulls(path, "scenarios", document.Specification.Scenarios);
+            RejectNulls(path, "driver", document.Specification.Driver);
+        }
+    }
+
+    private static void RejectNulls(string path, string list, IEnumerable<object?> entries)
+    {
+        if (entries.Any(entry => entry is null))
+        {
+            throw Invalid(path, $"{list} must not hold null");
         }
     }
 

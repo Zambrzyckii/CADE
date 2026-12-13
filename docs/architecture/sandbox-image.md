@@ -104,6 +104,7 @@ below. `SharedValuesTests` fails when a copy it checks drifts from the file.
 | `deploy/compose.yaml`, the `container_name` of the proxy | yes, against `PROXY_CONTAINER` |
 | `scripts/lib/docker.sh`, the options of the probe network | yes, `RUN_NETWORK_ROLE` and `ROLE_LABEL` against `DockerRunNetworks.Role` and `DockerContainerFactory.RoleLabel` |
 | `deploy/compose.yaml`, the image of `cade-postgres` | yes, against `POSTGRES_IMAGE` |
+| `harness/projects/claushh/sidecars.json`, the image of the `postgres` sidecar | yes, against `POSTGRES_IMAGE` |
 
 The pages under `docs/` that name the tag need the same change. `grep -rn 2.1.340` over the repository finds them and
 also finds sample data that needs no change, such as `claude_code_version` in the fake agent's `.jsonl` files and in

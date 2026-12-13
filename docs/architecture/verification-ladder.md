@@ -2,8 +2,8 @@
 
 ## Purpose
 
-The verification ladder decides whether a committed change may reach delivery. It is a list of rungs that run in this
-order.
+The verification ladder decides whether a committed change may reach delivery. It is a list of rungs, and this is the
+order in which they are meant to run once all of them exist.
 
 1. The project verifiers, which are the commands of the target project, such as its build and its tests.
 2. The integrity checks, which look at how the change treats tests and configuration.
@@ -40,8 +40,9 @@ Two callers read the files. `EnqueueCommand` reads them after the project instru
 `PreparedRun` as `Verification` and `Sidecars`, so a broken file fails before the run exists.
 
 The internal document classes of `VerificationDocument.cs` and `SidecarsDocument.cs` are read with camel case names.
-An unknown key, a key of the wrong type, a `null` where a value is required and a missing required key are all
-`JsonException`s. `ProjectFiles` turns every error into an `InvalidInputException` with the message
+An unknown key, a key of the wrong type, a `null` for a whole property and a missing required key are
+`JsonException`s. A `null` inside a list or as a value of `environment` is not, so `ProjectFiles` rejects it before it
+maps anything. It turns every error into an `InvalidInputException` with the message
 `Harness file '<path>' is invalid, <rule>.`
 
 #### Path patterns
@@ -86,6 +87,7 @@ segment or a `..` segment, or has `**` inside a longer segment. The message is `
 | `pendingFile` is empty, absolute, holds `\` or has a `..` segment | `specification pendingFile must be a relative path without '..'` |
 | `pendingFile` matches a `scenarios` or `driver` pattern | `specification pendingFile must not match a scenario or driver pattern` |
 | A pattern is invalid | The `PathGlob` message |
+| A list holds `null` | `<list> must not hold null`, where `<list>` is the key such as `verifiers`, `testFiles` or `skipMarkers` |
 
 The check name follows the rule of `TaskId`, with the extra limit of 40 characters.
 
@@ -117,6 +119,7 @@ The text `{password}` is the constant `SidecarDefinition.PasswordPlaceholder`. T
 | `memoryBytes` or `cpus` is missing or not above 0 | `sidecar '<n>' needs memoryBytes and cpus above 0` |
 | The variable is not made of upper-case letters, digits and `_`, or is reserved | `sidecar '<n>' variable must be upper-case letters, digits and '_' and must not start with CADE_, CLAUDE_ or ANTHROPIC_ or end with _PROXY` |
 | Two sidecars use one variable | `variable '<v>' is used twice` |
+| `sidecars`, or `ready`, `tmpfs` or `environment` of a sidecar, holds `null` | `sidecars must not hold null` or `sidecar '<n>' <key> must not hold null` |
 
 The reserved names are kept in three lists in `ProjectFiles`, the prefixes, the suffixes and the exact names. They keep
 a sidecar variable from taking a name that CADE, Claude Code or the proxy settings use. The list of exact names is empty
@@ -168,7 +171,7 @@ worker fails before the run id exists, and the pipeline queues the task again as
 | Class | Covers |
 |---|---|
 | `PathGlobTests` | The matching rules and the rejected patterns |
-| `ProjectFilesTests` | Reading both files, and every rule above through `GitHarness` |
+| `ProjectFilesTests` | Reading both files, and every rule above through `GitHarness`, including an unknown key and a `null` entry in lists of both files |
 | `SharedValuesTests` | The Claushh files are valid and its sidecar uses the shared Postgres image |
 | `RunPreparationTests` | An invalid `verifiers.json` fails before the run exists |
 | `QueueCommandLineTests` | `cade enqueue` with an invalid `verifiers.json` exits with 3 |

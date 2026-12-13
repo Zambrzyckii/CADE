@@ -274,7 +274,7 @@ log scopes, so a line shows the task, the attempt and during a run the run id.
 
 | Situation | Result |
 |---|---|
-| The task file does not exist, cannot be read or is invalid, or a harness file for the repository is missing | `cade enqueue` prints one line on stderr and exits with 3. Nothing is inserted, see [Setup](../operations/setup.md#enqueue-a-task) |
+| The task file does not exist, cannot be read or is invalid, or a harness file for the repository is missing or invalid | `cade enqueue` prints one line on stderr and exits with 3. Nothing is inserted, see [Setup](../operations/setup.md#enqueue-a-task) |
 | The repository argument is not `<owner>/<name>` or the base branch is empty or has whitespace or control characters | `RepositoryId.Parse` or `BranchName.Parse` throws `InvalidInputException` before anything is inserted. The command prints the message on stderr and exits with 3 |
 | An option has a bad value, a retired key is set, or `appsettings.json` is malformed or unreadable | The command prints the message on stderr, one line for each retired key, and exits with 3 before it reads the task file, see [Configuration](../operations/configuration.md) |
 | The secrets file is invalid, the git identity is missing, or Docker cannot name the image, at the start of an attempt | `RunPreparation` throws before the run id exists, and `TaskPipeline` queues the task again after 60 seconds, see [Task pipeline](task-pipeline.md#failure-modes). No container, run id or record exists |

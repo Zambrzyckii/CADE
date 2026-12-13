@@ -49,8 +49,38 @@ public sealed class ProjectFilesTests : IDisposable
         { Verifiers("""{ "name": "a", "run": "true", "timeoutSeconds": 0 }"""), "check 'a' timeoutSeconds must be between 1 and 7200" },
     };
 
+    public static TheoryData<string, string> InvalidVerifierFiles => new()
+    {
+        { Verifiers(""), "verifiers must hold at least one check" },
+        { WithVerifiersReplaced("\"productionFiles\": 6", "\"productionFiles\": 0"), "sizeLimit values must be at least 1" },
+        { WithVerifiersReplaced("\"skipMarkers\": [\"Skip =\"]", "\"skipMarkers\": [\"\"]"), "skipMarkers must not hold an empty marker" },
+        { WithVerifiersReplaced("\"pending.txt\"", "\"../pending.txt\""), "specification pendingFile must be a relative path without '..'" },
+        { WithVerifiersReplaced("\"testFiles\": [\"tests/**\"]", "\"testFiles\": [\"\"]"), "Path pattern '' is invalid, it is empty" },
+    };
+
+    public static TheoryData<string, string> NullEntries => new()
+    {
+        { Verifiers("null"), "verifiers must not hold null" },
+        { WithVerifiersReplaced("\"testFiles\": [\"tests/**\"]", "\"testFiles\": [null]"), "testFiles must not hold null" },
+        { WithVerifiersReplaced("\"ignored\": [\"docs/**\"]", "\"ignored\": [null]"), "ignored must not hold null" },
+        { WithVerifiersReplaced("\"testCaseMarkers\": [\"[Fact\"]", "\"testCaseMarkers\": [null]"), "testCaseMarkers must not hold null" },
+        { WithVerifiersReplaced("\"configFiles\": [\"global.json\"]", "\"configFiles\": [null]"), "configFiles must not hold null" },
+        { WithVerifiersReplaced("\"scenarios\": [\"spec/**\"]", "\"scenarios\": [null]"), "scenarios must not hold null" },
+    };
+
+    public static TheoryData<string, string> NullSidecarEntries => new()
+    {
+        { """{ "sidecars": [null] }""", "sidecars must not hold null" },
+        { Sidecars("""{ "ready": [null] }"""), "sidecar 'db' ready must not hold null" },
+        { Sidecars("""{ "tmpfs": [null] }"""), "sidecar 'db' tmpfs must not hold null" },
+        { Sidecars("""{ "environment": { "X": null } }"""), "sidecar 'db' environment must not hold null" },
+    };
+
     public static TheoryData<string, string> InvalidSidecars => new()
     {
+        { Sidecars("""{ "name": "Bad Name" }"""), "sidecar name 'Bad Name' must be lowercase words joined by '-'" },
+        { Sidecars("{}", "{}"), "sidecar name 'db' is used twice" },
+        { Sidecars("{}", """{ "name": "cache" }"""), "variable 'TEST_DATABASE' is used twice" },
         { Sidecars("""{ "image": "postgres" }"""), "sidecar 'db' image must name a tag" },
         { Sidecars("""{ "connection": { "variable": "CADE_DB", "value": "x" } }"""), "sidecar 'db' variable must be upper-case letters, digits and '_' and must not start with CADE_, CLAUDE_ or ANTHROPIC_ or end with _PROXY" },
         { Sidecars("""{ "connection": { "variable": "HTTP_PROXY", "value": "x" } }"""), "sidecar 'db' variable must be upper-case letters, digits and '_' and must not start with CADE_, CLAUDE_ or ANTHROPIC_ or end with _PROXY" },
@@ -68,18 +98,29 @@ public sealed class ProjectFilesTests : IDisposable
     private static string Verifiers(string checks) => ValidVerifiers.Replace(
         """[ { "name": "backend-tests", "run": "dotnet test", "timeoutSeconds": 1200 } ]""", "[" + checks + "]", StringComparison.Ordinal);
 
-    private static string Sidecars(string overrides)
+    private static string Sidecars(params string[] overrides)
     {
         var merged = System.Text.Json.Nodes.JsonNode.Parse(ValidSidecars)!;
-        var sidecar = merged["sidecars"]![0]!.AsObject();
-        foreach (var (key, value) in System.Text.Json.Nodes.JsonNode.Parse(overrides)!.AsObject().ToList())
+        var template = merged["sidecars"]![0]!.AsObject();
+        var sidecars = new System.Text.Json.Nodes.JsonArray();
+        foreach (var overrideJson in overrides)
         {
-            sidecar[key] = value?.DeepClone();
+            var sidecar = template.DeepClone().AsObject();
+            sidecar["name"] = "db";
+            foreach (var (key, value) in System.Text.Json.Nodes.JsonNode.Parse(overrideJson)!.AsObject().ToList())
+            {
+                sidecar[key] = value?.DeepClone();
+            }
+
+            sidecars.Add(sidecar);
         }
 
-        sidecar["name"] = "db";
+        merged["sidecars"] = sidecars;
         return merged.ToJsonString();
     }
+
+    private static string WithVerifiersReplaced(string old, string replacement) =>
+        ValidVerifiers.Replace(old, replacement, StringComparison.Ordinal);
 
     private void Write(string name, string content)
     {
@@ -161,6 +202,18 @@ public sealed class ProjectFilesTests : IDisposable
 
         Assert.Contains(Path.Combine("projects", "sample", "verifiers.json"), error.Message);
         Assert.Contains("is invalid, it is not valid JSON: ", error.Message);
+        Assert.Contains("verifierz", error.Message);
+    }
+
+    [Fact]
+    public void Extra_key_next_to_valid_keys_is_rejected()
+    {
+        Write("verifiers.json", WithVerifiersReplaced("\"testFiles\"", "\"extraKey\": 1, \"testFiles\""));
+
+        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadVerification(Sample));
+
+        Assert.Contains("is invalid, it is not valid JSON: ", error.Message);
+        Assert.Contains("extraKey", error.Message);
     }
 
     [Theory]
@@ -173,6 +226,42 @@ public sealed class ProjectFilesTests : IDisposable
 
         Assert.Equal(
             $"Harness file '{Path.Combine(HarnessPath, "projects", "sample", "verifiers.json")}' is invalid, {rule}.", error.Message);
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidVerifierFiles))]
+    public void Invalid_verifiers_file_is_rejected(string json, string rule)
+    {
+        Write("verifiers.json", json);
+
+        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadVerification(Sample));
+
+        Assert.Equal(
+            $"Harness file '{Path.Combine(HarnessPath, "projects", "sample", "verifiers.json")}' is invalid, {rule}.", error.Message);
+    }
+
+    [Theory]
+    [MemberData(nameof(NullEntries))]
+    public void Null_entry_in_a_verifiers_list_is_rejected(string json, string rule)
+    {
+        Write("verifiers.json", json);
+
+        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadVerification(Sample));
+
+        Assert.Equal(
+            $"Harness file '{Path.Combine(HarnessPath, "projects", "sample", "verifiers.json")}' is invalid, {rule}.", error.Message);
+    }
+
+    [Theory]
+    [MemberData(nameof(NullSidecarEntries))]
+    public void Null_entry_in_a_sidecar_file_is_rejected(string json, string rule)
+    {
+        Write("sidecars.json", json);
+
+        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadSidecars(Sample));
+
+        Assert.Equal(
+            $"Harness file '{Path.Combine(HarnessPath, "projects", "sample", "sidecars.json")}' is invalid, {rule}.", error.Message);
     }
 
     [Fact]
