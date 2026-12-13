@@ -16,7 +16,7 @@ public sealed class AgentRunner(
         var spec = new SandboxSpec(
             SandboxName.For(request.Run), request.Run, request.Image,
             command with { Environment = WithRunVariables(command.Environment, environment, request.Project) },
-            request.Workspace, request.Harness, sandbox.Value.ToLimits(), environment.Network, SandboxRole.Agent);
+            request.Workspace, request.Harness, sandbox.Value.ToLimits(), environment.Network, SandboxRole.Agent, request.Handoff);
         var events = new AgentEventAccumulator();
         await using var output = await outputs.OpenAsync(request.Run, ct);
         var exit = await session.RunAsync(spec, async line =>

@@ -2,6 +2,7 @@ using System.Globalization;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
 namespace Cade.Worker.CommandLine;
@@ -16,7 +17,12 @@ internal sealed class EnqueueCommand(IHarness harness, ISchemaMigrator migrator,
         harness.ReadProjectInstructions(repository);
         harness.ReadVerification(repository);
         harness.ReadSidecars(repository);
-        harness.ReadPromptTemplate();
+        foreach (var kind in Enum.GetValues<RunKind>())
+        {
+            harness.ReadPromptTemplate(kind);
+        }
+
+        harness.ReadReviewSkill(repository);
 
         await migrator.MigrateAsync(ct);
         var result = await queue.EnqueueAsync(

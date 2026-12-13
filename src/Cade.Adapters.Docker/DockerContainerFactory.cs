@@ -19,6 +19,11 @@ internal static class DockerContainerFactory
             binds.Add($"{spec.Harness.Value}:{SandboxLayout.HarnessPath}:ro");
         }
 
+        if (spec.Handoff is not null)
+        {
+            binds.Add($"{spec.Handoff.Value}:{SandboxLayout.HandoffPath}:rw");
+        }
+
         var environment = new Dictionary<string, string>(spec.Command.Environment);
         foreach (var (name, value) in ProxyEnvironment.For(options.ProxyUrl))
         {

@@ -1,4 +1,3 @@
-using Cade.Application.Prompts;
 using Cade.Application.Runs;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
@@ -15,6 +14,14 @@ namespace Cade.Tests.Support;
 internal static class SampleRun
 {
     public const string BaseCommit = "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1";
+
+    public const string TaskTemplate = "{{repo}} {{branch}} {{project_instructions}} {{task}}";
+
+    public const string FixTemplate = TaskTemplate + " FIX {{failure}} HANDOFF {{handoff}}";
+
+    public const string ReviewTemplate = "REVIEW {{review_skill}} TASK {{task}} HANDOFF {{handoff}} DIFF {{diff}}";
+
+    public const string ReviewSkill = "Sample review rules.\n";
 
     public const string VerifiersJson = """
         {
@@ -70,8 +77,7 @@ internal static class SampleRun
 
     public static PreparedRun Prepared(string image = TestImages.Sandbox) => new(
         new SecretSet([]),
-        new PromptTemplate("{{repo}} {{branch}} {{project_instructions}} {{task}}"),
-        new ProjectInstructions("Sample."),
+        "Sample prompt.",
         Provenance().Harness,
         new HarnessLocation("/tmp/cade-sample-harness"),
         new SandboxImage(ImageReference.Parse(image), "sha256:abc"),

@@ -67,9 +67,11 @@ not by taking the last one. `AgentEventAccumulator` keeps the last `SessionFinis
 
 ### Prompt
 
-The prompt comes from the template `harness/prompts/task.md`. `IHarness.ReadPromptTemplate()` returns it as a
-`PromptTemplate`, and `PromptTemplate.Render(TaskPrompt)` replaces each placeholder of the form `{{name}}`, where
-`name` matches `[a-z_]+`, with the value of the same name. A `TaskPrompt` holds the `RepositoryId`, the `AgentBranch`,
+The prompt comes from the template of the run kind, `harness/prompts/task.md` for an implement run. See
+[Harness](harness.md#prompt-templates) for the other two. `IHarness.ReadPromptTemplate(kind)` returns it as a
+`PromptTemplate`, and `PromptTemplate.Render(IPromptValues)` replaces each placeholder of the form `{{name}}`, where
+`name` matches `[a-z_]+`, with the value of the same name. `TaskPrompt`, `FixPrompt` and `ReviewPrompt` implement
+`IPromptValues`. A `TaskPrompt` holds the `RepositoryId`, the `AgentBranch`,
 the `ProjectInstructions` and the `TaskSpec`, and its `Values` property maps the four placeholder names to text. The
 names are the constants `TaskPrompt.RepositoryPlaceholder`, `BranchPlaceholder`, `InstructionsPlaceholder` and
 `TaskPlaceholder`.
@@ -82,8 +84,15 @@ names are the constants `TaskPrompt.RepositoryPlaceholder`, `BranchPlaceholder`,
 | `{{task}}` | `TaskSpec.Body`, which is the whole task file including its title line |
 
 `PromptTemplate` does not read files. `RunPreparation` reads the template and the project instructions through
-`IHarness`, and `RunAgentStep` passes them in the `TaskPrompt`. The rules of a project reach the agent as part of the
+`IHarness`, renders the prompt of the run kind and checks its size, and the `PreparedRun` carries the text. `RunAgentStep`
+passes `PreparedRun.Prompt` on and does not know the run kind. A broken template or a prompt over
+`PromptTemplate.MaxPromptBytes` therefore fails before the run exists. The rules of a project reach the agent as part of the
 prompt and not as a file in the workspace, because they live in the harness folder, outside the workspace.
+
+A `FixPrompt` adds `{{failure}}` and `{{handoff}}` to the four values of its `TaskPrompt`. A `ReviewPrompt` has
+`{{task}}`, `{{review_skill}}`, `{{diff}}` and `{{handoff}}`. Both use `FixPrompt.NoHandoff` when there is no handoff.
+`RunRequest.Fix` and `RunRequest.Review` carry the input of those kinds, and a request of the kind without its input is a
+bug and throws `InvalidOperationException`.
 
 `Render` makes one pass over the template with a generated regular expression. Text inside a value is never scanned
 again, so a task that contains Angular's `{{title}}` reaches the agent unchanged. `Render` throws
@@ -126,6 +135,7 @@ claude -p <prompt> --output-format stream-json --verbose --model <Model> --max-t
 | Label | `cade.run-id=<RunId>` |
 | Environment | `CLAUDE_CODE_OAUTH_TOKEN` from the `SandboxCommand`, the connection variable of every sidecar from `OpenRunEnvironment.Variables` and `CADE_PROJECT` with `AgentRunRequest.Project`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
 | Workspace | `AgentRunRequest.Workspace`, mounted at `/workspace` |
+| Handoff | `AgentRunRequest.Handoff`, mounted at `/handoff` read-write. `RunAgentStep` creates the folder with `IHandoffStore.Create`, see [Harness](harness.md#the-handoff) |
 | Harness | `AgentRunRequest.Harness`, mounted at `/harness` read-only |
 | Memory, CPU | `MemoryBytes` and `Cpus` of `SandboxOptions`, passed as `ResourceLimits` |
 | Network | `OpenRunEnvironment.Network`, the run network of the run, with `SandboxRole.Agent` |
@@ -289,7 +299,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Real_transcript_yields_one_session_and_one_success` | the recording gives one `SessionStarted` for a `claude-sonnet-5-5` model, one `SessionFinished` with subtype `success` and at least one `ToolCalled` |
 
 `tests/Cade.Tests/Application/PromptTemplateTests.cs` needs no Docker either. Each test renders a template through a
-`TaskPrompt`.
+`TaskPrompt`, a `FixPrompt` or a `ReviewPrompt`.
 
 | Test | What it proves |
 |---|---|
@@ -297,6 +307,10 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Values_are_not_expanded_again` | a `{{repo}}` inside the task body stays as it is |
 | `Placeholder_without_value_throws` | a template with `{{owner}}` gives an `InvalidInputException` that names `owner` |
 | `Value_without_placeholder_throws` | a template without `{{task}}` gives an `InvalidInputException` that names `task` |
+| `Fix_prompt_fills_failure_and_handoff` | `{{failure}}` and `{{handoff}}` are replaced next to the task values |
+| `Fix_prompt_without_a_handoff_says_so` | the handoff value is `FixPrompt.NoHandoff` |
+| `Review_prompt_fills_its_four_values` | `{{review_skill}}`, `{{task}}`, `{{handoff}}` and `{{diff}}` are replaced |
+| `Review_prompt_without_a_handoff_says_so` | the handoff value is `FixPrompt.NoHandoff` |
 
 `tests/Cade.Tests/Domain/AgentTelemetryTests.cs` needs no Docker.
 

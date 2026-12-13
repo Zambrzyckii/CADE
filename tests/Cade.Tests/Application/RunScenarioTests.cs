@@ -7,6 +7,7 @@ using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using LibGit2Sharp;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cade.Tests.Application;
 
@@ -81,6 +82,19 @@ public sealed class RunScenarioTests
                 "remove-network cade-run-" + run.Record.RunId
             ],
             scenario.Sandbox.Events);
+    }
+
+    [Fact]
+    public async Task A_run_mounts_its_handoff_folder_and_keeps_what_the_agent_wrote()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        var spec = Assert.Single(scenario.Sandbox!.StartedSpecs);
+        Assert.Equal(Path.Combine(scenario.RunDirectoryOf(run), "handoff"), spec.Handoff?.Value);
+        var id = RunId.For(TaskId.Parse(RunScenario.TaskName), RunScenario.Now);
+        Assert.Equal(ScriptedSandboxRuntime.HandoffText, scenario.Services.GetRequiredService<IHandoffStore>().Read(id));
     }
 
     [Fact]

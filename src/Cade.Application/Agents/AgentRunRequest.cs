@@ -14,4 +14,5 @@ public sealed record AgentRunRequest(
     SecretSet Secrets,
     ImageReference Image,
     string Project,
-    IReadOnlyList<SidecarDefinition> Sidecars);
+    IReadOnlyList<SidecarDefinition> Sidecars,
+    HandoffLocation? Handoff = null);

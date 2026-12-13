@@ -1,4 +1,3 @@
-using Cade.Application.Prompts;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
 using Cade.Domain.Harness;
@@ -9,8 +8,7 @@ namespace Cade.Application.Runs;
 
 public sealed record PreparedRun(
     SecretSet Secrets,
-    PromptTemplate Template,
-    ProjectInstructions Instructions,
+    string Prompt,
     HarnessVersion Harness,
     HarnessLocation HarnessLocation,
     SandboxImage Image,

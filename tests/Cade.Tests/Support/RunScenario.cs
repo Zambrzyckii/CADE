@@ -59,7 +59,10 @@ internal sealed class RunScenario : IAsyncDisposable
     {
         _harnessRepo.Commit("harness/projects/sample/CLAUDE.md", "Sample.\n", "Add sample project");
         _harnessRepo.Commit("harness/projects/sample/verifiers.json", SampleRun.VerifiersJson, "Add sample verifiers");
-        _harnessRepo.Commit("harness/prompts/task.md", "{{repo}} {{branch}} {{project_instructions}} {{task}}", "Add prompt");
+        _harnessRepo.Commit("harness/prompts/task.md", SampleRun.TaskTemplate, "Add prompt");
+        _harnessRepo.Commit("harness/prompts/fix.md", SampleRun.FixTemplate, "Add fix prompt");
+        _harnessRepo.Commit("harness/prompts/review.md", SampleRun.ReviewTemplate, "Add review prompt");
+        _harnessRepo.Commit("harness/projects/sample/review-skill.md", SampleRun.ReviewSkill, "Add sample review skill");
 
         var secretsFile = Path.Combine(_config.Path, "secrets.env");
         _layout = StorageLayout.Resolve(

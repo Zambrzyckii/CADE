@@ -48,6 +48,7 @@ Kubernetes one, only has to produce the same lines.
 | `Limits` | `ResourceLimits` with `MemoryBytes` and `Cpus` |
 | `Network` | The `RunNetworkName` of the run. The container joins this network and no other |
 | `Role` | A `SandboxRole`, `Agent` for the agent's sandbox or `Verifier` for a container that runs checks |
+| `Handoff` | The `HandoffLocation`, a host directory that the sandbox sees read-write at `SandboxLayout.HandoffPath` (`/handoff`), or `null` for none |
 
 The mount targets and the `cade-run-` prefix are named constants in code and no configuration changes them.
 `ImageReference.Parse` rejects empty text and text with whitespace and throws `InvalidInputException`.
@@ -92,6 +93,7 @@ are all the settings it makes.
 | Command | `SandboxCommand.Arguments`, passed as `Cmd` |
 | Mount `/workspace` | `SandboxSpec.Workspace`, read-write |
 | Mount `/harness` | `SandboxSpec.Harness`, read-only, only when it is set |
+| Mount `/handoff` | `SandboxSpec.Handoff`, read-write, only when it is set |
 | Network | `SandboxSpec.Network`, the run network of the spec (see [Run networks](#run-networks)) |
 | Memory | `ResourceLimits.MemoryBytes`, and the swap limit is set to the same value, so the container cannot use swap |
 | CPU | `ResourceLimits.Cpus` converted to `NanoCPUs` (`Cpus` times one billion) |
@@ -305,6 +307,8 @@ container settings are checked on the create request.
 |---|---|
 | `Binds_the_workspace_writable_and_the_harness_read_only` | the binds are `<workspace>:/workspace:rw` and `<harness>:/harness:ro` |
 | `Omits_the_harness_bind_without_a_harness` | without a harness there is only the workspace bind |
+| `Handoff_is_mounted_writable_at_its_path` | the third bind is `<handoff>:/handoff:rw` |
+| `Spec_without_a_handoff_mounts_none` | without a handoff no bind targets `/handoff` |
 | `Sets_the_role_and_run_labels` | the name is `cade-run-<RunId>` and the labels are `cade.role=sandbox` and `cade.run-id=<RunId>` |
 | `Verifier_container_is_labelled_as_a_verifier` | a spec with `SandboxRole.Verifier` gets the label `cade.role=verifier` |
 | `Container_joins_the_run_network_of_its_spec` | `NetworkMode` is the name of `SandboxSpec.Network` |

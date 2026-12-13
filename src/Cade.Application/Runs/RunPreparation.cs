@@ -1,5 +1,11 @@
+using System.Globalization;
+using System.Text;
 using Cade.Application.Ports;
+using Cade.Application.Prompts;
 using Cade.Application.Sandbox;
+using Cade.Domain.Errors;
+using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 using Microsoft.Extensions.Options;
 
 namespace Cade.Application.Runs;
@@ -13,10 +19,38 @@ public sealed class RunPreparation(
         var instructions = harness.ReadProjectInstructions(request.Repository);
         var verification = harness.ReadVerification(request.Repository);
         var sidecars = harness.ReadSidecars(request.Repository);
-        var template = harness.ReadPromptTemplate();
+        var prompt = Render(request, instructions);
         var version = harness.ReadVersion();
         var author = authors.Read();
         var image = await runtime.ResolveImageAsync(ImageReference.Parse(sandbox.Value.Image), ct);
-        return new PreparedRun(loaded, template, instructions, version, harness.Location, image, author, verification, sidecars);
+        return new PreparedRun(loaded, prompt, version, harness.Location, image, author, verification, sidecars);
     }
+
+    private string Render(RunRequest request, ProjectInstructions instructions)
+    {
+        var template = harness.ReadPromptTemplate(request.Kind);
+        var task = new TaskPrompt(request.Repository, AgentBranch.For(request.Task.Id), instructions, request.Task);
+        IPromptValues values = request.Kind switch
+        {
+            RunKind.Implement => task,
+            RunKind.Fix => request.Fix is { } fix
+                ? new FixPrompt(task, fix.Failure, fix.Handoff)
+                : throw MissingInput(request.Kind, nameof(RunRequest.Fix)),
+            RunKind.Review => request.Review is { } review
+                ? new ReviewPrompt(request.Task, harness.ReadReviewSkill(request.Repository), review.Diff, review.Handoff)
+                : throw MissingInput(request.Kind, nameof(RunRequest.Review)),
+            _ => throw new ArgumentOutOfRangeException(nameof(request), request.Kind, "Unknown run kind.")
+        };
+
+        var prompt = template.Render(values);
+        var bytes = Encoding.UTF8.GetByteCount(prompt);
+        return bytes <= PromptTemplate.MaxPromptBytes
+            ? prompt
+            : throw new InvalidInputException(string.Create(
+                CultureInfo.InvariantCulture,
+                $"The rendered {request.Kind.ToString().ToLowerInvariant()} prompt has {bytes} bytes, over the limit of {PromptTemplate.MaxPromptBytes}."));
+    }
+
+    private static InvalidOperationException MissingInput(RunKind kind, string member) =>
+        new($"A {kind} run request needs its {member} input.");
 }

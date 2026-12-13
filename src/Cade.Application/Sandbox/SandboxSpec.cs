@@ -12,4 +12,5 @@ public sealed record SandboxSpec(
     HarnessLocation? Harness,
     ResourceLimits Limits,
     RunNetworkName Network,
-    SandboxRole Role);
+    SandboxRole Role,
+    HandoffLocation? Handoff = null);

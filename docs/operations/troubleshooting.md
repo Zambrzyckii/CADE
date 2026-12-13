@@ -327,7 +327,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   least 1.`, and a value of the wrong type prints `Failed to convert configuration value ...`. A malformed or unreadable
   `appsettings.json` prints its path. For `cade enqueue`, an invalid task file, a task file that does not exist or cannot
   be read (`Task file '<path>' does not exist.`), an invalid repository name or base branch, and a harness that
-  cannot be read give the same symptom. The harness check means a missing prompt template, project `CLAUDE.md` or project `verifiers.json`
+  cannot be read give the same symptom. The harness check means a missing prompt template (`task.md`, `fix.md` or `review.md`),
+  project `CLAUDE.md`, project `review-skill.md` or project `verifiers.json`
   (`Harness file '<path>' does not exist.`), and a `verifiers.json` or `sidecars.json` that breaks a rule
   (`Harness file '<path>' is invalid, <rule>.`). The rules are in
   [Verification ladder](../architecture/verification-ladder.md#project-files). An

@@ -4,5 +4,7 @@ public static class SandboxLayout
 {
     public const string WorkspacePath = "/workspace";
     public const string HarnessPath = "/harness";
+    public const string HandoffPath = "/handoff";
+    public const string HandoffFile = "/handoff/handoff.md";
     public const string ProjectVariable = "CADE_PROJECT";
 }

@@ -31,6 +31,26 @@ public sealed class DockerContainerFactoryTests
     }
 
     [Fact]
+    public void Handoff_is_mounted_writable_at_its_path()
+    {
+        var parameters = DockerContainerFactory.Create(
+            Spec(harness: new HarnessLocation("/srv/harness"), handoff: new HandoffLocation("/data/runs/r1/handoff")), Options);
+
+        Assert.NotNull(parameters.HostConfig);
+        Assert.Equal(
+            ["/data/ws:/workspace:rw", "/srv/harness:/harness:ro", "/data/runs/r1/handoff:/handoff:rw"], parameters.HostConfig.Binds);
+    }
+
+    [Fact]
+    public void Spec_without_a_handoff_mounts_none()
+    {
+        var parameters = DockerContainerFactory.Create(Spec(harness: new HarnessLocation("/srv/harness")), Options);
+
+        Assert.NotNull(parameters.HostConfig);
+        Assert.DoesNotContain(parameters.HostConfig.Binds, bind => bind.Contains("/handoff", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Sets_the_role_and_run_labels()
     {
         var parameters = DockerContainerFactory.Create(Spec(), Options);
@@ -115,7 +135,10 @@ public sealed class DockerContainerFactoryTests
     }
 
     private static SandboxSpec Spec(
-        HarnessLocation? harness = null, IReadOnlyDictionary<string, string>? environment = null, SandboxRole role = SandboxRole.Agent) =>
+        HarnessLocation? harness = null,
+        IReadOnlyDictionary<string, string>? environment = null,
+        SandboxRole role = SandboxRole.Agent,
+        HandoffLocation? handoff = null) =>
         new(
             SandboxName.For(Run),
             Run,
@@ -125,5 +148,6 @@ public sealed class DockerContainerFactoryTests
             harness,
             new ResourceLimits(536870912, 1.5),
             RunNetworkName.For(Run),
-            role);
+            role,
+            handoff);
 }

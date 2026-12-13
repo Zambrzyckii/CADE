@@ -34,7 +34,10 @@ internal sealed class CommandLineFixture : IDisposable
     {
         _harness.Commit("harness/projects/sample/CLAUDE.md", "Sample.\n", "Add sample project");
         _harness.Commit("harness/projects/sample/verifiers.json", SampleRun.VerifiersJson, "Add sample verifiers");
-        _harness.Commit("harness/prompts/task.md", "{{repo}} {{branch}} {{project_instructions}} {{task}}", "Add prompt");
+        _harness.Commit("harness/prompts/task.md", SampleRun.TaskTemplate, "Add prompt");
+        _harness.Commit("harness/prompts/fix.md", SampleRun.FixTemplate, "Add fix prompt");
+        _harness.Commit("harness/prompts/review.md", SampleRun.ReviewTemplate, "Add review prompt");
+        _harness.Commit("harness/projects/sample/review-skill.md", SampleRun.ReviewSkill, "Add sample review skill");
 
         using (var seed = new Repository(_seed.Path))
         {
@@ -111,6 +114,8 @@ internal sealed class CommandLineFixture : IDisposable
     }
 
     public void DeletePromptTemplate() => File.Delete(Path.Combine(_harness.Path, "harness", "prompts", "task.md"));
+
+    public void DeleteHarnessFile(string relativePath) => File.Delete(Path.Combine(_harness.Path, "harness", relativePath));
 
     public void WriteHarnessFile(string relativePath, string content) =>
         File.WriteAllText(Path.Combine(_harness.Path, "harness", relativePath), content);

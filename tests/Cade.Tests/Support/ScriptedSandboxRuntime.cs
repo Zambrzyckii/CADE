@@ -6,6 +6,8 @@ namespace Cade.Tests.Support;
 
 public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
 {
+    public const string HandoffText = "## What I changed\nThe fake agent added fake-change.txt.\n";
+
     private readonly TaskCompletionSource _firstLineSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<string> _events = [];
     private readonly List<string> _removed = [];
@@ -48,6 +50,11 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
         {
             case "success":
                 File.WriteAllText(Path.Combine(workspace, "fake-change.txt"), "changed by the fake agent\n");
+                if (spec.Handoff is not null)
+                {
+                    File.WriteAllText(Path.Combine(spec.Handoff.Value, "handoff.md"), HandoffText);
+                }
+
                 break;
             case "leak":
                 File.WriteAllText(

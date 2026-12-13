@@ -8,7 +8,9 @@ public sealed partial record PromptTemplate(string Text)
     [GeneratedRegex(@"\{\{([a-z_]+)\}\}", RegexOptions.CultureInvariant)]
     private static partial Regex Placeholder();
 
-    public string Render(TaskPrompt prompt)
+    public const int MaxPromptBytes = 120_000;
+
+    public string Render(IPromptValues prompt)
     {
         var values = prompt.Values;
         var used = new HashSet<string>();

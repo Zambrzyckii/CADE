@@ -247,6 +247,7 @@ store, see below.
 | `record.json` | `FileRunRecordStore.SaveAsync`, at the end of every run that got past the input checks, unless the write itself throws |
 | `transcript.jsonl` | `FileRunOutputStore`, one line per stdout line of the sandbox, noise included |
 | `stderr.log` | `FileRunOutputStore`, one line per stderr line of the sandbox |
+| `handoff/` | `FileHandoffStore.Create`, a folder that the sandbox sees at `/handoff`. The agent writes `handoff.md` into it, see [Harness](harness.md#the-handoff) |
 
 `FileRunOutputStore` in `src/Cade.Adapters.Local/Runs/` implements the port `IRunOutputStore`. `AgentRunner` opens one
 `IRunOutput` for the run id and writes every sandbox line to it. The file names are `RunDirectoryLayout.TranscriptFile`

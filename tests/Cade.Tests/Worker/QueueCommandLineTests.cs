@@ -135,6 +135,22 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
         Assert.Equal(0, await Scalar<int>("select count(*) from tasks"));
     }
 
+    [Theory]
+    [InlineData("prompts/fix.md")]
+    [InlineData("prompts/review.md")]
+    [InlineData("projects/sample/review-skill.md")]
+    public async Task Enqueue_without_a_template_or_review_skill_of_another_run_kind_exits_3(string file)
+    {
+        _fixture.DeleteHarnessFile(file);
+
+        var result = await _fixture.RunAsync(_fixture.ValidArguments);
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Contains(Path.Combine(file.Split('/')), result.Error);
+        Assert.Equal("", result.Out);
+        Assert.Equal(0, await Scalar<int>("select count(*) from tasks"));
+    }
+
     [Fact]
     public async Task Retry_of_needs_human_prints_queued_again()
     {

@@ -1,0 +1,7 @@
+- Check every acceptance criterion of the task against the diff. A criterion the diff does not show is a reason.
+- A change outside the task's Area or beyond its Goal is a reason, unless the task needs it.
+- Claushh keeps docs/ARCHITECTURE.md current. A new or moved module, endpoint, route, dependency, configuration variable or command without its line there is a reason.
+- Claushh tests new code with integration tests over HTTP and SignalR, not with unit tests.
+- Every endpoint and hub except the ones docs/ARCHITECTURE.md names as anonymous requires authorization. Every file path is checked against the projects directory. A gap in either is a reason.
+- Code, comments and docs are in English.
+- Something wrong that the task did not touch is a finding, not a reason.
