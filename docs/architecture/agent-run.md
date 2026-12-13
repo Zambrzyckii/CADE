@@ -135,6 +135,11 @@ A `FixPrompt` adds `{{failure}}` and `{{handoff}}` to the four values of its `Ta
 `RunRequest.Fix` and `RunRequest.Review` carry the input of those kinds, and a request of the kind without its input is a
 bug and throws `InvalidOperationException`.
 
+`RunPreparation` passes the handoff text through `SecretSet.Redact` before it fills `{{handoff}}`, in both prompts. The
+handoff is written by the agent in a sandbox that holds the Claude token, and the prompt reaches the container as an
+argument of `claude -p`, which the host can read. The failure and the diff are not redacted there. They come from the
+check output of a commit that `ScanCommitStep` has scanned, and from the verdict, which `ReviewingStep` redacts.
+
 `Render` makes one pass over the template with a generated regular expression. Text inside a value is never scanned
 again, so a task that contains Angular's `{{title}}` reaches the agent unchanged. `Render` throws
 `InvalidInputException` in two cases, a placeholder in the template without a value and a value whose placeholder is
@@ -488,6 +493,7 @@ The runtime takes its scenarios in order, the last one repeating, and answers a 
 |---|---|
 | `A_fix_run_commits_on_top_of_the_earlier_commit` | the fix run is `Committed`, has kind `Fix` and the id `<task>-<yyyyMMddHHmmss>-fix-1`, its commit has the earlier commit as its only parent, and the git directory of the head run is still there |
 | `A_fix_run_prompt_holds_the_failure_and_the_handoff` | the prompt ends with the failure and the handoff text, and the fix run has its own handoff folder |
+| `Fix_and_review_prompts_hold_the_handoff_without_the_token` | a handoff that holds the Claude token reaches the `-p` argument of the fix and the review run as `***` |
 | `A_review_run_returns_the_verdict_without_a_workspace` | the run is `Reviewed` with the verdict `approve`, the sandbox spec has no workspace and no handoff, no sidecar starts, the command holds `--json-schema` and the review model and limits, and no workspace or git directory exists |
 | `A_review_run_without_a_verdict_is_an_agent_failure` | a session without a verdict ends with `AgentFailed` and the error `the reviewer returned no verdict` |
 | `A_review_run_that_asks_for_changes_returns_that_verdict` | the verdict `request_changes` reaches the telemetry |

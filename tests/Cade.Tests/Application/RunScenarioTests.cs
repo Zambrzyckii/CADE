@@ -344,6 +344,27 @@ public sealed class RunScenarioTests
     }
 
     [Fact]
+    public async Task Fix_and_review_prompts_hold_the_handoff_without_the_token()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Then("review-approve");
+        var first = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+        var handoff = $"env dump {RunScenario.ClaudeToken} end";
+
+        await scenario.RunAsync(scenario.FixRequest(first, "the build failed", handoff), TestContext.Current.CancellationToken);
+        await scenario.RunAsync(
+            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", handoff), TestContext.Current.CancellationToken);
+
+        foreach (var spec in scenario.Sandbox.StartedSpecs.Skip(1))
+        {
+            var arguments = spec.Command.Arguments.ToList();
+            var prompt = arguments[arguments.IndexOf("-p") + 1];
+            Assert.Contains($"env dump {SecretSet.RedactionMarker} end", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain(RunScenario.ClaudeToken, prompt, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task A_review_run_returns_the_verdict_without_a_workspace()
     {
         await using var scenario = RunScenario.InProcess().AgentEditsTheReadme()
