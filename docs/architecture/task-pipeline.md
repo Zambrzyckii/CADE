@@ -58,10 +58,9 @@ The notes reach the pull request body. `PullRequestBody.Build` writes one row `|
 after the row of the cost, so a reader of the pull request sees which checks did not run. The same method writes the
 row `| Runtime | <runtime> |` after the row of the image.
 
-`ImplementStep` catches `InvalidInputException` from the preparation of the run, such as a missing harness file for the
-repository. The run does not exist then, so the step returns a retry with the reason
-`orchestrator error before the agent: <message>` and a delay of 60 seconds. These messages name paths and keys and never
-a secret value.
+`ImplementStep` lets an exception from the preparation of the run, such as a missing harness file for the repository,
+reach the pipeline. The run does not exist then and no agent started, so the pipeline requeues the task with the
+redacted reason `orchestrator error before the agent: <message>` and a delay of 60 seconds, like any other step error.
 
 ### Run step lists
 
@@ -142,7 +141,9 @@ shuts down.
   `attempt cancelled`. The workspace is archived, so the work is not lost.
 - A cancel outside the run, for example between two steps, ends in the same requeue through the
   `OperationCanceledException` handler of the pipeline.
-- Every write after a cancel uses `CancellationToken.None`, so the attempt is still handed back.
+- Every write to the queue uses `CancellationToken.None`. The attempt is still handed back after a cancel, and an
+  outcome the run already settled is written even when the stop arrives after the run finished. A paid run therefore
+  reaches `needs_human` or `verifying` and is never requeued by a stop. Only the step itself observes the token.
 - A `LeaseLostException` from any write ends the attempt. The pipeline returns `null` and writes nothing more, so a
   worker that paused past its lease changes neither the task nor the outbox. The task belongs to the worker that holds
   the newer lease.
@@ -157,7 +158,7 @@ shuts down.
 | The message of an exception holds a secret value | `TaskPipeline` replaces every secret of `ISecretStore.Load` with `***` before it writes the reason or logs it |
 | The secrets cannot be loaded to redact a message | the reason holds only the type name of the exception, so no unredacted text reaches the database |
 | `RunFinalizer` cannot save the run record | the report has no record location and the task goes to `needs_human` with `could not save the run record: <message>`. The git directory is released, and no action is written |
-| The preparation of the run throws `InvalidInputException` | the task is requeued after 60 seconds, and no sandbox starts and no run directory exists |
+| The preparation of the run throws, for example `InvalidInputException` for a missing harness file | the task is requeued after 60 seconds with the redacted message, and no sandbox starts and no run directory exists |
 | The task has a leased state with no step, such as `fixing` | `InvalidOperationException`, handled like any other step error |
 | The lease is lost during a step or a write | `RunAsync` returns `null` and writes nothing |
 
@@ -180,6 +181,8 @@ shuts down.
 | `Error_before_the_agent_requeues_with_a_delay` | a failed workspace creation requeues the task with `available_at` more than 55 seconds ahead and a run row `orchestrator_error` |
 | `Error_before_the_agent_at_the_limit_goes_to_needs_human` | with `max_attempt` 1 the reason ends with `, no attempts left` |
 | `Missing_project_harness_requeues_before_any_sandbox` | an unknown project requeues the task, no sandbox starts and no run directory exists |
+| `Preparation_error_is_redacted_before_it_is_stored` | a preparation error whose message holds the GitHub token requeues the task with `***` in the reason |
+| `Stop_after_the_run_settled_still_writes_the_outcome` | a stop that arrives after the run finished with a failed agent still ends the task in `needs_human` with the agent failure, not in `queued` |
 | `Record_save_failure_after_the_agent_ends_in_needs_human` | a failing record store gives `could not save the run record: disk full`, the pipeline releases the git directory and no action exists |
 | `Step_error_after_the_agent_goes_to_needs_human_without_the_token_and_releases_the_git_directory` | the GitHub token in the message of a failing step is `***` in the reason, and the git directory is released |
 | `Step_error_before_the_agent_requeues` | a failing first step requeues the task with the message |

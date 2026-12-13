@@ -12,8 +12,8 @@ public sealed class TaskPipeline(
     private readonly Dictionary<TaskState, ITaskStep> _steps = steps.ToDictionary(step => step.Handles);
 
     // Runs the attempt until the task leaves the leased states. Returns the state the task was left in, or null when the
-    // lease was lost. Writes after a cancel use CancellationToken.None, because the cancelled attempt must still be
-    // handed back.
+    // lease was lost. Every write to the queue uses CancellationToken.None, because a cancelled attempt must still be
+    // handed back and a settled outcome must never be lost to a stop.
     public async Task<TaskState?> RunAsync(Claim claim, CancellationToken ct)
     {
         var attempt = new Attempt(claim);
@@ -31,7 +31,7 @@ public sealed class TaskPipeline(
                 }
 
                 var actions = result.Next == TaskState.Delivering ? DeliveryActions.For(attempt) : [];
-                await queue.TransitionAsync(attempt.Lease, state, result.Next, result.Reason, actions, ct);
+                await queue.TransitionAsync(attempt.Lease, state, result.Next, result.Reason, actions, CancellationToken.None);
                 state = result.Next;
             }
 

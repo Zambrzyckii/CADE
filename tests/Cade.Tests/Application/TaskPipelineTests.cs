@@ -197,6 +197,38 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
+    public async Task Preparation_error_is_redacted_before_it_is_stored()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(RunScenario.InProcess().AgentEditsTheReadme());
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-redacted", $"test/{RunScenario.GitHubToken}");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Queued, state);
+        var reason = await fixture.Scalar<string>("select status_reason from tasks");
+        Assert.StartsWith("orchestrator error before the agent: ", reason);
+        Assert.Contains("***", reason);
+        Assert.DoesNotContain(RunScenario.GitHubToken, reason);
+    }
+
+    [Fact]
+    public async Task Stop_after_the_run_settled_still_writes_the_outcome()
+    {
+        using var stop = new CancellationTokenSource();
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess().AgentFails(),
+            services => services.Decorate<IRunRecordStore>((_, inner) => new CancellingAfterSaveStore(inner, stop)));
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-stop");
+
+        var state = await fixture.Pipeline.RunAsync(claim, stop.Token);
+
+        Assert.True(stop.IsCancellationRequested);
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal("needs_human", await fixture.Scalar<string>("select status from tasks"));
+        Assert.StartsWith("agent failed", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
     public async Task Record_save_failure_after_the_agent_ends_in_needs_human()
     {
         await using var fixture = await PipelineFixture.CreateAsync(
@@ -250,6 +282,16 @@ public sealed class TaskPipelineTests
 
         Assert.Equal(TaskState.Queued, state);
         Assert.Equal("orchestrator error before the agent: no step can start", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
+    private sealed class CancellingAfterSaveStore(IRunRecordStore inner, CancellationTokenSource stop) : IRunRecordStore
+    {
+        public async Task<string> SaveAsync(RunRecord record, CancellationToken ct)
+        {
+            var location = await inner.SaveAsync(record, ct);
+            await stop.CancelAsync();
+            return location;
+        }
     }
 
     private sealed class FailingAfterSaveStore(IRunRecordStore inner) : IRunRecordStore
