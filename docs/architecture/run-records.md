@@ -21,6 +21,11 @@ facts of a run, `RunFinalizer` in `src/Cade.Application/Runs/` builds the record
 the id with the time that `RunService` reads from its `TimeProvider`. The run id names the workspace directory
 (`StorageLayout.WorkspaceFor`) and the container, `cade-run-<runId>` (`SandboxName.For`).
 
+`RunId.ForVerifier(task, startedAt, sequence)` returns the id of a verifier run, `<taskId>-<UTC yyyyMMddHHmmss>-verify-<sequence>`,
+for example `t1-20261212120000-verify-2`. The sequence starts at 1 and a smaller one throws
+`ArgumentOutOfRangeException`. A verifier run has an id for its network, its containers, its checkout and its run
+directory, and no row in `runs` and no record. See [Verification ladder](verification-ladder.md#verifier-runs).
+
 ### Task file
 
 `TaskFile.Read(path)` in `src/Cade.Worker/CommandLine/TaskFile.cs` reads a task and returns a `TaskSpec` with `Id`,
@@ -249,6 +254,10 @@ store, see below.
 | `stderr.log` | `FileRunOutputStore`, one line per stderr line of the sandbox |
 | `handoff/` | `FileHandoffStore.Create`, a folder that the sandbox sees at `/handoff`. The agent writes `handoff.md` into it, see [Harness](harness.md#the-handoff) |
 
+A verifier run has a directory of the same kind. `VerifierRunner` opens the same output store for the verifier run id, and
+the directory then holds `transcript.jsonl` with the stdout lines of every check, one after the other, and `stderr.log`.
+It holds no `record.json` and no `handoff/`.
+
 `FileRunOutputStore` in `src/Cade.Adapters.Local/Runs/` implements the port `IRunOutputStore`. `AgentRunner` opens one
 `IRunOutput` for the run id and writes every sandbox line to it. The file names are `RunDirectoryLayout.TranscriptFile`
 and `RunDirectoryLayout.StderrFile`, and the directory is `RunDirectoryLayout.DirectoryFor(run)`, which is
@@ -341,6 +350,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Harness_tree_is_unchanged_by_commits_outside_the_harness` | a commit outside `harness/` changes `Repository.Sha` and not `Harness.Sha` |
 | `Dirty_flags_follow_uncommitted_changes` | an untracked file outside the harness makes only `Repository.State` `Dirty`, a change inside makes both `Dirty` |
 | `Run_id_is_task_id_and_utc_timestamp` | the time `2026-12-10T10:09:10+02:00` gives `t1-20261210080910`, so the time is converted to UTC |
+| `Verifier_run_id_carries_its_sequence` | sequence 2 gives `t1-20261212120000-verify-2` and sequence 0 throws `ArgumentOutOfRangeException` |
 | `Success_and_retention_are_opposite` | for each of the seven outcomes, `IsSuccess` is true for `Committed` and `NoChanges` only, and `KeepsWorkspace` is its opposite |
 | `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other six outcomes |
 | `Record_is_written_with_the_documented_field_names` | `record.json` has the 25 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |

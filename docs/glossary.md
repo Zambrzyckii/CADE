@@ -8,6 +8,7 @@
 | Archived workspace | The folder of a run that did not deliver, written to a tar file under `kept/` and then deleted. Replaces "retained workspace" and "kept workspace" |
 | Attempt | One claim of a task by a worker. The number only grows, and idempotency keys contain it |
 | CADE | Controlled Agent Development Engine. The self-hosted harness in this repository that runs Claude Code in Docker sandboxes and turns tasks into pull requests |
+| Check | One command of a project's `verifiers.json` or `architecture` list, with a name and a timeout. `cade-check <name>` runs it |
 | Controller | The main Claude session that executes a plan and hands tasks to implementer and reviewer subagents |
 | Dependency | A task that must be merged before another task may be claimed. The task file lists it in `## Depends on` |
 | Fencing token | The attempt number of a task. Every write by a worker must match it, so a worker whose lease was taken over cannot write |
@@ -25,7 +26,7 @@
 | Reaper | The queue operation that takes back every task whose lease has expired |
 | Repository host | The service that holds the target repository and its pull requests. GitHub today |
 | Run | One end-to-end execution of a task, from the task file to a commit in the orchestrator git directory or to a recorded outcome. The push and the pull request that follow a commit are outbox actions of the task |
-| Run id | The identifier of a run, written `<task-id>-<UTC yyyyMMddHHmmss>` |
+| Run id | The identifier of a run, written `<task-id>-<UTC yyyyMMddHHmmss>`. A verifier run adds `-verify-<n>` |
 | Run record | The stored result of a run, with its outcome and the data needed to reproduce it |
 | Run step | One ordered part of a run after preparation, such as running the agent or making the commit. A step lets the run continue or ends it with an outcome |
 | Sandbox | A disposable container (or pod) in which one agent run works |
@@ -34,4 +35,5 @@
 | Stage 0 | The walking skeleton. One task file goes through a sandbox to a pull request, with no queue and no policy gate |
 | Task file | A Markdown file that describes one task and is the input of stage 0. Its heading becomes the commit title |
 | Task kind | What a task is for, one of `spec`, `feature`, `fix` and `chore`. The task file names it in `## Kind` |
+| Verifier run | One pass of a project's checks against one commit. It has its own checkout, run network and sidecars, and one container per check. It has an id and an output folder and no `runs` row |
 | Workspace | The per-run clone of the target repository at the base commit, on the agent ref. The sandbox works in it |

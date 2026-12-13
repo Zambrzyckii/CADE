@@ -82,4 +82,7 @@ internal static partial class Log
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not record pull request {Number} of task {Task}: {Error}")]
     public static partial void PullRequestObservationFailed(ILogger logger, int number, string task, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not delete the checkout of verifier run {Run}: {Error}")]
+    public static partial void CheckoutDiscardFailed(ILogger logger, string run, string error);
 }

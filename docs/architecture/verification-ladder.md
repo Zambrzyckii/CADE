@@ -16,7 +16,8 @@ The order goes from the checks a machine decides to the check that costs a model
 least come before the checks that cost the most. A change that fails a cheap rung never pays for a later one.
 
 The rungs are built one at a time. At this commit the page covers the files that configure them, which are read before a
-run starts. Nothing evaluates a rung yet.
+run starts, and the verifier run, which executes the checks of the first and the fifth rung in containers. Nothing
+evaluates a rung over that evidence yet.
 
 ## How it works
 
@@ -160,8 +161,48 @@ connection string goes into the variable `CLAUSHH_TEST_DATABASE`.
 The agent runs the checks of `verifiers.json` and `architecture` with `/harness/bin/cade-check`, see
 [Harness](harness.md#cade-check). The script takes everything from `/workspace`, `/harness` and the variable
 `CADE_PROJECT`, and it needs no secret. A verifier container can therefore run the same command on a fresh checkout and
-get the same lines and the same exit code as the agent. `SandboxRole.Verifier` and `SandboxSession` exist for it.
-Nothing starts a verifier container at this commit.
+get the same lines and the same exit code as the agent. `SandboxRole.Verifier` and `SandboxSession` exist for it, and
+`VerifierRunner` starts the containers, see below.
+
+### Verifier runs
+
+`VerifierRunner` in `src/Cade.Application/Verification/` runs the checks of a project against one commit. A caller gives it
+a `VerifierRunRequest` with the task, the head `Workspace` of the attempt, the commit, the `ProjectVerification`, the
+sidecar definitions and a sequence number. It returns a `VerifierRun` with the run id and one `CheckResult` per check.
+
+```mermaid
+sequenceDiagram
+    participant V as VerifierRunner
+    participant W as IWorkspaceStore
+    participant E as RunEnvironment
+    participant S as SandboxSession
+    participant O as IRunOutputStore
+    V->>W: CheckOutAsync(head, commit, run)
+    V->>E: OpenAsync(run, sidecars)
+    V->>O: OpenAsync(run)
+    loop every verifier, then every architecture check
+        V->>S: RunAsync(cade-check name)
+        S-->>V: stdout lines, exit
+    end
+    V->>E: DisposeAsync
+    V->>W: Discard(checkout)
+```
+
+| Part | Rule |
+|---|---|
+| Run id | `RunId.ForVerifier(task id, now, sequence)`, which is `<task id>-<UTC yyyyMMddHHmmss>-verify-<sequence>`. A sequence below 1 throws `ArgumentOutOfRangeException`. The run has no row in `runs` and no `record.json` |
+| Checkout | `IWorkspaceStore.CheckOutAsync` clones the commit from the orchestrator git directory of the head workspace, see [Git delivery](git-delivery.md). The agent's own folder is never read, so a file that the agent left uncommitted is not there |
+| Environment | `RunEnvironment.OpenAsync` creates the run network and starts the sidecars. One environment serves every check of the run |
+| Containers | One container per check, named `cade-run-<run id>-check-<name>` (`SandboxName.ForCheck`), with the role `Verifier`, the checkout at `/workspace`, the harness at `/harness`, the limits of `Cade:Sandbox` and the run network. The command is `/harness/bin/cade-check <name>` and there is no handoff |
+| Environment variables | The variables of the sidecars, such as `CLAUSHH_TEST_DATABASE`, and `CADE_PROJECT`. The `SecretSet` is empty, so a verifier container holds no token |
+| Order | Every check of `verifiers`, then every check of `architecture`. A failed check does not stop the next one |
+| Timeout | `timeoutSeconds` of the check plus `VerifierRunner.ContainerGrace` of 60 s. `cade-check` stops the check first, so the container timeout is only the last resort |
+| Status | Exit code 0 is `Passed`, a stopped container is `TimedOut` and any other exit is `Failed` |
+| Output | Every stdout and stderr line goes to the run output, see [Run records](run-records.md#files-of-a-run). `CheckResult.Output` holds the stdout lines of the check joined with a line feed, and its last 64 KiB when it is longer |
+| Cleanup | The environment is disposed and the checkout is discarded also when a check throws. A failed discard is logged as a warning and not thrown |
+
+`CheckResult` also carries the `CheckRung`, `Verifiers` or `Architecture`, and the exit code, which is `null` for a
+container that was stopped.
 
 ### The diff the reviewer gets
 
@@ -192,6 +233,11 @@ worker fails before the run id exists, and the pipeline queues the task again as
 [Task pipeline](task-pipeline.md#steps). See also
 [Troubleshooting](../operations/troubleshooting.md#a-command-exits-with-3-before-anything-runs).
 
+| Failure of a verifier run | Result |
+|---|---|
+| The checkout, the sidecars or the start of a check container fail | `VerifierRunner.RunAsync` throws the exception after it has removed the containers, the run network and the checkout. No later check runs |
+| The checkout cannot be deleted | A warning is logged. The folder stays until the next startup sweep archives it, see [Worker](worker.md#startup-sweep) |
+
 ## Tests
 
 | Class | Covers |
@@ -201,5 +247,8 @@ worker fails before the run id exists, and the pipeline queues the task again as
 | `ProjectFilesTests` | Reading both files, and every rule above through `GitHarness`, including an unknown key and a `null` entry in lists of both files |
 | `SharedValuesTests` | The Claushh files are valid, its sidecar uses the shared Postgres image and a sidecar variable cannot take the name of an environment variable that `ClaudeCodeCli` sets, the token excluded |
 | `CadeCheckTests` | `cade-check` in a real container, see [Harness](harness.md#cade-check) |
+| `VerifierRunnerTests` | The container of each check, its name, network, role, command and workspace, the environment of a verifier container, the status, exit code and output of each result, the cut of a long output to whole lines within 64 KiB, the cleanup after a failed start and the run directory. They use `ScriptedSandboxRuntime` and need no Docker |
+| `VerifierRunnerDockerTests` | A check that sees the committed file and not the uncommitted one, no container or network left behind, and a check that reaches the sidecar. They carry the Docker trait |
+| `RunIdTests` and `SandboxNameTests` | `Verifier_run_id_carries_its_sequence` and `Check_name_extends_the_run_name` |
 | `RunPreparationTests` | An invalid `verifiers.json` fails before the run exists, and so does a broken template |
 | `QueueCommandLineTests` | `cade enqueue` with an invalid `verifiers.json` exits with 3 |

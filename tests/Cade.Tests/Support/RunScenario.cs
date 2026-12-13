@@ -64,6 +64,11 @@ internal sealed class RunScenario : IAsyncDisposable
         _harnessRepo.Commit("harness/prompts/review.md", SampleRun.ReviewTemplate, "Add review prompt");
         _harnessRepo.Commit("harness/projects/sample/review-skill.md", SampleRun.ReviewSkill, "Add sample review skill");
 
+        if (inDocker)
+        {
+            CommitCadeCheck();
+        }
+
         var secretsFile = Path.Combine(_config.Path, "secrets.env");
         _layout = StorageLayout.Resolve(
             new StorageOptions
@@ -276,6 +281,14 @@ internal sealed class RunScenario : IAsyncDisposable
         using var seed = new Repository(_seed.Path);
         seed.Network.Push(seed.Network.Remotes.Add("scenario", Remote.Path), "refs/heads/main:refs/heads/main");
         _seedPublished = true;
+    }
+
+    private void CommitCadeCheck()
+    {
+        var script = Path.Combine(_harnessRepo.Path, "harness", "bin", "cade-check");
+        Directory.CreateDirectory(Path.GetDirectoryName(script)!);
+        File.Copy(Path.Combine(RepositoryRoot.Path, "harness", "bin", "cade-check"), script);
+        _harnessRepo.Commit("harness/bin/cade-check", File.ReadAllText(script), "Add cade-check");
     }
 
     private ServiceProvider BuildServices()

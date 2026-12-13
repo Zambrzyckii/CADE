@@ -9,6 +9,7 @@ using Cade.Application.Runs.Steps;
 using Cade.Application.Sandbox;
 using Cade.Application.Secrets;
 using Cade.Application.Tasks;
+using Cade.Application.Verification;
 using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Runs;
@@ -44,6 +45,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<SandboxSession>();
         services.AddSingleton<RunEnvironment>();
         services.AddSingleton<AgentRunner>();
+        services.AddSingleton<VerifierRunner>();
         services.AddSingleton<ProvenanceFactory>();
         services.AddSingleton<RunPreparation>();
         services.AddSingleton<RunPipeline>();

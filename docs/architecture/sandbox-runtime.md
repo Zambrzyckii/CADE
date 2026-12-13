@@ -12,8 +12,8 @@ outside it.
 
 The port has a name and ten methods. A container is addressed by its `SandboxName`, which is
 `cade-run-<RunId>` (`SandboxName.Prefix` and `SandboxName.For`) for a sandbox and
-`cade-run-<RunId>-sidecar-<name>` (`SandboxName.ForSidecar`) for a sidecar, so the caller never holds a runtime
-specific handle.
+`cade-run-<RunId>-sidecar-<name>` (`SandboxName.ForSidecar`) for a sidecar and `cade-run-<RunId>-check-<name>`
+(`SandboxName.ForCheck`) for a verifier container, so the caller never holds a runtime specific handle.
 
 | Member | What it does |
 |---|---|
@@ -361,7 +361,8 @@ no Docker.
 
 `tests/Cade.Tests/Application/ImageReferenceTests.cs`, `SandboxNameTests.cs` and
 `tests/Cade.Tests/Domain/WorkspaceLocationTests.cs` cover the value objects of the spec. `Sidecar_name_extends_the_run_name`
-in `SandboxNameTests.cs` pins the name `cade-run-<RunId>-sidecar-<name>`.
+in `SandboxNameTests.cs` pins the name `cade-run-<RunId>-sidecar-<name>` and `Check_name_extends_the_run_name` the name
+`cade-run-<RunId>-check-<name>`.
 
 `tests/Cade.Tests/Adapters/Docker/DockerSandboxRuntimeTests.cs` runs real containers. The class carries
 `[Trait("Category", "Docker")]`, and [Testing](testing.md) says what it needs. It creates one run network in

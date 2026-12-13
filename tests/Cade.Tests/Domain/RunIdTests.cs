@@ -12,4 +12,13 @@ public sealed class RunIdTests
 
         Assert.Equal("t1-20261210080910", RunId.For(TaskId.Parse("t1"), startedAt).Value);
     }
+
+    [Fact]
+    public void Verifier_run_id_carries_its_sequence()
+    {
+        var startedAt = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+
+        Assert.Equal("t1-20261212120000-verify-2", RunId.ForVerifier(TaskId.Parse("t1"), startedAt, 2).Value);
+        Assert.Throws<ArgumentOutOfRangeException>(() => RunId.ForVerifier(TaskId.Parse("t1"), startedAt, 0));
+    }
 }
