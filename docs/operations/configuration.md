@@ -39,9 +39,11 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 The `Cade:Queue` values are explained in [Worker](../architecture/worker.md#configuration).
 
 The section `Logging` is the standard .NET logging configuration. The default level is `Information`, and
-`Microsoft` is `Warning`. `Logging:Console:FormatterOptions:IncludeScopes` is `true`, so every console line shows its log
-scopes. A line written during a task carries the `TaskId` and the `Attempt`, and one written during a run also carries
-the `RunId`. The console writes every level to stderr.
+`Microsoft` is `Warning`. `Logging:Console:FormatterName` is `simple`, and the formatter option `IncludeScopes` is
+`true`, so every console entry shows its log scopes on a line of its own, above the message. Without `FormatterName` the
+console provider reads the older `Logging:Console:IncludeScopes` and ignores the formatter option. An entry written
+during a task carries the scope `Task <task id> attempt <n>`, and one written during a run also carries
+`Run <run id> task <task id>`. The console writes every level to stderr.
 
 ## Configuration sources
 
@@ -241,4 +243,4 @@ A missing file makes every `docker compose up` fail with `env file ... not found
 | `HarnessOptionsTests` | the relative harness path made absolute against a given current directory |
 | `SecretsFileStoreTests` | the file format, the failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
 | `OptionsValidationTests` | one row for each rule of the validation table, which must exit with code 3 and name the key, and the case of several bad values |
-| `CommandLineTests` | the retired-key checks, a value that cannot be converted, a malformed or unreadable `appsettings.json`, the console scopes and the two configuration sources |
+| `CommandLineTests` | the retired-key checks, a value that cannot be converted, a malformed or unreadable `appsettings.json`, the console scopes, printed by the real console logger under the shipped `appsettings.json`, and the two configuration sources |

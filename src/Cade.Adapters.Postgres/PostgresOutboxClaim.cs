@@ -30,8 +30,8 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
         if (action.Payload is PushBranchPayload push)
         {
             await connection.ExecuteAsync(new CommandDefinition(
-                """update tasks set pushed_sha = @commit, updated_at = now() where id = @taskId""",
-                new { commit = push.Commit.Value, taskId = action.TaskId },
+                """update tasks set pushed_sha = @commit, updated_at = now() where id = @taskId and attempt = @attempt""",
+                new { commit = push.Commit.Value, taskId = action.TaskId, attempt = action.Attempt },
                 transaction,
                 cancellationToken: ct));
         }
@@ -42,9 +42,9 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
                 """
                 update tasks
                 set pull_request_number = @number, pull_request_url = @url, merge_state = 'open', updated_at = now()
-                where id = @taskId
+                where id = @taskId and attempt = @attempt
                 """,
-                new { number = pullRequest.Number, url = pullRequest.Url.AbsoluteUri, taskId = action.TaskId },
+                new { number = pullRequest.Number, url = pullRequest.Url.AbsoluteUri, taskId = action.TaskId, attempt = action.Attempt },
                 transaction,
                 cancellationToken: ct));
         }

@@ -61,6 +61,25 @@ public sealed class MergeObserverTests : IAsyncLifetime
             new { id = enqueued.TaskId, sha = PushedSha, number = pullRequest, url = $"https://example.invalid/pr/{pullRequest}" });
     }
 
+    private async Task<string?> Scalar(string sql, object? parameters = null)
+    {
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        return await connection.ExecuteScalarAsync<string>(sql, parameters);
+    }
+
+    private async Task QueuedAsync(string slug, string dependsOn)
+    {
+        await _queue.EnqueueAsync(
+            new NewTask(
+                TaskSource.File,
+                slug,
+                TaskSpec.Parse(TaskId.Parse(slug), TaskFile + $"\n## Depends on\n- {dependsOn}\n", slug),
+                Repository,
+                BranchName.Parse("main"),
+                0),
+            Ct);
+    }
+
     private async Task<string?> MergeStateOf(string slug)
     {
         await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
@@ -101,6 +120,40 @@ public sealed class MergeObserverTests : IAsyncLifetime
         Assert.Contains("task-a", failure.Message);
         Assert.Contains(SecretSet.RedactionMarker, failure.Message);
         Assert.DoesNotContain(Token, failure.Message);
+    }
+
+    [Fact]
+    public async Task Pass_without_open_deliveries_still_parks_tasks_blocked_by_a_closed_dependency()
+    {
+        await DeliveredAsync("task-a", 1);
+        _host.SetState(1, new PullRequestState(PullRequestStatus.Closed, CommitId.Parse(PushedSha), Changed));
+        await _observer.ObserveOnceAsync(Ct);
+        await QueuedAsync("task-b", "task-a");
+
+        var recorded = await _observer.ObserveOnceAsync(Ct);
+
+        Assert.Equal(0, recorded);
+        Assert.Equal("needs_human", await Scalar("select status from tasks where slug = 'task-b'"));
+        Assert.Equal(
+            "dependency task-a was closed without merge", await Scalar("select status_reason from tasks where slug = 'task-b'"));
+        var entry = Assert.Single(
+            _logger.Entries, entry => entry.Message.Contains("task-b", StringComparison.Ordinal));
+        Assert.Contains("task-a", entry.Message);
+    }
+
+    [Fact]
+    public async Task Retried_dependent_of_a_closed_task_is_parked_on_the_next_pass()
+    {
+        await DeliveredAsync("task-a", 1);
+        await QueuedAsync("task-b", "task-a");
+        _host.SetState(1, new PullRequestState(PullRequestStatus.Closed, CommitId.Parse(PushedSha), Changed));
+        await _observer.ObserveOnceAsync(Ct);
+        await _queue.RetryAsync(TaskId.Parse("task-b"), Ct);
+        Assert.Equal("queued", await Scalar("select status from tasks where slug = 'task-b'"));
+
+        await _observer.ObserveOnceAsync(Ct);
+
+        Assert.Equal("needs_human", await Scalar("select status from tasks where slug = 'task-b'"));
     }
 
     private sealed class SecretStore(SecretSet secrets) : ISecretStore

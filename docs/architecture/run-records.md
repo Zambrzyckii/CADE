@@ -36,6 +36,9 @@ text. A broken rule throws `InvalidInputException` with the message `Task file '
 | `Parent` | The task id on the first non-empty line of the optional section `## Parent`, or none |
 | `DependsOn` | The task ids of the optional section `## Depends on`, one `- <task id>` line each, in file order. See [Task states](task-states.md#task-file-sections) |
 
+A `## ` heading matches without regard to case and ignores whitespace at its end, so `## Depends On` and a `## Depends on`
+heading with spaces after it are the same heading as `## Depends on`. The values below a heading are case sensitive.
+
 `TaskId` tests one character at a time and not with a regular expression that ends in `$`, which also matches before a
 trailing newline. A task id with a trailing newline is therefore refused. The id becomes part of the branch name and
 the run id, and a line break there would end up in a git refspec and in a path.

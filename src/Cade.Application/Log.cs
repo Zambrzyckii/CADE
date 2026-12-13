@@ -6,6 +6,17 @@ namespace Cade.Application;
 
 internal static partial class Log
 {
+    private static readonly Func<ILogger, string, int, IDisposable?> AttemptScopeDefinition =
+        LoggerMessage.DefineScope<string, int>("Task {TaskId} attempt {Attempt}");
+
+    private static readonly Func<ILogger, string, string, IDisposable?> RunScopeDefinition =
+        LoggerMessage.DefineScope<string, string>("Run {RunId} task {TaskId}");
+
+    public static IDisposable? AttemptScope(ILogger logger, string taskId, int attempt) =>
+        AttemptScopeDefinition(logger, taskId, attempt);
+
+    public static IDisposable? RunScope(ILogger logger, string runId, string taskId) => RunScopeDefinition(logger, runId, taskId);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Step {Step} started")]
     public static partial void StepStarted(ILogger logger, string step);
 

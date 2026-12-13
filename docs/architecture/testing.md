@@ -290,7 +290,7 @@ against the real container.
 `PipelineFixture` in `tests/Cade.Tests/Support/PipelineFixture.cs` is built on `RunScenario`. `CreateAsync(scenario)`
 creates a test database and calls `ConfigureServices`, so the scenario also composes `AddPostgres` over the test data
 source. `PostgresRunRecordStore` then decorates the record store of the scenario and every run writes its `runs` row.
-`AddCadeApplication` already registers `PostgresTaskQueue` through `AddPostgres`, `TaskPipeline` and the task steps, so
+`AddPostgres` registers `PostgresTaskQueue`, and `AddCadeApplication` registers `TaskPipeline` and the task steps, so
 the fixture registers none of them. The scenario itself never composes Postgres, so `RunScenarioTests` stay
 database-free.
 

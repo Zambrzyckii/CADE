@@ -28,6 +28,7 @@ A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval
 | `StateOfAsync` | reads the state of a task by its id |
 | `OpenDeliveriesAsync` | lists the tasks whose pull request is open |
 | `RecordPullRequestStateAsync` | records that a pull request was merged or closed |
+| `ParkBlockedTasksAsync` | moves every queued task with a closed dependency to `needs_human` |
 
 ### Enqueue
 
@@ -181,7 +182,7 @@ answers, see [Setup](../operations/setup.md#retry-a-task).
 ### Dependencies and merges
 
 A task waits until every task it depends on is merged. The merge observer reads the pull requests from GitHub and
-records what it finds through two queue operations, see [Worker](worker.md#merge-observer).
+records what it finds through three queue operations, see [Worker](worker.md#merge-observer).
 
 `OpenDeliveriesAsync` returns one `OpenDelivery` for each task whose `merge_state` is `open`, oldest first. The outbox
 sets that state when it opens the pull request, see [Outbox](outbox.md). An `OpenDelivery` holds the row id, the task
@@ -213,8 +214,20 @@ states carry no signal. The state of the task itself stays `delivered`. Only `me
 
 A merge needs no further write for its dependents. `ClaimAsync` reads `merge_state` of the dependencies, so the next
 claim after the merge can take a dependent. A close is different, because a dependent can never become claimable, and
-the owner must hear of it. Only the direct dependents move. A task that depends on a moved task stays `queued`, and
-`ClaimAsync` skips it because its dependency is not merged. A dependent that is not `queued` is left alone.
+the owner must hear of it. Step 4 above does that only for the tasks that are `queued` at the moment of the close. It
+misses a dependent that `cade retry` queues again later, and a task that is enqueued after the close and names the closed
+task. Both would wait in `queued` with no reason, because `ClaimAsync` skips them.
+
+`ParkBlockedTasksAsync` closes that gap. The merge observer calls it on every pass, also when no delivery is open. In one
+statement it moves every `queued` task that has a dependency with `merge_state` `closed` to `needs_human`, with the
+reason `dependency <task id> was closed without merge` naming one such dependency. `TaskTransitions.Ensure` checks the move
+first. The method returns one `BlockedTask` for each moved task, with the task and the dependency. A retried dependent is
+therefore back in `needs_human` at the next pass, within `MergePollSeconds`.
+
+Only the direct dependents move. A task that depends on a moved task stays `queued`, because the moved task has no
+`merge_state` of `closed`, and `ClaimAsync` skips it because its dependency is not merged. A dependent that is not `queued`
+is left alone. A pull request that is reopened after its close was recorded is not observed again, because
+`OpenDeliveriesAsync` reads only tasks whose `merge_state` is `open` and a recorded state is never overwritten.
 
 ### Mirror lock
 
@@ -264,7 +277,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | Class | What it covers |
 |---|---|
 | `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the reaper, retry and the database accepting every state name |
-| `MergeStateTests` | a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one that sends its queued dependents to `needs_human`, an open state that changes nothing, a second state that leaves the first, and the list of open deliveries |
+| `MergeStateTests` | a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one that sends its queued dependents to `needs_human`, a retried dependent and a task enqueued after the close that `ParkBlockedTasksAsync` sends to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, and the list of open deliveries |
 | `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |
 | `MirrorLockedWorkspaceStoreTests` | `CreateAsync` runs inside the lock, the lock is released when it throws, and `Retain`, `Discard`, `Release` and `Sweep` skip the lock |
 | `DecorationExtensionsTests` | a decorator over a type registration and over a factory registration, and the error for a missing registration |

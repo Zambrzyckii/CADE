@@ -268,7 +268,7 @@ configuration is read, so a usage error always wins. `RunCommandAsync` does thes
 
 The exit codes are the members of the internal enum `ExitCode`. Logs go to stderr at every level, so stdout holds only
 the lines of `enqueue` and `retry`. The levels come from the `Logging` section, and the console formatter includes the
-log scopes, so a line shows the `RunId` and the `TaskId`.
+log scopes, so a line shows the task, the attempt and during a run the run id.
 
 ## Failure modes
 

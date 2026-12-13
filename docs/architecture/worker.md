@@ -51,7 +51,7 @@ call of `QueueWorker.RunSlotAsync(slot, stopping)` and repeats these actions unt
 
 1. It calls `ITaskQueue.ClaimAsync` with the owner `<machine>:<pid>:<slot>` and a lease of `LeaseSeconds`.
 2. When no task is claimable, it waits `PollSeconds` and tries again.
-3. For a claim, it opens a log scope with `TaskId` and `Attempt` and starts a `LeaseKeeper`.
+3. For a claim, it opens the log scope `Task <task id> attempt <n>` and starts a `LeaseKeeper`.
 4. It runs `TaskPipeline.RunAsync` with the token of the keeper and logs the state the task was left in, or a lost lease.
 5. It claims the next task at once.
 
@@ -65,8 +65,9 @@ another reason, such as a database error, is logged as a warning and tried again
 held until it expires.
 
 A stop cancels the token of every attempt. The pipeline hands the task back as `queued` with the reason
-`attempt cancelled`, unless the run had already settled an outcome, which is written as usual. Every slot returns once
-its attempt is handed back.
+`attempt cancelled`, unless the run had already settled an outcome, which is written as usual. The claim raised the
+attempt count, so a stop uses one of the three attempts, and the third stop sends the task to `needs_human`. Every slot
+returns once its attempt is handed back.
 
 An exception that leaves an attempt is logged as `Queue slot <n> failed and goes on`, and the slot waits `PollSeconds`
 before it claims again, so one failing task does not stop the worker or spin it.
@@ -89,15 +90,19 @@ handlers allow, see [Outbox](outbox.md).
 
 `MergeObserverService` calls `MergeObserver.ObserveOnceAsync` every `MergePollSeconds`. A pass does these steps.
 
-1. It reads `ITaskQueue.OpenDeliveriesAsync`, the tasks whose pull request is open. With none, the pass ends without
-   loading the secrets.
+1. It reads `ITaskQueue.OpenDeliveriesAsync`, the tasks whose pull request is open. With none, the pass skips steps 2
+   and 3 and does not load the secrets.
 2. For each delivery it asks `IRepositoryHost.GetPullRequestStateAsync` for the state of the pull request. The GitHub
    adapter reads the pull request with Octokit. It returns `Merged` when GitHub says it is merged, `Closed` when it is
    closed without a merge, and `Open` otherwise.
 3. For `Merged` and `Closed` it calls `ITaskQueue.RecordPullRequestStateAsync` and logs one line. For each dependent
    that the close sent to `needs_human` it logs a line too. `Open` changes nothing, and the next pass asks again.
+4. It calls `ITaskQueue.ParkBlockedTasksAsync`, also when no delivery is open, and logs a line for every task that
+   it moves to `needs_human` because a task it depends on has a pull request closed without merge. This catches a
+   dependent that `cade retry` queued again or that was enqueued after the close was recorded.
 
-The pass returns the number of deliveries recorded as merged or closed. A failure for one delivery, such as a network
+The pass returns the number of deliveries recorded as merged or closed. A pull request that is reopened after its close
+was recorded is not observed again, because only tasks whose `merge_state` is `open` are read. A failure for one delivery, such as a network
 error or a missing pull request, is logged as a warning with the secrets redacted and without the exception object. The
 pass goes on with the next delivery, and the failed one is tried again at the next pass. A failure outside a delivery,
 such as unreadable secrets or an unreachable database, ends the pass. The service logs it as
@@ -149,12 +154,12 @@ makes it independent of the run length, so a dead worker is noticed within about
 
 | Situation | What happens |
 |---|---|
-| The worker is killed with `kill -9` | Its sandbox keeps running and its lease runs out. A reaper, in this or another process, returns the task to `queued`, or to `needs_human` after the last attempt. The next worker start removes the orphan sandbox and archives the leftover workspace |
+| The worker is killed with `kill -9` | Its sandbox keeps running and its lease runs out. A reaper, in this or another process, returns the task to `queued`, or to `needs_human` after the last attempt. The next worker start removes the orphan sandbox and archives the leftover workspace. `<DataRoot>/runs/<run id>/` keeps `transcript.jsonl` and `stderr.log` and has no `record.json` and no `runs` row |
 | Postgres is not reachable at start | The migration fails before the host starts, so no loop and no sweep runs. Npgsql's error is not a `CadeException`, so the command prints its message, logs the stack trace through `Log.CommandFailed` and exits with 3 |
-| Docker is not reachable at start, or a sandbox cannot be removed | The sweep throws and `QueueWorkerService` records the exception in `WorkerFailure`, which ends the wait of `WorkerCommand`. No slot has claimed anything. The command rethrows the exception, prints its message as one line and exits with 3 when it is a `CadeException`, and otherwise logs it through `Log.CommandFailed` and exits with 3. A cancel that is not a stop, such as a timeout of the Docker client, fails the worker the same way. Ctrl+C or SIGTERM during the sweep is not a failure, and the command exits with 0 |
+| Docker is not reachable at start, or a sandbox cannot be removed | The sweep throws and `QueueWorkerService` records the exception in `WorkerFailure`, which ends the wait of `WorkerCommand`. No slot has claimed anything. The command rethrows the exception and prints its message as one line. It exits with 3, and it also logs the exception through `Log.CommandFailed` when it is not a `CadeException`. A cancel that is not a stop, such as a timeout of the Docker client, fails the worker the same way. Ctrl+C or SIGTERM during the sweep is not a failure, and the command exits with 0 |
 | A worker pauses past its lease and another worker takes the task | The next renewal throws `LeaseLostException`, the keeper cancels its token and sets `Lost`, and the pipeline writes nothing more |
 | A renewal fails for a reason other than a lost lease | A warning is logged and the next tick retries. If the database stays away past the lease, the task is reaped and the next renewal finds the lease lost |
-| The host stops while a task runs | The attempt is cancelled and the task returns to `queued` with its attempt count kept, unless the run had settled an outcome. The host waits up to 60 seconds |
+| The host stops while a task runs | The attempt is cancelled and the task returns to `queued`, unless the run had settled an outcome. The claim already raised the attempt count, so a stop counts as one of the three attempts. Three stops during runs leave the task in `needs_human` with `attempt cancelled, no attempts left`, and `cade retry` grants three more. The host waits up to 60 seconds |
 | An attempt throws out of the pipeline | The error is logged with its stack and the slot waits `PollSeconds` before it claims again |
 | The reaper or the outbox loop throws | The error is logged and the loop goes on after `PollSeconds` |
 | GitHub cannot be reached, or refuses a read, for one pull request | The merge observer logs a warning for that delivery, records the others and tries the failed one at the next pass |

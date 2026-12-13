@@ -174,6 +174,33 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Completed_action_of_an_older_attempt_leaves_the_task_columns_alone()
+    {
+        await DeliveringTaskAsync(PushAction(), PullRequestAction());
+        var push = new FakeHandler(
+            OutboxActionType.PushBranch,
+            async (_, _) =>
+            {
+                await Execute("update tasks set attempt = attempt + 1");
+                return OutboxResult.None;
+            });
+        var pullRequest = new FakeHandler(
+            OutboxActionType.OpenPullRequest,
+            (_, _) => Task.FromResult(new OutboxResult(SeventhPullRequest)));
+        var dispatcher = DispatcherWith(push, pullRequest);
+
+        await dispatcher.DispatchOnceAsync(Ct);
+        await dispatcher.DispatchOnceAsync(Ct);
+
+        Assert.Equal("done", await ActionStatus(1));
+        Assert.Equal("done", await ActionStatus(2));
+        Assert.Null(await Scalar<string>("select pushed_sha from tasks"));
+        Assert.Null(await Scalar<int?>("select pull_request_number from tasks"));
+        Assert.Null(await Scalar<string>("select merge_state from tasks"));
+        Assert.Equal("delivering", await TaskStatus());
+    }
+
+    [Fact]
     public async Task Delivered_task_releases_its_git_directory()
     {
         await DeliveringTaskAsync(PushAction("/data/workspaces/sample-run"), PullRequestAction());

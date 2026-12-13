@@ -227,7 +227,9 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   starts after the cancel, and the agent stops. The mirror fetch and the clone observe the cancel while
   data is transferred, and each checks it before it starts. A cancel before the run id exists leaves no record, and the
   task is queued again the same way.
-- Fix: none is needed for the run. The next worker claims the task again, and the attempt count is kept.
+- A stop counts as an attempt, because the claim raised the attempt count before the stop. Three stops during runs leave
+  the task in `needs_human` with the reason `attempt cancelled, no attempts left`, and `cade retry` grants three more.
+- Fix: none is needed for the run. The next worker claims the task again.
 - A worker that a script starts in the background with `cmd &` ignores SIGINT and SIGQUIT, because a non-interactive
   shell starts such a command with both signals ignored. Stop that worker with SIGTERM (`kill <pid>`) to get the
   `Cancelled` record. SIGKILL leaves the container running until the next worker starts, see
@@ -236,8 +238,9 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 ### A task is in `needs_human` because the run record was not saved
 
 - Symptom: the task is in `needs_human` and `tasks.status_reason` reads `could not save the run record: <message>`.
-  `record.json` is missing and there is no row in `runs`.
-- Cause: the failed write of the record after the run (`IRunRecordStore.SaveAsync`). A container may have run.
+  There is no row in `runs`, and `record.json` exists unless the write of the file itself failed.
+- Cause: the failed write of the record after the run (`IRunRecordStore.SaveAsync`). `PostgresRunRecordStore` writes
+  `record.json` first and the `runs` row second. A container may have run.
   `RunFinalizer` caught the exception, and `ImplementOutcomes` sends a report without a record location to `needs_human`.
 - Fix: check that the data root is writable and that the database is up. A `Committed` run has no workspace, because
   `RunFinalizer` deletes it before `IRunRecordStore.SaveAsync` runs, unless the delete failed, and the pipeline releases

@@ -164,6 +164,57 @@ public sealed class MergeStateTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Retried_dependent_of_a_closed_task_goes_back_to_needs_human()
+    {
+        var a = await DeliveredAsync("task-a", 1);
+        await QueuedAsync("task-b", "task-a");
+        await _queue.RecordPullRequestStateAsync(a, Closed(), Ct);
+        await _queue.RetryAsync(TaskId.Parse("task-b"), Ct);
+        Assert.Equal("queued", await Scalar<string>("select status from tasks where slug = 'task-b'"));
+
+        var parked = await _queue.ParkBlockedTasksAsync(Ct);
+
+        var blocked = Assert.Single(parked);
+        Assert.Equal("task-b", blocked.Task.Value);
+        Assert.Equal("task-a", blocked.Dependency.Value);
+        Assert.Equal("needs_human", await Scalar<string>("select status from tasks where slug = 'task-b'"));
+        Assert.Equal(
+            "dependency task-a was closed without merge",
+            await Scalar<string>("select status_reason from tasks where slug = 'task-b'"));
+    }
+
+    [Fact]
+    public async Task Task_enqueued_after_its_dependency_closed_goes_to_needs_human()
+    {
+        var a = await DeliveredAsync("task-a", 1);
+        await _queue.RecordPullRequestStateAsync(a, Closed(), Ct);
+        await QueuedAsync("task-b", "task-a");
+        await QueuedAsync("task-c");
+
+        var parked = await _queue.ParkBlockedTasksAsync(Ct);
+
+        Assert.Equal(["task-b"], parked.Select(task => task.Task.Value));
+        Assert.Equal("needs_human", await Scalar<string>("select status from tasks where slug = 'task-b'"));
+        Assert.Equal("queued", await Scalar<string>("select status from tasks where slug = 'task-c'"));
+    }
+
+    [Fact]
+    public async Task Parking_leaves_tasks_without_a_closed_dependency_alone()
+    {
+        await DeliveredAsync("task-a", 1);
+        var merged = await DeliveredAsync("task-m", 2);
+        await _queue.RecordPullRequestStateAsync(merged, Merged(), Ct);
+        await QueuedAsync("task-b", "task-a");
+        await QueuedAsync("task-c", "task-m");
+
+        var parked = await _queue.ParkBlockedTasksAsync(Ct);
+
+        Assert.Empty(parked);
+        Assert.Equal("queued", await Scalar<string>("select status from tasks where slug = 'task-b'"));
+        Assert.Equal("queued", await Scalar<string>("select status from tasks where slug = 'task-c'"));
+    }
+
+    [Fact]
     public async Task Open_state_changes_nothing()
     {
         var id = await DeliveredAsync("sample", 1);

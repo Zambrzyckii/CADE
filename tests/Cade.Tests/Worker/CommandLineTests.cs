@@ -1,6 +1,11 @@
 using System.Runtime.Versioning;
 using System.Text.Json;
 using Cade.Application.Ports;
+using Cade.Application.Queue;
+using Cade.Application.Runs;
+using Cade.Application.Tasks;
+using Cade.Domain.Repositories;
+using Cade.Domain.Tasks;
 using Cade.Worker.CommandLine;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.EnvironmentVariables;
@@ -14,6 +19,7 @@ using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Options;
+using ApplicationLog = Cade.Application.Log;
 
 namespace Cade.Tests.Worker;
 
@@ -233,21 +239,54 @@ public sealed class CommandLineTests : IDisposable
     }
 
     [Fact]
-    public void Console_logging_includes_scopes()
+    public async Task Console_logging_includes_scopes()
     {
-        var shipped = File.ReadAllText(Path.Combine(RepositoryRoot.Path, "src", "Cade.Worker", "appsettings.json"));
-        using (var document = JsonDocument.Parse(shipped))
+        _fixture.WriteAppsettings(File.ReadAllText(Path.Combine(RepositoryRoot.Path, "src", "Cade.Worker", "appsettings.json")));
+        var spec = TaskSpec.Parse(TaskId.Parse("scope-task"), "# Add a scope\n\n## Goal\nShow it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "scope-task");
+        var queue = new SingleClaimQueue(new Claim(
+            new QueuedTask(7, spec, RepositoryId.Parse("test/sample"), BranchName.Parse("main")), new Lease(7, 2, "scope-test")));
+        var console = new StringWriter();
+        var original = Console.Error;
+        Console.SetError(console);
+        try
         {
-            Assert.True(document.RootElement.GetProperty("Logging").GetProperty("Console").GetProperty("FormatterOptions")
-                .GetProperty("IncludeScopes").GetBoolean());
+            using (var host = _fixture.Build(
+                _fixture.ValidArguments,
+                new CommandOutput(TextWriter.Null, TextWriter.Null),
+                services =>
+                {
+                    services.RemoveAll<ITaskQueue>().AddSingleton<ITaskQueue>(queue);
+                    services.RemoveAll<ITaskStep>().AddSingleton<ITaskStep>(new EndingStep());
+                }))
+            {
+                using var stopping = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+                var slot = host.Services.GetRequiredService<QueueWorker>().RunSlotAsync(1, stopping.Token);
+                await queue.Drained.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                await stopping.CancelAsync();
+                await slot;
+                var runLogger = host.Services.GetRequiredService<ILogger<RunService>>();
+                using (ApplicationLog.RunScope(runLogger, "scope-task-1", "scope-task"))
+                {
+                    ApplicationLog.AttemptEnded(runLogger, "the run scope");
+                }
+            }
+        }
+        finally
+        {
+            Console.SetError(original);
         }
 
-        _fixture.WriteAppsettings(shipped);
-        using var host = _fixture.Build(_fixture.ValidArguments, new CommandOutput(TextWriter.Null, TextWriter.Null));
+        var lines = console.ToString().Split('\n').Select(text => text.Trim()).ToList();
+        Assert.Equal("=> Task scope-task attempt 2", lines[lines.IndexOf("Attempt ended in NeedsHuman") - 1]);
+        Assert.Equal("=> Run scope-task-1 task scope-task", lines[lines.IndexOf("Attempt ended in the run scope") - 1]);
+    }
 
-        var formatter = host.Services.GetRequiredService<IOptionsMonitor<SimpleConsoleFormatterOptions>>().CurrentValue;
+    private sealed class EndingStep : ITaskStep
+    {
+        public TaskState Handles => TaskState.Running;
 
-        Assert.True(formatter.IncludeScopes);
+        public Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct) =>
+            Task.FromResult(TaskStepResult.To(TaskState.NeedsHuman, "scope test"));
     }
 
     [Fact]

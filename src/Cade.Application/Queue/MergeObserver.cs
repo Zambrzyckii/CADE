@@ -8,6 +8,17 @@ public sealed class MergeObserver(ITaskQueue queue, IRepositoryHost host, ISecre
 {
     public async Task<int> ObserveOnceAsync(CancellationToken ct)
     {
+        var recorded = await ObserveDeliveriesAsync(ct);
+        foreach (var blocked in await queue.ParkBlockedTasksAsync(ct))
+        {
+            Log.DependentNeedsHuman(logger, blocked.Task.Value, blocked.Dependency.Value);
+        }
+
+        return recorded;
+    }
+
+    private async Task<int> ObserveDeliveriesAsync(CancellationToken ct)
+    {
         var deliveries = await queue.OpenDeliveriesAsync(ct);
         if (deliveries.Count == 0)
         {

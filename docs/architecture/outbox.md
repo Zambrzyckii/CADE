@@ -135,8 +135,9 @@ sequenceDiagram
 | `OpenPullRequest` | `tasks.pull_request_number`, `tasks.pull_request_url` and `tasks.merge_state` `open`. A handler result without a pull request throws `InvalidOperationException` and rolls the claim back |
 | last pending action of a `delivering` task | `tasks.status` becomes `delivered`, and `CompleteAsync` returns the push payloads of the attempt that are `done` so the dispatcher can release their git directories |
 
-The task is matched by its id, the attempt of the action and the status `delivering`. It is not matched by a lease,
-because no worker holds a lease in `delivering`. `PostgresTaskQueue.TransitionAsync` is not used for these moves.
+The task is matched by its id and the attempt of the action, so an action of an older attempt changes no column of a task
+that has moved on. The move to `delivered` also needs the status `delivering`. It is not matched by a lease, because no
+worker holds a lease in `delivering`. `PostgresTaskQueue.TransitionAsync` is not used for these moves.
 
 `IOutboxStore.WorkspacesInUseAsync` returns the workspace locations of the `push_branch` actions of tasks in
 `delivering` or `needs_human`. A task in those states may still need its git directory, so a caller of
@@ -198,7 +199,7 @@ with the reason `outbox action <key name> failed: <error>`. A task in another st
 | `OutboxKeysTests` | the key with and without a purpose, the refusal of an invalid purpose, and the marker text |
 | `OutboxPayloadCodecTests` | the round trip of a push, a pull request and a comment payload, a tampered branch, a missing field, a `null` document and an unknown payload type |
 | `NamesTests` | the round trip and the spelling of the outbox type names |
-| `OutboxDispatcherTests` | against `cade-postgres` with the Postgres trait. A pending action runs once and is marked done, a later action waits for the earlier one, the last action delivers the task and records the pull request and the pushed sha, the git directory is released, a failure backs off, the fifth failure fails the task and skips the rest, a missing handler and an unreadable payload fail at once, an error text and the log never hold a token, a crash after the GitHub call does not repeat the side effect, two dispatchers never run the same action, a cancelled dispatch counts no attempt, and the workspaces in use are those of `delivering` and `needs_human` tasks |
+| `OutboxDispatcherTests` | against `cade-postgres` with the Postgres trait. A pending action runs once and is marked done, a later action waits for the earlier one, the last action delivers the task and records the pull request and the pushed sha, an action of an older attempt that changes no column of the task, the git directory is released, a failure backs off, the fifth failure fails the task and skips the rest, a missing handler and an unreadable payload fail at once, an error text and the log never hold a token, a crash after the GitHub call does not repeat the side effect, two dispatchers never run the same action, a cancelled dispatch counts no attempt, and the workspaces in use are those of `delivering` and `needs_human` tasks |
 | `OutboxRetryPolicyTests` | the backoff of 10, 20, 40 and 80 seconds and no retry after the fifth failure |
 | `PushBranchHandlerTests` | the handler pushes the commit of the payload to a bare remote, and refuses a workspace outside the data root without pushing |
 | `PullRequestPublisherTests` | the first publish creates the pull request, a second publish with another body updates the body instead of creating one, and the same body is not updated again |

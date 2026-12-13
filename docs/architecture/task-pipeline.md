@@ -144,7 +144,7 @@ shuts down or when the keeper finds the lease lost.
   `OperationCanceledException` handler of the pipeline.
 - Every write to the queue uses `CancellationToken.None`. The attempt is still handed back after a cancel, and an
   outcome the run already settled is written even when the stop arrives after the run finished. A paid run therefore
-  reaches `needs_human` or `verifying` and is never requeued by a stop. Only the step itself observes the token.
+  reaches `needs_human` or `verifying`, and a run that already settled is never requeued by a stop. Only the step itself observes the token.
 - A `LeaseLostException` from any write ends the attempt. The pipeline returns `null` and writes nothing more, so a
   worker that paused past its lease changes neither the task nor the outbox. The task belongs to the worker that holds
   the newer lease.

@@ -45,4 +45,8 @@ public interface ITaskQueue
     // head equals pushed_sha, merged_after_changes when it differs, closed when the pull request closed, and decided_at.
     // Closed also moves every queued task that depends on this one to needs_human. Returns the ids of the moved tasks.
     Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(long taskId, PullRequestState state, CancellationToken ct);
+
+    // Moves every queued task that has a dependency whose pull request was closed to needs_human, with the reason naming
+    // that dependency. It catches a task that was retried or enqueued after the close was recorded. Returns the moved tasks.
+    Task<IReadOnlyList<BlockedTask>> ParkBlockedTasksAsync(CancellationToken ct);
 }

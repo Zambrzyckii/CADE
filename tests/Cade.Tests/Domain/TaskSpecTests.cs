@@ -125,6 +125,38 @@ public sealed class TaskSpecTests
         Assert.Contains("a task cannot depend on itself", ex.Message);
     }
 
+    [Theory]
+    [InlineData("## Depends On")]
+    [InlineData("## depends on")]
+    [InlineData("## Depends on ")]
+    [InlineData("## Depends On\t")]
+    public void Dependencies_heading_ignores_case_and_trailing_whitespace(string heading)
+    {
+        var spec = TaskSpec.Parse(Id, With($"## Kind\nfix\n\n{heading}\n- b-task\n"), Source);
+
+        Assert.Equal([TaskId.Parse("b-task")], spec.DependsOn);
+    }
+
+    [Theory]
+    [InlineData("## PARENT")]
+    [InlineData("## Parent ")]
+    public void Parent_heading_ignores_case_and_trailing_whitespace(string heading)
+    {
+        var spec = TaskSpec.Parse(Id, With($"## Kind\nfix\n\n{heading}\np1\n"), Source);
+
+        Assert.Equal(TaskId.Parse("p1"), spec.Parent);
+    }
+
+    [Theory]
+    [InlineData("## kind ")]
+    [InlineData("## KIND")]
+    public void Required_heading_ignores_case_and_trailing_whitespace(string heading)
+    {
+        var spec = TaskSpec.Parse(Id, With($"{heading}\nfix\n"), Source);
+
+        Assert.Equal(TaskKind.Fix, spec.Kind);
+    }
+
     [Fact]
     public void Parent_is_read_and_cannot_be_a_dependency()
     {

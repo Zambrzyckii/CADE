@@ -315,6 +315,27 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         return moved;
     }
 
+    public async Task<IReadOnlyList<BlockedTask>> ParkBlockedTasksAsync(CancellationToken ct)
+    {
+        TaskTransitions.Ensure(TaskState.Queued, TaskState.NeedsHuman);
+        await using var connection = await db.OpenConnectionAsync(ct);
+        var rows = await connection.QueryAsync<BlockedRow>(new CommandDefinition(
+            """
+            update tasks t
+            set status = 'needs_human', status_reason = 'dependency ' || b.slug || ' was closed without merge', updated_at = now()
+            from (
+                select distinct on (d.task_id) d.task_id, p.slug
+                from task_dependencies d join tasks p on p.id = d.depends_on_id
+                where p.merge_state = @closed
+                order by d.task_id, p.id) b
+            where t.id = b.task_id and t.status = 'queued'
+            returning t.slug as task_slug, b.slug as dependency_slug
+            """,
+            new { closed = PullRequestStatusNames.ToDb(PullRequestStatus.Closed) },
+            cancellationToken: ct));
+        return [.. rows.Select(row => new BlockedTask(TaskId.Parse(row.TaskSlug), TaskId.Parse(row.DependencySlug)))];
+    }
+
     private static async Task LinkAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, long id, TaskSpec spec, CancellationToken ct)
     {
@@ -407,6 +428,13 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         public string Slug { get; set; } = "";
 
         public string? PushedSha { get; set; }
+    }
+
+    private sealed class BlockedRow
+    {
+        public string TaskSlug { get; set; } = "";
+
+        public string DependencySlug { get; set; } = "";
     }
 
     private sealed class ReapedRow

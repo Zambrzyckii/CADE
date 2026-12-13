@@ -84,7 +84,7 @@ Each state is left by the parts that the table names, see [Worker](worker.md).
 
 | State | Moved out by |
 |---|---|
-| `queued` | a queue slot of the worker, whose claim moves the task to `running`, and the merge observer, which moves a task to `needs_human` when a task it depends on has a pull request closed without merge |
+| `queued` | a queue slot of the worker, whose claim moves the task to `running`, and the merge observer, which on every pass moves a task to `needs_human` when a task it depends on has a pull request closed without merge. That includes a task that `cade retry` queued again or that was enqueued after the close |
 | `running`, `verifying`, `reviewing`, `gated` | `TaskPipeline` in the slot that holds the lease. It moves the task along the path to `delivering`, to `needs_human` or back to `queued` |
 | any leased state | the reaper, when the lease has expired. It moves the task to `queued`, or to `needs_human` at the attempt limit |
 | `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action that fails for good moves it to `needs_human` |
@@ -126,5 +126,5 @@ the `status` and `kind` columns and back, for example `AwaitingDecision` and `aw
 |---|---|
 | `TaskStateRulesTests` | the leased states and their order, and that `Delivering` is not leased |
 | `TaskTransitionsTests` | the happy path, the fix loop, the way back to `queued` and `needs_human` from every leased state, a queued task going to `needs_human`, no skip from `running` to `delivering`, no way out of `closed`, the message of `Ensure` and the 30 pairs |
-| `TaskSpecTests` | the kind, parent and dependency rules above |
+| `TaskSpecTests` | the kind, parent and dependency rules above, and headings in any letter case or with spaces at their end |
 | `NamesTests` | the round trip and the spelling of the name maps, and that the outbox type names equal the idempotency key names |

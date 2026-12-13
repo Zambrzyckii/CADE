@@ -29,7 +29,7 @@ public sealed record TaskSpec(
 
         foreach (var heading in RequiredHeadings)
         {
-            if (!lines.Contains(heading))
+            if (IndexOfHeading(lines, heading) < 0)
             {
                 throw Invalid(source, $"the file must contain a line '{heading}'");
             }
@@ -95,9 +95,12 @@ public sealed record TaskSpec(
         return dependencies;
     }
 
+    private static int IndexOfHeading(string[] lines, string heading) =>
+        Array.FindIndex(lines, line => string.Equals(line.TrimEnd(), heading, StringComparison.OrdinalIgnoreCase));
+
     private static List<string>? SectionLines(string[] lines, string heading)
     {
-        var start = Array.IndexOf(lines, heading);
+        var start = IndexOfHeading(lines, heading);
         if (start < 0)
         {
             return null;

@@ -150,7 +150,7 @@ add-monitoring-plan
 ```
 
 `## Kind` holds one of `spec`, `feature`, `fix` and `chore`. `## Parent` holds one task id and `## Depends on` holds one
-`- <task id>` line per dependency. A task may not depend on itself, list a dependency twice, or depend on its parent.
+`- <task id>` line per dependency. A heading matches in any letter case and ignores spaces at its end. A task may not depend on itself, list a dependency twice, or depend on its parent.
 `cade enqueue` checks these sections and stores them in the queue, see [Task queue](../architecture/task-queue.md#enqueue).
 A file that breaks a rule makes the command exit with 3 and print the rule, see
 [Run records](../architecture/run-records.md#task-file). A `feature` task lists its `spec` task under `## Depends on`,
@@ -171,8 +171,8 @@ dotnet run --project src/Cade.Worker -- worker
 The worker applies the database migrations first, so a fresh database needs no extra step. It then removes the
 sandboxes and archives the workspaces that a worker that died left behind, and logs one line with the three counts, for
 example `Startup sweep removed 0 sandboxes, archived 0 workspaces and removed 0 git directories`. After that it claims
-tasks, two at a time. Every log line goes to stderr. The scope of a line shows the `TaskId` and the `Attempt` of the claim, and during a run also
-the `RunId` and the `TaskId`. The worker prints nothing on stdout. A second worker on the same host would lose its sandboxes to that sweep,
+tasks, two at a time. Every log line goes to stderr. The scope of a line shows `Task <task id> attempt <n>` for the claim, and during a run also
+`Run <run id> task <task id>`. The worker prints nothing on stdout. A second worker on the same host would lose its sandboxes to that sweep,
 so start one worker only.
 
 ## Enqueue a task
@@ -223,7 +223,9 @@ pull request until it is merged or closed.
 ## Retry a task
 
 `cade retry <task>` moves a task from `needs_human` back to `queued` and grants it three more attempts. It does not
-need a running worker, and a worker that runs claims it at its next poll.
+need a running worker, and a worker that runs claims it at its next poll. The exception is a task that depends on a
+task whose pull request was closed without merge. The merge observer moves it back to `needs_human` within
+`MergePollSeconds`, with the reason `dependency <task id> was closed without merge`, so it is never claimed.
 
 ```bash
 dotnet run --project src/Cade.Worker -- retry add-health-endpoint
