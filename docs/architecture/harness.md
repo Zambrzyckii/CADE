@@ -126,7 +126,7 @@ could swap the file for a link to a host file.
 `Read` never opens a symbolic link, a dangling one included, or a folder. A link or a folder reads as `null` and logs a
 warning. A named pipe, a socket or any other entry that is not a regular file reports a length of 0 on Linux, so `Read`
 returns `null` for it before it opens anything, with the same warning. A named pipe would otherwise block the open for
-good. An empty file reads as `null` too, the same as a run that wrote none. A file that cannot be opened, for example
+good. An empty file reads as `null` too, so it counts as no handoff, but it logs the same warning, while a missing file logs nothing. A file that cannot be opened, for example
 because the agent removed its read permission, reads as `null` and logs a warning with the error. `CanSeek` is a last check
 on the opened stream.
 

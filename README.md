@@ -41,9 +41,9 @@ those of the image build.
    ```
 
 7. Start the worker. It applies the database migrations, cleans up after a worker that died and then waits for tasks. It
-   needs the files `harness/projects/<name>/CLAUDE.md` with the rules for the target repository and
-   `harness/projects/<name>/verifiers.json` with its checks, where `<name>` is that repository's name in lower case, as
-   [Harness](docs/architecture/harness.md) describes.
+   needs the files `harness/projects/<name>/CLAUDE.md` with the rules for the target repository,
+   `harness/projects/<name>/verifiers.json` with its checks and `harness/projects/<name>/review-skill.md` with the review
+   rules, where `<name>` is that repository's name in lower case, as [Harness](docs/architecture/harness.md) describes.
    `harness/projects/claushh/` is the one for Claushh. Leave it running and use a second terminal for the next step.
 
    ```bash

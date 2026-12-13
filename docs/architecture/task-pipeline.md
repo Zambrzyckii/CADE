@@ -26,6 +26,7 @@ flowchart TD
     R -. NoChanges, AgentFailed, TimedOut, SecretDetected, error after the agent .-> H[needs_human]
     V -. no rounds left, size rung failed again after the size round, error .-> H
     W -. no rounds left, no verdict, error .-> H
+    F -. fix run did not commit, error .-> H
     R -. error before the agent .-> Q[queued, or needs_human at the attempt limit]
     R -. stop .-> S[queued, no attempt spent]
     V -. stop .-> S
@@ -39,7 +40,8 @@ which `TaskState.IsLeased` tests.
 
 1. It takes the step whose `Handles` is the state. A leased state with no step throws `InvalidOperationException`.
 2. It runs the step and gets a `TaskStepResult` with the next state, a reason and a retry delay. It redacts the reason
-   with `ISecretStore` before it writes it.
+   with `ISecretStore` before it writes it. The one exception is a stop in step 3, which writes the constant reason
+   `attempt cancelled` as it is.
 3. When the result equals `TaskStepResult.Cancelled` and the token is cancelled, it calls `ITaskQueue.RequeueStoppedAsync`.
    Any other result with the next state `queued` calls `ITaskQueue.RequeueAsync`. Both return the state the queue reports.
 4. Otherwise it calls `ITaskQueue.TransitionAsync` from the state to the next state. The transition to `delivering`
@@ -254,7 +256,8 @@ shuts down or when the keeper finds the lease lost.
 | The message of an exception or the reason of a step result holds a secret value | `TaskPipeline` replaces every secret of `ISecretStore.Load` with `***` before it writes the reason or logs it. A reason of the review or fix steps can hold text that the agent influenced, such as the first reason of the reviewer. `ReviewingStep` redacts the whole verdict first, because `FixPolicy` cuts a reason to 200 characters and a cut can leave a prefix of a secret that no later redaction finds |
 | The secrets cannot be loaded to redact a message | the reason of an exception holds only its type name, and the reason of a step result is replaced by `reason withheld because the secrets could not be loaded`, so no unredacted text reaches the database. `ReviewingStep` replaces every reason, finding text and finding path of the verdict the same way. The reason `attempt cancelled` of a stop is a constant and is written as it is |
 | `RunFinalizer` cannot save the run record | the report has no record location and the task goes to `needs_human` with `could not save the run record: <message>`. The git directory is released, and no action is written |
-| The preparation of the run throws, for example `InvalidInputException` for a missing harness file | the task is requeued after 60 seconds with the redacted message, and no sandbox starts and no run directory exists |
+| The preparation of the implement run throws, for example `InvalidInputException` for a missing harness file | the task is requeued after 60 seconds with the redacted message, and no sandbox starts and no run directory exists |
+| The preparation of a fix run or a review run throws `InvalidInputException` | `FixingStep` and `ReviewingStep` end the attempt in `needs_human` with `orchestrator error before fix round <n>: <message>` or `orchestrator error before review <n>: <message>`, because the agent has started |
 | The task has a leased state with no registered step | `InvalidOperationException`, handled like any other step error |
 | The lease is lost during a step or a write | `RunAsync` returns `null` and writes nothing |
 

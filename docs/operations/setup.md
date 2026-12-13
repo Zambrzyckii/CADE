@@ -122,6 +122,12 @@ because a missing container must never read as blocked.
 The check creates its own probe network, `cade-run-egress-check-<pid>`, attaches `cade-proxy` to it and removes it when
 it ends. It prints `cannot create <network>, is cade-proxy running?` and exits 1 when the proxy container does not exist.
 
+Leave both services running, because later steps attach `cade-proxy` to the network of each run. Stop
+them with `docker compose -f deploy/compose.yaml stop`. Do not use `down -v`, which deletes the access log volume and
+the database volume. What the proxy allows and how to read its log is in [Egress proxy](../architecture/egress-proxy.md).
+
+## Upgrade an existing installation
+
 An installation made before this update has the sandbox image on an older base. The image now has tmux 3.8a, git 2.45
 or later and the pager `less`, so rebuild it and the test images once.
 
@@ -136,10 +142,6 @@ An installation made before run networks has a network `cade-sandbox`. The compo
 ```bash
 docker network rm cade-sandbox
 ```
-
-Leave both services running, because later steps attach `cade-proxy` to the network of each run. Stop
-them with `docker compose -f deploy/compose.yaml stop`. Do not use `down -v`, which deletes the access log volume and
-the database volume. What the proxy allows and how to read its log is in [Egress proxy](../architecture/egress-proxy.md).
 
 ## Task file
 
@@ -291,6 +293,8 @@ Any other exception, such as a Docker daemon that is down, also exits with 3, pr
 Every attempt that reaches the sandbox leaves a run directory `<DataRoot>/runs/<runId>/`, by default
 `~/.local/share/cade/runs/<runId>/`. It holds `record.json`, `transcript.jsonl` and `stderr.log`, described in
 [Run records](../architecture/run-records.md). The record is missing only when `IRunRecordStore.SaveAsync` itself fails.
+A verifier run has a folder of its own, `<taskId>-<yyyyMMddHHmmss>-verify-<n>`, with the check output in `transcript.jsonl` and
+`stderr.log` and no `record.json`.
 The task then goes to `needs_human` with the reason `could not save the run record: <message>`. A run that ends in
 `AgentFailed`, `TimedOut`, `SecretDetected` or `Cancelled` archives its workspace to `<DataRoot>/kept/<runId>.tar`, so you
 can look at what the agent left. An `OrchestratorError` archives it only when the workspace already existed, so a failed

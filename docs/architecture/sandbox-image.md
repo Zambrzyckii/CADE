@@ -36,7 +36,7 @@ flowchart TD
 | Base | `mcr.microsoft.com/dotnet/sdk:10.0-resolute` for both stages, which is Ubuntu 26.04 with the .NET 10 SDK. |
 | tmux stage | Installs `build-essential`, `bison`, `pkg-config`, `libevent-dev`, `libncurses-dev`, `curl` and `ca-certificates`, downloads the tmux 3.8a tarball, checks it against `TMUX_SHA256` with `sha256sum -c`, then runs `./configure --prefix=/usr/local`, `make` and `make install`. `bison` is there only because tmux's `configure` requires a yacc, although the tarball already holds the generated parser. None of these build packages reach the final image. The stage has its own guard for `TMUX_VERSION` and `TMUX_SHA256`. |
 | Guard | A `RUN` that fails with `build this image with scripts/build-sandbox-image.sh` when `CLAUDE_CODE_VERSION`, `NODE_VERSION` or `NODE_SHA256` is empty. |
-| Packages | `curl`, `ca-certificates`, `xz-utils`, `git` and `less` from apt, without recommended packages, plus `libevent-core-2.1-7t64` and `libtinfo6`, the packages of the two libraries `ldd` shows for the tmux binary besides libc. The apt lists are deleted in the same layer. `git` is 2.53 from the Ubuntu 26.04 archive. `less` is there because terminal tests of target projects, such as the alternate-screen cases of Claushh, start it and fail with `less: not found` without it. |
+| Packages | `curl`, `ca-certificates`, `xz-utils`, `git` and `less` from apt, without recommended packages, plus `libevent-core-2.1-7t64` and `libtinfo6`, the packages of the two libraries that `ldd` shows for the tmux binary besides libc. `ldd` also lists `libm` and `libresolv`, and the package of libc provides both. The apt lists are deleted in the same layer. `git` is 2.53 from the Ubuntu 26.04 archive. `less` is there because terminal tests of target projects, such as the alternate-screen cases of Claushh, start it and fail with `less: not found` without it. |
 | Node | Node `26.12.1` from the nodejs.org tarball, unpacked into `/usr/local` as root with `tar --no-same-owner`, so everything under `/usr/local` belongs to root and `agent` cannot replace Node. The build fails if the SHA-256 of the download differs from `NODE_SHA256`. The hook in `harness/managed/hooks/block-push.sh` runs `harness/managed/hooks/read-command.js` on this Node. |
 | tmux | `COPY --from=tmux /usr/local/bin/tmux /usr/local/bin/tmux`, so the binary belongs to root and `agent` cannot replace it. |
 | User | `userdel -r ubuntu` when that user exists, then the group and user `agent` with `AGENT_UID` and `AGENT_GID`. If the group id already exists, the user joins that group instead of a new `agent` group being created. |
@@ -74,7 +74,8 @@ scripts/build-sandbox-image.sh
 
 The script resolves the repository root from its own path, so it runs from any directory. It takes no arguments and
 exits with code 2 and a usage line on stderr when given one. It needs a running Docker daemon and network access to
-`mcr.microsoft.com`, `nodejs.org`, `github.com`, `claude.ai` and the Ubuntu package mirrors.
+`mcr.microsoft.com`, `nodejs.org`, `github.com`, `claude.ai` and the Ubuntu package mirrors. The tmux tarball is requested from
+`github.com`, and GitHub redirects the release asset to its own download host, so that host must be reachable too.
 
 ### Shared values
 
@@ -114,7 +115,7 @@ the parser and record tests.
 
 | Symptom | Cause |
 |---|---|
-| The build stops in the first `RUN` and prints `build this image with scripts/build-sandbox-image.sh` | The Dockerfile was built directly, so a version build argument is empty. |
+| A guard layer stops the build and prints `build this image with scripts/build-sandbox-image.sh` | The Dockerfile was built directly, so a version build argument is empty. The guard of the `tmux` stage checks `TMUX_VERSION` and `TMUX_SHA256`, the guard of the final stage the other three. |
 | The build stops in the Node layer with a checksum error | The downloaded tarball does not match `NODE_SHA256`. The build does not continue. |
 | The build stops in the tmux stage with a checksum error | The downloaded tarball does not match `TMUX_SHA256`. |
 | The build stops in `configure` of tmux with `yacc not found` | `bison` is missing from the apt line of the `tmux` stage. |

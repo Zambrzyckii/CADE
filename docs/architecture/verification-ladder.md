@@ -3,7 +3,7 @@
 ## Purpose
 
 The verification ladder decides whether a committed change may reach delivery. It is a list of rungs, and this is the
-order in which they are meant to run once all of them exist.
+order in which `VerificationLadder` evaluates them.
 
 1. The project verifiers, which are the commands of the target project, such as its build and its tests.
 2. The integrity checks, which look at how the change treats tests and configuration.
@@ -12,8 +12,9 @@ order in which they are meant to run once all of them exist.
 5. The architecture rung.
 6. A reviewer session with fresh context.
 
-The order goes from the checks a machine decides to the check that costs a model session, and the checks that cost the
-least come before the checks that cost the most. A change that fails a cheap rung never pays for a later one.
+The order goes from the checks a machine decides to the check that costs a model session. The first five rungs all run on
+every pass, in this order, and a failed rung does not stop the next one. The report therefore lists every failure at
+once. The reviewer runs only when all of them pass.
 
 The page covers the files that configure the rungs, which are read before a run starts, the verifier run, which executes
 the checks of the first and the fifth rung in containers, the five rungs that are evaluated over that evidence, the
@@ -446,8 +447,10 @@ of 60 000.
 | Either file breaks a rule above | `Harness file '<path>' is invalid, <rule>.` |
 
 Both are `InvalidInputException`. `cade enqueue` prints the message and exits with 3. A run that is prepared by the
-worker fails before the run id exists, and the pipeline queues the task again as for any preparation error, see
-[Task pipeline](task-pipeline.md#steps). See also
+worker fails before the run id exists. For the implement run the pipeline queues the task again. A preparation error of a
+fix run or a review run ends in `needs_human`, see `FixingStep` and `ReviewingStep` in
+[Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing). A harness error in `VerifyingStep` also ends in `needs_human`,
+because the agent has started by then, see [Task pipeline](task-pipeline.md#steps). See also
 [Troubleshooting](../operations/troubleshooting.md#a-command-exits-with-3-before-anything-runs).
 
 | Failure of a step | Result |
