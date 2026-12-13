@@ -24,7 +24,7 @@ ARG NODE_SHA256
 RUN test -n "$CLAUDE_CODE_VERSION" && test -n "$NODE_VERSION" && test -n "$NODE_SHA256" || { echo "build this image with scripts/build-sandbox-image.sh" >&2; exit 1; }
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl ca-certificates xz-utils git libevent-core-2.1-7t64 libtinfo6 \
+ && apt-get install -y --no-install-recommends curl ca-certificates xz-utils git less libevent-core-2.1-7t64 libtinfo6 \
  && rm -rf /var/lib/apt/lists/*
 
 RUN curl -fsSLo /tmp/node.tar.xz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \

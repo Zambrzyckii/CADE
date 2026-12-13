@@ -3,7 +3,7 @@
 ## Purpose
 
 The sandbox image `cade/sandbox:2.1.340` is the container image that Claude Code runs in. It holds the .NET 10
-SDK, Node, git 2.45 or later, tmux 3.8a, the pinned Claude Code CLI and the managed settings, and it runs as the non-root
+SDK, Node, git 2.45 or later, tmux 3.8a, the pager `less`, the pinned Claude Code CLI and the managed settings, and it runs as the non-root
 user `agent`.
 
 The image carries tmux and a newer git because the project's own tests run in it. The backend tests of the target project
@@ -21,7 +21,7 @@ flowchart TD
     T1["stage tmux: FROM dotnet/sdk:10.0-resolute"] --> T2["apt install build packages"]
     T2 --> T3["tmux tarball from GitHub, SHA-256 checked, configure, make install"]
     A["final stage: FROM dotnet/sdk:10.0-resolute"] --> A2["guard: version build arguments must be set"]
-    A2 --> B["apt install curl, ca-certificates, xz-utils, git, libevent-core, libtinfo6"]
+    A2 --> B["apt install curl, ca-certificates, xz-utils, git, less, libevent-core, libtinfo6"]
     B --> C["Node from nodejs.org tarball, SHA-256 checked"]
     T3 -->|COPY --from=tmux| C2["tmux binary in /usr/local/bin"]
     C --> C2
@@ -36,7 +36,7 @@ flowchart TD
 | Base | `mcr.microsoft.com/dotnet/sdk:10.0-resolute` for both stages, which is Ubuntu 26.04 with the .NET 10 SDK. |
 | tmux stage | Installs `build-essential`, `bison`, `pkg-config`, `libevent-dev`, `libncurses-dev`, `curl` and `ca-certificates`, downloads the tmux 3.8a tarball, checks it against `TMUX_SHA256` with `sha256sum -c`, then runs `./configure --prefix=/usr/local`, `make` and `make install`. `bison` is there only because tmux's `configure` requires a yacc, although the tarball already holds the generated parser. None of these build packages reach the final image. The stage has its own guard for `TMUX_VERSION` and `TMUX_SHA256`. |
 | Guard | A `RUN` that fails with `build this image with scripts/build-sandbox-image.sh` when `CLAUDE_CODE_VERSION`, `NODE_VERSION` or `NODE_SHA256` is empty. |
-| Packages | `curl`, `ca-certificates`, `xz-utils` and `git` from apt, without recommended packages, plus `libevent-core-2.1-7t64` and `libtinfo6`, the packages of the two libraries `ldd` shows for the tmux binary besides libc. The apt lists are deleted in the same layer. `git` is 2.53 from the Ubuntu 26.04 archive. |
+| Packages | `curl`, `ca-certificates`, `xz-utils`, `git` and `less` from apt, without recommended packages, plus `libevent-core-2.1-7t64` and `libtinfo6`, the packages of the two libraries `ldd` shows for the tmux binary besides libc. The apt lists are deleted in the same layer. `git` is 2.53 from the Ubuntu 26.04 archive. `less` is there because terminal tests of target projects, such as the alternate-screen cases of Claushh, start it and fail with `less: not found` without it. |
 | Node | Node `26.12.1` from the nodejs.org tarball, unpacked into `/usr/local` as root with `tar --no-same-owner`, so everything under `/usr/local` belongs to root and `agent` cannot replace Node. The build fails if the SHA-256 of the download differs from `NODE_SHA256`. The hook in `harness/managed/hooks/block-push.sh` runs `harness/managed/hooks/read-command.js` on this Node. |
 | tmux | `COPY --from=tmux /usr/local/bin/tmux /usr/local/bin/tmux`, so the binary belongs to root and `agent` cannot replace it. |
 | User | `userdel -r ubuntu` when that user exists, then the group and user `agent` with `AGENT_UID` and `AGENT_GID`. If the group id already exists, the user joins that group instead of a new `agent` group being created. |
@@ -125,7 +125,7 @@ the parser and record tests.
 `scripts/verify-sandbox-image.sh [image]` checks an image, by default `$SANDBOX_IMAGE_NAME:$CLAUDE_CODE_VERSION` from
 `deploy/cade.env`. It takes at most one argument and exits with code 2 and a usage line on stderr for more. It starts a
 short-lived container per check through `run_probe_container` in `scripts/lib/docker.sh`, with `--rm`, `--pull=never` and
-the label `cade.role=probe`. The check functions are in `scripts/lib/checks.sh`. The script runs seventeen checks in the order
+the label `cade.role=probe`. The check functions are in `scripts/lib/checks.sh`. The script runs eighteen checks in the order
 below, prints `ok <check>` or `FAIL <check>: <detail>` per check, and exits 1 if any check failed. The detail of a failed
 check holds the exit code and the output of the container. With an image that does not exist, every line is a `FAIL`
 with exit 125.
@@ -139,6 +139,7 @@ with exit 125.
 | `tmux` | `tmux -V` is `tmux ` followed by `TMUX_VERSION` from `deploy/cade.env`. |
 | `git 2.45 or later` | `git --version` is 2.45 or higher, compared with `sort -V` inside the container. |
 | `tmux starts a server` | `tmux -S /tmp/check.sock new-session -d` and then `kill-server` both succeed. |
+| `less` | `command -v less` finds the pager. |
 | `managed settings read-only` | The settings file is a regular file and `agent` cannot write it. |
 | `node not writable by agent` | `/usr/local/bin/node` exists and neither it nor `/usr/local/bin` is writable by `agent`. The push hook runs on this Node. |
 | `hooks not writable by agent` | `/etc/claude-code/hooks/block-push.sh` and `/etc/claude-code/hooks/read-command.js` exist, and neither they nor `/etc/claude-code/hooks` are writable by `agent`. |

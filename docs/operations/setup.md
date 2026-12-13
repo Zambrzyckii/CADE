@@ -122,8 +122,8 @@ because a missing container must never read as blocked.
 The check creates its own probe network, `cade-run-egress-check-<pid>`, attaches `cade-proxy` to it and removes it when
 it ends. It prints `cannot create <network>, is cade-proxy running?` and exits 1 when the proxy container does not exist.
 
-An installation made before this update has the sandbox image on an older base. The image now has tmux 3.8a and git 2.45
-or later, so rebuild it and the test images once.
+An installation made before this update has the sandbox image on an older base. The image now has tmux 3.8a, git 2.45
+or later and the pager `less`, so rebuild it and the test images once.
 
 ```bash
 scripts/build-sandbox-image.sh
