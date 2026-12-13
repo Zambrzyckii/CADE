@@ -1,5 +1,6 @@
 using Cade.Application.Verification;
 using Cade.Application.Verification.Rungs;
+using Cade.Domain.Errors;
 using Cade.Domain.Tasks;
 using Cade.Tests.Support;
 using static Cade.Tests.Support.LadderSamples;
@@ -77,6 +78,14 @@ public sealed class SpecificationGateRungTests
 
         AssertFailed(
             result, $"the pending scenarios file is invalid: {Pending} line 2 is invalid, the scenario name may hold only ASCII letters, digits, '_' and '.'.");
+    }
+
+    [Fact]
+    public void Broken_base_file_throws_even_when_the_head_is_the_same()
+    {
+        var broken = Lines("t1  broken");
+
+        Assert.Throws<InvalidInputException>(() => Evaluate(Task("tidy-up", TaskKind.Chore), broken, broken, null, Change("src/Documents.cs")));
     }
 
     [Fact]
@@ -178,6 +187,36 @@ public sealed class SpecificationGateRungTests
     }
 
     [Fact]
+    public void Feature_deleting_the_pending_file_after_releasing_every_line_passes()
+    {
+        var result = Evaluate(
+            Task("approve-documents", TaskKind.Feature, Spec), Lines($"{Spec} Alice_adds_a_document"), null, null,
+            Change(Pending, ChangeKind.Deleted));
+
+        AssertPassed(result, "feature task, 1 pending scenarios released");
+    }
+
+    [Fact]
+    public void Feature_replacing_the_pending_file_with_a_link_fails()
+    {
+        var result = Evaluate(
+            Task("approve-documents", TaskKind.Feature, Spec), Lines($"{Spec} Alice_adds_a_document"), null, null,
+            Change(Pending));
+
+        AssertFailed(result, $"the pending scenarios file is invalid: {Pending} is not a regular file at the head commit");
+    }
+
+    [Fact]
+    public void Feature_replacing_a_folder_of_the_pending_file_with_a_link_fails()
+    {
+        var result = Evaluate(
+            Task("approve-documents", TaskKind.Feature, Spec), Lines($"{Spec} Alice_adds_a_document"), null, null,
+            Change(Pending, ChangeKind.Deleted), Change("tests/Scenarios", ChangeKind.Added));
+
+        AssertFailed(result, $"the pending scenarios file is invalid: {Pending} is not a regular file at the head commit");
+    }
+
+    [Fact]
     public void Feature_keeping_a_line_of_its_spec_fails()
     {
         var result = Evaluate(
@@ -238,6 +277,25 @@ public sealed class SpecificationGateRungTests
     }
 
     [Fact]
+    public void Fix_renaming_a_scenario_file_fails()
+    {
+        var result = Evaluate(
+            Task("fix-approval", TaskKind.Fix), null, null, null,
+            Scenarios("tests/Scenarios/NewScenarios.cs", ChangeKind.Renamed, oldPath: "tests/Scenarios/OldScenarios.cs"));
+
+        AssertFailed(result, "a fix task may only add scenarios: tests/Scenarios/NewScenarios.cs, tests/Scenarios/OldScenarios.cs");
+    }
+
+    [Fact]
+    public void Fix_modifying_a_binary_scenario_file_fails()
+    {
+        var result = Evaluate(
+            Task("fix-approval", TaskKind.Fix), null, null, null, Change("tests/Scenarios/DocumentScenarios.cs", binary: true));
+
+        AssertFailed(result, "a fix task may only add scenarios: tests/Scenarios/DocumentScenarios.cs");
+    }
+
+    [Fact]
     public void Fix_may_not_touch_the_pending_file()
     {
         var result = Evaluate(
@@ -249,7 +307,7 @@ public sealed class SpecificationGateRungTests
     [Fact]
     public void Chore_touching_a_scenario_fails()
     {
-        var result = Evaluate(Task("tidy-up", TaskKind.Chore), null, null, null, Scenarios(), DriverCode(), PendingFile());
+        var result = Evaluate(Task("tidy-up", TaskKind.Chore), Lines(), Lines(), null, Scenarios(), DriverCode(), PendingFile());
 
         AssertFailed(
             result,

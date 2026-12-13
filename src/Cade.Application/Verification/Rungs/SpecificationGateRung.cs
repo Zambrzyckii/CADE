@@ -16,6 +16,13 @@ public sealed class SpecificationGateRung : ILadderRung
             return new RungResult(Name, RungStatus.Skipped, "not configured for this project", null, []);
         }
 
+        var atBase = PendingScenarios.Parse(evidence.PendingAtBase, rules.PendingFile);
+        var files = evidence.Changes.Files;
+        if (evidence.PendingAtHead is null && ReplacesPendingFile(rules, files))
+        {
+            return Fail($"the pending scenarios file is invalid: {rules.PendingFile} is not a regular file at the head commit");
+        }
+
         IReadOnlyList<PendingScenario> head;
         try
         {
@@ -26,16 +33,21 @@ public sealed class SpecificationGateRung : ILadderRung
             return Fail("the pending scenarios file is invalid: " + error.Message);
         }
 
-        var atBase = PendingScenarios.Parse(evidence.PendingAtBase, rules.PendingFile);
-        var files = evidence.Changes.Files;
         return evidence.Task.Kind switch
         {
             TaskKind.Spec => Spec(evidence.Task, rules, files, atBase, head),
             TaskKind.Feature => Feature(evidence.Task, rules, files, atBase, head),
             TaskKind.Fix => Fix(rules, files, atBase, head),
-            _ => Chore(rules, files),
+            TaskKind.Chore => Chore(rules, files),
+            _ => throw new ArgumentOutOfRangeException(nameof(evidence), evidence.Task.Kind, "Unknown task kind."),
         };
     }
+
+    // ReadFile gives null for a link as well as for a missing file. A change that is not a deletion and sits at the pending
+    // file or at one of its folders is a file or a link where the pending file should be, so the head is not simply empty.
+    private static bool ReplacesPendingFile(SpecificationRules rules, IReadOnlyList<FileChange> files) =>
+        files.Any(file => file.Kind != ChangeKind.Deleted
+            && (file.Path == rules.PendingFile || rules.PendingFile.StartsWith(file.Path + "/", StringComparison.Ordinal)));
 
     private RungResult Spec(
         TaskSpec task, SpecificationRules rules, IReadOnlyList<FileChange> files, IReadOnlyList<PendingScenario> atBase,
@@ -135,9 +147,9 @@ public sealed class SpecificationGateRung : ILadderRung
     private static bool IsOnlyAdded(FileChange file) =>
         file.Kind == ChangeKind.Added || (file.Kind == ChangeKind.Modified && !file.Binary && file.RemovedLines.Count == 0);
 
-    private static bool IsScenario(SpecificationRules rules, string path) => rules.Scenarios.Any(glob => glob.Matches(path));
+    private static bool IsScenario(SpecificationRules rules, string path) => rules.Scenarios.MatchesAny(path);
 
-    private static bool IsDriver(SpecificationRules rules, string path) => rules.Driver.Any(glob => glob.Matches(path));
+    private static bool IsDriver(SpecificationRules rules, string path) => rules.Driver.MatchesAny(path);
 
     private static IEnumerable<string> ChangedPaths(IEnumerable<FileChange> files) =>
         files.SelectMany(file => file.OldPath is null ? [file.Path] : new[] { file.Path, file.OldPath }).Distinct();

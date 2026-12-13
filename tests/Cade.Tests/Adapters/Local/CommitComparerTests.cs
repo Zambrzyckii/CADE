@@ -167,6 +167,7 @@ public sealed class CommitComparerTests : IDisposable
         File.CreateSymbolicLink(FullPath("tests/pending.txt"), "../README.md");
         var commit = Commit();
 
+        Assert.Contains("tests/pending.txt", CompareFromBase(commit).Files.Select(file => file.Path));
         Assert.Null(_git.ReadFile(_workspace, commit, "tests/pending.txt"));
         Assert.Equal("initial", _git.ReadFile(_workspace, commit, "README.md"));
     }

@@ -320,8 +320,18 @@ A failed gate has the text of the broken rule as its summary and as its details,
 shows at most 5 items and then `and <n> more`, see `ItemList` under Integrity rules. A modified binary file in S, a deleted file and a
 renamed file are not added scenarios, so a fix may not do any of them.
 
+The gate parses the base file first. A parse error there throws `InvalidInputException` to the caller and is never a
+`Failed` result, because the base file belongs to the owner's branch and no fix round can repair it.
+
+The head text is `null` when the file is missing and also when the path holds a symbolic link, a folder or a submodule,
+because `ReadFile` returns `null` for all of them. A link would let a task move its pending lines into another file and keep
+the driver skipping them. So when the head text is `null` and a change that is not a deletion has the pending file or one of
+its folders as its path, the gate fails with `the pending scenarios file is invalid: <P> is not a regular file at the head
+commit`. This rule applies to every task kind and comes before the table. A deleted pending file is fine and reads as an
+empty set.
+
 If the head file does not parse, the gate fails with `the pending scenarios file is invalid: ` and the message of the
-parser. The gate does not catch a parse error in the base file, so `InvalidInputException` reaches the caller.
+parser.
 
 ### Pending scenarios file
 
@@ -415,7 +425,7 @@ worker fails before the run id exists, and the pipeline queues the task again as
 | `VerifierRunnerDockerTests` | A check that sees the committed file and not the uncommitted one, no container or network left behind, and a check that reaches the sidecar. They carry the Docker trait |
 | `ProjectVerifiersRungTests`, `IntegrityRungTests`, `SizeLimitRungTests` and `ArchitectureRungTests` | The results of each rung, every integrity rule, the limits with ignored, binary and renamed files, and the skipped architecture rung. They build `LadderEvidence` through `LadderSamples` and need no Docker |
 | `PendingScenariosTests` | The lines that are read, the ignored lines, a missing file, each malformed line with its line number, the 200 character limit and a repeated scenario |
-| `SpecificationGateRungTests` | The skipped gate and an invalid pending file, then every rule of each task kind, among them a feature that changes a scenario, keeps a line of its spec or removes a line of another task, a spec that adds a line for another task, and a fix that edits an existing scenario line. They need no Docker |
+| `SpecificationGateRungTests` | The skipped gate, a broken base file that throws, an invalid pending file, a pending file or a folder of it replaced by a link, then every rule of each task kind, among them a feature that changes a scenario, keeps a line of its spec or removes a line of another task, a spec that adds a line for another task, and a fix that edits an existing scenario line. They need no Docker |
 | `VerificationLadderTests` | The registration order, that every rung runs after a failure, the failures of a report, and the rungs that `AddCadeApplication` registers |
 | `ItemListTests` | The cut at 5 items with the count of the rest, and the replaced characters |
 | `RunIdTests` and `SandboxNameTests` | `Verifier_run_id_carries_its_sequence` and `Check_name_extends_the_run_name` |
