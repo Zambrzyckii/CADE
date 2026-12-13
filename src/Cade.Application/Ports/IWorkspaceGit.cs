@@ -1,4 +1,5 @@
 using Cade.Application.Delivery;
+using Cade.Application.Verification;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
@@ -14,4 +15,11 @@ public interface IWorkspaceGit
     // InvalidOperationException unless the agent branch in the orchestrator's git directory is at commit. Pushes from
     // that git directory, never from the workspace.
     Task PushBranchAsync(Workspace workspace, CommitId commit, RemoteTarget target, CancellationToken ct);
+
+    // Reads only the orchestrator's git directory. Rename detection never depends on a config the agent wrote.
+    // InvalidOperationException when either commit is missing.
+    ChangeSet Compare(Workspace workspace, CommitId from, CommitId to);
+
+    // The UTF-8 text of path at commit, or null when the commit has no such file. InvalidOperationException for a binary blob.
+    string? ReadFile(Workspace workspace, CommitId commit, string path);
 }

@@ -163,6 +163,23 @@ The agent runs the checks of `verifiers.json` and `architecture` with `/harness/
 get the same lines and the same exit code as the agent. `SandboxRole.Verifier` and `SandboxSession` exist for it.
 Nothing starts a verifier container at this commit.
 
+### The diff the reviewer gets
+
+`ReviewDiff.Build(changes, leftOut)` in `src/Cade.Application/Verification/ReviewDiff.cs` turns the `ChangeSet` of a
+change, see [Git delivery](git-delivery.md#change-sets), into the text that the reviewer reads. The prompt travels as one
+argument of `claude -p` and Linux refuses a single argument over 128 KiB, so the text has a byte cap, `ReviewDiff.MaxBytes`
+of 60 000.
+
+1. The files are taken in ordinal path order.
+2. The files whose path matches one of the `leftOut` patterns are not shown. When there is at least one, the first line is
+   `Left out of this diff, generated or lock files: ` followed by their paths joined with `, `.
+3. The `Patch` of every other file follows, line by line.
+4. `WholeLines.Within` keeps whole lines while the UTF-8 size of the kept text, with one byte for each line break, stays
+   within `MaxBytes`. At the first line that does not fit, it adds the last line `[diff truncated]` and stops, so a line is
+   never cut in the middle. The result has no final line break.
+
+`WholeLines` is internal to `Cade.Application`.
+
 ## Failure modes
 
 | Failure | Result |
@@ -180,6 +197,7 @@ worker fails before the run id exists, and the pipeline queues the task again as
 | Class | Covers |
 |---|---|
 | `PathGlobTests` | The matching rules and the rejected patterns |
+| `ReviewDiffTests` | The patches in path order, the left out files that are named and not shown, and the cut at the byte limit with multi-byte lines |
 | `ProjectFilesTests` | Reading both files, and every rule above through `GitHarness`, including an unknown key and a `null` entry in lists of both files |
 | `SharedValuesTests` | The Claushh files are valid, its sidecar uses the shared Postgres image and a sidecar variable cannot take the name of an environment variable that `ClaudeCodeCli` sets, the token excluded |
 | `CadeCheckTests` | `cade-check` in a real container, see [Harness](harness.md#cade-check) |

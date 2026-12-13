@@ -4,14 +4,14 @@
 
 This page describes the host-side git pieces of a run. A bare mirror keeps a local copy of the target repository.
 A fresh workspace is cloned from it for each run, and a second repository, the orchestrator's git directory, is
-created next to it. A workspace can also start at an earlier commit of the same task, and a checkout holds one
-commit and no other file, see [Checkouts](#checkouts) and [Continued workspaces](#continued-workspaces). The sandbox mounts the workspace and the agent edits files in it. After the sandbox is gone, the
+created next to it. A workspace can also start at an earlier commit of the same task, and a checkout holds the files of one
+commit plus the `.git` of the fresh clone, see [Checkouts](#checkouts) and [Continued workspaces](#continued-workspaces). The sandbox mounts the workspace and the agent edits files in it. After the sandbox is gone, the
 orchestrator turns the files of the workspace into one commit in its own git directory and scans that commit. The run
 ends there. The push of the agent branch from that git directory and the pull request are outbox actions that the task
 pipeline writes, see [Task pipeline](task-pipeline.md). Nothing ever opens the `.git` that the agent
 can write. The mirror, the clone, the git directory and the archive of a workspace that is kept are in
 `src/Cade.Adapters.Local/Workspaces/` behind the port `IWorkspaceStore`. The commit, the secret scan and the push are
-in `src/Cade.Adapters.Local/WorkspaceGit/` behind the port `IWorkspaceGit`. The clone URL, the push target and the pull
+in `src/Cade.Adapters.Local/WorkspaceGit/` behind the port `IWorkspaceGit`. Reading the files and the changes of a commit is there too. The clone URL, the push target and the pull
 request are in `src/Cade.Adapters.GitHub/` behind the port `IRepositoryHost`.
 
 ## How it works
@@ -93,7 +93,7 @@ call throws, the outcome stays and the run adds `could not delete the git direct
 
 ### Checkouts
 
-`CheckOutAsync(source, commit, run, ct)` creates a folder that holds the files of one commit and nothing else. `source` is
+`CheckOutAsync(source, commit, run, ct)` creates a folder that holds the files of one commit plus the `.git` of the fresh clone. `source` is
 the `Workspace` of an earlier run. The method uses only its `AgentBranch` and the git directory that
 `StorageLayout.GitDirFor(source.Location)` names. It never reads the workspace folder of the source, which may be gone
 already. Whatever the agent left in that folder and did not commit therefore cannot reach the checkout.
@@ -184,7 +184,7 @@ entry points.
 |---|---|---|
 | `Create` | the new bare repository, to fetch the base branch into it, and the agent branch of an earlier git directory for a continued workspace | `GitWorkspaceStore.CreateAsync` |
 | `OpenWithWorkspace` | the git directory with `RepositoryOptions.WorkingDirectoryPath` set to the workspace and `IndexPath` set to `<git dir>/index` | `CommitChanges` only |
-| `OpenBare` | the git directory with no working directory | `FindSecret` and `PushBranchAsync` |
+| `OpenBare` | the git directory with no working directory | `FindSecret`, `Compare`, `ReadFile` and `PushBranchAsync` |
 
 No code opens `<workspace>/.git`. The agent can rewrite that directory, with config redirects such as `core.worktree`
 and `url.<base>.insteadOf`, hooks, merge state, alternates, a `commondir` file, symbolic links, a gitfile or a nested
@@ -200,8 +200,8 @@ library.
    `Repository`, but no code in it does, and the row of `ProjectRules.All` for the Worker does not allow LibGit2Sharp.
 2. The port hands out no repository. Every member of `IWorkspaceGit` takes the domain `Workspace` and returns a domain
    or application value.
-3. Inside the adapter, `WorkspaceCommitter`, `CommitSecretScanner` and `BranchPusher` take an `OwnedGitDirectory` and
-   never a path or a `Repository`. Only `GitWorkspaceGit` calls `OpenWithWorkspace` and `OpenBare`, and each of its three
+3. Inside the adapter, `WorkspaceCommitter`, `CommitSecretScanner`, `CommitComparer` and `BranchPusher` take an `OwnedGitDirectory` and
+   never a path or a `Repository`. Only `GitWorkspaceGit` calls `OpenWithWorkspace` and `OpenBare`, and each of its five
    members opens its own and disposes it. `GitWorkspaceStore.CreateAsync` calls `Create` once per run.
 
 What remains is a rule. Nothing opens the agent's `.git`, and only `OwnedGitDirectory` constructs a `Repository` on an
@@ -275,6 +275,32 @@ scanner compares the base tree with the tree of the commit through `repo.Diff.Co
 `SimilarityOptions.Renames` explicitly, because rename detection must not depend on any config. A token in the old path
 of a renamed file is therefore found. The scan reads only objects of the git directory, so the agent's `.git` plays no
 part in it.
+
+### Change sets
+
+`GitWorkspaceGit.Compare(workspace, from, to)` returns the changes between two commits as a `ChangeSet`, and
+`ReadFile(workspace, commit, path)` returns one file of a commit. Both open the git directory with
+`OwnedGitDirectory.OpenBare` and hand it to `CommitComparer`, so only objects of the git directory are read. The agent's
+`.git` plays no part. The commits are not tied to `workspace.BaseCommit`, so a caller can compare any two commits that the
+git directory holds, such as the base and the tip of a continued workspace, which spans every commit between them.
+
+`CommitDiff` is the helper that `CommitSecretScanner` and `CommitComparer` share. `Lookup` finds a commit and throws
+`InvalidOperationException` with `<label> '<sha>' is missing from the git directory.` when it is absent. `Compare` diffs
+two trees with `SimilarityOptions.Renames` passed explicitly, so rename detection never depends on a config.
+
+1. `CommitComparer.Compare` looks up both commits, so a missing one throws `InvalidOperationException`.
+2. It diffs the two trees as a `Patch`. Each entry becomes a `FileChange` with the new `Path`, the `OldPath` for a
+   rename and `null` otherwise, and the `ChangeKind`. The domain `ChangeKind` has four values. A type change reads as
+   `Modified` and a copy as `Added`. The file is aliased in `CommitComparer`, because `LibGit2Sharp.ChangeKind` has the
+   same name.
+3. `Patch` is the unified diff of that one file, as libgit2 wrote it and uncut. `AddedLines` and `RemovedLines` are the
+   lines that start with `+` and `-` after the first `@@` line, without that character and without the line break.
+   A binary file has `Binary` set, empty lists and a patch without hunks.
+4. `ChangeSet.Files` is in ordinal path order.
+
+`CommitComparer.ReadFile` looks up the commit and reads the entry at `path`. It returns `null` when there is no entry or
+the entry is not a file blob, such as a folder. It throws `InvalidOperationException` when the blob is binary. Otherwise it
+returns the content decoded as UTF-8.
 
 ### Push
 
@@ -443,6 +469,14 @@ the "everything else" category of [Testing](testing.md).
 | `Secret_scan_reads_the_commit_from_the_git_directory` | the scan finds a token after the agent's `.git` was tampered with and then deleted |
 | `Token_value_in_a_new_file_is_found`, `Sk_ant_pattern_in_a_modified_file_is_found`, `Token_value_in_a_file_name_is_found`, `Token_value_in_a_directory_name_is_found`, `Clean_commit_returns_null` | the scan cases of [Run records](run-records.md#secret-scan) on the git directory |
 | `FindSecret_finds_a_token_in_the_old_path_of_a_renamed_file` | a token in the old path of a renamed file is found without any config |
+| `Compare_lists_every_kind_of_change` | an added, a modified, a deleted and a renamed file give four entries in path order, and the rename has its old path |
+| `Lines_are_the_added_and_removed_lines` | `one`, `two` to `one`, `three` gives the added line `three` and the removed line `two` |
+| `Binary_file_has_no_lines` | a file with a NUL byte has `Binary` set and empty line lists |
+| `Compare_spans_several_commits` | two commits after the base give the files of both |
+| `Each_file_carries_its_own_patch` | the patch of one file holds its own added line and no line of another file |
+| `Agent_config_does_not_change_the_comparison` | `diff.renames` set to false in the agent's `.git/config` still gives a rename |
+| `Compare_throws_when_a_commit_is_missing` | a missing `from` or `to` commit throws `InvalidOperationException` |
+| `Read_file_returns_text_or_null` | a file gives its text, a missing path and a folder give `null`, and a binary file or a missing commit throws `InvalidOperationException` |
 | `Push_sends_the_expected_commit` | the remote branch equals the commit |
 | `Push_refuses_a_branch_that_is_not_at_the_expected_commit` | a push of another commit throws `InvalidOperationException` and the remote stays empty |
 | `Push_twice_from_the_same_git_directory_succeeds` | a second push of the same commit leaves the remote branch at that commit |
