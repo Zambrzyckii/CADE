@@ -94,6 +94,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<QueueWorker>();
         services.AddSingleton<Reaper>();
         services.AddSingleton<StartupSweep>();
+        services.AddSingleton<MergeObserver>();
         return services;
     }
 

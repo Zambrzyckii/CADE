@@ -16,4 +16,7 @@ public interface IRepositoryHost
     Task<PullRequestRef> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct);
 
     Task UpdatePullRequestBodyAsync(RepositoryId repository, int number, string body, SecretSet secrets, CancellationToken ct);
+
+    // Merged when GitHub says the pull request is merged, Closed when it is closed without a merge, else Open.
+    Task<PullRequestState> GetPullRequestStateAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct);
 }

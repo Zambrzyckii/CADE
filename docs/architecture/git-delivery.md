@@ -283,6 +283,7 @@ the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/
 | `FindOpenPullRequestAsync(draft, secrets, ct)` | returns the open pull request with the head and the base of the draft as an `OpenPullRequest`, or `null` |
 | `CreatePullRequestAsync(draft, secrets, ct)` | creates the pull request and returns its `PullRequestRef` |
 | `UpdatePullRequestBodyAsync(repository, number, body, secrets, ct)` | replaces the body of the pull request |
+| `GetPullRequestStateAsync(repository, number, secrets, ct)` | reads the pull request by its number and returns a `PullRequestState`, see below |
 
 `PullRequestDraft` in `src/Cade.Domain/Repositories/` carries the `RepositoryId`, the head `AgentBranch`, the base
 `BranchName`, the `TaskTitle` and the body. `PullRequestRef` is the number and the URL of a pull request, and
@@ -294,7 +295,7 @@ The body is built by `PullRequestBody.Build(task, identity, provenance, agent)` 
 the run, the `AgentTelemetry` of the agent and the notes of the steps that did not run. It takes no `RunResult`, so
 `DeliveryActions` can build it before the pull request exists. The rows of the table are in [Run records](run-records.md#pull-request-body).
 
-Each of the three pull request calls builds a new Octokit `GitHubClient` with the `cade` product header, the base address
+Each of the four pull request calls builds a new Octokit `GitHubClient` with the `cade` product header, the base address
 `GitHubOptions.ApiBaseUrl` and the token as credentials. Each awaits Octokit through `WaitAsync(ct)`.
 
 1. `FindOpenPullRequestAsync` lists open pull requests with `PullRequest.GetAllForRepository(owner, name, request)`.
@@ -303,6 +304,10 @@ Each of the three pull request calls builds a new Octokit `GitHubClient` with th
 2. `CreatePullRequestAsync` calls `PullRequest.Create(owner, name, new NewPullRequest(title, head, base) { Body = body })`
    and returns the number and the `HtmlUrl` of the new pull request.
 3. `UpdatePullRequestBodyAsync` calls `PullRequest.Update(owner, name, number, new PullRequestUpdate { Body = body })`.
+4. `GetPullRequestStateAsync` calls `PullRequest.Get(owner, name, number)`. It returns `PullRequestStatus.Merged` with
+   `MergedAt` when GitHub reports the pull request as merged, `Closed` with `ClosedAt` when its state is closed without
+   a merge, and `Open` with no time otherwise. The head is the commit id of `Head.Sha`. The merge observer calls it, see
+   [Worker](worker.md#merge-observer).
 
 `PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequestPublisher.cs` decides which of the calls to make. It
 finds the open pull request first. It creates one only when there is none, and it updates the body only when the found
@@ -422,15 +427,19 @@ the "everything else" category of [Testing](testing.md).
 | `Only_the_allowed_types_construct_a_repository` | no type of `Cade.Adapters.Local` outside the five allowed ones constructs a `LibGit2Sharp.Repository` |
 | `The_scan_finds_the_owned_git_directory` | the IL scan finds `OwnedGitDirectory`, so a scan that sees nothing cannot pass |
 
-`tests/Cade.Tests/Adapters/GitHub/GitHubRepositoryHostTests.cs` needs no network.
+`tests/Cade.Tests/Adapters/GitHub/GitHubRepositoryHostTests.cs` needs no network. The three cases of the pull request state
+answer from an `HttpListener` on the loopback address, which the test gives to `GitHubOptions.ApiBaseUrl`.
 
 | Test | What it proves |
 |---|---|
 | `Clone_url_follows_the_template` | `test/sample` with the default template gives `https://github.com/test/sample.git` |
 | `Push_target_uses_the_owner_and_the_token` | the user name is `test` and the password is the GitHub token |
 | `Push_target_text_hides_the_token` | the text of the `RemoteTarget` does not contain the token |
+| `Merged_pull_request_reads_as_merged` | a closed and merged pull request gives `Merged`, its head and its merge time |
+| `Pull_request_closed_without_merge_reads_as_closed` | a closed pull request that was not merged gives `Closed` and its close time |
+| `Open_pull_request_reads_as_open_with_no_change_time` | an open pull request gives `Open` and no time |
 
-The three pull request calls have no automated test, because they talk to GitHub. The choice among them is tested in
+The three calls that find, create and update a pull request have no automated test, because they talk to GitHub. The choice among them is tested in
 `tests/Cade.Tests/Application/PullRequestPublisherTests.cs` against `FakeRepositoryHost`.
 
 | Test | What it proves |

@@ -34,7 +34,7 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Queue:RenewSeconds` | `20` | How often a lease is renewed. It must be below `LeaseSeconds` |
 | `Cade:Queue:ReaperSeconds` | `30` | How often the reaper takes back tasks whose lease expired |
 | `Cade:Queue:PollSeconds` | `2` | How long an idle slot and the outbox loop wait before they look again |
-| `Cade:Queue:MergePollSeconds` | `60` | Validated, and no loop reads it at this commit |
+| `Cade:Queue:MergePollSeconds` | `60` | How often the merge observer reads the pull requests of delivered tasks |
 
 The `Cade:Queue` values are explained in [Worker](../architecture/worker.md#configuration).
 

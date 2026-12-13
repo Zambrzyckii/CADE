@@ -158,7 +158,7 @@ which is why the example above names `add-health-spec`.
 
 ## Run the worker
 
-The worker is one process that runs the queue slots, the reaper and the outbox loop until it is stopped, see
+The worker is one process that runs the queue slots, the reaper, the outbox loop and the merge observer until it is stopped, see
 [Worker](../architecture/worker.md). It needs the pieces from the sections above. That means a passing
 `scripts/preflight.sh`, the image `cade/sandbox:2.1.340` (`scripts/build-sandbox-image.sh`), the running proxy and
 database, the secrets file and the database password file. Start it from the repository root, because `Cade:Harness:Path`

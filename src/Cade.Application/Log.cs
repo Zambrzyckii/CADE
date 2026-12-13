@@ -1,3 +1,4 @@
+using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Microsoft.Extensions.Logging;
 
@@ -55,4 +56,13 @@ internal static partial class Log
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not remove sandbox {Sandbox} after another failure: {Error}")]
     public static partial void SandboxRemovalFailed(ILogger logger, string sandbox, string error);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Pull request {Number} of task {Task} is now {Status}")]
+    public static partial void PullRequestFinished(ILogger logger, int number, string task, PullRequestStatus status);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Task {Task} needs a human, because its dependency {Dependency} was closed without merge")]
+    public static partial void DependentNeedsHuman(ILogger logger, string task, string dependency);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not record pull request {Number} of task {Task}: {Error}")]
+    public static partial void PullRequestObservationFailed(ILogger logger, int number, string task, string error);
 }

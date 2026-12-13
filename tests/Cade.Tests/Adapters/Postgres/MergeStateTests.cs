@@ -1,0 +1,216 @@
+using Cade.Adapters.Postgres;
+using Cade.Application.Queue;
+using Cade.Domain.Repositories;
+using Cade.Domain.Tasks;
+using Dapper;
+
+namespace Cade.Tests.Adapters.Postgres;
+
+[Trait("Category", "Postgres")]
+public sealed class MergeStateTests : IAsyncLifetime
+{
+    private const string TaskFile = "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
+    private const string PushedSha = "0123456789abcdef0123456789abcdef01234567";
+    private const string OwnerSha = "89abcdef0123456789abcdef0123456789abcdef";
+
+    private static readonly RepositoryId Repository = RepositoryId.Parse("test/sample");
+    private static readonly DateTimeOffset Changed = new(2026, 12, 12, 10, 30, 0, TimeSpan.Zero);
+
+    private PostgresTestDatabase _database = null!;
+    private PostgresTaskQueue _queue = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        _database = await PostgresTestDatabase.CreateAsync();
+        _queue = new PostgresTaskQueue(_database.DataSource);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_database is not null)
+        {
+            await _database.DisposeAsync();
+        }
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static PullRequestState Merged(string head = PushedSha) => new(PullRequestStatus.Merged, CommitId.Parse(head), Changed);
+
+    private static PullRequestState Closed() => new(PullRequestStatus.Closed, CommitId.Parse(PushedSha), Changed);
+
+    private async Task<long> QueuedAsync(string slug, params string[] dependsOn)
+    {
+        var markdown = dependsOn.Length == 0
+            ? TaskFile
+            : TaskFile + "\n## Depends on\n" + string.Join("\n", dependsOn.Select(d => $"- {d}")) + "\n";
+        var enqueued = await _queue.EnqueueAsync(
+            new NewTask(
+                TaskSource.File, slug, TaskSpec.Parse(TaskId.Parse(slug), markdown, slug), Repository, BranchName.Parse("main"), 0),
+            Ct);
+        return enqueued.TaskId;
+    }
+
+    private async Task<long> DeliveredAsync(string slug, int pullRequest)
+    {
+        var id = await QueuedAsync(slug);
+        await Execute(
+            """
+            update tasks
+            set status = 'delivered', pushed_sha = @sha, pull_request_number = @number,
+                pull_request_url = @url, merge_state = 'open'
+            where id = @id
+            """,
+            new { id, sha = PushedSha, number = pullRequest, url = $"https://example.invalid/pr/{pullRequest}" });
+        return id;
+    }
+
+    private Task OpenDecisionAsync(long taskId) => Execute(
+        """
+        insert into decisions (task_id, action, category, proposal, proposed_at)
+        values (@taskId, 'merge', 'docs', 'merge_as_is', now() - interval '1 minute')
+        """,
+        new { taskId });
+
+    private async Task<T?> Scalar<T>(string sql, object? parameters = null)
+    {
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        return await connection.ExecuteScalarAsync<T>(sql, parameters);
+    }
+
+    private async Task Execute(string sql, object? parameters = null)
+    {
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        await connection.ExecuteAsync(sql, parameters);
+    }
+
+    private Task<string?> MergeStateOf(long id) => Scalar<string>("select merge_state from tasks where id = @id", new { id });
+
+    private Task<string?> VerdictOf(long taskId) =>
+        Scalar<string>("select verdict from decisions where task_id = @taskId", new { taskId });
+
+    [Fact]
+    public async Task Merge_at_the_pushed_commit_is_merged_as_is()
+    {
+        var id = await DeliveredAsync("sample", 1);
+        await OpenDecisionAsync(id);
+
+        var moved = await _queue.RecordPullRequestStateAsync(id, Merged(), Ct);
+
+        Assert.Empty(moved);
+        Assert.Equal("merged", await MergeStateOf(id));
+        Assert.Equal(PushedSha, await Scalar<string>("select merged_sha from tasks where id = @id", new { id }));
+        Assert.Equal(Changed.UtcDateTime, await Scalar<DateTime>("select merge_changed_at from tasks where id = @id", new { id }));
+        Assert.Equal("merged_as_is", await VerdictOf(id));
+        Assert.True(await Scalar<bool>("select decided_at is not null from decisions where task_id = @id", new { id }));
+        Assert.Equal("delivered", await Scalar<string>("select status from tasks where id = @id", new { id }));
+    }
+
+    [Fact]
+    public async Task Merge_after_owner_commits_is_merged_after_changes()
+    {
+        var id = await DeliveredAsync("sample", 1);
+        await OpenDecisionAsync(id);
+
+        await _queue.RecordPullRequestStateAsync(id, Merged(OwnerSha), Ct);
+
+        Assert.Equal("merged", await MergeStateOf(id));
+        Assert.Equal(OwnerSha, await Scalar<string>("select merged_sha from tasks where id = @id", new { id }));
+        Assert.Equal("merged_after_changes", await VerdictOf(id));
+    }
+
+    [Fact]
+    public async Task Closed_pull_request_records_closed()
+    {
+        var id = await DeliveredAsync("sample", 1);
+        await OpenDecisionAsync(id);
+
+        await _queue.RecordPullRequestStateAsync(id, Closed(), Ct);
+
+        Assert.Equal("closed", await MergeStateOf(id));
+        Assert.Null(await Scalar<string>("select merged_sha from tasks where id = @id", new { id }));
+        Assert.Equal(Changed.UtcDateTime, await Scalar<DateTime>("select merge_changed_at from tasks where id = @id", new { id }));
+        Assert.Equal("closed", await VerdictOf(id));
+    }
+
+    [Fact]
+    public async Task Merged_dependency_makes_the_dependent_claimable()
+    {
+        var a = await DeliveredAsync("task-a", 1);
+        await QueuedAsync("task-b", "task-a");
+        Assert.Null(await _queue.ClaimAsync("w1", TimeSpan.FromSeconds(60), Ct));
+
+        await _queue.RecordPullRequestStateAsync(a, Merged(), Ct);
+
+        var claim = await _queue.ClaimAsync("w1", TimeSpan.FromSeconds(60), Ct);
+        Assert.Equal("task-b", claim?.Task.Spec.Id.Value);
+    }
+
+    [Fact]
+    public async Task Closed_dependency_sends_queued_dependents_to_needs_human()
+    {
+        var a = await DeliveredAsync("task-a", 1);
+        var b = await QueuedAsync("task-b", "task-a");
+        var other = await QueuedAsync("task-c");
+
+        var moved = await _queue.RecordPullRequestStateAsync(a, Closed(), Ct);
+
+        Assert.Equal(["task-b"], moved.Select(task => task.Value));
+        Assert.Equal("needs_human", await Scalar<string>("select status from tasks where id = @b", new { b }));
+        Assert.Equal(
+            "dependency task-a was closed without merge",
+            await Scalar<string>("select status_reason from tasks where id = @b", new { b }));
+        Assert.Equal("queued", await Scalar<string>("select status from tasks where id = @other", new { other }));
+    }
+
+    [Fact]
+    public async Task Open_state_changes_nothing()
+    {
+        var id = await DeliveredAsync("sample", 1);
+        await OpenDecisionAsync(id);
+
+        var moved = await _queue.RecordPullRequestStateAsync(id, new PullRequestState(PullRequestStatus.Open, CommitId.Parse(OwnerSha), null), Ct);
+
+        Assert.Empty(moved);
+        Assert.Equal("open", await MergeStateOf(id));
+        Assert.Null(await Scalar<string>("select merged_sha from tasks where id = @id", new { id }));
+        Assert.Null(await Scalar<DateTime?>("select merge_changed_at from tasks where id = @id", new { id }));
+        Assert.Null(await VerdictOf(id));
+    }
+
+    [Fact]
+    public async Task Recording_a_second_state_keeps_the_first()
+    {
+        var a = await DeliveredAsync("task-a", 1);
+        await QueuedAsync("task-b", "task-a");
+        await OpenDecisionAsync(a);
+        await _queue.RecordPullRequestStateAsync(a, Merged(), Ct);
+
+        var moved = await _queue.RecordPullRequestStateAsync(a, Closed(), Ct);
+
+        Assert.Empty(moved);
+        Assert.Equal("merged", await MergeStateOf(a));
+        Assert.Equal("merged_as_is", await VerdictOf(a));
+        Assert.Equal("queued", await Scalar<string>("select status from tasks where slug = 'task-b'"));
+    }
+
+    [Fact]
+    public async Task Open_deliveries_list_only_open_pull_requests()
+    {
+        var open = await DeliveredAsync("task-open", 11);
+        var merged = await DeliveredAsync("task-merged", 12);
+        var closed = await DeliveredAsync("task-closed", 13);
+        await QueuedAsync("task-queued");
+        await _queue.RecordPullRequestStateAsync(merged, Merged(), Ct);
+        await _queue.RecordPullRequestStateAsync(closed, Closed(), Ct);
+
+        var deliveries = await _queue.OpenDeliveriesAsync(Ct);
+
+        var delivery = Assert.Single(deliveries);
+        Assert.Equal(open, delivery.TaskId);
+        Assert.Equal("task-open", delivery.Task.Value);
+        Assert.Equal(Repository, delivery.Repository);
+        Assert.Equal(11, delivery.PullRequestNumber);
+        Assert.Equal(PushedSha, delivery.PushedCommit.Value);
+    }
+}

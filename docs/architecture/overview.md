@@ -23,12 +23,15 @@ flowchart LR
         TP --> RS[RunService]
         RP[Reaper]
         OB[Outbox loop]
+        MO[Merge observer]
     end
     QS -->|claim, transition| T
     RP -->|take back expired leases| T
     RS -->|sandbox| D[Docker]
     OB -->|push, pull request| G[GitHub]
     OB -->|claim actions| T
+    MO -->|read pull request state| G
+    MO -->|record merged or closed| T
 ```
 
 The worker is the only long running part. `cade enqueue` and `cade retry` talk to the database and exit. The state of the
@@ -39,7 +42,7 @@ queue lives in Postgres, so a worker that stops or dies loses nothing, see [Task
 
 | Command | What it does |
 |---|---|
-| `cade worker` | Applies the database migrations, starts the startup sweep, the queue slots, the reaper and the outbox loop, and runs until Ctrl+C or SIGTERM |
+| `cade worker` | Applies the database migrations, starts the startup sweep, the queue slots, the reaper, the outbox loop and the merge observer, and runs until Ctrl+C or SIGTERM |
 | `cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>]` | Checks the task file, the repository, the base branch and the harness files, and inserts the task. It prints `task <id> (<row id>): queued`, or `task <id> (<row id>): already exists, <state>` when the id is known |
 | `cade retry <task>` | Moves a task from `needs_human` back to `queued` with three more attempts. It prints `task <id>: queued again`, `no task <id>` or `task <id> is <state>, only needs_human can be retried` |
 
@@ -239,7 +242,7 @@ then archives the leftover workspace like any kept one. The task goes on as usua
 | `AddGitHubDelivery` | `Cade.Adapters.GitHub` |
 | `AddPostgres` | `Cade.Adapters.Postgres` |
 
-`AddCommand` registers `AddWorkerLoops`, the three hosted services of the worker, only for `cade worker`, so `enqueue` and
+`AddCommand` registers `AddWorkerLoops`, the four hosted services of the worker, only for `cade worker`, so `enqueue` and
 `retry` start no loop. `RunCommandAsync` then runs the command on the built host. The adapter types are `internal`, so the
 Worker can reach them only through these extensions. Each extension binds and validates its own section of the
 configuration, see [Configuration](../operations/configuration.md).

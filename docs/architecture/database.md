@@ -89,9 +89,9 @@ One row per task, with its state, its lease and its pull request.
 | `available_at` | The earliest time the task may be claimed |
 | `pushed_sha` | The last commit pushed to the agent branch |
 | `pull_request_number`, `pull_request_url` | The pull request of the task. Both are set or both are null |
-| `merge_state` | `open`, `merged` or `closed`, or null before a pull request exists |
-| `merged_sha` | The head commit GitHub reports at the merge |
-| `merge_changed_at` | When `merge_state` last changed |
+| `merge_state` | `open`, `merged` or `closed`, or null before a pull request exists. The outbox sets `open` when it opens the pull request, and the merge observer sets `merged` or `closed` once, see [Task queue](task-queue.md#dependencies-and-merges) |
+| `merged_sha` | The head commit GitHub reports at the merge. The merge observer sets it, and a closed pull request leaves it null |
+| `merge_changed_at` | When the pull request was merged or closed, as GitHub reports it. The merge observer sets it |
 | `created_at`, `updated_at` | Row times, set by the database |
 
 Three partial indexes select rows. `tasks_claimable` orders queued rows by priority and id, `tasks_leased` covers rows
@@ -158,7 +158,7 @@ The owner's decisions, kept so that CADE's proposal can be compared with what th
 | `action` | `merge`, `approve_split`, `file_finding` or `set_priority` |
 | `category` | The class of change the decision is about |
 | `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal, `merge_as_is` or `needs_owner`, the review run that made it and when. A later stage fills all three. `proposal` and `proposed_at` are set together |
-| `verdict`, `decided_at` | The owner's result, `merged_as_is`, `merged_after_changes` or `closed`, and when. Set together. A verdict never comes before its proposal |
+| `verdict`, `decided_at` | The owner's result, `merged_as_is`, `merged_after_changes` or `closed`, and when. Set together. A verdict never comes before its proposal. The merge observer sets both on every `merge` decision of a task without a verdict, when the pull request of the task is merged or closed |
 | `outcome`, `outcome_at`, `outcome_reason` | What happened to the merged change later, `reverted` or `edited_after_merge`. A later stage fills them |
 | `created_at` | Row time, set by the database |
 
@@ -239,7 +239,7 @@ writes the `payload` column and reads it back through the `Parse` of each value 
 | Class | What it covers |
 |---|---|
 | `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store, the decoration of `IRunRecordStore` and the error without `AddFileStorage`. It needs no database |
-| `NamesTests` | the round trip and the snake_case spelling of the name maps, the run kind names, the refused pull request outcome and the error for an unknown name. It needs no database |
+| `NamesTests` | the round trip and the snake_case spelling of the name maps, the pull request status names, the run kind names, the refused pull request outcome and the error for an unknown name. It needs no database |
 | `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document and an unknown payload type. It needs no database |
 | `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a verdict before its proposal |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |

@@ -76,13 +76,14 @@ public sealed class CompositionTests
         Assert.NotNull(provider.GetRequiredService<IOutboxStore>());
         Assert.NotNull(provider.GetRequiredService<IRepositoryLock>());
         Assert.NotNull(provider.GetRequiredService<QueueWorker>());
+        Assert.NotNull(provider.GetRequiredService<MergeObserver>());
     }
 
     [Fact]
     public void Worker_loops_are_registered_only_for_the_worker_command()
     {
         Assert.Equal(
-            ["QueueWorkerService", "ReaperService", "OutboxService"],
+            ["QueueWorkerService", "ReaperService", "OutboxService", "MergeObserverService"],
             LoopsRegisteredFor(["worker"]));
         Assert.Empty(LoopsRegisteredFor(["enqueue", "--repo", "a/b", "--task", "t.md", "--base", "main"]));
         Assert.Empty(LoopsRegisteredFor(["retry", "some-task"]));

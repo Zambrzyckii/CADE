@@ -7,7 +7,8 @@ holder disappears. It is the port `ITaskQueue` in `src/Cade.Application/Ports/IT
 implementation `PostgresTaskQueue` in `src/Cade.Adapters.Postgres/`. The queue also owns the rule that a task state
 change and its outbox actions are written together. This page describes the queue operations, the lease and its fence,
 and the repository lock that keeps two workers from fetching one mirror at once. The loops that call the queue are in
-[Worker](worker.md). Each slot claims and runs tasks, a keeper renews the lease and the reaper loop calls `ReapAsync`.
+[Worker](worker.md). Each slot claims and runs tasks, a keeper renews the lease, the reaper loop calls `ReapAsync` and the
+merge observer records the state of open pull requests.
 
 ## How it works
 
@@ -25,6 +26,8 @@ A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval
 | `ReapAsync` | takes back every task whose lease expired |
 | `RetryAsync` | moves a `needs_human` task back to `queued` |
 | `StateOfAsync` | reads the state of a task by its id |
+| `OpenDeliveriesAsync` | lists the tasks whose pull request is open |
+| `RecordPullRequestStateAsync` | records that a pull request was merged or closed |
 
 ### Enqueue
 
@@ -62,7 +65,7 @@ where id = (
     where t.status = 'queued' and t.available_at <= now()
       and not exists (
           select 1 from task_dependencies d join tasks p on p.id = d.depends_on_id
-          where d.task_id = t.id and p.merge_state is distinct from 'merged')
+          where d.task_id = t.id and p.merge_state is distinct from @merged)
     order by t.priority desc, t.id
     for update of t skip locked
     limit 1)
@@ -73,6 +76,7 @@ The order is the highest `priority` first, then the lowest `id`, which is the ol
 state is `queued`, its `available_at` has passed and every task it depends on has `merge_state` `merged`. A dependency
 with no pull request yet has a null `merge_state`, and `is distinct from` counts null as not merged, so the task keeps
 waiting. A dependency that is delivered but whose pull request is still open blocks its dependents in the same way.
+`@merged` is the database name of `PullRequestStatus.Merged`, which `PullRequestStatusNames` gives.
 
 `for update of t skip locked` is what lets several workers claim at once. Each worker locks the row it picked, and a
 second worker skips a row that is locked and takes the next one. Without `skip locked` every concurrent claim would
@@ -174,6 +178,44 @@ idempotency keys of the new attempts never collide with the old ones, and the ta
 id. A task in any other state is left unchanged. The command `cade retry` calls it and turns the result into its three
 answers, see [Setup](../operations/setup.md#retry-a-task).
 
+### Dependencies and merges
+
+A task waits until every task it depends on is merged. The merge observer reads the pull requests from GitHub and
+records what it finds through two queue operations, see [Worker](worker.md#merge-observer).
+
+`OpenDeliveriesAsync` returns one `OpenDelivery` for each task whose `merge_state` is `open`, oldest first. The outbox
+sets that state when it opens the pull request, see [Outbox](outbox.md). An `OpenDelivery` holds the row id, the task
+id, the repository, the pull request number and `pushed_sha`, which is the last commit CADE pushed.
+
+`RecordPullRequestStateAsync` takes the row id and a `PullRequestState`, which holds the status, the head commit that
+GitHub reports and the time of the change. It runs in one transaction.
+
+1. A state of `Open` returns an empty list and writes nothing.
+2. It updates the task only where `merge_state` is still `open`. The update sets `merge_state` to `merged` or `closed`,
+   `merged_sha` to the head commit when the pull request was merged, and `merge_changed_at` to the time GitHub reports,
+   or to `now()` when GitHub reports none. A task that is no longer open matches no row, and the method returns an empty
+   list. The first recorded state therefore stands, and recording a state twice, or a second observer recording the
+   same one, changes nothing the second time.
+3. Every decision of the task with the action `merge` and no verdict gets its verdict and `decided_at` set to `now()`.
+
+   | Pull request | Verdict |
+   |---|---|
+   | merged, and the head equals `pushed_sha` | `merged_as_is` |
+   | merged, and the head differs from `pushed_sha` | `merged_after_changes` |
+   | closed without a merge | `closed` |
+
+4. For a closed pull request, every task in `queued` that depends on this one goes to `needs_human` with the reason
+   `dependency <id> was closed without merge`. The method returns the ids of those tasks.
+
+The verdict compares the head with `pushed_sha` because the owner may push commits to the branch before the merge, and
+GitHub refuses an approval from the author of the pull request. The factory acts with the owner's token, so review
+states carry no signal. The state of the task itself stays `delivered`. Only `merge_state` changes.
+
+A merge needs no further write for its dependents. `ClaimAsync` reads `merge_state` of the dependencies, so the next
+claim after the merge can take a dependent. A close is different, because a dependent can never become claimable, and
+the owner must hear of it. Only the direct dependents move. A task that depends on a moved task stays `queued`, and
+`ClaimAsync` skips it because its dependency is not merged. A dependent that is not `queued` is left alone.
+
 ### Mirror lock
 
 Two workers that clone the same repository would fetch into the same mirror at once. `IRepositoryLock` in
@@ -212,6 +254,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | A transition outside the table | `InvalidOperationException` from `TaskTransitions.Ensure`, nothing is written |
 | An outbox payload is not one of the four payload records | `InvalidOperationException` from `OutboxPayloadCodec`, and the state change rolls back with it |
 | A dependency or the parent does not exist | `InvalidInputException`, nothing is inserted |
+| A pull request state is recorded for a task that is no longer `open` | Nothing is written and the result is an empty list, so the first recorded state stands |
 | The id of a new task is already used by a task with another source or external id | The Postgres unique violation on `slug` reaches the caller as `PostgresException`. The queue does not translate it |
 | The spec of a queued row no longer parses | `ClaimAsync` throws `InvalidInputException` after the row was marked `running`, and the row stays `running` until `ReapAsync` takes it back after the lease expired |
 | The database is not reachable | Npgsql throws `NpgsqlException` and the operation does nothing |
@@ -221,9 +264,10 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | Class | What it covers |
 |---|---|
 | `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the reaper, retry and the database accepting every state name |
+| `MergeStateTests` | a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one that sends its queued dependents to `needs_human`, an open state that changes nothing, a second state that leaves the first, and the list of open deliveries |
 | `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |
 | `MirrorLockedWorkspaceStoreTests` | `CreateAsync` runs inside the lock, the lock is released when it throws, and `Retain`, `Discard`, `Release` and `Sweep` skip the lock |
 | `DecorationExtensionsTests` | a decorator over a type registration and over a factory registration, and the error for a missing registration |
-| `NamesTests` | the round trip and the spelling of `TaskSourceNames` next to the other name maps |
+| `NamesTests` | the round trip and the spelling of `TaskSourceNames` and `PullRequestStatusNames` next to the other name maps |
 
-The first two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md).
+The first three classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md).

@@ -1,5 +1,6 @@
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
+using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Ports;
@@ -34,4 +35,14 @@ public interface ITaskQueue
     Task<RetryResult> RetryAsync(TaskId task, CancellationToken ct);
 
     Task<TaskState?> StateOfAsync(TaskId task, CancellationToken ct);
+
+    // The tasks whose pull request is open, so whose merge_state is open.
+    Task<IReadOnlyList<OpenDelivery>> OpenDeliveriesAsync(CancellationToken ct);
+
+    // Writes one finished state of a pull request in one transaction. Open changes nothing, and so does a task whose
+    // merge_state is no longer open, so a state is recorded once. Merged or Closed sets merge_state, merged_sha (the head
+    // when merged) and merge_changed_at. Every merge decision of the task without a verdict gets merged_as_is when the
+    // head equals pushed_sha, merged_after_changes when it differs, closed when the pull request closed, and decided_at.
+    // Closed also moves every queued task that depends on this one to needs_human. Returns the ids of the moved tasks.
+    Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(long taskId, PullRequestState state, CancellationToken ct);
 }

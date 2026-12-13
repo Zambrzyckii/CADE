@@ -1,6 +1,7 @@
 using Cade.Adapters.Postgres;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
+using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
@@ -44,6 +45,22 @@ public sealed class NamesTests
     {
         Assert.Equal("file", TaskSourceNames.ToDb(TaskSource.File));
         Assert.Equal("github_issue", TaskSourceNames.ToDb(TaskSource.GitHubIssue));
+    }
+
+    [Fact]
+    public void Pull_request_status_names_round_trip()
+    {
+        Assert.All(
+            Enum.GetValues<PullRequestStatus>(),
+            status => Assert.Equal(status, PullRequestStatusNames.Parse(PullRequestStatusNames.ToDb(status))));
+    }
+
+    [Fact]
+    public void Pull_request_status_names_are_lowercase()
+    {
+        Assert.Equal("open", PullRequestStatusNames.ToDb(PullRequestStatus.Open));
+        Assert.Equal("merged", PullRequestStatusNames.ToDb(PullRequestStatus.Merged));
+        Assert.Equal("closed", PullRequestStatusNames.ToDb(PullRequestStatus.Closed));
     }
 
     [Fact]

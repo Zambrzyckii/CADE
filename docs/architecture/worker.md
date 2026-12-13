@@ -2,12 +2,14 @@
 
 ## Purpose
 
-The worker host is what keeps CADE running between commands. Three hosted services run beside each other. The queue
-slots claim tasks and run them through the task pipeline, the reaper takes back tasks whose worker died, and the outbox
-loop delivers the pushes and pull requests that the pipeline wrote. Before the first claim, a startup sweep clears what
-a dead worker left on the host. The loops are in `src/Cade.Application/Queue/` and the three hosted services that call
-them are in `src/Cade.Worker/Hosting/`. `cade worker` runs them, see [Overview](overview.md#the-commands). The queue is described in [Task queue](task-queue.md), the pipeline in
-[Task pipeline](task-pipeline.md) and the outbox in [Outbox](outbox.md).
+The worker host is what keeps CADE running between commands. Four hosted services run beside each other. The queue
+slots claim tasks and run them through the task pipeline, the reaper takes back tasks whose worker died, the outbox
+loop delivers the pushes and pull requests that the pipeline wrote, and the merge observer records which of those pull
+requests were merged or closed. Before the first claim, a startup sweep clears what a dead worker left on the host. The
+loops are in `src/Cade.Application/Queue/` and `src/Cade.Application/Outbox/`, and the four hosted services that call
+them are in `src/Cade.Worker/Hosting/`. `cade worker` runs them, see [Overview](overview.md#the-commands). The queue is
+described in [Task queue](task-queue.md), the pipeline in [Task pipeline](task-pipeline.md) and the outbox in
+[Outbox](outbox.md).
 
 ## How it works
 
@@ -20,6 +22,7 @@ flowchart TD
         SL --> P[TaskPipeline]
         RS[ReaperService] --> RP[Reaper]
         OS[OutboxService] --> D[OutboxDispatcher]
+        MS[MergeObserverService] --> MO[MergeObserver]
     end
     SW -->|remove sandboxes| DK[Docker]
     SW -->|archive folders, delete git directories| FS[Data root]
@@ -28,13 +31,15 @@ flowchart TD
     RP -->|take back expired leases| DB
     D -->|claim and complete actions| DB
     D -->|push, open pull request| GH[GitHub]
+    MO -->|list open deliveries, record merged or closed| DB
+    MO -->|read pull request state| GH
 ```
 
 `AddWorkerLoops` in `src/Cade.Worker/Hosting/WorkerServiceCollectionExtensions.cs` registers `QueueWorkerService`,
-`ReaperService` and `OutboxService`, in this order, as hosted services, and `WorkerFailure`. `AddCommand` calls it only for
+`ReaperService`, `OutboxService` and `MergeObserverService`, in this order, as hosted services, and `WorkerFailure`. `AddCommand` calls it only for
 the command `worker`, so `enqueue` and `retry` start no loop. It also sets `HostOptions.ShutdownTimeout` to
 60 seconds, so a stopping worker has time to hand its tasks back. `AddCadeQueue` in `Cade.Application` binds and
-validates `QueueOptions` and registers `QueueWorker`, `Reaper` and `StartupSweep`. The services read their intervals
+validates `QueueOptions` and registers `QueueWorker`, `Reaper`, `StartupSweep` and `MergeObserver`. The services read their intervals
 from `QueueOptions` and use the system clock for every wait, never the `TimeProvider` of the application.
 
 ### Slots and leases
@@ -80,6 +85,29 @@ then waits `PollSeconds`. A failure is logged and the loop goes on after the sam
 running. The claim transaction is rolled back, so the action stays pending and a later run repeats it, which the
 handlers allow, see [Outbox](outbox.md).
 
+### Merge observer
+
+`MergeObserverService` calls `MergeObserver.ObserveOnceAsync` every `MergePollSeconds`. A pass does these steps.
+
+1. It reads `ITaskQueue.OpenDeliveriesAsync`, the tasks whose pull request is open. With none, the pass ends without
+   loading the secrets.
+2. For each delivery it asks `IRepositoryHost.GetPullRequestStateAsync` for the state of the pull request. The GitHub
+   adapter reads the pull request with Octokit. It returns `Merged` when GitHub says it is merged, `Closed` when it is
+   closed without a merge, and `Open` otherwise.
+3. For `Merged` and `Closed` it calls `ITaskQueue.RecordPullRequestStateAsync` and logs one line. For each dependent
+   that the close sent to `needs_human` it logs a line too. `Open` changes nothing, and the next pass asks again.
+
+The pass returns the number of deliveries recorded as merged or closed. A failure for one delivery, such as a network
+error or a missing pull request, is logged as a warning with the secrets redacted and without the exception object. The
+pass goes on with the next delivery, and the failed one is tried again at the next pass. A failure outside a delivery,
+such as unreadable secrets or an unreachable database, ends the pass. The service logs it as
+`The merge observer loop failed and goes on` and waits `MergePollSeconds` before the next pass. A stop ends the pass
+at once and is not logged.
+
+What the queue writes for each result, and why a merge counts as "merged as is" only when the head equals the last pushed
+commit, is in [Task queue](task-queue.md#dependencies-and-merges). The delay of a minute costs nothing, because a merge
+is a human action.
+
 ### Startup sweep
 
 `StartupSweep.RunAsync` runs before any slot claims a task, so everything it finds belongs to a worker that is gone. It
@@ -97,8 +125,8 @@ not be archived or deleted is logged as a warning that names it, and the totals 
 cannot be removed is different, `RemoveAllAsync` rethrows it and the sweep fails, see [Failure modes](#failure-modes).
 
 The sweep assumes one worker process per host. It removes every sandbox and every workspace folder on the host, so a
-second worker on the same host would lose the sandbox it is running. The reaper and the outbox loop do not wait for the
-sweep. Neither starts a sandbox or reads a git directory outside the keep set.
+second worker on the same host would lose the sandbox it is running. The reaper, the outbox loop and the merge observer do not
+wait for the sweep. None starts a sandbox or reads a git directory outside the keep set.
 
 ## Configuration
 
@@ -110,8 +138,8 @@ sweep. Neither starts a sandbox or reads a git directory outside the keep set.
 | `LeaseSeconds` | 60 | How long a claim or a renewal holds a task |
 | `RenewSeconds` | 20 | How often a keeper renews. It must be below `LeaseSeconds` |
 | `ReaperSeconds` | 30 | How often the reaper runs |
-| `PollSeconds` | 2 | How long an idle slot and the outbox loop wait, and how long a loop waits after a failure |
-| `MergePollSeconds` | 60 | Validated, and no loop reads it at this commit |
+| `PollSeconds` | 2 | How long an idle slot and the outbox loop wait, and how long the reaper waits after a failure |
+| `MergePollSeconds` | 60 | How often the merge observer runs |
 
 Every value must be at least 1, and the message is `Cade:Queue:<Key> must be at least 1.` A renewal interval that is not
 below the lease gives `Cade:Queue:RenewSeconds must be below LeaseSeconds.` The lease is short on purpose. Renewal
@@ -129,10 +157,12 @@ makes it independent of the run length, so a dead worker is noticed within about
 | The host stops while a task runs | The attempt is cancelled and the task returns to `queued` with its attempt count kept, unless the run had settled an outcome. The host waits up to 60 seconds |
 | An attempt throws out of the pipeline | The error is logged with its stack and the slot waits `PollSeconds` before it claims again |
 | The reaper or the outbox loop throws | The error is logged and the loop goes on after `PollSeconds` |
+| GitHub cannot be reached, or refuses a read, for one pull request | The merge observer logs a warning for that delivery, records the others and tries the failed one at the next pass |
+| The merge observer throws outside a delivery | The error is logged and the loop goes on after `MergePollSeconds` |
 
 ## Tests
 
-`LeaseKeeperTests`, `StartupSweepTests`, `WorkerHostTests` and `QueueCommandLineTests` need `cade-postgres` and carry the Postgres trait. The
+`LeaseKeeperTests`, `StartupSweepTests`, `MergeObserverTests`, `WorkerHostTests` and `QueueCommandLineTests` need `cade-postgres` and carry the Postgres trait. The
 others need nothing. [Testing](testing.md) says how to run them.
 
 | Test | What it proves |
@@ -146,8 +176,8 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Git_directory_of_a_task_waiting_for_delivery_is_kept` | the git directory named by a pending push of a delivering task stays and an unnamed one is removed |
 | `Remove_all_filters_on_the_sandbox_label` | the container filter of `RemoveAllAsync` is exactly the label `cade.role=sandbox` |
 | `QueueOptionsTests` | the defaults pass, a renewal interval that is not below the lease fails, and each value below 1 fails with its own message |
-| `Loops_are_registered_with_a_sixty_second_shutdown_timeout` | `AddWorkerLoops` registers the three services in order and sets the shutdown timeout |
-| `Worker_loops_are_registered_only_for_the_worker_command` | `AddCommand` registers the three services for `worker` and none for `enqueue` and `retry` |
+| `Loops_are_registered_with_a_sixty_second_shutdown_timeout` | `AddWorkerLoops` registers the four services in order and sets the shutdown timeout |
+| `Worker_loops_are_registered_only_for_the_worker_command` | `AddCommand` registers the four services for `worker` and none for `enqueue` and `retry` |
 | `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies `0001_initial.sql`, logs the startup sweep, stops when the test asks it to and exits with 0 |
 | `Failed_startup_sweep_prints_one_line_and_exits_3` | a sweep that throws `InvalidInputException` prints its message as the only stderr line and exits with 3 |
 | `Cancelled_call_that_is_not_a_stop_fails_the_worker` | a `TaskCanceledException` from the sweep exits with 3 and does not read as a stop |
@@ -155,6 +185,8 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Stopping_the_worker_returns_a_running_task_to_queued` | stopping the host during a hanging run leaves the task `queued` on attempt 1 and removes every sandbox it started |
 | `Reaper_requeues_a_task_whose_worker_died` | a task claimed by `dead-worker` with an expired lease is reaped, run again and delivered on attempt 2 |
 | `Two_slots_deliver_two_tasks_of_one_repository` | with two slots, two tasks of one repository are both delivered and the remote has both branches |
+| `Observer_records_every_finished_pull_request` | with two merged or closed pull requests and one open one, the pass returns 2 and the open one stays `open` |
+| `Failure_for_one_delivery_does_not_stop_the_others` | a failing read for one delivery leaves it `open`, records the other, and logs a warning that names the task and shows the token as `***` |
 
 `WorkerHostTests` builds a host on the services of `PipelineFixture` and adds `AddCadeQueue`, `AddWorkerLoops` and
 `AddMirrorLock` through its configure hook. No test calls `RemoveAllAsync` of `DockerSandboxRuntime`, because it would

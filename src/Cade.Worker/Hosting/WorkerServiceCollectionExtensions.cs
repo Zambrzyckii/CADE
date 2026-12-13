@@ -13,6 +13,7 @@ public static class WorkerServiceCollectionExtensions
         services.AddHostedService<QueueWorkerService>();
         services.AddHostedService<ReaperService>();
         services.AddHostedService<OutboxService>();
+        services.AddHostedService<MergeObserverService>();
         services.Configure<HostOptions>(options => options.ShutdownTimeout = ShutdownTimeout);
         return services;
     }

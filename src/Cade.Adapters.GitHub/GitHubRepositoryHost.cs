@@ -51,6 +51,21 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
             .WaitAsync(ct);
     }
 
+    public async Task<PullRequestState> GetPullRequestStateAsync(
+        RepositoryId repository, int number, SecretSet secrets, CancellationToken ct)
+    {
+        var pullRequest = await ClientFor(secrets).PullRequest.Get(repository.Owner, repository.Name, number).WaitAsync(ct);
+        var head = CommitId.Parse(pullRequest.Head.Sha);
+        if (pullRequest.Merged)
+        {
+            return new PullRequestState(PullRequestStatus.Merged, head, pullRequest.MergedAt);
+        }
+
+        return pullRequest.State.Value == ItemState.Closed
+            ? new PullRequestState(PullRequestStatus.Closed, head, pullRequest.ClosedAt)
+            : new PullRequestState(PullRequestStatus.Open, head, null);
+    }
+
     private GitHubClient ClientFor(SecretSet secrets) =>
         new(new ProductHeaderValue("cade"), new Uri(options.Value.ApiBaseUrl))
         {

@@ -16,7 +16,7 @@ public sealed class WorkerServiceCollectionExtensionsTests
         var loops = services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
             .Select(descriptor => descriptor.ImplementationType?.Name);
 
-        Assert.Equal(["QueueWorkerService", "ReaperService", "OutboxService"], loops);
+        Assert.Equal(["QueueWorkerService", "ReaperService", "OutboxService", "MergeObserverService"], loops);
         Assert.Equal(TimeSpan.FromSeconds(60), provider.GetRequiredService<IOptions<HostOptions>>().Value.ShutdownTimeout);
     }
 }
