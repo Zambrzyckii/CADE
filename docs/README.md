@@ -10,6 +10,7 @@ turns tasks into pull requests.
 - [Sandbox image](architecture/sandbox-image.md)
 - [Managed settings](architecture/managed-settings.md)
 - [Harness](architecture/harness.md)
+- [Verification ladder](architecture/verification-ladder.md)
 - [Egress proxy](architecture/egress-proxy.md)
 - [Sandbox runtime](architecture/sandbox-runtime.md)
 - [Agent run](architecture/agent-run.md)

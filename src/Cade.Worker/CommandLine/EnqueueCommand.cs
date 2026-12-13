@@ -14,6 +14,8 @@ internal sealed class EnqueueCommand(IHarness harness, ISchemaMigrator migrator,
         var repository = RepositoryId.Parse(arguments.Repository);
         var baseBranch = BranchName.Parse(arguments.BaseBranch);
         harness.ReadProjectInstructions(repository);
+        harness.ReadVerification(repository);
+        harness.ReadSidecars(repository);
         harness.ReadPromptTemplate();
 
         await migrator.MigrateAsync(ct);

@@ -109,6 +109,20 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Enqueue_with_an_invalid_verifiers_file_exits_3()
+    {
+        _fixture.WriteHarnessFile(Path.Combine("projects", "sample", "verifiers.json"), "{ \"verifierz\": [] }");
+
+        var result = await _fixture.RunAsync(_fixture.ValidArguments);
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Contains(Path.Combine("projects", "sample", "verifiers.json"), result.Error);
+        Assert.Single(result.Error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        Assert.Equal("", result.Out);
+        Assert.Equal(0, await Scalar<int>("select count(*) from tasks"));
+    }
+
+    [Fact]
     public async Task Enqueue_without_a_prompt_template_exits_3()
     {
         _fixture.DeletePromptTemplate();

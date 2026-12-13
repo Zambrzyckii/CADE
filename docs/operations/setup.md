@@ -210,9 +210,11 @@ line on stderr and exits with 2.
 usage: cade worker | cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>] | cade retry <task>
 ```
 
-The command checks the task file, the repository name, the base branch and the two harness files. The project
-instructions come from `harness/projects/claushh/CLAUDE.md`, because the project is the repository name in lower case,
-and the prompt template is `harness/prompts/task.md`. A task that fails one of these checks is never inserted. The
+The command checks the task file, the repository name, the base branch and the harness files. The project
+instructions come from `harness/projects/claushh/CLAUDE.md`, because the project is the repository name in lower case.
+The checks come from `harness/projects/claushh/verifiers.json` and the optional services from
+`harness/projects/claushh/sidecars.json` in the same folder. The prompt template is `harness/prompts/task.md`. A task
+that fails one of these checks is never inserted. The
 command then inserts the task with the source `file` and the task id as its external id, and prints one line on stdout.
 
 | Output | Meaning |

@@ -11,10 +11,12 @@ public sealed class RunPreparation(
     {
         var loaded = secrets.Load();
         var instructions = harness.ReadProjectInstructions(request.Repository);
+        var verification = harness.ReadVerification(request.Repository);
+        var sidecars = harness.ReadSidecars(request.Repository);
         var template = harness.ReadPromptTemplate();
         var version = harness.ReadVersion();
         var author = authors.Read();
         var image = await runtime.ResolveImageAsync(ImageReference.Parse(sandbox.Value.Image), ct);
-        return new PreparedRun(loaded, template, instructions, version, harness.Location, image, author);
+        return new PreparedRun(loaded, template, instructions, version, harness.Location, image, author, verification, sidecars);
     }
 }

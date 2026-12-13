@@ -1,0 +1,17 @@
+{
+  "sidecars": [
+    {
+      "name": "postgres",
+      "image": "postgres:17.11",
+      "environment": { "POSTGRES_USER": "claushh", "POSTGRES_PASSWORD": "{password}", "POSTGRES_DB": "claushh_test" },
+      "ready": ["pg_isready", "-h", "127.0.0.1", "-U", "claushh", "-d", "claushh_test"],
+      "tmpfs": ["/var/lib/postgresql/data"],
+      "memoryBytes": 536870912,
+      "cpus": 1,
+      "connection": {
+        "variable": "CLAUSHH_TEST_DATABASE",
+        "value": "Host=postgres;Port=5432;Database=claushh_test;Username=claushh;Password={password}"
+      }
+    }
+  ]
+}

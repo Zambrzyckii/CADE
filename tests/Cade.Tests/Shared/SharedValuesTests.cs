@@ -3,9 +3,11 @@ using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local;
+using Cade.Adapters.Local.Harness;
 using Cade.Adapters.Postgres;
 using Cade.Application;
 using Cade.Application.Secrets;
+using Cade.Domain.Repositories;
 using Cade.Tests.Support;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -123,6 +125,34 @@ public sealed class SharedValuesTests
         var image = "image: " + shared["POSTGRES_IMAGE"];
 
         Assert.True(compose.Contains(image, StringComparison.Ordinal), $"compose.yaml has no line {image}, deploy/cade.env has {shared["POSTGRES_IMAGE"]}");
+    }
+
+    [Fact]
+    public void Claushh_verification_files_are_valid()
+    {
+        var harness = new GitHarness(new HarnessLayout(Path.Combine(RepositoryRoot.Path, "harness")));
+        var claushh = RepositoryId.Parse("Zambrzyckii/Claushh");
+
+        var verification = harness.ReadVerification(claushh);
+        var sidecar = Assert.Single(harness.ReadSidecars(claushh));
+
+        Assert.Equal(["backend-build", "backend-tests", "web-tests", "web-build"], verification.Verifiers.Select(check => check.Name));
+        Assert.Empty(verification.Architecture);
+        Assert.Null(verification.Specification);
+        Assert.Equal("postgres", sidecar.Name);
+        Assert.Equal("CLAUSHH_TEST_DATABASE", sidecar.ConnectionVariable);
+    }
+
+    [Fact]
+    public void Claushh_sidecar_uses_the_shared_postgres_image()
+    {
+        var shared = ReadSharedValues();
+        var harness = new GitHarness(new HarnessLayout(Path.Combine(RepositoryRoot.Path, "harness")));
+
+        var sidecar = Assert.Single(harness.ReadSidecars(RepositoryId.Parse("Zambrzyckii/Claushh")));
+
+        Assert.True(sidecar.Image.Value == shared["POSTGRES_IMAGE"],
+            $"harness/projects/claushh/sidecars.json has {sidecar.Image.Value}, deploy/cade.env has {shared["POSTGRES_IMAGE"]}");
     }
 
     [Fact]

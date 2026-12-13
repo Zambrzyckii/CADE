@@ -47,4 +47,18 @@ public sealed class RunPreparationTests
         Assert.Equal(0, _runtime.StartCalls);
         Assert.True(scenario.RunsIsEmpty);
     }
+
+    [Fact]
+    public async Task Invalid_verifiers_file_fails_before_the_run_exists()
+    {
+        await using var scenario = RunScenario.InProcess()
+            .WithRuntime(_runtime)
+            .WithHarnessFile(Path.Combine("projects", "sample", "verifiers.json"), "{ \"verifierz\": [] }");
+
+        var error = await Assert.ThrowsAsync<InvalidInputException>(() => scenario.RunTaskAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains(Path.Combine("projects", "sample", "verifiers.json"), error.Message);
+        Assert.Equal(0, _runtime.StartCalls);
+        Assert.True(scenario.RunsIsEmpty);
+    }
 }

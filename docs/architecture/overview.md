@@ -111,10 +111,10 @@ of the code.
 
 1. `ImplementStep` builds the `RunRequest` from the claimed task. `cade enqueue` read the task file with `TaskFile.Read`
    and parsed the repository and the base branch when the task was queued, so a run reads no task file.
-2. `RunPreparation.PrepareAsync` loads the secrets file, loads `harness/projects/<project>/CLAUDE.md` and
-   `harness/prompts/task.md`, reads the harness version, reads the commit author through `ICommitAuthorSource` and
+2. `RunPreparation.PrepareAsync` loads the secrets file, loads `harness/projects/<project>/CLAUDE.md`,
+   `verifiers.json` and `sidecars.json` of the same folder and `harness/prompts/task.md`, reads the harness version, reads the commit author through `ICommitAuthorSource` and
    asks the sandbox runtime for the image id. A failure here throws and leaves no run id, no run directory and no
-   record, so a missing git identity fails before a container starts. It returns a `PreparedRun`, which holds the author.
+   record, so a missing git identity fails before a container starts. It returns a `PreparedRun`, which holds the author, the verification files and the sidecars.
 3. `RunService` creates the `Run` with `Run.Start`, which builds the run id from the task id and the time of its
    `TimeProvider`. It opens a log scope with the run id and the task id.
 4. `RunPipeline` picks the `RunStepList` of the run kind, checks the cancellation token before each step, runs the steps in

@@ -1,0 +1,22 @@
+{
+  "verifiers": [
+    { "name": "backend-build", "run": "dotnet build Claushh.slnx", "timeoutSeconds": 600 },
+    { "name": "backend-tests", "run": "dotnet test --solution Claushh.slnx", "timeoutSeconds": 1200 },
+    { "name": "web-tests", "run": "cd web && npm ci && npx ng test --watch=false", "timeoutSeconds": 900 },
+    { "name": "web-build", "run": "cd web && npm run build", "timeoutSeconds": 600 }
+  ],
+  "testFiles": ["tests/**", "web/src/**/*.spec.ts", "web/e2e/**"],
+  "sizeLimit": {
+    "productionFiles": 6, "productionLines": 200, "testFiles": 6, "testLines": 400,
+    "ignored": ["web/package-lock.json", "src/Data/Migrations/**"]
+  },
+  "integrity": {
+    "testCaseMarkers": ["[Fact", "[Theory", " it(", " test("],
+    "skipMarkers": ["Skip =", "Skip=", ".skip(", " xit(", " xdescribe("],
+    "assertionMarkers": ["Assert.", "expect("],
+    "configFiles": [
+      ".github/**", "Directory.Build.props", "global.json", "tests/**/*.csproj",
+      "web/angular.json", "web/package.json", "web/.npmrc", "web/tsconfig*.json", "web/playwright.config.*"
+    ]
+  }
+}

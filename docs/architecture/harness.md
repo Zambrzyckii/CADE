@@ -14,6 +14,8 @@ the CADE repository.
 | `harness/managed/hooks/block-push.sh` | The hook that blocks `git push`. |
 | `harness/managed/hooks/read-command.js` | The Node program that reads the command out of the hook input for `block-push.sh`. |
 | `harness/projects/<project>/CLAUDE.md` | The rules for one target project. At this commit there is `claushh`. |
+| `harness/projects/<project>/verifiers.json` | The checks, the test file patterns, the size limit and the integrity markers of the project. See [Verification ladder](verification-ladder.md#project-files). |
+| `harness/projects/<project>/sidecars.json` | The services that the checks of the project need, optional. See [Verification ladder](verification-ladder.md#project-files). |
 | `harness/prompts/task.md` | The prompt template shared by all projects. |
 
 The image is built with `harness/` as its build context, which is why the Dockerfile copies `managed/...`
@@ -36,6 +38,8 @@ harness only through it.
 | `ReadVersion()` | The `HarnessVersion` stamp, see below |
 | `ReadPromptTemplate()` | The `PromptTemplate` read from `prompts/task.md` |
 | `ReadProjectInstructions(repository)` | The `ProjectInstructions` read from `projects/<project>/CLAUDE.md` |
+| `ReadVerification(repository)` | The `ProjectVerification` read from `projects/<project>/verifiers.json` |
+| `ReadSidecars(repository)` | The `SidecarDefinition` list read from `projects/<project>/sidecars.json`, empty when the file does not exist |
 
 `GitHarness` in `src/Cade.Adapters.Local/Harness/` implements it on top of a `HarnessLayout`. `HarnessLayout` is built
 from the harness folder, which `AddGitHarness` resolves from `Cade:Harness:Path` with `HarnessOptions.ResolvePath` against the
@@ -46,6 +50,8 @@ current directory. It is the one place that knows the layout of the folder.
 | `Root` | The harness folder |
 | `PromptTemplateFile` | `<root>/prompts/task.md` |
 | `ProjectInstructionsFile(repository)` | `<root>/projects/<name>/CLAUDE.md`, where `<name>` is `RepositoryId.Name` in lower case |
+| `VerificationFile(repository)` | `<root>/projects/<name>/verifiers.json` |
+| `SidecarsFile(repository)` | `<root>/projects/<name>/sidecars.json` |
 
 The project folder is chosen by the repository name in lower case, so `Zambrzyckii/Claushh` uses
 `harness/projects/claushh/CLAUDE.md`. The project file is inlined into the prompt as `{{project_instructions}}`, see
@@ -54,11 +60,15 @@ The project folder is chosen by the repository name in lower case, so `Zambrzyck
 ### How the pipeline uses the harness
 
 `ImplementStep` of the task pipeline starts `RunService`, and `RunPreparation` reads the project instructions, the
-template and the version through `IHarness` before the run id exists. Both files must exist. A missing file throws
-`InvalidInputException` with the message `Harness file '<path>' does not exist.` before any container starts. The pipeline
+verification file, the sidecar file, the template and the version through `IHarness` before the run id exists, and the
+`PreparedRun` carries the verification and the sidecars. The project instructions, the verification file and the template must
+exist, and the sidecar file is optional. A missing file throws `InvalidInputException` with the message
+`Harness file '<path>' does not exist.` before any container starts. A verification or sidecar file that breaks a rule
+throws `InvalidInputException` with `Harness file '<path>' is invalid, <rule>.`, see
+[Verification ladder](verification-ladder.md#project-files). The pipeline
 requeues the task after 60 seconds with `orchestrator error before the agent: <message>`, see
-[Task pipeline](task-pipeline.md#steps). Fixing the file lets the next attempt run. `cade enqueue` reads the same two files before it inserts a task, so a missing
-file is usually found there, and the command exits with 3.
+[Task pipeline](task-pipeline.md#steps). Fixing the file lets the next attempt run. `cade enqueue` reads the same files in the same order before it inserts a task, so a missing or
+invalid file is usually found there, and the command exits with 3.
 
 `HarnessPath` is also the host folder that is mounted at `/harness` in the sandbox, read-only.
 `RunPreparation` takes `IHarness.Location` into the `PreparedRun`, `RunAgentStep` passes it as the `HarnessLocation` of

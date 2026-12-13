@@ -58,6 +58,7 @@ internal sealed class RunScenario : IAsyncDisposable
     private RunScenario(bool inDocker)
     {
         _harnessRepo.Commit("harness/projects/sample/CLAUDE.md", "Sample.\n", "Add sample project");
+        _harnessRepo.Commit("harness/projects/sample/verifiers.json", SampleRun.VerifiersJson, "Add sample verifiers");
         _harnessRepo.Commit("harness/prompts/task.md", "{{repo}} {{branch}} {{project_instructions}} {{task}}", "Add prompt");
 
         var secretsFile = Path.Combine(_config.Path, "secrets.env");
@@ -189,6 +190,12 @@ internal sealed class RunScenario : IAsyncDisposable
     public RunScenario ForRepository(string repository)
     {
         _repository = repository;
+        return this;
+    }
+
+    public RunScenario WithHarnessFile(string relativePath, string content)
+    {
+        _harnessRepo.Commit("harness/" + relativePath, content, "Change harness file");
         return this;
     }
 

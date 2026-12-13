@@ -1,5 +1,6 @@
 using Cade.Application.Prompts;
 using Cade.Application.Sandbox;
+using Cade.Application.Verification;
 using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
@@ -13,4 +14,6 @@ public sealed record PreparedRun(
     HarnessVersion Harness,
     HarnessLocation HarnessLocation,
     SandboxImage Image,
-    CommitAuthor Author);
+    CommitAuthor Author,
+    ProjectVerification Verification,
+    IReadOnlyList<SidecarDefinition> Sidecars);
