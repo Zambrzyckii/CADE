@@ -117,11 +117,15 @@ public sealed class FileHandoffStoreTests : IDisposable
         Assert.Single(_logger.Entries);
     }
 
-    [Fact]
-    public async Task Named_pipe_named_like_the_handoff_reads_as_null()
+    [Theory]
+    [InlineData("0644")]
+    [InlineData("0444")]
+    public async Task Named_pipe_named_like_the_handoff_reads_as_null(string mode)
     {
         Store.Create(_run);
         var start = new ProcessStartInfo("mkfifo") { UseShellExecute = false };
+        start.ArgumentList.Add("-m");
+        start.ArgumentList.Add(mode);
         start.ArgumentList.Add(HandoffFile);
         using (var process = Process.Start(start)!)
         {
@@ -135,6 +139,15 @@ public sealed class FileHandoffStoreTests : IDisposable
         Assert.Same(read, finished);
         Assert.Null(await read);
         Assert.Single(_logger.Entries);
+    }
+
+    [Fact]
+    public void Empty_handoff_reads_as_null()
+    {
+        Store.Create(_run);
+        WriteHandoff("");
+
+        Assert.Null(Store.Read(_run));
     }
 
     [Fact]
@@ -156,7 +169,8 @@ public sealed class FileHandoffStoreTests : IDisposable
         File.SetUnixFileMode(HandoffFile, UnixFileMode.None);
 
         Assert.Null(Store.Read(_run));
-        Assert.Single(_logger.Entries);
+        var warning = Assert.Single(_logger.Entries);
+        Assert.Contains("could not be opened", warning.Message, StringComparison.Ordinal);
     }
 
     [Fact]

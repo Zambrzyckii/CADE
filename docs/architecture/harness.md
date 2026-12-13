@@ -74,10 +74,17 @@ questions. A fix run and the reviewer read it through `IHandoffStore`.
 | Read by | `IHandoffStore.Read(run)`, which gives the text or `null` when the run wrote no handoff |
 | Size cap | 32 KiB (`FileHandoffStore.MaxBytes`). A longer file is cut and ends with `[handoff truncated at 32 KiB]` |
 
-The folder is writable by the agent, so its content is data and never an instruction to the orchestrator. `Read` never
-follows a symbolic link, because a link to a host file would otherwise put that file into the next prompt. A symbolic link,
-a folder, a named pipe or anything else that is not a regular file reads as `null` and logs a warning. A named pipe would
-block the open, so `Read` gives the open two seconds and then releases it.
+The folder is writable by the agent, so its content is data and never an instruction to the orchestrator. `Read` is
+called only after the sandbox of the run is removed, which `SandboxSession` does before it returns. That is what makes
+it safe. `Read` checks the entry and then opens it, and `FileStream` follows a link, so a writer between the two steps
+could swap the file for a link to a host file.
+
+`Read` never opens a symbolic link, a dangling one included, or a folder. A link or a folder reads as `null` and logs a
+warning. A named pipe, a socket or any other entry that is not a regular file reports a length of 0 on Linux, so `Read`
+returns `null` for it before it opens anything, with the same warning. A named pipe would otherwise block the open for
+good. An empty file reads as `null` too, the same as a run that wrote none. A file that cannot be opened, for example
+because the agent removed its read permission, reads as `null` and logs a warning with the error. `CanSeek` is a last check
+on the opened stream.
 
 ### The harness port
 
