@@ -4,7 +4,7 @@ public static class RunOutcomeRules
 {
     extension(RunOutcome outcome)
     {
-        public bool IsSuccess => outcome is RunOutcome.Committed or RunOutcome.NoChanges;
+        public bool IsSuccess => outcome is RunOutcome.Committed or RunOutcome.NoChanges or RunOutcome.Reviewed;
 
         public bool KeepsWorkspace => !outcome.IsSuccess;
 

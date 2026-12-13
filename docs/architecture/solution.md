@@ -12,7 +12,7 @@ request draft, the workspace, its location and the result of archiving it, the t
 events with the agent telemetry and the agent version, the harness version, the domain exceptions, and the run outcome
 with its rules. The run record is also there, with its four parts `RunIdentity`, `RunProvenance`, `AgentTelemetry` and
 `RunResult`, and so is the `Run` entity that collects the facts of one run. `Cade.Application` holds the ports
-`IAgentCli`, `IRunOutput`, `IRunOutputStore`, `IRunRecordStore`, `ISandboxRuntime`, `ISecretStore`, `IWorkspaceStore`,
+`IAgentCli`, `IRunOutput`, `IRunOutputStore`, `IRunRecordStore`, `IRunResultStore`, `ISandboxRuntime`, `ISecretStore`, `IWorkspaceStore`,
 `IWorkspaceGit`, `IHarness`, `ICommitAuthorSource`, `IRepositoryHost`, `ISchemaMigrator`, `ITaskQueue` and
 `IRepositoryLock`. It also holds the queue records and `LeaseLostException` in `Queue/`, the agent runner, the sandbox
 session and spec, the delivery types with the secret scan policy and the pull request body, and the prompt template. It
@@ -33,7 +33,7 @@ registered service in a decorator, and `AddMirrorLock` uses it to wrap `IWorkspa
 | `Cade.Adapters.Docker` | `DockerSandboxRuntime` behind `ISandboxRuntime`, with its container factory, output reader, proxy environment and `DockerSandboxOptions` |
 | `Cade.Adapters.Local` | `SecretsFileStore` behind `ISecretStore`, `FileRunOutputStore` behind `IRunOutputStore`, `FileRunRecordStore` behind `IRunRecordStore`, `GitWorkspaceStore` behind `IWorkspaceStore`, `GitWorkspaceGit` behind `IWorkspaceGit`, `GitHarness` behind `IHarness` and `GitConfigCommitAuthor` behind `ICommitAuthorSource`, and a second `SecretsFileStore` for the database password file, registered under the service key `SecretStores.Database` |
 | `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost`, its `GitHubOptions`, and the secret key of the GitHub token |
-| `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator`, `PostgresTaskQueue` behind `ITaskQueue`, `PostgresOutboxStore` and `PostgresOutboxClaim` behind `IOutboxStore` and `IOutboxClaim`, `PostgresRepositoryLock` behind `IRepositoryLock`, the data source factory, `PostgresOptions`, the secret key of the database password, the migrations, the name maps for task states, task kinds, task sources and outbox types, and `OutboxPayloadCodec`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
+| `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator`, `PostgresTaskQueue` behind `ITaskQueue`, `PostgresOutboxStore` and `PostgresOutboxClaim` behind `IOutboxStore` and `IOutboxClaim`, `PostgresRepositoryLock` behind `IRepositoryLock`, `PostgresRunResultStore` behind `IRunResultStore`, the data source factory, `PostgresOptions`, the secret key of the database password, the migrations, the name maps for task states, task kinds, task sources and outbox types, `OutboxPayloadCodec` and `RunResultCodec`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
 
 `Cade.Worker` is the composition root. `Program.cs` creates the host and calls the module extensions, and the folder
 `CommandLine` holds the three commands `worker`, `enqueue` and `retry`, their arguments, their exit codes and `TaskFile`, and

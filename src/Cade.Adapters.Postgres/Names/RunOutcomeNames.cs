@@ -13,6 +13,7 @@ internal static class RunOutcomeNames
         RunOutcome.OrchestratorError => "orchestrator_error",
         RunOutcome.SecretDetected => "secret_detected",
         RunOutcome.Cancelled => "cancelled",
+        RunOutcome.Reviewed => "reviewed",
         _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
     };
 }

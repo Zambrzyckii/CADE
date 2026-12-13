@@ -184,7 +184,7 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `QueueOptionsTests` | the defaults pass, a renewal interval that is not below the lease fails, and each value below 1 fails with its own message |
 | `Loops_are_registered_with_a_sixty_second_shutdown_timeout` | `AddWorkerLoops` registers the four services in order and sets the shutdown timeout |
 | `Worker_loops_are_registered_only_for_the_worker_command` | `AddCommand` registers the four services for `worker` and none for `enqueue` and `retry` |
-| `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies `0001_initial.sql`, logs the startup sweep, stops when the test asks it to and exits with 0 |
+| `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies `0001_initial.sql` and `0002_review_outcome.sql`, logs the startup sweep, stops when the test asks it to and exits with 0 |
 | `Failed_startup_sweep_prints_one_line_and_exits_3` | a sweep that throws `InvalidInputException` prints its message as the only stderr line and exits with 3 |
 | `Cancelled_call_that_is_not_a_stop_fails_the_worker` | a `TaskCanceledException` from the sweep exits with 3 and does not read as a stop |
 | `Worker_delivers_an_enqueued_task` | with real loops over a scripted sandbox, the task is delivered. The remote has one commit on `agent/<id>` by the configured author, one draft pull request exists, both actions are done, the git directory is gone and the run row is `committed`. The test waits up to 30 seconds |

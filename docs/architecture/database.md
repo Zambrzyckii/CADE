@@ -5,9 +5,10 @@
 CADE keeps its tasks, runs, outbox actions and decisions in one Postgres database. The database is a compose service
 next to the proxy, and the adapter project `Cade.Adapters.Postgres` is the only code that talks to it. This page
 describes the service, the password file, the schema, the migrations and the test databases. At this commit the
-migrator, the task queue, the repository lock and the run record store use the database. The task queue reads and
+migrator, the task queue, the repository lock, the run record store and the run result store use the database. The task queue reads and
 writes `tasks` and `task_dependencies` and writes `outbox_actions`, see [Task queue](task-queue.md). The run record
-store writes `runs`, see [Run records](run-records.md#runs-table), and no code touches `decisions` yet.
+store writes `runs`, see [Run records](run-records.md#runs-table), and the run result store adds to `runs.result`, see
+[Result document](#result-document). No code touches `decisions` yet.
 
 ## How it works
 
@@ -60,8 +61,9 @@ first use.
 
 ### Schema
 
-The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`. Table and column names are
-snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
+The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by
+`0002_review_outcome.sql`, which adds `reviewed` to the `check` constraint `runs_outcome_check` of `runs.outcome`.
+Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
 #### `tasks`
@@ -121,10 +123,34 @@ each run.
 | `session_id`, `subtype`, `is_error`, `num_turns`, `total_cost_usd`, `exit_code` | The telemetry of the agent. Each is null when the agent never started or reported none |
 | `tool_calls` | The number of tool calls in the transcript |
 | `started_at`, `duration_ms` | When the run started and how long it took |
-| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected` or `cancelled`. `RunOutcomeNames` writes every `RunOutcome` |
+| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled` or `reviewed`. `RunOutcomeNames` writes every `RunOutcome` |
 | `error` | The error messages, or null |
 | `record_path` | Where `record.json` is |
-| `result` | A JSON document for a result that does not fit a column. A later stage stores a reviewer verdict here |
+| `result` | A JSON document for a result that does not fit a column, null until something is stored. `PostgresRunResultStore` writes it, see [Result document](#result-document) |
+
+##### Result document
+
+`IRunResultStore` in `src/Cade.Application/Ports/IRunResultStore.cs` has two methods, and `PostgresRunResultStore`
+implements both. Each one runs a single `update runs ... where id = @run`. The statement merges new keys into
+`result` with `coalesce(result, '{}'::jsonb) || jsonb_build_object(...)`, so a second write keeps the keys of the
+first. When no row has the id, the method throws `InvalidOperationException` with `No run <id> exists.`. The
+timestamps come from the database's `now()`, never from the worker's clock. At this commit no pipeline step calls the
+store yet.
+
+| Method | Keys it sets in `result` |
+|---|---|
+| `SaveVerificationAsync` | `verification`, the report of the verification ladder, and `verifiedAt` |
+| `SaveVerdictAsync` | `verdict`, the review verdict, `commit`, the commit that was reviewed, and `recordedAt` |
+
+`RunResultCodec` in `src/Cade.Adapters.Postgres/` writes the two documents with `System.Text.Json` and camelCase
+property names. An enumeration is written in lowercase snake_case, and a missing value is written as `null`.
+
+| Document | Properties |
+|---|---|
+| `verification` | `verifierRun`, the id of the verifier run or `null`, `passed`, and `rungs`, a list of `rung`, `status`, `summary`, `details` and `fired`. `status` is `passed`, `failed`, `skipped` or `recorded` |
+| `verdict` | `decision`, `approve` or `request_changes`, `reasons`, `recommendation`, `merge_as_is` or `needs_owner`, and `findings`, a list of `text` and `path`. `path` is `null` for a finding without a file |
+
+The values of `decision` and `recommendation` are the spellings of `decisions.proposal`.
 
 #### `outbox_actions`
 
@@ -208,7 +234,7 @@ the value.
 | accepted by `NpgsqlConnectionStringBuilder` | `Cade:Postgres:ConnectionString is not a valid connection string.` |
 | no password | `Cade:Postgres:ConnectionString must not hold a password, it comes from postgres.env.` |
 
-`AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IRepositoryLock` and the data source. `Program.cs` of the Worker calls it
+`AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IOutboxStore`, `IRepositoryLock`, `IRunResultStore` and the data source. `Program.cs` of the Worker calls it
 after the other modules.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
@@ -221,7 +247,8 @@ An enum crosses the database boundary only through the name maps in `src/Cade.Ad
 Dapper's enum mapping. `TaskStateNames`, `TaskKindNames`, `TaskSourceNames` and `OutboxActionTypeNames` turn a value
 into its snake_case text and parse it back, so the text matches the `check` constraints above. `OutboxPayloadCodec`
 writes the `payload` column and reads it back through the `Parse` of each value object, see [Outbox](outbox.md) and
-[Task states](task-states.md). `PostgresTaskQueue` uses the name maps and the codec.
+[Task states](task-states.md). `PostgresTaskQueue` uses the name maps and the codec. `RunResultCodec` only writes, and
+`PostgresRunResultStore` uses it.
 
 ## Failure modes
 
@@ -241,9 +268,12 @@ writes the `payload` column and reads it back through the `Parse` of each value 
 | `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store, the decoration of `IRunRecordStore` and the error without `AddFileStorage`. It needs no database |
 | `NamesTests` | the round trip and the snake_case spelling of the name maps, the pull request status names, the run kind names, the refused pull request outcome and the error for an unknown name. It needs no database |
 | `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document and an unknown payload type. It needs no database |
+| `RunResultCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path. It needs no database |
 | `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a verdict before its proposal |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
 The last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
 queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
-needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests.
+needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests. So does `PostgresRunResultStoreTests`, which
+stores a report and a verdict on a `runs` row, checks the database time of `recordedAt`, checks that a verdict keeps an
+earlier verification of the same row and checks the error for a missing run.

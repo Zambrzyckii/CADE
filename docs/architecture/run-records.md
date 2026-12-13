@@ -116,6 +116,8 @@ Three changes of `record.json` need a reader of the file to change.
   secret scan, and the push and the pull request are outbox actions of the task, see
   [Task pipeline](task-pipeline.md).
 - The field `pullRequest` is gone, so the file has 25 fields.
+- The outcome `Reviewed` is new. `record.json` writes it by name, `"outcome": "Reviewed"`, so a reader that rejects an
+  unknown outcome must accept it.
 
 | Field | Taken from | Meaning |
 |---|---|---|
@@ -217,7 +219,9 @@ The other columns come from the record. `base_commit` is `null` when the record 
 has an empty string. `duration_ms` is the whole milliseconds of the duration, `error` is `RunResult.Error` and
 `record_path` is the location of the inner store. `RunKindNames` and `RunOutcomeNames` in
 `src/Cade.Adapters.Postgres/Names/` write the kind and the outcome as the lowercase database names. A run that ended
-in `Committed` is stored as `committed`, like every other outcome.
+in `Committed` is stored as `committed`, and a review run is stored as `reviewed`. The migration
+`0002_review_outcome.sql` added that name to the `check` constraint of the column. `PostgresRunResultStore` fills the
+column `result` of the row, see [Database](database.md#result-document).
 
 The table is the source of truth for queries and the files stay for the operator. The agent fingerprint has no column
 of its own. It is derived from `claude_version` and `model` of each `runs` row.
@@ -233,9 +237,10 @@ of its own. It is derived from `claude_version` and `model` of each `runs` row.
 | `OrchestratorError` | The worker itself failed, and the agent did not |
 | `SecretDetected` | The commit holds a secret value or an `sk-ant-` string, so nothing was pushed. `Error` names the label of the secret and never its value |
 | `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
+| `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. No step writes it yet |
 
 `RunOutcomeRules` in `src/Cade.Domain/Runs/RunOutcomeRules.cs` adds three extension members. `IsSuccess` is true for
-`Committed` and `NoChanges`, `KeepsWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
+`Committed`, `NoChanges` and `Reviewed`, `KeepsWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
 `Committed` only. `RunFinalizer` uses `KeepsWorkspace` to decide which workspaces to archive, and it also archives a
 workspace whose delete failed. It uses `KeepsGitDirectory` to decide whether to delete the git directory.
 
@@ -351,11 +356,12 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Dirty_flags_follow_uncommitted_changes` | an untracked file outside the harness makes only `Repository.State` `Dirty`, a change inside makes both `Dirty` |
 | `Run_id_is_task_id_and_utc_timestamp` | the time `2026-12-10T10:09:10+02:00` gives `t1-20261210080910`, so the time is converted to UTC |
 | `Verifier_run_id_carries_its_sequence` | sequence 2 gives `t1-20261212120000-verify-2` and sequence 0 throws `ArgumentOutOfRangeException` |
-| `Success_and_retention_are_opposite` | for each of the seven outcomes, `IsSuccess` is true for `Committed` and `NoChanges` only, and `KeepsWorkspace` is its opposite |
-| `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other six outcomes |
+| `Success_and_retention_are_opposite` | for each of the eight outcomes, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `KeepsWorkspace` is its opposite |
+| `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other seven outcomes |
 | `Record_is_written_with_the_documented_field_names` | `record.json` has the 25 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |
 | `Record_names_its_kind` | `record.json` has `"kind": "Implement"` right after `runId` |
 | `Outcome_is_written_as_a_string` | `record.json` has `"outcome": "NoChanges"` |
+| `Reviewed_outcome_is_written_by_name` | `record.json` has `"outcome": "Reviewed"` |
 | `Errors_are_joined_with_Also` | the errors `first.` and `second` are written as `first. Also second` |
 | `No_errors_write_null` | an empty error list writes `null` |
 | `Missing_agent_writes_nulls_and_zero_tool_calls` | without a base commit and without telemetry, `baseCommit` is an empty string, the session and result fields and the exit code are `null` and `toolCalls` is 0 |
@@ -374,8 +380,9 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Row_takes_the_attempt_of_the_task` | the row carries the `attempt` of the `tasks` row. It needs `cade-postgres` |
 | `Record_without_a_base_commit_stores_null` | the column `base_commit` is `null`. It needs `cade-postgres` |
 | `Run_without_a_task_row_throws_after_the_file_is_written` | the exception names the task and `record.json` exists. It needs `cade-postgres` |
-| `Every_stored_outcome_name_is_accepted_by_the_database` | the `check` constraint of `runs.outcome` accepts every name that `RunOutcomeNames.ToDb` returns. It needs `cade-postgres` |
+| `Every_stored_outcome_name_is_accepted_by_the_database` | the `check` constraint of `runs.outcome` accepts every name that `RunOutcomeNames.ToDb` returns, `reviewed` included. It needs `cade-postgres` |
 | `Run_kind_names_are_lowercase` and `Run_outcome_names_are_snake_case` | `RunKindNames` writes `implement` and `fix`, and `RunOutcomeNames` writes `committed` and `orchestrator_error` |
+| `Reviewed_outcome_name_is_reviewed` | `RunOutcomeNames` writes `reviewed` |
 | `Run_record_store_is_decorated` and `Postgres_without_file_storage_throws` | `AddPostgres` wraps the file store and refuses to run without it |
 | `Outcome_is_set_once` | a second `Run.Finish` throws `InvalidOperationException` and the first outcome stays |
 | `Facts_are_recorded_once` | the workspace, the agent result and the commit each throw `InvalidOperationException` when they are recorded a second time |

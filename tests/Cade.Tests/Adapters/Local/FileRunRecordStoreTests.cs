@@ -70,6 +70,14 @@ public sealed class FileRunRecordStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Reviewed_outcome_is_written_by_name()
+    {
+        var path = await _store.SaveAsync(SampleRun.Record(RunOutcome.Reviewed), CancellationToken.None);
+
+        Assert.Contains("\"outcome\": \"Reviewed\"", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task Errors_are_joined_with_Also()
     {
         using var json = await SaveAndRead(SampleRun.Record(RunOutcome.OrchestratorError, "first.", "second"));
