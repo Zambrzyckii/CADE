@@ -391,8 +391,9 @@ flowchart TD
     L --> S[SaveVerificationAsync on the head run]
     S --> P{FixPolicy.AfterVerification}
     P -->|passed| RV[ReviewingStep]
-    P -->|failed, fewer than 2 rounds, size round not used| F[FixingStep]
-    P -->|failed otherwise| H[needs_human with a failure report]
+    P -->|failed, rounds left| F[FixingStep]
+    P -->|failed, no rounds left| H[needs_human with a failure report]
+    P -->|size rung failed again after the size round| H
     RV --> RR[Review run, verdict]
     RR --> SV[SaveVerdictAsync on the review run]
     SV --> Q{FixPolicy.AfterReview}

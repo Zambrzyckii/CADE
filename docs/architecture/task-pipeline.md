@@ -24,7 +24,7 @@ flowchart TD
     W -->|approve| G[gated, PassThroughStep]
     G -->|DeliveryActions.For| D[delivering, push and pull request actions written]
     R -. NoChanges, AgentFailed, TimedOut, SecretDetected, error after the agent .-> H[needs_human]
-    V -. no rounds left, size round used, error .-> H
+    V -. no rounds left, size rung failed again after the size round, error .-> H
     W -. no rounds left, no verdict, error .-> H
     R -. error before the agent, Cancelled .-> Q[queued, or needs_human at the attempt limit]
     P -. LeaseLostException .-> N[returns null, nothing more is written]
@@ -34,7 +34,8 @@ flowchart TD
 which `TaskState.IsLeased` tests.
 
 1. It takes the step whose `Handles` is the state. A leased state with no step throws `InvalidOperationException`.
-2. It runs the step and gets a `TaskStepResult` with the next state, a reason and a retry delay.
+2. It runs the step and gets a `TaskStepResult` with the next state, a reason and a retry delay. It redacts the reason
+   with `ISecretStore` before it writes it.
 3. When the next state is `queued`, it calls `ITaskQueue.RequeueAsync` and returns the state the queue reports.
 4. Otherwise it calls `ITaskQueue.TransitionAsync` from the state to the next state. The transition to `delivering`
    carries the actions of `DeliveryActions.For`, every other transition carries none.
@@ -52,7 +53,7 @@ the keeper, see [Worker](worker.md#slots-and-leases).
 | `running` | `ImplementStep` | runs `RunService` with a `RunKind.Implement` request for the task and keeps the `RunReport` on the attempt | by `ImplementOutcomes.For`, see below |
 | `verifying` | `VerifyingStep` | compares the base commit with the head commit, runs the project checks in a verifier run, evaluates the ladder and stores the report | by `FixPolicy.AfterVerification` |
 | `reviewing` | `ReviewingStep` | runs a review run over the diff and the handoff and stores the verdict | by `FixPolicy.AfterReview` |
-| `fixing` | `FixingStep` | runs a fix run that continues from the head commit with the fix brief | `verifying`, or `needs_human` when the run did not commit |
+| `fixing` | `FixingStep` | runs a fix run that continues from the head commit with the fix brief | `verifying`, `needs_human` when the run did not commit, or `queued` after a cancel |
 | `gated` | `PassThroughStep` | adds the note `Policy gate`, `not run in this version` | `delivering` |
 
 `Attempt` in `src/Cade.Application/Tasks/Attempt.cs` wraps the `Claim`. It exposes the `QueuedTask` and the `Lease`, and
@@ -206,11 +207,13 @@ because the push action reads it.
 | after `Committed`, but not in `delivering` (lease lost, step error) | deleted by the finalizer | released by the pipeline |
 | in `needs_human` after verification or review | deleted by each run's finalizer, checkouts discarded by the verifier run | the head's released by the pipeline |
 | with a failed fix run | the fix workspace archived by its finalizer | the fix's released by its finalizer, the head's by the pipeline |
+| with a fix run that committed but whose record could not be saved | the fix workspace deleted by its finalizer | the fix's released by `FixingStep`, the head's by the pipeline |
 
 `RunFinalizer` calls `IWorkspaceStore.Release` unless the outcome `KeepsGitDirectory`, which only `Committed` does. The
 pipeline releases the git directory of `Attempt.Head` in a `finally` block when the head is a committed run with a
 workspace and the state is not `delivering`. `FixingStep` releases the git directory of the superseded head only after
-the fix run committed. A failed release is logged and changes nothing else.
+the fix run committed. It also releases the git directory of a fix run that committed but whose record could not be saved,
+because that run never joins `Fixes`. A failed release is logged and changes nothing else.
 
 ### Cancellation and lost leases
 
@@ -237,8 +240,8 @@ shuts down or when the keeper finds the lease lost.
 | A step throws after the agent started, such as a verifier infrastructure error or an unparseable pending scenarios file at the base commit | the task goes to `needs_human` with `orchestrator error: <message>` through a fenced transition, and no fix round is spent |
 | The change fails a rung | up to two fix rounds, then `needs_human` with the failure report in the reason, see the fix policy above |
 | The reviewer returns no verdict | `needs_human` with `review <n> failed (...)` and no fix round |
-| The message of an exception holds a secret value | `TaskPipeline` replaces every secret of `ISecretStore.Load` with `***` before it writes the reason or logs it |
-| The secrets cannot be loaded to redact a message | the reason holds only the type name of the exception, so no unredacted text reaches the database |
+| The message of an exception or the reason of a step result holds a secret value | `TaskPipeline` replaces every secret of `ISecretStore.Load` with `***` before it writes the reason or logs it. A reason of the review or fix steps can hold text that the agent influenced, such as the first reason of the reviewer |
+| The secrets cannot be loaded to redact a message | the reason of an exception holds only its type name, and the reason of a step result is replaced by `reason withheld because the secrets could not be loaded`, so no unredacted text reaches the database |
 | `RunFinalizer` cannot save the run record | the report has no record location and the task goes to `needs_human` with `could not save the run record: <message>`. The git directory is released, and no action is written |
 | The preparation of the run throws, for example `InvalidInputException` for a missing harness file | the task is requeued after 60 seconds with the redacted message, and no sandbox starts and no run directory exists |
 | The task has a leased state with no registered step | `InvalidOperationException`, handled like any other step error |
@@ -256,10 +259,12 @@ shuts down or when the keeper finds the lease lost.
 | `Fake_success_reaches_delivering_with_push_and_pull_request_actions` | the task is `delivering` with no lease, `seq` 1 pushes the commit that is at the agent branch of the git directory, `seq` 2 opens a pull request whose body holds the task, the run id, the runtime, the ladder rows and the policy gate note, the implement and review rows exist, the workspace folder is gone and the git directory stays |
 | `Passing_ladder_and_approving_review_reach_delivering` | the implement row holds `verification` passed, the review row holds the verdict with its `recordedAt`, and the body holds the rows of the ladder, the review and `Fix rounds` 0 |
 | `Failed_check_goes_through_a_fix_round_and_delivers` | a failing check starts one fix run whose prompt holds the check output, the push carries the fix commit whose parent is the implement commit, the implement git directory is gone and the body names the fix run |
-| `Third_failure_ends_in_needs_human_with_a_failure_report` | a check that always fails gives two fix rounds, three verifier runs, the reason `verification failed after 2 fix rounds: Verification: failed: ok (exit 1)`, no outbox row and no git directory |
+| `Third_failure_ends_in_needs_human_with_a_failure_report` | a check that always fails gives two fix rounds, three verifier runs (three distinct `-verify-<n>` run ids), the reason `verification failed after 2 fix rounds: Verification: failed: ok (exit 1)`, no outbox row and no git directory |
 | `Reviewer_request_for_changes_starts_a_fix_round` | a first verdict `request_changes` starts a fix run whose prompt holds the reason, and the second verdict delivers |
 | `Over_the_size_limit_twice_ends_with_a_split_suggestion` | a project with one production file allowed gets one fix round and then `needs_human` with the split suggestion |
 | `Integrity_rules_are_recorded_but_do_not_block` | a deleted test file still delivers, the body and the stored report name both fired rules |
+| `Fix_run_that_cannot_save_its_record_leaves_no_git_directory` | a fix run that commits but whose record save fails gives `could not save the run record: disk full` and no git directory is left |
+| `Reason_from_a_follow_up_step_is_redacted_before_it_is_stored` | a step result whose reason holds the GitHub token is stored with `***` |
 | `Missing_verdict_ends_in_needs_human_without_a_fix_round` | a review run with no verdict gives `review 1 failed` and no fix run row |
 | `Verifier_infrastructure_error_ends_in_needs_human` | a runtime that throws when a check starts gives `orchestrator error` and no outbox row |
 | `Agent_without_changes_ends_in_needs_human` | `agent made no changes`, no action, and no folder, git directory or archive |

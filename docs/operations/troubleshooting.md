@@ -328,9 +328,10 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 | `verification failed after 2 fix rounds: <rung>: <summary>` | a rung still failed after two fix runs | `select id, result->'verification' from runs where task_id = <id> order by started_at` |
 | `change is over the size limit after a fix round, split the task` | the size round did not make the change small enough | the summary names the exceeded values. Split the task into smaller tasks |
 | `reviewer requested changes after 2 fix rounds` | the reviewer still asked for changes after two fix runs. The first reason follows | `result->'verdict'->'reasons'` of the last review run |
-| `review <n> failed (...)` | the review run did not give a valid verdict, it timed out or it failed. No fix round was spent | the record of the run `<task>-<yyyyMMddHHmmss>-review-<n>`, see [Run records](../architecture/run-records.md) |
+| `review <n> failed (...)` or `review <n> timed out` | the review run did not give a valid verdict, it failed or it timed out. No fix round was spent | the record of the run `<task>-<yyyyMMddHHmmss>-review-<n>`, see [Run records](../architecture/run-records.md) |
 | `fix round <n> made no changes`, `failed`, `timed out` | the fix run did not commit | the record of the run `<task>-<yyyyMMddHHmmss>-fix-<n>`. A failed fix run keeps an archive of its workspace |
 | `orchestrator error: <message>` | an exception after the agent started, for example a check container that could not start, or a pending scenarios file that does not parse at the base commit | the worker log. No fix round was spent |
+| `orchestrator error in review <n>` or `orchestrator error in fix round <n>` | the run ended with an orchestrator error, for example a workspace that could not be created | the first error of the run record, see [Run records](../architecture/run-records.md) |
 | `orchestrator error before review <n>` or `before fix round <n>` | the prompt of the run was rejected, for example over 120000 bytes | the message names the limit |
 
 - Fix: remove the cause and run `cade retry <task>`, see [Setup](setup.md#retry-a-task). The retry starts a new attempt

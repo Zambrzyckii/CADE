@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using System.Text.RegularExpressions;
 using Cade.Application.Composition;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
@@ -360,7 +361,8 @@ public sealed class TaskPipelineTests
             "verification failed after 2 fix rounds: Verification: failed: ok (exit 1)",
             await fixture.Scalar<string>("select status_reason from tasks"));
         Assert.Equal(2, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'fix'"));
-        Assert.Equal(3, scenario.Sandbox.VerifierSpecs.Count);
+        Assert.Equal(
+            3, scenario.Sandbox.VerifierSpecs.Select(spec => Regex.Match(spec.Name.Value, @"-verify-\d+").Value).Distinct().Count());
         Assert.Empty(await fixture.ActionsAsync());
         Assert.True(scenario.GitDirectoriesAreEmpty);
     }
@@ -454,6 +456,48 @@ public sealed class TaskPipelineTests
         Assert.Empty(await fixture.ActionsAsync());
     }
 
+    [Fact]
+    public async Task Fix_run_that_cannot_save_its_record_leaves_no_git_directory()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Check("ok", new ScriptedCheck(1, "error CS0103"));
+        await using var fixture = await PipelineFixture.CreateAsync(
+            scenario, services => services.Decorate<IRunRecordStore>((_, inner) => new FailingFixSaveStore(inner)));
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-unsaved-fix");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            "could not save the run record: disk full", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.True(scenario.GitDirectoriesAreEmpty);
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Reason_from_a_follow_up_step_is_redacted_before_it_is_stored()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess().AgentEditsTheReadme(),
+            services =>
+            {
+                services.RemoveAll<ITaskStep>();
+                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
+                services.AddSingleton<ITaskStep>(
+                    new ResultStep(
+                        TaskState.Verifying,
+                        TaskStepResult.To(
+                            TaskState.NeedsHuman, $"reviewer requested changes after 2 fix rounds: rotate {RunScenario.GitHubToken}")));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-reason");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            "reviewer requested changes after 2 fix rounds: rotate ***", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
     private sealed class CancellingAfterSaveStore(IRunRecordStore inner, CancellationTokenSource stop) : IRunRecordStore
     {
         public async Task<string> SaveAsync(RunRecord record, CancellationToken ct)
@@ -479,5 +523,21 @@ public sealed class TaskPipelineTests
 
         public Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct) =>
             Task.FromException<TaskStepResult>(new InvalidOperationException(message));
+    }
+
+    private sealed class FailingFixSaveStore(IRunRecordStore inner) : IRunRecordStore
+    {
+        public async Task<string> SaveAsync(RunRecord record, CancellationToken ct)
+        {
+            var location = await inner.SaveAsync(record, ct);
+            return record.Identity.Kind == RunKind.Fix ? throw new IOException("disk full") : location;
+        }
+    }
+
+    private sealed class ResultStep(TaskState handles, TaskStepResult result) : ITaskStep
+    {
+        public TaskState Handles => handles;
+
+        public Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct) => Task.FromResult(result);
     }
 }

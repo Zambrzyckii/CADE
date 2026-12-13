@@ -179,7 +179,6 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             _events.Add("remove " + name.Value);
         }
 
-
         return SidecarRemovalFailure is not null && name.Value.Contains("-sidecar-", StringComparison.Ordinal)
             ? Task.FromException(new InvalidOperationException(SidecarRemovalFailure))
             : Task.CompletedTask;

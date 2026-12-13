@@ -9,6 +9,8 @@ namespace Cade.Application.Tasks;
 public sealed class TaskPipeline(
     ITaskQueue queue, IEnumerable<ITaskStep> steps, IWorkspaceStore workspaces, ISecretStore secrets, ILogger<TaskPipeline> logger)
 {
+    private const string WithheldReason = "reason withheld because the secrets could not be loaded";
+
     private readonly Dictionary<TaskState, ITaskStep> _steps = steps.ToDictionary(step => step.Handles);
 
     // Runs the attempt until the task leaves the leased states. Returns the state the task was left in, or null when the
@@ -25,13 +27,14 @@ public sealed class TaskPipeline(
                 var step = _steps.GetValueOrDefault(state)
                     ?? throw new InvalidOperationException($"No task step is registered for state {state}.");
                 var result = await step.RunAsync(attempt, ct);
+                var reason = result.Reason is null ? null : Redact(result.Reason, WithheldReason);
                 if (result.Next == TaskState.Queued)
                 {
-                    return await queue.RequeueAsync(attempt.Lease, state, result.Reason!, result.RetryDelay, CancellationToken.None);
+                    return await queue.RequeueAsync(attempt.Lease, state, reason!, result.RetryDelay, CancellationToken.None);
                 }
 
                 var actions = result.Next == TaskState.Delivering ? DeliveryActions.For(attempt) : [];
-                await queue.TransitionAsync(attempt.Lease, state, result.Next, result.Reason, actions, CancellationToken.None);
+                await queue.TransitionAsync(attempt.Lease, state, result.Next, reason, actions, CancellationToken.None);
                 state = result.Next;
             }
 
@@ -50,7 +53,7 @@ public sealed class TaskPipeline(
         }
         catch (Exception exception)
         {
-            var text = Redact(exception);
+            var text = Redact(exception.Message, exception.GetType().Name);
             Log.AttemptFailed(logger, attempt.Lease.TaskId, state, text);
             return await HandBackAsync(attempt, state, () => attempt.AgentStarted
                 ? NeedsHumanAsync(attempt, state, $"orchestrator error: {text}")
@@ -83,15 +86,15 @@ public sealed class TaskPipeline(
         return TaskState.NeedsHuman;
     }
 
-    private string Redact(Exception exception)
+    private string Redact(string text, string fallback)
     {
         try
         {
-            return secrets.Load().Redact(exception.Message);
+            return secrets.Load().Redact(text);
         }
         catch (Exception)
         {
-            return exception.GetType().Name;
+            return fallback;
         }
     }
 

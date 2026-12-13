@@ -39,16 +39,21 @@ public sealed class FixingStep(RunService runs, IHandoffStore handoffs, IWorkspa
 
         if (FollowUpOutcomes.FailureOf(report, $"fix round {round}") is { } failure)
         {
+            if (report is { Outcome: RunOutcome.Committed, Workspace: { } fixWorkspace })
+            {
+                ReleaseQuietly(fixWorkspace);
+            }
+
             return failure;
         }
 
         attempt.Fixes.Add(report);
         attempt.FixBrief = null;
-        ReleaseSuperseded(workspace);
+        ReleaseQuietly(workspace);
         return TaskStepResult.To(TaskState.Verifying);
     }
 
-    private void ReleaseSuperseded(Workspace workspace)
+    private void ReleaseQuietly(Workspace workspace)
     {
         try
         {
