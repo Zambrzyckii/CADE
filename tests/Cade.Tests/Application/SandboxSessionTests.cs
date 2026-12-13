@@ -151,6 +151,9 @@ public sealed class SandboxSessionTests
 
         public Task<int> RemoveAllAsync(CancellationToken ct) => Task.FromResult(0);
 
+        public Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct) =>
+            throw new InvalidOperationException("No sidecar is started.");
+
         public Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct) =>
             throw new InvalidOperationException("No network is created.");
 

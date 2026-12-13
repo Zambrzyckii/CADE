@@ -176,9 +176,10 @@ environment, the GitHub token is used by the orchestrator only. See [Configurati
 copy of the target repository up to date through `RepositoryMirror`, clones a per-run workspace from it and creates the orchestrator's own git directory for the run,
 so the sandbox never reaches GitHub. See [Git delivery](git-delivery.md).
 
-**Sandbox.** `AgentRunner` creates the run network, builds the `SandboxSpec` and `SandboxSession` starts the sandbox
-image through `ISandboxRuntime` on that network, with the workspace at `/workspace` and the harness read-only at
-`/harness`. The session removes the container before it returns, and the runner then removes the network. The image and its managed settings are in
+**Sandbox.** `AgentRunner` creates the run network and starts the sidecars of the project on it, builds the `SandboxSpec`
+and `SandboxSession` starts the sandbox image through `ISandboxRuntime` on that network, with the workspace at `/workspace`
+and the harness read-only at `/harness`. The session removes the container before it returns, and the runner then removes
+the sidecars and the network. The image and its managed settings are in
 [Sandbox image](sandbox-image.md) and [Managed settings](managed-settings.md). The runtime is in
 [Sandbox runtime](sandbox-runtime.md), and the proxy that is the only way out is in [Egress proxy](egress-proxy.md).
 How the harness folder is used is in [Harness](harness.md).
@@ -298,6 +299,8 @@ the real `RunService`, the real Local adapters and a `ScriptedSandboxRuntime`, s
 | `Missing_project_harness_fails_before_any_container_starts` | a repository whose project has no `CLAUDE.md` throws with the same result |
 | `A_run_whose_agent_edits_the_readme_commits_it_and_keeps_its_git_directory` | the outcome is `Committed`, no draft goes out, the remote has no agent branch, the git directory of the run holds `agent/<id>` with one commit over the base commit by the given author, the saved record reads back equal to `record.json` at the returned path, the transcript has 5 lines and the workspace is gone |
 | `A_run_starts_its_sandbox_on_its_own_network_and_removes_it` | the started spec has the run network of the run and the role `Agent`, and the events are `create-network`, `start`, `remove` and `remove-network` in that order |
+| `A_run_without_sidecars_starts_none` | the sample project has no `sidecars.json`, so no `start-sidecar` event is recorded |
+| `A_run_with_a_sidecar_starts_it_before_the_sandbox_and_passes_its_variable` | with a `sidecars.json` the sidecar starts after the network and before the sandbox, the sandbox gets `CADE_PROJECT` and the connection variable without `{password}`, and the sidecar is removed before the network |
 | `A_run_whose_agent_changes_nothing_ends_with_NoChanges_and_deletes_its_workspace` | `NoChanges`, no draft, no agent branch on the remote, workspace deleted |
 | `A_run_whose_agent_fails_ends_with_AgentFailed_and_archives_its_workspace` | `AgentFailed` with exit code 1, no draft, the workspace archived in `kept/` and its git directory gone |
 | `A_run_whose_agent_never_finishes_ends_with_TimedOut` | `TimedOut` with no exit code, the container removed, the workspace archived |

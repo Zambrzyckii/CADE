@@ -13,6 +13,23 @@ namespace Cade.Tests.Application;
 [SupportedOSPlatform("linux")]
 public sealed class RunScenarioTests
 {
+    private const string SampleSidecars = """
+        {
+          "sidecars": [
+            {
+              "name": "db",
+              "image": "postgres:17.11",
+              "environment": { "POSTGRES_PASSWORD": "{password}" },
+              "ready": ["pg_isready"],
+              "tmpfs": ["/var/lib/postgresql/data"],
+              "memoryBytes": 536870912,
+              "cpus": 1,
+              "connection": { "variable": "SAMPLE_DATABASE", "value": "Host=db;Password={password}" }
+            }
+          ]
+        }
+        """;
+
     [Fact]
     public async Task A_run_whose_agent_edits_the_readme_commits_it_and_keeps_its_git_directory()
     {
@@ -64,6 +81,42 @@ public sealed class RunScenarioTests
                 "remove-network cade-run-" + run.Record.RunId
             ],
             scenario.Sandbox.Events);
+    }
+
+    [Fact]
+    public async Task A_run_without_sidecars_starts_none()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+
+        await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(scenario.Sandbox!.Events, e => e.StartsWith("start-sidecar", StringComparison.Ordinal));
+        Assert.Empty(scenario.Sandbox.StartedSidecars);
+    }
+
+    [Fact]
+    public async Task A_run_with_a_sidecar_starts_it_before_the_sandbox_and_passes_its_variable()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme()
+            .WithHarnessFile("projects/sample/sidecars.json", SampleSidecars);
+
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        var runId = run.Record.RunId;
+        Assert.Equal(
+            [
+                "create-network cade-run-" + runId,
+                "start-sidecar cade-run-" + runId + "-sidecar-db",
+                "start cade-run-" + runId,
+                "remove cade-run-" + runId,
+                "remove cade-run-" + runId + "-sidecar-db",
+                "remove-network cade-run-" + runId
+            ],
+            scenario.Sandbox!.Events);
+        var environment = Assert.Single(scenario.Sandbox.StartedSpecs).Command.Environment;
+        Assert.Equal("sample", environment["CADE_PROJECT"]);
+        Assert.StartsWith("Host=db;Password=", environment["SAMPLE_DATABASE"], StringComparison.Ordinal);
+        Assert.DoesNotContain("{password}", environment["SAMPLE_DATABASE"], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -249,6 +302,9 @@ public sealed class RunScenarioTests
         public Task RemoveAsync(SandboxName name, CancellationToken ct) => Task.CompletedTask;
 
         public Task<int> RemoveAllAsync(CancellationToken ct) => Task.FromResult(0);
+
+        public Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct) =>
+            throw new InvalidOperationException("The sandbox never started.");
 
         public Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct) => Task.CompletedTask;
 

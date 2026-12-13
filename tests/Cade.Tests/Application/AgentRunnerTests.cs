@@ -2,12 +2,14 @@ using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Local.Runs;
 using Cade.Application.Agents;
 using Cade.Application.Sandbox;
+using Cade.Application.Verification;
 using Cade.Domain.Agents;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 using Docker.DotNet;
+using NetworksListParameters = Docker.DotNet.Models.NetworksListParameters;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -89,7 +91,7 @@ public sealed class AgentRunnerTests : IDisposable
     {
         using var docker = new DockerClientBuilder().Build();
 
-        var result = await Run("hang", TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var result = await Run("hang", TimeSpan.FromSeconds(5), ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(Termination.TimedOut, result.Termination);
         Assert.Null(result.ExitCode);
@@ -121,7 +123,44 @@ public sealed class AgentRunnerTests : IDisposable
         Assert.Equal("error_during_execution", result.Finished?.Subtype);
     }
 
-    private async Task<AgentTelemetry> Run(string scenario, TimeSpan? timeout = null, CancellationToken ct = default)
+    [Fact]
+    public async Task Sandbox_sees_the_sidecar_variable_and_the_project()
+    {
+        DockerTestEnvironment.Require(TestImages.Postgres);
+        using var docker = new DockerClientBuilder().Build();
+
+        await Run("success", sidecars: [Postgres()], ct: TestContext.Current.CancellationToken);
+
+        var names = File.ReadAllLines(FakeFile("env")).ToHashSet();
+        Assert.Contains("TEST_DATABASE", names);
+        Assert.Contains("CADE_PROJECT", names);
+        await Assert.ThrowsAsync<DockerContainerNotFoundException>(
+            () => docker.Containers.InspectContainerAsync(
+                "cade-run-" + _run.Value + "-sidecar-postgres", TestContext.Current.CancellationToken));
+        Assert.Empty(await docker.Networks.ListNetworksAsync(
+            new NetworksListParameters
+            {
+                Filters = new Dictionary<string, IDictionary<string, bool>>
+                {
+                    ["name"] = new Dictionary<string, bool> { [RunNetworkName.For(_run).Value] = true }
+                }
+            },
+            TestContext.Current.CancellationToken));
+    }
+
+    private static SidecarDefinition Postgres() =>
+        new(
+            "postgres",
+            ImageReference.Parse(TestImages.Postgres),
+            new Dictionary<string, string> { ["POSTGRES_PASSWORD"] = SidecarDefinition.PasswordPlaceholder },
+            ["pg_isready", "-h", "127.0.0.1"],
+            ["/var/lib/postgresql/data"],
+            new ResourceLimits(536870912, 1),
+            "TEST_DATABASE",
+            "Host=postgres;Username=postgres;Password=" + SidecarDefinition.PasswordPlaceholder);
+
+    private async Task<AgentTelemetry> Run(
+        string scenario, TimeSpan? timeout = null, IReadOnlyList<SidecarDefinition>? sidecars = null, CancellationToken ct = default)
     {
         DockerTestEnvironment.Require(TestImages.FakeClaude);
         using var docker = new DockerClientBuilder().Build();
@@ -149,7 +188,9 @@ public sealed class AgentRunnerTests : IDisposable
                 _workspace.Location,
                 new HarnessLocation(_harness.Path),
                 new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-token")]),
-                ImageReference.Parse(TestImages.FakeClaude)),
+                ImageReference.Parse(TestImages.FakeClaude),
+                "sample",
+                sidecars ?? []),
             ct);
     }
 }

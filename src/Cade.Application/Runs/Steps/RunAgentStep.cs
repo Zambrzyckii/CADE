@@ -14,7 +14,14 @@ public sealed class RunAgentStep(AgentRunner agents) : IRunStep
 
         var agent = await agents.RunAsync(
             new AgentRunRequest(
-                run.Id, prompt, context.Workspace.Location, prepared.HarnessLocation, prepared.Secrets, prepared.Image.Reference),
+                run.Id,
+                prompt,
+                context.Workspace.Location,
+                prepared.HarnessLocation,
+                prepared.Secrets,
+                prepared.Image.Reference,
+                prepared.Verification.Project,
+                prepared.Sidecars),
             ct);
         run.RecordAgent(agent);
 

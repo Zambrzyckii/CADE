@@ -240,6 +240,8 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
 
         public Task<int> RemoveAllAsync(CancellationToken ct) => throw (failure ?? new InvalidInputException("The sandboxes cannot be listed."));
 
+        public Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct) => throw new NotSupportedException();
+
         public Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct) => throw new NotSupportedException();
 
         public Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct) => throw new NotSupportedException();

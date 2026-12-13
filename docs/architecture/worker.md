@@ -120,7 +120,7 @@ does four things and returns a `StartupReport` with the four counts.
 
 | Step | What it does |
 |---|---|
-| Sandboxes | `ISandboxRuntime.RemoveAllAsync` removes every sandbox the runtime created, running or not. `DockerSandboxRuntime` lists the containers whose label is `cade.role=sandbox` or `cade.role=verifier`, including stopped ones, and force removes each. It touches nothing else, so a container without one of those labels stays |
+| Sandboxes | `ISandboxRuntime.RemoveAllAsync` removes every sandbox the runtime created, running or not. `DockerSandboxRuntime` lists the containers whose label is `cade.role=sandbox`, `cade.role=verifier` or `cade.role=sidecar`, including stopped ones, and force removes each together with its volumes. It touches nothing else, so a container without one of those labels stays |
 | Run networks | `ISandboxRuntime.RemoveAllNetworksAsync` runs right after the sandboxes are gone, because Docker deletes a network only when no container is attached. `DockerSandboxRuntime` lists the networks whose label is `cade.role=run-network`, detaches the proxy and deletes each |
 | Workspaces | `IWorkspaceStore.Sweep` archives every folder under `<DataRoot>/workspaces` as `<DataRoot>/kept/<folder>.tar` and deletes it |
 | Git directories | The same `Sweep` call deletes every directory under `<DataRoot>/gitdirs` except those named by `IOutboxStore.WorkspacesInUseAsync`, which are the workspaces of `push_branch` actions of tasks in `delivering` or `needs_human` |

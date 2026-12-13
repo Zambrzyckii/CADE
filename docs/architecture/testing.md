@@ -17,7 +17,7 @@ projects under `src/`, so `Adapters/Local` tests `Cade.Adapters.Local` and `Appl
 | `Domain` | `src/Cade.Domain`, the identifiers (`CommitId` included), the task spec, the secret types, `AgentTelemetry`, `RunOutcomeRules` and the `Run` entity (`RunTests`) and `RunResult` (`RunResultTests`). The tests need no file, no Docker and no network |
 | `Application` | `src/Cade.Application`. It holds `SecretScanPolicyTests`, `PullRequestBodyTests`, `RemoteUrlTests`, `ImageReferenceTests`, `PathGlobTests`, `SandboxNameTests`, `RunNetworkNameTests`, `RunEnvironmentTests`, `SandboxSessionTests`, `AgentEventAccumulatorTests`, `PromptTemplateTests`, `MirrorLockedWorkspaceStoreTests`, `DecorationExtensionsTests`, `OutboxKeysTests`, `OutboxRetryPolicyTests`, `PushBranchHandlerTests` and `PullRequestPublisherTests`, which need no Docker. The run flow has `RunPipelineTests`, `ProvenanceFactoryTests`, `RunPreparationTests`, `ImplementOutcomesTests` and `RunScenarioTests`, which need no Docker, see [Run scenarios](#run-scenarios). `QueueOptionsTests` needs nothing. `TaskPipelineTests`, `LeaseKeeperTests`, `StartupSweepTests` and `MergeObserverTests` need `cade-postgres` and carry the Postgres trait, see [Task pipeline](task-pipeline.md#tests) and [Worker](worker.md#tests). `AgentRunnerTests` and `RunScenarioDockerTests` run against real containers and carry the Docker trait, and `TaskPipelineDockerTests` carries both traits |
 | `Adapters/ClaudeCode` | `src/Cade.Adapters.ClaudeCode`. It holds `ClaudeCodeCliTests`, which cover the command line and the parser, and `RecordedRunTests`, which parse the recording in `Recordings/first-real-run.jsonl`. The test project copies `Adapters/ClaudeCode/Recordings/*.jsonl` to its output. Neither class needs Docker |
-| `Adapters/Docker` | `src/Cade.Adapters.Docker`. `DockerContainerFactoryTests`, `DockerSandboxFilterTests`, `DockerRunNetworksTests` and `ProxyEnvironmentTests` need no Docker and carry no trait. `DockerSandboxRuntimeTests` and `RunNetworkTests` run real containers and carry the Docker trait |
+| `Adapters/Docker` | `src/Cade.Adapters.Docker`. `DockerContainerFactoryTests`, `DockerSidecarFactoryTests`, `DockerSandboxFilterTests`, `DockerRunNetworksTests` and `ProxyEnvironmentTests` need no Docker and carry no trait. `DockerSandboxRuntimeTests`, `RunNetworkTests` and `SidecarTests` run real containers and carry the Docker trait |
 | `Adapters/GitHub` | `src/Cade.Adapters.GitHub`. It holds `GitHubRepositoryHostTests`, which check the clone URL, the push target and the reading of a pull request state from a local listener, and need no Docker and no network |
 | `Adapters/Local` | `src/Cade.Adapters.Local`. It holds `SecretsFileStoreTests`, which read secrets files from a temporary directory, one of them unreadable, `FileRunOutputStoreTests`, which write a run directory below a temporary directory, `FileRunRecordStoreTests`, which write `record.json` there and read it back as JSON, `StorageLayoutTests`, which resolves paths from a fake environment, `HarnessOptionsTests`, which resolves a relative harness path against a given directory, `GitWorkspaceStoreTests` and `RepositoryMirrorTests`, which build mirrors and workspaces from a `TempRepo` below a temporary data root, `GitWorkspaceGitTests` and `WorkspaceGitTrustTests`, which commit, scan and push those workspaces, `GitHarnessTests`, which stamp and read a harness folder inside a `TempRepo`, `ProjectFilesTests`, which write `verifiers.json` and `sidecars.json` there and read them through `GitHarness`, and `GitConfigCommitAuthorTests`, which read the identity from the config of a `TempRepo` |
 | `Adapters/Postgres` | `src/Cade.Adapters.Postgres`. `PostgresModuleTests` checks the module extension and `NamesTests` checks the name maps, and neither needs a database. `PostgresSchemaMigratorTests`, `PostgresConnectionTests`, `PostgresTaskQueueTests`, `MergeStateTests`, `OutboxDispatcherTests`, `PostgresRepositoryLockTests` and `PostgresRunRecordStoreTests` run against `cade-postgres` and carry the Postgres trait, see [Database](database.md#tests), [Task queue](task-queue.md#tests) and [Outbox](outbox.md#tests) |
@@ -70,6 +70,7 @@ Docker tests start real containers. They never pull an image, because Docker.Dot
 | Image `cade/sandbox:2.1.340` | `scripts/build-sandbox-image.sh` |
 | Image `alpine:3.25.0` | `scripts/build-test-images.sh` |
 | Image `curlimages/curl:8.24.0` | `scripts/build-test-images.sh` |
+| Image `postgres:17.11` | `docker compose -f deploy/compose.yaml up -d --wait`, because the service `cade-postgres` pulls it |
 | Image `cade/fake-claude:test` | `scripts/build-test-images.sh`, which needs `cade/sandbox:2.1.340` first |
 | Container `cade-proxy`, for the run networks of the Docker tests | `docker compose -f deploy/compose.yaml up -d --wait` |
 
@@ -77,8 +78,8 @@ Every Docker test calls `DockerTestEnvironment.Require(...)`, which lists the im
 through `RunScenario.RunTaskAsync`, and a pipeline test through `RunScenario.Services`. `Require`
 inspects each image and the container `cade-proxy`. When an image or the container is missing, or the container is not
 running, it throws an `InvalidOperationException` that names the script or command above that fixes it. An image whose
-name starts with `cade/sandbox` points to `scripts/build-sandbox-image.sh`, any other image to
-`scripts/build-test-images.sh`, and the proxy container to the compose command.
+name starts with `cade/sandbox` points to `scripts/build-sandbox-image.sh`, `postgres:17.11` and the proxy container to
+the compose command, and any other image to `scripts/build-test-images.sh`.
 
 ### What the Postgres tests need
 
@@ -99,7 +100,7 @@ image when it is missing, and `scripts/build-test-images.sh` also pulls it.
 | Class | Purpose |
 |---|---|
 | `DockerTestEnvironment` | Checks the images and the proxy container, see above. `ProxyContainer` is the name `cade-proxy` that the run network tests and the command line fixtures set |
-| `TestImages` | The constants `Sandbox`, `FakeClaude`, `Alpine` and `Curl`. Every Docker test names an image through them and never spells the image string |
+| `TestImages` | The constants `Sandbox`, `FakeClaude`, `Alpine`, `Curl` and `Postgres`. Every Docker test names an image through them and never spells the image string |
 | `NetworkProbe` | Runs one container `cade-probe-<guid>` with the label `cade.role=probe` on a run network, with no proxy variables. `RunAsync` waits for it, removes it and returns the exit code and the stdout. `StartAsync` returns the running probe, which removes itself on dispose and reports its address on a network |
 | `TestRunNetwork` | Creates a run network for a fresh run id through a real `DockerSandboxRuntime` and removes it on dispose. `NewRuntime` and `NewName` build a runtime with a given proxy container and a fresh network name |
 | `RepositoryRoot` | `Path` is the folder that holds `Cade.slnx`, found by walking up from `AppContext.BaseDirectory`. It throws an `InvalidOperationException` when no parent holds that file |
@@ -167,7 +168,7 @@ set.
 |---|---|
 | `Appsettings_image_is_the_shared_name_and_claude_version` | `Cade:Sandbox:Image` in `src/Cade.Worker/appsettings.json` with `SANDBOX_IMAGE_NAME` and `CLAUDE_CODE_VERSION` joined by a colon |
 | `Appsettings_proxy_is_the_shared_value` | `Cade:Docker:ProxyUrl` with `PROXY_URL`, and `Cade:Docker:ProxyContainer` and `DockerTestEnvironment.ProxyContainer` with `PROXY_CONTAINER` |
-| `Test_images_are_the_shared_values` | the four `TestImages` constants with the sandbox image, `FAKE_CLAUDE_IMAGE`, `ALPINE_IMAGE` and `CURL_IMAGE` |
+| `Test_images_are_the_shared_values` | the five `TestImages` constants with the sandbox image, `FAKE_CLAUDE_IMAGE`, `ALPINE_IMAGE`, `CURL_IMAGE` and `POSTGRES_IMAGE` |
 | `Compose_names_the_shared_proxy_container` | `deploy/compose.yaml` must contain the line `container_name: <PROXY_CONTAINER>` and no `cade-sandbox` |
 | `Probe_network_is_created_like_a_run_network` | `scripts/lib/docker.sh` must contain `--driver bridge`, `--internal`, the gateway option of `DockerRunNetworks` with its value and `--label "$ROLE_LABEL=$RUN_NETWORK_ROLE"`, and `RUN_NETWORK_ROLE` and `ROLE_LABEL` must equal `DockerRunNetworks.Role` and `DockerContainerFactory.RoleLabel` |
 | `Tmux_is_pinned_with_its_checksum` | `TMUX_VERSION` in `deploy/cade.env` looks like a tmux release, `TMUX_SHA256` is 64 lowercase hex digits and both names are in the key list of `scripts/lib/common.sh` |
@@ -286,7 +287,7 @@ from the command environment for `leak`, and it yields the lines of `FakeClaude/
 which it reads through `RepositoryRoot`. It returns exit code 0, or 1 for `fail`. For `hang` it yields the first line,
 completes `FirstLineSent` and then waits until its token is cancelled. `Started` lists the container names it was asked to
 start, `StartedSpecs` the specs, and `Removed` the names it was asked to remove. `NetworkRemovalFailure`, when set, makes
-`RemoveNetworkAsync` throw, and `RemoveNetworkAsync` throws `OperationCanceledException` for a cancelled token. `Events` holds both in order as `start <name>` and `remove <name>`, together with `create-network <name>` and `remove-network <name>` for the run networks. `RemoveAllAsync` and `RemoveAllNetworksAsync` remove nothing and return 0. The scenario names are a copy of the script, so a new scenario in `fake-claude.sh` needs a case in this
+`RemoveNetworkAsync` throw, and `RemoveNetworkAsync` throws `OperationCanceledException` for a cancelled token. `Events` holds both in order as `start <name>` and `remove <name>`, together with `create-network <name>` and `remove-network <name>` for the run networks. `StartedSidecars` lists the `SidecarSpec` of every sidecar it started, and `StartSidecarAsync` adds the event `start-sidecar <name>`. `FailingSidecar`, when set to an alias, makes that sidecar throw `InvalidOperationException`. `HangingSidecar` makes a sidecar wait until its token is cancelled. `SidecarRemovalFailure`, when set, makes `RemoveAsync` throw for the name of a sidecar. `RemoveAllAsync` and `RemoveAllNetworksAsync` remove nothing and return 0. The scenario names are a copy of the script, so a new scenario in `fake-claude.sh` needs a case in this
 class.
 
 To add a scenario, add a method to `RunScenario` that changes one thing of the world, write the test in

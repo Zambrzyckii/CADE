@@ -25,9 +25,12 @@ public static class DockerTestEnvironment
         }
         catch (DockerImageNotFoundException)
         {
-            var fix = image.StartsWith("cade/sandbox", StringComparison.Ordinal)
-                ? "scripts/build-sandbox-image.sh"
-                : "scripts/build-test-images.sh";
+            var fix = image switch
+            {
+                _ when image.StartsWith("cade/sandbox", StringComparison.Ordinal) => "scripts/build-sandbox-image.sh",
+                TestImages.Postgres => "docker compose -f deploy/compose.yaml up -d --wait",
+                _ => "scripts/build-test-images.sh"
+            };
             throw new InvalidOperationException($"Docker image {image} is missing. Run {fix}.");
         }
     }

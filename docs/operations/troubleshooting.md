@@ -10,7 +10,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 | Area | Entries |
 |---|---|
 | Sandbox image | 6 |
-| Network and proxy | 6 |
+| Network and proxy | 9 |
 | Git and delivery | 14 |
 | Configuration and tests | 5 |
 | Real runs | 6 |
@@ -125,6 +125,27 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Fix: none is needed. The startup sweep of the next worker removes every network with the label
   `cade.role=run-network` and logs the count. To remove one by hand, run `docker network disconnect -f <network> cade-proxy`
   and then `docker network rm <network>`. See [Worker](../architecture/worker.md#startup-sweep).
+
+### A sidecar is not ready
+
+- Symptom: the task goes back to `queued` with the reason `orchestrator error before the agent: Sidecar postgres did not
+  become ready: <state>` or `Sidecar postgres was not ready within 60 s.` No sandbox started, and no container or network
+  of that run is left.
+- Cause: the container of the sidecar stopped, for example because of a wrong value in `environment`, its healthcheck
+  reported `unhealthy`, or the healthcheck did not succeed within 60 seconds. The `ready` command may be wrong, or the
+  memory limit may be too small for the service.
+- Fix: the failed sidecar is removed, so run the same image by hand with the `environment` of `sidecars.json` and read its
+  output. Then correct `ready`, `environment`, `tmpfs` or `memoryBytes` in `harness/projects/<project>/sidecars.json`. The
+  next attempt reads the file again. See [Sandbox runtime](../architecture/sandbox-runtime.md#sidecars).
+
+### A sidecar image is missing
+
+- Symptom: the task goes back to `queued` with the reason `orchestrator error before the agent: Sidecar image
+  'postgres:17.11' is not on this machine. Run docker pull postgres:17.11.`
+- Cause: the adapter never pulls an image, so an image that is not on the host stops the run. The sidecar image of Claushh
+  is the `POSTGRES_IMAGE` of `deploy/cade.env`, which `cade-postgres` normally pulls.
+- Fix: run the `docker pull` command from the message, or start the compose services with
+  `docker compose -f deploy/compose.yaml up -d --wait`. The next attempt starts the sidecar.
 
 ### NuGet restore floods the proxy log with denied requests
 
@@ -268,8 +289,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Cause: a worker that is killed cannot hand its tasks back or remove its sandbox. The reaper of a later worker takes the
   task back when the lease runs out, which takes 60 seconds by default. The sweep runs before any slot claims a task and assumes that
   no other worker runs on the host.
-- Fix: none is needed. The sweep removes every container with the label `cade.role=sandbox` or `cade.role=verifier`,
-  removes every network with the label `cade.role=run-network`, archives every folder in
+- Fix: none is needed. The sweep removes every container with the label `cade.role=sandbox`, `cade.role=verifier` or
+  `cade.role=sidecar`, removes every network with the label `cade.role=run-network`, archives every folder in
   `<DataRoot>/workspaces/` to `<DataRoot>/kept/<folder>.tar`, and deletes every git directory under `<DataRoot>/gitdirs/`
   except those that a `push_branch` action of a `delivering` or `needs_human` task still needs. It touches no container
   without the label. A workspace folder or git directory that cannot be archived or deleted is a warning that names it, and

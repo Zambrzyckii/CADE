@@ -4,4 +4,5 @@ public static class SandboxLayout
 {
     public const string WorkspacePath = "/workspace";
     public const string HarnessPath = "/harness";
+    public const string ProjectVariable = "CADE_PROJECT";
 }

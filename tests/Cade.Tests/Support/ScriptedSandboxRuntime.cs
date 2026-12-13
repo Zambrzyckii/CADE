@@ -11,6 +11,7 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
     private readonly List<string> _removed = [];
     private readonly List<string> _started = [];
     private readonly List<SandboxSpec> _startedSpecs = [];
+    private readonly List<SidecarSpec> _startedSidecars = [];
 
     public string Name => "scripted";
 
@@ -22,7 +23,15 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
 
     public IReadOnlyList<SandboxSpec> StartedSpecs => _startedSpecs;
 
+    public IReadOnlyList<SidecarSpec> StartedSidecars => _startedSidecars;
+
     public string? NetworkRemovalFailure { get; init; }
+
+    public string? SidecarRemovalFailure { get; init; }
+
+    public string? FailingSidecar { get; init; }
+
+    public string? HangingSidecar { get; init; }
 
     public Task FirstLineSent => _firstLineSent.Task;
 
@@ -72,11 +81,28 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
             _ => 2L,
         });
 
+    public async Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct)
+    {
+        if (spec.Alias == FailingSidecar)
+        {
+            throw new InvalidOperationException($"Sidecar {spec.Alias} did not become ready: unhealthy");
+        }
+
+        _startedSidecars.Add(spec);
+        _events.Add("start-sidecar " + spec.Name.Value);
+        if (spec.Alias == HangingSidecar)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+    }
+
     public Task RemoveAsync(SandboxName name, CancellationToken ct)
     {
         _removed.Add(name.Value);
         _events.Add("remove " + name.Value);
-        return Task.CompletedTask;
+        return SidecarRemovalFailure is not null && name.Value.Contains("-sidecar-", StringComparison.Ordinal)
+            ? Task.FromException(new InvalidOperationException(SidecarRemovalFailure))
+            : Task.CompletedTask;
     }
 
     public Task<int> RemoveAllAsync(CancellationToken ct) => Task.FromResult(0);

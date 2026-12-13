@@ -40,9 +40,9 @@ Two callers read the files. `EnqueueCommand` reads them after the project instru
 `PreparedRun` as `Verification` and `Sidecars`, so a broken file fails before the run exists.
 
 The internal document classes of `VerificationDocument.cs` and `SidecarsDocument.cs` are read with camel case names.
-An unknown key, a key of the wrong type, a `null` for a whole property and a missing required key are
+An unknown key, a key of the wrong type, a `null` where a value is required and a missing required key are
 `JsonException`s. A `null` inside a list or as a value of `environment` is not, so `ProjectFiles` rejects it before it
-maps anything. It turns every error into an `InvalidInputException` with the message
+uses the list. It turns every error into an `InvalidInputException` with the message
 `Harness file '<path>' is invalid, <rule>.`
 
 #### Path patterns
@@ -106,7 +106,8 @@ The file has one key, `sidecars`, a required list. Every sidecar has these keys.
 | `connection` | Required. `variable` is the name of the variable that holds the connection string and `value` is the string |
 
 The text `{password}` is the constant `SidecarDefinition.PasswordPlaceholder`. The reader keeps it as written in
-`environment` and in `connection.value`.
+`environment` and in `connection.value`. `RunEnvironment` replaces it with a random password for each run, see
+[Sandbox runtime](sandbox-runtime.md#sidecars).
 
 | Rule | Message after `is invalid, ` |
 |---|---|

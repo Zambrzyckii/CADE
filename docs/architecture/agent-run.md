@@ -101,7 +101,7 @@ the sandbox only through these types.
 | Part | Owns |
 |---|---|
 | `AgentRunner` | Opens the run environment, builds the `SandboxSpec`, opens the run output, and sends every output line to the output and every stdout line to the parser |
-| `RunEnvironment` | Creates the run network, `cade-run-<RunId>`, and returns an `OpenRunEnvironment` that removes it on dispose |
+| `RunEnvironment` | Creates the run network, `cade-run-<RunId>`, starts the sidecars of the project on it and returns an `OpenRunEnvironment` that removes the sidecars and then the network on dispose |
 | `SandboxSession` | Starts the container, streams its output, waits for the exit, applies the timeout and always removes the container |
 | `AgentEventAccumulator` | Folds the parsed events into the fields of `AgentTelemetry` |
 | `IAgentCli` | The command line and the parser of one agent CLI |
@@ -124,7 +124,7 @@ claude -p <prompt> --output-format stream-json --verbose --model <Model> --max-t
 |---|---|
 | Container name | `cade-run-<RunId>` |
 | Label | `cade.run-id=<RunId>` |
-| Environment | `CLAUDE_CODE_OAUTH_TOKEN` from the `SandboxCommand`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
+| Environment | `CLAUDE_CODE_OAUTH_TOKEN` from the `SandboxCommand`, the connection variable of every sidecar from `OpenRunEnvironment.Variables` and `CADE_PROJECT` with `AgentRunRequest.Project`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
 | Workspace | `AgentRunRequest.Workspace`, mounted at `/workspace` |
 | Harness | `AgentRunRequest.Harness`, mounted at `/harness` read-only |
 | Memory, CPU | `MemoryBytes` and `Cpus` of `SandboxOptions`, passed as `ResourceLimits` |
@@ -143,6 +143,7 @@ sequenceDiagram
     participant P as IAgentCli
     C->>A: RunAsync(request)
     A->>S: CreateNetworkAsync(network)
+    A->>S: StartSidecarAsync(spec), once per sidecar
     A->>P: BuildCommand(invocation, secrets)
     P-->>A: SandboxCommand
     A->>O: OpenAsync(run)
@@ -162,14 +163,17 @@ sequenceDiagram
     X->>S: RemoveAsync(name)
     X-->>A: SandboxExit
     A->>O: DisposeAsync
+    A->>S: RemoveAsync(sidecar), once per sidecar
     A->>S: RemoveNetworkAsync(network)
     A-->>C: AgentTelemetry
 ```
 
 The output gets every line, stdout and stderr, before the parser sees it. Only stdout lines are parsed. The run
-network is created before the output is opened. The output is opened before the container starts and is disposed after
-the session returns, so every line reaches it first. The network is removed last, after the session removed the
-container, because Docker deletes a network only when no container is attached. The removal uses
+network and its sidecars are created before the output is opened. Each sidecar gets its own random password, and the
+connection string that holds it reaches the sandbox only through the environment, see
+[Sandbox runtime](sandbox-runtime.md#sidecars). `AgentRunner` throws `InvalidOperationException` when the agent command
+already sets a name that the run adds. The output is opened before the container starts and is disposed after
+the session returns, so every line reaches it first. The sidecars are removed after the session removed the container, and the network is removed last, because Docker deletes a network only when no container is attached. The removal uses
 `CancellationToken.None`, so it also runs after a timeout, a cancel and an exception.
 `FileRunOutputStore` in `src/Cade.Adapters.Local/Runs/` implements `IRunOutputStore`. `OpenAsync` creates the run
 directory `<runs root>/<RunId>` and opens `transcript.jsonl` for the stdout lines, noise that is not JSON included, and
@@ -239,7 +243,10 @@ The runner starts the image of `AgentRunRequest.Image` and does not read `Sandbo
 `DockerSandboxOptions`, and the network comes from the run environment, see [Sandbox runtime](sandbox-runtime.md).
 
 `AgentRunRequest` holds what differs per run, which is `Run` (a `RunId` value), `Prompt`, `Workspace` (a
-`WorkspaceLocation`), `Harness` (a `HarnessLocation`), `Secrets` (a `SecretSet`) and `Image` (an `ImageReference`).
+`WorkspaceLocation`), `Harness` (a `HarnessLocation`), `Secrets` (a `SecretSet`), `Image` (an `ImageReference`),
+`Project` (the project name, which becomes `CADE_PROJECT`) and `Sidecars` (the `SidecarDefinition` list of the project).
+`RunAgentStep` takes the last two from the `PreparedRun`, the project from its `Verification` and the sidecars from its
+`Sidecars`.
 
 `RunAgentStep` calls the `AgentRunner` that `AddCadeApplication` registers. `AddCadeApplication` binds `AgentOptions` to
 `Cade:Agent` and `SandboxOptions` to `Cade:Sandbox`, and validates both when the host starts. The runs root of the output store is `StorageLayout.Runs`, the harness is the
@@ -256,6 +263,7 @@ The runner starts the image of `AgentRunRequest.Image` and does not read `Sandbo
 | The removal of the container fails | The exception is thrown after a timeout and after a normal exit. It is swallowed while another exception is leaving, and that one reaches the caller. The swallowed one is logged as a warning with the sandbox name and the redacted message. |
 | The image is missing | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
 | The run network cannot be created, for example because the proxy container does not exist | `RunAsync` throws before anything starts. The exception reaches the caller, and the run network is not left behind. |
+| A sidecar is not ready, or its image is missing | `RunAsync` throws before the sandbox starts. The sidecars that were started and the run network are removed first, see [Sandbox runtime](sandbox-runtime.md#sidecars). |
 | The removal of the run network fails | It is logged as a warning that names the network and is not thrown. The next startup sweep removes the network. |
 
 ## Tests
@@ -335,3 +343,4 @@ sixth uses a runtime whose output stream and removal both throw.
 | `Hanging_agent_is_stopped_at_timeout_and_removed` | a hanging agent ends with `TimedOut`, a `null` exit code and the session seen, and the container is gone |
 | `Cancelled_run_removes_the_container_and_throws` | cancelling the caller's token during a hanging run throws `OperationCanceledException` and the container is gone |
 | `Failing_agent_reports_exit_code_and_error_result` | exit code 1 and a `SessionFinished` with `IsError` and subtype `error_during_execution` |
+| `Sandbox_sees_the_sidecar_variable_and_the_project` | with a `postgres:17.11` sidecar the agent sees the variable names `TEST_DATABASE` and `CADE_PROJECT`, and afterwards the sidecar container and the run network are gone |

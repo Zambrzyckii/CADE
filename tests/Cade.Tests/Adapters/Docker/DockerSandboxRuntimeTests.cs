@@ -161,6 +161,32 @@ public sealed class DockerSandboxRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Remove_deletes_the_anonymous_volume_of_the_container()
+    {
+        DockerTestEnvironment.Require(TestImages.Postgres);
+        using var workspace = new TempDir();
+        using var docker = new DockerClientBuilder().Build();
+        var runtime = NewRuntime(docker);
+        var spec = NewSpec(TestImages.Postgres, ["true"], workspace.Path);
+        try
+        {
+            await runtime.StartAsync(spec, CancellationToken.None);
+            await runtime.WaitAsync(spec.Name, CancellationToken.None);
+            var inspect = await docker.Containers.InspectContainerAsync(spec.Name.Value, TestContext.Current.CancellationToken);
+            var volume = Assert.Single(inspect.Mounts, mount => mount.Type == "volume").Name;
+
+            await runtime.RemoveAsync(spec.Name, CancellationToken.None);
+
+            var volumes = await docker.Volumes.ListAsync(TestContext.Current.CancellationToken);
+            Assert.DoesNotContain(volumes.Volumes ?? [], listed => listed.Name == volume);
+        }
+        finally
+        {
+            await runtime.RemoveAsync(spec.Name, CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task Failed_start_removes_the_created_container()
     {
         DockerTestEnvironment.Require(TestImages.Alpine);

@@ -12,5 +12,7 @@ public sealed record SandboxName
 
     public static SandboxName For(RunId run) => new(Prefix + run.Value);
 
+    public static SandboxName ForSidecar(RunId run, string sidecar) => new($"{Prefix}{run.Value}-sidecar-{sidecar}");
+
     public override string ToString() => Value;
 }

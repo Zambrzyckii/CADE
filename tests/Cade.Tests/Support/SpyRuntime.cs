@@ -50,6 +50,12 @@ public sealed class SpyRuntime : ISandboxRuntime
         return Task.FromResult(RemovableSandboxes);
     }
 
+    public Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct)
+    {
+        _calls.Add(nameof(StartSidecarAsync));
+        throw new InvalidOperationException("The sidecar must not start in this test.");
+    }
+
     public Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct)
     {
         _calls.Add(nameof(CreateNetworkAsync));

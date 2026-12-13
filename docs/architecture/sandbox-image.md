@@ -98,7 +98,7 @@ below. `SharedValuesTests` fails when a copy it checks drifts from the file.
 |---|---|
 | `src/Cade.Worker/appsettings.json`, `Cade:Sandbox:Image` | yes, it must equal `SANDBOX_IMAGE_NAME:CLAUDE_CODE_VERSION` |
 | `src/Cade.Worker/appsettings.json`, `Cade:Docker:ProxyUrl` | yes, against `PROXY_URL` |
-| `tests/Cade.Tests/Support/TestImages.cs` | yes, `Sandbox`, `FakeClaude`, `Alpine` and `Curl` |
+| `tests/Cade.Tests/Support/TestImages.cs` | yes, `Sandbox`, `FakeClaude`, `Alpine`, `Curl` and `Postgres` |
 | `src/Cade.Worker/appsettings.json`, `Cade:Docker:ProxyContainer` | yes, against `PROXY_CONTAINER` |
 | `tests/Cade.Tests/Support/DockerTestEnvironment.cs`, `ProxyContainer` | yes, against `PROXY_CONTAINER` |
 | `deploy/compose.yaml`, the `container_name` of the proxy | yes, against `PROXY_CONTAINER` |

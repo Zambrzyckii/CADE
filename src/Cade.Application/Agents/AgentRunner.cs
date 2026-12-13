@@ -11,10 +11,11 @@ public sealed class AgentRunner(
 {
     public async Task<AgentTelemetry> RunAsync(AgentRunRequest request, CancellationToken ct)
     {
-        await using var environment = await environments.OpenAsync(request.Run, ct);
+        await using var environment = await environments.OpenAsync(request.Run, request.Sidecars, ct);
+        var command = cli.BuildCommand(agent.Value.ToInvocation(request.Prompt), request.Secrets);
         var spec = new SandboxSpec(
             SandboxName.For(request.Run), request.Run, request.Image,
-            cli.BuildCommand(agent.Value.ToInvocation(request.Prompt), request.Secrets),
+            command with { Environment = WithRunVariables(command.Environment, environment, request.Project) },
             request.Workspace, request.Harness, sandbox.Value.ToLimits(), environment.Network, SandboxRole.Agent);
         var events = new AgentEventAccumulator();
         await using var output = await outputs.OpenAsync(request.Run, ct);
@@ -27,5 +28,21 @@ public sealed class AgentRunner(
             }
         }, agent.Value.Timeout, request.Secrets, ct);
         return events.ToTelemetry(exit.ExitCode, exit.Termination);
+    }
+
+    private static Dictionary<string, string> WithRunVariables(
+        IReadOnlyDictionary<string, string> command, OpenRunEnvironment environment, string project)
+    {
+        var merged = new Dictionary<string, string>(command);
+        var added = environment.Variables.Append(new KeyValuePair<string, string>(SandboxLayout.ProjectVariable, project));
+        foreach (var (name, value) in added)
+        {
+            if (!merged.TryAdd(name, value))
+            {
+                throw new InvalidOperationException($"The variable {name} is already set by the agent command.");
+            }
+        }
+
+        return merged;
     }
 }

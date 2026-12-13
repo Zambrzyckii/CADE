@@ -10,9 +10,10 @@ outside it.
 
 ## How it works
 
-The port has a name and nine methods. A container is addressed by its `SandboxName`, which is
-`cade-run-<RunId>` (`SandboxName.Prefix` and `SandboxName.For`), so the caller never holds a runtime specific
-handle.
+The port has a name and ten methods. A container is addressed by its `SandboxName`, which is
+`cade-run-<RunId>` (`SandboxName.Prefix` and `SandboxName.For`) for a sandbox and
+`cade-run-<RunId>-sidecar-<name>` (`SandboxName.ForSidecar`) for a sidecar, so the caller never holds a runtime
+specific handle.
 
 | Member | What it does |
 |---|---|
@@ -21,8 +22,9 @@ handle.
 | `StartAsync(SandboxSpec)` | Creates and starts the container with the name of the spec. |
 | `ReadOutputAsync(SandboxName)` | Yields `OutputLine` values from the start of the container until it exits. |
 | `WaitAsync(SandboxName)` | Returns the exit code. |
-| `RemoveAsync(SandboxName)` | Force removes the container. It is not an error when the container is already gone. |
-| `RemoveAllAsync()` | Removes every sandbox the runtime created, running or not, and returns how many it removed. Only the startup sweep calls it, see [Worker](worker.md#startup-sweep). |
+| `StartSidecarAsync(SidecarSpec)` | Starts a service container on the run network and returns when it is ready, see [Sidecars](#sidecars). |
+| `RemoveAsync(SandboxName)` | Force removes the container and its volumes. It is not an error when the container is already gone. |
+| `RemoveAllAsync()` | Removes every sandbox, verifier and sidecar the runtime created, running or not, and returns how many it removed. Only the startup sweep calls it, see [Worker](worker.md#startup-sweep). |
 | `CreateNetworkAsync(RunNetworkName)` | Creates the run network and attaches the egress proxy to it, see [Run networks](#run-networks). |
 | `RemoveNetworkAsync(RunNetworkName)` | Detaches the proxy and removes the network. A missing network is success. |
 | `RemoveAllNetworksAsync()` | Removes every run network the runtime created and returns how many it removed. |
@@ -113,9 +115,12 @@ Every call after `StartAsync` addresses the container by its name, which Docker 
 created and rethrows the original exception, so the name is free again. `RemoveAsync` treats
 `DockerContainerNotFoundException` as success, so it can be called after a cancelled create and twice in a row.
 
+`RemoveAsync` and `RemoveAllAsync` pass `Force` and `RemoveVolumes`, so a volume that the image declares goes with its
+container.
+
 `RemoveAllAsync` lists the containers once for each filter of `DockerSandboxRuntime.ContainerFilters()`, which are the
-label filters `cade.role=sandbox` and `cade.role=verifier`, with stopped ones included. It force removes each match and
-counts it, and a container that vanished in between is skipped. It never lists or removes a container without the label, a network, a volume or an
+label filters `cade.role=sandbox`, `cade.role=verifier` and `cade.role=sidecar`, with stopped ones included. It removes
+each match as described above and counts it, and a container that vanished in between is skipped. It never lists or removes a container without the label, a network, a volume or an
 image. It exists for the case where a worker was killed and left its sandbox running. Any other exception reaches the
 caller.
 
@@ -182,6 +187,83 @@ sequenceDiagram
     R->>D: DeleteNetwork
 ```
 
+### Sidecars
+
+A sidecar is a service container that the checks of a project need, such as a database. It lives as long as the run
+network and belongs to one run only. `SidecarSpec` describes it.
+
+| Field | Meaning |
+|---|---|
+| `Name` | The `SandboxName` of the container, `cade-run-<RunId>-sidecar-<name>` |
+| `Run` | The `RunId` the container belongs to |
+| `Network` | The `RunNetworkName` of the run |
+| `Alias` | The host name of the sidecar on the network, the `name` of its definition |
+| `Image` | The `ImageReference` to start. It must exist locally. |
+| `Environment` | The environment of the container, with the password already in place |
+| `Ready` | The command that reports the service ready, as a list of arguments |
+| `Tmpfs` | The container paths that are mounted as tmpfs |
+| `Limits` | `ResourceLimits` with `MemoryBytes` and `Cpus` |
+
+`RunEnvironment.OpenAsync(RunId, IReadOnlyList<SidecarDefinition>, CancellationToken)` creates the run network and
+then starts the sidecars of the project in the order of the list. For each one it draws 24 bytes from
+`RandomNumberGenerator` and writes them as 48 lower case hexadecimal digits. That is the password of this sidecar in this
+run. It replaces `{password}` (`SidecarDefinition.PasswordPlaceholder`) in the environment values and in the connection
+value, and it puts the connection value into `OpenRunEnvironment.Variables` under the variable that the definition names.
+The password is not part of the `SecretSet` and nothing logs it. The sidecar is reachable only on the run network, so the
+password opens nothing once the network is removed with the run.
+
+`AgentRunner` adds `OpenRunEnvironment.Variables` and `CADE_PROJECT` (`SandboxLayout.ProjectVariable`) to the environment
+of the sandbox. It throws `InvalidOperationException` when the agent command already sets one of these names. The reader
+of the project files rejects a sidecar variable that starts with `CADE_`, `CLAUDE_` or `ANTHROPIC_` or ends with `_PROXY`.
+
+`RunEnvironment` starts each sidecar with a token that it cancels after `RunEnvironment.SidecarReadyTimeout`, which is 60
+seconds. When the time passes it throws `InvalidOperationException` with `Sidecar <name> was not ready within 60 s.` A
+cancel of the caller is not mapped and reaches the caller as it is. When a sidecar fails, `RunEnvironment` removes the
+sidecars that it already started and the network before the exception leaves. `OpenRunEnvironment.DisposeAsync` removes
+every sidecar and then the network, all with `CancellationToken.None`. A failed removal is logged as a warning that
+names the sidecar or the network and the removal goes on.
+
+`DockerSidecarFactory.Create` turns a `SidecarSpec` into the create request.
+
+| Setting | Value |
+|---|---|
+| Name and image | `SidecarSpec.Name` and `SidecarSpec.Image` |
+| Environment | `SidecarSpec.Environment` only. The sidecar gets none of the six proxy variables. |
+| Labels | `cade.run-id=<RunId>` and `cade.role=sidecar` |
+| Healthcheck | `Test` is `CMD` followed by `SidecarSpec.Ready`, with an interval of 1 second, a timeout of 5 seconds and 60 retries |
+| Network | `SidecarSpec.Network`, with `SidecarSpec.Alias` as the only network alias |
+| Memory, CPU, init | As for a sandbox, memory and swap are equal and `Init` is on |
+| Tmpfs | Each path of `SidecarSpec.Tmpfs`, with no options |
+
+`StartSidecarAsync` creates the container, starts it and inspects it every 500 milliseconds until the health status is
+`healthy`. A status of `unhealthy`, or a container that is not running, throws `InvalidOperationException` with
+`Sidecar <alias> did not become ready: <state>`, where the state is the health status or the container status with its
+exit code. Any failure, a failed create included, removes the container by name with `CancellationToken.None` and rethrows. A
+`DockerImageNotFoundException` from the create becomes `InvalidInputException` with
+`Sidecar image '<image>' is not on this machine. Run docker pull <image>.` The adapter never pulls.
+
+The Claushh sidecar covers the path that its `postgres` image declares as a volume with a tmpfs, so the database lives in
+memory and no volume is created. `RemoveVolumes` is for an image whose volume path is not in `tmpfs`. Without it such a
+run would leave one unnamed volume behind.
+
+```mermaid
+sequenceDiagram
+    participant E as RunEnvironment
+    participant R as DockerSandboxRuntime
+    participant D as Docker daemon
+    E->>R: CreateNetworkAsync(network)
+    E->>R: StartSidecarAsync(spec)
+    R->>D: CreateContainer (healthcheck, alias, tmpfs)
+    R->>D: StartContainer
+    loop every 500 ms until healthy
+        R->>D: InspectContainer
+    end
+    R-->>E: ready
+    Note over E,D: A failure removes the container and leaves the caller to remove the earlier sidecars and the network
+    E->>R: RemoveAsync(sidecar)
+    E->>R: RemoveNetworkAsync(network)
+```
+
 ## Configuration
 
 `DockerSandboxOptions` and `DockerServiceCollectionExtensions` are the only public types of `Cade.Adapters.Docker`.
@@ -207,6 +289,8 @@ them when the host starts. The key `Cade:Docker:Network` is retired, see [Config
 | The command exits with a non-zero code | Not an error. `WaitAsync` returns the code and the caller decides. |
 | `RemoveAsync` is called twice, or after the container is gone | The second call does nothing. |
 | `RemoveAllAsync` finds no labelled container | It returns 0. |
+| The sidecar image is not on the host | `StartSidecarAsync` throws `InvalidInputException` that names `docker pull <image>`. The run network and the sidecars that were started are removed. |
+| A sidecar stops, turns unhealthy or is not ready within 60 seconds | `OpenAsync` throws `InvalidOperationException`, and the run network and every sidecar are removed before it leaves. |
 | The proxy container does not exist when a run network is created | `CreateNetworkAsync` deletes the network and throws `InvalidInputException` that names the container and the compose command. |
 | `RemoveNetworkAsync` is called twice, or after a failed create | The second call does nothing. |
 | `RemoveAllNetworksAsync` finds no labelled network | It returns 0. |
@@ -234,7 +318,14 @@ container settings are checked on the create request.
 
 | Test | What it proves |
 |---|---|
-| `Remove_all_filters_on_every_container_role` | `RemoveAllAsync` uses two filters, each with the one label `cade.role=sandbox` or `cade.role=verifier` and nothing else |
+| `Remove_all_filters_on_every_container_role` | `RemoveAllAsync` uses three filters, each with the one label `cade.role=sandbox`, `cade.role=verifier` or `cade.role=sidecar` and nothing else |
+
+`tests/Cade.Tests/Adapters/Docker/DockerSidecarFactoryTests.cs` needs no Docker and carries no trait.
+
+| Test | What it proves |
+|---|---|
+| `Sidecar_has_its_alias_limits_labels_tmpfs_and_healthcheck` | the create request has the name, the image, the two labels, the healthcheck, the limits with equal swap, `Init`, the tmpfs paths and the alias on the run network |
+| `Sidecar_gets_no_proxy_variables` | the environment holds only the variables of the spec |
 
 `tests/Cade.Tests/Adapters/Docker/DockerRunNetworksTests.cs` needs no Docker and carries no trait.
 
@@ -254,9 +345,18 @@ no Docker.
 | `Open_creates_the_network_of_the_run` | the only runtime call is `create-network cade-run-<RunId>` and the environment names that network |
 | `Dispose_removes_the_network_after_a_cancel` | the network is removed although the token of the run was cancelled before the dispose |
 | `Failed_removal_is_logged_not_thrown` | a runtime that throws on removal gives one warning that names the network and the dispose does not throw |
+| `Sidecar_variable_carries_a_fresh_password` | two opens give two connection values, neither holds `{password}`, each password is 48 hex digits and the sidecar environment holds the same password as its connection value |
+| `Sidecar_starts_on_the_run_network_under_its_alias` | the `SidecarSpec` has the sidecar name, the run, the run network, the alias, the image, the ready command, the tmpfs paths and the limits of the definition |
+| `Sidecars_stop_before_the_network_is_removed` | the events are create network, start sidecar, remove sidecar, remove network, in that order |
+| `Failed_sidecar_start_removes_what_was_created` | when the second of two sidecars throws, the first sidecar and the network are removed and the exception reaches the caller |
+| `Sidecar_that_is_not_ready_in_time_fails_and_cleans_up` | a sidecar that never returns ends in `InvalidOperationException` with the timeout message and the network is removed |
+| `Cancelled_open_throws_the_cancellation_and_cleans_up` | a cancel of the caller is not mapped to the timeout exception and the network is removed |
+| `Password_never_reaches_the_log` | after two failed removals the log holds two entries and none contains the password |
+| `Failed_sidecar_removal_does_not_keep_the_network` | a failed sidecar removal gives one warning that names the sidecar and the network is removed all the same |
 
 `tests/Cade.Tests/Application/ImageReferenceTests.cs`, `SandboxNameTests.cs` and
-`tests/Cade.Tests/Domain/WorkspaceLocationTests.cs` cover the value objects of the spec.
+`tests/Cade.Tests/Domain/WorkspaceLocationTests.cs` cover the value objects of the spec. `Sidecar_name_extends_the_run_name`
+in `SandboxNameTests.cs` pins the name `cade-run-<RunId>-sidecar-<name>`.
 
 `tests/Cade.Tests/Adapters/Docker/DockerSandboxRuntimeTests.cs` runs real containers. The class carries
 `[Trait("Category", "Docker")]`, and [Testing](testing.md) says what it needs. It creates one run network in
@@ -269,10 +369,22 @@ no Docker.
 | `Mounts_workspace_writable_and_harness_read_only` | a file written to `/workspace` appears on the host, and a write to `/harness` fails |
 | `Applies_labels_and_name` | the container has the given name, the `cade.run-id` label and `cade.role=sandbox` |
 | `Remove_stops_a_running_container_and_can_repeat` | a running container is removed and a second `RemoveAsync` does not throw |
+| `Remove_deletes_the_anonymous_volume_of_the_container` | a container from `postgres:17.11` gets an anonymous volume from the image, and `RemoveAsync` deletes that volume |
 | `Failed_start_removes_the_created_container` | with a run network that does not exist, `StartAsync` throws a `DockerApiException` and no container with that name is left |
 | `Container_has_no_swap_an_init_process_and_the_sandbox_network` | the created container has equal memory and swap limits, an init process and the run network of its spec |
 | `Resolve_returns_the_local_image_id` | `ResolveImageAsync` returns the id that `docker inspect` shows |
 | `Image_that_was_never_built_is_invalid_input` | a missing image gives `InvalidInputException` with the message that names `scripts/build-sandbox-image.sh`, and nothing is pulled |
+
+`tests/Cade.Tests/Adapters/Docker/SidecarTests.cs` starts the sidecar of `harness/projects/claushh/sidecars.json` with a fixed
+password on a real run network. The class carries `[Trait("Category", "Docker")]` and needs `cade-proxy` and the images
+`postgres:17.11`, `alpine:3.25.0` and `curlimages/curl:8.24.0`.
+
+| Test | What it proves |
+|---|---|
+| `Sidecar_is_ready_and_reachable_by_its_alias` | `StartSidecarAsync` returns within 60 seconds and a curl probe on the network connects to `postgres:5432` |
+| `Sidecar_data_lives_in_memory` | the container has `/var/lib/postgresql/data` in `Tmpfs` and no mount of type `volume` |
+| `Stopped_sidecar_fails_at_once_and_is_removed` | an `alpine:3.25.0` container that exits ends in `InvalidOperationException` within 10 seconds and no container is left |
+| `Missing_sidecar_image_is_invalid_input` | an image that is not on the host gives `InvalidInputException` that names `docker pull` |
 
 `tests/Cade.Tests/Adapters/Docker/RunNetworkTests.cs` creates real run networks and probes them with
 `curlimages/curl:8.24.0` and `alpine:3.25.0` containers from `NetworkProbe`. The class carries
