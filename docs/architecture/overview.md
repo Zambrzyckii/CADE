@@ -63,7 +63,7 @@ repository and the base branch, and `RunPreparation` checks the rest. Nothing is
 | `CommitChangesStep` | `IWorkspaceGit.CommitChanges` with `PreparedRun.Author`, `TimeProvider` | `NoChanges` when the tree equals the base |
 | `ScanCommitStep` | `SecretScanPolicy.NeedlesFor`, `IWorkspaceGit.FindSecret` | `SecretDetected` with `secret found in commit: <label>` |
 | `PushBranchStep` | `IRepositoryHost.PushTarget`, `IWorkspaceGit.PushBranchAsync` | nothing |
-| `OpenPullRequestStep` | `PullRequestBody`, `IRepositoryHost.FindOpenPullRequestAsync` and `CreatePullRequestAsync` | `PullRequestOpened` |
+| `OpenPullRequestStep` | `PullRequestBody`, `PullRequestPublisher` | `PullRequestOpened` |
 
 `RunService` turns an `OperationCanceledException` into `Cancelled` when the cancellation token of the run is cancelled.
 That outcome has no error text. Any other exception of the pipeline becomes `OrchestratorError`. The error of the run is
@@ -121,8 +121,8 @@ tool call count. See [Agent run](agent-run.md).
 
 **Commit, push and pull request.** These run only after the container is gone. They use the orchestrator's git
 directory and never open the agent's `.git`. `IWorkspaceGit.CommitChanges` makes the one commit from the files of the
-workspace, `FindSecret` checks it, `PushBranchAsync` publishes `agent/<id>` from that commit. `OpenPullRequestStep` then asks `IRepositoryHost` for an open pull request
-for the branch and asks it to create one only when there is none. See [Git delivery](git-delivery.md).
+workspace, `FindSecret` checks it, `PushBranchAsync` publishes `agent/<id>` from that commit. `OpenPullRequestStep` then hands the draft to `PullRequestPublisher`, which finds the open pull request of the branch,
+updates its body when it differs and creates a pull request only when there is none. See [Git delivery](git-delivery.md).
 
 **Run record.** `RunFinalizer` builds a `RunRecord` of four parts and hands it to `IRunRecordStore.SaveAsync`.
 `FileRunRecordStore` stores it as `record.json` in `<DataRoot>/runs/<runId>/`, next to `transcript.jsonl` and

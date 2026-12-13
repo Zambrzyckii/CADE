@@ -275,11 +275,13 @@ the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/
 |---|---|
 | `CloneUrl(repository)` | formats `GitHubOptions.CloneUrlTemplate` with `CultureInfo.InvariantCulture`, where `{0}` is `<owner>/<name>`, and returns a `RemoteUrl`. `CreateWorkspaceStep` puts it in the `WorkspaceRequest`, so the mirror fetches from it |
 | `PushTarget(repository, secrets)` | returns a `RemoteTarget` with the clone URL and a `RemoteCredentials`. The user name is the repository owner and the password is `secrets.Get(GitHubSecretKeys.Token)` |
-| `FindOpenPullRequestAsync(draft, secrets, ct)` | returns the URL of an open pull request for the draft, or `null` |
-| `CreatePullRequestAsync(draft, secrets, ct)` | creates the pull request and returns its URL |
+| `FindOpenPullRequestAsync(draft, secrets, ct)` | returns the open pull request with the head and the base of the draft as an `OpenPullRequest`, or `null` |
+| `CreatePullRequestAsync(draft, secrets, ct)` | creates the pull request and returns its `PullRequestRef` |
+| `UpdatePullRequestBodyAsync(repository, number, body, secrets, ct)` | replaces the body of the pull request |
 
 `PullRequestDraft` in `src/Cade.Domain/Repositories/` carries the `RepositoryId`, the head `AgentBranch`, the base
-`BranchName`, the `TaskTitle` and the body. The host reads the token from the `SecretSet`
+`BranchName`, the `TaskTitle` and the body. `PullRequestRef` is the number and the URL of a pull request, and
+`OpenPullRequest` is a `PullRequestRef` with the body that GitHub holds. The host reads the token from the `SecretSet`
 at each call. The text of a `RemoteTarget` shows the secret as `CADE_GITHUB_TOKEN(***)`.
 
 The body is built by `PullRequestBody.Build(task, identity, provenance, agent)` in
@@ -287,17 +289,25 @@ The body is built by `PullRequestBody.Build(task, identity, provenance, agent)` 
 the run and the `AgentTelemetry` of the agent. It takes no `RunResult`, so `OpenPullRequestStep` can build it before the
 pull request exists. The rows of the table are in [Run records](run-records.md#pull-request-body).
 
-Both pull request calls build a new Octokit `GitHubClient` with the `cade` product header, the base address
+Each of the three pull request calls builds a new Octokit `GitHubClient` with the `cade` product header, the base address
 `GitHubOptions.ApiBaseUrl` and the token as credentials. Each awaits Octokit through `WaitAsync(ct)`.
 
 1. `FindOpenPullRequestAsync` lists open pull requests with `PullRequest.GetAllForRepository(owner, name, request)`.
-   The request filters on state `Open`, on the head `<owner>:<head>` and on the base branch. It returns the `HtmlUrl`
-   of the first one, or `null` when the list is empty.
+   The request filters on state `Open`, on the head `<owner>:<head>` and on the base branch. It returns the number, the
+   `HtmlUrl` and the body of the first one, with a missing body as an empty text, or `null` when the list is empty.
 2. `CreatePullRequestAsync` calls `PullRequest.Create(owner, name, new NewPullRequest(title, head, base) { Body = body })`
-   and returns the `HtmlUrl` of the new pull request.
+   and returns the number and the `HtmlUrl` of the new pull request.
+3. `UpdatePullRequestBodyAsync` calls `PullRequest.Update(owner, name, number, new PullRequestUpdate { Body = body })`.
 
-`OpenPullRequestStep` calls the find first and the create only when it returned `null`, so a rerun of a task stays on
-the same pull request, because the force push already updated its branch. The token is the owner's fine-grained token.
+`PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequestPublisher.cs` decides which of the calls to make. It
+finds the open pull request first. It creates one only when there is none, and it updates the body only when the found
+body differs from the body of the draft. A rerun of a task therefore stays on the same pull request and shows the new
+body, because the force push already updated its branch. `OpenPullRequestStep` calls the publisher, and so does
+`OpenPullRequestHandler`, see [Outbox](outbox.md#handlers). The token is the owner's fine-grained token.
+
+`PushBranchHandler` calls `PushBranchAsync` for a push action of the outbox, with the workspace and the commit stored in
+the payload, see [Outbox](outbox.md#handlers). The run pipeline still pushes and opens the pull request itself, and no
+step writes those actions at this commit.
 
 ## Cancellation
 
@@ -331,6 +341,7 @@ the branch again.
 | `PushBranchAsync` gets a commit that the branch of the git directory does not point at | it throws `InvalidOperationException` and pushes nothing |
 | A workspace location is not a direct child of `<DataRoot>/workspaces/` | `GitDirFor` and `ArchiveFor` throw `UntrustedWorkspaceException`, so a commit, scan, push, `Release` or archive never touches another folder |
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `PushBranchAsync` throws `PushRejectedException` naming the reference and the message |
+| An open pull request with the head and the base already exists | `PullRequestPublisher` leaves it open and replaces its body when the body differs. No second pull request is created |
 | A branch is not `agent/` followed by a task id | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push. The refspec of the push cannot carry a second ref |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the git directory and sets the remote URL itself |
 | The token is cancelled during the mirror fetch, the clone or the push | The transfer stops and an `OperationCanceledException` reaches `RunService`, which ends the run with `Cancelled`, see [Cancellation](#cancellation) |
@@ -412,4 +423,13 @@ the "everything else" category of [Testing](testing.md).
 | `Push_target_uses_the_owner_and_the_token` | the user name is `test` and the password is the GitHub token |
 | `Push_target_text_hides_the_token` | the text of the `RemoteTarget` does not contain the token |
 
-The two pull request calls have no automated test, because they talk to GitHub.
+The three pull request calls have no automated test, because they talk to GitHub. The choice among them is tested in
+`tests/Cade.Tests/Application/PullRequestPublisherTests.cs` against `FakeRepositoryHost`.
+
+| Test | What it proves |
+|---|---|
+| `First_publish_creates_the_pull_request` | with no open pull request the publisher creates one and returns number 1 |
+| `Second_publish_updates_the_body_instead_of_creating` | a second publish with another body creates nothing and replaces the body of the open pull request |
+| `Same_body_is_not_updated_again` | a second publish with the same body updates nothing |
+
+`PushBranchHandlerTests` in `tests/Cade.Tests/Application/` pushes through the real local adapter, see [Outbox](outbox.md#tests).

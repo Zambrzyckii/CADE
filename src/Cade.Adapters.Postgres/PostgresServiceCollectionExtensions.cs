@@ -30,6 +30,7 @@ public static class PostgresServiceCollectionExtensions
             provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Database).Load()));
         services.AddSingleton<ISchemaMigrator, PostgresSchemaMigrator>();
         services.AddSingleton<ITaskQueue, PostgresTaskQueue>();
+        services.AddSingleton<IOutboxStore, PostgresOutboxStore>();
         services.AddSingleton<IRepositoryLock, PostgresRepositoryLock>();
         services.Decorate<IRunRecordStore>((provider, inner) => new PostgresRunRecordStore(inner, provider.GetRequiredService<NpgsqlDataSource>()));
         return services;

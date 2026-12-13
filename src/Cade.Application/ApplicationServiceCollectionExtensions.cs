@@ -1,5 +1,7 @@
 using Cade.Application.Agents;
 using Cade.Application.Composition;
+using Cade.Application.Delivery;
+using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Steps;
@@ -50,6 +52,10 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<RunPipeline>();
         services.AddSingleton<RunFinalizer>();
         services.AddSingleton<RunService>();
+        services.AddSingleton<PullRequestPublisher>();
+        services.AddSingleton<IOutboxHandler, PushBranchHandler>();
+        services.AddSingleton<IOutboxHandler, OpenPullRequestHandler>();
+        services.AddSingleton<OutboxDispatcher>();
         foreach (var step in StageZeroSteps)
         {
             services.AddSingleton(typeof(IRunStep), step);

@@ -145,7 +145,8 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `result` | What the action returned, as JSON |
 | `created_at`, `updated_at` | Row times, set by the database |
 
-The partial index `outbox_pending` orders pending actions by `available_at` and `id`.
+The partial index `outbox_pending` orders pending actions by `available_at` and `id`. `PostgresOutboxStore` claims a pending
+action with `for update skip locked`, see [Outbox](outbox.md#dispatcher).
 
 #### `decisions`
 
@@ -244,5 +245,5 @@ writes the `payload` column and reads it back through the `Parse` of each value 
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
 The last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
-queue and the lock have their own classes, see [Task queue](task-queue.md#tests). `PostgresRunRecordStoreTests` also
+queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
 needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests.

@@ -16,7 +16,7 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
     public RemoteTarget PushTarget(RepositoryId repository, SecretSet secrets) =>
         new(CloneUrl(repository), new RemoteCredentials(repository.Owner, secrets.Get(GitHubSecretKeys.Token)));
 
-    public async Task<Uri?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
+    public async Task<OpenPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
     {
         var request = new PullRequestRequest
         {
@@ -27,10 +27,12 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
         var existing = await ClientFor(secrets).PullRequest
             .GetAllForRepository(draft.Repository.Owner, draft.Repository.Name, request)
             .WaitAsync(ct);
-        return existing.Count > 0 ? new Uri(existing[0].HtmlUrl) : null;
+        return existing.Count > 0
+            ? new OpenPullRequest(new PullRequestRef(existing[0].Number, new Uri(existing[0].HtmlUrl)), existing[0].Body ?? "")
+            : null;
     }
 
-    public async Task<Uri> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
+    public async Task<PullRequestRef> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
     {
         var created = await ClientFor(secrets).PullRequest
             .Create(
@@ -38,7 +40,15 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
                 draft.Repository.Name,
                 new NewPullRequest(draft.Title.Value, draft.Head.Value, draft.Base.Value) { Body = draft.Body })
             .WaitAsync(ct);
-        return new Uri(created.HtmlUrl);
+        return new PullRequestRef(created.Number, new Uri(created.HtmlUrl));
+    }
+
+    public async Task UpdatePullRequestBodyAsync(
+        RepositoryId repository, int number, string body, SecretSet secrets, CancellationToken ct)
+    {
+        await ClientFor(secrets).PullRequest
+            .Update(repository.Owner, repository.Name, number, new PullRequestUpdate { Body = body })
+            .WaitAsync(ct);
     }
 
     private GitHubClient ClientFor(SecretSet secrets) =>

@@ -15,4 +15,13 @@ internal static partial class Log
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Run failed: {Details}")]
     public static partial void RunFailed(ILogger logger, string details);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Outbox action {Key} done")]
+    public static partial void OutboxActionDone(ILogger logger, string key);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox action {Key} failed on attempt {Attempt}: {Error}")]
+    public static partial void OutboxActionFailed(ILogger logger, string key, int attempt, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not delete the git directory of workspace {Location}: {Error}")]
+    public static partial void GitDirectoryReleaseFailed(ILogger logger, string location, string error);
 }

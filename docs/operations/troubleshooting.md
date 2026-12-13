@@ -11,7 +11,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 |---|---|
 | Sandbox image | 6 |
 | Network and proxy | 6 |
-| Git and delivery | 12 |
+| Git and delivery | 13 |
 | Configuration and tests | 5 |
 | Real runs | 6 |
 
@@ -241,6 +241,21 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   the run, so `<DataRoot>/runs/<runId>/` may still hold them. Only a run that kept its workspace (`AgentFailed`,
   `TimedOut`, `OrchestratorError`, `SecretDetected` or `Cancelled`, or a run whose delete failed) has an archive in
   `<DataRoot>/kept/<runId>.tar`. The exit codes are in [Setup](setup.md#run-one-task).
+
+### A task is in `needs_human` after a failed outbox action
+
+- Symptom: the task is in `needs_human` and `tasks.status_reason` reads `outbox action <key name> failed: <error>`, for
+  example `outbox action push_branch failed: <message>`. In `outbox_actions` the action is `failed` with the same error
+  in `last_error`, and the later actions of that attempt are `skipped`.
+- Cause: a handler failed five times with backoffs of 10, 20, 40 and 80 seconds, or no handler exists for the type
+  (`no handler for <key name>`), or the payload could not be read (`could not read the payload: <message>`). The
+  dispatcher replaces every loaded secret in the message with `***` before it is stored.
+- Fix: read the rows of the task with `select seq, type, status, attempts, last_error from outbox_actions where task_id =
+  <id> order by seq`, and remove the cause. `ITaskQueue.RetryAsync` moves a `needs_human` task back to `queued`, and no
+  command calls it at this commit. The failed rows stay as history. The git directory of the push is `<DataRoot>/gitdirs/<workspace folder>.git`,
+  where the folder is the last part of the `workspace` in the payload of the push action. It stays on disk until a
+  task is `delivered`, because the dispatcher releases it only then, and `IOutboxStore.WorkspacesInUseAsync` lists it for
+  a sweep that must keep it. See [Outbox](../architecture/outbox.md#retries-and-failure).
 
 ## Configuration and tests
 

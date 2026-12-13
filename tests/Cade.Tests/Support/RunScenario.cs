@@ -117,7 +117,7 @@ internal sealed class RunScenario : IAsyncDisposable
 
     public RunScenario PullRequestIsAlreadyOpen(Uri url)
     {
-        Host.ExistingPullRequest = url;
+        Host.ExistingPullRequest = new OpenPullRequest(new PullRequestRef(int.Parse(url.Segments[^1], CultureInfo.InvariantCulture), url), "earlier body");
         return this;
     }
 

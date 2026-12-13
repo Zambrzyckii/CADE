@@ -7,7 +7,7 @@ holder disappears. It is the port `ITaskQueue` in `src/Cade.Application/Ports/IT
 implementation `PostgresTaskQueue` in `src/Cade.Adapters.Postgres/`. The queue also owns the rule that a task state
 change and its outbox actions are written together. This page describes the queue operations, the lease and its fence,
 and the repository lock that keeps two workers from fetching one mirror at once. At this commit only tests call the
-queue. No worker loop, reaper loop or outbox dispatcher exists yet.
+queue. No worker loop or reaper loop exists yet, and no hosted service calls the outbox dispatcher.
 
 ## How it works
 
