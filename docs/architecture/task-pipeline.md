@@ -66,7 +66,7 @@ redacted reason `orchestrator error before the agent: <message>` and a delay of 
 ### Run step lists
 
 `RunPipeline` runs the steps of one run. It takes every `RunStepList` and runs the one whose `Kind` is the `RunKind` of
-the run. `AddCadeApplication` registers one list, for `RunKind.Implement`.
+the run. `AddCadeApplication` registers three lists, for `RunKind.Implement`, `RunKind.Fix` and `RunKind.Review`.
 
 | Order | Step | Ends the run with |
 |---|---|---|
@@ -76,8 +76,12 @@ the run. `AddCadeApplication` registers one list, for `RunKind.Implement`.
 | 4 | `ScanCommitStep` | `SecretDetected` |
 | 5 | `FinishCommittedStep` | `Committed` |
 
+The fix list has the same five steps as the implement list. `CreateWorkspaceStep` starts the workspace at the head commit
+of the attempt when the request holds a `FixInput`, see [Agent run](agent-run.md#fix-runs). The review list has one step,
+`RunReviewerStep`, which ends the run with `TimedOut`, `AgentFailed` or `Reviewed`, see [Agent run](agent-run.md#review-runs).
+
 A run kind with no list throws `InvalidOperationException` with `No step list is registered for run kind <kind>.`
-`RunService` turns that into `OrchestratorError`. Each list is built once, so a later run kind adds a list and an
+`RunService` turns that into `OrchestratorError`. Each list is built once, so a new run kind adds a list and an
 `ITaskStep` without a change to `RunPipeline`. The last step of a list must finish the run, as before.
 
 ### Outcomes
@@ -189,4 +193,5 @@ shuts down or when the keeper finds the lease lost.
 | `Step_error_before_the_agent_requeues` | a failing first step requeues the task with the message |
 | `Fake_agent_in_docker_reaches_delivering` | the same success path against the container, with two actions and the container removed. It needs the fake Claude image and the proxy container |
 | `Steps_of_the_run_kind_run_in_order` and `Missing_step_list_throws` | `RunPipeline` runs the list of the run kind and throws `No step list is registered for run kind Fix.` when there is none |
+| `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers the fix list with the same five steps as the implement list and the review list with `RunReviewerStep` only |
 | `Body_names_the_runtime` and `Body_lists_step_notes_after_the_record` | the runtime row and the note rows of the pull request body |

@@ -66,6 +66,13 @@ internal sealed class CommandLineFixture : IDisposable
                     ["MaxBudgetUsd"] = 2,
                     ["TimeoutSeconds"] = 60,
                 },
+                ["Review"] = new JsonObject
+                {
+                    ["Model"] = "claude-sonnet-5-5",
+                    ["MaxTurns"] = 15,
+                    ["MaxBudgetUsd"] = 1,
+                    ["TimeoutSeconds"] = 60,
+                },
                 ["Sandbox"] = new JsonObject
                 {
                     ["Image"] = TestImages.FakeClaude,

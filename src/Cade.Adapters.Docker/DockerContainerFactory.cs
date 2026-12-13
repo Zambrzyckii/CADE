@@ -13,7 +13,12 @@ internal static class DockerContainerFactory
 
     public static CreateContainerParameters Create(SandboxSpec spec, DockerSandboxOptions options)
     {
-        var binds = new List<string> { $"{spec.Workspace.Value}:{SandboxLayout.WorkspacePath}:rw" };
+        var binds = new List<string>();
+        if (spec.Workspace is not null)
+        {
+            binds.Add($"{spec.Workspace.Value}:{SandboxLayout.WorkspacePath}:rw");
+        }
+
         if (spec.Harness is not null)
         {
             binds.Add($"{spec.Harness.Value}:{SandboxLayout.HarnessPath}:ro");

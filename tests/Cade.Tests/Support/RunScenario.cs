@@ -223,15 +223,25 @@ internal sealed class RunScenario : IAsyncDisposable
         return File.Exists(Path.Combine(_layout.Kept, run + ".tar")) ? WorkspaceState.Archived : WorkspaceState.Deleted;
     }
 
-    public async Task<ScenarioResult> RunTaskAsync(CancellationToken ct = default)
+    public Task<ScenarioResult> RunTaskAsync(CancellationToken ct = default) => RunAsync(TaskRequest(RunKind.Implement), ct);
+
+    public RunRequest FixRequest(ScenarioResult head, string failure, string? handoff, int sequence = 1) =>
+        TaskRequest(RunKind.Fix) with
+        {
+            Fix = new FixInput(
+                head.Report.Workspace ?? throw new InvalidOperationException("The run kept no workspace."),
+                head.Report.Commit ?? throw new InvalidOperationException("The run made no commit."),
+                failure,
+                handoff),
+            Sequence = sequence
+        };
+
+    public RunRequest ReviewRequest(CommitId commit, string diff, string? handoff, int sequence = 1) =>
+        TaskRequest(RunKind.Review) with { Review = new ReviewInput(commit, diff, handoff), Sequence = sequence };
+
+    public async Task<ScenarioResult> RunAsync(RunRequest request, CancellationToken ct = default)
     {
         var provider = Services;
-        var request = new RunRequest(
-            RunKind.Implement,
-            TaskSpec.Parse(TaskId.Parse(TaskName), ValidTask, "scenario task"),
-            RepositoryId.Parse(_repository),
-            BranchName.Parse("main"));
-
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _runCancellation = cancellation;
         var report = await provider.GetRequiredService<RunService>().RunAsync(request, cancellation.Token);
@@ -239,7 +249,7 @@ internal sealed class RunScenario : IAsyncDisposable
         var record = JsonSerializer.Deserialize<RunRecordDocument>(
             File.ReadAllText(report.RecordLocation ?? throw new InvalidOperationException("The run record was not saved.")),
             RunRecordDocument.JsonOptions)!;
-        return new ScenarioResult(report.Outcome, record, WorkspaceStateOf(record.RunId), RemoteHasAgentBranch());
+        return new ScenarioResult(report.Outcome, record, WorkspaceStateOf(record.RunId), RemoteHasAgentBranch(), report);
     }
 
     public async ValueTask DisposeAsync()
@@ -255,6 +265,12 @@ internal sealed class RunScenario : IAsyncDisposable
         _config.Dispose();
         _data.Dispose();
     }
+
+    private RunRequest TaskRequest(RunKind kind) => new(
+        kind,
+        TaskSpec.Parse(TaskId.Parse(TaskName), ValidTask, "scenario task"),
+        RepositoryId.Parse(_repository),
+        BranchName.Parse("main"));
 
     private RunScenario Script(string scenario)
     {
@@ -300,6 +316,10 @@ internal sealed class RunScenario : IAsyncDisposable
                 ["Cade:Agent:MaxTurns"] = "30",
                 ["Cade:Agent:MaxBudgetUsd"] = "2",
                 ["Cade:Agent:TimeoutSeconds"] = _timeoutSeconds.ToString(CultureInfo.InvariantCulture),
+                ["Cade:Review:Model"] = "claude-sonnet-5-5",
+                ["Cade:Review:MaxTurns"] = "15",
+                ["Cade:Review:MaxBudgetUsd"] = "1",
+                ["Cade:Review:TimeoutSeconds"] = "600",
                 ["Cade:Sandbox:Image"] = TestImages.FakeClaude,
                 ["Cade:Sandbox:MemoryBytes"] = "536870912",
                 ["Cade:Sandbox:Cpus"] = "1",

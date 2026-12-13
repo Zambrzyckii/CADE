@@ -9,4 +9,6 @@ public sealed record RunRequest(RunKind Kind, TaskSpec Task, RepositoryId Reposi
     public FixInput? Fix { get; init; }
 
     public ReviewInput? Review { get; init; }
+
+    public int Sequence { get; init; } = 1;
 }

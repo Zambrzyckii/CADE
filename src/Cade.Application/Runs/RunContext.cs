@@ -4,7 +4,7 @@ using Cade.Domain.Workspaces;
 
 namespace Cade.Application.Runs;
 
-public sealed record RunContext(Run Run, PreparedRun Prepared)
+public sealed record RunContext(Run Run, PreparedRun Prepared, RunRequest Request)
 {
     public Workspace Workspace => Run.Workspace ?? throw Missing("workspace");
 

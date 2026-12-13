@@ -170,13 +170,6 @@ public sealed class AgentRunnerTests : IDisposable
             new FileRunOutputStore(new RunDirectoryLayout(_runs.Path), TestStorage.Under(_runs.Path)),
             new SandboxSession(runtime, TimeProvider.System, NullLogger<SandboxSession>.Instance),
             new RunEnvironment(runtime, NullLogger<RunEnvironment>.Instance),
-            Options.Create(new AgentOptions
-            {
-                Model = "claude-sonnet-5-5",
-                MaxTurns = 30,
-                MaxBudgetUsd = 2m,
-                TimeoutSeconds = (int)(timeout ?? TimeSpan.FromSeconds(60)).TotalSeconds
-            }),
             Options.Create(new SandboxOptions { Image = TestImages.FakeClaude, MemoryBytes = 536870912, Cpus = 1 }));
         Directory.CreateDirectory(Path.GetDirectoryName(FakeFile("script"))!);
         File.WriteAllText(FakeFile("script"), scenario);
@@ -189,8 +182,10 @@ public sealed class AgentRunnerTests : IDisposable
                 new HarnessLocation(_harness.Path),
                 new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-token")]),
                 ImageReference.Parse(TestImages.FakeClaude),
+                new AgentProfile("claude-sonnet-5-5", 30, 2m, timeout ?? TimeSpan.FromSeconds(60), false),
                 "sample",
-                sidecars ?? []),
+                sidecars ?? [],
+                null),
             ct);
     }
 }

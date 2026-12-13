@@ -3,6 +3,8 @@ using System.Text.Json;
 using Cade.Adapters.Local.Runs;
 using Cade.Application.Ports;
 using Cade.Application.Sandbox;
+using Cade.Domain.Repositories;
+using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
@@ -296,6 +298,105 @@ public sealed class RunScenarioTests
 
         Assert.Equal(RunOutcome.OrchestratorError, run.Outcome);
         Assert.Contains(timeout.Message, run.Record.Error);
+    }
+
+    [Fact]
+    public async Task A_fix_run_commits_on_top_of_the_earlier_commit()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success");
+        var first = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+        var earlier = first.Report.Commit!;
+
+        var fix = await scenario.RunAsync(
+            scenario.FixRequest(first, "the build failed", ScriptedSandboxRuntime.HandoffText), TestContext.Current.CancellationToken);
+
+        Assert.Equal(RunOutcome.Committed, fix.Outcome);
+        Assert.Equal(RunKind.Fix, fix.Record.Kind);
+        Assert.Equal(first.Record.RunId + "-fix-1", fix.Record.RunId);
+        Assert.Equal(earlier.Value, fix.Record.BaseCommit);
+        Assert.Equal(WorkspaceState.Deleted, fix.Workspace);
+        using (var gitDirectory = new Repository(scenario.GitDirectoryOf(fix.Record.RunId)))
+        {
+            var commit = gitDirectory.Branches[RunScenario.AgentBranchName].Tip;
+            Assert.Equal(earlier.Value, Assert.Single(commit.Parents).Sha);
+            Assert.NotNull(commit["fix-change.txt"]);
+            Assert.NotNull(commit["fake-change.txt"]);
+        }
+
+        Assert.True(Directory.Exists(scenario.GitDirectoryOf(first.Record.RunId)));
+    }
+
+    [Fact]
+    public async Task A_fix_run_prompt_holds_the_failure_and_the_handoff()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success");
+        var first = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        await scenario.RunAsync(
+            scenario.FixRequest(first, "the build failed", "earlier handoff text"), TestContext.Current.CancellationToken);
+
+        var fixSpec = scenario.Sandbox.StartedSpecs[1];
+        var prompt = fixSpec.Command.Arguments[fixSpec.Command.Arguments.ToList().IndexOf("-p") + 1];
+        Assert.EndsWith(" FIX the build failed HANDOFF earlier handoff text", prompt, StringComparison.Ordinal);
+        Assert.Equal(Path.Combine(scenario.RunDirectoryOf(first.Record.RunId + "-fix-1"), "handoff"), fixSpec.Handoff?.Value);
+    }
+
+    [Fact]
+    public async Task A_review_run_returns_the_verdict_without_a_workspace()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme()
+            .WithHarnessFile("projects/sample/sidecars.json", SampleSidecars);
+        scenario.Sandbox!.Then("review-approve");
+
+        var review = await scenario.RunAsync(
+            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", null), TestContext.Current.CancellationToken);
+
+        Assert.Equal(RunOutcome.Reviewed, review.Outcome);
+        Assert.Equal(RunKind.Review, review.Record.Kind);
+        Assert.Equal("update-readme-file-20261210080910-review-1", review.Record.RunId);
+        Assert.Equal(ReviewDecision.Approve, review.Report.Record.Agent?.Verdict?.Decision);
+        var spec = Assert.Single(scenario.Sandbox.StartedSpecs);
+        Assert.Null(spec.Workspace);
+        Assert.Null(spec.Handoff);
+        Assert.Empty(scenario.Sandbox.StartedSidecars);
+        Assert.DoesNotContain(scenario.Sandbox.Events, e => e.StartsWith("start-sidecar", StringComparison.Ordinal));
+        var arguments = spec.Command.Arguments.ToList();
+        Assert.Contains("--json-schema", arguments);
+        Assert.Equal("claude-sonnet-5-5", arguments[arguments.IndexOf("--model") + 1]);
+        Assert.Equal("15", arguments[arguments.IndexOf("--max-turns") + 1]);
+        Assert.Equal("1", arguments[arguments.IndexOf("--max-budget-usd") + 1]);
+        Assert.Equal(WorkspaceState.Deleted, review.Workspace);
+        Assert.True(scenario.GitDirectoriesAreEmpty);
+        Assert.Null(review.Report.Workspace);
+    }
+
+    [Fact]
+    public async Task A_review_run_without_a_verdict_is_an_agent_failure()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("review-none");
+
+        var review = await scenario.RunAsync(
+            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", null), TestContext.Current.CancellationToken);
+
+        Assert.Equal(RunOutcome.AgentFailed, review.Outcome);
+        Assert.Contains("the reviewer returned no verdict", scenario.SavedRecord!.Result.Errors);
+        Assert.Null(review.Report.Record.Agent?.Verdict);
+    }
+
+    [Fact]
+    public async Task A_review_run_that_asks_for_changes_returns_that_verdict()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("review-changes");
+
+        var review = await scenario.RunAsync(
+            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", null), TestContext.Current.CancellationToken);
+
+        Assert.Equal(RunOutcome.Reviewed, review.Outcome);
+        Assert.Equal(ReviewDecision.RequestChanges, review.Report.Record.Agent?.Verdict?.Decision);
     }
 
     private sealed class StartFailsRuntime(Exception failure) : ISandboxRuntime

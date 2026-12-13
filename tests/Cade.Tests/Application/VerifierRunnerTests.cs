@@ -29,7 +29,7 @@ public sealed class VerifierRunnerTests
             Assert.Equal(RunNetworkName.For(run.Run), spec.Network);
             Assert.Equal(SandboxRole.Verifier, spec.Role);
             Assert.Null(spec.Handoff);
-            Assert.Equal(Path.Combine(Path.GetDirectoryName(head.Location.Value)!, VerifierRun), spec.Workspace.Value);
+            Assert.Equal(Path.Combine(Path.GetDirectoryName(head.Location.Value)!, VerifierRun), spec.Workspace?.Value);
             Assert.Equal(SandboxLayout.CheckCommand, spec.Command.Arguments[0]);
         });
         Assert.Equal(["a", "b", "arch"], runtime.VerifierSpecs.Select(spec => spec.Command.Arguments[1]));

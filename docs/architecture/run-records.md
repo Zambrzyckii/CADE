@@ -21,6 +21,14 @@ facts of a run, `RunFinalizer` in `src/Cade.Application/Runs/` builds the record
 the id with the time that `RunService` reads from its `TimeProvider`. The run id names the workspace directory
 (`StorageLayout.WorkspaceFor`) and the container, `cade-run-<runId>` (`SandboxName.For`).
 
+`RunId.For(task, startedAt, kind, sequence)` adds the kind and a sequence, so the runs of one attempt differ even when
+the clock stands still. An implement run keeps the format above and accepts only sequence 1. A review run is
+`<taskId>-<UTC yyyyMMddHHmmss>-review-<sequence>` and a fix run `<taskId>-<UTC yyyyMMddHHmmss>-fix-<sequence>`, for
+example `t1-20261210080910-fix-2`. The sequence counts the runs of that kind within the attempt from 1, and a smaller one
+throws `ArgumentOutOfRangeException`. `RunRequest.Sequence` carries it into `Run.Start`, whose `sequence` defaults to 1.
+This is an addition to the contract of the run id. The record of a review or fix run has the `kind` `Review` or `Fix`
+and its own run directory.
+
 `RunId.ForVerifier(task, startedAt, sequence)` returns the id of a verifier run, `<taskId>-<UTC yyyyMMddHHmmss>-verify-<sequence>`,
 for example `t1-20261212120000-verify-2`. The sequence starts at 1 and a smaller one throws
 `ArgumentOutOfRangeException`. A verifier run has an id for its network, its containers, its checkout and its run
@@ -86,13 +94,14 @@ marked, and its tree hash does not describe what actually ran.
 
 `RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review` or `Fix`. `RunRequest.Kind` carries it into
 `RunService`, which passes it to `Run.Start`, and `Run.Identity` returns it. `ImplementStep` passes
-`RunKind.Implement`, and the other two values are not used yet. `RunPipeline` runs the step list registered for the kind,
+`RunKind.Implement`. A fix run continues from the head commit of an attempt and a review run has no workspace, see
+[Agent run](agent-run.md#fix-runs). `RunPipeline` runs the step list registered for the kind,
 see [Task pipeline](task-pipeline.md#run-step-lists).
 
-`ProvenanceFactory.For(prepared, telemetry)` builds the `RunProvenance`. `AgentVersion` holds the name of the agent CLI,
+`ProvenanceFactory.For(prepared, telemetry, kind)` builds the `RunProvenance`. `AgentVersion` holds the name of the agent CLI,
 `Claude Code`, taken from `IAgentCli.Name`, and a version. The version is the one in the init line of the session when
 it reports one. Otherwise it is the tag of the image reference, or the whole reference when it has no tag. The model is
-the one in the init line, or else `AgentOptions.Model`. The runtime name is `ISandboxRuntime.Name` and the image id is
+the one in the init line, or else `ReviewOptions.Model` for a review run and `AgentOptions.Model` for every other kind. The runtime name is `ISandboxRuntime.Name` and the image id is
 the one that `RunPreparation` resolved. `RunFinalizer` builds the record when the outcome is known, from the telemetry
 the run has by then.
 
@@ -237,7 +246,7 @@ of its own. It is derived from `claude_version` and `model` of each `runs` row.
 | `OrchestratorError` | The worker itself failed, and the agent did not |
 | `SecretDetected` | The commit holds a secret value or an `sk-ant-` string, so nothing was pushed. `Error` names the label of the secret and never its value |
 | `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
-| `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. No step writes it yet |
+| `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. `RunReviewerStep` writes it |
 
 `RunOutcomeRules` in `src/Cade.Domain/Runs/RunOutcomeRules.cs` adds three extension members. `IsSuccess` is true for
 `Committed`, `NoChanges` and `Reviewed`, `KeepsWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
@@ -355,6 +364,9 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Harness_tree_is_unchanged_by_commits_outside_the_harness` | a commit outside `harness/` changes `Repository.Sha` and not `Harness.Sha` |
 | `Dirty_flags_follow_uncommitted_changes` | an untracked file outside the harness makes only `Repository.State` `Dirty`, a change inside makes both `Dirty` |
 | `Run_id_is_task_id_and_utc_timestamp` | the time `2026-12-10T10:09:10+02:00` gives `t1-20261210080910`, so the time is converted to UTC |
+| `Implement_run_id_keeps_its_format` | an implement run id has no suffix and sequence 2 throws `ArgumentOutOfRangeException` |
+| `Review_and_fix_run_ids_carry_kind_and_sequence` | the ids end in `-review-1` and `-fix-2`, and a sequence below 1 throws |
+| `Runs_of_one_attempt_differ_under_a_fixed_clock` | seven runs of one attempt at one instant give seven distinct ids |
 | `Verifier_run_id_carries_its_sequence` | sequence 2 gives `t1-20261212120000-verify-2` and sequence 0 throws `ArgumentOutOfRangeException` |
 | `Success_and_retention_are_opposite` | for each of the eight outcomes, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `KeepsWorkspace` is its opposite |
 | `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other seven outcomes |
@@ -391,7 +403,8 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Agent_version_comes_from_the_session` | the version in the init line wins over the image tag |
 | `Agent_version_falls_back_to_the_image_tag` | with no telemetry, or telemetry without a session, the tag of the image is used |
 | `Agent_version_without_a_tag_is_the_image_reference` | an image reference with no tag gives the whole reference |
-| `Model_falls_back_to_the_configured_model` | without a session the model is `AgentOptions.Model` |
+| `Model_falls_back_to_the_configured_model` | without a session the model of an implement run is `AgentOptions.Model` |
+| `Review_run_falls_back_to_the_review_model` | without a session the model of a review run is `ReviewOptions.Model`, and a fix run keeps `AgentOptions.Model` |
 | `A_run_whose_workspace_cannot_be_created_records_the_error_without_the_token` | the error of the record holds `***` where the message held the GitHub token |
 | `A_run_whose_workspace_cannot_be_archived_records_why` | the archive failure is appended to the earlier error as `<error>. Also could not archive the workspace: <message>` |
 | `A_run_whose_git_directory_cannot_be_deleted_keeps_its_outcome_and_records_why` | for a run with `NoChanges`, the outcome is kept and the error is `could not delete the git directory: <message>` |

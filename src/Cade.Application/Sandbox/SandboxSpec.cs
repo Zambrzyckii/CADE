@@ -8,7 +8,7 @@ public sealed record SandboxSpec(
     RunId Run,
     ImageReference Image,
     SandboxCommand Command,
-    WorkspaceLocation Workspace,
+    WorkspaceLocation? Workspace,
     HarnessLocation? Harness,
     ResourceLimits Limits,
     RunNetworkName Network,

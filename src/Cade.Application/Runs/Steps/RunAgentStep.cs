@@ -2,10 +2,11 @@ using Cade.Application.Agents;
 using Cade.Application.Ports;
 using Cade.Domain.Agents;
 using Cade.Domain.Runs;
+using Microsoft.Extensions.Options;
 
 namespace Cade.Application.Runs.Steps;
 
-public sealed class RunAgentStep(AgentRunner agents, IHandoffStore handoffs) : IRunStep
+public sealed class RunAgentStep(AgentRunner agents, IHandoffStore handoffs, IOptions<AgentOptions> options) : IRunStep
 {
     public async Task<StepResult> ExecuteAsync(RunContext context, CancellationToken ct)
     {
@@ -18,6 +19,7 @@ public sealed class RunAgentStep(AgentRunner agents, IHandoffStore handoffs) : I
                 prepared.HarnessLocation,
                 prepared.Secrets,
                 prepared.Image.Reference,
+                options.Value.ToProfile(),
                 prepared.Verification.Project,
                 prepared.Sidecars,
                 handoffs.Create(run.Id)),

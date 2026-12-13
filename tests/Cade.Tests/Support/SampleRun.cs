@@ -75,6 +75,9 @@ internal static class SampleRun
     public static Run NewRun() => Run.Start(
         RunKind.Implement, Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
 
+    public static RunRequest Request(RunKind kind = RunKind.Implement) =>
+        new(kind, Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"));
+
     public static PreparedRun Prepared(string image = TestImages.Sandbox) => new(
         new SecretSet([]),
         "Sample prompt.",

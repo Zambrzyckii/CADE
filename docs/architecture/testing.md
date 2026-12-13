@@ -214,12 +214,14 @@ token and make no outbound calls. Each container joins the run network of its ru
 `scripts/build-test-images.sh` from `tests/Cade.Tests/FakeClaude/`.
 
 The `Dockerfile` starts `FROM ${SANDBOX_IMAGE}`, and the build script passes `SANDBOX_IMAGE` as a build argument, so
-the fake agent runs in the same environment as the real one. It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the two scenario
+the fake agent runs in the same environment as the real one. It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the three scenario
 files in `/opt/fake-claude/`. The script that builds the image checks first that `cade/sandbox:2.1.340` exists and
 exits with `run scripts/build-sandbox-image.sh first` when it does not. It builds with `--pull=false`, because the
 `cade` namespace on Docker Hub belongs to someone else and a missing local image must never be pulled.
 
-`fake-claude.sh` records what it received and then plays a scenario.
+`fake-claude.sh` first looks for `--json-schema` among its arguments. A run that asks for a verdict is a review run, which
+has no workspace, so the script then prints `review-approve.jsonl` and exits 0 before it touches `/workspace`. Every other
+call records what it received and then plays a scenario.
 
 | File in `/workspace/.git/cade-fake/` | Content |
 |---|---|
@@ -242,6 +244,10 @@ base commit, so it never counts as a change.
 | `leak` | Writes the value of `$CLAUDE_CODE_OAUTH_TOKEN` to `/workspace/leak.txt`, prints `success.jsonl` and exits 0. It makes the secret scan find a token in the commit |
 | `fail` | Prints `failure.jsonl` and exits 1 |
 | `hang` | Prints the first line of `success.jsonl` and then sleeps for an hour |
+
+`review-approve.jsonl` is the recording of a real review run, with the verdict `approve`. `review-changes.jsonl` is the same
+recording with the verdict `request_changes`, and `review-none.jsonl` is the same recording with no `structured_output`.
+Only the first is copied into the image. The other two are read by `ScriptedSandboxRuntime`.
 
 `success.jsonl` has five lines, which are an init line, an assistant line with one `tool_use`, a line of plain text
 that is not JSON, an assistant line with text and a successful result. `failure.jsonl` has the init line and a
@@ -286,9 +292,16 @@ is a copy of the one in `Program.cs`, so a new module needs a line in both.
 | `WithRuntime`, `WithSecrets`, `ForRepository`, `GitIdentityIsMissing`, `WithHarnessFile` | Used by `RunPreparationTests` to swap in `SpyRuntime`, write another secrets file, ask for another repository, make the commit author source throw `InvalidInputException` with the given message or commit another content for a file of the harness repository |
 | `Host`, `Sandbox`, `Remote` | `FakeRepositoryHost`, the `ScriptedSandboxRuntime` (`null` in Docker) and the bare remote |
 | `SavedRecord`, `SavedRecordLocation` | The `RunRecord` and the path that `IRunRecordStore.SaveAsync` received and returned |
-| `ScenarioResult` | The outcome, the record as read back from `record.json`, a `WorkspaceState` of `Deleted`, `Archived` or `StillOnDisk`, and whether the remote has `agent/<task id>` |
+| `RunAsync(request)`, `FixRequest(head, failure, handoff, sequence)`, `ReviewRequest(commit, diff, handoff, sequence)` | `RunAsync` runs any `RunRequest` through the same services. `RunTaskAsync` is `RunAsync` of an implement request. The other two build a fix request that continues from the workspace and commit of an earlier `ScenarioResult`, and a review request |
+| `ScenarioResult` | The `RunReport`, the outcome, the record as read back from `record.json`, a `WorkspaceState` of `Deleted`, `Archived` or `StillOnDisk`, and whether the remote has `agent/<task id>` |
 
-`ScriptedSandboxRuntime(scenario)` plays the scenarios of `FakeClaude/fake-claude.sh` without a container. It writes
+`ScriptedSandboxRuntime(scenario)` plays the scenarios of `FakeClaude/fake-claude.sh` without a container. `Then(scenario)`
+queues another one. Agent sandboxes take the queued scenarios in order and the last one repeats. A sandbox whose command holds
+`--json-schema` takes the queued `review-` scenarios the same way and answers `review-approve` when none is queued, so a
+pipeline with the default scenario gets an approving verdict. The scenarios `fix-success` (appends a line with a counter
+to `fix-change.txt` and writes a handoff, so every round changes the tree), `two-files` (writes `a.txt` and `b.txt`) and
+`delete-test` (deletes `tests/a.test`) exist only here, and `review-approve`, `review-changes` and `review-none` print the
+file of the same name. A sandbox with no workspace writes no file. It writes
 the same files into the workspace of the spec, `fake-change.txt` for `success` and `leak.txt` with the Claude token
 from the command environment for `leak`, and it yields the lines of `FakeClaude/success.jsonl` or `failure.jsonl`,
 which it reads through `RepositoryRoot`. It returns exit code 0, or 1 for `fail`. For `hang` it yields the first line,
@@ -299,7 +312,7 @@ class.
 
 To add a scenario, add a method to `RunScenario` that changes one thing of the world, write the test in
 `RunScenarioTests` with the usual three parts and name it as a sentence. A scenario that needs a new agent behavior
-needs a case in `fake-claude.sh` and in `ScriptedSandboxRuntime`. `RunScenarioDockerTests` runs four of the same cases
+needs a case in `fake-claude.sh` and in `ScriptedSandboxRuntime`. `RunScenarioDockerTests` runs four of the same cases and a review run
 against the real container.
 
 ### Task pipeline

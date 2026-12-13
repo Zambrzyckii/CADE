@@ -9,10 +9,11 @@ namespace Cade.Application.Agents;
 public sealed record AgentRunRequest(
     RunId Run,
     string Prompt,
-    WorkspaceLocation Workspace,
+    WorkspaceLocation? Workspace,
     HarnessLocation Harness,
     SecretSet Secrets,
     ImageReference Image,
+    AgentProfile Profile,
     string Project,
     IReadOnlyList<SidecarDefinition> Sidecars,
-    HandoffLocation? Handoff = null);
+    HandoffLocation? Handoff);

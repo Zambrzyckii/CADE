@@ -4,6 +4,7 @@ using Cade.Application.Delivery;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
+using Cade.Application.Reviews;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Steps;
 using Cade.Application.Sandbox;
@@ -34,6 +35,13 @@ public static class ApplicationServiceCollectionExtensions
             .Validate(options => options.MaxTurns >= 1, $"{AgentOptions.SectionName}:MaxTurns must be at least 1.")
             .Validate(options => options.MaxBudgetUsd > 0, $"{AgentOptions.SectionName}:MaxBudgetUsd must be above 0.")
             .Validate(options => options.TimeoutSeconds >= 1, $"{AgentOptions.SectionName}:TimeoutSeconds must be at least 1.")
+            .ValidateOnStart();
+        services.AddOptions<ReviewOptions>()
+            .Bind(configuration.GetSection(ReviewOptions.SectionName))
+            .Validate(options => !string.IsNullOrWhiteSpace(options.Model), $"{ReviewOptions.SectionName}:Model must not be empty.")
+            .Validate(options => options.MaxTurns >= 1, $"{ReviewOptions.SectionName}:MaxTurns must be at least 1.")
+            .Validate(options => options.MaxBudgetUsd > 0, $"{ReviewOptions.SectionName}:MaxBudgetUsd must be above 0.")
+            .Validate(options => options.TimeoutSeconds >= 1, $"{ReviewOptions.SectionName}:TimeoutSeconds must be at least 1.")
             .ValidateOnStart();
         services.AddOptions<SandboxOptions>()
             .Bind(configuration.GetSection(SandboxOptions.SectionName))
@@ -67,6 +75,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<CommitChangesStep>();
         services.AddSingleton<ScanCommitStep>();
         services.AddSingleton<FinishCommittedStep>();
+        services.AddSingleton<RunReviewerStep>();
         services.AddSingleton(provider => new RunStepList(
             RunKind.Implement,
             [
@@ -76,6 +85,16 @@ public static class ApplicationServiceCollectionExtensions
                 provider.GetRequiredService<ScanCommitStep>(),
                 provider.GetRequiredService<FinishCommittedStep>(),
             ]));
+        services.AddSingleton(provider => new RunStepList(
+            RunKind.Fix,
+            [
+                provider.GetRequiredService<CreateWorkspaceStep>(),
+                provider.GetRequiredService<RunAgentStep>(),
+                provider.GetRequiredService<CommitChangesStep>(),
+                provider.GetRequiredService<ScanCommitStep>(),
+                provider.GetRequiredService<FinishCommittedStep>(),
+            ]));
+        services.AddSingleton(provider => new RunStepList(RunKind.Review, [provider.GetRequiredService<RunReviewerStep>()]));
 
         services.AddSingleton<ITaskStep, ImplementStep>();
         services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Verifying, TaskState.Reviewing, new StepNote("Verification", NotRun)));

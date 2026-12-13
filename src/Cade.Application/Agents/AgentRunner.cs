@@ -7,12 +7,12 @@ namespace Cade.Application.Agents;
 
 public sealed class AgentRunner(
     IAgentCli cli, IRunOutputStore outputs, SandboxSession session, RunEnvironment environments,
-    IOptions<AgentOptions> agent, IOptions<SandboxOptions> sandbox)
+    IOptions<SandboxOptions> sandbox)
 {
     public async Task<AgentTelemetry> RunAsync(AgentRunRequest request, CancellationToken ct)
     {
         await using var environment = await environments.OpenAsync(request.Run, request.Sidecars, ct);
-        var command = cli.BuildCommand(agent.Value.ToInvocation(request.Prompt), request.Secrets);
+        var command = cli.BuildCommand(request.Profile.ToInvocation(request.Prompt), request.Secrets);
         var spec = new SandboxSpec(
             SandboxName.For(request.Run), request.Run, request.Image,
             command with { Environment = WithRunVariables(command.Environment, environment, request.Project) },
@@ -26,7 +26,7 @@ public sealed class AgentRunner(
             {
                 events.AddRange(cli.ParseLine(line.Text));
             }
-        }, agent.Value.Timeout, request.Secrets, ct);
+        }, request.Profile.Timeout, request.Secrets, ct);
         return events.ToTelemetry(exit.ExitCode, exit.Termination);
     }
 

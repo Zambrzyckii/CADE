@@ -13,6 +13,7 @@
 | Dependency | A task that must be merged before another task may be claimed. The task file lists it in `## Depends on` |
 | Fencing token | The attempt number of a task. Every write by a worker must match it, so a worker whose lease was taken over cannot write |
 | Finding | One observation in a verdict, a text of at most 2000 characters and an optional file path. A verdict holds at most 50 |
+| Fix round | One fix run that follows a failed rung of the ladder. It continues from the head commit of the attempt and adds one commit on top. Its run id ends in `-fix-<n>` |
 | Golden set | Past tasks with known success criteria, replayed to test harness changes |
 | Handoff | A file in which a run records its state for the next run or the reviewer |
 | Harness | Everything around the model that shapes its work. Prompts, skills, hooks, tools, verifiers, sandbox |
@@ -28,7 +29,8 @@
 | Reaper | The queue operation that takes back every task whose lease has expired |
 | Repository host | The service that holds the target repository and its pull requests. GitHub today |
 | Run | One end-to-end execution of a task, from the task file to a commit in the orchestrator git directory or to a recorded outcome. The push and the pull request that follow a commit are outbox actions of the task |
-| Run id | The identifier of a run, written `<task-id>-<UTC yyyyMMddHHmmss>`. A verifier run adds `-verify-<n>` |
+| Review run | A Claude Code session with no workspace that gets the task, the diff and the handoff in its prompt and returns a verdict. It ends with the outcome `Reviewed`, and its run id ends in `-review-<n>` |
+| Run id | The identifier of a run, written `<task-id>-<UTC yyyyMMddHHmmss>`. A verifier run adds `-verify-<n>`, a review run `-review-<n>` and a fix run `-fix-<n>` |
 | Run record | The stored result of a run, with its outcome and the data needed to reproduce it |
 | Run step | One ordered part of a run after preparation, such as running the agent or making the commit. A step lets the run continue or ends it with an outcome |
 | Sandbox | A disposable container (or pod) in which one agent run works |

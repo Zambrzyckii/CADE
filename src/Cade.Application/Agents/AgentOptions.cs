@@ -9,7 +9,5 @@ public sealed class AgentOptions
     public decimal MaxBudgetUsd { get; set; }
     public int TimeoutSeconds { get; set; }
 
-    public TimeSpan Timeout => TimeSpan.FromSeconds(TimeoutSeconds);
-
-    public AgentInvocation ToInvocation(string prompt) => new(prompt, Model, MaxTurns, MaxBudgetUsd);
+    public AgentProfile ToProfile() => new(Model, MaxTurns, MaxBudgetUsd, TimeSpan.FromSeconds(TimeoutSeconds), false);
 }

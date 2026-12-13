@@ -22,6 +22,15 @@ public sealed class DockerContainerFactoryTests
     }
 
     [Fact]
+    public void Sandbox_without_a_workspace_mounts_no_workspace()
+    {
+        var parameters = DockerContainerFactory.Create(Spec(harness: new HarnessLocation("/srv/harness"), withWorkspace: false), Options);
+
+        Assert.NotNull(parameters.HostConfig);
+        Assert.Equal(["/srv/harness:/harness:ro"], parameters.HostConfig.Binds);
+    }
+
+    [Fact]
     public void Omits_the_harness_bind_without_a_harness()
     {
         var parameters = DockerContainerFactory.Create(Spec(), Options);
@@ -138,13 +147,14 @@ public sealed class DockerContainerFactoryTests
         HarnessLocation? harness = null,
         IReadOnlyDictionary<string, string>? environment = null,
         SandboxRole role = SandboxRole.Agent,
-        HandoffLocation? handoff = null) =>
+        HandoffLocation? handoff = null,
+        bool withWorkspace = true) =>
         new(
             SandboxName.For(Run),
             Run,
             ImageReference.Parse("alpine:3.25.0"),
             new SandboxCommand(["true"], environment ?? new Dictionary<string, string>()),
-            WorkspaceLocation.Parse("/data/ws"),
+            withWorkspace ? WorkspaceLocation.Parse("/data/ws") : null,
             harness,
             new ResourceLimits(536870912, 1.5),
             RunNetworkName.For(Run),

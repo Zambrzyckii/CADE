@@ -57,8 +57,9 @@ later Claude Code version does not break it.
 - Text, tool inputs and tool results inside assistant and user lines. Only the tool name is read.
 - Lines that are not JSON, are cut off, or whose root is not an object. Claude Code can write such noise, and
   `Parse` never throws on it.
-- Lines that are valid JSON but hold a string the parser cannot read, such as the escape `\ud800`, a lone
-  surrogate. The line yields no event and `Parse` does not throw.
+- A string that the parser cannot read, such as the escape `\ud800`, a lone surrogate, in a value or in a property
+  name. The parser reads it as missing. The line still yields every event whose own values it can read, and `Parse`
+  does not throw.
 
 #### The result is found by type
 
@@ -143,8 +144,9 @@ start a run.
 ### Runner
 
 `AgentRunner.RunAsync(AgentRunRequest, CancellationToken)` runs one session and returns an `AgentTelemetry`. The
-constructor takes an `IAgentCli`, an `IRunOutputStore`, a `SandboxSession`, a `RunEnvironment` and the `AgentOptions`
-and `SandboxOptions` as `IOptions`. The runner does not know Docker or files. It reaches the agent CLI, the run output and
+constructor takes an `IAgentCli`, an `IRunOutputStore`, a `SandboxSession`, a `RunEnvironment` and the
+`SandboxOptions` as `IOptions`. The model, the limits and the timeout of a run come with the request, as an
+`AgentProfile`, so one runner serves the agent and the reviewer. The runner does not know Docker or files. It reaches the agent CLI, the run output and
 the sandbox only through these types.
 
 | Part | Owns |
@@ -160,8 +162,8 @@ the sandbox only through these types.
 `SecretSet`, and any other container run can use it unchanged. The runner passes the `SecretSet` of the request, which
 the session uses only to redact a log message.
 
-The runner builds an `AgentInvocation` from the prompt of the request and from `Model`, `MaxTurns` and `MaxBudgetUsd`
-of `AgentOptions`. It passes the `SecretSet` of the request to `IAgentCli.BuildCommand`, so the runner names no secret
+The runner builds an `AgentInvocation` with `AgentProfile.ToInvocation`, from the prompt of the request and from the
+`Model`, `MaxTurns`, `MaxBudgetUsd` and `RequestsVerdict` of `AgentRunRequest.Profile`. It passes the `SecretSet` of the request to `IAgentCli.BuildCommand`, so the runner names no secret
 key. The result is a `SandboxCommand` with the arguments and the environment of the agent. `ClaudeCodeCli` returns this
 command, where `MaxBudgetUsd` and `MaxTurns` are formatted with `CultureInfo.InvariantCulture`.
 
@@ -185,7 +187,7 @@ of these names, so a sidecar cannot replace them.
 | Container name | `cade-run-<RunId>` |
 | Label | `cade.run-id=<RunId>` |
 | Environment | `CLAUDE_CODE_OAUTH_TOKEN`, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` from the `SandboxCommand`, the connection variable of every sidecar from `OpenRunEnvironment.Variables` and `CADE_PROJECT` with `AgentRunRequest.Project`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
-| Workspace | `AgentRunRequest.Workspace`, mounted at `/workspace` |
+| Workspace | `AgentRunRequest.Workspace`, mounted at `/workspace`. Without one, nothing is mounted at `/workspace` and the folder stays the empty directory of the image, see [Review runs](#review-runs) |
 | Handoff | `AgentRunRequest.Handoff`, mounted at `/handoff` read-write. `RunAgentStep` creates the folder with `IHandoffStore.Create`, see [Harness](harness.md#the-handoff) |
 | Harness | `AgentRunRequest.Harness`, mounted at `/harness` read-only |
 | Memory, CPU | `MemoryBytes` and `Cpus` of `SandboxOptions`, passed as `ResourceLimits` |
@@ -258,7 +260,7 @@ even when the worker stops. An existing file at either path is overwritten.
 #### Timeout and cleanup
 
 `SandboxSession.RunAsync` starts the container, reads the output and waits for the exit under one token. It is linked
-to the caller's token and is cancelled after the timeout, which `AgentOptions.Timeout` gives the runner. A
+to the caller's token and is cancelled after the timeout, which `AgentProfile.Timeout` gives the runner. A
 cancellation counts as a timeout only when the timeout source is cancelled and the caller's token is not. The result
 then has `Termination` `TimedOut` and `ExitCode` `null`, and the runner keeps the session and tool count seen so far.
 When the caller's token is cancelled, the `OperationCanceledException` reaches the caller.
@@ -282,16 +284,92 @@ host, and `ConsoleLifetime` cancels that token on Ctrl+C, SIGTERM and SIGQUIT. T
 removed, `RunService` ends the run with `Cancelled` and `RunFinalizer` writes the record. The host stops its
 handlers when it is disposed, so a late signal never breaks the process.
 
+### Fix runs
+
+A fix run continues an attempt from its head commit. `RunRequest.Fix` is a `FixInput` with the `Workspace` of the head run, the
+head `CommitId`, the failure text and the handoff text of the earlier run. The caller has already read the handoff,
+so the prompt takes that text and the fix run never reads the handoff store.
+
+| Step | What it does for a fix run |
+|---|---|
+| `RunPreparation` | Renders `fix.md` with a `FixPrompt`, which adds `{{failure}}` and `{{handoff}}` to the task values |
+| `CreateWorkspaceStep` | Passes `WorkspaceStart(fix.Head, fix.Commit)` in the `WorkspaceRequest`. The store clones the new workspace from the orchestrator git directory of the head run, at its agent branch, and checks that it is at the head commit |
+| `RunAgentStep` | Runs the agent with the agent profile, a new handoff folder and the sidecars of the project, as for an implement run |
+| `CommitChangesStep` | Commits what the agent changed. The parent of the new commit is the head commit, because the workspace starts there |
+| `ScanCommitStep` | Scans the commit for secrets, as for an implement run |
+| `FinishCommittedStep` | Ends the run with `Committed` |
+
+The list is registered as `RunStepList(RunKind.Fix, ...)`. The fix run owns a git directory of its own, which fetches the base
+and the head. It never releases or discards the workspace it continues from, so the git directory of the head run
+stays on disk. A fix run that changes nothing ends with `NoChanges`.
+
+A run id carries the kind and a sequence, so the runs of one attempt differ even when the clock stands still. An implement
+run keeps `<task>-<yyyyMMddHHmmss>`. A fix run is `<id>-fix-<n>` and a review run `<id>-review-<n>`, where `n` is
+`RunRequest.Sequence`, which counts the runs of that kind in the attempt from 1. `RunId.For(task, startedAt, kind, sequence)`
+builds them, and the verifier runs have `-verify-<n>` from `RunId.ForVerifier`.
+
+### Review runs
+
+A review run is a Claude Code session without a workspace that returns a verdict. `RunRequest.Review` is a `ReviewInput` with
+the commit, the diff and the handoff text. `RunPreparation` renders `review.md` with a `ReviewPrompt`, so the diff and
+the handoff are inline in the prompt.
+
+The run has no workspace because Claude Code loads `CLAUDE.md` and the `.claude/` folder from its working directory. A
+checkout of the agent's commit would let the agent write the instructions of its own reviewer. Without a workspace, `/workspace`
+is the empty folder of the image, and `DockerContainerFactory` adds no bind for it. The run also gets no handoff folder
+and no sidecar. It still has the run network, the proxy and the read-only harness mount.
+
+`RunReviewerStep` is the only step of the list `RunStepList(RunKind.Review, ...)`. It records the agent and then ends the run.
+
+| Result of the session | Outcome |
+|---|---|
+| Stopped at the timeout | `TimedOut` |
+| Not finished cleanly | `AgentFailed` |
+| Finished cleanly without a verdict, or with one that breaks the schema | `AgentFailed`, with the error `the reviewer returned no verdict` |
+| Finished cleanly with a verdict | `Reviewed`, a success that keeps no workspace and no git directory |
+
+The verdict is in `AgentTelemetry.Verdict`. `ProvenanceFactory` stores the model of `ReviewOptions` as the model of a
+review run when the session reported none, so a review run that fails before the init line does not show the model of the agent.
+
+### Outcomes of follow-up runs
+
+`FollowUpOutcomes.FailureOf(report, label)` turns the report of a fix or review run into the next state of the task. The
+label is `fix round <n>` or `review <n>`. It returns `null` for `Committed` and `Reviewed`. No row retries, because the
+attempt's agent has already started. A cancel is the only row that queues the task again.
+
+| Report | Next state | Reason |
+|---|---|---|
+| The run record was not saved | `needs_human` | `could not save the run record: <message>` |
+| `NoChanges` | `needs_human` | `<label> made no changes` |
+| `AgentFailed` | `needs_human` | `<label> failed (<first error, else result subtype, else exit <code>>)` |
+| `TimedOut` | `needs_human` | `<label> timed out` |
+| `SecretDetected` | `needs_human` | the first error of the run |
+| `OrchestratorError` | `needs_human` | `orchestrator error in <label>: <first error>` |
+| `Cancelled` | `queued` | `attempt cancelled` |
+
 ## Configuration
 
-`AgentOptions` holds the agent settings that are the same for every run.
+`AgentOptions` holds the agent settings that are the same for every run of an agent. `ToProfile` turns them into an
+`AgentProfile` that does not ask for a verdict.
 
 | Field | Meaning |
 |---|---|
 | `Model` | Value of `--model` |
 | `MaxTurns` | Value of `--max-turns` |
 | `MaxBudgetUsd` | Value of `--max-budget-usd` |
-| `TimeoutSeconds` | Seconds after which the run is stopped. `Timeout` is the same value as a `TimeSpan`. The default in `appsettings.json` is 2400, so that one full `cade-check` and the work of the agent fit in one session |
+| `TimeoutSeconds` | Seconds after which the run is stopped. The default in `appsettings.json` is 2400, so that one full `cade-check` and the work of the agent fit in one session |
+
+`ReviewOptions` in `src/Cade.Application/Reviews/` holds the same four settings for the reviewer, under `Cade:Review`.
+`ToProfile` turns them into an `AgentProfile` that asks for a verdict, which adds `--json-schema` to the command.
+
+| Field | Default in `appsettings.json` |
+|---|---|
+| `Model` | `claude-sonnet-5-5`, the same model as the agent |
+| `MaxTurns` | 15 |
+| `MaxBudgetUsd` | 1 |
+| `TimeoutSeconds` | 600 |
+
+The reviewer reads one diff and has no files to explore, so its limits are about half of the agent's.
 
 `SandboxOptions` holds the container settings.
 
@@ -305,13 +383,15 @@ The runner starts the image of `AgentRunRequest.Image` and does not read `Sandbo
 `DockerSandboxOptions`, and the network comes from the run environment, see [Sandbox runtime](sandbox-runtime.md).
 
 `AgentRunRequest` holds what differs per run, which is `Run` (a `RunId` value), `Prompt`, `Workspace` (a
-`WorkspaceLocation`), `Harness` (a `HarnessLocation`), `Secrets` (a `SecretSet`), `Image` (an `ImageReference`),
-`Project` (the project name, which becomes `CADE_PROJECT`) and `Sidecars` (the `SidecarDefinition` list of the project).
-`RunAgentStep` takes the last two from the `PreparedRun`, the project from its `Verification` and the sidecars from its
-`Sidecars`.
+`WorkspaceLocation`, or `null` for a run without a workspace), `Harness` (a `HarnessLocation`), `Secrets` (a
+`SecretSet`), `Image` (an `ImageReference`), `Profile` (an `AgentProfile`), `Project` (the project name, which becomes
+`CADE_PROJECT`), `Sidecars` (the `SidecarDefinition` list of the project) and `Handoff` (a `HandoffLocation`, or `null`).
+`RunAgentStep` takes the project from the `PreparedRun`, from its `Verification`, and the sidecars from its `Sidecars`.
+It takes the profile from `AgentOptions.ToProfile` and creates the handoff folder. `RunReviewerStep` takes the profile
+from `ReviewOptions.ToProfile` and passes no workspace, no handoff and no sidecar.
 
 `RunAgentStep` calls the `AgentRunner` that `AddCadeApplication` registers. `AddCadeApplication` binds `AgentOptions` to
-`Cade:Agent` and `SandboxOptions` to `Cade:Sandbox`, and validates both when the host starts. The runs root of the output store is `StorageLayout.Runs`, the harness is the
+`Cade:Agent`, `ReviewOptions` to `Cade:Review` and `SandboxOptions` to `Cade:Sandbox`, and validates all three when the host starts. The runs root of the output store is `StorageLayout.Runs`, the harness is the
 `HarnessLocation` of the `PreparedRun` and the secrets are the set that `ISecretStore.Load` returned.
 
 ## Failure modes
@@ -326,6 +406,7 @@ The runner starts the image of `AgentRunRequest.Image` and does not read `Sandbo
 | The image is missing | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
 | The run network cannot be created, for example because the proxy container does not exist | `RunAsync` throws before anything starts. The exception reaches the caller, and the run network is not left behind. |
 | A sidecar is not ready, or its image is missing | `RunAsync` throws before the sandbox starts. The sidecars that were started and the run network are removed first, see [Sandbox runtime](sandbox-runtime.md#sidecars). |
+| A review run returns no verdict | The run ends with `AgentFailed` and the error `the reviewer returned no verdict`. `FollowUpOutcomes.FailureOf` maps that to `needs_human`, because a fix run would have nothing to fix. |
 | The removal of the run network fails | It is logged as a warning that names the network and is not thrown. The next startup sweep removes the network. |
 
 ## Tests
@@ -386,6 +467,34 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `First_session_wins_last_result_wins_and_tools_are_counted` | across two calls of `AddRange` the first `SessionStarted` and the last `SessionFinished` are kept, both tool calls are counted, and the exit code and termination are passed on |
 | `Verdict_reaches_the_telemetry` | a `VerdictReturned` gives `AgentTelemetry.Verdict`, and a run without one gives `null` |
 | `Later_verdict_replaces_an_earlier_one` | across two calls of `AddRange` the last verdict is kept |
+
+`tests/Cade.Tests/Domain/RunIdTests.cs` and `tests/Cade.Tests/Application/FollowUpOutcomesTests.cs` need no Docker.
+
+| Test | What it proves |
+|---|---|
+| `Implement_run_id_keeps_its_format` | an implement run is `<task>-<yyyyMMddHHmmss>` and accepts only sequence 1 |
+| `Review_and_fix_run_ids_carry_kind_and_sequence` | the ids end in `-review-1` and `-fix-2`, and a sequence below 1 throws |
+| `Runs_of_one_attempt_differ_under_a_fixed_clock` | an implement, two verifier, two review and two fix runs at one instant give seven distinct ids |
+| `Report_maps_to_the_next_state` | the nine rows of the table above, `Committed` and `Reviewed` giving no failure |
+| `Cancelled_run_returns_the_shared_cancelled_result` | the cancel row returns `TaskStepResult.Cancelled` itself |
+| `Failed_review_names_its_first_error` | a review without a verdict gives `review 1 failed (the reviewer returned no verdict)` |
+| `Failed_run_without_an_error_or_a_result_names_its_exit_code` | without an error and a result line the reason ends in `exit 137` |
+
+`tests/Cade.Tests/Application/RunScenarioTests.cs` runs the whole run service in process, over `ScriptedSandboxRuntime`.
+The runtime takes its scenarios in order, the last one repeating, and answers a command that holds `--json-schema` with
+`review-approve.jsonl` unless a `review-` scenario is queued.
+
+| Test | What it proves |
+|---|---|
+| `A_fix_run_commits_on_top_of_the_earlier_commit` | the fix run is `Committed`, has kind `Fix` and the id `<implement id>-fix-1`, its commit has the earlier commit as its only parent, and the git directory of the head run is still there |
+| `A_fix_run_prompt_holds_the_failure_and_the_handoff` | the prompt ends with the failure and the handoff text, and the fix run has its own handoff folder |
+| `A_review_run_returns_the_verdict_without_a_workspace` | the run is `Reviewed` with the verdict `approve`, the sandbox spec has no workspace and no handoff, no sidecar starts, the command holds `--json-schema` and the review model and limits, and no workspace or git directory exists |
+| `A_review_run_without_a_verdict_is_an_agent_failure` | a session without a verdict ends with `AgentFailed` and the error `the reviewer returned no verdict` |
+| `A_review_run_that_asks_for_changes_returns_that_verdict` | the verdict `request_changes` reaches the telemetry |
+
+`tests/Cade.Tests/Application/RunScenarioDockerTests.cs` carries `[Trait("Category", "Docker")]`. `A_review_run_in_docker_returns_the_verdict`
+runs a review run in the fake Claude image, which prints `review-approve.jsonl` and exits before it touches `/workspace`
+when `--json-schema` is among its arguments. The test proves the outcome `Reviewed`, the verdict `approve`, and that neither the container nor the run network is left.
 
 `tests/Cade.Tests/Application/SandboxSessionTests.cs` needs no Docker. The first three cases use a runtime whose
 `StartAsync` throws `OperationCanceledException`. The fourth and fifth use a runtime that returns scripted lines. The

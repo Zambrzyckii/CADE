@@ -1,12 +1,18 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Cade.Application.Ports;
 using Cade.Application.Sandbox;
 
 namespace Cade.Tests.Support;
 
-public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
+public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 {
     public const string HandoffText = "## What I changed\nThe fake agent added fake-change.txt.\n";
+    public const string FixHandoffText = "## What I changed\nThe fake agent appended to fix-change.txt.\n";
+
+    private const string DefaultAgentScenario = "success";
+    private const string DefaultReviewScenario = "review-approve";
+    private const string ReviewPrefix = "review-";
 
     private readonly TaskCompletionSource _firstLineSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<string> _events = [];
@@ -18,6 +24,14 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
     private readonly Dictionary<string, ScriptedCheck[]> _checks = [];
     private readonly Dictionary<string, int> _checkPasses = [];
     private readonly Dictionary<string, ScriptedCheck> _runningChecks = [];
+    private readonly List<string> _agentScenarios = [];
+    private readonly List<string> _reviewScenarios = [];
+    private readonly Dictionary<string, string> _scenarioOf = [];
+    private int _agentStarts;
+    private int _reviewStarts;
+    private int _fixCounter;
+
+    public ScriptedSandboxRuntime(string scenario) => Then(scenario);
 
     public string Name => "scripted";
 
@@ -54,6 +68,14 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
         return this;
     }
 
+    // Agent sandboxes take the queued scenarios in order and the last one repeats. A sandbox whose command asks for a
+    // verdict takes the queued review scenarios the same way and answers review-approve when none is queued.
+    public ScriptedSandboxRuntime Then(string scenario)
+    {
+        (scenario.StartsWith(ReviewPrefix, StringComparison.Ordinal) ? _reviewScenarios : _agentScenarios).Add(scenario);
+        return this;
+    }
+
     public Task StartAsync(SandboxSpec spec, CancellationToken ct)
     {
         if (spec.Role == SandboxRole.Verifier)
@@ -64,20 +86,30 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
         _started.Add(spec.Name.Value);
         _startedSpecs.Add(spec);
         _events.Add("start " + spec.Name.Value);
-        var workspace = spec.Workspace.Value;
+        var scenario = NextScenario(spec);
+        _scenarioOf[spec.Name.Value] = scenario;
         switch (scenario)
         {
             case "success":
-                File.WriteAllText(Path.Combine(workspace, "fake-change.txt"), "changed by the fake agent\n");
-                if (spec.Handoff is not null)
-                {
-                    File.WriteAllText(Path.Combine(spec.Handoff.Value, "handoff.md"), HandoffText);
-                }
-
+                File.WriteAllText(Path.Combine(WorkspaceOf(spec), "fake-change.txt"), "changed by the fake agent\n");
+                WriteHandoff(spec, HandoffText);
+                break;
+            case "fix-success":
+                File.AppendAllText(
+                    Path.Combine(WorkspaceOf(spec), "fix-change.txt"),
+                    string.Create(CultureInfo.InvariantCulture, $"fix {Interlocked.Increment(ref _fixCounter)}\n"));
+                WriteHandoff(spec, FixHandoffText);
+                break;
+            case "two-files":
+                File.WriteAllText(Path.Combine(WorkspaceOf(spec), "a.txt"), "a\n");
+                File.WriteAllText(Path.Combine(WorkspaceOf(spec), "b.txt"), "b\n");
+                break;
+            case "delete-test":
+                File.Delete(Path.Combine(WorkspaceOf(spec), "tests", "a.test"));
                 break;
             case "leak":
                 File.WriteAllText(
-                    Path.Combine(workspace, "leak.txt"), spec.Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"] + "\n");
+                    Path.Combine(WorkspaceOf(spec), "leak.txt"), spec.Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"] + "\n");
                 break;
         }
 
@@ -97,7 +129,8 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
             yield break;
         }
 
-        foreach (var line in Output())
+        var scenario = _scenarioOf[name.Value];
+        foreach (var line in Output(scenario))
         {
             ct.ThrowIfCancellationRequested();
             yield return line;
@@ -111,12 +144,7 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
     }
 
     public Task<long> WaitAsync(SandboxName name, CancellationToken ct) =>
-        Task.FromResult(_runningChecks.TryGetValue(name.Value, out var check) ? check.ExitCode : scenario switch
-        {
-            "fail" => 1L,
-            "success" or "nochange" or "leak" or "hang" => 0L,
-            _ => 2L,
-        });
+        Task.FromResult(_runningChecks.TryGetValue(name.Value, out var check) ? check.ExitCode : ExitCodeOf(_scenarioOf[name.Value]));
 
     public async Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct)
     {
@@ -182,14 +210,48 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
         return Task.CompletedTask;
     }
 
-    private IEnumerable<OutputLine> Output() =>
+    private static long ExitCodeOf(string scenario) =>
         scenario switch
         {
-            "success" or "nochange" or "leak" => Lines("success.jsonl"),
+            "fail" => 1L,
+            "success" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test" => 0L,
+            "review-approve" or "review-changes" or "review-none" => 0L,
+            _ => 2L,
+        };
+
+    private static IEnumerable<OutputLine> Output(string scenario) =>
+        scenario switch
+        {
+            "success" or "nochange" or "leak" or "fix-success" or "two-files" or "delete-test" => Lines("success.jsonl"),
             "hang" => Lines("success.jsonl").Take(1),
             "fail" => Lines("failure.jsonl"),
+            "review-approve" or "review-changes" or "review-none" => Lines(scenario + ".jsonl"),
             _ => [new OutputLine(OutputChannel.StdErr, $"unknown scenario: {scenario}")],
         };
+
+    private string NextScenario(SandboxSpec spec)
+    {
+        if (spec.Command.Arguments.Contains("--json-schema"))
+        {
+            return Pick(_reviewScenarios, _reviewStarts++, DefaultReviewScenario);
+        }
+
+        return Pick(_agentScenarios, _agentStarts++, DefaultAgentScenario);
+    }
+
+    private static string Pick(List<string> queue, int index, string fallback) =>
+        queue.Count == 0 ? fallback : queue[Math.Min(index, queue.Count - 1)];
+
+    private static string WorkspaceOf(SandboxSpec spec) =>
+        spec.Workspace?.Value ?? throw new InvalidOperationException($"The sandbox {spec.Name} has no workspace.");
+
+    private static void WriteHandoff(SandboxSpec spec, string text)
+    {
+        if (spec.Handoff is not null)
+        {
+            File.WriteAllText(Path.Combine(spec.Handoff.Value, "handoff.md"), text);
+        }
+    }
 
     private static IEnumerable<OutputLine> Lines(string file) =>
         File.ReadLines(Path.Combine(RepositoryRoot.Path, "tests", "Cade.Tests", "FakeClaude", file))

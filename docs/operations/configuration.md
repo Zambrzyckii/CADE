@@ -17,6 +17,10 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Agent:MaxTurns` | `30` | The value of `claude --max-turns` |
 | `Cade:Agent:MaxBudgetUsd` | `2` | The value of `claude --max-budget-usd`, in US dollars |
 | `Cade:Agent:TimeoutSeconds` | `2400` | How long one agent run may take before it is stopped. The default was 1200 and is now 2400, so that one full `cade-check` and the agent's own work fit in one session |
+| `Cade:Review:Model` | `claude-sonnet-5-5` | The model of the reviewer, passed to `claude --model` for a review run |
+| `Cade:Review:MaxTurns` | `15` | The value of `claude --max-turns` for a review run |
+| `Cade:Review:MaxBudgetUsd` | `1` | The value of `claude --max-budget-usd` for a review run, in US dollars |
+| `Cade:Review:TimeoutSeconds` | `600` | How long one review run may take before it is stopped |
 | `Cade:Sandbox:Image` | `cade/sandbox:2.1.340` | The sandbox image that runs Claude Code |
 | `Cade:Sandbox:MemoryBytes` | `4294967296` | The memory limit of the sandbox container, 4 GiB |
 | `Cade:Sandbox:Cpus` | `2` | The CPU limit of the sandbox container |
@@ -91,6 +95,10 @@ start.
 | `Cade:Agent:MaxTurns` | at least 1 |
 | `Cade:Agent:MaxBudgetUsd` | above 0 |
 | `Cade:Agent:TimeoutSeconds` | at least 1 |
+| `Cade:Review:Model` | not empty |
+| `Cade:Review:MaxTurns` | at least 1 |
+| `Cade:Review:MaxBudgetUsd` | above 0 |
+| `Cade:Review:TimeoutSeconds` | at least 1 |
 | `Cade:Sandbox:Image` | an image reference without whitespace |
 | `Cade:Sandbox:MemoryBytes` | above 0 |
 | `Cade:Sandbox:Cpus` | above 0 |

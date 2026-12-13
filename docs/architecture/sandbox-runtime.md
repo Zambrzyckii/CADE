@@ -43,7 +43,7 @@ Kubernetes one, only has to produce the same lines.
 | `Run` | The `RunId` the container belongs to |
 | `Image` | The `ImageReference` to start. It must exist locally. |
 | `Command` | The `SandboxCommand` with the arguments and the environment of the agent |
-| `Workspace` | The `WorkspaceLocation`, a host directory that the sandbox sees at `SandboxLayout.WorkspacePath` (`/workspace`) |
+| `Workspace` | The `WorkspaceLocation`, a host directory that the sandbox sees at `SandboxLayout.WorkspacePath` (`/workspace`), or `null` for none. A review run has none |
 | `Harness` | The `HarnessLocation`, a host directory that the sandbox sees read-only at `SandboxLayout.HarnessPath` (`/harness`), or `null` for none |
 | `Limits` | `ResourceLimits` with `MemoryBytes` and `Cpus` |
 | `Network` | The `RunNetworkName` of the run. The container joins this network and no other |
@@ -91,7 +91,7 @@ are all the settings it makes.
 | Name | `SandboxSpec.Name` |
 | Image | `SandboxSpec.Image` |
 | Command | `SandboxCommand.Arguments`, passed as `Cmd` |
-| Mount `/workspace` | `SandboxSpec.Workspace`, read-write |
+| Mount `/workspace` | `SandboxSpec.Workspace`, read-write, only when it is set |
 | Mount `/harness` | `SandboxSpec.Harness`, read-only, only when it is set |
 | Mount `/handoff` | `SandboxSpec.Handoff`, read-write, only when it is set |
 | Network | `SandboxSpec.Network`, the run network of the spec (see [Run networks](#run-networks)) |
@@ -312,6 +312,7 @@ container settings are checked on the create request.
 | `Spec_without_a_handoff_mounts_none` | without a handoff no bind targets `/handoff` |
 | `Sets_the_role_and_run_labels` | the name is `cade-run-<RunId>` and the labels are `cade.role=sandbox` and `cade.run-id=<RunId>` |
 | `Verifier_container_is_labelled_as_a_verifier` | a spec with `SandboxRole.Verifier` gets the label `cade.role=verifier` |
+| `Sandbox_without_a_workspace_mounts_no_workspace` | a spec with no workspace gives only the harness bind |
 | `Container_joins_the_run_network_of_its_spec` | `NetworkMode` is the name of `SandboxSpec.Network` |
 | `Adds_the_proxy_variables_to_the_command_environment` | the environment is the command variables plus the six proxy variables |
 | `Proxy_variables_win_over_the_command_environment` | a proxy variable in the command is replaced by the configured value |
