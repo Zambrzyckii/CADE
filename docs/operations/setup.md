@@ -1,7 +1,8 @@
 # Setup
 
-This page lists what the PC needs before CADE stage 0 can run, how the owner creates the two secrets, and how
-to check everything with `scripts/preflight.sh`.
+This page lists what the PC needs before the CADE worker can run, how the owner creates the two secrets and the
+database password, how to check everything with `scripts/preflight.sh`, and how to run the worker, enqueue a task,
+retry a task and stop the worker.
 
 ## What the PC needs
 
@@ -47,11 +48,13 @@ ok gh auth
 ok disk
 ok secrets file
 ok secrets keys
+ok postgres env file
+ok postgres env key
 ```
 
 A failing check prints `FAIL <check>: <reason>`. The script reads the secrets file and the data root from the same
-settings as the worker, so `Cade__Storage__SecretsFile` and `Cade__Storage__DataRoot` also move the preflight, see
-[Configuration](configuration.md#paths).
+settings as the worker, so `Cade__Storage__SecretsFile`, `Cade__Storage__PostgresEnvFile` and `Cade__Storage__DataRoot`
+also move the preflight, see [Configuration](configuration.md#paths).
 
 | Check | Passes when |
 |---|---|
@@ -63,18 +66,42 @@ settings as the worker, so `Cade__Storage__SecretsFile` and `Cade__Storage__Data
 | `disk` | at least 20 GB are free on the filesystem of the data root, measured on its nearest existing ancestor |
 | `secrets file` | the file exists and its mode has no group bit and no other bit, so `600`, `400` and `700` pass and `640` fails |
 | `secrets keys` | `CLAUDE_CODE_OAUTH_TOKEN` and `CADE_GITHUB_TOKEN` each have a non-empty value and no key is set on more than one line, read with the rules in [Configuration](configuration.md#secrets-file). A repeated registered key prints `FAIL secrets keys: <KEY> is set more than once`, and any other repeated key prints `FAIL secrets keys: lines <first> and <repeat> set the same key`, as the worker rejects such a file too |
+| `postgres env file` | the database password file exists and its mode has no group bit and no other bit |
+| `postgres env key` | `POSTGRES_PASSWORD` has a non-empty value and no key of the file is set on more than one line. A repeated `POSTGRES_PASSWORD` prints `FAIL postgres env key: POSTGRES_PASSWORD is set more than once`, and any other repeated key prints `FAIL postgres env key: lines <first> and <repeat> set the same key` |
 
-## Start the proxy
+## Database
 
-The sandbox network `cade-sandbox` has no route out and no IPv4 address on the host, and the proxy `cade-proxy` is the only way through. Start
-both from the repository root and then run the check.
+CADE keeps its state in Postgres, which runs as the compose service `cade-postgres`. Compose reads the database
+password from `~/.config/cade/postgres.env` (or `$XDG_CONFIG_HOME/cade/postgres.env`), and every `docker compose up`
+fails with `env file ... not found` while the file is missing. Create it before the next section. The `printf` line
+writes a random password and prints nothing.
 
 ```bash
-docker compose -f deploy/compose.yaml up -d
+mkdir -p ~/.config/cade
+printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > ~/.config/cade/postgres.env
+chmod 600 ~/.config/cade/postgres.env
+```
+
+The file holds one line, `POSTGRES_PASSWORD=<random>`. Do not paste the password into a chat, a command line or a
+commit. `scripts/preflight.sh` checks that the file exists, is private and holds the key, and never prints the value.
+The password is read when Postgres first creates its data directory, so changing the file later does not change the
+database, see [Troubleshooting](troubleshooting.md#a-changed-password-file-does-not-change-the-database). What the
+service holds, the schema and the migrations are in [Database](../architecture/database.md).
+
+## Start the proxy and the database
+
+The sandbox network `cade-sandbox` has no route out and no IPv4 address on the host, and the proxy `cade-proxy` is the
+only way through. The database `cade-postgres` sits on its own network `cade-db` and is published only on
+`127.0.0.1:55432`. Start both services from the repository root and then run the check.
+
+```bash
+docker compose -f deploy/compose.yaml up -d --wait
 scripts/check-egress.sh
 ```
 
-The first start pulls `ubuntu/squid:7.2-26.04_stable`. The check pulls `curlimages/curl:8.24.0` when it is
+The first start pulls `ubuntu/squid:7.2-26.04_stable` and `postgres:17.11`. `--wait` returns when both services are
+healthy and exits non-zero when one is not. Both services restart on their own after a reboot or a crash, unless you
+stopped them. The check pulls `curlimages/curl:8.24.0` when it is
 missing locally, and prints `cannot pull curlimages/curl:8.24.0` on stderr and exits 1 when that fails. The check
 waits for the proxy to answer, for about 30 seconds and up to about 40 when a probe is still running at the
 deadline. It then prints one line per probe and exits 1 unless the output is this.
@@ -86,74 +113,180 @@ blocked https://example.com
 blocked https://example.com (no proxy)
 blocked https://1.1.1.1 (no proxy)
 blocked host bridge
+blocked cade-postgres from the sandbox
 ```
 
-Leave the proxy running, because later steps start their sandboxes on `cade-sandbox`. Stop it with
-`docker compose -f deploy/compose.yaml stop`. Do not use `down -v`, which deletes the access log volume. What
-the proxy allows and how to read its log is in [Egress proxy](../architecture/egress-proxy.md).
+The last line is `error cade-postgres from the sandbox` followed by the reason when the database is not running,
+because a missing container must never read as blocked.
 
-## Run one task
+Leave both services running, because later steps start their sandboxes on `cade-sandbox`. Stop
+them with `docker compose -f deploy/compose.yaml stop`. Do not use `down -v`, which deletes the access log volume and
+the database volume. What the proxy allows and how to read its log is in [Egress proxy](../architecture/egress-proxy.md).
 
-A run needs the pieces from the sections above. That means a passing `scripts/preflight.sh`, the images
-`cade/sandbox:2.1.340` (`scripts/build-sandbox-image.sh`), a running proxy, and the secrets file. Run the command from
-the repository root, because `HarnessPath` is `harness` and is resolved against the current directory.
+## Task file
+
+A task is one markdown file, and its name without `.md` is the task id. The id is lowercase words joined by `-`. The
+first line is the title, which has 3 to 8 words, starts with an uppercase letter and has no period at the end. Five
+sections are read, and `## Goal`, `## Acceptance criteria` and `## Kind` are required.
+
+```markdown
+# Add a health check endpoint
+
+## Goal
+Expose `/health` so the load balancer can probe the service.
+
+## Acceptance criteria
+- `GET /health` answers 200 with the body `ok`.
+
+## Kind
+feature
+
+## Parent
+add-monitoring-plan
+
+## Depends on
+- add-health-spec
+- add-liveness-flag
+```
+
+`## Kind` holds one of `spec`, `feature`, `fix` and `chore`. `## Parent` holds one task id and `## Depends on` holds one
+`- <task id>` line per dependency. A heading matches in any letter case and ignores spaces at its end. A task may not depend on itself, list a dependency twice, or depend on its parent.
+`cade enqueue` checks these sections and stores them in the queue, see [Task queue](../architecture/task-queue.md#enqueue).
+A file that breaks a rule makes the command exit with 3 and print the rule, see
+[Run records](../architecture/run-records.md#task-file). A `feature` task lists its `spec` task under `## Depends on`,
+which is why the example above names `add-health-spec`.
+
+## Run the worker
+
+The worker is one process that runs the queue slots, the reaper, the outbox loop and the merge observer until it is stopped, see
+[Worker](../architecture/worker.md). It needs the pieces from the sections above. That means a passing
+`scripts/preflight.sh`, the image `cade/sandbox:2.1.340` (`scripts/build-sandbox-image.sh`), the running proxy and
+database, the secrets file and the database password file. Start it from the repository root, because `Cade:Harness:Path`
+is `harness` and is resolved against the current directory.
 
 ```bash
-dotnet run --project src/Cade.Worker -- run-once --repo Zambrzyckii/Claushh --task tasks/stage-0/document-agent-branches.md --base main
+dotnet run --project src/Cade.Worker -- worker
 ```
 
-All three options are required. Any other form prints `usage: cade run-once --repo <owner/name> --task <file> --base <branch>`
-on stderr and exits with 2. The task id is the file name without `.md`, so this run pushes the branch
-`agent/document-agent-branches`. The project instructions come from `harness/projects/claushh/CLAUDE.md`, because the
-project is the repository name in lower case.
+The worker applies the database migrations first, so a fresh database needs no extra step. It then removes the
+sandboxes and archives the workspaces that a worker that died left behind, and logs one line with the three counts, for
+example `Startup sweep removed 0 sandboxes, archived 0 workspaces and removed 0 git directories`. After that it claims
+tasks, two at a time. Every log line goes to stderr. The scope of a line shows `Task <task id> attempt <n>` for the claim, and during a run also
+`Run <run id> task <task id>`. The worker prints nothing on stdout. A second worker on the same host would lose its sandboxes to that sweep,
+so start one worker only.
 
-The task changes a file, so the run ends with a pull request. The command prints these lines on stdout, and the second
-one only when a pull request exists. A task that changes nothing, such as `tasks/stage-0/list-web-scripts.md`, ends with
-`outcome: NoChanges`, no pull request line and no push.
+## Enqueue a task
+
+`cade enqueue` puts one task file into the queue. It does not need a running worker, only the database. Run it from the
+repository root, because it reads the harness files of the repository.
+
+```bash
+dotnet run --project src/Cade.Worker -- enqueue --repo Zambrzyckii/Claushh --task tasks/add-health-endpoint.md --base main
+```
+
+`--repo`, `--task` and `--base` are required. `--priority <n>` is optional, defaults to 0 and takes any integer. A task
+with a higher priority is claimed first. Any other form, including a missing, repeated or unknown option, prints the usage
+line on stderr and exits with 2.
 
 ```
-outcome: PullRequestOpened
-pull request: https://github.com/Zambrzyckii/Claushh/pull/1
-record: /home/<user>/.local/share/cade/runs/document-agent-branches-20261210120000/record.json
+usage: cade worker | cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>] | cade retry <task>
 ```
+
+The command checks the task file, the repository name, the base branch and the two harness files. The project
+instructions come from `harness/projects/claushh/CLAUDE.md`, because the project is the repository name in lower case,
+and the prompt template is `harness/prompts/task.md`. A task that fails one of these checks is never inserted. The
+command then inserts the task with the source `file` and the task id as its external id, and prints one line on stdout.
+
+| Output | Meaning |
+|---|---|
+| `task add-health-endpoint (1): queued` | The task is in the queue. The number is the row id |
+| `task add-health-endpoint (1): already exists, queued` | A task with this id was enqueued before and nothing changed. The word after the comma is its state now |
+
+A task is identified by its file name, so enqueuing the same name again never replaces the first task, even when the file
+changed, and a delivered task never runs again. A new attempt at changed work needs a new file name. The queue also
+refuses a task that depends on an unknown task and a `feature` task that depends on no `spec` task, and the command then
+exits with 3 and inserts nothing.
+
+## Read a task's state
+
+The state of every task is in the `tasks` table. The command below uses the container's local socket, so it needs no
+password.
+
+```bash
+docker exec cade-postgres psql -U cade -d cade -c "select slug, status, attempt, status_reason, pull_request_url, merge_state from tasks"
+```
+
+`status` is one of the states in [Task states](../architecture/task-states.md). A task that waits for you is in
+`needs_human`, and `status_reason` says why. A delivered task has its `pull_request_url`, and `merge_state` follows the
+pull request until it is merged or closed.
+
+## Retry a task
+
+`cade retry <task>` moves a task from `needs_human` back to `queued` and grants it three more attempts. It does not
+need a running worker, and a worker that runs claims it at its next poll. The exception is a task that depends on a
+task whose pull request was closed without merge. The merge observer moves it back to `needs_human` within
+`MergePollSeconds`, with the reason `dependency <task id> was closed without merge`, so it is never claimed.
+
+```bash
+dotnet run --project src/Cade.Worker -- retry add-health-endpoint
+```
+
+| Output | Exit code | Meaning |
+|---|---|---|
+| `task add-health-endpoint: queued again` on stdout | 0 | The task was in `needs_human` and is queued |
+| `no task add-health-endpoint` on stderr | 1 | No task has this id |
+| `task add-health-endpoint is queued, only needs_human can be retried` on stderr | 1 | The task is in another state, which is named in the message, and it is left alone |
+
+Read `status_reason` before you retry, because the cause is still there when it is a broken task or a failed push. A
+retry runs the task again from the start, and the failed outbox rows stay as history.
+
+## Stop the worker
+
+Stop the worker with Ctrl+C or SIGTERM. The worker cancels every running attempt, removes its sandboxes, hands every
+task back as `queued` with the reason `attempt cancelled` and exits with 0. The hosted services get up to 60 seconds for
+that. A worker that a script starts in the background with `cmd &` ignores SIGINT and SIGQUIT, because a non-interactive
+shell starts such a command with both signals ignored, so stop it with SIGTERM (`kill <pid>`). After SIGKILL or a power
+loss the sandbox keeps running and the task keeps its lease until it expires. The reaper of the next worker returns the
+task to the queue, and the startup sweep of that worker removes the orphan sandbox and archives the leftover workspace,
+see [Troubleshooting](troubleshooting.md#what-the-startup-sweep-cleans-up-after-a-crash).
+
+## Exit codes
 
 | Exit code | Meaning |
 |---|---|
-| 0 | `PullRequestOpened` or `NoChanges` |
-| 1 | `AgentFailed`, `TimedOut`, `OrchestratorError`, `SecretDetected` or `Cancelled`, see [Overview](../architecture/overview.md) for each |
-| 2 | The options are missing, repeated or unknown |
-| 3 | An exception stopped the command, and its message is on stderr. Either an input check failed and nothing ran (the secrets file, the task file, the repository name, the harness files, which must sit in a git repository with a commit that contains them, the git `user.name` and `user.email`, Docker not naming the image, a configuration key that is retired, malformed or invalid, or an unreadable `appsettings.json`), or `IRunRecordStore.SaveAsync` failed after the run started, so a container may have run, a pull request may exist and `record.json` is missing |
+| 0 | `worker` was stopped with Ctrl+C or SIGTERM, `enqueue` queued the task or found it, or `retry` queued it again |
+| 1 | `retry` found no such task, or the task is not in `needs_human` |
+| 2 | The command line is not one of the three commands, or an option is missing, repeated or unknown |
+| 3 | An input check failed, a configuration key is retired, malformed or invalid, `appsettings.json` is unreadable, or the worker could not start. The message is on stderr, one line for each problem and no stack trace for an error the operator can fix |
 
-Ctrl+C, SIGTERM and SIGQUIT cancel the run. A cancel during the input checks (the image id) exits with 3 and writes no
-record. After that the run checks for a cancel before each step, and the agent stops when it comes. The mirror fetch,
-the clone and the push observe the cancel while data is transferred, and each checks it before it starts. A cancel
-during the pull request request stops the wait for GitHub's answer. The command removes the container
-`cade-run-<runId>` if one exists, hides the workspace's `.git` and writes a record with `Cancelled` and no error text,
-then exits with 1. The commit and the secret
-scan take no token, so a cancel during them takes effect before the next step. A run that has already ended as
-`TimedOut`, `AgentFailed`, `NoChanges` or `SecretDetected` when the cancel arrives keeps that outcome. A cancel while
-the run waits for GitHub to answer the pull request request ends as `Cancelled` with the `agent/` branch already pushed.
-The request may already have reached GitHub, so check the repository for a pull request on the branch. A worker that a
-script starts in the background ignores SIGINT and SIGQUIT, so stop it with SIGTERM. SIGKILL cannot be handled, and after it the container keeps running until you remove
-it with `docker rm -f cade-run-<runId>`. The same cases are in the failure modes table of
-[Overview](../architecture/overview.md).
+The errors that the operator can fix print one line. They are the task file, the repository name, the base branch, the
+harness files, the database password file that is missing, unreadable or invalid, a bad configuration value, and a startup
+sweep that failed with a `CadeException`. A secrets file that is missing or invalid, a missing git identity and a sandbox
+image that is not built are not command errors. They fail the preparation of an attempt, and the task shows the message in
+its `status_reason` after it is queued again, see [Troubleshooting](troubleshooting.md#a-command-exits-with-3-before-anything-runs).
+Any other exception, such as a Docker daemon that is down, also exits with 3, prints its message and logs its stack trace.
 
-The run directory is `<DataRoot>/runs/<runId>/`, by default `~/.local/share/cade/runs/<runId>/`. It holds `record.json`,
-`transcript.jsonl` and `stderr.log`, described in [Run records](../architecture/run-records.md). The record is missing
-only when `IRunRecordStore.SaveAsync` itself fails, which exits with 3. A run that ends in `AgentFailed`, `TimedOut`,
-`SecretDetected` or `Cancelled` keeps its workspace in `<DataRoot>/workspaces/<runId>/`, so you can look at what the agent left. An `OrchestratorError`
-keeps it only when the workspace already existed, so a failed mirror fetch or clone leaves none. A run that ended in
-`PullRequestOpened` or `NoChanges` deletes its workspace, and when that delete fails the outcome stays and the leftover
-workspace is kept like the others. Before it writes the record, the worker renames the workspace's top-level `.git`
-entry to `.git.untrusted`. That removes only the most obvious trigger.
+## Inspect a run
 
-Never run git in a kept workspace, and never open one in an IDE or a shell prompt that runs git, at the root or in any
-folder. The agent wrote the files there, and it can plant a bare repository layout (`HEAD`, `objects/`, `refs/` and
-`config`) that host git discovers and reads. A `core.fsmonitor`, `core.pager` or hook in its config would run on your
-machine, where the secrets file is readable. Inspect the files with a plain viewer, and delete the workspace when you
-are done. The renamed `.git.untrusted` is agent-written content too, so run no git command on it either. If the
-rename fails, the worker prints `warning: the kept workspace '<path>' still has a .git entry` on stderr, and the
-failure is in `error` of `record.json`. Treat that workspace the same way.
+Every attempt that reaches the sandbox leaves a run directory `<DataRoot>/runs/<runId>/`, by default
+`~/.local/share/cade/runs/<runId>/`. It holds `record.json`, `transcript.jsonl` and `stderr.log`, described in
+[Run records](../architecture/run-records.md). The record is missing only when `IRunRecordStore.SaveAsync` itself fails.
+The task then goes to `needs_human` with the reason `could not save the run record: <message>`. A run that ends in
+`AgentFailed`, `TimedOut`, `SecretDetected` or `Cancelled` archives its workspace to `<DataRoot>/kept/<runId>.tar`, so you
+can look at what the agent left. An `OrchestratorError` archives it only when the workspace already existed, so a failed
+mirror fetch or clone leaves none. A run that ended in `Committed` or `NoChanges` deletes its workspace, and when that
+delete fails the outcome stays and the leftover workspace is archived like the others. The git directory
+`<DataRoot>/gitdirs/<runId>.git` of every run is deleted when the run ends, except a `Committed` run, whose git directory
+stays for the push action until the task is delivered. If the archive itself fails, the folder stays in
+`<DataRoot>/workspaces/<runId>/` and `error` of `record.json` says `could not archive the workspace: <message>`.
+
+List an archive with `tar -tf <DataRoot>/kept/<runId>.tar` and read single files with `tar -xOf <archive> <path>`. Never
+run git in an extracted archive, and never open the extracted folder in an IDE or a shell prompt that runs git, at the
+root or in any folder. The agent wrote the files there, and it can leave a `.git` or a bare repository layout (`HEAD`,
+`objects/`, `refs/` and `config`) that host git discovers and reads. A `core.fsmonitor`, `core.pager` or hook in its
+config would run on your machine, where the secrets file is readable. Inspect the files with a plain viewer and delete
+the extracted folder when you are done. The worker itself never opens that `.git`, because it commits, scans and
+pushes through its own git directory.
 
 To check a transcript for a token before you publish it, run `scripts/scan-transcript.sh <file>`. It reads the secrets
 file with the rules of the worker and honours `Cade__Storage__SecretsFile`. It does not check the file mode, so it also

@@ -18,7 +18,7 @@ public sealed class FileRunOutputStoreTests : IDisposable
     [Fact]
     public async Task Stdout_goes_to_the_transcript_and_stderr_to_the_log()
     {
-        var store = new FileRunOutputStore(_layout);
+        var store = new FileRunOutputStore(_layout, TestStorage.Under(_runs.Path));
 
         await using (var output = await store.OpenAsync(_run, CancellationToken.None))
         {
@@ -36,7 +36,7 @@ public sealed class FileRunOutputStoreTests : IDisposable
     [Fact]
     public async Task Each_line_is_on_disk_before_dispose()
     {
-        var store = new FileRunOutputStore(_layout);
+        var store = new FileRunOutputStore(_layout, TestStorage.Under(_runs.Path));
         var transcript = Path.Combine(_layout.DirectoryFor(_run), RunDirectoryLayout.TranscriptFile);
         var stderr = Path.Combine(_layout.DirectoryFor(_run), RunDirectoryLayout.StderrFile);
 

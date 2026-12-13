@@ -16,7 +16,7 @@ public sealed class PromptTemplateTests
             RepositoryId.Parse("a/b"),
             AgentBranch.Parse("agent/t1"),
             new ProjectInstructions("Be careful."),
-            new TaskSpec(Id, TaskTitle.Parse("Fix the login page"), taskBody));
+            new TaskSpec(Id, TaskTitle.Parse("Fix the login page"), taskBody, TaskKind.Chore, null, []));
 
     [Fact]
     public void Renders_all_placeholders()

@@ -11,5 +11,7 @@ public interface IWorkspaceGit
 
     SecretNeedle? FindSecret(Workspace workspace, CommitId commit, IReadOnlyList<SecretNeedle> needles);
 
-    Task PushBranchAsync(Workspace workspace, RemoteTarget target, CancellationToken ct);
+    // InvalidOperationException unless the agent branch in the orchestrator's git directory is at commit. Pushes from
+    // that git directory, never from the workspace.
+    Task PushBranchAsync(Workspace workspace, CommitId commit, RemoteTarget target, CancellationToken ct);
 }

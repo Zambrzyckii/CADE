@@ -11,24 +11,21 @@ namespace Cade.Tests.Application;
 public sealed class RunScenarioDockerTests
 {
     [Fact]
-    public async Task Fake_success_ends_with_a_pull_request_and_a_record()
+    public async Task Fake_success_ends_with_a_commit_and_a_record()
     {
         await using var scenario = RunScenario.InDocker().AgentEditsTheReadme();
 
         var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(RunOutcome.PullRequestOpened, run.Outcome);
-        Assert.Equal(new Uri("https://example.invalid/pr/1"), run.PullRequest);
-        var draft = Assert.Single(scenario.Host.Created);
-        Assert.Equal(RunScenario.AgentBranchName, draft.Head.Value);
-        Assert.Equal("main", draft.Base.Value);
-        Assert.Equal(RunScenario.TaskTitle, draft.Title.Value);
-        Assert.Equal([RunScenario.GitHubToken], scenario.Host.CreateTokens);
+        Assert.Equal(RunOutcome.Committed, run.Outcome);
+        Assert.Empty(scenario.Host.Created);
+        Assert.False(run.RemoteHasAgentBranch);
+        Assert.False(scenario.GitDirectoriesAreEmpty);
 
-        using (var source = new Repository(scenario.Remote.Path))
+        using (var gitDirectory = new Repository(scenario.GitDirectoryOf(run.Record.RunId)))
         {
-            var commit = source.Branches[RunScenario.AgentBranchName].Tip;
-            Assert.Equal(source.Branches["main"].Tip.Sha, Assert.Single(commit.Parents).Sha);
+            var commit = gitDirectory.Branches[RunScenario.AgentBranchName].Tip;
+            Assert.Equal(run.Record.BaseCommit, Assert.Single(commit.Parents).Sha);
             Assert.Equal("Owner", commit.Author.Name);
             Assert.Equal("owner@example.invalid", commit.Author.Email);
             Assert.Equal(RunScenario.TaskTitle, commit.MessageShort);
@@ -45,7 +42,7 @@ public sealed class RunScenarioDockerTests
     }
 
     [Fact]
-    public async Task Agent_without_changes_opens_no_pull_request()
+    public async Task Agent_without_changes_commits_nothing()
     {
         await using var scenario = RunScenario.InDocker().AgentChangesNothing();
 
@@ -67,7 +64,7 @@ public sealed class RunScenarioDockerTests
         Assert.Equal(RunOutcome.AgentFailed, run.Outcome);
         Assert.Equal(1, run.Record.ExitCode);
         Assert.Empty(scenario.Host.Created);
-        Assert.Equal(WorkspaceState.KeptWithGitHidden, run.Workspace);
+        Assert.Equal(WorkspaceState.Archived, run.Workspace);
         Assert.True(File.Exists(Path.Combine(scenario.RunDirectoryOf(run), RunDirectoryLayout.RecordFile)));
     }
 
@@ -84,6 +81,6 @@ public sealed class RunScenarioDockerTests
         Assert.DoesNotContain(RunScenario.ClaudeToken, error);
         Assert.Empty(scenario.Host.Created);
         Assert.False(run.RemoteHasAgentBranch);
-        Assert.Equal(WorkspaceState.KeptWithGitHidden, run.Workspace);
+        Assert.Equal(WorkspaceState.Archived, run.Workspace);
     }
 }

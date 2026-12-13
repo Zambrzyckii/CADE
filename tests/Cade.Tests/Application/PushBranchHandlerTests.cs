@@ -1,0 +1,76 @@
+using Cade.Adapters.Local.WorkspaceGit;
+using Cade.Application.Outbox;
+using Cade.Domain.Errors;
+using Cade.Domain.Repositories;
+using Cade.Domain.Secrets;
+using Cade.Domain.Tasks;
+using Cade.Domain.Workspaces;
+using Cade.Tests.Support;
+using LibGit2Sharp;
+
+namespace Cade.Tests.Application;
+
+public sealed class PushBranchHandlerTests : IDisposable
+{
+    private static readonly RepositoryId Repository = RepositoryId.Parse("acme/widgets");
+    private static readonly SecretSet Secrets = new([]);
+
+    private readonly TempRepo _source = TempRepo.Create();
+    private readonly TempRepo _remote = TempRepo.Create(bare: true);
+    private readonly TempDir _data = new();
+    private readonly GitWorkspaceGit _git;
+    private readonly PushBranchHandler _handler;
+
+    public PushBranchHandlerTests()
+    {
+        _git = new GitWorkspaceGit(TestStorage.Under(_data.Path));
+        _handler = new PushBranchHandler(_git, new FakeRepositoryHost(_remote.Path));
+    }
+
+    public void Dispose()
+    {
+        _data.Dispose();
+        _remote.Dispose();
+        _source.Dispose();
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static OutboxAction ActionFor(WorkspaceLocation location, Workspace workspace, CommitId commit) => new(
+        1, 1, 1, 1, OutboxActionType.PushBranch, "task/1/attempt/1/push_branch",
+        new PushBranchPayload(Repository, location, workspace.Branch, workspace.BaseCommit, commit), 0, 5);
+
+    private (Workspace Workspace, CommitId Commit) CommittedWorkspace()
+    {
+        var workspace = TestStorage.CreateWorkspace(_data.Path, _source.Path);
+        File.WriteAllText(Path.Combine(workspace.Location.Value, "a.txt"), "changed");
+        var commit = _git.CommitChanges(
+            workspace, TaskTitle.Parse("Add first file"), new CommitAuthor("Owner", "owner@example.invalid"), DateTimeOffset.UnixEpoch);
+        return (workspace, commit ?? throw new InvalidOperationException("Nothing was committed."));
+    }
+
+    [Fact]
+    public async Task Push_action_pushes_the_payload_commit()
+    {
+        var (workspace, commit) = CommittedWorkspace();
+
+        var result = await _handler.ExecuteAsync(ActionFor(workspace.Location, workspace, commit), Secrets, Ct);
+
+        Assert.Equal(OutboxResult.None, result);
+        using var remote = new Repository(_remote.Path);
+        Assert.Equal(commit.Value, remote.Refs["refs/heads/agent/t1"].TargetIdentifier);
+    }
+
+    [Fact]
+    public async Task Workspace_outside_the_data_root_is_refused()
+    {
+        var (workspace, commit) = CommittedWorkspace();
+        using var elsewhere = new TempDir();
+        var action = ActionFor(WorkspaceLocation.Parse(elsewhere.Path), workspace, commit);
+
+        await Assert.ThrowsAsync<UntrustedWorkspaceException>(() => _handler.ExecuteAsync(action, Secrets, Ct));
+
+        using var remote = new Repository(_remote.Path);
+        Assert.Null(remote.Refs["refs/heads/agent/t1"]);
+    }
+}

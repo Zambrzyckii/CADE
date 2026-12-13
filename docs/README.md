@@ -15,6 +15,12 @@ turns tasks into pull requests.
 - [Agent run](architecture/agent-run.md)
 - [Git delivery](architecture/git-delivery.md)
 - [Run records](architecture/run-records.md)
+- [Database](architecture/database.md)
+- [Task states](architecture/task-states.md)
+- [Task queue](architecture/task-queue.md)
+- [Task pipeline](architecture/task-pipeline.md)
+- [Outbox](architecture/outbox.md)
+- [Worker](architecture/worker.md)
 - [Testing](architecture/testing.md)
 
 ## Operations

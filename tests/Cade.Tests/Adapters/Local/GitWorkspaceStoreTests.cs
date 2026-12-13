@@ -1,6 +1,11 @@
 using System.Diagnostics;
+using System.Formats.Tar;
+using System.Net.Sockets;
 using System.Runtime.Versioning;
+using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.Workspaces;
+using Cade.Application.Workspaces;
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Workspaces;
@@ -12,11 +17,13 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 {
     private readonly TempRepo _source = TempRepo.Create();
     private readonly TempDir _data = new();
+    private readonly StorageLayout _layout;
     private readonly GitWorkspaceStore _store;
 
     public GitWorkspaceStoreTests()
     {
-        _store = new GitWorkspaceStore(TestStorage.Under(_data.Path));
+        _layout = TestStorage.Under(_data.Path);
+        _store = new GitWorkspaceStore(_layout);
     }
 
     public void Dispose()
@@ -28,10 +35,17 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     private Task<Workspace> CreateWorkspace(RunId? run = null) =>
         _store.CreateAsync(TestStorage.RequestFor(_source.Path, run), CancellationToken.None);
 
-    private static void AssertHidden(RetainedWorkspace retained)
+    private static List<TarEntry> ReadArchive(string archive)
     {
-        Assert.Equal(GitMetadataState.Hidden, retained.GitMetadata);
-        Assert.Null(retained.HideFailure);
+        using var stream = File.OpenRead(archive);
+        using var reader = new TarReader(stream);
+        var entries = new List<TarEntry>();
+        while (reader.GetNextEntry() is { } entry)
+        {
+            entries.Add(entry);
+        }
+
+        return entries;
     }
 
     [Fact]
@@ -106,194 +120,228 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task HideAgentGit_renames_a_git_directory()
+    public async Task Create_makes_an_orchestrator_git_directory_outside_the_workspace()
     {
         var ws = await CreateWorkspace();
 
-        var retained = _store.Retain(ws);
-
-        AssertHidden(retained);
-        Assert.False(Directory.Exists(Path.Combine(ws.Location.Value, ".git")));
-        Assert.True(File.Exists(Path.Combine(ws.Location.Value, WorkspaceRetention.HiddenGitName, "HEAD")));
+        var gitDirectory = Path.Combine(_data.Path, "gitdirs", $"{TestStorage.DefaultRun.Value}.git");
+        Assert.Equal(gitDirectory, _layout.GitDirFor(ws.Location));
+        Assert.True(Repository.IsValid(gitDirectory));
+        Assert.DoesNotContain(ws.Location.Value, gitDirectory, StringComparison.Ordinal);
+        using var repo = new Repository(gitDirectory);
+        Assert.True(repo.Info.IsBare);
+        Assert.NotNull(repo.Lookup<Commit>(ws.BaseCommit.Value));
     }
 
     [Fact]
-    public async Task HideAgentGit_renames_a_git_file_without_reading_it()
+    public async Task Retain_archives_the_workspace_and_removes_the_folder()
     {
         var ws = await CreateWorkspace();
-        var gitPath = Path.Combine(ws.Location.Value, ".git");
-        Directory.Delete(gitPath, recursive: true);
-        File.WriteAllText(gitPath, "gitdir: /nonexistent\n");
 
         var retained = _store.Retain(ws);
 
-        AssertHidden(retained);
-        Assert.False(File.Exists(gitPath));
-        Assert.True(File.Exists(Path.Combine(ws.Location.Value, WorkspaceRetention.HiddenGitName)));
+        var archive = Path.Combine(_data.Path, "kept", $"{TestStorage.DefaultRun.Value}.tar");
+        Assert.Equal(archive, retained.Archive);
+        Assert.Null(retained.Failure);
+        Assert.Equal(ws.Location, retained.Workspace);
+        Assert.False(Directory.Exists(ws.Location.Value));
+        var names = ReadArchive(archive).Select(entry => entry.Name).ToList();
+        Assert.Contains("README.md", names);
+        Assert.Contains(".git/HEAD", names);
     }
 
     [Fact]
-    public async Task HideAgentGit_renames_a_symlink_without_following_it()
+    public async Task Archive_stores_symlinks_without_following_them()
     {
         var ws = await CreateWorkspace();
-        using var elsewhere = new TempDir();
-        var gitPath = Path.Combine(ws.Location.Value, ".git");
-        Directory.Delete(gitPath, recursive: true);
-        Directory.CreateSymbolicLink(gitPath, elsewhere.Path);
+        File.CreateSymbolicLink(Path.Combine(ws.Location.Value, "l"), "/etc/hostname");
 
         var retained = _store.Retain(ws);
 
-        AssertHidden(retained);
-        var hidden = new FileInfo(Path.Combine(ws.Location.Value, WorkspaceRetention.HiddenGitName));
-        Assert.Null(new FileInfo(gitPath).LinkTarget);
-        Assert.Equal(elsewhere.Path, hidden.LinkTarget);
-        Assert.True(Directory.Exists(elsewhere.Path));
-    }
-
-    [Fact]
-    public async Task HideAgentGit_renames_a_dangling_symlink()
-    {
-        var ws = await CreateWorkspace();
-        var gitPath = Path.Combine(ws.Location.Value, ".git");
-        Directory.Delete(gitPath, recursive: true);
-        File.CreateSymbolicLink(gitPath, "/nonexistent-cade-target");
-
-        var retained = _store.Retain(ws);
-
-        AssertHidden(retained);
-        Assert.Null(new FileInfo(gitPath).LinkTarget);
-        Assert.Equal("/nonexistent-cade-target", new FileInfo(Path.Combine(ws.Location.Value, WorkspaceRetention.HiddenGitName)).LinkTarget);
-    }
-
-    [Fact]
-    public async Task HideAgentGit_replaces_an_entry_the_agent_left_at_the_target_name()
-    {
-        var ws = await CreateWorkspace();
-        var squatter = Path.Combine(ws.Location.Value, WorkspaceRetention.HiddenGitName);
-        Directory.CreateDirectory(Path.Combine(squatter, "inner"));
-        File.WriteAllText(Path.Combine(squatter, "inner", "file"), "x");
-
-        var retained = _store.Retain(ws);
-
-        AssertHidden(retained);
-        Assert.False(Directory.Exists(Path.Combine(ws.Location.Value, ".git")));
-        Assert.True(File.Exists(Path.Combine(squatter, "HEAD")));
-        Assert.False(Directory.Exists(Path.Combine(squatter, "inner")));
-    }
-
-    [Fact]
-    public async Task HideAgentGit_does_nothing_without_a_git_entry()
-    {
-        var ws = await CreateWorkspace();
-        Directory.Delete(Path.Combine(ws.Location.Value, ".git"), recursive: true);
-
-        var retained = _store.Retain(ws);
-
-        AssertHidden(retained);
-        Assert.False(Path.Exists(Path.Combine(ws.Location.Value, WorkspaceRetention.HiddenGitName)));
+        var link = Assert.Single(ReadArchive(retained.Archive!), entry => entry.Name == "l");
+        Assert.Equal(TarEntryType.SymbolicLink, link.EntryType);
+        Assert.Equal("/etc/hostname", link.LinkName);
     }
 
     [Fact]
     [SupportedOSPlatform("linux")]
-    public async Task HideAgentGit_works_when_the_agent_made_the_workspace_root_read_only()
+    public async Task Archive_works_after_the_agent_removed_permissions()
     {
         var ws = await CreateWorkspace();
-        const UnixFileMode readOnly = UnixFileMode.UserRead | UnixFileMode.UserExecute
-            | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
-        File.SetUnixFileMode(ws.Location.Value, readOnly);
-        try
-        {
-            var retained = _store.Retain(ws);
+        var locked = Path.Combine(ws.Location.Value, "locked");
+        Directory.CreateDirectory(locked);
+        File.WriteAllText(Path.Combine(locked, "inner.txt"), "x");
+        File.WriteAllText(Path.Combine(ws.Location.Value, "private.txt"), "y");
+        File.SetUnixFileMode(Path.Combine(ws.Location.Value, "private.txt"), UnixFileMode.None);
+        File.SetUnixFileMode(locked, UnixFileMode.None);
 
-            AssertHidden(retained);
-            Assert.False(Directory.Exists(Path.Combine(ws.Location.Value, ".git")));
-            Assert.True(File.Exists(Path.Combine(ws.Location.Value, WorkspaceRetention.HiddenGitName, "HEAD")));
-        }
-        finally
+        var retained = _store.Retain(ws);
+
+        Assert.Null(retained.Failure);
+        Assert.False(Directory.Exists(ws.Location.Value));
+        var names = ReadArchive(retained.Archive!).Select(entry => entry.Name).ToList();
+        Assert.Contains("locked/inner.txt", names);
+        Assert.Contains("private.txt", names);
+    }
+
+    [Fact]
+    public async Task Archive_leaves_out_a_unix_socket_and_still_removes_the_folder()
+    {
+        var ws = await CreateWorkspace();
+        using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        socket.Bind(new UnixDomainSocketEndPoint(Path.Combine(ws.Location.Value, "s.sock")));
+
+        var retained = _store.Retain(ws);
+
+        Assert.Null(retained.Failure);
+        Assert.False(Directory.Exists(ws.Location.Value));
+        var names = ReadArchive(retained.Archive!).Select(entry => entry.Name).ToList();
+        Assert.Contains("README.md", names);
+        Assert.DoesNotContain("s.sock", names);
+    }
+
+    [Fact]
+    public async Task Archive_that_fails_in_the_middle_of_an_entry_reports_a_failure_and_keeps_the_folder()
+    {
+        var ws = await CreateWorkspace();
+        File.WriteAllBytes(Path.Combine(ws.Location.Value, "big.bin"), new byte[1024 * 1024]);
+
+        var retained = WorkspaceArchive.Retain(_layout, ws.Location, stream => new FailingStream(stream, 64 * 1024));
+
+        Assert.Null(retained.Archive);
+        Assert.Contains("No space left on device", retained.Failure);
+        Assert.True(Directory.Exists(ws.Location.Value));
+        Assert.False(File.Exists(Path.Combine(_layout.Kept, $"{TestStorage.DefaultRun.Value}.tar")));
+    }
+
+    [Fact]
+    public void Retain_of_a_missing_folder_reports_a_failure()
+    {
+        var missing = new Workspace(
+            WorkspaceLocation.Parse(Path.Combine(_data.Path, "workspaces", "never-created")),
+            AgentBranch.Parse("agent/t1"),
+            CommitId.Parse(new string('a', 40)));
+
+        var retained = _store.Retain(missing);
+
+        Assert.Null(retained.Archive);
+        Assert.NotNull(retained.Failure);
+    }
+
+    [Fact]
+    public async Task Release_removes_only_the_git_directory()
+    {
+        var ws = await CreateWorkspace();
+
+        _store.Release(ws);
+        _store.Release(ws);
+
+        Assert.False(Directory.Exists(_layout.GitDirFor(ws.Location)));
+        Assert.True(Directory.Exists(ws.Location.Value));
+    }
+
+    [Fact]
+    public async Task Discard_keeps_the_git_directory()
+    {
+        var ws = await CreateWorkspace();
+
+        _store.Discard(ws);
+
+        Assert.False(Directory.Exists(ws.Location.Value));
+        Assert.True(Directory.Exists(_layout.GitDirFor(ws.Location)));
+    }
+
+    [Fact]
+    public void Sweep_archives_every_workspace_and_keeps_named_git_directories()
+    {
+        foreach (var name in new[] { "r1", "r2" })
         {
-            File.SetUnixFileMode(ws.Location.Value, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.CreateDirectory(Path.Combine(_layout.Workspaces, name));
+            File.WriteAllText(Path.Combine(_layout.Workspaces, name, "file.txt"), name);
         }
+
+        foreach (var name in new[] { "r1.git", "r2.git", "r3.git" })
+        {
+            Directory.CreateDirectory(Path.Combine(_layout.GitDirs, name));
+        }
+
+        var keep = WorkspaceLocation.Parse(Path.Combine(_layout.Workspaces, "r2"));
+
+        var report = _store.Sweep([keep]);
+
+        Assert.Equal(2, report.WorkspacesArchived);
+        Assert.Equal(2, report.GitDirectoriesRemoved);
+        Assert.Empty(report.Failures);
+        Assert.True(File.Exists(Path.Combine(_layout.Kept, "r1.tar")));
+        Assert.True(File.Exists(Path.Combine(_layout.Kept, "r2.tar")));
+        Assert.Empty(Directory.GetDirectories(_layout.Workspaces));
+        Assert.Equal([Path.Combine(_layout.GitDirs, "r2.git")], Directory.GetDirectories(_layout.GitDirs));
+    }
+
+    [Fact]
+    public void Sweep_archives_the_good_folder_and_names_the_one_that_cannot_be_archived()
+    {
+        foreach (var name in new[] { "bad", "good" })
+        {
+            Directory.CreateDirectory(Path.Combine(_layout.Workspaces, name));
+            File.WriteAllText(Path.Combine(_layout.Workspaces, name, "file.txt"), name);
+        }
+
+        Directory.CreateDirectory(Path.Combine(_layout.Kept, "bad.tar.partial"));
+
+        var report = _store.Sweep([]);
+
+        Assert.Equal(1, report.WorkspacesArchived);
+        Assert.True(File.Exists(Path.Combine(_layout.Kept, "good.tar")));
+        Assert.True(Directory.Exists(Path.Combine(_layout.Workspaces, "bad")));
+        Assert.False(Directory.Exists(Path.Combine(_layout.Workspaces, "good")));
+        var failure = Assert.Single(report.Failures);
+        Assert.StartsWith(Path.Combine(_layout.Workspaces, "bad") + ": ", failure, StringComparison.Ordinal);
     }
 
     [Fact]
     [SupportedOSPlatform("linux")]
-    public async Task HideAgentGit_replaces_a_squatter_that_contains_a_read_only_directory()
+    public void Sweep_goes_on_after_a_git_directory_that_cannot_be_deleted()
     {
-        var ws = await CreateWorkspace();
-        var squatter = Path.Combine(ws.Location.Value, WorkspaceRetention.HiddenGitName);
-        var inner = Path.Combine(squatter, "inner", "deep");
-        Directory.CreateDirectory(inner);
-        File.WriteAllText(Path.Combine(inner, "file"), "x");
-        const UnixFileMode readOnly = UnixFileMode.UserRead | UnixFileMode.UserExecute;
-        File.SetUnixFileMode(inner, readOnly);
-        File.SetUnixFileMode(Path.Combine(squatter, "inner"), readOnly);
-        File.SetUnixFileMode(squatter, readOnly);
+        var stuck = Path.Combine(_layout.GitDirs, "r1.git", "inner");
+        Directory.CreateDirectory(Path.Combine(stuck, "deep"));
+        Directory.CreateDirectory(Path.Combine(_layout.GitDirs, "r2.git"));
+        File.SetUnixFileMode(stuck, UnixFileMode.UserRead | UnixFileMode.UserExecute);
         try
         {
-            var retained = _store.Retain(ws);
+            var report = _store.Sweep([]);
 
-            AssertHidden(retained);
-            Assert.False(Directory.Exists(Path.Combine(ws.Location.Value, ".git")));
-            Assert.True(File.Exists(Path.Combine(squatter, "HEAD")));
-            Assert.False(Directory.Exists(Path.Combine(squatter, "inner")));
+            Assert.Equal(1, report.GitDirectoriesRemoved);
+            Assert.False(Directory.Exists(Path.Combine(_layout.GitDirs, "r2.git")));
+            var failure = Assert.Single(report.Failures);
+            Assert.StartsWith(Path.Combine(_layout.GitDirs, "r1.git") + ": ", failure, StringComparison.Ordinal);
         }
         finally
         {
-            foreach (var path in new[] { inner, Path.Combine(squatter, "inner"), squatter }.Where(Directory.Exists))
-            {
-                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            }
+            File.SetUnixFileMode(stuck, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
     }
 
     [Fact]
-    [SupportedOSPlatform("linux")]
-    public async Task HideAgentGit_works_when_the_agent_removed_all_access_to_the_workspace_root()
+    public void Sweep_of_an_empty_data_root_reports_nothing()
     {
-        var ws = await CreateWorkspace();
-        File.SetUnixFileMode(ws.Location.Value, UnixFileMode.None);
-        try
-        {
-            var retained = _store.Retain(ws);
+        var report = _store.Sweep([]);
 
-            AssertHidden(retained);
-            Assert.False(Directory.Exists(Path.Combine(ws.Location.Value, ".git")));
-            Assert.True(File.Exists(Path.Combine(ws.Location.Value, WorkspaceRetention.HiddenGitName, "HEAD")));
-        }
-        finally
-        {
-            File.SetUnixFileMode(ws.Location.Value, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
+        Assert.Equal(0, report.WorkspacesArchived);
+        Assert.Equal(0, report.GitDirectoriesRemoved);
+        Assert.Empty(report.Failures);
     }
 
     [Fact]
-    [SupportedOSPlatform("linux")]
-    public async Task HasGitEntry_is_true_when_the_workspace_root_cannot_be_searched()
+    public void Git_directory_of_a_location_outside_the_workspaces_is_refused()
     {
-        var ws = await CreateWorkspace();
-        File.SetUnixFileMode(ws.Location.Value, UnixFileMode.None);
-        try
-        {
-            Assert.True(WorkspaceRetention.HasGitEntry(ws.Location.Value));
-        }
-        finally
-        {
-            File.SetUnixFileMode(ws.Location.Value, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-    }
+        var outside = new Workspace(
+            WorkspaceLocation.Parse(Path.Combine(_data.Path, "elsewhere", "r1")),
+            AgentBranch.Parse("agent/t1"),
+            CommitId.Parse(new string('a', 40)));
 
-    [Fact]
-    public void Retain_of_a_missing_directory_reports_Hidden()
-    {
-        var missing = Path.Combine(_data.Path, "workspaces", "never-created");
-        var workspace = new Workspace(
-            WorkspaceLocation.Parse(missing), AgentBranch.Parse("agent/t1"), CommitId.Parse(new string('a', 40)));
-
-        var retained = _store.Retain(workspace);
-
-        AssertHidden(retained);
-        Assert.Equal(missing, retained.Location.Value);
-        Assert.False(Path.Exists(missing));
+        Assert.Throws<UntrustedWorkspaceException>(() => _store.Release(outside));
+        Assert.Throws<UntrustedWorkspaceException>(() => _layout.GitDirFor(outside.Location));
     }
 
     [Fact]
@@ -304,5 +352,52 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         _store.Discard(ws);
 
         Assert.False(Directory.Exists(ws.Location.Value));
+    }
+
+    private sealed class FailingStream(Stream inner, int limit) : Stream
+    {
+        public override bool CanRead => false;
+
+        public override bool CanSeek => true;
+
+        public override bool CanWrite => true;
+
+        public override long Length => inner.Length;
+
+        public override long Position
+        {
+            get => inner.Position;
+            set => inner.Position = value;
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (inner.Position + buffer.Length > limit)
+            {
+                throw new IOException("No space left on device");
+            }
+
+            inner.Write(buffer);
+        }
+
+        public override void Flush() => inner.Flush();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
+
+        public override void SetLength(long value) => inner.SetLength(value);
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 }

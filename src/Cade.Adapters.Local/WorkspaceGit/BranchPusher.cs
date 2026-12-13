@@ -1,5 +1,6 @@
 using Cade.Application.Delivery;
 using Cade.Domain.Errors;
+using Cade.Domain.Repositories;
 using Cade.Domain.Workspaces;
 using LibGit2Sharp;
 using LibGit2Sharp.Handlers;
@@ -8,29 +9,34 @@ namespace Cade.Adapters.Local.WorkspaceGit;
 
 internal static class BranchPusher
 {
-    private const string SourceName = "workspace";
     private const string TargetName = "origin";
 
-    public static void Push(VerifiedWorkspaceRepository verified, Workspace workspace, RemoteTarget target, CancellationToken ct)
+    public static void Push(OwnedGitDirectory owned, Workspace workspace, CommitId commit, RemoteTarget target, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var refspec = $"+refs/heads/{workspace.Branch.Value}:refs/heads/{workspace.Branch.Value}";
-        var scratch = Directory.CreateTempSubdirectory("cade-push-");
+        var repo = owned.Repository;
+        var branchRef = "refs/heads/" + workspace.Branch.Value;
+        if (repo.Refs[branchRef]?.ResolveToDirectReference().TargetIdentifier != commit.Value)
+        {
+            throw new InvalidOperationException($"Branch '{workspace.Branch.Value}' is not at commit '{commit.Value}'.");
+        }
+
+        var refspec = $"+{branchRef}:{branchRef}";
+        if (repo.Network.Remotes[TargetName] is not null)
+        {
+            repo.Network.Remotes.Remove(TargetName);
+        }
+
+        var remote = repo.Network.Remotes.Add(TargetName, target.Url.Value);
+        var rejections = new List<string>();
+        var options = new PushOptions
+        {
+            CredentialsProvider = CredentialsFor(target.Credentials),
+            OnPushTransferProgress = (_, _, _) => !ct.IsCancellationRequested,
+            OnPushStatusError = error => rejections.Add($"{error.Reference}: {error.Message}")
+        };
         try
         {
-            Repository.Init(scratch.FullName, isBare: true);
-            using var repo = new Repository(scratch.FullName);
-            repo.Network.Remotes.Add(SourceName, workspace.Location.Value);
-            var fetchOptions = new FetchOptions { OnTransferProgress = _ => !ct.IsCancellationRequested };
-            Commands.Fetch(repo, SourceName, [refspec], fetchOptions, null);
-            var remote = repo.Network.Remotes.Add(TargetName, target.Url.Value);
-            var rejections = new List<string>();
-            var options = new PushOptions
-            {
-                CredentialsProvider = CredentialsFor(target.Credentials),
-                OnPushTransferProgress = (_, _, _) => !ct.IsCancellationRequested,
-                OnPushStatusError = error => rejections.Add($"{error.Reference}: {error.Message}")
-            };
             repo.Network.Push(remote, refspec, options);
             if (rejections.Count > 0)
             {
@@ -44,7 +50,7 @@ internal static class BranchPusher
         }
         finally
         {
-            scratch.Delete(recursive: true);
+            repo.Network.Remotes.Remove(TargetName);
         }
     }
 

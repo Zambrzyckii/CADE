@@ -1,12 +1,14 @@
 using Cade.Application.Ports;
 using Cade.Domain.Agents;
+using Cade.Domain.Secrets;
+using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Sandbox;
 
-public sealed class SandboxSession(ISandboxRuntime runtime, TimeProvider clock)
+public sealed class SandboxSession(ISandboxRuntime runtime, TimeProvider clock, ILogger<SandboxSession> logger)
 {
     public async Task<SandboxExit> RunAsync(
-        SandboxSpec spec, Func<OutputLine, ValueTask> onLine, TimeSpan timeout, CancellationToken ct)
+        SandboxSpec spec, Func<OutputLine, ValueTask> onLine, TimeSpan timeout, SecretSet secrets, CancellationToken ct)
     {
         using var timeoutSource = new CancellationTokenSource(timeout, clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutSource.Token);
@@ -39,10 +41,11 @@ public sealed class SandboxSession(ISandboxRuntime runtime, TimeProvider clock)
             {
                 await runtime.RemoveAsync(spec.Name, CancellationToken.None);
             }
-            catch when (failing)
+            catch (Exception exception) when (failing)
             {
                 // The exception that is already leaving must reach the caller. After a timeout the run returns
                 // normally, so a removal failure is not swallowed there.
+                Log.SandboxRemovalFailed(logger, spec.Name.Value, secrets.Redact(exception.Message));
             }
         }
 

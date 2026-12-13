@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using System.Text.Json;
 using Cade.Adapters.Local.Runs;
+using Cade.Application.Ports;
 using Cade.Application.Sandbox;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
@@ -11,30 +12,24 @@ namespace Cade.Tests.Application;
 [SupportedOSPlatform("linux")]
 public sealed class RunScenarioTests
 {
-    private static readonly Uri FirstPullRequest = new("https://example.invalid/pr/1");
-
     [Fact]
-    public async Task A_run_whose_agent_edits_the_readme_opens_a_pull_request_and_deletes_its_workspace()
+    public async Task A_run_whose_agent_edits_the_readme_commits_it_and_keeps_its_git_directory()
     {
         await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
 
         var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(RunOutcome.PullRequestOpened, run.Outcome);
-        Assert.Equal(FirstPullRequest, run.PullRequest);
+        Assert.Equal(RunOutcome.Committed, run.Outcome);
         Assert.Equal("update-readme-file-20261210080910", run.Record.RunId);
         Assert.Equal(WorkspaceState.Deleted, run.Workspace);
-        Assert.True(run.RemoteHasAgentBranch);
-        var draft = Assert.Single(scenario.Host.Created);
-        Assert.Equal(RunScenario.AgentBranchName, draft.Head.Value);
-        Assert.Equal("main", draft.Base.Value);
-        Assert.Equal(RunScenario.TaskTitle, draft.Title.Value);
-        Assert.Equal([RunScenario.GitHubToken], scenario.Host.CreateTokens);
+        Assert.False(scenario.GitDirectoriesAreEmpty);
+        Assert.False(run.RemoteHasAgentBranch);
+        Assert.Empty(scenario.Host.Created);
 
-        using (var remote = new Repository(scenario.Remote.Path))
+        using (var gitDirectory = new Repository(scenario.GitDirectoryOf(run.Record.RunId)))
         {
-            var commit = remote.Branches[RunScenario.AgentBranchName].Tip;
-            Assert.Equal(remote.Branches["main"].Tip.Sha, Assert.Single(commit.Parents).Sha);
+            var commit = gitDirectory.Branches[RunScenario.AgentBranchName].Tip;
+            Assert.Equal(run.Record.BaseCommit, Assert.Single(commit.Parents).Sha);
             Assert.Equal("Owner", commit.Author.Name);
             Assert.Equal("owner@example.invalid", commit.Author.Email);
             Assert.Equal(RunScenario.TaskTitle, commit.MessageShort);
@@ -63,7 +58,7 @@ public sealed class RunScenarioTests
     }
 
     [Fact]
-    public async Task A_run_whose_agent_fails_ends_with_AgentFailed_and_keeps_its_workspace_with_git_hidden()
+    public async Task A_run_whose_agent_fails_ends_with_AgentFailed_and_archives_its_workspace()
     {
         await using var scenario = RunScenario.InProcess().AgentFails();
 
@@ -71,7 +66,8 @@ public sealed class RunScenarioTests
 
         Assert.Equal(RunOutcome.AgentFailed, run.Outcome);
         Assert.Equal(1, run.Record.ExitCode);
-        Assert.Equal(WorkspaceState.KeptWithGitHidden, run.Workspace);
+        Assert.Equal(WorkspaceState.Archived, run.Workspace);
+        Assert.True(scenario.GitDirectoriesAreEmpty);
         Assert.Empty(scenario.Host.Created);
         Assert.False(run.RemoteHasAgentBranch);
     }
@@ -85,7 +81,7 @@ public sealed class RunScenarioTests
 
         Assert.Equal(RunOutcome.TimedOut, run.Outcome);
         Assert.Null(run.Record.ExitCode);
-        Assert.Equal(WorkspaceState.KeptWithGitHidden, run.Workspace);
+        Assert.Equal(WorkspaceState.Archived, run.Workspace);
         Assert.Equal([SandboxName.Prefix + run.Record.RunId], scenario.Sandbox!.Removed);
         Assert.Empty(scenario.Host.Created);
     }
@@ -101,22 +97,7 @@ public sealed class RunScenarioTests
         Assert.Equal("secret found in commit: CLAUDE_CODE_OAUTH_TOKEN", run.Record.Error);
         Assert.Empty(scenario.Host.Created);
         Assert.False(run.RemoteHasAgentBranch);
-        Assert.Equal(WorkspaceState.KeptWithGitHidden, run.Workspace);
-    }
-
-    [Fact]
-    public async Task A_run_for_a_branch_with_an_open_pull_request_reuses_it()
-    {
-        var open = new Uri("https://example.invalid/pr/42");
-        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme().PullRequestIsAlreadyOpen(open);
-
-        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
-
-        Assert.Equal(RunOutcome.PullRequestOpened, run.Outcome);
-        Assert.Equal(open, run.PullRequest);
-        Assert.Equal(open, run.Record.PullRequest);
-        Assert.Empty(scenario.Host.Created);
-        Assert.True(run.RemoteHasAgentBranch);
+        Assert.Equal(WorkspaceState.Archived, run.Workspace);
     }
 
     [Fact]
@@ -145,17 +126,30 @@ public sealed class RunScenarioTests
     }
 
     [Fact]
-    public async Task A_run_whose_workspace_cannot_be_hidden_records_why()
+    public async Task A_run_whose_workspace_cannot_be_archived_records_why()
     {
-        await using var scenario = RunScenario.InProcess().AgentCommitsTheClaudeToken().WorkspaceCannotBeHidden("disk says no");
+        await using var scenario = RunScenario.InProcess().AgentCommitsTheClaudeToken().WorkspaceCannotBeArchived("disk says no");
 
         var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.SecretDetected, run.Outcome);
         Assert.Equal(
-            "secret found in commit: CLAUDE_CODE_OAUTH_TOKEN. Also could not hide the workspace git directory: disk says no",
+            "secret found in commit: CLAUDE_CODE_OAUTH_TOKEN. Also could not archive the workspace: disk says no",
             run.Record.Error);
-        Assert.Equal(WorkspaceState.KeptWithGitPresent, run.Workspace);
+        Assert.Equal(WorkspaceState.StillOnDisk, run.Workspace);
+    }
+
+    [Fact]
+    public async Task A_run_whose_git_directory_cannot_be_deleted_keeps_its_outcome_and_records_why()
+    {
+        await using var scenario = RunScenario.InProcess().AgentChangesNothing().GitDirectoryCannotBeDeleted("device is busy");
+
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(RunOutcome.NoChanges, run.Outcome);
+        Assert.Equal("could not delete the git directory: device is busy", run.Record.Error);
+        Assert.Equal(WorkspaceState.Deleted, run.Workspace);
+        Assert.False(scenario.GitDirectoriesAreEmpty);
     }
 
     [Fact]
@@ -165,15 +159,13 @@ public sealed class RunScenarioTests
 
         var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(RunOutcome.PullRequestOpened, run.Outcome);
-        Assert.Equal(FirstPullRequest, run.PullRequest);
-        Assert.Equal(FirstPullRequest, run.Record.PullRequest);
+        Assert.Equal(RunOutcome.Committed, run.Outcome);
         Assert.Equal("could not delete the workspace: device is busy", run.Record.Error);
-        Assert.Equal(WorkspaceState.KeptWithGitHidden, run.Workspace);
+        Assert.Equal(WorkspaceState.Archived, run.Workspace);
     }
 
     [Fact]
-    public async Task A_cancelled_run_removes_its_sandbox_and_keeps_its_workspace_with_git_hidden()
+    public async Task A_cancelled_run_removes_its_sandbox_and_archives_its_workspace()
     {
         await using var scenario = RunScenario.InProcess().AgentNeverFinishes(timeoutSeconds: 60);
         using var cancellation = new CancellationTokenSource();
@@ -185,7 +177,7 @@ public sealed class RunScenarioTests
 
         Assert.Equal(RunOutcome.Cancelled, run.Outcome);
         Assert.Equal([SandboxName.Prefix + run.Record.RunId], scenario.Sandbox.Removed);
-        Assert.Equal(WorkspaceState.KeptWithGitHidden, run.Workspace);
+        Assert.Equal(WorkspaceState.Archived, run.Workspace);
         Assert.Empty(scenario.Host.Created);
     }
 
@@ -200,7 +192,7 @@ public sealed class RunScenarioTests
         Assert.Null(run.Record.Error);
         Assert.Empty(scenario.Sandbox!.Started);
         Assert.Empty(scenario.Sandbox.Removed);
-        Assert.Equal(WorkspaceState.KeptWithGitHidden, run.Workspace);
+        Assert.Equal(WorkspaceState.Archived, run.Workspace);
         Assert.Empty(scenario.Host.Created);
         Assert.False(run.RemoteHasAgentBranch);
     }
@@ -209,11 +201,31 @@ public sealed class RunScenarioTests
     public async Task A_cancel_exception_without_a_cancel_request_is_an_orchestrator_error()
     {
         var timeout = new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.");
-        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme().PullRequestLookupFails(timeout);
+        await using var scenario = RunScenario.InProcess().WithRuntime(new StartFailsRuntime(timeout));
 
         var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.OrchestratorError, run.Outcome);
         Assert.Contains(timeout.Message, run.Record.Error);
+    }
+
+    private sealed class StartFailsRuntime(Exception failure) : ISandboxRuntime
+    {
+        public string Name => "start-fails";
+
+        public Task<SandboxImage> ResolveImageAsync(ImageReference image, CancellationToken ct) =>
+            Task.FromResult(new SandboxImage(image, "sha256:start-fails"));
+
+        public Task StartAsync(SandboxSpec spec, CancellationToken ct) => Task.FromException(failure);
+
+        public IAsyncEnumerable<OutputLine> ReadOutputAsync(SandboxName name, CancellationToken ct) =>
+            throw new InvalidOperationException("The sandbox never started.");
+
+        public Task<long> WaitAsync(SandboxName name, CancellationToken ct) =>
+            throw new InvalidOperationException("The sandbox never started.");
+
+        public Task RemoveAsync(SandboxName name, CancellationToken ct) => Task.CompletedTask;
+
+        public Task<int> RemoveAllAsync(CancellationToken ct) => Task.FromResult(0);
     }
 }

@@ -68,6 +68,8 @@ public sealed class ScriptedSandboxRuntime(string scenario) : ISandboxRuntime
         return Task.CompletedTask;
     }
 
+    public Task<int> RemoveAllAsync(CancellationToken ct) => Task.FromResult(0);
+
     private IEnumerable<OutputLine> Output() =>
         scenario switch
         {

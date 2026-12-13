@@ -1,0 +1,286 @@
+# Task queue
+
+## Purpose
+
+The task queue is the part of CADE that decides which task a worker runs next, who holds it and what happens when the
+holder disappears. It is the port `ITaskQueue` in `src/Cade.Application/Ports/ITaskQueue.cs` and its Postgres
+implementation `PostgresTaskQueue` in `src/Cade.Adapters.Postgres/`. The queue also owns the rule that a task state
+change and its outbox actions are written together. This page describes the queue operations, the lease and its fence,
+and the repository lock that keeps two workers from fetching one mirror at once. The loops that call the queue are in
+[Worker](worker.md). Each slot claims and runs tasks, a keeper renews the lease, the reaper loop calls `ReapAsync` and the
+merge observer records the state of open pull requests.
+
+## How it works
+
+Every operation is a SQL statement or a short transaction in `PostgresTaskQueue`. The queue uses the clock of Postgres
+(`now()`) for leases, availability and backoff, never the clock of the application, so every worker agrees on one time.
+A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval`.
+
+| Operation | What it does |
+|---|---|
+| `EnqueueAsync` | inserts a task with its parent and dependencies |
+| `ClaimAsync` | takes the next claimable task and leases it |
+| `RenewAsync` | extends a lease |
+| `TransitionAsync` | moves a leased task to another state and writes outbox actions |
+| `RequeueAsync` | returns a leased task to the queue, or to `needs_human` at the attempt limit |
+| `ReapAsync` | takes back every task whose lease expired |
+| `RetryAsync` | moves a `needs_human` task back to `queued` |
+| `StateOfAsync` | reads the state of a task by its id |
+| `OpenDeliveriesAsync` | lists the tasks whose pull request is open |
+| `RecordPullRequestStateAsync` | records that a pull request was merged or closed |
+| `ParkBlockedTasksAsync` | moves every queued task with a closed dependency to `needs_human` |
+
+### Enqueue
+
+`EnqueueAsync` takes a `NewTask` with the source, the external id, the parsed `TaskSpec`, the repository, the base
+branch and the priority. It runs in one transaction.
+
+1. It inserts the row with `on conflict (source, external_id) do nothing returning id`. The `slug` column gets the task
+   id of the spec, and the `spec` column gets the whole task text.
+2. When the insert returned no id, the task already exists. The queue reads the existing row and returns its id and
+   state with `Created` false. It writes nothing and checks nothing else.
+3. Otherwise it resolves the parent and the dependencies by slug, checks the rules below, sets `parent_id` and inserts
+   one `task_dependencies` row per dependency.
+
+A rule that fails throws `InvalidInputException`, and the transaction rolls back, so no row stays behind.
+
+| Rule | Message |
+|---|---|
+| a dependency does not exist | `Task <id> depends on unknown task <dependency>.` |
+| the parent does not exist | `Task <id> has unknown parent <parent>.` |
+| a `feature` depends on no `spec` task | `Task <id> is a feature and must depend on a spec task.` |
+
+The last rule is the owner's decision that a feature reaches `main` only after its merged specification. The claim waits
+for the merge, so this check closes the rule at the door. Every way to enqueue goes through this method.
+
+### Claim
+
+`ClaimAsync` is one statement. It selects the best claimable task and marks it `running` in the same step.
+
+```sql
+update tasks
+set status = 'running', attempt = attempt + 1, lease_owner = @owner,
+    lease_expires_at = now() + @duration, status_reason = null, updated_at = now()
+where id = (
+    select t.id from tasks t
+    where t.status = 'queued' and t.available_at <= now()
+      and not exists (
+          select 1 from task_dependencies d join tasks p on p.id = d.depends_on_id
+          where d.task_id = t.id and p.merge_state is distinct from @merged)
+    order by t.priority desc, t.id
+    for update of t skip locked
+    limit 1)
+returning id, slug, repo, base_branch, spec, attempt
+```
+
+The order is the highest `priority` first, then the lowest `id`, which is the oldest task. A task is claimable when its
+state is `queued`, its `available_at` has passed and every task it depends on has `merge_state` `merged`. A dependency
+with no pull request yet has a null `merge_state`, and `is distinct from` counts null as not merged, so the task keeps
+waiting. A dependency that is delivered but whose pull request is still open blocks its dependents in the same way.
+`@merged` is the database name of `PullRequestStatus.Merged`, which `PullRequestStatusNames` gives.
+
+`for update of t skip locked` is what lets several workers claim at once. Each worker locks the row it picked, and a
+second worker skips a row that is locked and takes the next one. Without `skip locked` every concurrent claim would
+wait on the lock of the same best row. After the first commit, each waiting claim would recheck the row, find it no
+longer queued and lock the next candidate, so the claims would run one at a time.
+
+`returning` hands back the row, and the queue reads the spec through `TaskSpec.Parse`. A row that someone edited by hand
+still has to meet the rules of the task file. When it does not, `ClaimAsync` throws `InvalidInputException`, and the
+task stays `running` with its lease until `ReapAsync` takes it back after the lease expired.
+
+The result is a `Claim` that holds the `QueuedTask` and the `Lease`. The lease is the task id, the new attempt number
+and the owner.
+
+### Lease and fencing
+
+A lease says that one worker holds the task until `lease_expires_at`. `RenewAsync` moves that time forward by the given
+duration, so a holder that renews in time keeps the task for as long as it needs. A lease that nobody renews runs out,
+and `ReapAsync` then takes the task back.
+
+`attempt` grows on every claim and never shrinks. It is the fencing token. Every write by a worker carries the fence.
+
+```sql
+update tasks set ... , updated_at = now()
+where id = @taskId and attempt = @attempt and lease_owner = @owner and status = @from
+```
+
+`RenewAsync` matches any leased state in place of one, because a task may change from one leased state to another between
+two renewals. When the statement changes no row, the queue throws `LeaseLostException` with the lease. It is an
+expected race and not an error for an operator, so it is not a `CadeException`.
+
+```mermaid
+sequenceDiagram
+    participant A as Worker A
+    participant Q as Queue (Postgres)
+    participant B as Worker B
+    A->>Q: ClaimAsync (attempt 1, owner A)
+    Note over A: pauses past its lease
+    Note over Q: lease expired, ReapAsync queued the task again
+    B->>Q: ClaimAsync (attempt 2, owner B)
+    A->>Q: TransitionAsync with attempt 1 and owner A
+    Q-->>A: no row matches, LeaseLostException, no outbox row written
+    B->>Q: TransitionAsync with attempt 2 and owner B
+    Q-->>B: row updated, actions written
+```
+
+Worker A resumes after its lease ended and another worker took the task. Its attempt and owner no longer match, so its
+write changes nothing, and it writes no outbox action either.
+
+### Transitions and the outbox
+
+`TransitionAsync` first calls `TaskTransitions.Ensure`, so a pair outside the table throws `InvalidOperationException`
+before the database is touched, see [Task states](task-states.md). Then it opens one transaction on one connection.
+
+1. It runs the fenced update. The new state is stored together with `status_reason`, and a null reason clears the old
+   one. When the new state is not leased, `lease_owner` and `lease_expires_at` are cleared. A move between leased states
+   keeps the lease.
+2. When no row matched, it throws `LeaseLostException`, and no action has been written.
+3. For each `NewOutboxAction` it serialises the payload through `OutboxPayloadCodec` and inserts one `outbox_actions`
+   row. The `seq` is the highest `seq` of the task plus one, so the actions of a task keep the order in which they were
+   given. The key is `OutboxKeys.For` of the task id, the attempt, the type and the purpose. The insert ends with
+   `on conflict (idempotency_key) do nothing`, so the same action is never written twice.
+4. It commits.
+
+The actions share the transaction of the state change on purpose. A crash before the commit leaves the old state and no
+action, and a crash after it leaves the new state and every action. The queue cannot end with a state change whose push
+was lost, or a push that belongs to a state the task never reached. A payload that cannot be serialised throws after the
+update ran, and the rollback undoes the update, so the task keeps its old state. No database transaction crosses a
+port. The adapter owns the transaction, and the port only states the guarantee, see [Outbox](outbox.md).
+
+### Requeue and the attempt limit
+
+`RequeueAsync` returns a leased task to the queue. It is fenced like every worker write, and it checks both `from` to `queued` and `from` to `needs_human` against the transition table.
+
+| Situation | New state | `status_reason` | `available_at` |
+|---|---|---|---|
+| `attempt` is below `max_attempt` | `queued` | the given reason | `now()` plus the delay |
+| `attempt` has reached `max_attempt` | `needs_human` | the reason plus `, no attempts left` | unchanged |
+
+Both cases clear the lease. The method returns the new state. `max_attempt` is 3 for a new task, so a task that is
+requeued after every claim goes to `needs_human` at its third attempt.
+
+### Reaper
+
+`ReapAsync` looks at every task in a leased state whose `lease_expires_at` is in the past. It applies the same limit as
+`RequeueAsync` without the fence, because the owner is gone. Below the limit the task becomes `queued` with the reason
+`lease expired` and `available_at` set to now. At the limit it becomes `needs_human` with
+`lease expired, no attempts left`. `attempt` is unchanged and the lease is cleared. The method returns one `ReapedTask`
+per task, with the id and the new state.
+
+The statement is one `update`, so two callers at once do not take the same task twice. The second waits for the row
+lock, then finds the lease cleared and skips the row. The reaper writes no outbox action.
+
+### Retry
+
+`RetryAsync` takes a task id and acts only on a task in `needs_human`. It sets the state to `queued`, clears
+`status_reason`, sets `available_at` to now and sets `max_attempt` to `attempt` plus 3. `attempt` stays where it is, so
+idempotency keys of the new attempts never collide with the old ones, and the task still gets three fresh attempts. The
+`RetryResult` says whether the task was requeued and what state it is in, and the state is null when no task has the
+id. A task in any other state is left unchanged. The command `cade retry` calls it and turns the result into its three
+answers, see [Setup](../operations/setup.md#retry-a-task).
+
+### Dependencies and merges
+
+A task waits until every task it depends on is merged. The merge observer reads the pull requests from GitHub and
+records what it finds through three queue operations, see [Worker](worker.md#merge-observer).
+
+`OpenDeliveriesAsync` returns one `OpenDelivery` for each task whose `merge_state` is `open`, oldest first. The outbox
+sets that state when it opens the pull request, see [Outbox](outbox.md). An `OpenDelivery` holds the row id, the task
+id, the repository, the pull request number and `pushed_sha`, which is the last commit CADE pushed.
+
+`RecordPullRequestStateAsync` takes the row id and a `PullRequestState`, which holds the status, the head commit that
+GitHub reports and the time of the change. It runs in one transaction.
+
+1. A state of `Open` returns an empty list and writes nothing.
+2. It updates the task only where `merge_state` is still `open`. The update sets `merge_state` to `merged` or `closed`,
+   `merged_sha` to the head commit when the pull request was merged, and `merge_changed_at` to the time GitHub reports,
+   or to `now()` when GitHub reports none. A task that is no longer open matches no row, and the method returns an empty
+   list. The first recorded state therefore stands, and recording a state twice, or a second observer recording the
+   same one, changes nothing the second time.
+3. Every decision of the task with the action `merge` and no verdict gets its verdict and `decided_at` set to `now()`.
+
+   | Pull request | Verdict |
+   |---|---|
+   | merged, and the head equals `pushed_sha` | `merged_as_is` |
+   | merged, and the head differs from `pushed_sha` | `merged_after_changes` |
+   | closed without a merge | `closed` |
+
+4. For a closed pull request, every task in `queued` that depends on this one goes to `needs_human` with the reason
+   `dependency <task id> was closed without merge`. The method returns the ids of those tasks.
+
+The verdict compares the head with `pushed_sha` because the owner may push commits to the branch before the merge, and
+GitHub refuses an approval from the author of the pull request. The factory acts with the owner's token, so review
+states carry no signal. The state of the task itself stays `delivered`. Only `merge_state` changes.
+
+A merge needs no further write for its dependents. `ClaimAsync` reads `merge_state` of the dependencies, so the next
+claim after the merge can take a dependent. A close is different, because a dependent can never become claimable, and
+the owner must hear of it. Step 4 above does that only for the tasks that are `queued` at the moment of the close. It
+misses a dependent that `cade retry` queues again later, and a task that is enqueued after the close and names the closed
+task. Both would wait in `queued` with no reason, because `ClaimAsync` skips them.
+
+`ParkBlockedTasksAsync` closes that gap. The merge observer calls it on every pass, also when no delivery is open. In one
+statement it moves every `queued` task that has a dependency with `merge_state` `closed` to `needs_human`, with the
+reason `dependency <task id> was closed without merge` naming one such dependency. `TaskTransitions.Ensure` checks the move
+first. The method returns one `BlockedTask` for each moved task, with the task and the dependency. A retried dependent is
+therefore back in `needs_human` at the next pass, within `MergePollSeconds`.
+
+Only the direct dependents move. A task that depends on a moved task stays `queued`, because the moved task has no
+`merge_state` of `closed`, and `ClaimAsync` skips it because its dependency is not merged. A dependent that is not `queued`
+is left alone. A pull request that is reopened after its close was recorded is not observed again, because
+`OpenDeliveriesAsync` reads only tasks whose `merge_state` is `open` and a recorded state is never overwritten.
+
+### Mirror lock
+
+Two workers that clone the same repository would fetch into the same mirror at once. `IRepositoryLock` in
+`src/Cade.Application/Ports/IRepositoryLock.cs` prevents that. `AcquireAsync` waits until the repository is free and
+returns a handle. The lock is held until the handle is disposed.
+
+`PostgresRepositoryLock` takes a connection of its own from the data source and runs
+
+```sql
+select pg_advisory_lock(hashtextextended('mirror:' || @repo, 0))
+```
+
+An advisory lock belongs to the connection, and the number comes from a hash of the repository name, so each repository
+has its own lock and different repositories never wait for each other. Disposing the handle runs `pg_advisory_unlock`
+and returns the connection. A holder that crashes loses its connection, and Postgres then releases the lock, so no lock
+outlives its process. The cancellation token cancels the waiting statement, so a waiter can give up.
+
+`MirrorLockedWorkspaceStore` in `src/Cade.Application/Workspaces/` is a decorator of `IWorkspaceStore`. Its
+`CreateAsync` holds the lock of `request.Repository` around the inner `CreateAsync`, which contains the mirror fetch,
+and releases it when the inner call returns or throws. `Retain`, `Discard`, `Release` and `Sweep` pass straight through.
+
+`AddMirrorLock` in `ApplicationServiceCollectionExtensions` registers the decorator. It uses
+`DecorationExtensions.Decorate`, which replaces the last registration of a service with a singleton that builds the
+inner service the way the replaced registration said, from its implementation type, its factory or its instance, and
+passes it to the decorator function. It throws `InvalidOperationException` with
+`<service> must be registered before it is decorated.` when no registration exists. `AddMirrorLock` therefore has to run
+after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be registered when the store is first resolved.
+`AddPostgres` registers `ITaskQueue` and `IRepositoryLock` as singletons.
+
+## Failure modes
+
+| Situation | What happens |
+|---|---|
+| A worker writes after its lease was taken over | `LeaseLostException`, nothing is written |
+| A worker writes from a state the task has left | The state in the fence does not match, so `LeaseLostException` |
+| A transition outside the table | `InvalidOperationException` from `TaskTransitions.Ensure`, nothing is written |
+| An outbox payload is not one of the four payload records | `InvalidOperationException` from `OutboxPayloadCodec`, and the state change rolls back with it |
+| A dependency or the parent does not exist | `InvalidInputException`, nothing is inserted |
+| A pull request state is recorded for a task that is no longer `open` | Nothing is written and the result is an empty list, so the first recorded state stands |
+| The id of a new task is already used by a task with another source or external id | The Postgres unique violation on `slug` reaches the caller as `PostgresException`. The queue does not translate it |
+| The spec of a queued row no longer parses | `ClaimAsync` throws `InvalidInputException` after the row was marked `running`, and the row stays `running` until `ReapAsync` takes it back after the lease expired |
+| The database is not reachable | Npgsql throws `NpgsqlException` and the operation does nothing |
+
+## Tests
+
+| Class | What it covers |
+|---|---|
+| `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the reaper, retry and the database accepting every state name |
+| `MergeStateTests` | a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one that sends its queued dependents to `needs_human`, a retried dependent and a task enqueued after the close that `ParkBlockedTasksAsync` sends to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, and the list of open deliveries |
+| `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |
+| `MirrorLockedWorkspaceStoreTests` | `CreateAsync` runs inside the lock, the lock is released when it throws, and `Retain`, `Discard`, `Release` and `Sweep` skip the lock |
+| `DecorationExtensionsTests` | a decorator over a type registration and over a factory registration, and the error for a missing registration |
+| `NamesTests` | the round trip and the spelling of `TaskSourceNames` and `PullRequestStatusNames` next to the other name maps |
+
+The first three classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md).

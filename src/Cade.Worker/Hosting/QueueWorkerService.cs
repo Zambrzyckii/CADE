@@ -1,0 +1,29 @@
+using Cade.Application.Queue;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+
+namespace Cade.Worker.Hosting;
+
+internal sealed class QueueWorkerService(
+    StartupSweep sweep, QueueWorker worker, IOptions<QueueOptions> options, WorkerFailure failure) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await sweep.RunAsync(stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception exception)
+        {
+            failure.Record(exception);
+            return;
+        }
+
+        await Task.WhenAll(
+            Enumerable.Range(1, options.Value.Concurrency).Select(slot => worker.RunSlotAsync(slot, stoppingToken)));
+    }
+}

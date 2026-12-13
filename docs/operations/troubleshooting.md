@@ -11,8 +11,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 |---|---|
 | Sandbox image | 6 |
 | Network and proxy | 6 |
-| Git and delivery | 12 |
-| Configuration and tests | 4 |
+| Git and delivery | 14 |
+| Configuration and tests | 5 |
 | Real runs | 6 |
 
 ## Sandbox image
@@ -99,7 +99,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: `blocked https://example.com (no proxy)` fails at name resolution, so it says nothing about routes.
 - Fix: `scripts/check-egress.sh` has a second probe, `blocked https://1.1.1.1 (no proxy)`, a literal IP address that
-  needs no DNS. The expected output is six lines.
+  needs no DNS. The expected output is seven lines, with the database row at the end.
 
 ### `squid -k parse` exits with 127
 
@@ -128,9 +128,9 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 ### libgit2 rejects a path as the remote of a fetch
 
 - Symptom: `Commands.Fetch` documents a remote name or URL, but it rejects a filesystem path as a name.
-- Fix: `BranchPusher` adds a remote named `workspace` that points at the workspace in a temporary bare repository and
-  fetches from that name (`src/Cade.Adapters.Local/WorkspaceGit/BranchPusher.cs`). The push never goes through the workspace's
-  own repository. See [Git delivery](../architecture/git-delivery.md).
+- Fix: `OwnedGitDirectory.Create` adds a temporary remote named `mirror` that points at `file://<mirror>` in the
+  orchestrator's git directory and fetches from that name (`src/Cade.Adapters.Local/WorkspaceGit/OwnedGitDirectory.cs`).
+  The push never goes through the workspace's own repository. See [Git delivery](../architecture/git-delivery.md).
 
 ### libgit2 cannot push to a non-bare repository
 
@@ -139,28 +139,28 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   (`tests/Cade.Tests/Support/RunScenario.cs`), pushes the seed repository's `main` into it and gives its path to
   `FakeRepositoryHost`, which returns it as the clone URL and the push target.
 
-### The verified opening accepted a `.git` that points to another repository
+### A check of the agent's `.git` could miss a way to redirect git
 
-- Symptom: found in review. A `.git/commondir` file naming another repository, or a `.git/objects` link to another
-  repository's objects, was accepted.
-- Fix: `WorkspaceGitVerifier.Verify` also rejects any `commondir` entry and any symbolic link anywhere under the
-  workspace's `.git` (`src/Cade.Adapters.Local/WorkspaceGit/WorkspaceGitVerifier.cs`). The rows `commondir` and
-  `symlink_inside_git` of `Every_member_rejects_an_untrusted_git_directory` cover them.
-  Stage 1 may replace these checks.
+- Symptom: found in review. A list of checks on the workspace's `.git` accepted a `.git/commondir` file naming another
+  repository and a `.git/objects` link to another repository's objects, and each new check left room for the next
+  trick.
+- Fix: nothing opens the workspace's `.git` any more. `OwnedGitDirectory` opens the orchestrator's own git directory
+  `<DataRoot>/gitdirs/<runId>.git`, and the commit takes only the files of the workspace, with every `.git` path and every
+  nested repository left out (`src/Cade.Adapters.Local/WorkspaceGit/WorkspaceCommitter.cs`). The six violations of
+  `Agent_git_tampering_never_reaches_the_commit_or_the_push` leave the commit, the scan and the push unchanged.
 
-### Git in a kept workspace runs the agent's configuration
+### Git in an archived workspace runs the agent's configuration
 
 - Symptom: none yet, and the point is to keep it that way. A failed run keeps its workspace, and the agent wrote the
-  `.git/config` there. A `git status`, a git-aware shell prompt or an IDE opened in that directory would run its
+  `.git/config` there. A `git status`, a git-aware shell prompt or an IDE opened in an extracted copy would run its
   `core.fsmonitor`, `core.pager` or a hook as you, where the secrets file is readable.
-- Fix: `RunFinalizer` calls `IWorkspaceStore.Retain` for every kept workspace, which renames the top-level `.git` entry
-  (a directory, a file or a symlink, and it never follows a link) to `.git.untrusted`. That removes only the most
-  obvious trigger. The agent can plant a bare repository layout (`HEAD`, `objects/`, `refs/`, `config`) at the
-  workspace root or in any folder, and host git reads its config. The protection is the rule never to run git or
-  open a git-aware tool anywhere in a kept workspace, and to delete the workspace after you looked at it. If the
-  rename fails, the outcome stays, the message is added to `error` of `record.json` and `RunOnceCommand` prints a warning
-  on stderr with the workspace path. Tests `Failed_agent_keeps_workspace_and_records_AgentFailed`,
-  `Commit_with_a_secret_is_not_pushed` and the `HideAgentGit_*` tests.
+- Fix: `RunFinalizer` calls `IWorkspaceStore.Retain` for every kept workspace. It writes the folder to
+  `<DataRoot>/kept/<runId>.tar` without following links and deletes the folder, so nothing sits on disk where a tool could
+  discover it. The rule is never to run git or open a git-aware tool in an extracted archive, and to delete the
+  extracted copy after you looked at it. If the archive fails, the outcome stays, the folder stays, the message is added
+  to `error` of `record.json` as `could not archive the workspace: <message>`, and the folder must be treated the same
+  way. Tests `Failed_agent_keeps_workspace_and_records_AgentFailed`, `Commit_with_a_secret_is_not_pushed` and the
+  `Retain_*` and `Archive_*` tests.
 
 ### An agent-written `MERGE_HEAD` adds a second parent to the commit
 
@@ -168,7 +168,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   forged parent.
 - Fix: `WorkspaceCommitter` builds the tree from the index and the commit with
   `repo.ObjectDatabase.CreateCommit(..., [baseCommit], ...)` (`WorkspaceCommitter.CommitAll`), so
-  the only parent is the base commit. Test `Merge_head_written_by_the_agent_adds_no_parent`.
+  the only parent is the base commit, and it reads no state from the agent's `.git`. Test
+  `Agent_merge_state_adds_no_parent`.
 
 ### A push rejected by the remote returns normally
 
@@ -185,80 +186,138 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   one and the pusher is never asked to push it. Test `Non_agent_branches_are_rejected`
   (`tests/Cade.Tests/Domain/AgentBranchTests.cs`).
 
-### The run ends with an untrusted workspace message
+### The run ends with an untrusted workspace or git entry message
 
-- Symptom: the outcome is `OrchestratorError` and `Error` of `record.json` holds one of these messages. `'<path>' is not
-  a real directory.`, `The workspace repository declares alternate object stores.`, `The workspace repository names a
-  common directory.`, `'<path>' is a symbolic link inside the workspace's .git.` or `The workspace repository does not
-  resolve to its own directory.`
-- Cause: the agent changed the workspace's `.git`, and `VerifiedWorkspaceRepository.Open` threw
-  `UntrustedWorkspaceException`. The last message also appears when `core.worktree` points elsewhere. Nothing was
+- Symptom: the outcome is `OrchestratorError` and `Error` of `record.json` holds one of these messages. `'<path>' is
+  not a direct child of '<DataRoot>/workspaces'.` or `The index holds the git entry '<path>', so no commit is made.`
+- Cause: the first message means a workspace location was not a folder directly under `<DataRoot>/workspaces/`, and
+  `StorageLayout.GitDirFor` threw `UntrustedWorkspaceException`. The second means the base commit holds a gitlink, which
+  is a submodule, or a path with a `.git` segment, and `WorkspaceCommitter` refused to commit on top of it. Nothing was
   committed, scanned or pushed.
-- Fix: none is needed for the run, because refusing is the intended result. The workspace is kept with `.git` renamed
-  to `.git.untrusted`. Read its files without running git and delete it afterwards. See
-  [Git delivery](../architecture/git-delivery.md).
+- Fix: for the first, find why the location differs from `StorageLayout.WorkspaceFor(run)`. For the second, the
+  repository needs a base commit without submodules. See [Git delivery](../architecture/git-delivery.md).
 
-### The run ends with a rejected push message
+### A push is rejected by the remote
 
-- Symptom: the outcome is `OrchestratorError` and `Error` of `record.json` starts with `The remote rejected the push (`,
-  followed by each refused reference and the remote's message.
+- Symptom: the `last_error` of the `push_branch` row in `outbox_actions` starts with `The remote rejected the push (`,
+  followed by each refused reference and the remote's message. The action stays `pending` and is tried again after a
+  backoff. After the fifth failure the action is `failed` and the pull request action of that attempt is `skipped`.
 - Cause: the remote refused the ref and `BranchPusher` threw `PushRejectedException`. One cause is a
   `refs/heads/agent/<task id>.lock` file in the remote. The pull request was not requested.
-- Fix: remove the cause on the remote and run the task again. A rerun force pushes the same branch. The workspace is kept.
+- Fix: remove the cause on the remote. The dispatcher retries the push with backoff, and a push is a force push of one
+  fixed commit, so a retry that succeeds leaves the same branch. See the entry on a failed outbox action below.
 
 ### The run ends with a secret found message
 
-- Symptom: the outcome is `SecretDetected`, the command exits with 1 and `Error` of `record.json` is `secret found in
-  commit: <label>`. The label is the name of a secret key such as `CLAUDE_CODE_OAUTH_TOKEN`, or `sk-ant- pattern`. Nothing
-  was pushed and no pull request exists.
+- Symptom: the outcome is `SecretDetected`, `Error` of `record.json` is `secret found in commit: <label>` and the task is
+  in `needs_human` with the same text as its `status_reason`. The label is the name of a secret key such as
+  `CLAUDE_CODE_OAUTH_TOKEN`, or `sk-ant- pattern`. Nothing was pushed and no pull request exists.
 - Cause: `ScanCommitStep` found the value of a loaded secret, or the text `sk-ant-`, in the content or in a path of
   the single commit the worker made from the workspace.
-- Fix: none is needed for the run, because refusing is the intended result. The workspace is kept with `.git` renamed
-  to `.git.untrusted`. Read its files without running git, find what made the agent write the value, and run the task
-  again. The record names the label and never the value.
+- Fix: none is needed for the run, because refusing is the intended result. The workspace is archived to
+  `<DataRoot>/kept/<runId>.tar`. Read its files without running git, find what made the agent write the value, and run
+  the task again with `cade retry`. The record names the label and never the value.
 
 ### The run ends with Cancelled
 
-- Symptom: the outcome is `Cancelled`, the command exits with 1 and `error` of `record.json` is `null`. The container
-  `cade-run-<runId>` is gone and the workspace is kept with `.git` renamed to `.git.untrusted`.
-- Cause: Ctrl+C, SIGTERM or SIGQUIT reached the worker, and `ConsoleLifetime` cancelled the token of the run. No step
-  starts after the cancel, and the agent stops. The mirror fetch, the clone and the push observe the cancel while
-  data is transferred, and each checks it before it starts. A cancel that arrives while the command still checks its
-  input (the image id) exits with 3 and writes no record instead.
-- Fix: none is needed for the run. Run the task again when you want it. A run that was stopped while it waited for
-  GitHub to answer the pull request request has already pushed the `agent/` branch, and a pull request may exist.
+- Symptom: the outcome is `Cancelled`, `error` of `record.json` is `null` and the task is back in `queued` with the reason
+  `attempt cancelled`. The container `cade-run-<runId>` is gone and the workspace is archived to
+  `<DataRoot>/kept/<runId>.tar`.
+- Cause: Ctrl+C, SIGTERM or SIGQUIT reached the worker, and `ConsoleLifetime` cancelled the token of the attempt. No step
+  starts after the cancel, and the agent stops. The mirror fetch and the clone observe the cancel while
+  data is transferred, and each checks it before it starts. A cancel before the run id exists leaves no record, and the
+  task is queued again the same way.
+- A stop counts as an attempt, because the claim raised the attempt count before the stop. Three stops during runs leave
+  the task in `needs_human` with the reason `attempt cancelled, no attempts left`, and `cade retry` grants three more.
+- Fix: none is needed for the run. The next worker claims the task again.
 - A worker that a script starts in the background with `cmd &` ignores SIGINT and SIGQUIT, because a non-interactive
   shell starts such a command with both signals ignored. Stop that worker with SIGTERM (`kill <pid>`) to get the
-  `Cancelled` record. SIGKILL leaves the container running, so remove it with `docker rm -f cade-run-<runId>`.
+  `Cancelled` record. SIGKILL leaves the container running until the next worker starts, see
+  [the startup sweep](#what-the-startup-sweep-cleans-up-after-a-crash).
 
-### `run-once` exits with 3 after a pull request was opened
+### A task is in `needs_human` because the run record was not saved
 
-- Symptom: exit code 3 and a message on stderr, but a pull request exists and `record.json` is missing.
-- Cause: exit 3 covers two cases, an input check that failed before anything ran and a failed write of the record
-  after the run (`IRunRecordStore.SaveAsync`), so a container may have run.
-- Fix: read the message on stderr. For a failed record write, look at GitHub for the pull request and check that the
-  data root is writable. The workspace is gone after a pull request, because `RunFinalizer` deletes it before
-  `IRunRecordStore.SaveAsync` runs, unless the delete failed. `transcript.jsonl` and `stderr.log` were written during
-  the run, so `<DataRoot>/runs/<runId>/` may still hold them. Only a run that kept its workspace (`AgentFailed`,
-  `TimedOut`, `OrchestratorError`, `SecretDetected` or `Cancelled`, or a run whose delete failed) has a directory left in
-  `<DataRoot>/workspaces/<runId>/`. The exit codes are in [Setup](setup.md#run-one-task).
+- Symptom: the task is in `needs_human` and `tasks.status_reason` reads `could not save the run record: <message>`.
+  There is no row in `runs`, and `record.json` exists unless the write of the file itself failed.
+- Cause: the failed write of the record after the run (`IRunRecordStore.SaveAsync`). `PostgresRunRecordStore` writes
+  `record.json` first and the `runs` row second. A container may have run.
+  `RunFinalizer` caught the exception, and `ImplementOutcomes` sends a report without a record location to `needs_human`.
+- Fix: check that the data root is writable and that the database is up. A `Committed` run has no workspace, because
+  `RunFinalizer` deletes it before `IRunRecordStore.SaveAsync` runs, unless the delete failed, and the pipeline releases
+  its git directory. `transcript.jsonl` and `stderr.log` were written during the run, so `<DataRoot>/runs/<runId>/` may still
+  hold them. Only a run that kept its workspace (`AgentFailed`, `TimedOut`, `OrchestratorError`, `SecretDetected` or
+  `Cancelled`, or a run whose delete failed) has an archive in `<DataRoot>/kept/<runId>.tar`. Then run `cade retry` for the
+  task. The states are in [Task states](../architecture/task-states.md).
+
+### What the startup sweep cleans up after a crash
+
+- Symptom: after `kill -9` or a power loss, a container labelled `cade.role=sandbox` still runs, a folder is left in
+  `<DataRoot>/workspaces/`, and a task is in `running` with a lease that has not expired yet. The next `cade worker` logs
+  `Startup sweep removed <n> sandboxes, archived <n> workspaces and removed <n> git directories`.
+- Cause: a worker that is killed cannot hand its tasks back or remove its sandbox. The reaper of a later worker takes the
+  task back when the lease runs out, which takes 60 seconds by default. The sweep runs before any slot claims a task and assumes that
+  no other worker runs on the host.
+- Fix: none is needed. The sweep removes every container with the label `cade.role=sandbox`, archives every folder in
+  `<DataRoot>/workspaces/` to `<DataRoot>/kept/<folder>.tar`, and deletes every git directory under `<DataRoot>/gitdirs/`
+  except those that a `push_branch` action of a `delivering` or `needs_human` task still needs. It touches no container
+  without the label. A workspace folder or git directory that cannot be archived or deleted is a warning that names it, and
+  the sweep goes on. A sandbox that cannot be removed fails the sweep, and so does a Docker daemon that is down. The worker
+  then prints the message of the error, logs its stack trace and exits with 3, and a `CadeException` prints only its message.
+  Postgres that is down fails earlier, in the migration that runs before the host starts. Npgsql's error is not a
+  `CadeException`, so the worker prints its message, logs the stack trace and exits with 3. See
+  [Worker](../architecture/worker.md#startup-sweep).
+
+### A task is in `needs_human` after a failed outbox action
+
+- Symptom: the task is in `needs_human` and `tasks.status_reason` reads `outbox action <key name> failed: <error>`, for
+  example `outbox action push_branch failed: <message>`. In `outbox_actions` the action is `failed` with the same error
+  in `last_error`, and the later actions of that attempt are `skipped`.
+- Cause: a handler failed five times with backoffs of 10, 20, 40 and 80 seconds, or no handler exists for the type
+  (`no handler for <key name>`), or the payload could not be read (`could not read the payload: <message>`). The
+  dispatcher replaces every loaded secret in the message with `***` before it is stored.
+- Fix: read the rows of the task with `select seq, type, status, attempts, last_error from outbox_actions where task_id =
+  <id> order by seq`, and remove the cause. `cade retry <task>` moves a `needs_human` task back to `queued`, see
+  [Setup](setup.md#retry-a-task). The failed rows stay as history. The git directory of the push is `<DataRoot>/gitdirs/<workspace folder>.git`,
+  where the folder is the last part of the `workspace` in the payload of the push action. It stays on disk until a
+  task is `delivered`, because the dispatcher releases it only then, and `IOutboxStore.WorkspacesInUseAsync` lists it for
+  the startup sweep of the worker, which must keep it. See [Outbox](../architecture/outbox.md#retries-and-failure).
 
 ## Configuration and tests
 
-### `run-once` exits with 3 before anything runs
+### A command exits with 3 before anything runs
 
-- Symptom: exit code 3, a message on stderr and no container, run directory or record.
+- Symptom: exit code 3, a message on stderr and no container, run directory or record. An error that the operator can fix
+  prints one line and no stack trace.
 - Cause: an input check failed, and the message names the cause. A configuration problem is found first, before the
-  command reads the task file. A retired flat key such as `Cade__MaxBudgetUsd` prints the new name
+  command reads the task file. Every retired flat key such as `Cade__MaxBudgetUsd` prints its own line with the new name
   `Cade__Agent__MaxBudgetUsd`. A bad value prints the key and the rule, for example `Cade:Agent:MaxTurns must be at
-  least 1.`. A malformed or unreadable `appsettings.json` prints its path. An invalid task file, repository name, base
-  branch or secrets file gives the same symptom. So does a harness that cannot be read, which means a missing prompt
-  template or project `CLAUDE.md`, a harness folder that is not inside a git repository, a repository with no
-  commits, or a harness folder that is not committed at `HEAD`. A missing git `user.name` or `user.email` and Docker
-  not naming the image give it too.
+  least 1.`, and a value of the wrong type prints `Failed to convert configuration value ...`. A malformed or unreadable
+  `appsettings.json` prints its path. For `cade enqueue`, an invalid task file, a task file that does not exist or cannot
+  be read (`Task file '<path>' does not exist.`), an invalid repository name or base branch, and a harness that
+  cannot be read give the same symptom. The harness check means a missing prompt template or project `CLAUDE.md`. An
+  unknown dependency and a `feature` task without a `spec` dependency are refused by the queue and print the same way.
+  A database password file that does not exist (`Secrets file '<path>' does not exist.`), is unreadable (`Secrets file
+  '<path>' cannot be read: <message>.`) or is open to the group or others stops every command that opens the database. A missing secrets file, a missing git `user.name` or
+  `user.email` and a sandbox image that is not built (`Sandbox image '<reference>' is not built. Run
+  scripts/build-sandbox-image.sh.`) do not stop a command. They fail the preparation of an attempt, so the task is queued
+  again after 60 seconds with `orchestrator error before the agent: <message>` as its reason.
 - Fix: rename the variable or correct the value, or fix the input that the message names. The keys and rules are in
   [Configuration](configuration.md#validation), and the retired keys are in
   [Configuration](configuration.md#retired-keys).
+
+### A changed password file does not change the database
+
+- Symptom: after `postgres.env` was edited or replaced, every connection fails with SQL state `28P01`,
+  `password authentication failed`, and `scripts/preflight.sh` still prints `ok postgres env key`.
+- Cause: the Postgres image reads `POSTGRES_PASSWORD` only when it creates the data directory in the volume
+  `cade-pgdata`. A volume that exists keeps the password it was created with, and the preflight checks the file, not
+  the database.
+- Fix: put the old password back in the file, or give the database the new one. To keep the data, run
+  `docker exec -it cade-postgres psql -U cade -d cade`, type `\password cade` and enter the password from the file at the
+  prompt. The local socket in the container needs no password, and nothing reaches the command line. To drop the data,
+  run `docker rm -f cade-postgres` and `docker volume rm cade-pgdata`, then `docker compose -f deploy/compose.yaml up -d --wait`
+  creates the database again with the file's password. Do not use `docker compose down -v` for this, because it also
+  deletes the proxy log volume.
 
 ### Test and git output is in Polish
 

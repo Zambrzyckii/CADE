@@ -1,3 +1,3 @@
 namespace Cade.Worker.CommandLine;
 
-internal sealed record CommandLineInput(RunOnceArguments? Arguments, string? ConfigurationError);
+internal sealed record CommandLineInput(CommandArguments? Arguments, string? ConfigurationError);

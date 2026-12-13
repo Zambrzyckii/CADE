@@ -22,14 +22,28 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Sandbox:Cpus` | `2` | The CPU limit of the sandbox container |
 | `Cade:Docker:Network` | `cade-sandbox` | The Docker network the sandbox joins, see [Egress proxy](../architecture/egress-proxy.md) |
 | `Cade:Docker:ProxyUrl` | `http://cade-proxy:3128` | The proxy the sandbox uses for outbound traffic |
-| `Cade:Storage:DataRoot` | empty | The folder for mirrors, workspaces and runs. Empty means the default below |
+| `Cade:Storage:DataRoot` | empty | The folder for mirrors, workspaces, git directories, archives and runs. Empty means the default below |
 | `Cade:Storage:SecretsFile` | empty | The path of the secrets file. Empty means the default below |
+| `Cade:Storage:PostgresEnvFile` | empty | The path of the database password file. Empty means the default below |
 | `Cade:Harness:Path` | `harness` | The harness folder that is mounted into the sandbox. The run record stores a version stamp of it |
 | `Cade:GitHub:CloneUrlTemplate` | `https://github.com/{0}.git` | A `string.Format` template that `GitHubRepositoryHost` fills in. `{0}` is replaced with `<owner>/<name>` |
 | `Cade:GitHub:ApiBaseUrl` | `https://api.github.com/` | The base address of the GitHub API that `GitHubRepositoryHost` uses to find and open pull requests |
+| `Cade:Postgres:ConnectionString` | `Host=127.0.0.1;Port=55432;Database=cade;Username=cade` | The Npgsql connection string of the queue database. It holds no password, which comes from the database password file, see [Database](../architecture/database.md#configuration) |
+| `Cade:Queue:Concurrency` | `2` | The number of queue slots, so the number of tasks that run at once |
+| `Cade:Queue:LeaseSeconds` | `60` | How long a claim or a renewal holds a task |
+| `Cade:Queue:RenewSeconds` | `20` | How often a lease is renewed. It must be below `LeaseSeconds` |
+| `Cade:Queue:ReaperSeconds` | `30` | How often the reaper takes back tasks whose lease expired |
+| `Cade:Queue:PollSeconds` | `2` | How long an idle slot and the outbox loop wait before they look again |
+| `Cade:Queue:MergePollSeconds` | `60` | How often the merge observer reads the pull requests of delivered tasks |
+
+The `Cade:Queue` values are explained in [Worker](../architecture/worker.md#configuration).
 
 The section `Logging` is the standard .NET logging configuration. The default level is `Information`, and
-`Microsoft` is `Warning`.
+`Microsoft` is `Warning`. `Logging:Console:FormatterName` is `simple`, and the formatter option `IncludeScopes` is
+`true`, so every console entry shows its log scopes on a line of its own, above the message. Without `FormatterName` the
+console provider reads the older `Logging:Console:IncludeScopes` and ignores the formatter option. An entry written
+during a task carries the scope `Task <task id> attempt <n>`, and one written during a run also carries
+`Run <run id> task <task id>`. The console writes every level to stderr.
 
 ## Configuration sources
 
@@ -38,7 +52,7 @@ process environment variables follow, so a `Cade__...` variable wins over the fi
 `appsettings.<environment>.json`, user secrets, `DOTNET_` variables or command-line arguments as settings.
 
 `Host.CreateEmptyApplicationBuilder` in `src/Cade.Worker/Program.cs` creates a host without defaults, and
-`AddRunOnceCommand` in `src/Cade.Worker/CommandLine/RunOnceHostExtensions.cs` adds the two sources. It adds them only
+`AddCommand` in `src/Cade.Worker/CommandLine/CommandHostExtensions.cs` adds the two sources. It adds them only
 when the command line is valid, so a usage error never turns into a configuration error. A malformed
 or unreadable `appsettings.json` makes the command exit with code 3 and print the message of the file provider.
 
@@ -47,25 +61,29 @@ Each module reads its own section, through an extension method on `IServiceColle
 | Extension | Project | Section |
 |---|---|---|
 | `AddCadeApplication` | `Cade.Application` | `Cade:Agent`, `Cade:Sandbox` |
+| `AddCadeQueue` | `Cade.Application` | `Cade:Queue` |
 | `AddDockerSandbox` | `Cade.Adapters.Docker` | `Cade:Docker` |
 | `AddFileStorage` | `Cade.Adapters.Local` | `Cade:Storage` |
 | `AddGitHarness` | `Cade.Adapters.Local` | `Cade:Harness` |
 | `AddGitHubDelivery` | `Cade.Adapters.GitHub` | `Cade:GitHub` |
+| `AddPostgres` | `Cade.Adapters.Postgres` | `Cade:Postgres` |
 
-`AddClaudeCodeAgent` and `AddGitWorkspaces` read no section.
+`AddClaudeCodeAgent`, `AddGitWorkspaces` and `AddMirrorLock` read no section.
 
 ## Validation
 
-Every section is validated before the host starts, and so before the task file is read. A value that breaks a rule
-makes the command print the message on stderr and exit with code 3, and nothing else runs. When several values break
-a rule, every message is printed on one line, as in the output
-`Cade:Agent:MaxTurns must be at least 1.; Cade:Agent:MaxBudgetUsd must be above 0.`
+Every section is validated before the host starts, and so before the task file is read. All three commands validate the
+same sections. A value that breaks a rule makes the command print the message on stderr and exit with code 3, and nothing
+else runs. When several values break a rule, every message is printed. The messages of one section share a line, as in the
+output `Cade:Agent:MaxTurns must be at least 1.; Cade:Agent:MaxBudgetUsd must be above 0.`, and each section with a broken
+rule gets its own line.
 
 A value that cannot be converted to the type of its option, such as `abc` for `Cade:Agent:MaxTurns`, never reaches
-these rules. The command still exits with code 3 and creates no run directory. Stderr starts with
-`Failed to convert configuration value 'abc' at 'Cade:Agent:MaxTurns' to type 'System.Int32'.`, followed by a logged
-`fail:` entry, `The command failed with an unexpected error` and a stack trace. The rule messages of other options
-are not printed in that case.
+these rules. The command still exits with code 3 and creates no run directory. It prints the message of the binder as one
+line, `Failed to convert configuration value 'abc' at 'Cade:Agent:MaxTurns' to type 'System.Int32'.`, and no stack trace.
+The rule messages of other options are not printed in that case. The binder has no exception type of its own, so
+`CommandHostExtensions` recognises the message by its start, and `Unconvertible_value_prints_one_line_and_exits_3` pins that
+start.
 
 | Key | Rule |
 |---|---|
@@ -81,6 +99,8 @@ are not printed in that case.
 | `Cade:Harness:Path` | not empty |
 | `Cade:GitHub:CloneUrlTemplate` | contains `{0}` |
 | `Cade:GitHub:ApiBaseUrl` | an absolute `https` URL |
+| `Cade:Queue:Concurrency`, `LeaseSeconds`, `RenewSeconds`, `ReaperSeconds`, `PollSeconds`, `MergePollSeconds` | at least 1, and `RenewSeconds` below `LeaseSeconds` |
+| `Cade:Postgres:ConnectionString` | not empty, a valid Npgsql connection string, and without a password |
 
 `Cade:Storage` has no rule, because an empty value selects the default path.
 
@@ -88,8 +108,10 @@ are not printed in that case.
 
 Earlier versions of the worker read flat keys such as `Cade:MaxBudgetUsd`. The worker ignores a key it does not know,
 so an old override would silently leave the default in place. For that reason the command checks the configuration
-before the host starts. When a retired key is set, even to an empty value, in `appsettings.json` or as an environment variable, it prints
-`configuration key 'Cade:<old>' was renamed to 'Cade:<new>', set Cade__<new with __> instead.` and exits with code 3.
+before the host starts. For every retired key that is set, even to an empty value, in `appsettings.json` or as an
+environment variable, it prints
+`configuration key 'Cade:<old>' was renamed to 'Cade:<new>', set Cade__<new with __> instead.` and then exits with code 3.
+It reports every retired key that is set, one line each in the order of the table below, so one run shows all of them.
 `RetiredConfigurationKeys` in `src/Cade.Worker/CommandLine/RetiredConfigurationKeys.cs` holds the table.
 
 | Retired | New |
@@ -113,10 +135,17 @@ project resolves the harness path.
 |---|---|
 | `DataRoot` | `Cade:Storage:DataRoot` when it is not empty, else `$XDG_DATA_HOME/cade`, else `$HOME/.local/share/cade` |
 | `SecretsFile` | `Cade:Storage:SecretsFile` when it is not empty, else `$XDG_CONFIG_HOME/cade/secrets.env`, else `$HOME/.config/cade/secrets.env` |
+| `PostgresEnvFile` | `Cade:Storage:PostgresEnvFile` when it is not empty, else `$XDG_CONFIG_HOME/cade/postgres.env`, else `$HOME/.config/cade/postgres.env` |
 | `HarnessPath` | `Cade:Harness:Path`, made absolute against the current directory when it is relative |
 | `Mirrors` | `<DataRoot>/mirrors` |
 | `Workspaces` | `<DataRoot>/workspaces` |
+| `GitDirs` | `<DataRoot>/gitdirs`, one bare repository `<runId>.git` per run, owned by the orchestrator |
+| `Kept` | `<DataRoot>/kept`, one archive `<runId>.tar` per workspace that a run kept |
 | `Runs` | `<DataRoot>/runs` |
+
+`StorageLayout.EnsureDataRoot` creates `DataRoot` with mode 0700 before the worker writes under it, and it sets an
+existing `DataRoot` to 0700 when the group or others hold any permission bit. The folders below it are created with the
+usual mode and stay out of reach behind that root.
 
 `Resolve` throws `InvalidInputException` when a default is needed and neither the XDG variable nor `HOME` is
 set. Both locations are outside the repository, which is public and must hold no secrets.
@@ -172,6 +201,7 @@ line numbers, and never a value.
 | Check | Message names |
 |---|---|
 | The file does not exist | the path |
+| The file cannot be read | the path and the message of the system, as `Secrets file '<path>' cannot be read: <message>.` |
 | The file mode has any group or other bit set | the path, and tells to run `chmod 600` on it |
 | `CLAUDE_CODE_OAUTH_TOKEN` or `CADE_GITHUB_TOKEN` is set on more than one line | the path and the key |
 | Any other key is set on more than one line | the path and the two line numbers, as `sets the same key on lines 1 and 3` |
@@ -183,12 +213,34 @@ It is not a fixed `600`.
 
 On Windows `Load` throws `PlatformNotSupportedException`, because the mode check needs Unix permissions.
 
+## Database password file
+
+`postgres.env` holds the password of the database that runs as `cade-postgres`, see [Database](../architecture/database.md).
+It is a second file, apart from `secrets.env`, because the two have different readers. Docker Compose reads
+`postgres.env` to set the password of the database server, and the Postgres module reads it to connect. The agent never
+gets it, so it is not one of the run's secrets.
+
+The file has one required key and the format of the secrets file above, and the same store reads it.
+
+| Key | Held by | Holds |
+|---|---|---|
+| `POSTGRES_PASSWORD` | `PostgresSecretKeys.Password` | The password of the database user `cade` |
+
+The default path is `$XDG_CONFIG_HOME/cade/postgres.env`, else `$HOME/.config/cade/postgres.env`, which is the folder of
+`secrets.env`. Docker Compose and `scripts/preflight.sh` read the file there. `SecretsFileStore` rejects a missing file,
+a file with a group or other permission bit, and a missing or repeated key, with the messages of the table in
+[Secrets file](#secrets-file). `scripts/preflight.sh` checks the same things with the checks `postgres env file` and
+`postgres env key`. The option that moves the path for the Postgres module is described in [Database](../architecture/database.md#configuration).
+
+A missing file makes every `docker compose up` fail with `env file ... not found`. How to create the file is in
+[Setup](setup.md#database).
+
 ## Tests
 
 | Class | What it covers |
 |---|---|
 | `StorageLayoutTests` | the defaults from `HOME`, the XDG variables, explicit options and the error for a missing `HOME`, all with a fake environment dictionary |
 | `HarnessOptionsTests` | the relative harness path made absolute against a given current directory |
-| `SecretsFileStoreTests` | the file format, the four failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
+| `SecretsFileStoreTests` | the file format, the failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
 | `OptionsValidationTests` | one row for each rule of the validation table, which must exit with code 3 and name the key, and the case of several bad values |
-| `RunOnceCommandLineTests` | the retired-key check, a malformed or unreadable `appsettings.json` and the two configuration sources |
+| `CommandLineTests` | the retired-key checks, a value that cannot be converted, a malformed or unreadable `appsettings.json`, the console scopes, printed by the real console logger under the shipped `appsettings.json`, and the two configuration sources |

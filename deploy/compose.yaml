@@ -3,12 +3,32 @@ services:
   cade-proxy:
     image: ubuntu/squid:7.2-26.04_stable
     container_name: cade-proxy
+    restart: unless-stopped
     volumes:
       - ./squid.conf:/etc/squid/squid.conf:ro
       - cade-squid-logs:/var/log/squid
     networks: [cade-sandbox, cade-egress]
     labels:
       cade.role: proxy
+  cade-postgres:
+    image: postgres:17.11
+    container_name: cade-postgres
+    restart: unless-stopped
+    env_file:
+      - path: ${XDG_CONFIG_HOME:-${HOME}/.config}/cade/postgres.env
+    environment:
+      POSTGRES_USER: cade
+      POSTGRES_DB: cade
+    ports: ["127.0.0.1:55432:5432"]
+    volumes:
+      - cade-pgdata:/var/lib/postgresql/data
+    networks: [cade-db]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "cade", "-d", "cade"]
+      interval: 2s
+      retries: 15
+    labels:
+      cade.role: database
 networks:
   cade-sandbox:
     name: cade-sandbox
@@ -22,8 +42,16 @@ networks:
     name: cade-egress
     labels:
       cade.role: egress-network
+  cade-db:
+    name: cade-db
+    labels:
+      cade.role: database-network
 volumes:
   cade-squid-logs:
     name: cade-squid-logs
     labels:
       cade.role: proxy-logs
+  cade-pgdata:
+    name: cade-pgdata
+    labels:
+      cade.role: database-data

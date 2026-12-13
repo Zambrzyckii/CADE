@@ -8,7 +8,7 @@ namespace Cade.Tests.Application;
 public sealed class PullRequestBodyTests
 {
     private static readonly TaskSpec Task = new(
-        TaskId.Parse("t1"), TaskTitle.Parse("Fix the login page"), "# Fix the login page\n\n## Goal\nDo it.\n");
+        TaskId.Parse("t1"), TaskTitle.Parse("Fix the login page"), "# Fix the login page\n\n## Goal\nDo it.\n", TaskKind.Chore, null, []);
 
     [Fact]
     public void Body_has_task_text_and_run_table()
@@ -17,7 +17,7 @@ public sealed class PullRequestBodyTests
         CultureInfo.CurrentCulture = new CultureInfo("pl-PL");
         try
         {
-            var body = PullRequestBody.Build(Task, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent());
+            var body = PullRequestBody.Build(Task, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), []);
 
             Assert.StartsWith(Task.Body.TrimEnd(), body);
             Assert.Contains("\n---\n", body);
@@ -43,8 +43,29 @@ public sealed class PullRequestBodyTests
     {
         var agent = SampleRun.Agent() with { Finished = new SessionFinished("s1", "success", false, 7, null, 95000, null) };
 
-        var body = PullRequestBody.Build(Task, SampleRun.Identity(), SampleRun.Provenance(), agent);
+        var body = PullRequestBody.Build(Task, SampleRun.Identity(), SampleRun.Provenance(), agent, []);
 
         Assert.Contains("| Cost (USD, estimate) | not reported |", body);
+    }
+
+    [Fact]
+    public void Body_names_the_runtime()
+    {
+        var body = PullRequestBody.Build(Task, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), []);
+
+        Assert.Contains("| Runtime | docker |", body);
+    }
+
+    [Fact]
+    public void Body_lists_step_notes_after_the_record()
+    {
+        var notes = new[] { new StepNote("Verification", "not run in this version"), new StepNote("Review", "not run in this version") };
+
+        var body = PullRequestBody.Build(Task, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
+
+        var lines = body.Split('\n');
+        var cost = Array.IndexOf(lines, "| Cost (USD, estimate) | 0.12 |");
+        Assert.Equal("| Verification | not run in this version |", lines[cost + 1]);
+        Assert.Equal("| Review | not run in this version |", lines[cost + 2]);
     }
 }

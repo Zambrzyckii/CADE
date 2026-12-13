@@ -1,0 +1,442 @@
+using Cade.Adapters.ClaudeCode;
+using Cade.Adapters.GitHub;
+using Cade.Adapters.Postgres;
+using Cade.Application.Delivery;
+using Cade.Application.Outbox;
+using Cade.Application.Ports;
+using Cade.Application.Queue;
+using Cade.Application.Workspaces;
+using Cade.Domain.Repositories;
+using Cade.Domain.Secrets;
+using Cade.Domain.Tasks;
+using Cade.Domain.Workspaces;
+using Dapper;
+using Microsoft.Extensions.Logging;
+
+namespace Cade.Tests.Adapters.Postgres;
+
+[Trait("Category", "Postgres")]
+public sealed class OutboxDispatcherTests : IAsyncLifetime
+{
+    private const string BaseSha = "0123456789abcdef0123456789abcdef01234567";
+    private const string HeadSha = "89abcdef0123456789abcdef0123456789abcdef";
+    private const string GitHubToken = "test-github-token";
+    private const string TaskFile = "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
+
+    private static readonly RepositoryId Repository = RepositoryId.Parse("test/sample");
+    private static readonly PullRequestRef SeventhPullRequest = new(7, new Uri("https://example.invalid/pr/7"));
+    private static readonly SecretStore Secrets = new(new SecretSet(
+        [new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-claude-token"), new Secret(GitHubSecretKeys.Token, GitHubToken)]));
+
+    private readonly RecordingWorkspaceStore _workspaces = new();
+    private readonly CapturingLogger _logger = new();
+    private PostgresTestDatabase _database = null!;
+    private PostgresTaskQueue _queue = null!;
+    private PostgresOutboxStore _store = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        _database = await PostgresTestDatabase.CreateAsync();
+        _queue = new PostgresTaskQueue(_database.DataSource);
+        _store = new PostgresOutboxStore(_database.DataSource);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_database is not null)
+        {
+            await _database.DisposeAsync();
+        }
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static NewOutboxAction PushAction(string workspace = "/data/workspaces/sample") => new(
+        OutboxActionType.PushBranch,
+        new PushBranchPayload(
+            Repository, WorkspaceLocation.Parse(workspace), AgentBranch.Parse("agent/sample"),
+            CommitId.Parse(BaseSha), CommitId.Parse(HeadSha)));
+
+    private static NewOutboxAction PullRequestAction() => new(
+        OutboxActionType.OpenPullRequest,
+        new OpenPullRequestPayload(new PullRequestDraft(
+            Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"), "body")));
+
+    private static FakeHandler Succeeding(OutboxActionType type, OutboxResult? result = null) =>
+        new(type, (_, _) => Task.FromResult(result ?? OutboxResult.None));
+
+    private static FakeHandler Failing(OutboxActionType type, string message) =>
+        new(type, (_, _) => Task.FromException<OutboxResult>(new InvalidOperationException(message)));
+
+    private OutboxDispatcher DispatcherWith(params IOutboxHandler[] handlers) =>
+        new(_store, handlers, Secrets, _workspaces, _logger);
+
+    private async Task<long> TaskAtAsync(string slug, TaskState final, params NewOutboxAction[] actions)
+    {
+        var enqueued = await _queue.EnqueueAsync(
+            new NewTask(
+                TaskSource.File, slug, TaskSpec.Parse(TaskId.Parse(slug), TaskFile, slug), Repository, BranchName.Parse("main"), 0),
+            Ct);
+        var claim = await _queue.ClaimAsync("w1", TimeSpan.FromSeconds(60), Ct)
+            ?? throw new InvalidOperationException("Nothing was claimed.");
+        if (final == TaskState.NeedsHuman)
+        {
+            await _queue.TransitionAsync(claim.Lease, TaskState.Running, TaskState.NeedsHuman, "stopped", actions, Ct);
+            return enqueued.TaskId;
+        }
+
+        var path = new[] { TaskState.Running, TaskState.Verifying, TaskState.Reviewing, TaskState.Gated, TaskState.Delivering };
+        var target = Array.IndexOf(path, final);
+        for (var i = 0; i < target; i++)
+        {
+            await _queue.TransitionAsync(claim.Lease, path[i], path[i + 1], null, i + 1 == target ? actions : [], Ct);
+        }
+
+        return enqueued.TaskId;
+    }
+
+    private Task<long> DeliveringTaskAsync(params NewOutboxAction[] actions) => TaskAtAsync("sample", TaskState.Delivering, actions);
+
+    private async Task<T?> Scalar<T>(string sql, object? parameters = null)
+    {
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        return await connection.ExecuteScalarAsync<T>(sql, parameters);
+    }
+
+    private async Task Execute(string sql, object? parameters = null)
+    {
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        await connection.ExecuteAsync(sql, parameters);
+    }
+
+    private Task<string?> ActionStatus(int seq) => Scalar<string>("select status from outbox_actions where seq = @seq", new { seq });
+
+    private Task<string?> TaskStatus() => Scalar<string>("select status from tasks");
+
+    private static async Task WaitUntil(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "The condition did not hold within 5 seconds.");
+            await Task.Delay(10, Ct);
+        }
+    }
+
+    [Fact]
+    public async Task Pending_action_runs_once_and_is_marked_done()
+    {
+        await DeliveringTaskAsync(PushAction(), PullRequestAction());
+        var push = Succeeding(OutboxActionType.PushBranch);
+        var pullRequest = Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest));
+
+        var ran = await DispatcherWith(push, pullRequest).DispatchOnceAsync(Ct);
+
+        Assert.True(ran);
+        Assert.Equal(1, push.Calls);
+        Assert.Equal(0, pullRequest.Calls);
+        Assert.Equal("done", await ActionStatus(1));
+        Assert.Equal(1, await Scalar<int>("select attempts from outbox_actions where seq = 1"));
+        Assert.Equal("pending", await ActionStatus(2));
+        Assert.Equal("delivering", await TaskStatus());
+    }
+
+    [Fact]
+    public async Task Later_action_waits_for_the_earlier_one()
+    {
+        await DeliveringTaskAsync(PushAction(), PullRequestAction());
+        await Execute("update outbox_actions set available_at = now() + interval '1 hour' where seq = 1");
+        var pullRequest = Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest));
+
+        var ran = await DispatcherWith(Succeeding(OutboxActionType.PushBranch), pullRequest).DispatchOnceAsync(Ct);
+
+        Assert.False(ran);
+        Assert.Equal(0, pullRequest.Calls);
+    }
+
+    [Fact]
+    public async Task Last_action_moves_the_task_to_delivered_and_records_the_pull_request()
+    {
+        await DeliveringTaskAsync(PushAction(), PullRequestAction());
+        var dispatcher = DispatcherWith(
+            Succeeding(OutboxActionType.PushBranch), Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest)));
+
+        await dispatcher.DispatchOnceAsync(Ct);
+        Assert.Equal("delivering", await TaskStatus());
+        await dispatcher.DispatchOnceAsync(Ct);
+
+        Assert.Equal("delivered", await TaskStatus());
+        Assert.Equal(7, await Scalar<int>("select pull_request_number from tasks"));
+        Assert.Equal("https://example.invalid/pr/7", await Scalar<string>("select pull_request_url from tasks"));
+        Assert.Equal("open", await Scalar<string>("select merge_state from tasks"));
+        Assert.Equal(HeadSha, await Scalar<string>("select pushed_sha from tasks"));
+        Assert.Null(await Scalar<string>("select lease_owner from tasks"));
+    }
+
+    [Fact]
+    public async Task Completed_action_of_an_older_attempt_leaves_the_task_columns_alone()
+    {
+        await DeliveringTaskAsync(PushAction(), PullRequestAction());
+        var push = new FakeHandler(
+            OutboxActionType.PushBranch,
+            async (_, _) =>
+            {
+                await Execute("update tasks set attempt = attempt + 1");
+                return OutboxResult.None;
+            });
+        var pullRequest = new FakeHandler(
+            OutboxActionType.OpenPullRequest,
+            (_, _) => Task.FromResult(new OutboxResult(SeventhPullRequest)));
+        var dispatcher = DispatcherWith(push, pullRequest);
+
+        await dispatcher.DispatchOnceAsync(Ct);
+        await dispatcher.DispatchOnceAsync(Ct);
+
+        Assert.Equal("done", await ActionStatus(1));
+        Assert.Equal("done", await ActionStatus(2));
+        Assert.Null(await Scalar<string>("select pushed_sha from tasks"));
+        Assert.Null(await Scalar<int?>("select pull_request_number from tasks"));
+        Assert.Null(await Scalar<string>("select merge_state from tasks"));
+        Assert.Equal("delivering", await TaskStatus());
+    }
+
+    [Fact]
+    public async Task Delivered_task_releases_its_git_directory()
+    {
+        await DeliveringTaskAsync(PushAction("/data/workspaces/sample-run"), PullRequestAction());
+        var dispatcher = DispatcherWith(
+            Succeeding(OutboxActionType.PushBranch), Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest)));
+
+        await dispatcher.DispatchOnceAsync(Ct);
+        Assert.Empty(_workspaces.Released);
+        await dispatcher.DispatchOnceAsync(Ct);
+
+        Assert.Equal(["/data/workspaces/sample-run"], _workspaces.Released.Select(w => w.Location.Value));
+    }
+
+    [Fact]
+    public async Task Failed_action_is_retried_after_a_backoff()
+    {
+        await DeliveringTaskAsync(PushAction());
+
+        var ran = await DispatcherWith(Failing(OutboxActionType.PushBranch, "GitHub is down")).DispatchOnceAsync(Ct);
+
+        Assert.True(ran);
+        Assert.Equal("pending", await ActionStatus(1));
+        Assert.Equal(1, await Scalar<int>("select attempts from outbox_actions"));
+        Assert.True(await Scalar<bool>("select available_at > now() + interval '5 seconds' from outbox_actions"));
+        Assert.Equal("GitHub is down", await Scalar<string>("select last_error from outbox_actions"));
+        Assert.Equal("delivering", await TaskStatus());
+    }
+
+    [Fact]
+    public async Task Action_failing_five_times_fails_the_task_and_skips_the_rest()
+    {
+        await DeliveringTaskAsync(PushAction(), PullRequestAction());
+        await Execute("update outbox_actions set attempts = 4 where seq = 1");
+
+        await DispatcherWith(Failing(OutboxActionType.PushBranch, "GitHub is down")).DispatchOnceAsync(Ct);
+
+        Assert.Equal("failed", await ActionStatus(1));
+        Assert.Equal(5, await Scalar<int>("select attempts from outbox_actions where seq = 1"));
+        Assert.Equal("skipped", await ActionStatus(2));
+        Assert.Equal("needs_human", await TaskStatus());
+        Assert.Equal(
+            "outbox action push_branch failed: GitHub is down",
+            await Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Action_without_a_handler_fails_at_once()
+    {
+        await DeliveringTaskAsync(PushAction(), PullRequestAction());
+
+        var ran = await DispatcherWith().DispatchOnceAsync(Ct);
+
+        Assert.True(ran);
+        Assert.Equal("failed", await ActionStatus(1));
+        Assert.Equal("no handler for push_branch", await Scalar<string>("select last_error from outbox_actions where seq = 1"));
+        Assert.Equal("skipped", await ActionStatus(2));
+        Assert.Equal("needs_human", await TaskStatus());
+    }
+
+    [Fact]
+    public async Task Error_text_never_contains_a_token()
+    {
+        await DeliveringTaskAsync(PushAction());
+
+        await DispatcherWith(Failing(OutboxActionType.PushBranch, $"bad {GitHubToken}")).DispatchOnceAsync(Ct);
+
+        var error = await Scalar<string>("select last_error from outbox_actions");
+        Assert.Contains("***", error);
+        Assert.DoesNotContain(GitHubToken, error);
+        Assert.NotEmpty(_logger.Messages);
+        Assert.DoesNotContain(_logger.Messages, message => message.Contains(GitHubToken, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Side_effect_before_a_crash_is_not_repeated()
+    {
+        await DeliveringTaskAsync(PullRequestAction());
+        var host = new FakeRepositoryHost("unused");
+        var real = new OpenPullRequestHandler(new PullRequestPublisher(host));
+        var crashed = false;
+        var handler = new FakeHandler(OutboxActionType.OpenPullRequest, async (action, ct) =>
+        {
+            var result = await real.ExecuteAsync(action, Secrets.Load(), ct);
+            if (!crashed)
+            {
+                crashed = true;
+                throw new InvalidOperationException("the worker crashed");
+            }
+
+            return result;
+        });
+        var dispatcher = DispatcherWith(handler);
+
+        await dispatcher.DispatchOnceAsync(Ct);
+        Assert.Equal("pending", await ActionStatus(1));
+        await Execute("update outbox_actions set available_at = now()");
+        await dispatcher.DispatchOnceAsync(Ct);
+
+        Assert.Equal("done", await ActionStatus(1));
+        Assert.Single(host.Created);
+        Assert.Equal("delivered", await TaskStatus());
+    }
+
+    [Fact]
+    public async Task Two_dispatchers_never_run_the_same_action()
+    {
+        await DeliveringTaskAsync(PushAction());
+        var release = new TaskCompletionSource<OutboxResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handler = new FakeHandler(OutboxActionType.PushBranch, (_, _) => release.Task);
+
+        var first = DispatcherWith(handler).DispatchOnceAsync(Ct);
+        await WaitUntil(() => handler.Calls == 1);
+        var secondRan = await DispatcherWith(handler).DispatchOnceAsync(Ct);
+        release.SetResult(OutboxResult.None);
+
+        Assert.False(secondRan);
+        Assert.True(await first);
+        Assert.Equal(1, handler.Calls);
+    }
+
+    [Fact]
+    public async Task Cancelled_dispatch_counts_no_attempt()
+    {
+        await DeliveringTaskAsync(PushAction());
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var handler = new FakeHandler(OutboxActionType.PushBranch, async (_, ct) =>
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            return OutboxResult.None;
+        });
+
+        var dispatch = DispatcherWith(handler).DispatchOnceAsync(cancellation.Token);
+        await WaitUntil(() => handler.Calls == 1);
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => dispatch);
+        Assert.Equal("pending", await ActionStatus(1));
+        Assert.Equal(0, await Scalar<int>("select attempts from outbox_actions"));
+        Assert.Null(await Scalar<string>("select last_error from outbox_actions"));
+    }
+
+    [Fact]
+    public async Task Undecodable_payload_fails_the_action_at_once()
+    {
+        await DeliveringTaskAsync(PushAction(), PullRequestAction());
+        await Execute("update outbox_actions set payload = jsonb_set(payload, '{branch}', '\"main\"') where seq = 1");
+
+        var ran = await DispatcherWith(Succeeding(OutboxActionType.PushBranch)).DispatchOnceAsync(Ct);
+
+        Assert.False(ran);
+        Assert.Equal("failed", await ActionStatus(1));
+        Assert.StartsWith("could not read the payload: ", await Scalar<string>("select last_error from outbox_actions where seq = 1"));
+        Assert.Equal("skipped", await ActionStatus(2));
+        Assert.Equal("needs_human", await TaskStatus());
+        Assert.StartsWith(
+            "outbox action push_branch failed: could not read the payload: ",
+            await Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Workspaces_in_use_are_those_of_delivering_and_needs_human_tasks()
+    {
+        await TaskAtAsync("task-a", TaskState.Delivering, PushAction("/data/workspaces/a"));
+        await TaskAtAsync("task-b", TaskState.NeedsHuman, PushAction("/data/workspaces/b"));
+        await TaskAtAsync("task-c", TaskState.Verifying, PushAction("/data/workspaces/c"));
+
+        var inUse = await _store.WorkspacesInUseAsync(Ct);
+
+        Assert.Equal(["/data/workspaces/a", "/data/workspaces/b"], inUse.Select(w => w.Value).Order());
+    }
+
+    private sealed class SecretStore(SecretSet secrets) : ISecretStore
+    {
+        public SecretSet Load() => secrets;
+    }
+
+    private sealed class FakeHandler(OutboxActionType type, Func<OutboxAction, CancellationToken, Task<OutboxResult>> run) : IOutboxHandler
+    {
+        private int _calls;
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public OutboxActionType Type => type;
+
+        public Task<OutboxResult> ExecuteAsync(OutboxAction action, SecretSet secrets, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _calls);
+            return run(action, ct);
+        }
+    }
+
+    private sealed class RecordingWorkspaceStore : IWorkspaceStore
+    {
+        private readonly List<Workspace> _released = [];
+
+        public IReadOnlyList<Workspace> Released => _released;
+
+        public void Release(Workspace workspace) => _released.Add(workspace);
+
+        public Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct) => throw new NotSupportedException();
+
+        public RetainedWorkspace Retain(Workspace workspace) => throw new NotSupportedException();
+
+        public void Discard(Workspace workspace) => throw new NotSupportedException();
+
+        public SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep) => throw new NotSupportedException();
+    }
+
+    private sealed class CapturingLogger : ILogger<OutboxDispatcher>
+    {
+        private readonly List<string> _messages = [];
+
+        public IReadOnlyList<string> Messages => _messages;
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => NullScope.Instance;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            _messages.Add(formatter(state, exception));
+            if (exception is not null)
+            {
+                _messages.Add(exception.ToString());
+            }
+        }
+
+        private sealed class NullScope : IDisposable
+        {
+            public static readonly NullScope Instance = new();
+
+            public void Dispose()
+            {
+            }
+        }
+    }
+}

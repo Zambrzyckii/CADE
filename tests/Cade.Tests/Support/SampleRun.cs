@@ -20,7 +20,8 @@ internal static class SampleRun
         TaskId.Parse("t1"),
         RepositoryId.Parse("acme/widgets"),
         BranchName.Parse("main"),
-        CommitId.Parse(BaseCommit));
+        CommitId.Parse(BaseCommit),
+        RunKind.Implement);
 
     public static RunProvenance Provenance() => new(
         new HarnessVersion(new TreeVersion("a1", WorkingTreeState.Dirty), new TreeVersion("h1", WorkingTreeState.Clean)),
@@ -36,24 +37,26 @@ internal static class SampleRun
         0,
         Termination.Exited);
 
-    public static RunResult Result(RunOutcome outcome = RunOutcome.PullRequestOpened, params string[] errors) => new(
+    public static RunResult Result(RunOutcome outcome = RunOutcome.Committed, params string[] errors) => new(
         outcome,
-        new Uri("https://github.com/acme/widgets/pull/1"),
         errors,
         new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero),
         TimeSpan.FromSeconds(95));
 
-    public static RunRecord Record(RunOutcome outcome = RunOutcome.PullRequestOpened, params string[] errors) =>
+    public static RunRecord Record(RunOutcome outcome = RunOutcome.Committed, params string[] errors) =>
         new(Identity(), Provenance(), Agent(), Result(outcome, errors));
 
+    public static RunReport Report(RunOutcome outcome, AgentTelemetry? agent, bool recordSaved = true, params string[] errors) =>
+        new(outcome, Record(outcome, errors) with { Agent = agent }, recordSaved ? "/tmp/cade-sample/record.json" : null, null, null, null);
+
     public static TaskSpec Task() => TaskSpec.Parse(
-        TaskId.Parse("t1"), "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n", "sample");
+        TaskId.Parse("t1"), "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "sample");
 
     public static Workspace Workspace() => new(
         WorkspaceLocation.Parse("/tmp/cade-sample-workspace"), AgentBranch.Parse("agent/t1"), CommitId.Parse(BaseCommit));
 
     public static Run NewRun() => Run.Start(
-        Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
+        RunKind.Implement, Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
 
     public static PreparedRun Prepared(string image = TestImages.Sandbox) => new(
         new SecretSet([]),

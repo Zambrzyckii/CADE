@@ -106,8 +106,9 @@ the sandbox only through these types.
 | `IAgentCli` | The command line and the parser of one agent CLI |
 | `IRunOutputStore` | Where the lines of a run are kept |
 
-`SandboxSession` is not tied to the agent. It takes a `SandboxSpec`, a callback for each `OutputLine` and a timeout,
-and any other container run can use it unchanged.
+`SandboxSession` is not tied to the agent. It takes a `SandboxSpec`, a callback for each `OutputLine`, a timeout and a
+`SecretSet`, and any other container run can use it unchanged. The runner passes the `SecretSet` of the request, which
+the session uses only to redact a log message.
 
 The runner builds an `AgentInvocation` from the prompt of the request and from `Model`, `MaxTurns` and `MaxBudgetUsd`
 of `AgentOptions`. It passes the `SecretSet` of the request to `IAgentCli.BuildCommand`, so the runner names no secret
@@ -143,7 +144,7 @@ sequenceDiagram
     A->>P: BuildCommand(invocation, secrets)
     P-->>A: SandboxCommand
     A->>O: OpenAsync(run)
-    A->>X: RunAsync(spec, callback, timeout)
+    A->>X: RunAsync(spec, callback, timeout, secrets)
     X->>S: StartAsync(spec)
     loop each output line
         S-->>X: OutputLine
@@ -199,12 +200,13 @@ the session cannot tell whether the container exists. The cancellation may have 
 daemon created it and before the call returned. The session then removes the container by its name, and
 `DockerSandboxRuntime.RemoveAsync` ignores a container that does not exist. A removal failure is swallowed only while
 another exception that is not the timeout is already leaving `RunAsync`, so the exception of the failed start, read or
-callback is the one the caller sees. After a timeout the run returns a `TimedOut` result and nothing else would report
+callback is the one the caller sees. The swallowed failure is not lost. The session logs a warning that names the
+sandbox and holds the message with every secret replaced by `***`. After a timeout the run returns a `TimedOut` result and nothing else would report
 the failure, so a removal failure is thrown then. A container whose creation was still in flight at the daemon when the
 removal arrived is not covered, and the name `cade-run-<RunId>` then shows it in `docker ps -a`.
 
-`RunOnceCommand` passes the `ApplicationStopping` token of the host, which `ConsoleLifetime` cancels on Ctrl+C,
-SIGTERM and SIGQUIT. The handlers of `ConsoleLifetime` keep the process alive, so the `finally` block above runs, the container is
+The slots of the worker give the run the token of their lease keeper, which follows the `ApplicationStopping` token of the
+host, and `ConsoleLifetime` cancels that token on Ctrl+C, SIGTERM and SIGQUIT. The handlers of `ConsoleLifetime` keep the process alive, so the `finally` block above runs, the container is
 removed, `RunService` ends the run with `Cancelled` and `RunFinalizer` writes the record. The host stops its
 handlers when it is disposed, so a late signal never breaks the process.
 
@@ -245,7 +247,7 @@ proxy URL belong to `DockerSandboxOptions`, see [Sandbox runtime](sandbox-runtim
 | The caller cancels | The container is removed, by name, and `OperationCanceledException` is thrown. |
 | The agent exits with a non-zero code | Not an error. `ExitCode` holds the code and `Finished` holds the result line when the agent printed one. |
 | The agent prints no result line | `Finished` is `null` and `FinishedCleanly` is `false`. |
-| The removal of the container fails | The exception is thrown after a timeout and after a normal exit. It is swallowed while another exception is leaving, and that one reaches the caller. |
+| The removal of the container fails | The exception is thrown after a timeout and after a normal exit. It is swallowed while another exception is leaving, and that one reaches the caller. The swallowed one is logged as a warning with the sandbox name and the redacted message. |
 | The image is missing or the network does not exist | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
 
 ## Tests
@@ -294,7 +296,8 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `First_session_wins_last_result_wins_and_tools_are_counted` | across two calls of `AddRange` the first `SessionStarted` and the last `SessionFinished` are kept, both tool calls are counted, and the exit code and termination are passed on |
 
 `tests/Cade.Tests/Application/SandboxSessionTests.cs` needs no Docker. The first three cases use a runtime whose
-`StartAsync` throws `OperationCanceledException`. The last two use a runtime that returns scripted lines.
+`StartAsync` throws `OperationCanceledException`. The fourth and fifth use a runtime that returns scripted lines. The
+sixth uses a runtime whose output stream and removal both throw.
 
 | Test | What it proves |
 |---|---|
@@ -303,6 +306,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Failing_removal_after_a_timeout_during_create_is_not_swallowed` | when the timeout fires during `StartAsync` and the removal throws `IOException`, the caller gets the `IOException` |
 | `Hanging_sandbox_times_out_and_is_removed` | a runtime whose output never ends gives `TimedOut` with a `null` exit code after the timeout, and `RemoveAsync` runs once by name |
 | `Lines_reach_the_callback_in_order` | the callback gets every line in order, stdout and stderr, and the exit code of the runtime is returned with `Exited` |
+| `Swallowed_removal_failure_is_logged` | when reading fails and the removal fails too, the read error reaches the caller and exactly one warning names the sandbox and shows the removal message with the secret replaced by `***` |
 
 `tests/Cade.Tests/Adapters/Local/FileRunOutputStoreTests.cs` needs no Docker. It writes below a temporary directory.
 

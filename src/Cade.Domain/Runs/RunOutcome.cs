@@ -2,7 +2,7 @@ namespace Cade.Domain.Runs;
 
 public enum RunOutcome
 {
-    PullRequestOpened,
+    Committed,
     NoChanges,
     AgentFailed,
     TimedOut,

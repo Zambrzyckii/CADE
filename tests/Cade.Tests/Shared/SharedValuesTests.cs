@@ -3,6 +3,7 @@ using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local;
+using Cade.Adapters.Postgres;
 using Cade.Application;
 using Cade.Application.Secrets;
 using Microsoft.Extensions.DependencyInjection;
@@ -63,18 +64,31 @@ public sealed class SharedValuesTests
     }
 
     [Fact]
+    public void Compose_uses_the_shared_postgres_image()
+    {
+        var shared = ReadSharedValues();
+        var compose = File.ReadAllText(Path.Combine(RepositoryRoot.Path, "deploy", "compose.yaml"));
+        var image = "image: " + shared["POSTGRES_IMAGE"];
+
+        Assert.True(compose.Contains(image, StringComparison.Ordinal), $"compose.yaml has no line {image}, deploy/cade.env has {shared["POSTGRES_IMAGE"]}");
+    }
+
+    [Fact]
     public void Composed_host_registers_the_shared_secret_keys()
     {
         var shared = ReadSharedValues();
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services
             .AddCadeApplication(builder.Configuration)
+            .AddCadeQueue(builder.Configuration)
             .AddClaudeCodeAgent()
             .AddDockerSandbox(builder.Configuration)
             .AddFileStorage(builder.Configuration)
             .AddGitWorkspaces()
+            .AddMirrorLock()
             .AddGitHarness(builder.Configuration)
-            .AddGitHubDelivery(builder.Configuration);
+            .AddGitHubDelivery(builder.Configuration)
+            .AddPostgres(builder.Configuration);
         using var host = builder.Build();
 
         var registered = host.Services.GetServices<RequiredSecret>().Select(secret => secret.Key.Name).Order().ToList();

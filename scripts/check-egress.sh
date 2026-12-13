@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Checks that the sandbox network reaches only the allowlisted hosts and that its bridge has no host IPv4 address.
-# Called by hand and by CI after docker compose -f deploy/compose.yaml up -d.
+# Checks that the sandbox network reaches only the allowlisted hosts, that its bridge has no host IPv4 address
+# and that it cannot reach the database container.
+# Called by hand and by CI after docker compose -f deploy/compose.yaml up -d --wait.
 # Exit codes: 0 every line matched, 1 a line differed or the shared values failed.
 set -uo pipefail
 
@@ -12,6 +13,10 @@ set -uo pipefail
 # Same value as NoProxy in src/Cade.Worker/Agent/AgentRunner.cs.
 readonly NO_PROXY_HOSTS="localhost,127.0.0.1"
 readonly CURL_TIMEOUT_SECONDS=10
+readonly DATABASE_CONTAINER="cade-postgres"
+readonly DATABASE_NETWORK="cade-db"
+readonly DATABASE_PORT=5432
+readonly DATABASE_TIMEOUT_SECONDS=3
 
 # The six variables the worker sets in a sandbox, so a proxied probe takes the same route as the agent.
 PROXY_ENV=()
@@ -64,6 +69,30 @@ bridge_line() {
   fi
 }
 
+# A connection that succeeds and then idles also ends curl in exit 28, so only time_connect tells a blocked
+# route from an open one. A zero time_connect with exit 7 or 28 is blocked. Anything unclear, such as a
+# missing container, is an error and never reads as blocked.
+database_line() {
+  local label="$DATABASE_CONTAINER from the sandbox" address time_connect code
+  address=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$DATABASE_NETWORK\").IPAddress}}" "$DATABASE_CONTAINER" 2>/dev/null)
+  if [ -z "$address" ]; then
+    echo "error $label: $DATABASE_CONTAINER has no address on $DATABASE_NETWORK"
+    return
+  fi
+  time_connect=$(run_curl_probe --network "$SANDBOX_NETWORK" -- -s -o /dev/null --max-time "$DATABASE_TIMEOUT_SECONDS" \
+    -w '%{time_connect}' "telnet://$address:$DATABASE_PORT" 2>/dev/null)
+  code=$?
+  if [[ ! $time_connect =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    echo "error $label: probe exited $code"
+  elif [[ ! $time_connect =~ ^0+(\.0+)?$ ]]; then
+    echo "allowed $label"
+  elif [ "$code" -eq 7 ] || [ "$code" -eq 28 ]; then
+    echo "blocked $label"
+  else
+    echo "error $label: probe exited $code"
+  fi
+}
+
 main() {
   load_shared_values
   ensure_curl_image
@@ -73,7 +102,8 @@ main() {
     -e "NO_PROXY=$NO_PROXY_HOSTS" -e "no_proxy=$NO_PROXY_HOSTS"
   )
 
-  # url|proxy|expected verdict. The proxy column is yes, no, or host for the row that reads the bridge.
+  # url|proxy|expected verdict. The proxy column is yes, no, host for the row that reads the bridge,
+  # or database for the row that probes the database container.
   local rows=(
     "https://api.anthropic.com|yes|allowed"
     "https://registry.npmjs.org|yes|allowed"
@@ -81,6 +111,7 @@ main() {
     "https://example.com|no|blocked"
     "https://1.1.1.1|no|blocked"
     "host bridge|host|blocked"
+    "database|database|blocked"
   )
 
   local row url use_proxy expected line failed=0
@@ -91,6 +122,8 @@ main() {
     IFS='|' read -r url use_proxy expected <<<"$row"
     if [ "$use_proxy" = host ]; then
       line=$(bridge_line)
+    elif [ "$use_proxy" = database ]; then
+      line=$(database_line)
     else
       line=$(probe_line "$url" "$use_proxy")
     fi

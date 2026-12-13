@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Cade.Domain.Errors;
 using Cade.Worker.CommandLine;
 
@@ -9,7 +10,7 @@ public sealed class TaskFileTests : IDisposable
 
     public void Dispose() => _dir.Dispose();
 
-    private string Write(string fileName, string title, string sections = "## Goal\nDo it.\n\n## Acceptance criteria\n- Done.\n")
+    private string Write(string fileName, string title, string sections = "## Goal\nDo it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n")
     {
         var path = Path.Combine(_dir.Path, fileName);
         File.WriteAllText(path, $"# {title}\n\n{sections}");
@@ -50,5 +51,28 @@ public sealed class TaskFileTests : IDisposable
         var ex = Assert.Throws<InvalidInputException>(() => TaskFile.Read(path));
 
         Assert.Contains("Bad_Name.md", ex.Message);
+    }
+
+    [Fact]
+    public void Missing_task_file_is_invalid_input()
+    {
+        var path = Path.Combine(_dir.Path, "absent-task.md");
+
+        var ex = Assert.Throws<InvalidInputException>(() => TaskFile.Read(path));
+
+        Assert.Equal($"Task file '{path}' does not exist.", ex.Message);
+    }
+
+    [Fact]
+    [SupportedOSPlatform("linux")]
+    public void Unreadable_task_file_is_invalid_input()
+    {
+        var path = Write("fix-login-page.md", "Fix the login page");
+        File.SetUnixFileMode(path, UnixFileMode.None);
+
+        var ex = Assert.Throws<InvalidInputException>(() => TaskFile.Read(path));
+
+        Assert.StartsWith($"Task file '{path}' cannot be read: ", ex.Message);
+        Assert.DoesNotContain("..", ex.Message);
     }
 }

@@ -1,10 +1,19 @@
 using Cade.Application.Agents;
+using Cade.Application.Composition;
+using Cade.Application.Delivery;
+using Cade.Application.Outbox;
+using Cade.Application.Ports;
+using Cade.Application.Queue;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Steps;
 using Cade.Application.Sandbox;
 using Cade.Application.Secrets;
+using Cade.Application.Tasks;
+using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
+using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
+using Cade.Domain.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -13,15 +22,7 @@ namespace Cade.Application;
 
 public static class ApplicationServiceCollectionExtensions
 {
-    private static readonly Type[] StageZeroSteps =
-    [
-        typeof(CreateWorkspaceStep),
-        typeof(RunAgentStep),
-        typeof(CommitChangesStep),
-        typeof(ScanCommitStep),
-        typeof(PushBranchStep),
-        typeof(OpenPullRequestStep),
-    ];
+    private const string NotRun = "not run in this version";
 
     public static IServiceCollection AddCadeApplication(this IServiceCollection services, IConfiguration configuration)
     {
@@ -47,16 +48,64 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<RunPipeline>();
         services.AddSingleton<RunFinalizer>();
         services.AddSingleton<RunService>();
-        foreach (var step in StageZeroSteps)
-        {
-            services.AddSingleton(typeof(IRunStep), step);
-        }
+        services.AddSingleton<PullRequestPublisher>();
+        services.AddSingleton<IOutboxHandler, PushBranchHandler>();
+        services.AddSingleton<IOutboxHandler, OpenPullRequestHandler>();
+        services.AddSingleton<OutboxDispatcher>();
+        services.AddSingleton<CreateWorkspaceStep>();
+        services.AddSingleton<RunAgentStep>();
+        services.AddSingleton<CommitChangesStep>();
+        services.AddSingleton<ScanCommitStep>();
+        services.AddSingleton<FinishCommittedStep>();
+        services.AddSingleton(provider => new RunStepList(
+            RunKind.Implement,
+            [
+                provider.GetRequiredService<CreateWorkspaceStep>(),
+                provider.GetRequiredService<RunAgentStep>(),
+                provider.GetRequiredService<CommitChangesStep>(),
+                provider.GetRequiredService<ScanCommitStep>(),
+                provider.GetRequiredService<FinishCommittedStep>(),
+            ]));
+
+        services.AddSingleton<ITaskStep, ImplementStep>();
+        services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Verifying, TaskState.Reviewing, new StepNote("Verification", NotRun)));
+        services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Reviewing, TaskState.Gated, new StepNote("Review", NotRun)));
+        services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Gated, TaskState.Delivering, new StepNote("Policy gate", NotRun)));
+        services.AddSingleton<TaskPipeline>();
 
         return services;
     }
 
+    public static IServiceCollection AddCadeQueue(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<QueueOptions>()
+            .Bind(configuration.GetSection(QueueOptions.SectionName))
+            .Validate(options => options.Concurrency >= 1, AtLeastOne(nameof(QueueOptions.Concurrency)))
+            .Validate(options => options.LeaseSeconds >= 1, AtLeastOne(nameof(QueueOptions.LeaseSeconds)))
+            .Validate(options => options.RenewSeconds >= 1, AtLeastOne(nameof(QueueOptions.RenewSeconds)))
+            .Validate(options => options.ReaperSeconds >= 1, AtLeastOne(nameof(QueueOptions.ReaperSeconds)))
+            .Validate(options => options.PollSeconds >= 1, AtLeastOne(nameof(QueueOptions.PollSeconds)))
+            .Validate(options => options.MergePollSeconds >= 1, AtLeastOne(nameof(QueueOptions.MergePollSeconds)))
+            .Validate(
+                options => options.RenewSeconds < options.LeaseSeconds,
+                $"{QueueOptions.SectionName}:{nameof(QueueOptions.RenewSeconds)} must be below {nameof(QueueOptions.LeaseSeconds)}.")
+            .ValidateOnStart();
+
+        services.AddSingleton<QueueWorker>();
+        services.AddSingleton<Reaper>();
+        services.AddSingleton<StartupSweep>();
+        services.AddSingleton<MergeObserver>();
+        return services;
+    }
+
+    public static IServiceCollection AddMirrorLock(this IServiceCollection services) =>
+        services.Decorate<IWorkspaceStore>(
+            (provider, inner) => new MirrorLockedWorkspaceStore(inner, provider.GetRequiredService<IRepositoryLock>()));
+
     public static IServiceCollection AddRequiredSecret(this IServiceCollection services, SecretKey key) =>
         services.AddSingleton(new RequiredSecret(key));
+
+    private static string AtLeastOne(string name) => $"{QueueOptions.SectionName}:{name} must be at least 1.";
 
     private static bool IsImageReference(string value)
     {

@@ -9,7 +9,9 @@ can then reach the Claude API and the package registries and nothing else.
 ## How it works
 
 `deploy/compose.yaml` defines the proxy container `cade-proxy` (image `ubuntu/squid:7.2-26.04_stable`) and two
-networks. The proxy is attached to both. Nothing is published on the host, because the file has no `ports`.
+networks for it. The proxy is attached to both. The proxy publishes nothing on the host, because its service has no
+`ports`. The file also defines the database service and its own network `cade-db`, which no sandbox joins, see
+[Database](database.md).
 
 | Network | Type | Who is attached |
 |---|---|---|
@@ -97,7 +99,8 @@ restarted with `docker compose -f deploy/compose.yaml restart cade-proxy` after 
 | Proxy URL for sandboxes | `http://cade-proxy:3128` | `http_port 3128` in `deploy/squid.conf` |
 | Log volume | `cade-squid-logs`, mounted at `/var/log/squid` | `deploy/compose.yaml` |
 | Sandbox bridge | `br-cade-sandbox` with no IPv4 address | `deploy/compose.yaml` |
-| Resource labels | `cade.role` is `proxy`, `sandbox-network`, `egress-network` or `proxy-logs` | `deploy/compose.yaml` |
+| Resource labels | `cade.role` is `proxy`, `sandbox-network`, `egress-network` or `proxy-logs` for the proxy side, and `database`, `database-network` or `database-data` for the database side | `deploy/compose.yaml` |
+| Restart policy | `unless-stopped` for the proxy and for the database | `deploy/compose.yaml` |
 
 `deploy/squid.conf` is mounted read-only at `/etc/squid/squid.conf`. How to start the proxy is in
 [Setup](../operations/setup.md).
@@ -128,11 +131,12 @@ restarted with `docker compose -f deploy/compose.yaml restart cade-proxy` after 
 
 ## Tests
 
-`scripts/check-egress.sh` runs one row per line of a table in `main`, and each row holds a URL, whether the probe uses
+`scripts/check-egress.sh` runs one row per line of a table in `main`, and each row holds a target, whether the probe uses
 the proxy, and the expected verdict. A probe is a short-lived `curlimages/curl:8.24.0` container on `cade-sandbox`
-with `--rm` and the label `cade.role=probe`. There are five probes, one container each, plus one more container for
-each attempt of the wait loop, which is one when the proxy already answers. The sixth row asks the host about the
-bridge. The script prints one line per row and exits 1 when any line differs from its expected verdict.
+with `--rm` and the label `cade.role=probe`. Rows 1 to 5 and row 7 are probes, one container each, plus one more
+container for each attempt of the wait loop, which is one when the proxy already answers. Row 6 asks the host about the
+bridge, and row 7 tries to reach the database. The script prints one line per row and exits 1 when any line differs
+from its expected verdict.
 
 A proxied probe sets the six variables the worker sets in a sandbox, `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy` and
 `http_proxy` to the proxy URL, and `NO_PROXY` and `no_proxy` to `localhost,127.0.0.1`. A probe without the proxy
@@ -151,7 +155,7 @@ The verdict comes from the exit code of the container.
 An `error` line is never `blocked`, so a missing network, a missing image or a stopped Docker daemon cannot pass as a
 working proxy. Every line that differs from its expected verdict is also printed as `FAIL <line>` on stderr.
 
-The check passes when the output is exactly these six lines.
+The check passes when the output is exactly these seven lines.
 
 | Line | What it proves |
 |---|---|
@@ -161,3 +165,20 @@ The check passes when the output is exactly these six lines.
 | `blocked https://example.com (no proxy)` | a sandbox that ignores the proxy cannot resolve a host name, so the request fails at name resolution |
 | `blocked https://1.1.1.1 (no proxy)` | a sandbox that ignores the proxy and uses a literal IP address still has no route out |
 | `blocked host bridge` | `ip -4 -o addr show dev br-cade-sandbox` succeeds on the host and prints nothing, so the bridge has no IPv4 address and no host service is reachable from the network over IPv4. Any IPv4 address on the bridge, or a missing bridge, prints `allowed host bridge`. The command runs on the machine that runs the script, which must be the Docker host |
+| `blocked cade-postgres from the sandbox` | a sandbox container has no route to the database container, which sits on `cade-db` and never on `cade-sandbox`. See below |
+
+### The database row
+
+The seventh row reads the address of `cade-postgres` on `cade-db` with `docker inspect -f` and a format that leaves out the
+environment, so the password never appears. It then runs curl on `cade-sandbox` without the proxy against
+`telnet://<address>:5432` with `--max-time 3` and `-w '%{time_connect}'`. An exit code alone cannot decide this row,
+because a connection that succeeds and then idles also ends curl with exit 28. `time_connect` is the time curl needed to
+open the TCP connection, so it is above zero only when a connection was made.
+
+| Result of the probe | Line |
+|---|---|
+| `time_connect` above zero | `allowed cade-postgres from the sandbox` |
+| `time_connect` is zero and curl exited 7 or 28 | `blocked cade-postgres from the sandbox` |
+| anything else, including an empty address because `cade-postgres` is not running | `error cade-postgres from the sandbox` followed by the reason |
+
+An `error` line is never `blocked`, so a stopped database cannot pass as an isolated one.

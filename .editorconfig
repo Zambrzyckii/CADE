@@ -19,3 +19,6 @@ dotnet_diagnostic.CA1707.severity = none
 
 [*.cs]
 dotnet_diagnostic.CA1716.severity = none
+
+[src/**/ITaskQueue.cs]
+dotnet_diagnostic.CA1711.severity = none

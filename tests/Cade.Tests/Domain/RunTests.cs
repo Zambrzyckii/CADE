@@ -20,7 +20,6 @@ public sealed class RunTests
     [InlineData("workspace")]
     [InlineData("agent")]
     [InlineData("commit")]
-    [InlineData("pull request")]
     public void Facts_are_recorded_once(string fact)
     {
         var run = SampleRun.NewRun();
@@ -29,12 +28,20 @@ public sealed class RunTests
             "workspace" => () => run.AttachWorkspace(SampleRun.Workspace()),
             "agent" => () => run.RecordAgent(SampleRun.Agent()),
             "commit" => () => run.RecordCommit(CommitId.Parse(SampleRun.BaseCommit)),
-            "pull request" => () => run.RecordPullRequest(new Uri("https://example.invalid/pr/1")),
             _ => throw new ArgumentOutOfRangeException(nameof(fact)),
         };
         record();
 
         Assert.Throws<InvalidOperationException>(record);
+    }
+
+    [Fact]
+    public void Run_keeps_its_kind_in_the_identity()
+    {
+        var run = Run.Start(
+            RunKind.Review, SampleRun.Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), DateTimeOffset.UnixEpoch);
+
+        Assert.Equal(RunKind.Review, run.Identity.Kind);
     }
 
     [Fact]

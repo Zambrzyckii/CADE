@@ -1,0 +1,130 @@
+# Task states
+
+## Purpose
+
+A task has a state, and the state says what CADE does with it next. This page lists the twelve states, the 30
+transitions between them, which part of the worker moves a task out of each state, the task kinds and the rules for the
+task file sections that name a kind, a parent and dependencies. The task queue stores the state and moves a task along
+these transitions, see [Task queue](task-queue.md).
+
+## How it works
+
+`TaskState` in `src/Cade.Domain/Tasks/TaskState.cs` is an enum, and `TaskTransitions` in the same folder is the only
+place that decides which change is allowed. The name is `TaskState` and not `TaskStatus`, because
+`System.Threading.Tasks.TaskStatus` is in the implicit usings.
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued
+    queued --> running
+    queued --> needs_human
+    queued --> closed
+    running --> verifying
+    running --> awaiting_answer
+    running --> needs_human
+    running --> queued
+    verifying --> reviewing
+    verifying --> fixing
+    verifying --> needs_human
+    verifying --> queued
+    reviewing --> gated
+    reviewing --> fixing
+    reviewing --> needs_human
+    reviewing --> queued
+    fixing --> verifying
+    fixing --> needs_human
+    fixing --> queued
+    gated --> delivering
+    gated --> awaiting_decision
+    gated --> needs_human
+    gated --> queued
+    awaiting_decision --> closed
+    awaiting_answer --> queued
+    awaiting_answer --> closed
+    delivering --> delivered
+    delivering --> needs_human
+    delivered --> closed
+    needs_human --> queued
+    needs_human --> closed
+    closed --> [*]
+```
+
+### Transitions
+
+`TaskTransitions.All` lists the pairs, `IsAllowed` tests one and `Ensure` throws `InvalidOperationException` with the
+message `Task state cannot change from <From> to <To>.` and the enum names. A wrong pair is a bug in the caller and not
+operator input, so it is not a `CadeException`.
+
+| From | Allowed next states |
+|---|---|
+| `queued` | `running`, `needs_human`, `closed` |
+| `running` | `verifying`, `awaiting_answer`, `needs_human`, `queued` |
+| `verifying` | `reviewing`, `fixing`, `needs_human`, `queued` |
+| `reviewing` | `gated`, `fixing`, `needs_human`, `queued` |
+| `fixing` | `verifying`, `needs_human`, `queued` |
+| `gated` | `delivering`, `awaiting_decision`, `needs_human`, `queued` |
+| `awaiting_decision` | `closed` |
+| `awaiting_answer` | `queued`, `closed` |
+| `delivering` | `delivered`, `needs_human` |
+| `delivered` | `closed` |
+| `needs_human` | `queued`, `closed` |
+| `closed` | none |
+
+Every leased state can also return to `queued` or go to `needs_human`. A fix run ends in a commit that must be
+verified again, so `fixing` goes to `verifying` and not back to `running`.
+
+### Leased states
+
+A leased state is one in which a worker holds the task. `TaskStateRules.Leased` lists them in order,
+`Running`, `Verifying`, `Reviewing`, `Fixing` and `Gated`, and `state.IsLeased` tests one. `Delivering` is not leased.
+
+### Who moves a task
+
+Each state is left by the parts that the table names, see [Worker](worker.md).
+
+| State | Moved out by |
+|---|---|
+| `queued` | a queue slot of the worker, whose claim moves the task to `running`, and the merge observer, which on every pass moves a task to `needs_human` when a task it depends on has a pull request closed without merge. That includes a task that `cade retry` queued again or that was enqueued after the close |
+| `running`, `verifying`, `reviewing`, `gated` | `TaskPipeline` in the slot that holds the lease. It moves the task along the path to `delivering`, to `needs_human` or back to `queued` |
+| any leased state | the reaper, when the lease has expired. It moves the task to `queued`, or to `needs_human` at the attempt limit |
+| `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action that fails for good moves it to `needs_human` |
+| `needs_human` | the command `cade retry`, which moves the task back to `queued` through `ITaskQueue.RetryAsync` |
+
+No part of the worker moves a task out of `awaiting_answer`, `awaiting_decision`, `delivered` and `closed` at this
+commit, and only the operator moves one out of `needs_human`. Nothing puts a task in `fixing` yet, and the reaper would move it like any other leased state.
+
+### Task kinds
+
+`TaskKind` has four values, `Spec`, `Feature`, `Fix` and `Chore`. The task file names the kind in a `## Kind` section.
+
+### Task file sections
+
+`TaskSpec.Parse` reads three sections besides the title, `## Goal` and `## Acceptance criteria`. A section runs up to the
+next line that starts with `## `, and its lines are trimmed. A broken rule throws `InvalidInputException` with the
+message `<source> is invalid, <rule>.`
+
+| Section | Rule |
+|---|---|
+| `## Kind` | Required. The first non-empty line is exactly `spec`, `feature`, `fix` or `chore`, otherwise `the kind must be one of spec, feature, fix, chore` |
+| `## Parent` | Optional. The first non-empty line is one task id, otherwise `the parent must be a task id` |
+| `## Depends on` | Optional. Every non-empty line is `- <task id>`, otherwise `each dependency must be a line '- <task id>'` |
+
+A dependency may not be listed twice (`dependency '<id>' is listed twice`), may not be the task itself
+(`a task cannot depend on itself`) and may not be the parent (`the parent cannot be a dependency`). `TaskSpec` keeps the
+result in `Kind`, `Parent` and `DependsOn`, and `Body` stays the whole file.
+
+### Names in the database
+
+`TaskStateNames` and `TaskKindNames` in `src/Cade.Adapters.Postgres/Names/` turn the enums into the snake_case text of
+the `status` and `kind` columns and back, for example `AwaitingDecision` and `awaiting_decision`. `Parse` throws
+`InvalidOperationException` that names an unknown value. The enums never cross the database boundary any other way, see
+[Database](database.md).
+
+## Tests
+
+| Class | What it covers |
+|---|---|
+| `TaskStateRulesTests` | the leased states and their order, and that `Delivering` is not leased |
+| `TaskTransitionsTests` | the happy path, the fix loop, the way back to `queued` and `needs_human` from every leased state, a queued task going to `needs_human`, no skip from `running` to `delivering`, no way out of `closed`, the message of `Ensure` and the 30 pairs |
+| `TaskSpecTests` | the kind, parent and dependency rules above, and headings in any letter case or with spaces at their end |
+| `NamesTests` | the round trip and the spelling of the name maps, and that the outbox type names equal the idempotency key names |

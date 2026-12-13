@@ -5,7 +5,7 @@ namespace Cade.Tests.Domain;
 public sealed class RunOutcomeRulesTests
 {
     [Theory]
-    [InlineData(RunOutcome.PullRequestOpened, true)]
+    [InlineData(RunOutcome.Committed, true)]
     [InlineData(RunOutcome.NoChanges, true)]
     [InlineData(RunOutcome.AgentFailed, false)]
     [InlineData(RunOutcome.TimedOut, false)]
@@ -17,4 +17,15 @@ public sealed class RunOutcomeRulesTests
         Assert.Equal(success, outcome.IsSuccess);
         Assert.Equal(!success, outcome.KeepsWorkspace);
     }
+
+    [Theory]
+    [InlineData(RunOutcome.Committed, true)]
+    [InlineData(RunOutcome.NoChanges, false)]
+    [InlineData(RunOutcome.AgentFailed, false)]
+    [InlineData(RunOutcome.TimedOut, false)]
+    [InlineData(RunOutcome.OrchestratorError, false)]
+    [InlineData(RunOutcome.SecretDetected, false)]
+    [InlineData(RunOutcome.Cancelled, false)]
+    public void Only_a_committed_run_keeps_its_git_directory(RunOutcome outcome, bool keeps) =>
+        Assert.Equal(keeps, outcome.KeepsGitDirectory);
 }

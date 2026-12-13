@@ -24,7 +24,7 @@ public sealed class AgentRunner(
             {
                 events.AddRange(cli.ParseLine(line.Text));
             }
-        }, agent.Value.Timeout, ct);
+        }, agent.Value.Timeout, request.Secrets, ct);
         return events.ToTelemetry(exit.ExitCode, exit.Termination);
     }
 }

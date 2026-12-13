@@ -1,20 +1,30 @@
+using System.Runtime.Versioning;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local;
+using Cade.Adapters.Postgres;
 using Cade.Application;
 using Cade.Application.Ports;
+using Cade.Application.Queue;
 using Cade.Application.Runs;
+using Cade.Worker.CommandLine;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Cade.Tests.Worker;
 
 public sealed class CompositionTests
 {
     [Fact]
+    [SupportedOSPlatform("linux")]
     public void Every_port_resolves_from_the_module_extensions()
     {
+        using var config = new TempDir();
+        var postgresEnvFile = Path.Combine(config.Path, "postgres.env");
+        File.WriteAllText(postgresEnvFile, "POSTGRES_PASSWORD=test-db-password\n");
+        File.SetUnixFileMode(postgresEnvFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -29,20 +39,25 @@ public sealed class CompositionTests
                 ["Cade:Docker:ProxyUrl"] = "http://cade-proxy:3128",
                 ["Cade:Storage:DataRoot"] = "/tmp/cade-composition",
                 ["Cade:Storage:SecretsFile"] = "/tmp/cade-composition/secrets.env",
+                ["Cade:Storage:PostgresEnvFile"] = postgresEnvFile,
                 ["Cade:Harness:Path"] = "harness",
                 ["Cade:GitHub:CloneUrlTemplate"] = "https://github.com/{0}.git",
                 ["Cade:GitHub:ApiBaseUrl"] = "https://api.github.com/",
+                ["Cade:Postgres:ConnectionString"] = "Host=127.0.0.1;Port=55432;Database=cade;Username=cade",
             })
             .Build();
         var services = new ServiceCollection()
             .AddLogging()
             .AddCadeApplication(configuration)
+            .AddCadeQueue(configuration)
             .AddClaudeCodeAgent()
             .AddDockerSandbox(configuration)
             .AddFileStorage(configuration)
             .AddGitWorkspaces()
+            .AddMirrorLock()
             .AddGitHarness(configuration)
-            .AddGitHubDelivery(configuration);
+            .AddGitHubDelivery(configuration)
+            .AddPostgres(configuration);
         using var provider = services.BuildServiceProvider(validateScopes: true);
 
         Assert.NotNull(provider.GetRequiredService<IAgentCli>());
@@ -56,6 +71,22 @@ public sealed class CompositionTests
         Assert.NotNull(provider.GetRequiredService<IWorkspaceGit>());
         Assert.NotNull(provider.GetRequiredService<IWorkspaceStore>());
         Assert.NotNull(provider.GetRequiredService<RunService>());
+        Assert.NotNull(provider.GetRequiredService<ISchemaMigrator>());
+        Assert.NotNull(provider.GetRequiredService<ITaskQueue>());
+        Assert.NotNull(provider.GetRequiredService<IOutboxStore>());
+        Assert.NotNull(provider.GetRequiredService<IRepositoryLock>());
+        Assert.NotNull(provider.GetRequiredService<QueueWorker>());
+        Assert.NotNull(provider.GetRequiredService<MergeObserver>());
+    }
+
+    [Fact]
+    public void Worker_loops_are_registered_only_for_the_worker_command()
+    {
+        Assert.Equal(
+            ["QueueWorkerService", "ReaperService", "OutboxService", "MergeObserverService"],
+            LoopsRegisteredFor(["worker"]));
+        Assert.Empty(LoopsRegisteredFor(["enqueue", "--repo", "a/b", "--task", "t.md", "--base", "main"]));
+        Assert.Empty(LoopsRegisteredFor(["retry", "some-task"]));
     }
 
     [Fact]
@@ -64,5 +95,17 @@ public sealed class CompositionTests
         var exception = Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddGitWorkspaces());
 
         Assert.Contains("AddFileStorage", exception.Message);
+    }
+
+    private static List<string?> LoopsRegisteredFor(string[] args)
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+
+        builder.AddCommand(args);
+
+        return builder.Services
+            .Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
+            .Select(descriptor => descriptor.ImplementationType?.Name)
+            .ToList();
     }
 }

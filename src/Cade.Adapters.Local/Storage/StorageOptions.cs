@@ -6,4 +6,5 @@ public sealed class StorageOptions
 
     public string DataRoot { get; set; } = "";
     public string SecretsFile { get; set; } = "";
+    public string PostgresEnvFile { get; set; } = "";
 }

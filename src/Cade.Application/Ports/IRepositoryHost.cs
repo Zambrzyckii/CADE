@@ -10,7 +10,13 @@ public interface IRepositoryHost
 
     RemoteTarget PushTarget(RepositoryId repository, SecretSet secrets);
 
-    Task<Uri?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct);
+    // Looks the pull request up by the head and the base of the draft.
+    Task<OpenPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct);
 
-    Task<Uri> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct);
+    Task<PullRequestRef> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct);
+
+    Task UpdatePullRequestBodyAsync(RepositoryId repository, int number, string body, SecretSet secrets, CancellationToken ct);
+
+    // Merged when GitHub says the pull request is merged, Closed when it is closed without a merge, else Open.
+    Task<PullRequestState> GetPullRequestStateAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct);
 }

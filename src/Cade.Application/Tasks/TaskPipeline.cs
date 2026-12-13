@@ -1,0 +1,115 @@
+using Cade.Application.Ports;
+using Cade.Application.Queue;
+using Cade.Domain.Runs;
+using Cade.Domain.Tasks;
+using Microsoft.Extensions.Logging;
+
+namespace Cade.Application.Tasks;
+
+public sealed class TaskPipeline(
+    ITaskQueue queue, IEnumerable<ITaskStep> steps, IWorkspaceStore workspaces, ISecretStore secrets, ILogger<TaskPipeline> logger)
+{
+    private readonly Dictionary<TaskState, ITaskStep> _steps = steps.ToDictionary(step => step.Handles);
+
+    // Runs the attempt until the task leaves the leased states. Returns the state the task was left in, or null when the
+    // lease was lost. Every write to the queue uses CancellationToken.None, because a cancelled attempt must still be
+    // handed back and a settled outcome must never be lost to a stop.
+    public async Task<TaskState?> RunAsync(Claim claim, CancellationToken ct)
+    {
+        var attempt = new Attempt(claim);
+        var state = TaskState.Running;
+        try
+        {
+            while (state.IsLeased)
+            {
+                var step = _steps.GetValueOrDefault(state)
+                    ?? throw new InvalidOperationException($"No task step is registered for state {state}.");
+                var result = await step.RunAsync(attempt, ct);
+                if (result.Next == TaskState.Queued)
+                {
+                    return await queue.RequeueAsync(attempt.Lease, state, result.Reason!, result.RetryDelay, CancellationToken.None);
+                }
+
+                var actions = result.Next == TaskState.Delivering ? DeliveryActions.For(attempt) : [];
+                await queue.TransitionAsync(attempt.Lease, state, result.Next, result.Reason, actions, CancellationToken.None);
+                state = result.Next;
+            }
+
+            return state;
+        }
+        catch (LeaseLostException)
+        {
+            Log.AttemptLeaseLost(logger, attempt.Lease.TaskId, state);
+            return null;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return await HandBackAsync(
+                attempt, state, () => queue.RequeueAsync(
+                    attempt.Lease, state, TaskStepResult.Cancelled.Reason!, TimeSpan.Zero, CancellationToken.None));
+        }
+        catch (Exception exception)
+        {
+            var text = Redact(exception);
+            Log.AttemptFailed(logger, attempt.Lease.TaskId, state, text);
+            return await HandBackAsync(attempt, state, () => attempt.AgentStarted
+                ? NeedsHumanAsync(attempt, state, $"orchestrator error: {text}")
+                : queue.RequeueAsync(
+                    attempt.Lease, state, $"orchestrator error before the agent: {text}", ImplementOutcomes.ErrorRetryDelay,
+                    CancellationToken.None));
+        }
+        finally
+        {
+            ReleaseUnlessDelivering(attempt, state);
+        }
+    }
+
+    private async Task<TaskState?> HandBackAsync(Attempt attempt, TaskState state, Func<Task<TaskState>> write)
+    {
+        try
+        {
+            return await write();
+        }
+        catch (LeaseLostException)
+        {
+            Log.AttemptLeaseLost(logger, attempt.Lease.TaskId, state);
+            return null;
+        }
+    }
+
+    private async Task<TaskState> NeedsHumanAsync(Attempt attempt, TaskState state, string reason)
+    {
+        await queue.TransitionAsync(attempt.Lease, state, TaskState.NeedsHuman, reason, [], CancellationToken.None);
+        return TaskState.NeedsHuman;
+    }
+
+    private string Redact(Exception exception)
+    {
+        try
+        {
+            return secrets.Load().Redact(exception.Message);
+        }
+        catch (Exception)
+        {
+            return exception.GetType().Name;
+        }
+    }
+
+    private void ReleaseUnlessDelivering(Attempt attempt, TaskState state)
+    {
+        if (state == TaskState.Delivering
+            || attempt.Implement is not { Outcome: RunOutcome.Committed, Workspace: { } workspace })
+        {
+            return;
+        }
+
+        try
+        {
+            workspaces.Release(workspace);
+        }
+        catch (Exception exception)
+        {
+            Log.GitDirectoryReleaseFailed(logger, workspace.Location.Value, exception.Message);
+        }
+    }
+}
