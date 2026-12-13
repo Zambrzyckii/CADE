@@ -6,6 +6,7 @@ namespace Cade.Application.Queue;
 public sealed class LeaseKeeper : IAsyncDisposable
 {
     private readonly CancellationTokenSource _cancellation;
+    private readonly CancellationTokenSource _renewal = new();
     private readonly Task _loop;
     private volatile bool _lost;
 
@@ -20,17 +21,19 @@ public sealed class LeaseKeeper : IAsyncDisposable
 
     public bool Lost => _lost;
 
-    // Renews every `every` until disposed. The token is cancelled when `stopping` is cancelled or a renewal finds the
-    // lease lost, which also sets Lost. Any other renewal error is logged and the next tick tries again, because the lease
-    // is still held until it expires.
+    // Renews every `every` until disposed, also after `stopping` is cancelled, because the attempt still has to hand the
+    // task back under a live lease. The token is cancelled when `stopping` is cancelled or a renewal finds the lease
+    // lost, which also sets Lost and ends the renewals. Any other renewal error is logged and the next tick tries again,
+    // because the lease is still held until it expires.
     public static LeaseKeeper Start(
         ITaskQueue queue, Lease lease, TimeSpan duration, TimeSpan every, ILogger logger, CancellationToken stopping) =>
         new(queue, lease, duration, every, logger, stopping);
 
     public async ValueTask DisposeAsync()
     {
-        await _cancellation.CancelAsync();
+        await _renewal.CancelAsync();
         await _loop;
+        _renewal.Dispose();
         _cancellation.Dispose();
     }
 
@@ -39,11 +42,11 @@ public sealed class LeaseKeeper : IAsyncDisposable
         using var timer = new PeriodicTimer(every);
         try
         {
-            while (await timer.WaitForNextTickAsync(Token))
+            while (await timer.WaitForNextTickAsync(_renewal.Token))
             {
                 try
                 {
-                    await queue.RenewAsync(lease, duration, Token);
+                    await queue.RenewAsync(lease, duration, _renewal.Token);
                 }
                 catch (LeaseLostException)
                 {
@@ -51,13 +54,13 @@ public sealed class LeaseKeeper : IAsyncDisposable
                     await _cancellation.CancelAsync();
                     return;
                 }
-                catch (Exception exception) when (!Token.IsCancellationRequested)
+                catch (Exception exception) when (!_renewal.IsCancellationRequested)
                 {
                     Log.LeaseRenewalFailed(logger, lease.TaskId, exception.Message);
                 }
             }
         }
-        catch (Exception) when (Token.IsCancellationRequested)
+        catch (Exception) when (_renewal.IsCancellationRequested)
         {
         }
     }

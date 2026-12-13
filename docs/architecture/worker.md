@@ -50,7 +50,8 @@ call of `QueueWorker.RunSlotAsync(slot, stopping)` and repeats these actions unt
 
 `LeaseKeeper` renews the lease every `RenewSeconds` with a `PeriodicTimer`, so the lease does not depend on how long a
 run takes. Its token is cancelled when the stop token is cancelled or when a renewal throws `LeaseLostException`, and
-only the second case sets `Lost`. The pipeline gets the token of the keeper and not the stop token, so a lost lease
+only the second case sets `Lost`. A stop does not end the renewals. The keeper renews until the slot disposes it, so the
+lease holds while the attempt hands the task back, which can take up to the shutdown timeout. The pipeline gets the token of the keeper and not the stop token, so a lost lease
 stops the attempt the same way a stop does. The pipeline then finds the lease lost on its next write and returns
 `null` without writing, see [Task pipeline](task-pipeline.md#cancellation-and-lost-leases). A renewal that fails for
 another reason, such as a database error, is logged as a warning and tried again at the next tick. The lease is still
@@ -136,6 +137,7 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Keeper_keeps_the_lease_alive` | with a lease of 2 seconds and a renewal every 200 milliseconds, the lease is still valid after 3 seconds and the token is not cancelled |
 | `Keeper_cancels_its_token_when_the_lease_is_taken` | after another claim raised the attempt, the token is cancelled within 2 seconds and `Lost` is true |
 | `Stopping_cancels_the_token_without_marking_the_lease_lost` | cancelling the stop token cancels the keeper token and `Lost` stays false |
+| `Keeper_renews_after_stopping_until_it_is_disposed` | after the stop token is cancelled the lease still moves forward, and it stops moving once the keeper is disposed |
 | `Startup_sweep_removes_orphan_sandboxes` | the count of `RemoveAllAsync` is the count in the report |
 | `Startup_sweep_archives_leftover_workspaces` | a leftover folder becomes `kept/r1.tar` and the folder is gone |
 | `Git_directory_of_a_task_waiting_for_delivery_is_kept` | the git directory named by a pending push of a delivering task stays and an unnamed one is removed |

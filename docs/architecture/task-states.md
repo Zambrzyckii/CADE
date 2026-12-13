@@ -80,7 +80,7 @@ A leased state is one in which a worker holds the task. `TaskStateRules.Leased` 
 
 ### Who moves a task
 
-Each state is left by one part of the worker, see [Worker](worker.md).
+Each state is left by the parts that the table names, see [Worker](worker.md).
 
 | State | Moved out by |
 |---|---|
@@ -89,8 +89,8 @@ Each state is left by one part of the worker, see [Worker](worker.md).
 | any leased state | the reaper, when the lease has expired. It moves the task to `queued`, or to `needs_human` at the attempt limit |
 | `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action that fails for good moves it to `needs_human` |
 
-No part of the worker moves a task out of the other states at this commit, which are `fixing`, `awaiting_answer`,
-`awaiting_decision`, `delivered`, `needs_human` and `closed`.
+No part of the worker moves a task out of `awaiting_answer`, `awaiting_decision`, `delivered`, `needs_human` and
+`closed` at this commit. Nothing puts a task in `fixing` yet, and the reaper would move it like any other leased state.
 
 ### Task kinds
 

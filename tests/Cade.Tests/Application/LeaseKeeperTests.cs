@@ -98,4 +98,31 @@ public sealed class LeaseKeeperTests : IAsyncLifetime
         await WaitUntilCancelledAsync(keeper.Token);
         Assert.False(keeper.Lost);
     }
+
+    [Fact]
+    public async Task Keeper_renews_after_stopping_until_it_is_disposed()
+    {
+        var lease = await ClaimAsync(TimeSpan.FromSeconds(60));
+        using var stopping = new CancellationTokenSource();
+        var keeper = LeaseKeeper.Start(
+            _queue, lease, TimeSpan.FromSeconds(60), TimeSpan.FromMilliseconds(200), NullLogger.Instance, stopping.Token);
+        await stopping.CancelAsync();
+        await WaitUntilCancelledAsync(keeper.Token);
+        var before = await Scalar<DateTime>("select lease_expires_at from tasks");
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        while (await Scalar<DateTime>("select lease_expires_at from tasks") <= before)
+        {
+            Assert.False(deadline.IsCancellationRequested, "The lease was not renewed after the stop.");
+            await Task.Delay(50, Ct);
+        }
+
+        await keeper.DisposeAsync();
+        var disposed = await Scalar<DateTime>("select lease_expires_at from tasks");
+        await Task.Delay(TimeSpan.FromMilliseconds(600), Ct);
+
+        Assert.Equal(disposed, await Scalar<DateTime>("select lease_expires_at from tasks"));
+        Assert.False(keeper.Lost);
+    }
 }
