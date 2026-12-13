@@ -144,7 +144,7 @@ restarted with `docker compose -f deploy/compose.yaml restart cade-proxy` after 
 the proxy, and the expected verdict. The script first creates a probe network named `cade-run-egress-check-<pid>` with
 `create_run_network` from `scripts/lib/docker.sh`, which uses the settings of `DockerRunNetworks.CreateParameters`, the
 label `cade.role=run-network` and the proxy attached. The `SharedValuesTests` case
-`Probe_network_is_created_like_a_run_network` keeps the helper and the worker in step. A probe is a short-lived
+`Probe_network_is_created_like_a_run_network` keeps the helper and the worker in step for the gateway option and the labels, and `DockerRunNetworksTests.Run_network_is_internal_isolated_and_labelled` pins the driver and the internal flag, which are literals in both. A probe is a short-lived
 `curlimages/curl:8.24.0` container on that network with `--rm` and the label `cade.role=probe`. Rows 1 to 5 and row 7 are probes, one container each, plus one more
 container for each attempt of the wait loop, which is one when the proxy already answers. Row 6 asks the host about the
 bridge, and row 7 tries to reach the database. The script prints one line per row and exits 1 when any line differs

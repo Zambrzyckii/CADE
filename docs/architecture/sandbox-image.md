@@ -3,19 +3,29 @@
 ## Purpose
 
 The sandbox image `cade/sandbox:2.1.340` is the container image that Claude Code runs in. It holds the .NET 10
-SDK, Node, git, the pinned Claude Code CLI and the managed settings, and it runs as the non-root user `agent`.
+SDK, Node, git 2.45 or later, tmux 3.8a, the pinned Claude Code CLI and the managed settings, and it runs as the non-root
+user `agent`.
+
+The image carries tmux and a newer git because the project's own tests run in it. The backend tests of the target project
+create repositories with `--ref-format=reftable`, which needs git 2.45 or later, and start tmux servers, which need
+tmux 3.7 or later. Ubuntu 26.04 ships git 2.53 and tmux 3.6a, so git comes from the archive and tmux is built from source.
 
 ## How it works
 
-`harness/image/Dockerfile` is built with `harness/` as the build context. `harness/.dockerignore` excludes everything
-except `managed/`, so the context holds only the files the Dockerfile copies. The steps run in this order.
+`harness/image/Dockerfile` has two stages and both start from `mcr.microsoft.com/dotnet/sdk:10.0-resolute`. It is built
+with `harness/` as the build context. `harness/.dockerignore` excludes everything except `managed/`, so the context holds
+only the files the Dockerfile copies. The `tmux` stage builds tmux and the final stage copies the binary. The steps run in this order.
 
 ```mermaid
 flowchart TD
-    A["FROM dotnet/sdk:10.0-noble"] --> A2["guard: version build arguments must be set"]
-    A2 --> B["apt install curl, ca-certificates, xz-utils, git"]
+    T1["stage tmux: FROM dotnet/sdk:10.0-resolute"] --> T2["apt install build packages"]
+    T2 --> T3["tmux tarball from GitHub, SHA-256 checked, configure, make install"]
+    A["final stage: FROM dotnet/sdk:10.0-resolute"] --> A2["guard: version build arguments must be set"]
+    A2 --> B["apt install curl, ca-certificates, xz-utils, git, libevent-core, libtinfo6"]
     B --> C["Node from nodejs.org tarball, SHA-256 checked"]
-    C --> D["remove user ubuntu, create user agent"]
+    T3 -->|COPY --from=tmux| C2["tmux binary in /usr/local/bin"]
+    C --> C2
+    C2 --> D["remove user ubuntu if present, create user agent"]
     D --> E["COPY managed settings and hook with their modes"]
     E --> F["USER agent, install Claude Code 2.1.340"]
     F --> G["ENV, WORKDIR /workspace, LABEL"]
@@ -23,11 +33,13 @@ flowchart TD
 
 | Layer | What it does |
 |---|---|
-| Base | `mcr.microsoft.com/dotnet/sdk:10.0-noble`, which is Ubuntu 24.04 with the .NET 10 SDK. |
+| Base | `mcr.microsoft.com/dotnet/sdk:10.0-resolute` for both stages, which is Ubuntu 26.04 with the .NET 10 SDK. |
+| tmux stage | Installs `build-essential`, `bison`, `pkg-config`, `libevent-dev`, `libncurses-dev`, `curl` and `ca-certificates`, downloads the tmux 3.8a tarball, checks it against `TMUX_SHA256` with `sha256sum -c`, then runs `./configure --prefix=/usr/local`, `make` and `make install`. `bison` is there only because tmux's `configure` requires a yacc, although the tarball already holds the generated parser. None of these build packages reach the final image. The stage has its own guard for `TMUX_VERSION` and `TMUX_SHA256`. |
 | Guard | A `RUN` that fails with `build this image with scripts/build-sandbox-image.sh` when `CLAUDE_CODE_VERSION`, `NODE_VERSION` or `NODE_SHA256` is empty. |
-| Packages | `curl`, `ca-certificates`, `xz-utils` and `git` from apt, without recommended packages. The apt lists are deleted in the same layer. |
+| Packages | `curl`, `ca-certificates`, `xz-utils` and `git` from apt, without recommended packages, plus `libevent-core-2.1-7t64` and `libtinfo6`, the packages of the two libraries `ldd` shows for the tmux binary besides libc. The apt lists are deleted in the same layer. `git` is 2.53 from the Ubuntu 26.04 archive. |
 | Node | Node `26.12.1` from the nodejs.org tarball, unpacked into `/usr/local` as root with `tar --no-same-owner`, so everything under `/usr/local` belongs to root and `agent` cannot replace Node. The build fails if the SHA-256 of the download differs from `NODE_SHA256`. The hook in `harness/managed/hooks/block-push.sh` runs `harness/managed/hooks/read-command.js` on this Node. |
-| User | `userdel -r ubuntu`, then the group and user `agent` with `AGENT_UID` and `AGENT_GID`. If the group id already exists, the user joins that group instead of a new `agent` group being created. |
+| tmux | `COPY --from=tmux /usr/local/bin/tmux /usr/local/bin/tmux`, so the binary belongs to root and `agent` cannot replace it. |
+| User | `userdel -r ubuntu` when that user exists, then the group and user `agent` with `AGENT_UID` and `AGENT_GID`. If the group id already exists, the user joins that group instead of a new `agent` group being created. |
 | Managed settings | `managed-settings.json`, `hooks/block-push.sh` and `hooks/read-command.js` are copied to `/etc/claude-code/` as root, with `COPY --chmod`. A `RUN mkdir -p /etc/claude-code/hooks` comes first, because `COPY --chmod` also applies its mode to a directory that the copy creates, and a directory with mode 0644 cannot be entered. The settings file and `read-command.js` get mode 0644 and the hook script mode 0755. |
 | Claude Code | Installed as `agent` with the native installer, `bash -s 2.1.340`. The binary is in `/home/agent/.local/bin`, which is on `PATH`. |
 | Runtime defaults | The working directory is `/workspace`. The image has the label `cade.role=sandbox-image`. |
@@ -47,6 +59,7 @@ copy.
 |---|---|---|
 | `CLAUDE_CODE_VERSION` | `2.1.340` | Version passed to the installer. It is also the image tag. |
 | `NODE_VERSION` and `NODE_SHA256` | `26.12.1` and its checksum, both in `deploy/cade.env` | Reproducible Node download. |
+| `TMUX_VERSION` and `TMUX_SHA256` | `3.8a` and its checksum, both in `deploy/cade.env` | Reproducible tmux source download. |
 | `DISABLE_UPDATES` | `1` | Blocks every Claude Code update path, so the pinned version stays. |
 | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | `1` | Disables Claude Code's non-essential network traffic. |
 | `DOTNET_CLI_TELEMETRY_OPTOUT` and `DOTNET_NOLOGO` | `1` | Silence .NET telemetry and the first-run banner. |
@@ -61,7 +74,7 @@ scripts/build-sandbox-image.sh
 
 The script resolves the repository root from its own path, so it runs from any directory. It takes no arguments and
 exits with code 2 and a usage line on stderr when given one. It needs a running Docker daemon and network access to
-`mcr.microsoft.com`, `nodejs.org`, `claude.ai` and the Ubuntu package mirrors.
+`mcr.microsoft.com`, `nodejs.org`, `github.com`, `claude.ai` and the Ubuntu package mirrors.
 
 ### Shared values
 
@@ -73,10 +86,10 @@ stops with an error that names any key left empty. The build script tags the ima
 | Build argument | Value |
 |---|---|
 | `AGENT_UID` and `AGENT_GID` | `id -u` and `id -g` of the user who builds |
-| `CLAUDE_CODE_VERSION`, `NODE_VERSION`, `NODE_SHA256` | the same keys in `deploy/cade.env` |
+| `CLAUDE_CODE_VERSION`, `NODE_VERSION`, `NODE_SHA256`, `TMUX_VERSION`, `TMUX_SHA256` | the same keys in `deploy/cade.env` |
 
-The three version arguments have no default in the Dockerfile. A build without them stops in the guard layer. The
-guard checks only that the three values are not empty, so the build script is what takes them from `deploy/cade.env`.
+The version arguments have no default in the Dockerfile. A build without them stops in a guard layer. The guards check
+only that the values are not empty, so the build script is what takes them from `deploy/cade.env`.
 
 Changing a shared value, such as the Claude Code version, means changing it in `deploy/cade.env` and in the copies
 below. `SharedValuesTests` fails when a copy it checks drifts from the file.
@@ -102,7 +115,8 @@ the parser and record tests.
 |---|---|
 | The build stops in the first `RUN` and prints `build this image with scripts/build-sandbox-image.sh` | The Dockerfile was built directly, so a version build argument is empty. |
 | The build stops in the Node layer with a checksum error | The downloaded tarball does not match `NODE_SHA256`. The build does not continue. |
-| The build stops in the `userdel` layer | The base image no longer has the user `ubuntu`. |
+| The build stops in the tmux stage with a checksum error | The downloaded tarball does not match `TMUX_SHA256`. |
+| The build stops in `configure` of tmux with `yacc not found` | `bison` is missing from the apt line of the `tmux` stage. |
 | `docker run cade/sandbox:2.1.340` says the image is missing | The image was never built on this machine. Run every container of a `cade/*` image with `--pull=never`, because the `cade` namespace on Docker Hub belongs to someone else. |
 
 ## Tests
@@ -110,7 +124,7 @@ the parser and record tests.
 `scripts/verify-sandbox-image.sh [image]` checks an image, by default `$SANDBOX_IMAGE_NAME:$CLAUDE_CODE_VERSION` from
 `deploy/cade.env`. It takes at most one argument and exits with code 2 and a usage line on stderr for more. It starts a
 short-lived container per check through `run_probe_container` in `scripts/lib/docker.sh`, with `--rm`, `--pull=never` and
-the label `cade.role=probe`. The check functions are in `scripts/lib/checks.sh`. The script runs fourteen checks in the order
+the label `cade.role=probe`. The check functions are in `scripts/lib/checks.sh`. The script runs seventeen checks in the order
 below, prints `ok <check>` or `FAIL <check>: <detail>` per check, and exits 1 if any check failed. The detail of a failed
 check holds the exit code and the output of the container. With an image that does not exist, every line is a `FAIL`
 with exit 125.
@@ -121,6 +135,9 @@ with exit 125.
 | `uid` and `gid` | `id -u` and `id -g` in the container equal the host's. |
 | `node` | `node --version` is `v` followed by `NODE_VERSION` from `deploy/cade.env`. |
 | `dotnet` | `dotnet --version` starts with `10.`. |
+| `tmux` | `tmux -V` is `tmux ` followed by `TMUX_VERSION` from `deploy/cade.env`. |
+| `git 2.45 or later` | `git --version` is 2.45 or higher, compared with `sort -V` inside the container. |
+| `tmux starts a server` | `tmux -S /tmp/check.sock new-session -d` and then `kill-server` both succeed. |
 | `managed settings read-only` | The settings file is a regular file and `agent` cannot write it. |
 | `node not writable by agent` | `/usr/local/bin/node` exists and neither it nor `/usr/local/bin` is writable by `agent`. The push hook runs on this Node. |
 | `hooks not writable by agent` | `/etc/claude-code/hooks/block-push.sh` and `/etc/claude-code/hooks/read-command.js` exist, and neither they nor `/etc/claude-code/hooks` are writable by `agent`. |

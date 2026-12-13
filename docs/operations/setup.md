@@ -120,7 +120,15 @@ The last line is `error cade-postgres from the sandbox` followed by the reason w
 because a missing container must never read as blocked.
 
 The check creates its own probe network, `cade-run-egress-check-<pid>`, attaches `cade-proxy` to it and removes it when
-it ends. It prints `cannot create <network>, is cade-proxy running?` and exits 1 when the proxy is not running.
+it ends. It prints `cannot create <network>, is cade-proxy running?` and exits 1 when the proxy container does not exist.
+
+An installation made before this update has the sandbox image on an older base. The image now has tmux 3.8a and git 2.45
+or later, so rebuild it and the test images once.
+
+```bash
+scripts/build-sandbox-image.sh
+scripts/build-test-images.sh
+```
 
 An installation made before run networks has a network `cade-sandbox`. The compose file no longer defines it, and
 `cade-proxy` leaves it when compose recreates the container. Remove the old network once after the update.

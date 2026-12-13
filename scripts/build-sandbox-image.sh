@@ -17,6 +17,7 @@ main() {
     --build-arg AGENT_UID="$(id -u)" --build-arg AGENT_GID="$(id -g)" \
     --build-arg CLAUDE_CODE_VERSION="$CLAUDE_CODE_VERSION" \
     --build-arg NODE_VERSION="$NODE_VERSION" --build-arg NODE_SHA256="$NODE_SHA256" \
+    --build-arg TMUX_VERSION="$TMUX_VERSION" --build-arg TMUX_SHA256="$TMUX_SHA256" \
     "$root/harness"
 }
 

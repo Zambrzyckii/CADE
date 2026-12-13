@@ -38,7 +38,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 ### Every image check prints `FAIL` with exit 125
 
-- Symptom: all fourteen lines of `scripts/verify-sandbox-image.sh` are `FAIL`, each with `exit 125` and the Docker
+- Symptom: all seventeen lines of `scripts/verify-sandbox-image.sh` are `FAIL`, each with `exit 125` and the Docker
   message `No such image`.
 - Cause: the image does not exist on this machine. The script passes `--pull=never`, so Docker does not look for it
   on Docker Hub.

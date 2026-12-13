@@ -2,7 +2,7 @@
 # Creates a probe run network like the ones the worker creates, and checks that it reaches only the allowlisted
 # hosts, that its bridge has no host IPv4 address and that it cannot reach the database container.
 # Called by hand and by CI after docker compose -f deploy/compose.yaml up -d --wait.
-# Exit codes: 0 every line matched, 1 a line differed or the shared values failed.
+# Exit codes: 0 every line matched, 1 a line differed, the shared values failed or the probe network could not be created.
 set -uo pipefail
 
 # shellcheck source=scripts/lib/common.sh

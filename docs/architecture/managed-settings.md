@@ -73,7 +73,7 @@ Any other command makes the script exit 0 through an explicit last branch of the
 
 ## Tests
 
-`scripts/verify-sandbox-image.sh` runs fourteen checks. Nine of them concern the managed settings and the hook.
+`scripts/verify-sandbox-image.sh` runs seventeen checks. Nine of them concern the managed settings and the hook.
 
 | Check | Passes when |
 |---|---|

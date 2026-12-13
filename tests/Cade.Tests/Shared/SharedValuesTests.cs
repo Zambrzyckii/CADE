@@ -90,6 +90,32 @@ public sealed class SharedValuesTests
     }
 
     [Fact]
+    public void Tmux_is_pinned_with_its_checksum()
+    {
+        var shared = ReadSharedValues();
+        var script = File.ReadAllText(Path.Combine(RepositoryRoot.Path, "scripts", "lib", "common.sh"));
+
+        Assert.Matches("^[0-9]+\\.[0-9]+[a-z]?$", shared["TMUX_VERSION"]);
+        Assert.Matches("^[0-9a-f]{64}$", shared["TMUX_SHA256"]);
+        Assert.True(script.Contains(" TMUX_VERSION ", StringComparison.Ordinal), "scripts/lib/common.sh has no TMUX_VERSION in its key list");
+        Assert.True(script.Contains(" TMUX_SHA256 ", StringComparison.Ordinal), "scripts/lib/common.sh has no TMUX_SHA256 in its key list");
+    }
+
+    [Fact]
+    public void Every_image_stage_uses_one_base()
+    {
+        const string Base = "mcr.microsoft.com/dotnet/sdk:10.0-resolute";
+        var dockerfile = File.ReadAllLines(Path.Combine(RepositoryRoot.Path, "harness", "image", "Dockerfile"));
+        var stages = dockerfile.Where(line => line.StartsWith("FROM ", StringComparison.Ordinal)).ToList();
+
+        Assert.NotEmpty(stages);
+        foreach (var stage in stages)
+        {
+            Assert.True(stage.Split(' ')[1] == Base, $"harness/image/Dockerfile has \"{stage}\", expected a stage from {Base}");
+        }
+    }
+
+    [Fact]
     public void Compose_uses_the_shared_postgres_image()
     {
         var shared = ReadSharedValues();
