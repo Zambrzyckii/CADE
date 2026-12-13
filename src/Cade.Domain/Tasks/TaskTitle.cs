@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using Cade.Domain.Errors;
 
 namespace Cade.Domain.Tasks;
@@ -14,6 +15,11 @@ public sealed record TaskTitle
 
     public static bool TryParse(string value, [NotNullWhen(true)] out TaskTitle? title, [NotNullWhen(false)] out string? rule)
     {
+        if (value.Any(c => char.IsControl(c) || CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.Format))
+        {
+            return Rejected("the title must not contain control or format characters", out title, out rule);
+        }
+
         var words = value.Split(' ');
         if (words.Length is < MinWords or > MaxWords || words.Any(w => w.Length == 0))
         {

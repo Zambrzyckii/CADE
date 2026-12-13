@@ -65,6 +65,8 @@ the file name and passes the text on.
 | `## Parent` | no | The id of the parent task |
 | `## Depends on` | no | One `- <task id>` line for each task that must be merged first |
 
+Each heading may also be written `### <Name>`, and a section that holds only `_No response_` is empty.
+
 The priority is not part of the file. It is the `--priority` option of `cade enqueue`, and a higher number is claimed
 first.
 
@@ -141,7 +143,7 @@ finalizer runs on every path once the run id exists, because it is fixed code an
 ### The parts
 
 **Task file.** A markdown file whose name is the task id and whose first line is the title. It also holds a `## Kind`
-section, and may hold `## Parent` and `## Depends on`, see [Task states](task-states.md). `cade enqueue` checks
+section (or `### Kind`), and may hold `## Parent` and `## Depends on`, see [Task states](task-states.md). `cade enqueue` checks
 all of them through `TaskFile.Read` before anything is inserted, and the id check is what keeps the branch name `agent/<id>` safe to use in a refspec.
 See [Run records](run-records.md).
 

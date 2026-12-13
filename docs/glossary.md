@@ -10,6 +10,7 @@
 | CADE | Controlled Agent Development Engine. The self-hosted harness in this repository that runs Claude Code in Docker sandboxes and turns tasks into pull requests |
 | Check | One command of a project's `verifiers.json` or `architecture` list, with a name and a timeout. `cade-check <name>` runs it |
 | Controller | The main Claude session that executes a plan and hands tasks to implementer and reviewer subagents |
+| Definition of Ready | The rules a task spec must meet, the same for a task file and an issue task. `TaskSpec.Problems` lists every broken rule and `TaskSpec.Parse` throws the first |
 | Dependency | A task that must be merged before another task may be claimed. The task file lists it in `## Depends on` |
 | Fencing token | The attempt number of a task. Every write by a worker must match it, so a worker whose lease was taken over cannot write |
 | Finding | One observation in a verdict, a text of at most 2000 characters and an optional file path. A verdict holds at most 50 |
@@ -18,6 +19,7 @@
 | Handoff | A file in which a run records its state for the next run or the reviewer |
 | Harness | Everything around the model that shapes its work. Prompts, skills, hooks, tools, verifiers, sandbox |
 | Idempotency key | The text `task/<task id>/attempt/<n>/<action type>`, plus `/<purpose>` when given, that makes an outbox action unique, so it is never written twice |
+| Issue task | A task whose id is `<project>-issue-<number>`, read by `IssueTaskIds`. Its spec may refer to other issues of the same project as `#<number>` |
 | Lease | The time until which one worker holds a task. `RenewAsync` extends it, and `ReapAsync` takes back a task whose lease ran out |
 | Merge recommendation | The reviewer's advice in a verdict, `merge_as_is` or `needs_owner` |
 | Mirror | The orchestrator's local bare copy of a target repository, fetched from GitHub. Workspaces are cloned from it |

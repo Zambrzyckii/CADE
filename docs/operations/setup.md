@@ -146,8 +146,9 @@ docker network rm cade-sandbox
 ## Task file
 
 A task is one markdown file, and its name without `.md` is the task id. The id is lowercase words joined by `-`. The
-first line is the title, which has 3 to 8 words, starts with an uppercase letter and has no period at the end. Five
-sections are read, and `## Goal`, `## Acceptance criteria` and `## Kind` are required.
+first line is the title, which has 3 to 8 words, starts with an uppercase letter, has no period at the end and holds no
+control or format characters, such as a tab or a zero-width space. Five sections are read, and `## Goal`,
+`## Acceptance criteria` and `## Kind` are required.
 
 ```markdown
 # Add a health check endpoint
@@ -170,7 +171,11 @@ add-monitoring-plan
 ```
 
 `## Kind` holds one of `spec`, `feature`, `fix` and `chore`. `## Parent` holds one task id and `## Depends on` holds one
-`- <task id>` line per dependency. A heading matches in any letter case and ignores spaces at its end. A task may not depend on itself, list a dependency twice, or depend on its parent.
+`- <task id>` line per dependency. A heading may start with `## ` or `### `, matches in any letter case and ignores
+spaces at its end. A section whose only content is `_No response_` counts as empty. An empty `## Parent` and an empty
+`## Depends on` mean none, and an empty `## Goal` or `## Acceptance criteria` is refused. A section may appear once. A
+task may not depend on itself, list a dependency twice, or depend on its parent. A task file refuses the issue
+references `#<number>`, which only the tasks that come from an issue use.
 `cade enqueue` checks these sections and stores them in the queue, see [Task queue](../architecture/task-queue.md#enqueue).
 A file that breaks a rule makes the command exit with 3 and print the rule, see
 [Run records](../architecture/run-records.md#task-file). A `feature` task lists its `spec` task under `## Depends on`,

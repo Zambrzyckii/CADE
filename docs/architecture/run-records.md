@@ -43,13 +43,13 @@ text. A broken rule throws `InvalidInputException` with the message `Task file '
 | Part | Rule |
 |---|---|
 | `Id` | The file name without `.md`. `TaskId` allows lowercase letters `a` to `z`, digits and single `-` between words, so `fix-login-page` is valid and `fix_login` or `fix--login` is not |
-| `Title` | The first line, written `# <Title>`. `TaskTitle` requires 3 to 8 words separated by single spaces, an uppercase first letter and no `.` at the end |
-| `Body` | The whole file. It must contain a line `## Goal`, a line `## Acceptance criteria` and a line `## Kind` |
+| `Title` | The first line, written `# <Title>`. `TaskTitle` requires no control or format characters, 3 to 8 words separated by single spaces, an uppercase first letter and no `.` at the end |
+| `Body` | The whole file. It must contain a heading `## Goal` or `### Goal`, a heading `## Acceptance criteria` or `### Acceptance criteria` and a heading `## Kind` or `### Kind` |
 | `Kind` | The first non-empty line of the section `## Kind`, one of `spec`, `feature`, `fix` and `chore` |
 | `Parent` | The task id on the first non-empty line of the optional section `## Parent`, or none |
 | `DependsOn` | The task ids of the optional section `## Depends on`, one `- <task id>` line each, in file order. See [Task states](task-states.md#task-file-sections) |
 
-A `## ` heading matches without regard to case and ignores whitespace at its end, so `## Depends On` and a `## Depends on`
+A heading of either form, `## ` or `### `, matches without regard to case and ignores whitespace at its end, so `## Depends On`, `### depends on` and a `## Depends on`
 heading with spaces after it are the same heading as `## Depends on`. The values below a heading are case sensitive.
 
 `TaskId` tests one character at a time and not with a regular expression that ends in `$`, which also matches before a
@@ -360,6 +360,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Invalid_ids_are_rejected` | an empty id, uppercase, `_`, a leading or trailing `-`, `--`, a space and non-ASCII letters are refused |
 | `Trailing_newline_is_rejected` | the id `fix-login\n` is refused |
 | `Invalid_titles_report_the_rule` | `TaskTitle.TryParse` returns the text of the broken rule |
+| `Control_or_format_character_is_rejected` | a title with a line break, a tab, a bell, a bidirectional override or a zero-width space is refused |
 | `Missing_heading_is_named` | a task without `## Goal` or without `## Acceptance criteria` is refused with the heading in the message |
 | `Missing_kind_is_rejected` | a task without `## Kind` is refused with the heading in the message |
 | `Message_starts_with_the_source` | the message of `TaskSpec.Parse` begins with the source it was given |
