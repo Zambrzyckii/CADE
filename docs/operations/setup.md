@@ -165,37 +165,34 @@ dotnet run --project src/Cade.Worker -- run-once --repo Zambrzyckii/Claushh --ta
 
 Write the task file first, from the example in the section "Task file", and save it as `tasks/add-health-endpoint.md`.
 All three options are required. Any other form prints `usage: cade run-once --repo <owner/name> --task <file> --base <branch>`
-on stderr and exits with 2. The task id is the file name without `.md`, so this run pushes the branch
-`agent/add-health-endpoint`. The project instructions come from `harness/projects/claushh/CLAUDE.md`, because the
+on stderr and exits with 2. The task id is the file name without `.md`, so the commit of this run is on the branch
+`agent/add-health-endpoint` of its git directory. The project instructions come from `harness/projects/claushh/CLAUDE.md`, because the
 project is the repository name in lower case.
 
-The task changes a file, so the run ends with a pull request. The command prints these lines on stdout, and the second
-one only when a pull request exists. A task that changes nothing, such as one that asks for something the repository already has, ends with
-`outcome: NoChanges`, no pull request line and no push.
+The task changes a file, so the run ends with a commit in the orchestrator's git directory. The command pushes nothing
+and opens no pull request, because those are outbox actions of a task and `run-once` runs no task. The command prints
+these lines on stdout. A task that changes nothing, such as one that asks for something the repository already has, ends
+with `outcome: NoChanges`.
 
 ```
-outcome: PullRequestOpened
-pull request: https://github.com/Zambrzyckii/Claushh/pull/1
+outcome: Committed
 record: /home/<user>/.local/share/cade/runs/add-health-endpoint-20261210120000/record.json
 ```
 
 | Exit code | Meaning |
 |---|---|
-| 0 | `PullRequestOpened` or `NoChanges` |
+| 0 | `Committed` or `NoChanges` |
 | 1 | `AgentFailed`, `TimedOut`, `OrchestratorError`, `SecretDetected` or `Cancelled`, see [Overview](../architecture/overview.md) for each |
 | 2 | The options are missing, repeated or unknown |
-| 3 | An exception stopped the command, and its message is on stderr. Either an input check failed and nothing ran (the secrets file, the task file, the repository name, the harness files, which must sit in a git repository with a commit that contains them, the git `user.name` and `user.email`, Docker not naming the image, a configuration key that is retired, malformed or invalid, or an unreadable `appsettings.json`), or `IRunRecordStore.SaveAsync` failed after the run started, so a container may have run, a pull request may exist and `record.json` is missing |
+| 3 | An input check failed and nothing ran, or the record could not be saved. In the first case the message of the exception is on stderr. The checks are the secrets file, the task file, the repository name, the harness files, which must sit in a git repository with a commit that contains them, the git `user.name` and `user.email`, Docker naming the image, and a configuration key that is retired, malformed or invalid, or an unreadable `appsettings.json`. In the second case `IRunRecordStore.SaveAsync` failed after the run started, the command prints `outcome:` and `record: not saved`, a container may have run and `record.json` is missing |
 
 Ctrl+C, SIGTERM and SIGQUIT cancel the run. A cancel during the input checks (the image id) exits with 3 and writes no
-record. After that the run checks for a cancel before each step, and the agent stops when it comes. The mirror fetch,
-the clone and the push observe the cancel while data is transferred, and each checks it before it starts. A cancel
-during the pull request request stops the wait for GitHub's answer. The command removes the container
+record. After that the run checks for a cancel before each step, and the agent stops when it comes. The mirror fetch
+and the clone observe the cancel while data is transferred, and each checks it before it starts. The command removes the container
 `cade-run-<runId>` if one exists, archives the workspace and writes a record with `Cancelled` and no error text,
 then exits with 1. The commit and the secret
 scan take no token, so a cancel during them takes effect before the next step. A run that has already ended as
-`TimedOut`, `AgentFailed`, `NoChanges` or `SecretDetected` when the cancel arrives keeps that outcome. A cancel while
-the run waits for GitHub to answer the pull request request ends as `Cancelled` with the `agent/` branch already pushed.
-The request may already have reached GitHub, so check the repository for a pull request on the branch. A worker that a
+`TimedOut`, `AgentFailed`, `NoChanges` or `SecretDetected` when the cancel arrives keeps that outcome. A worker that a
 script starts in the background ignores SIGINT and SIGQUIT, so stop it with SIGTERM. SIGKILL cannot be handled, and after it the container keeps running until you remove
 it with `docker rm -f cade-run-<runId>`. The same cases are in the failure modes table of
 [Overview](../architecture/overview.md).
@@ -205,9 +202,10 @@ The run directory is `<DataRoot>/runs/<runId>/`, by default `~/.local/share/cade
 only when `IRunRecordStore.SaveAsync` itself fails, which exits with 3. A run that ends in `AgentFailed`, `TimedOut`,
 `SecretDetected` or `Cancelled` archives its workspace to `<DataRoot>/kept/<runId>.tar`, so you can look at what the
 agent left. An `OrchestratorError` archives it only when the workspace already existed, so a failed mirror fetch or
-clone leaves none. A run that ended in `PullRequestOpened` or `NoChanges` deletes its workspace, and when that delete
+clone leaves none. A run that ended in `Committed` or `NoChanges` deletes its workspace, and when that delete
 fails the outcome stays and the leftover workspace is archived like the others. The worker deletes the git directory
-`<DataRoot>/gitdirs/<runId>.git` of every run when the run ends. If the archive itself fails, the folder stays in
+`<DataRoot>/gitdirs/<runId>.git` of every run when the run ends, except a `Committed` run, whose git directory stays for
+the push action. If the archive itself fails, the folder stays in
 `<DataRoot>/workspaces/<runId>/` and `error` of `record.json` says `could not archive the workspace: <message>`.
 
 List an archive with `tar -tf <DataRoot>/kept/<runId>.tar` and read single files with `tar -xOf <archive> <path>`. Never

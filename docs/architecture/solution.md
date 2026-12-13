@@ -17,9 +17,11 @@ with its rules. The run record is also there, with its four parts `RunIdentity`,
 `IRepositoryLock`. It also holds the queue records and `LeaseLostException` in `Queue/`, the agent runner, the sandbox
 session and spec, the delivery types with the secret scan policy and the pull request body, and the prompt template. It
 also holds the run flow, which is `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`,
-the types they pass around (`RunRequest`, `PreparedRun`, `RunContext`, `RunReport` and `StepResult`) and the six steps
-that implement `IRunStep`. The step order is written in one place, the list in `AddCadeApplication`, and a new step is
-one class and one line there. `AddCadeApplication` also registers `TimeProvider.System` when nothing else is registered,
+the types they pass around (`RunRequest`, `PreparedRun`, `RunContext`, `RunReport` and `StepResult`), the five steps
+that implement `IRunStep` and `RunStepList`, which names the steps of one `RunKind`. The step order is written in one
+place, the list in `AddCadeApplication`, and a new step is one class and one line there. The task pipeline is in
+`Tasks/`. It holds `TaskPipeline`, `ITaskStep` with the implement step and the pass-through steps, `Attempt` and
+`DeliveryActions`, see [Task pipeline](task-pipeline.md). `AddCadeApplication` also registers `TimeProvider.System` when nothing else is registered,
 and `AddRequiredSecret` registers the secret keys that the secrets file must hold. `SecretStores` holds the service key
 of the second `ISecretStore`, the one that reads the database password file. `DecorationExtensions.Decorate` wraps a
 registered service in a decorator, and `AddMirrorLock` uses it to wrap `IWorkspaceStore`, see

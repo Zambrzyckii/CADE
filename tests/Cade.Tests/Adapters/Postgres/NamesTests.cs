@@ -62,11 +62,10 @@ public sealed class NamesTests
     }
 
     [Fact]
-    public void Pull_request_outcome_is_not_stored()
+    public void Run_outcome_names_are_snake_case()
     {
-        var error = Assert.Throws<InvalidOperationException>(() => RunOutcomeNames.ToDb(RunOutcome.PullRequestOpened));
-
-        Assert.Equal("A run that opened a pull request is not stored.", error.Message);
+        Assert.Equal("committed", RunOutcomeNames.ToDb(RunOutcome.Committed));
+        Assert.Equal("orchestrator_error", RunOutcomeNames.ToDb(RunOutcome.OrchestratorError));
     }
 
     [Fact]

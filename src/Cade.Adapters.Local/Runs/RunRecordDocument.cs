@@ -11,7 +11,7 @@ internal sealed record RunRecordDocument(
     string ClaudeVersion, string Model, string ImageId, string Runtime,
     string? SessionId, string? Subtype, bool? IsError, int? NumTurns, decimal? TotalCostUsd, int ToolCalls,
     long? ExitCode, DateTimeOffset StartedAt, TimeSpan Duration,
-    RunOutcome Outcome, Uri? PullRequest, string? Error)
+    RunOutcome Outcome, string? Error)
 {
     public static JsonSerializerOptions JsonOptions { get; } = new()
     {
@@ -32,6 +32,6 @@ internal sealed record RunRecordDocument(
             agent?.Session?.SessionId, agent?.Finished?.Subtype, agent?.Finished?.IsError,
             agent?.Finished?.NumTurns, agent?.Finished?.TotalCostUsd, agent?.ToolCalls ?? 0,
             agent?.ExitCode, result.StartedAt, result.Duration,
-            result.Outcome, result.PullRequest, result.Error);
+            result.Outcome, result.Error);
     }
 }

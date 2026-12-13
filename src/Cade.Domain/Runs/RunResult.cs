@@ -1,7 +1,7 @@
 namespace Cade.Domain.Runs;
 
 public sealed record RunResult(
-    RunOutcome Outcome, Uri? PullRequest, IReadOnlyList<string> Errors, DateTimeOffset StartedAt, TimeSpan Duration)
+    RunOutcome Outcome, IReadOnlyList<string> Errors, DateTimeOffset StartedAt, TimeSpan Duration)
 {
     public string? Error => Errors.Count == 0 ? null : Errors.Aggregate(JoinTwo);
 

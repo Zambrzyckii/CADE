@@ -20,7 +20,6 @@ public sealed class RunTests
     [InlineData("workspace")]
     [InlineData("agent")]
     [InlineData("commit")]
-    [InlineData("pull request")]
     public void Facts_are_recorded_once(string fact)
     {
         var run = SampleRun.NewRun();
@@ -29,7 +28,6 @@ public sealed class RunTests
             "workspace" => () => run.AttachWorkspace(SampleRun.Workspace()),
             "agent" => () => run.RecordAgent(SampleRun.Agent()),
             "commit" => () => run.RecordCommit(CommitId.Parse(SampleRun.BaseCommit)),
-            "pull request" => () => run.RecordPullRequest(new Uri("https://example.invalid/pr/1")),
             _ => throw new ArgumentOutOfRangeException(nameof(fact)),
         };
         record();

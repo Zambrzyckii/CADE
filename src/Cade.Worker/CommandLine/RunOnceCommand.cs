@@ -15,9 +15,10 @@ internal sealed class RunOnceCommand(RunService runs, CommandOutput output)
         var report = await runs.RunAsync(new RunRequest(RunKind.Implement, task, repository, baseBranch), ct);
 
         output.Out.WriteLine($"outcome: {report.Outcome}");
-        if (report.PullRequest is not null)
+        if (report.RecordLocation is null)
         {
-            output.Out.WriteLine($"pull request: {report.PullRequest}");
+            output.Out.WriteLine("record: not saved");
+            return ExitCode.Error;
         }
 
         output.Out.WriteLine($"record: {report.RecordLocation}");

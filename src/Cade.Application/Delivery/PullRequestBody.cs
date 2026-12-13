@@ -10,7 +10,8 @@ public static class PullRequestBody
 {
     private const string NotReported = "not reported";
 
-    public static string Build(TaskSpec task, RunIdentity identity, RunProvenance provenance, AgentTelemetry agent)
+    public static string Build(
+        TaskSpec task, RunIdentity identity, RunProvenance provenance, AgentTelemetry agent, IReadOnlyList<StepNote> notes)
     {
         var rows = new (string Field, string Value)[]
         {
@@ -21,6 +22,7 @@ public static class PullRequestBody
             ("Claude Code", provenance.Agent.Version),
             ("Model", provenance.Model),
             ("Image", provenance.ImageId),
+            ("Runtime", provenance.Runtime),
             ("Turns", agent.Finished?.NumTurns.ToString(CultureInfo.InvariantCulture) ?? NotReported),
             ("Cost (USD, estimate)", agent.Finished?.TotalCostUsd?.ToString(CultureInfo.InvariantCulture) ?? NotReported),
         };
@@ -35,6 +37,7 @@ public static class PullRequestBody
             "|---|---|",
         };
         lines.AddRange(rows.Select(r => $"| {r.Field} | {r.Value} |"));
+        lines.AddRange(notes.Select(note => $"| {note.Step} | {note.Result} |"));
         return string.Join('\n', lines) + "\n";
     }
 

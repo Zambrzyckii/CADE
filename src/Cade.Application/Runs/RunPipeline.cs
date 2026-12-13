@@ -3,11 +3,15 @@ using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Runs;
 
-public sealed class RunPipeline(IEnumerable<IRunStep> steps, ILogger<RunPipeline> logger)
+public sealed class RunPipeline(IEnumerable<RunStepList> lists, ILogger<RunPipeline> logger)
 {
     public async Task RunAsync(RunContext context, CancellationToken ct)
     {
-        foreach (var step in steps)
+        var kind = context.Run.Kind;
+        var list = lists.FirstOrDefault(candidate => candidate.Kind == kind)
+            ?? throw new InvalidOperationException($"No step list is registered for run kind {kind}.");
+
+        foreach (var step in list.Steps)
         {
             ct.ThrowIfCancellationRequested();
             var name = step.GetType().Name;

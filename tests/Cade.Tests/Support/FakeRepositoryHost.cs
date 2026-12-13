@@ -13,10 +13,6 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     private readonly List<OpenPullRequest> _updated = [];
     private readonly Dictionary<(string Head, string Base), OpenPullRequest> _open = [];
 
-    public OpenPullRequest? ExistingPullRequest { get; set; }
-
-    public Exception? LookupFailure { get; set; }
-
     public IReadOnlyList<PullRequestDraft> Created => _created;
 
     public IReadOnlyList<string> CreateTokens => _createTokens;
@@ -28,16 +24,11 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     public RemoteTarget PushTarget(RepositoryId repository, SecretSet secrets) => new(CloneUrl(repository), null);
 
     public string? BodyOf(AgentBranch head) =>
-        _open.FirstOrDefault(entry => entry.Key.Head == head.Value).Value?.Body ?? ExistingPullRequest?.Body;
+        _open.FirstOrDefault(entry => entry.Key.Head == head.Value).Value?.Body;
 
     public Task<OpenPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
     {
-        if (LookupFailure is not null)
-        {
-            return Task.FromException<OpenPullRequest?>(LookupFailure);
-        }
-
-        return Task.FromResult(_open.GetValueOrDefault((draft.Head.Value, draft.Base.Value)) ?? ExistingPullRequest);
+        return Task.FromResult(_open.GetValueOrDefault((draft.Head.Value, draft.Base.Value)));
     }
 
     public Task<PullRequestRef> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
@@ -56,10 +47,6 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
         if (key != default)
         {
             _open[key] = _open[key] with { Body = body };
-        }
-        else if (ExistingPullRequest?.Ref.Number == number)
-        {
-            ExistingPullRequest = ExistingPullRequest with { Body = body };
         }
 
         _updated.Add(new OpenPullRequest(new PullRequestRef(number, new Uri($"https://example.invalid/pr/{number}")), body));

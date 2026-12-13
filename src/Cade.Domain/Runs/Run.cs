@@ -40,8 +40,6 @@ public sealed class Run
 
     public CommitId? Commit { get; private set; }
 
-    public Uri? PullRequest { get; private set; }
-
     public RunOutcome? Outcome { get; private set; }
 
     public IReadOnlyList<string> Errors => _errors;
@@ -57,8 +55,6 @@ public sealed class Run
     public void RecordAgent(AgentTelemetry agent) => Agent = Once(Agent, agent, "agent result");
 
     public void RecordCommit(CommitId commit) => Commit = Once(Commit, commit, "commit");
-
-    public void RecordPullRequest(Uri pullRequest) => PullRequest = Once(PullRequest, pullRequest, "pull request");
 
     public void Finish(RunOutcome outcome, string? error = null)
     {

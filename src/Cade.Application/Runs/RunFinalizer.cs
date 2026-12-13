@@ -19,11 +19,22 @@ public sealed class RunFinalizer(
             run.Identity,
             provenance.For(context.Prepared, run.Agent),
             run.Agent,
-            new RunResult(outcome, run.PullRequest, [.. run.Errors.Select(secrets.Redact)], run.StartedAt, duration));
+            new RunResult(outcome, [.. run.Errors.Select(secrets.Redact)], run.StartedAt, duration));
 
-        // A cancelled run must still leave its record.
-        var location = await records.SaveAsync(record, CancellationToken.None);
-        return new RunReport(outcome, run.PullRequest, location, retained);
+        // A cancelled run must still leave its record. A save failure must not hide the run from the pipeline.
+        string? location = null;
+        try
+        {
+            location = await records.SaveAsync(record, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            Log.RunRecordNotSaved(logger, secrets.Redact(exception.ToString()));
+            var error = $"could not save the run record: {secrets.Redact(exception.Message)}";
+            record = record with { Result = record.Result with { Errors = [.. record.Result.Errors, error] } };
+        }
+
+        return new RunReport(outcome, record, location, run.Workspace, run.Commit, retained);
     }
 
     private RetainedWorkspace? Settle(Run run, RunOutcome outcome)
@@ -44,7 +55,11 @@ public sealed class RunFinalizer(
             }
         }
 
-        TryRelease(run, workspace);
+        if (!outcome.KeepsGitDirectory)
+        {
+            TryRelease(run, workspace);
+        }
+
         return retained;
     }
 

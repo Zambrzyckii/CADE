@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using Cade.Adapters.Local.Workspaces;
 using Cade.Application.Ports;
 using Cade.Application.Workspaces;
+using Cade.Domain.Runs;
 using Cade.Domain.Workspaces;
 using Cade.Worker.CommandLine;
 using Microsoft.Extensions.Configuration;
@@ -152,18 +153,27 @@ public sealed class RunOnceCommandLineTests : IDisposable
     }
 
     [Fact]
-    public async Task Pull_request_opened_exits_0_and_prints_three_lines()
+    public async Task Committed_run_exits_0_and_prints_two_lines()
     {
         var result = await _fixture.RunAsync(_fixture.ValidArguments);
 
         Assert.Equal(0, result.ExitCode);
         Assert.Equal("", result.Error);
         var lines = result.Out.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal(3, lines.Length);
-        Assert.Equal("outcome: PullRequestOpened", lines[0]);
-        Assert.Equal("pull request: https://example.invalid/pr/1", lines[1]);
-        Assert.StartsWith("record: ", lines[2]);
-        Assert.True(File.Exists(lines[2]["record: ".Length..]));
+        Assert.Equal(2, lines.Length);
+        Assert.Equal("outcome: Committed", lines[0]);
+        Assert.StartsWith("record: ", lines[1]);
+        Assert.True(File.Exists(lines[1]["record: ".Length..]));
+    }
+
+    [Fact]
+    public async Task Unsaved_record_exits_3_and_says_so()
+    {
+        var result = await _fixture.RunAsync(
+            _fixture.ValidArguments, services => services.AddSingleton<IRunRecordStore>(new UnwritableRecordStore()));
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Equal(["outcome: Committed", "record: not saved"], result.Out.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
     }
 
     [Fact]
@@ -213,5 +223,10 @@ public sealed class RunOnceCommandLineTests : IDisposable
         using var host = _fixture.Build(_fixture.ValidArguments, new CommandOutput(TextWriter.Null, TextWriter.Null));
 
         Assert.IsType<ConsoleLifetime>(host.Services.GetRequiredService<IHostLifetime>());
+    }
+
+    private sealed class UnwritableRecordStore : IRunRecordStore
+    {
+        public Task<string> SaveAsync(RunRecord record, CancellationToken ct) => throw new IOException("disk full");
     }
 }

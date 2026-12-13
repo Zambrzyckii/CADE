@@ -7,9 +7,12 @@ using Cade.Application.Runs;
 using Cade.Application.Runs.Steps;
 using Cade.Application.Sandbox;
 using Cade.Application.Secrets;
+using Cade.Application.Tasks;
 using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
+using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
+using Cade.Domain.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -18,15 +21,7 @@ namespace Cade.Application;
 
 public static class ApplicationServiceCollectionExtensions
 {
-    private static readonly Type[] StageZeroSteps =
-    [
-        typeof(CreateWorkspaceStep),
-        typeof(RunAgentStep),
-        typeof(CommitChangesStep),
-        typeof(ScanCommitStep),
-        typeof(PushBranchStep),
-        typeof(OpenPullRequestStep),
-    ];
+    private const string NotRun = "not run in this version";
 
     public static IServiceCollection AddCadeApplication(this IServiceCollection services, IConfiguration configuration)
     {
@@ -56,10 +51,26 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IOutboxHandler, PushBranchHandler>();
         services.AddSingleton<IOutboxHandler, OpenPullRequestHandler>();
         services.AddSingleton<OutboxDispatcher>();
-        foreach (var step in StageZeroSteps)
-        {
-            services.AddSingleton(typeof(IRunStep), step);
-        }
+        services.AddSingleton<CreateWorkspaceStep>();
+        services.AddSingleton<RunAgentStep>();
+        services.AddSingleton<CommitChangesStep>();
+        services.AddSingleton<ScanCommitStep>();
+        services.AddSingleton<FinishCommittedStep>();
+        services.AddSingleton(provider => new RunStepList(
+            RunKind.Implement,
+            [
+                provider.GetRequiredService<CreateWorkspaceStep>(),
+                provider.GetRequiredService<RunAgentStep>(),
+                provider.GetRequiredService<CommitChangesStep>(),
+                provider.GetRequiredService<ScanCommitStep>(),
+                provider.GetRequiredService<FinishCommittedStep>(),
+            ]));
+
+        services.AddSingleton<ITaskStep, ImplementStep>();
+        services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Verifying, TaskState.Reviewing, new StepNote("Verification", NotRun)));
+        services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Reviewing, TaskState.Gated, new StepNote("Review", NotRun)));
+        services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Gated, TaskState.Delivering, new StepNote("Policy gate", NotRun)));
+        services.AddSingleton<TaskPipeline>();
 
         return services;
     }

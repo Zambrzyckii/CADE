@@ -5,8 +5,9 @@
 This page describes the host-side git pieces of a run. A bare mirror keeps a local copy of the target repository.
 A fresh workspace is cloned from it for each run, and a second repository, the orchestrator's git directory, is
 created next to it. The sandbox mounts the workspace and the agent edits files in it. After the sandbox is gone, the
-orchestrator turns the files of the workspace into one commit in its own git directory, scans that commit, pushes the
-agent branch from that git directory and opens or reuses a pull request. Nothing ever opens the `.git` that the agent
+orchestrator turns the files of the workspace into one commit in its own git directory and scans that commit. The run
+ends there. The push of the agent branch from that git directory and the pull request are outbox actions that the task
+pipeline writes, see [Task pipeline](task-pipeline.md). Nothing ever opens the `.git` that the agent
 can write. The mirror, the clone, the git directory and the archive of a workspace that is kept are in
 `src/Cade.Adapters.Local/Workspaces/` behind the port `IWorkspaceStore`. The commit, the secret scan and the push are
 in `src/Cade.Adapters.Local/WorkspaceGit/` behind the port `IWorkspaceGit`. The clone URL, the push target and the pull
@@ -84,8 +85,10 @@ the workspace: <message>` to the errors and calls `Retain` on that workspace, so
 like any other workspace that is kept.
 
 `Release(workspace)` deletes the git directory of the workspace and does nothing when it is gone. `RunFinalizer` calls it
-for every outcome that has a workspace, after `Discard` or `Retain`. When it throws, the outcome stays and the run adds
-`could not delete the git directory: <message>` to its errors.
+for every outcome that has a workspace except `Committed`, after `Discard` or `Retain`. A committed run keeps its git
+directory for the push action. `OutboxDispatcher` releases it once the task is delivered, and `TaskPipeline` releases it
+when a committed attempt does not reach `delivering`, see [Task pipeline](task-pipeline.md#cleanup). When the finalizer's
+call throws, the outcome stays and the run adds `could not delete the git directory: <message>` to its errors.
 
 ### Archived workspaces
 
@@ -181,8 +184,9 @@ scan to find `OwnedGitDirectory`, so a scan that sees nothing cannot pass.
 `GitWorkspaceGit.CommitChanges(workspace, message, author, when)` turns the files of the workspace into one commit in the
 orchestrator's git directory and returns its `CommitId`. It runs after the sandbox container is removed
 (`SandboxSession` removes it in a `finally` block). `CommitChangesStep` calls `CommitChanges`, `ScanCommitStep` calls
-`FindSecret` with the needles from `SecretScanPolicy.NeedlesFor`, and `PushBranchStep` calls `PushBranchAsync` with
-`Run.Commit`. All of them run only after `AgentRunner.RunAsync` has returned.
+`FindSecret` with the needles from `SecretScanPolicy.NeedlesFor`, and `PushBranchHandler` calls `PushBranchAsync` with
+the commit of the action payload. The first two run only after `AgentRunner.RunAsync` has returned, and the push runs
+later, when the dispatcher reaches the action.
 
 1. `OwnedGitDirectory.OpenWithWorkspace` opens the git directory with the workspace folder as its working directory and
    `<git dir>/index` as its index. A location outside `<DataRoot>/workspaces/` throws `UntrustedWorkspaceException`, and a
@@ -231,8 +235,8 @@ part in it.
 
 `GitWorkspaceGit.PushBranchAsync(workspace, commit, target, ct)` publishes the agent branch from the orchestrator's git
 directory. `RemoteTarget` holds a `RemoteUrl` and optional `RemoteCredentials`, a user name and a `Secret`. The
-`ToString` of the credentials shows the key name and never the value. `PushBranchStep` gets the target from
-`IRepositoryHost.PushTarget` and the commit from `Run.Commit`. `BranchPusher.Push(owned, workspace, commit, target, ct)`
+`ToString` of the credentials shows the key name and never the value. `PushBranchHandler` gets the target from
+`IRepositoryHost.PushTarget` and the commit from the payload of the action. `BranchPusher.Push(owned, workspace, commit, target, ct)`
 does the work.
 
 1. `OwnedGitDirectory.OpenBare(workspace)` opens the git directory only. The workspace folder does not have to exist,
@@ -286,8 +290,8 @@ at each call. The text of a `RemoteTarget` shows the secret as `CADE_GITHUB_TOKE
 
 The body is built by `PullRequestBody.Build(task, identity, provenance, agent)` in
 `src/Cade.Application/Delivery/PullRequestBody.cs`. It takes the `TaskSpec`, the `RunIdentity` and `RunProvenance` of
-the run and the `AgentTelemetry` of the agent. It takes no `RunResult`, so `OpenPullRequestStep` can build it before the
-pull request exists. The rows of the table are in [Run records](run-records.md#pull-request-body).
+the run, the `AgentTelemetry` of the agent and the notes of the steps that did not run. It takes no `RunResult`, so
+`DeliveryActions` can build it before the pull request exists. The rows of the table are in [Run records](run-records.md#pull-request-body).
 
 Each of the three pull request calls builds a new Octokit `GitHubClient` with the `cade` product header, the base address
 `GitHubOptions.ApiBaseUrl` and the token as credentials. Each awaits Octokit through `WaitAsync(ct)`.
@@ -302,27 +306,28 @@ Each of the three pull request calls builds a new Octokit `GitHubClient` with th
 `PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequestPublisher.cs` decides which of the calls to make. It
 finds the open pull request first. It creates one only when there is none, and it updates the body only when the found
 body differs from the body of the draft. A rerun of a task therefore stays on the same pull request and shows the new
-body, because the force push already updated its branch. `OpenPullRequestStep` calls the publisher, and so does
-`OpenPullRequestHandler`, see [Outbox](outbox.md#handlers). The token is the owner's fine-grained token.
+body, because the force push already updated its branch. `OpenPullRequestHandler` calls the publisher, see
+[Outbox](outbox.md#handlers). The token is the owner's fine-grained token.
 
 `PushBranchHandler` calls `PushBranchAsync` for a push action of the outbox, with the workspace and the commit stored in
-the payload, see [Outbox](outbox.md#handlers). The run pipeline still pushes and opens the pull request itself, and no
-step writes those actions at this commit.
+the payload, see [Outbox](outbox.md#handlers). `TaskPipeline` writes the push action and the pull request action in the
+transition of the task to `delivering`, see [Task pipeline](task-pipeline.md#delivery-actions).
 
 ## Cancellation
 
-The cancellation token of the run reaches the three network transfers of git. `GitWorkspaceStore.CreateAsync` checks it
+The cancellation token reaches the three network transfers of git. `GitWorkspaceStore.CreateAsync` checks it
 before the mirror fetch and before the clone, and `BranchPusher.Push` checks it before it opens anything. During a transfer, `RepositoryMirror`, `WorkspaceCloner` and `BranchPusher` set `OnTransferProgress` on the
 fetch options, and the pusher also sets `OnPushTransferProgress`. Each handler returns `false` once the token is
 cancelled, which tells libgit2 to abort the transfer. LibGit2Sharp reports that abort as `UserCancelledException`, and
-the three classes turn it into `OperationCanceledException` when the token is cancelled. `RunService` ends such a run
-with `Cancelled`. The commit, the secret scan, the archive and the fetch of the base branch from the mirror into the git directory take
+the three classes turn it into `OperationCanceledException` when the token is cancelled. The mirror fetch and the clone
+belong to a run, and `RunService` ends such a run with `Cancelled`. The push belongs to an outbox action, and a cancelled
+dispatcher leaves that action pending, see [Outbox](outbox.md#retries-and-failure). The commit, the secret scan, the archive and the fetch of the base branch from the mirror into the git directory take
 no token, since they are local and short.
 
 A cancel during the mirror fetch leaves the mirror as the fetch left it, and the next run fetches again. A cancel
 during the clone returns no workspace to the run. A cancel during the push leaves the `origin` entry of the git directory to the
-`finally` block of the pusher, and the remote may or may not have received the branch, so a rerun of the task forces
-the branch again.
+`finally` block of the pusher, and the remote may or may not have received the branch, so the action runs again later
+and forces the branch again.
 
 ## Failure modes
 
@@ -344,9 +349,10 @@ the branch again.
 | An open pull request with the head and the base already exists | `PullRequestPublisher` leaves it open and replaces its body when the body differs. No second pull request is created |
 | A branch is not `agent/` followed by a task id | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push. The refspec of the push cannot carry a second ref |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the git directory and sets the remote URL itself |
-| The token is cancelled during the mirror fetch, the clone or the push | The transfer stops and an `OperationCanceledException` reaches `RunService`, which ends the run with `Cancelled`, see [Cancellation](#cancellation) |
+| The token is cancelled during the mirror fetch or the clone | The transfer stops and an `OperationCanceledException` reaches `RunService`, which ends the run with `Cancelled`, see [Cancellation](#cancellation) |
+| The token is cancelled during the push | The transfer stops, the dispatcher rethrows and the action stays `pending` with no attempt counted, see [Outbox](outbox.md#retries-and-failure) |
 | A run keeps its workspace | the folder is archived to `<DataRoot>/kept/<runId>.tar` and deleted. Listing the tar is safe. Extracting it and running git in the result would run whatever the agent wrote into `.git/config`, so never do that |
-| The delete of a finished run's workspace fails | the outcome and the pull request stay, `error` of `record.json` starts with `could not delete the workspace: <message>`, and `Retain` archives the leftover workspace |
+| The delete of a finished run's workspace fails | the outcome stays, `error` of `record.json` starts with `could not delete the workspace: <message>`, and `Retain` archives the leftover workspace |
 | The archive fails | `Retain` returns the message in `Failure`, the folder stays where it was, the outcome is unchanged and `error` of `record.json` names `could not archive the workspace: <message>` (after an earlier message, if there is one) |
 | The delete of the git directory fails | the outcome is unchanged and `error` of `record.json` names `could not delete the git directory: <message>` |
 | The data root is wider than mode 0700 | `StorageLayout.EnsureDataRoot` sets it to 0700 before the stores write under it |

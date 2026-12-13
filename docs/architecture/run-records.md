@@ -74,11 +74,12 @@ marked, and its tree hash does not describe what actually ran.
 | `Identity` | `RunIdentity` | the `RunId`, the `TaskId`, the `RepositoryId`, the base `BranchName`, the base `CommitId`, which is `null` when the failure came before the workspace existed, and the `RunKind` |
 | `Provenance` | `RunProvenance` | the `HarnessVersion`, the image id, the runtime name, the `AgentVersion` and the model |
 | `Agent` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
-| `Result` | `RunResult` | the `RunOutcome`, the pull request `Uri`, the list of error messages, the start time and the duration |
+| `Result` | `RunResult` | the `RunOutcome`, the list of error messages, the start time and the duration |
 
 `RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review` or `Fix`. `RunRequest.Kind` carries it into
-`RunService`, which passes it to `Run.Start`, and `Run.Identity` returns it. `RunOnceCommand` passes
-`RunKind.Implement`, and the other two values are not used yet.
+`RunService`, which passes it to `Run.Start`, and `Run.Identity` returns it. `ImplementStep` and `RunOnceCommand` pass
+`RunKind.Implement`, and the other two values are not used yet. `RunPipeline` runs the step list registered for the kind,
+see [Task pipeline](task-pipeline.md#run-step-lists).
 
 `ProvenanceFactory.For(prepared, telemetry)` builds the `RunProvenance`. `AgentVersion` holds the name of the agent CLI,
 `Claude Code`, taken from `IAgentCli.Name`, and a version. The version is the one in the init line of the session when
@@ -91,7 +92,8 @@ the run has by then.
 where an operator finds it. `FileRunRecordStore` in `src/Cade.Adapters.Local/Runs/` creates the run directory when
 needed, writes `record.json` in it and returns the path. The directory comes from `RunDirectoryLayout.DirectoryFor`
 and the file name is `RunDirectoryLayout.RecordFile`. `RunFinalizer` saves with `CancellationToken.None`, so a cancelled
-run still leaves its record. `RunOnceCommand` prints the returned path as the `record:` line.
+run still leaves its record. `RunOnceCommand` prints the returned path as the `record:` line, or `record: not saved`
+and exits with 3 when `RunFinalizer` could not save the record.
 
 `RunRecordDocument` in the same folder holds one flat property for each field of
 the file, and `RunRecordDocument.From(record)` maps the four parts onto them. The JSON uses camelCase names and is
@@ -99,7 +101,13 @@ indented, and an enum is written as its name, for example `"outcome": "NoChanges
 the order of the file, under the names of the properties of `RunRecordDocument`. The first letter is lower case in
 the file.
 
-The field `kind`, written right after `runId`, changes the format of `record.json`. A reader of the file must accept it.
+Three changes of `record.json` need a reader of the file to change.
+
+- The field `kind`, written right after `runId`, is new.
+- The outcome `Committed` replaces the earlier outcome of a run that opened a pull request. The run now ends after the
+  secret scan, and the push and the pull request are outbox actions of the task, see
+  [Task pipeline](task-pipeline.md).
+- The field `pullRequest` is gone, so the file has 25 fields.
 
 | Field | Taken from | Meaning |
 |---|---|---|
@@ -127,7 +135,6 @@ The field `kind`, written right after `runId`, changes the format of `record.jso
 | `StartedAt` | `Result.StartedAt` | When the run started |
 | `Duration` | `Result.Duration` | How long the run took, written as a `TimeSpan` string |
 | `Outcome` | `Result.Outcome` | One of the outcomes below |
-| `PullRequest` | `Result.PullRequest` | The URL of the pull request, or `null` |
 | `Error` | `Result.Errors` | The error messages joined as described below, or `null` when there are none |
 
 `SessionId`, `Subtype`, `IsError`, `NumTurns` and `TotalCostUsd` have the same meaning as the fields of
@@ -135,7 +142,8 @@ The field `kind`, written right after `runId`, changes the format of `record.jso
 
 #### Errors
 
-`Run.Errors` is a list that becomes `RunResult.Errors`. It gets its entries from five places.
+`Run.Errors` is a list that becomes `RunResult.Errors`. It gets its entries from five places, and a sixth entry exists
+only in the report.
 
 | Entry | Added by |
 |---|---|
@@ -144,6 +152,7 @@ The field `kind`, written right after `runId`, changes the format of `record.jso
 | `could not archive the workspace: <message>` | `RunFinalizer`, for a workspace that is kept and could not be written to its archive. The folder stays on disk. It comes after the entries that are already there |
 | `could not delete the workspace: <message>` | `RunFinalizer`, for a workspace that could not be removed. The outcome stays as it was, and the workspace is archived as a kept one, so an archive failure can follow this entry |
 | `could not delete the git directory: <message>` | `RunFinalizer`, when `IWorkspaceStore.Release` throws. The outcome stays as it was |
+| `could not save the run record: <message>` | `RunFinalizer`, when `IRunRecordStore.SaveAsync` throws. Nothing was saved to hold it, so the entry is only in the record of the returned `RunReport` |
 
 A cancelled run adds no entry, so its `Error` is `null` unless the finalizer adds one of the failures above.
 
@@ -172,14 +181,17 @@ So `["first.", "second"]` is written as `first. Also second`.
    `IWorkspaceStore.Retain`, which archives the folder to `<DataRoot>/kept/<runId>.tar`, and logs the archive, or it
    calls `IWorkspaceStore.Discard`. A delete that throws is caught and added to the errors, and the workspace is then
    archived like a kept one. An archive that fails is added to the errors and leaves the folder in place. The outcome
-   and the pull request URL survive both. Then it calls `IWorkspaceStore.Release` to delete the git directory of the
-   run, whatever the outcome. A failure there is added to the errors too.
+   survives both. Then it calls `IWorkspaceStore.Release` to delete the git directory of the run, unless the outcome
+   `KeepsGitDirectory`. Only `Committed` does, because the push action of the task reads that git directory. A failure
+   there is added to the errors too.
 2. It builds the `RunProvenance` with `ProvenanceFactory` and the `RunResult` with the redacted errors.
-3. It saves the `RunRecord` with `CancellationToken.None`. An exception from the store escapes and `RunCommandAsync` exits
-   with 3.
-4. It returns a `RunReport` with the outcome, the pull request, the path of the record and the `RetainedWorkspace`,
-   which is `null` when the workspace was deleted or never existed. A workspace whose delete failed is archived, so the
-   report carries it. The report carries no errors.
+3. It saves the `RunRecord` with `CancellationToken.None`. An exception from the store is caught and logged with the
+   secrets replaced. The finalizer adds `could not save the run record: <message>`, redacted, to the errors of the
+   record in the report and leaves the record location `null`.
+4. It returns a `RunReport` with the outcome, the `RunRecord`, the path of the record or `null`, the `Workspace`, the
+   `CommitId` of the run and the `RetainedWorkspace`. The retained workspace is `null` when the workspace was deleted
+   or never existed. A workspace whose delete failed is archived, so the report carries it. `TaskPipeline` reads the
+   workspace and the commit from the report to write the delivery actions.
 
 ### Runs table
 
@@ -197,8 +209,7 @@ The other columns come from the record. `base_commit` is `null` when the record 
 has an empty string. `duration_ms` is the whole milliseconds of the duration, `error` is `RunResult.Error` and
 `record_path` is the location of the inner store. `RunKindNames` and `RunOutcomeNames` in
 `src/Cade.Adapters.Postgres/Names/` write the kind and the outcome as the lowercase database names. A run that ended
-in `PullRequestOpened` is not stored. `RunOutcomeNames.ToDb` throws `InvalidOperationException` for it, because the
-worker never ends a run that way.
+in `Committed` is stored as `committed`, like every other outcome.
 
 The table is the source of truth for queries and the files stay for the operator. The agent fingerprint has no column
 of its own. It is derived from `claude_version` and `model` of each `runs` row.
@@ -207,17 +218,18 @@ of its own. It is derived from `claude_version` and `model` of each `runs` row.
 
 | `RunOutcome` | Meaning |
 |---|---|
-| `PullRequestOpened` | The agent changed files, the changes were committed and pushed, and a pull request was opened or reused |
-| `NoChanges` | The agent finished and the workspace equals the base commit, so nothing was committed, pushed or opened |
+| `Committed` | The agent changed files, the changes were committed in the git directory of the run and the commit passed the secret scan. Nothing was pushed, because the push and the pull request are outbox actions of the task |
+| `NoChanges` | The agent finished and the workspace equals the base commit, so nothing was committed |
 | `AgentFailed` | The agent run ended in an error |
 | `TimedOut` | The agent did not finish within `TimeoutSeconds` and was stopped |
 | `OrchestratorError` | The worker itself failed, and the agent did not |
 | `SecretDetected` | The commit holds a secret value or an `sk-ant-` string, so nothing was pushed. `Error` names the label of the secret and never its value |
 | `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
 
-`RunOutcomeRules` in `src/Cade.Domain/Runs/RunOutcomeRules.cs` adds two extension members. `IsSuccess` is true for
-`PullRequestOpened` and `NoChanges`, and `KeepsWorkspace` is true for every other outcome. `RunFinalizer` uses
-`KeepsWorkspace` to decide which workspaces to archive, and it also archives a workspace whose delete failed.
+`RunOutcomeRules` in `src/Cade.Domain/Runs/RunOutcomeRules.cs` adds three extension members. `IsSuccess` is true for
+`Committed` and `NoChanges`, `KeepsWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
+`Committed` only. `RunFinalizer` uses `KeepsWorkspace` to decide which workspaces to archive, and it also archives a
+workspace whose delete failed. It uses `KeepsGitDirectory` to decide whether to delete the git directory.
 `RunOnceCommand` uses `IsSuccess` for the exit code.
 
 ### Files of a run
@@ -248,7 +260,7 @@ whole run, and `BaseCommit` is empty when the failure came before the workspace 
 
 ### Pull request body
 
-`PullRequestBody.Build(task, identity, provenance, agent)` in `src/Cade.Application/Delivery/PullRequestBody.cs`
+`PullRequestBody.Build(task, identity, provenance, agent, notes)` in `src/Cade.Application/Delivery/PullRequestBody.cs`
 returns the task body, a blank line, a line `---`, a blank line, and a two-column table
 with the header `| Field | Value |`.
 
@@ -261,12 +273,15 @@ with the header `| Field | Value |`.
 | Claude Code | `provenance.Agent.Version` |
 | Model | `provenance.Model` |
 | Image | `provenance.ImageId` |
+| Runtime | `provenance.Runtime` |
 | Turns | `agent.Finished.NumTurns`, or `not reported` when there is no result line |
 | Cost (USD, estimate) | `agent.Finished.TotalCostUsd`, or `not reported` when there is no result line or it reports no cost |
+| one row for each `StepNote` | the step name and its result, in the order of the notes |
 
 Numbers are formatted with `CultureInfo.InvariantCulture`, so the cost of `0.12m` is `0.12` on a machine with a
 Polish culture too. The method takes no `RunResult`, so the caller can build the body before the outcome is known.
-`OpenPullRequestStep` passes `Run.Identity`, the provenance from `ProvenanceFactory` and the telemetry of the agent.
+`DeliveryActions.For` passes the identity, the provenance and the telemetry of the agent from the `RunRecord` of the
+implement run, and the notes of the attempt, such as `Verification` with `not run in this version`.
 
 ### Secret scan
 
@@ -298,7 +313,7 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 | The harness folder is outside a repository, the repository has no commit, or the folder is not committed | `IHarness.ReadVersion` throws `InvalidInputException` |
 | No `tasks` row has the slug of the run | `PostgresRunRecordStore.SaveAsync` throws `InvalidOperationException` with `No task <slug> exists for run <run id>.` after `record.json` was written |
 | The insert into `runs` fails, for example because the database is down | `SaveAsync` throws the Npgsql exception after `record.json` was written |
-| The run directory or `record.json` cannot be written | `FileRunRecordStore.SaveAsync` throws the `IOException` or `UnauthorizedAccessException`. `RunFinalizer` does not catch it, so `RunCommandAsync` prints the message and exits with 3 |
+| The run directory or `record.json` cannot be written, or the insert into `runs` fails | The store throws, `RunFinalizer` catches it and returns a report with no record location and the error `could not save the run record: <message>`. The task goes to `needs_human` with that reason, and `RunOnceCommand` prints `record: not saved` and exits with 3 |
 | `record.json` already exists in the run directory | `SaveAsync` overwrites it |
 | The workspace location is not a direct child of `<DataRoot>/workspaces/` | `FindSecret` throws `UntrustedWorkspaceException` before it opens anything |
 | The commit or the base commit is not in the git directory | `FindSecret` throws `InvalidOperationException` |
@@ -323,8 +338,9 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Harness_tree_is_unchanged_by_commits_outside_the_harness` | a commit outside `harness/` changes `Repository.Sha` and not `Harness.Sha` |
 | `Dirty_flags_follow_uncommitted_changes` | an untracked file outside the harness makes only `Repository.State` `Dirty`, a change inside makes both `Dirty` |
 | `Run_id_is_task_id_and_utc_timestamp` | the time `2026-12-10T10:09:10+02:00` gives `t1-20261210080910`, so the time is converted to UTC |
-| `Success_and_retention_are_opposite` | for each of the seven outcomes, `IsSuccess` is true for `PullRequestOpened` and `NoChanges` only, and `KeepsWorkspace` is its opposite |
-| `Record_is_written_with_the_documented_field_names` | `record.json` has the 26 property names in the documented order, with the values taken from the four parts |
+| `Success_and_retention_are_opposite` | for each of the seven outcomes, `IsSuccess` is true for `Committed` and `NoChanges` only, and `KeepsWorkspace` is its opposite |
+| `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other six outcomes |
+| `Record_is_written_with_the_documented_field_names` | `record.json` has the 25 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |
 | `Record_names_its_kind` | `record.json` has `"kind": "Implement"` right after `runId` |
 | `Outcome_is_written_as_a_string` | `record.json` has `"outcome": "NoChanges"` |
 | `Errors_are_joined_with_Also` | the errors `first.` and `second` are written as `first. Also second` |
@@ -346,10 +362,10 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Record_without_a_base_commit_stores_null` | the column `base_commit` is `null`. It needs `cade-postgres` |
 | `Run_without_a_task_row_throws_after_the_file_is_written` | the exception names the task and `record.json` exists. It needs `cade-postgres` |
 | `Every_stored_outcome_name_is_accepted_by_the_database` | the `check` constraint of `runs.outcome` accepts every name that `RunOutcomeNames.ToDb` returns. It needs `cade-postgres` |
-| `Run_kind_names_are_lowercase` and `Pull_request_outcome_is_not_stored` | `RunKindNames` writes `implement` and `fix`, and `RunOutcomeNames` refuses `PullRequestOpened` |
+| `Run_kind_names_are_lowercase` and `Run_outcome_names_are_snake_case` | `RunKindNames` writes `implement` and `fix`, and `RunOutcomeNames` writes `committed` and `orchestrator_error` |
 | `Run_record_store_is_decorated` and `Postgres_without_file_storage_throws` | `AddPostgres` wraps the file store and refuses to run without it |
 | `Outcome_is_set_once` | a second `Run.Finish` throws `InvalidOperationException` and the first outcome stays |
-| `Facts_are_recorded_once` | the workspace, the agent result, the commit and the pull request each throw `InvalidOperationException` when they are recorded a second time |
+| `Facts_are_recorded_once` | the workspace, the agent result and the commit each throw `InvalidOperationException` when they are recorded a second time |
 | `Errors_keep_their_order` | an error added before `Finish`, the error of `Finish` and an error added after it come out in that order |
 | `Identity_carries_the_base_commit_of_the_workspace` | `Run.Identity` has no base commit until a workspace is attached, and then the commit of that workspace |
 | `Agent_version_comes_from_the_session` | the version in the init line wins over the image tag |
@@ -358,5 +374,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Model_falls_back_to_the_configured_model` | without a session the model is `AgentOptions.Model` |
 | `A_run_whose_workspace_cannot_be_created_records_the_error_without_the_token` | the error of the record holds `***` where the message held the GitHub token |
 | `A_run_whose_workspace_cannot_be_archived_records_why` | the archive failure is appended to the earlier error as `<error>. Also could not archive the workspace: <message>` |
-| `A_run_whose_git_directory_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome is `PullRequestOpened`, the URL is kept and the error is `could not delete the git directory: <message>` |
-| `A_run_whose_workspace_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome is `PullRequestOpened`, the URL is kept, the error is `could not delete the workspace: <message>` and the leftover workspace is archived |
+| `A_run_whose_git_directory_cannot_be_deleted_keeps_its_outcome_and_records_why` | for a run with `NoChanges`, the outcome is kept and the error is `could not delete the git directory: <message>` |
+| `A_run_whose_workspace_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome is `Committed`, the error is `could not delete the workspace: <message>` and the leftover workspace is archived |
+| `Unsaved_record_exits_3_and_says_so` | a record store that throws gives the lines `outcome: Committed` and `record: not saved` and exit code 3 |
+| `Body_names_the_runtime` and `Body_lists_step_notes_after_the_record` | the runtime row and the note rows of the pull request body |

@@ -32,7 +32,7 @@ internal sealed class RunScenario : IAsyncDisposable
     public const string ClaudeToken = "test-claude-token";
     public const string GitHubToken = "test-github-token";
 
-    private const string ValidTask = "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
+    public const string ValidTask = "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
     private const string ValidSecrets = $"CLAUDE_CODE_OAUTH_TOKEN={ClaudeToken}\nCADE_GITHUB_TOKEN={GitHubToken}\n";
 
     private readonly TempRepo _harnessRepo = TempRepo.Create();
@@ -52,6 +52,7 @@ internal sealed class RunScenario : IAsyncDisposable
     private string? _identityFailure;
     private CancellationTokenSource? _runCancellation;
     private bool _seedPublished;
+    private Action<IServiceCollection>? _configureServices;
     private ServiceProvider? _provider;
 
     private RunScenario(bool inDocker)
@@ -97,6 +98,20 @@ internal sealed class RunScenario : IAsyncDisposable
 
     public bool RunsIsEmpty => !Directory.Exists(_layout.Runs) || Directory.GetFileSystemEntries(_layout.Runs).Length == 0;
 
+    public IServiceProvider Services
+    {
+        get
+        {
+            if (_inDocker)
+            {
+                DockerTestEnvironment.Require(TestImages.FakeClaude);
+            }
+
+            PublishSeed();
+            return _provider ??= BuildServices();
+        }
+    }
+
     public static RunScenario InProcess() => new(inDocker: false);
 
     public static RunScenario InDocker() => new(inDocker: true);
@@ -114,18 +129,6 @@ internal sealed class RunScenario : IAsyncDisposable
     }
 
     public RunScenario AgentCommitsTheClaudeToken() => Script("leak");
-
-    public RunScenario PullRequestIsAlreadyOpen(Uri url)
-    {
-        Host.ExistingPullRequest = new OpenPullRequest(new PullRequestRef(int.Parse(url.Segments[^1], CultureInfo.InvariantCulture), url), "earlier body");
-        return this;
-    }
-
-    public RunScenario PullRequestLookupFails(Exception exception)
-    {
-        Host.LookupFailure = exception;
-        return this;
-    }
 
     public RunScenario WorkspaceCannotBeCreated(string message)
     {
@@ -170,6 +173,12 @@ internal sealed class RunScenario : IAsyncDisposable
         return this;
     }
 
+    public RunScenario ConfigureServices(Action<IServiceCollection> configure)
+    {
+        _configureServices = configure;
+        return this;
+    }
+
     public RunScenario WithSecrets(string content)
     {
         File.WriteAllText(_layout.SecretsFile, content);
@@ -183,17 +192,25 @@ internal sealed class RunScenario : IAsyncDisposable
         return this;
     }
 
-    public string RunDirectoryOf(ScenarioResult run) => Path.Combine(_layout.Runs, run.Record.RunId);
+    public string RunDirectoryOf(ScenarioResult run) => RunDirectoryOf(run.Record.RunId);
+
+    public string RunDirectoryOf(string run) => Path.Combine(_layout.Runs, run);
+
+    public string GitDirectoryOf(string run) => _layout.GitDirFor(WorkspaceLocation.Parse(Path.Combine(_layout.Workspaces, run)));
+
+    public WorkspaceState WorkspaceStateOf(string run)
+    {
+        if (Directory.Exists(Path.Combine(_layout.Workspaces, run)))
+        {
+            return WorkspaceState.StillOnDisk;
+        }
+
+        return File.Exists(Path.Combine(_layout.Kept, run + ".tar")) ? WorkspaceState.Archived : WorkspaceState.Deleted;
+    }
 
     public async Task<ScenarioResult> RunTaskAsync(CancellationToken ct = default)
     {
-        if (_inDocker)
-        {
-            DockerTestEnvironment.Require(TestImages.FakeClaude);
-        }
-
-        PublishSeed();
-        _provider ??= BuildServices();
+        var provider = Services;
         var request = new RunRequest(
             RunKind.Implement,
             TaskSpec.Parse(TaskId.Parse(TaskName), ValidTask, "scenario task"),
@@ -202,12 +219,12 @@ internal sealed class RunScenario : IAsyncDisposable
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _runCancellation = cancellation;
-        var report = await _provider.GetRequiredService<RunService>().RunAsync(request, cancellation.Token);
+        var report = await provider.GetRequiredService<RunService>().RunAsync(request, cancellation.Token);
 
         var record = JsonSerializer.Deserialize<RunRecordDocument>(
-            File.ReadAllText(report.RecordLocation), RunRecordDocument.JsonOptions)!;
-        return new ScenarioResult(
-            report.Outcome, report.PullRequest, record, WorkspaceStateOf(record.RunId), RemoteHasAgentBranch());
+            File.ReadAllText(report.RecordLocation ?? throw new InvalidOperationException("The run record was not saved.")),
+            RunRecordDocument.JsonOptions)!;
+        return new ScenarioResult(report.Outcome, record, WorkspaceStateOf(record.RunId), RemoteHasAgentBranch());
     }
 
     public async ValueTask DisposeAsync()
@@ -304,17 +321,8 @@ internal sealed class RunScenario : IAsyncDisposable
         }
 
         services.AddSingleton<IRepositoryHost>(Host);
+        _configureServices?.Invoke(services);
         return services.BuildServiceProvider();
-    }
-
-    private WorkspaceState WorkspaceStateOf(string run)
-    {
-        if (Directory.Exists(Path.Combine(_layout.Workspaces, run)))
-        {
-            return WorkspaceState.StillOnDisk;
-        }
-
-        return File.Exists(Path.Combine(_layout.Kept, run + ".tar")) ? WorkspaceState.Archived : WorkspaceState.Deleted;
     }
 
     private bool RemoteHasAgentBranch()

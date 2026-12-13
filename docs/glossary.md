@@ -24,7 +24,7 @@
 | Provenance | The versions of everything that took part in a run. Part of the run record |
 | Reaper | The queue operation that takes back every task whose lease has expired |
 | Repository host | The service that holds the target repository and its pull requests. GitHub today |
-| Run | One end-to-end execution of a task, from the task file to the delivered pull request or to a recorded outcome |
+| Run | One end-to-end execution of a task, from the task file to a commit in the orchestrator git directory or to a recorded outcome. The push and the pull request that follow a commit are outbox actions of the task |
 | Run id | The identifier of a run, written `<task-id>-<UTC yyyyMMddHHmmss>` |
 | Run record | The stored result of a run, with its outcome and the data needed to reproduce it |
 | Run step | One ordered part of a run after preparation, such as running the agent or making the commit. A step lets the run continue or ends it with an outcome |

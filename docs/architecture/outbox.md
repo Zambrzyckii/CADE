@@ -8,8 +8,8 @@ state change. `OutboxDispatcher` later runs the action. A crash between the call
 and each handler is written so that a second run changes nothing. This page describes the types the actions are made of,
 the dispatcher, the handlers and the retries. At this commit the task queue stores the actions in the transaction of a
 state change, see [Task queue](task-queue.md#transitions-and-the-outbox), and the dispatcher and the two delivery
-handlers exist. No hosted service calls the dispatcher yet and no step writes a push or a pull request action, so the run
-pipeline still pushes and opens the pull request itself, see [Git delivery](git-delivery.md).
+handlers exist. `TaskPipeline` writes the push and the pull request actions in the transition of a task to `delivering`,
+see [Task pipeline](task-pipeline.md#delivery-actions). No hosted service calls the dispatcher yet.
 
 ## How it works
 
@@ -153,7 +153,6 @@ for `AddLabels` and `PostComment`.
 | `OpenPullRequestHandler` | calls `PullRequestPublisher.PublishAsync` with the draft of the payload and returns the `PullRequestRef` | the publisher finds the pull request again, see below |
 
 `PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequestPublisher.cs` is the one policy for a pull request.
-`OpenPullRequestStep` of the run pipeline uses it too.
 
 1. It asks `IRepositoryHost.FindOpenPullRequestAsync` for an open pull request with the head and the base of the draft.
 2. When there is none, it creates one with `CreatePullRequestAsync` and returns its `PullRequestRef`, the number and the URL.

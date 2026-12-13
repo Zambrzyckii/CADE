@@ -134,7 +134,7 @@ public sealed class PostgresRunRecordStoreTests : IAsyncLifetime
         await EnqueueTaskAsync();
         await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
 
-        foreach (var outcome in Enum.GetValues<RunOutcome>().Where(o => o != RunOutcome.PullRequestOpened))
+        foreach (var outcome in Enum.GetValues<RunOutcome>())
         {
             await connection.ExecuteAsync(
                 new CommandDefinition(

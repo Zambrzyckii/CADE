@@ -10,7 +10,7 @@ public sealed class FileRunRecordStoreTests : IDisposable
     [
         "runId", "kind", "taskId", "repo", "baseBranch", "baseCommit", "repoCommit", "repoDirty", "harnessTree",
         "harnessDirty", "claudeVersion", "model", "imageId", "runtime", "sessionId", "subtype", "isError", "numTurns",
-        "totalCostUsd", "toolCalls", "exitCode", "startedAt", "duration", "outcome", "pullRequest", "error"
+        "totalCostUsd", "toolCalls", "exitCode", "startedAt", "duration", "outcome", "error"
     ];
 
     private readonly TempDir _runs = new();
@@ -49,7 +49,8 @@ public sealed class FileRunRecordStoreTests : IDisposable
         Assert.Equal(0, root.GetProperty("exitCode").GetInt64());
         Assert.Equal(new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero), root.GetProperty("startedAt").GetDateTimeOffset());
         Assert.Equal("00:01:35", root.GetProperty("duration").GetString());
-        Assert.Equal("https://github.com/acme/widgets/pull/1", root.GetProperty("pullRequest").GetString());
+        Assert.Equal("Committed", root.GetProperty("outcome").GetString());
+        Assert.False(root.TryGetProperty("pullRequest", out _));
     }
 
     [Fact]

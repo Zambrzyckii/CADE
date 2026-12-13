@@ -197,13 +197,15 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Fix: for the first, find why the location differs from `StorageLayout.WorkspaceFor(run)`. For the second, the
   repository needs a base commit without submodules. See [Git delivery](../architecture/git-delivery.md).
 
-### The run ends with a rejected push message
+### A push is rejected by the remote
 
-- Symptom: the outcome is `OrchestratorError` and `Error` of `record.json` starts with `The remote rejected the push (`,
-  followed by each refused reference and the remote's message.
+- Symptom: the `last_error` of the `push_branch` row in `outbox_actions` starts with `The remote rejected the push (`,
+  followed by each refused reference and the remote's message. The action stays `pending` and is tried again after a
+  backoff. After the fifth failure the action is `failed` and the pull request action of that attempt is `skipped`.
 - Cause: the remote refused the ref and `BranchPusher` threw `PushRejectedException`. One cause is a
   `refs/heads/agent/<task id>.lock` file in the remote. The pull request was not requested.
-- Fix: remove the cause on the remote and run the task again. A rerun force pushes the same branch. The workspace is archived under `<DataRoot>/kept/`.
+- Fix: remove the cause on the remote. The dispatcher retries the push with backoff, and a push is a force push of one
+  fixed commit, so a retry that succeeds leaves the same branch. See the entry on a failed outbox action below.
 
 ### The run ends with a secret found message
 
@@ -221,22 +223,22 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Symptom: the outcome is `Cancelled`, the command exits with 1 and `error` of `record.json` is `null`. The container
   `cade-run-<runId>` is gone and the workspace is archived to `<DataRoot>/kept/<runId>.tar`.
 - Cause: Ctrl+C, SIGTERM or SIGQUIT reached the worker, and `ConsoleLifetime` cancelled the token of the run. No step
-  starts after the cancel, and the agent stops. The mirror fetch, the clone and the push observe the cancel while
+  starts after the cancel, and the agent stops. The mirror fetch and the clone observe the cancel while
   data is transferred, and each checks it before it starts. A cancel that arrives while the command still checks its
   input (the image id) exits with 3 and writes no record instead.
-- Fix: none is needed for the run. Run the task again when you want it. A run that was stopped while it waited for
-  GitHub to answer the pull request request has already pushed the `agent/` branch, and a pull request may exist.
+- Fix: none is needed for the run. Run the task again when you want it.
 - A worker that a script starts in the background with `cmd &` ignores SIGINT and SIGQUIT, because a non-interactive
   shell starts such a command with both signals ignored. Stop that worker with SIGTERM (`kill <pid>`) to get the
   `Cancelled` record. SIGKILL leaves the container running, so remove it with `docker rm -f cade-run-<runId>`.
 
-### `run-once` exits with 3 after a pull request was opened
+### `run-once` exits with 3 after the run finished
 
-- Symptom: exit code 3 and a message on stderr, but a pull request exists and `record.json` is missing.
+- Symptom: exit code 3, the lines `outcome: <outcome>` and `record: not saved` on stdout, and `record.json` is missing.
 - Cause: exit 3 covers two cases, an input check that failed before anything ran and a failed write of the record
-  after the run (`IRunRecordStore.SaveAsync`), so a container may have run.
-- Fix: read the message on stderr. For a failed record write, look at GitHub for the pull request and check that the
-  data root is writable. The workspace is gone after a pull request, because `RunFinalizer` deletes it before
+  after the run (`IRunRecordStore.SaveAsync`), so a container may have run. `RunFinalizer` caught the exception and
+  `RunOnceCommand` reports the gap.
+- Fix: for a failed record write, check that the data root is writable. A `Committed` run keeps its git directory
+  `<DataRoot>/gitdirs/<runId>.git` with the commit, and its workspace is gone, because `RunFinalizer` deletes it before
   `IRunRecordStore.SaveAsync` runs, unless the delete failed. `transcript.jsonl` and `stderr.log` were written during
   the run, so `<DataRoot>/runs/<runId>/` may still hold them. Only a run that kept its workspace (`AgentFailed`,
   `TimedOut`, `OrchestratorError`, `SecretDetected` or `Cancelled`, or a run whose delete failed) has an archive in
