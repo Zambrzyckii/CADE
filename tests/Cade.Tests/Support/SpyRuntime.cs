@@ -11,6 +11,8 @@ public sealed class SpyRuntime : ISandboxRuntime
 
     public int StartCalls => _calls.Count(c => c == nameof(StartAsync));
 
+    public int RemovableSandboxes { get; init; }
+
     public string Name => "spy";
 
     public Task<SandboxImage> ResolveImageAsync(ImageReference image, CancellationToken ct) =>
@@ -38,5 +40,11 @@ public sealed class SpyRuntime : ISandboxRuntime
     {
         _calls.Add(nameof(RemoveAsync));
         throw new InvalidOperationException("The sandbox must not be removed in this test.");
+    }
+
+    public Task<int> RemoveAllAsync(CancellationToken ct)
+    {
+        _calls.Add(nameof(RemoveAllAsync));
+        return Task.FromResult(RemovableSandboxes);
     }
 }

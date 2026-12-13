@@ -3,8 +3,9 @@
 ## Purpose
 
 A task has a state, and the state says what CADE does with it next. This page lists the twelve states, the 30
-transitions between them, the task kinds and the rules for the task file sections that name a kind, a parent and
-dependencies. The task queue stores the state and moves a task along these transitions, see [Task queue](task-queue.md).
+transitions between them, which part of the worker moves a task out of each state, the task kinds and the rules for the
+task file sections that name a kind, a parent and dependencies. The task queue stores the state and moves a task along
+these transitions, see [Task queue](task-queue.md).
 
 ## How it works
 
@@ -76,6 +77,20 @@ verified again, so `fixing` goes to `verifying` and not back to `running`.
 
 A leased state is one in which a worker holds the task. `TaskStateRules.Leased` lists them in order,
 `Running`, `Verifying`, `Reviewing`, `Fixing` and `Gated`, and `state.IsLeased` tests one. `Delivering` is not leased.
+
+### Who moves a task
+
+Each state is left by one part of the worker, see [Worker](worker.md).
+
+| State | Moved out by |
+|---|---|
+| `queued` | a queue slot of the worker, whose claim moves the task to `running` |
+| `running`, `verifying`, `reviewing`, `gated` | `TaskPipeline` in the slot that holds the lease. It moves the task along the path to `delivering`, to `needs_human` or back to `queued` |
+| any leased state | the reaper, when the lease has expired. It moves the task to `queued`, or to `needs_human` at the attempt limit |
+| `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action that fails for good moves it to `needs_human` |
+
+No part of the worker moves a task out of the other states at this commit, which are `fixing`, `awaiting_answer`,
+`awaiting_decision`, `delivered`, `needs_human` and `closed`.
 
 ### Task kinds
 

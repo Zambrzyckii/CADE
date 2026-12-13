@@ -10,7 +10,7 @@ outside it.
 
 ## How it works
 
-The port has a name and five methods. A container is addressed by its `SandboxName`, which is
+The port has a name and six methods. A container is addressed by its `SandboxName`, which is
 `cade-run-<RunId>` (`SandboxName.Prefix` and `SandboxName.For`), so the caller never holds a runtime specific
 handle.
 
@@ -22,6 +22,7 @@ handle.
 | `ReadOutputAsync(SandboxName)` | Yields `OutputLine` values from the start of the container until it exits. |
 | `WaitAsync(SandboxName)` | Returns the exit code. |
 | `RemoveAsync(SandboxName)` | Force removes the container. It is not an error when the container is already gone. |
+| `RemoveAllAsync()` | Removes every sandbox the runtime created, running or not, and returns how many it removed. Only the startup sweep calls it, see [Worker](worker.md#startup-sweep). |
 
 An `OutputLine` is an `OutputChannel` (`StdOut` or `StdErr`) and the text of one line. The runtime does not parse
 or filter the lines. What a line means is the business of the caller, so another adapter, such as a planned
@@ -107,6 +108,12 @@ Every call after `StartAsync` addresses the container by its name, which Docker 
 created and rethrows the original exception, so the name is free again. `RemoveAsync` treats
 `DockerContainerNotFoundException` as success, so it can be called after a cancelled create and twice in a row.
 
+`RemoveAllAsync` lists the containers that match `DockerSandboxRuntime.SandboxFilter()`, which is the single label
+filter `cade.role=sandbox`, with stopped ones included. It force removes each and counts it, and a container that
+vanished in between is skipped. It never lists or removes a container without the label, a network, a volume or an
+image. It exists for the case where a worker was killed and left its sandbox running. Any other exception reaches the
+caller.
+
 ### Reading output
 
 `ReadOutputAsync` asks the logs API for stdout and stderr with `Follow` on. The API returns the output from the
@@ -139,6 +146,7 @@ on first use, and the options as `IOptions<DockerSandboxOptions>`. The builder r
 | The Docker daemon is not reachable | The first call throws `HttpRequestException`. |
 | The command exits with a non-zero code | Not an error. `WaitAsync` returns the code and the caller decides. |
 | `RemoveAsync` is called twice, or after the container is gone | The second call does nothing. |
+| `RemoveAllAsync` finds no labelled container | It returns 0. |
 | The token passed to `ReadOutputAsync` is cancelled | Reading stops and the container keeps running. The caller stops it with `RemoveAsync`. |
 
 ## Tests
@@ -155,6 +163,13 @@ container settings are checked on the create request.
 | `Proxy_variables_win_over_the_command_environment` | a proxy variable in the command is replaced by the configured value |
 | `Applies_limits_without_swap_with_init_on_the_sandbox_network` | memory and swap are equal, the CPU limit is in nano CPUs, `Init` is on and the network is the configured one |
 | `Six_variables_with_the_fixed_no_proxy` | `ProxyEnvironment.For` returns the six variables with the fixed `NO_PROXY` value |
+
+`tests/Cade.Tests/Adapters/Docker/DockerSandboxFilterTests.cs` needs no Docker and carries no trait. No test calls
+`RemoveAllAsync` of `DockerSandboxRuntime`, because it would remove the sandboxes of tests that run in parallel.
+
+| Test | What it proves |
+|---|---|
+| `Remove_all_filters_on_the_sandbox_label` | the filter of `RemoveAllAsync` is the one label `cade.role=sandbox` and nothing else |
 
 `tests/Cade.Tests/Application/ImageReferenceTests.cs`, `SandboxNameTests.cs` and
 `tests/Cade.Tests/Domain/WorkspaceLocationTests.cs` cover the value objects of the spec.

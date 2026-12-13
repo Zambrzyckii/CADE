@@ -225,5 +225,7 @@ public sealed class RunScenarioTests
             throw new InvalidOperationException("The sandbox never started.");
 
         public Task RemoveAsync(SandboxName name, CancellationToken ct) => Task.CompletedTask;
+
+        public Task<int> RemoveAllAsync(CancellationToken ct) => Task.FromResult(0);
     }
 }

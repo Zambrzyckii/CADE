@@ -34,4 +34,25 @@ internal static partial class Log
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Attempt of task {TaskId} stopped in state {State}, the lease is lost")]
     public static partial void AttemptLeaseLost(ILogger logger, long taskId, TaskState state);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not renew the lease of task {TaskId}: {Error}")]
+    public static partial void LeaseRenewalFailed(ILogger logger, long taskId, string error);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Attempt ended in {Result}")]
+    public static partial void AttemptEnded(ILogger logger, string result);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Queue slot {Slot} failed and goes on")]
+    public static partial void QueueSlotFailed(ILogger logger, int slot, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Task {TaskId} lost its worker and is now {State}")]
+    public static partial void TaskReaped(ILogger logger, long taskId, TaskState state);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Startup sweep removed {Sandboxes} sandboxes, archived {Workspaces} workspaces and removed {GitDirectories} git directories")]
+    public static partial void StartupSweepFinished(ILogger logger, int sandboxes, int workspaces, int gitDirectories);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Startup sweep could not clean {Failure}")]
+    public static partial void StartupSweepFailed(ILogger logger, string failure);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not remove sandbox {Sandbox} after another failure: {Error}")]
+    public static partial void SandboxRemovalFailed(ILogger logger, string sandbox, string error);
 }

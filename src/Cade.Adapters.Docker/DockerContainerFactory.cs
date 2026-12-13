@@ -5,9 +5,9 @@ namespace Cade.Adapters.Docker;
 
 internal static class DockerContainerFactory
 {
-    private const string RoleLabel = "cade.role";
+    internal const string RoleLabel = "cade.role";
     private const string RunLabel = "cade.run-id";
-    private const string SandboxRole = "sandbox";
+    internal const string SandboxRole = "sandbox";
 
     public static CreateContainerParameters Create(SandboxSpec spec, DockerSandboxOptions options)
     {

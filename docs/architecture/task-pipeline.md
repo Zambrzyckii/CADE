@@ -6,9 +6,9 @@ The task pipeline walks one claimed attempt of a task through its leased states.
 `src/Cade.Application/Tasks/TaskPipeline.cs` runs one `ITaskStep` for each state, moves the task with fenced writes to
 the queue and, in the transition to `delivering`, writes the push and the pull request as outbox actions. The pipeline
 does not push and does not open a pull request. The implement run ends with the outcome `Committed` after the secret
-scan, and `OutboxDispatcher` delivers the commit later, see [Outbox](outbox.md). At this commit only tests call the
-pipeline, because no worker loop claims tasks yet, see [Task queue](task-queue.md). The states and their transitions are
-in [Task states](task-states.md), and the run that the first step starts is in [Overview](overview.md).
+scan, and `OutboxDispatcher` delivers the commit later, see [Outbox](outbox.md). The queue slots of the worker call the
+pipeline for each claim, see [Worker](worker.md). The states and their transitions are in
+[Task states](task-states.md), and the run that the first step starts is in [Overview](overview.md).
 
 ## How it works
 
@@ -35,7 +35,8 @@ which `TaskState.IsLeased` tests.
    carries the actions of `DeliveryActions.For`, every other transition carries none.
 
 It returns the state it left the task in, or `null` when the lease was lost. Claiming the task and keeping its lease
-alive belong to the caller, not to the pipeline.
+alive belong to the caller, not to the pipeline. `QueueWorker` claims, starts a `LeaseKeeper` and passes the token of
+the keeper, see [Worker](worker.md#slots-and-leases).
 
 ### Steps
 
@@ -135,7 +136,7 @@ pipeline releases the git directory in a `finally` block when the attempt has a 
 ### Cancellation and lost leases
 
 The caller of `RunAsync` owns the token of the attempt and cancels it to stop the attempt, for example when the worker
-shuts down.
+shuts down or when the keeper finds the lease lost.
 
 - A cancel during the run makes `RunService` finish it as `Cancelled`, and the attempt is requeued with the reason
   `attempt cancelled`. The workspace is archived, so the work is not lost.

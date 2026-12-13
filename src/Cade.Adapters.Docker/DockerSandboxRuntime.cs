@@ -60,4 +60,30 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
         {
         }
     }
+
+    public async Task<int> RemoveAllAsync(CancellationToken ct)
+    {
+        var sandboxes = await docker.Containers.ListContainersAsync(
+            new ContainersListParameters { All = true, Filters = SandboxFilter() }, ct);
+        var removed = 0;
+        foreach (var sandbox in sandboxes)
+        {
+            try
+            {
+                await docker.Containers.RemoveContainerAsync(sandbox.ID, new ContainerRemoveParameters { Force = true }, ct);
+                removed++;
+            }
+            catch (DockerContainerNotFoundException)
+            {
+            }
+        }
+
+        return removed;
+    }
+
+    internal static IDictionary<string, IDictionary<string, bool>> SandboxFilter() =>
+        new Dictionary<string, IDictionary<string, bool>>
+        {
+            ["label"] = new Dictionary<string, bool> { [$"{DockerContainerFactory.RoleLabel}={DockerContainerFactory.SandboxRole}"] = true }
+        };
 }

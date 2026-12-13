@@ -15,4 +15,8 @@ public interface ISandboxRuntime
     Task<long> WaitAsync(SandboxName name, CancellationToken ct);
 
     Task RemoveAsync(SandboxName name, CancellationToken ct);
+
+    // Removes every sandbox the runtime created, running or not, and returns how many. For the startup sweep, which
+    // assumes no other worker shares the runtime.
+    Task<int> RemoveAllAsync(CancellationToken ct);
 }

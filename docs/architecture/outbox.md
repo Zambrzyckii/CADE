@@ -9,7 +9,8 @@ and each handler is written so that a second run changes nothing. This page desc
 the dispatcher, the handlers and the retries. At this commit the task queue stores the actions in the transaction of a
 state change, see [Task queue](task-queue.md#transitions-and-the-outbox), and the dispatcher and the two delivery
 handlers exist. `TaskPipeline` writes the push and the pull request actions in the transition of a task to `delivering`,
-see [Task pipeline](task-pipeline.md#delivery-actions). No hosted service calls the dispatcher yet.
+see [Task pipeline](task-pipeline.md#delivery-actions). `OutboxService` calls the dispatcher in a loop, see
+[Worker](worker.md#outbox-loop).
 
 ## How it works
 

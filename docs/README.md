@@ -20,6 +20,7 @@ turns tasks into pull requests.
 - [Task queue](architecture/task-queue.md)
 - [Task pipeline](architecture/task-pipeline.md)
 - [Outbox](architecture/outbox.md)
+- [Worker](architecture/worker.md)
 - [Testing](architecture/testing.md)
 
 ## Operations

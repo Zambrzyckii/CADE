@@ -125,7 +125,8 @@ there. `record.json` joins them into its `error` field, see [Run records](run-re
 written but the delete of the folder fails, `Failure` holds the delete message and the tar stays in `kept/`.
 
 `GitWorkspaceStore.Sweep(keep)` is for the start of a worker, before any task is claimed, so nothing on disk belongs to a
-live attempt. It archives every folder under `<DataRoot>/workspaces/` the same way and deletes every directory under
+live attempt, see [Worker](worker.md#startup-sweep). It archives every folder under `<DataRoot>/workspaces/` the same way
+and deletes every directory under
 `<DataRoot>/gitdirs/` whose workspace is not in `keep`. It returns a `SweepReport` with the number of archived
 workspaces, the number of deleted git directories and `Failures`, one line for each folder or git directory that could
 not be archived or deleted. Each line names the path and the message. Sweep never stops at one failure. A folder that

@@ -6,8 +6,8 @@ The task queue is the part of CADE that decides which task a worker runs next, w
 holder disappears. It is the port `ITaskQueue` in `src/Cade.Application/Ports/ITaskQueue.cs` and its Postgres
 implementation `PostgresTaskQueue` in `src/Cade.Adapters.Postgres/`. The queue also owns the rule that a task state
 change and its outbox actions are written together. This page describes the queue operations, the lease and its fence,
-and the repository lock that keeps two workers from fetching one mirror at once. At this commit only tests call the
-queue. No worker loop or reaper loop exists yet, and no hosted service calls the outbox dispatcher.
+and the repository lock that keeps two workers from fetching one mirror at once. The loops that call the queue are in
+[Worker](worker.md). Each slot claims and runs tasks, a keeper renews the lease and the reaper loop calls `ReapAsync`.
 
 ## How it works
 

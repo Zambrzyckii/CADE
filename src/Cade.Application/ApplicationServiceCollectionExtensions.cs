@@ -3,6 +3,7 @@ using Cade.Application.Composition;
 using Cade.Application.Delivery;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
+using Cade.Application.Queue;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Steps;
 using Cade.Application.Sandbox;
@@ -75,12 +76,35 @@ public static class ApplicationServiceCollectionExtensions
         return services;
     }
 
+    public static IServiceCollection AddCadeQueue(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<QueueOptions>()
+            .Bind(configuration.GetSection(QueueOptions.SectionName))
+            .Validate(options => options.Concurrency >= 1, AtLeastOne(nameof(QueueOptions.Concurrency)))
+            .Validate(options => options.LeaseSeconds >= 1, AtLeastOne(nameof(QueueOptions.LeaseSeconds)))
+            .Validate(options => options.RenewSeconds >= 1, AtLeastOne(nameof(QueueOptions.RenewSeconds)))
+            .Validate(options => options.ReaperSeconds >= 1, AtLeastOne(nameof(QueueOptions.ReaperSeconds)))
+            .Validate(options => options.PollSeconds >= 1, AtLeastOne(nameof(QueueOptions.PollSeconds)))
+            .Validate(options => options.MergePollSeconds >= 1, AtLeastOne(nameof(QueueOptions.MergePollSeconds)))
+            .Validate(
+                options => options.RenewSeconds < options.LeaseSeconds,
+                $"{QueueOptions.SectionName}:{nameof(QueueOptions.RenewSeconds)} must be below {nameof(QueueOptions.LeaseSeconds)}.")
+            .ValidateOnStart();
+
+        services.AddSingleton<QueueWorker>();
+        services.AddSingleton<Reaper>();
+        services.AddSingleton<StartupSweep>();
+        return services;
+    }
+
     public static IServiceCollection AddMirrorLock(this IServiceCollection services) =>
         services.Decorate<IWorkspaceStore>(
             (provider, inner) => new MirrorLockedWorkspaceStore(inner, provider.GetRequiredService<IRepositoryLock>()));
 
     public static IServiceCollection AddRequiredSecret(this IServiceCollection services, SecretKey key) =>
         services.AddSingleton(new RequiredSecret(key));
+
+    private static string AtLeastOne(string name) => $"{QueueOptions.SectionName}:{name} must be at least 1.";
 
     private static bool IsImageReference(string value)
     {

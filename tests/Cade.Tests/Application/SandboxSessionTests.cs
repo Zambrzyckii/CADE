@@ -1,9 +1,13 @@
+using Cade.Adapters.ClaudeCode;
 using Cade.Application.Ports;
 using Cade.Application.Sandbox;
 using Cade.Domain.Agents;
 using Cade.Domain.Runs;
+using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cade.Tests.Application;
 
@@ -13,12 +17,12 @@ public sealed class SandboxSessionTests
     public async Task Run_cancelled_during_create_removes_the_container_by_name_with_a_live_token()
     {
         var runtime = new CancelledCreateRuntime();
-        var session = new SandboxSession(runtime, TimeProvider.System);
+        var session = new SandboxSession(runtime, TimeProvider.System, NullLogger<SandboxSession>.Instance);
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => session.RunAsync(SpecFor("r1"), Ignore, TimeSpan.FromSeconds(60), cts.Token));
+            () => session.RunAsync(SpecFor("r1"), Ignore, TimeSpan.FromSeconds(60), NoSecrets, cts.Token));
 
         Assert.Equal([ExpectedName("r1")], runtime.Removed);
         Assert.False(runtime.RemoveTokenWasCancelled);
@@ -28,12 +32,12 @@ public sealed class SandboxSessionTests
     public async Task Failing_removal_without_a_handle_does_not_replace_the_original_exception()
     {
         var runtime = new CancelledCreateRuntime { FailRemoval = true };
-        var session = new SandboxSession(runtime, TimeProvider.System);
+        var session = new SandboxSession(runtime, TimeProvider.System, NullLogger<SandboxSession>.Instance);
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => session.RunAsync(SpecFor("r2"), Ignore, TimeSpan.FromSeconds(60), cts.Token));
+            () => session.RunAsync(SpecFor("r2"), Ignore, TimeSpan.FromSeconds(60), NoSecrets, cts.Token));
 
         Assert.Equal([ExpectedName("r2")], runtime.Removed);
     }
@@ -42,19 +46,19 @@ public sealed class SandboxSessionTests
     public async Task Failing_removal_after_a_timeout_during_create_is_not_swallowed()
     {
         var runtime = new CancelledCreateRuntime { FailRemoval = true, WaitForCancellation = true };
-        var session = new SandboxSession(runtime, TimeProvider.System);
+        var session = new SandboxSession(runtime, TimeProvider.System, NullLogger<SandboxSession>.Instance);
 
         await Assert.ThrowsAsync<IOException>(
-            () => session.RunAsync(SpecFor("r3"), Ignore, TimeSpan.FromMilliseconds(100), CancellationToken.None));
+            () => session.RunAsync(SpecFor("r3"), Ignore, TimeSpan.FromMilliseconds(100), NoSecrets, CancellationToken.None));
     }
 
     [Fact]
     public async Task Hanging_sandbox_times_out_and_is_removed()
     {
         var runtime = new ScriptedRuntime { HangAfterLines = true };
-        var session = new SandboxSession(runtime, TimeProvider.System);
+        var session = new SandboxSession(runtime, TimeProvider.System, NullLogger<SandboxSession>.Instance);
 
-        var exit = await session.RunAsync(SpecFor("r4"), Ignore, TimeSpan.FromMilliseconds(200), CancellationToken.None);
+        var exit = await session.RunAsync(SpecFor("r4"), Ignore, TimeSpan.FromMilliseconds(200), NoSecrets, CancellationToken.None);
 
         Assert.Equal(Termination.TimedOut, exit.Termination);
         Assert.Null(exit.ExitCode);
@@ -69,7 +73,7 @@ public sealed class SandboxSessionTests
             Lines = [new(OutputChannel.StdOut, "one"), new(OutputChannel.StdErr, "two"), new(OutputChannel.StdOut, "three")],
             ExitCode = 7
         };
-        var session = new SandboxSession(runtime, TimeProvider.System);
+        var session = new SandboxSession(runtime, TimeProvider.System, NullLogger<SandboxSession>.Instance);
         var received = new List<OutputLine>();
 
         var exit = await session.RunAsync(
@@ -80,6 +84,7 @@ public sealed class SandboxSessionTests
                 return ValueTask.CompletedTask;
             },
             TimeSpan.FromSeconds(60),
+            NoSecrets,
             CancellationToken.None);
 
         Assert.Equal(runtime.Lines, received);
@@ -87,6 +92,25 @@ public sealed class SandboxSessionTests
         Assert.Equal(Termination.Exited, exit.Termination);
         Assert.Equal([ExpectedName("r5")], runtime.Removed);
     }
+
+    [Fact]
+    public async Task Swallowed_removal_failure_is_logged()
+    {
+        var runtime = new ReadFailsRuntime { FailRemoval = true };
+        var logger = new CapturingLogger<SandboxSession>();
+        var session = new SandboxSession(runtime, TimeProvider.System, logger);
+        var secrets = new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "Docker socket")]);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => session.RunAsync(SpecFor("r6"), Ignore, TimeSpan.FromSeconds(60), secrets, CancellationToken.None));
+
+        var warning = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Contains(ExpectedName("r6"), warning.Message, StringComparison.Ordinal);
+        Assert.Contains("The *** is gone.", warning.Message, StringComparison.Ordinal);
+    }
+
+    private static SecretSet NoSecrets { get; } = new([]);
 
     private static ValueTask Ignore(OutputLine line) => ValueTask.CompletedTask;
 
@@ -123,6 +147,8 @@ public sealed class SandboxSessionTests
 
         public abstract Task<long> WaitAsync(SandboxName name, CancellationToken ct);
 
+        public Task<int> RemoveAllAsync(CancellationToken ct) => Task.FromResult(0);
+
         public Task RemoveAsync(SandboxName name, CancellationToken ct)
         {
             Removed.Add(name.Value);
@@ -151,6 +177,17 @@ public sealed class SandboxSessionTests
 
         public override Task<long> WaitAsync(SandboxName name, CancellationToken ct) =>
             throw new InvalidOperationException("Nothing started.");
+    }
+
+    private sealed class ReadFailsRuntime : FakeRuntime
+    {
+        public override Task StartAsync(SandboxSpec spec, CancellationToken ct) => Task.CompletedTask;
+
+        public override IAsyncEnumerable<OutputLine> ReadOutputAsync(SandboxName name, CancellationToken ct) =>
+            throw new InvalidOperationException("The log stream broke.");
+
+        public override Task<long> WaitAsync(SandboxName name, CancellationToken ct) =>
+            throw new InvalidOperationException("Nothing was read.");
     }
 
     private sealed class ScriptedRuntime : FakeRuntime

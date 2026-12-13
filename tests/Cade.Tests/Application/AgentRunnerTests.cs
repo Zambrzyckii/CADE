@@ -9,6 +9,7 @@ using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 using Docker.DotNet;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace Cade.Tests.Application;
@@ -132,7 +133,8 @@ public sealed class AgentRunnerTests : IDisposable
                 new DockerSandboxRuntime(
                     docker,
                     Options.Create(new DockerSandboxOptions { Network = DockerTestEnvironment.SandboxNetwork, ProxyUrl = "http://cade-proxy:3128" })),
-                TimeProvider.System),
+                TimeProvider.System,
+                NullLogger<SandboxSession>.Instance),
             Options.Create(new AgentOptions
             {
                 Model = "claude-sonnet-5-5",

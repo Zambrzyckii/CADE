@@ -257,7 +257,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   command calls it at this commit. The failed rows stay as history. The git directory of the push is `<DataRoot>/gitdirs/<workspace folder>.git`,
   where the folder is the last part of the `workspace` in the payload of the push action. It stays on disk until a
   task is `delivered`, because the dispatcher releases it only then, and `IOutboxStore.WorkspacesInUseAsync` lists it for
-  a sweep that must keep it. See [Outbox](../architecture/outbox.md#retries-and-failure).
+  the startup sweep of the worker, which must keep it. See [Outbox](../architecture/outbox.md#retries-and-failure).
 
 ## Configuration and tests
 
