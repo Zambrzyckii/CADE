@@ -159,4 +159,15 @@ public sealed class CommitComparerTests : IDisposable
         Assert.Throws<InvalidOperationException>(
             () => _git.ReadFile(_workspace, CommitId.Parse(new string('a', 40)), "a.txt"));
     }
+
+    [Fact]
+    public void Read_file_returns_null_for_a_symbolic_link()
+    {
+        Directory.CreateDirectory(FullPath("tests"));
+        File.CreateSymbolicLink(FullPath("tests/pending.txt"), "../README.md");
+        var commit = Commit();
+
+        Assert.Null(_git.ReadFile(_workspace, commit, "tests/pending.txt"));
+        Assert.Equal("initial", _git.ReadFile(_workspace, commit, "README.md"));
+    }
 }

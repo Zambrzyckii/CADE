@@ -50,6 +50,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<ILadderRung, ProjectVerifiersRung>();
         services.AddSingleton<ILadderRung, IntegrityRung>();
         services.AddSingleton<ILadderRung, SizeLimitRung>();
+        services.AddSingleton<ILadderRung, SpecificationGateRung>();
         services.AddSingleton<ILadderRung, ArchitectureRung>();
         services.AddSingleton<VerificationLadder>();
         services.AddSingleton<ProvenanceFactory>();

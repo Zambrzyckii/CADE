@@ -1,4 +1,5 @@
 using Cade.Application.Verification;
+using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Support;
 
@@ -14,6 +15,9 @@ internal static class LadderSamples
         new(name, rung, status, exit, output);
 
     public static LadderEvidence Evidence(
-        ProjectVerification? project = null, IEnumerable<FileChange>? changes = null, IEnumerable<CheckResult>? checks = null) =>
-        new(SampleRun.Task(), project ?? SampleRun.Verification(), new ChangeSet([.. changes ?? []]), [.. checks ?? []], null, null);
+        ProjectVerification? project = null, IEnumerable<FileChange>? changes = null, IEnumerable<CheckResult>? checks = null,
+        TaskSpec? task = null, string? pendingAtBase = null, string? pendingAtHead = null) =>
+        new(
+            task ?? SampleRun.Task(), project ?? SampleRun.Verification(), new ChangeSet([.. changes ?? []]), [.. checks ?? []],
+            pendingAtBase, pendingAtHead);
 }

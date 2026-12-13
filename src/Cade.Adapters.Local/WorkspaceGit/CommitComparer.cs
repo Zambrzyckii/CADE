@@ -15,7 +15,8 @@ internal static class CommitComparer
         var fromCommit = CommitDiff.Lookup(owned, from, "From commit");
         var toCommit = CommitDiff.Lookup(owned, to, "To commit");
 
-        var files = CommitDiff.Compare<Patch>(owned, fromCommit, toCommit)
+        using var patch = CommitDiff.Compare<Patch>(owned, fromCommit, toCommit);
+        var files = patch
             .Select(ToFileChange)
             .OrderBy(file => file.Path, StringComparer.Ordinal)
             .ToArray();
@@ -25,7 +26,8 @@ internal static class CommitComparer
     public static string? ReadFile(OwnedGitDirectory owned, CommitId commitId, string path)
     {
         var commit = CommitDiff.Lookup(owned, commitId);
-        if (commit.Tree[path]?.Target is not Blob blob)
+        var entry = commit.Tree[path];
+        if (entry is not { Mode: Mode.NonExecutableFile or Mode.ExecutableFile, Target: Blob blob })
         {
             return null;
         }

@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Cade.Application.Verification;
 
 internal static class ItemList
@@ -8,7 +10,9 @@ internal static class ItemList
     public static string Format(IReadOnlyList<string> items)
     {
         var shown = string.Join(", ", items.Take(MaxShown).Select(OneLine));
-        return items.Count > MaxShown ? $"{shown} and {items.Count - MaxShown} more" : shown;
+        return items.Count > MaxShown
+            ? string.Create(CultureInfo.InvariantCulture, $"{shown} and {items.Count - MaxShown} more")
+            : shown;
     }
 
     private static string OneLine(string item) =>

@@ -16,9 +16,9 @@ The order goes from the checks a machine decides to the check that costs a model
 least come before the checks that cost the most. A change that fails a cheap rung never pays for a later one.
 
 The rungs are built one at a time. At this commit the page covers the files that configure them, which are read before a
-run starts, the verifier run, which executes the checks of the first and the fifth rung in containers, and four rungs
-that are evaluated over that evidence, the project verifiers, the integrity checks, the size limit and the architecture
-rung. The specification gate and the reviewer do not exist yet. Nothing calls the ladder yet.
+run starts, the verifier run, which executes the checks of the first and the fifth rung in containers, and five rungs
+that are evaluated over that evidence, the project verifiers, the integrity checks, the size limit, the specification gate
+and the architecture rung. The reviewer does not exist yet. Nothing calls the ladder yet.
 
 ## How it works
 
@@ -202,8 +202,8 @@ sequenceDiagram
 | Output | Every stdout and stderr line goes to the run output, see [Run records](run-records.md#files-of-a-run). `CheckResult.Output` holds the stdout lines of the check joined with a line feed, and its last 64 KiB when it is longer |
 | Cleanup | The environment is disposed and the checkout is discarded also when a check throws. A failed discard is logged as a warning and not thrown |
 
-`CheckResult` also carries the `CheckRung`, `Verifiers` or `Architecture`, and the exit code, which is `null` when the
-container that ran past its timeout has none.
+`CheckResult` also carries the `CheckRung`, `Verifiers` or `Architecture`, and the exit code, which is `null` for a
+container that ran past its timeout.
 
 ### Rungs
 
@@ -219,7 +219,8 @@ nothing and one fix round can then address every failure. `AddCadeApplication` r
 1. `ProjectVerifiersRung`
 2. `IntegrityRung`
 3. `SizeLimitRung`
-4. `ArchitectureRung`
+4. `SpecificationGateRung`
+5. `ArchitectureRung`
 
 A `RungResult` holds the rung name, a `RungStatus`, a one line `Summary`, the `Details` and the `Fired` list.
 
@@ -240,6 +241,7 @@ checks came from, or `null`.
 | `Verification` | The checks with the rung `Verifiers` | `Passed` with `passed: <names>`. Otherwise `Failed` with `failed: ` and `<name> (exit <code>)` or `<name> (timed out)` for each check that did not pass. A failed check with no exit code is written `<name> (no exit code)`, which a verifier run does not produce today |
 | `Integrity` | The rules below | `Passed` with `no rule fired`. Otherwise `Recorded` with `rules fired: ` and the entries. Never `Failed` |
 | `Size limit` | The four limits below | `Passed` with `<p> production files and <l> lines, <t> test files and <m> lines`. Otherwise `Failed` with `over the limit: ` and each exceeded value |
+| `Specification gate` | How the task treats scenarios, driver code and the pending scenarios file, see below | `Skipped` with `not configured for this project` when `verifiers.json` has no `specification`. Otherwise `Passed` with a summary that names the task kind, or `Failed` with the broken rule |
 | `Architecture` | The checks with the rung `Architecture` | `Skipped` with `not configured for this project` when the project has no architecture check. Otherwise as `Verification` |
 
 `ProjectVerifiersRung` and `ArchitectureRung` share `CheckRungResult`. The details of a failed rung hold, for each check
@@ -291,6 +293,79 @@ so in the handoff.
 Tests have their own limits because a change of 200 lines of production code usually needs up to twice as many test
 lines, and one test file per production file keeps the file counts equal.
 
+### Specification gate
+
+`SpecificationGateRung` keeps an implementation from changing the specification it is judged by. A project that works with
+executable scenarios splits a feature into two pull requests. A task of the kind `spec` adds the scenarios, a driver that
+skips the scenarios that are not implemented yet, and one pending line for each new scenario. A task of the kind `feature`
+depends on that spec. It adds the production code, and its only change to the specification is to delete the pending lines
+of its spec, which turns the scenarios on. A feature that could edit a scenario or the driver could make its own
+verification pass by weakening the test, so the gate forbids it.
+
+The gate reads two texts of the evidence, `PendingAtBase` and `PendingAtHead`, which are the pending file at the
+attempt's base commit and at its head commit. Both are parsed with `PendingScenarios.Parse`, see the next section, and
+compared as sets of `(task, scenario)` entries. A missing file is an empty set. In the table, S is the `scenarios`
+patterns, D is the `driver` patterns and P is the `pendingFile` path of `specification`. A changed path is the path of a
+change and, for a renamed file, its old path as well. A feature therefore cannot move a scenario out of S to hide it. P is
+compared as a literal path and never as a pattern.
+
+| Task kind | Rules, checked in this order, the first broken rule is the result |
+|---|---|
+| `spec` | Every changed path is in S or D or is P, else `a spec task may change only scenarios, driver code and <P>: <paths>`. At least one changed path is in S, else `a spec task must add or change a scenario`. Every entry of the base is still in the head, else `a spec task may not remove pending lines: <lines>`. Every entry added to the head names this task, else `a spec task may add pending lines only for itself: <lines>`. Passed with `spec task, <n> pending scenarios added` |
+| `feature` | No changed path is in S or D, else `a feature task may not change scenarios or driver code: <paths>`. The head holds the base entries minus every base entry whose task is in the `DependsOn` of the task, else `a feature task must remove exactly the pending lines of its spec dependencies` followed by `(missing removal: <lines>)` for a line of a dependency that is still there and `(unexpected change: <lines>)` for any other added or removed line. Passed with `feature task, <n> pending scenarios released` |
+| `fix` | No changed path is in D, else `a fix task may not change driver code: <paths>`. Every change that touches S is a new file or a modified file with no removed line, else `a fix task may only add scenarios: <paths>`. The head entries equal the base entries, else `a fix task may not change <P>`. Passed with `fix task, scenarios only added` |
+| `chore` | No changed path is in S, D or P, else `a chore may not change scenarios, driver code or <P>: <paths>`. Passed with `chore, no scenario changed` |
+
+A failed gate has the text of the broken rule as its summary and as its details, so a fix run reads the rule itself. A list
+shows at most 5 items and then `and <n> more`, see `ItemList` under Integrity rules. A modified binary file in S, a deleted file and a
+renamed file are not added scenarios, so a fix may not do any of them.
+
+If the head file does not parse, the gate fails with `the pending scenarios file is invalid: ` and the message of the
+parser. The gate does not catch a parse error in the base file, so `InvalidInputException` reaches the caller.
+
+### Pending scenarios file
+
+The file lives at `pendingFile` in the target repository, outside the scenario files and the driver, so a feature can
+delete lines from it without touching a scenario.
+
+```
+# Scenarios waiting for their implementation. One line each: <spec task id> <scenario name>.
+add-document-approval Alice_adds_a_document_and_Bob_approves_it
+add-document-approval Bob_rejects_a_document_without_a_comment
+```
+
+`PendingScenarios.Parse(text, source)` in `src/Cade.Application/Verification/PendingScenarios.cs` returns a list of
+`PendingScenario` entries with a `TaskId` and a scenario name. A `null` text is a missing file and has no entries.
+
+| Rule | Detail |
+|---|---|
+| Ignored lines | A line that is empty after trimming, or that starts with `#` in its first column |
+| Other lines | Exactly a task id, one space and a scenario name, with nothing before or after. A trailing carriage return is dropped |
+| Task id | Lowercase words joined by `-`, the same rule as `TaskId` |
+| Scenario name | 1 to 200 characters, `PendingScenarios.MaxScenarioLength`, from ASCII letters, digits, `_` and `.` |
+| Unique scenario | A scenario name appears once in the file, whichever task it names |
+
+A broken line throws `InvalidInputException` with `<source> line <n> is invalid, <rule>.`. The number starts at 1 and
+counts comment lines. The message never repeats the line, because an agent wrote it. A repeated name throws
+`<source> lists scenario '<name>' twice.`
+
+### What a project's scenario driver must do
+
+CADE only checks how a task edits the pending file. The project's own scenario driver gives the file its meaning, so it
+must do three things before a project configures `specification` in `verifiers.json`.
+
+1. Skip every scenario that the pending file lists, so that the project's own test run stays green on `main` while a spec
+   waits for its feature. CADE needs no project specific filter syntax, because the skip lives in the project's test run.
+2. Fail when a line of the pending file names no scenario. A wrong name then fails the verification of the spec's own pull
+   request and never hides a scenario that was meant to wait.
+3. Keep the driver code and the scenario files under the `driver` and `scenarios` patterns, and the pending file under
+   neither.
+
+A feature task removes the lines of its spec, so its verification runs those scenarios and the feature is judged by them.
+
+Claushh has no scenario driver yet, so `harness/projects/claushh/verifiers.json` has no `specification` and the gate is
+skipped for it with `not configured for this project`.
+
 ### The diff the reviewer gets
 
 `ReviewDiff.Build(changes, leftOut)` in `src/Cade.Application/Verification/ReviewDiff.cs` turns the `ChangeSet` of a
@@ -339,6 +414,8 @@ worker fails before the run id exists, and the pipeline queues the task again as
 | `VerifierRunnerTests` | The container of each check, its name, network, role, command and workspace, the environment of a verifier container, a sidecar variable that takes the name `CADE_PROJECT`, the status, exit code and output of each result, the cut of a long output to whole lines within 64 KiB, the cleanup after a failed start and the run directory. They use `ScriptedSandboxRuntime` and need no Docker |
 | `VerifierRunnerDockerTests` | A check that sees the committed file and not the uncommitted one, no container or network left behind, and a check that reaches the sidecar. They carry the Docker trait |
 | `ProjectVerifiersRungTests`, `IntegrityRungTests`, `SizeLimitRungTests` and `ArchitectureRungTests` | The results of each rung, every integrity rule, the limits with ignored, binary and renamed files, and the skipped architecture rung. They build `LadderEvidence` through `LadderSamples` and need no Docker |
+| `PendingScenariosTests` | The lines that are read, the ignored lines, a missing file, each malformed line with its line number, the 200 character limit and a repeated scenario |
+| `SpecificationGateRungTests` | The skipped gate and an invalid pending file, then every rule of each task kind, among them a feature that changes a scenario, keeps a line of its spec or removes a line of another task, a spec that adds a line for another task, and a fix that edits an existing scenario line. They need no Docker |
 | `VerificationLadderTests` | The registration order, that every rung runs after a failure, the failures of a report, and the rungs that `AddCadeApplication` registers |
 | `ItemListTests` | The cut at 5 items with the count of the rest, and the replaced characters |
 | `RunIdTests` and `SandboxNameTests` | `Verifier_run_id_carries_its_sequence` and `Check_name_extends_the_run_name` |

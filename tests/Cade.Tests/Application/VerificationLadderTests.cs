@@ -105,8 +105,11 @@ public sealed class VerificationLadderTests
         var report = provider.GetRequiredService<VerificationLadder>().Evaluate(Verifier, Evidence(checks: [Check("ok")]));
 
         Assert.Equal(
-            [typeof(ProjectVerifiersRung), typeof(IntegrityRung), typeof(SizeLimitRung), typeof(ArchitectureRung)],
+            [
+                typeof(ProjectVerifiersRung), typeof(IntegrityRung), typeof(SizeLimitRung), typeof(SpecificationGateRung),
+                typeof(ArchitectureRung),
+            ],
             rungs.Select(rung => rung.GetType()));
-        Assert.Equal(["Verification", "Integrity", "Size limit", "Architecture"], report.Rungs.Select(rung => rung.Rung));
+        Assert.Equal(["Verification", "Integrity", "Size limit", "Specification gate", "Architecture"], report.Rungs.Select(rung => rung.Rung));
     }
 }
