@@ -27,6 +27,7 @@ between lines, so the caller feeds it one line at a time.
 | `SessionStarted` | `type` `system` with `subtype` `init` | `session_id`, `model`, `claude_code_version` (optional, kept as `CliVersion`) |
 | `ToolCalled` | each `tool_use` item in `message.content` of a `type` `assistant` line | `name` |
 | `SessionFinished` | `type` `result` | `session_id`, `subtype`, `is_error`, `num_turns`, and optional `total_cost_usd`, `duration_ms`, `stop_reason` |
+| `VerdictReturned` | `structured_output` of the `type` `result` line, when it is a valid verdict | the `ReviewVerdict`, see [Verdict](#verdict) |
 
 One assistant line can carry several tool calls, so it yields one `ToolCalled` per `tool_use` item, in the order of
 the items. Items of other types, such as `text`, are skipped.
@@ -64,6 +65,43 @@ later Claude Code version does not break it.
 `SessionFinished` comes from the line whose `type` is `result`, wherever that line is in the stream. The parser never
 looks at the position of a line, so a caller finds the result by searching the parsed events for `SessionFinished` and
 not by taking the last one. `AgentEventAccumulator` keeps the last `SessionFinished` it sees and does not assume that it is the last line.
+
+`Parse` catches `JsonException` only. Every read checks the JSON kind of a value first, so a well-formed line of an
+unexpected shape gives no event and no other exception. The one read that can still throw is the decoding of a string
+that holds a lone surrogate, which `StreamJsonParser.ReadString` turns into `null` on the spot.
+
+### Verdict
+
+A review run asks for a verdict. The caller sets `AgentInvocation.RequestsVerdict`, and `ClaudeCodeCli.BuildCommand`
+then adds `--json-schema` and the constant `ReviewVerdictSchema.Json` right after `--max-budget-usd`. Without
+`RequestsVerdict` the command line is the one above. The schema is closed. Both objects have `additionalProperties`
+`false`, and `decision`, `reasons`, `recommendation` and `findings` are required.
+
+| Field | Values |
+|---|---|
+| `decision` | `approve` or `request_changes`, mapped to `ReviewDecision` |
+| `reasons` | a list of strings |
+| `recommendation` | `merge_as_is` or `needs_owner`, mapped to `MergeRecommendation` |
+| `findings` | a list of objects with a `text` and an optional `path`, each a `ReviewFinding` |
+
+The recording `tests/Cade.Tests/Adapters/ClaudeCode/Recordings/review-verdict.jsonl` shows where Claude Code 2.1.340 puts
+the verdict in `stream-json`. The model calls a tool named `StructuredOutput`, and the object it sends comes back as
+`structured_output` on the one line whose `type` is `result`. The parser looks the result up by its type, as for
+`SessionFinished`, and reads the verdict from that line only. A `StructuredOutput` tool call on an assistant line stays
+a `ToolCalled` and carries no verdict.
+
+`StreamJsonParser.ParseResult` returns `VerdictReturned` after `SessionFinished` when `structured_output` is an object
+that `VerdictReader.Read` accepts. `VerdictReader` returns `null`, and the parser returns only `SessionFinished`, in
+these cases.
+
+- A property is missing or extra, on the verdict or on a finding.
+- A value has the wrong JSON type, or `decision` or `recommendation` holds an unknown string.
+- `ReviewVerdict.Create` refuses the values, which happens for a `request_changes` without a reason, a reason or a
+  finding text that is empty or longer than `ReviewVerdict.MaxTextLength` (2000), an empty path, or more than
+  `ReviewVerdict.MaxItems` (50) reasons or findings.
+
+A verdict that breaks the schema counts as none. The text of a reason or a finding is written by the agent and stays
+data. `AgentEventAccumulator` keeps the last `VerdictReturned`, and `AgentTelemetry.Verdict` is `null` when none came.
 
 ### Prompt
 
@@ -201,8 +239,8 @@ directory `<runs root>/<RunId>` and opens `transcript.jsonl` for the stdout line
 `stderr.log` for the stderr lines. Both writers flush after each line, so the files are complete up to the last line
 even when the worker stops. An existing file at either path is overwritten.
 
-`AgentEventAccumulator.AddRange` keeps the first `SessionStarted`, the last `SessionFinished` and the number of
-`ToolCalled` events. It finds the result by event type and never assumes that it is the last line of the stream.
+`AgentEventAccumulator.AddRange` keeps the first `SessionStarted`, the last `SessionFinished`, the last
+`VerdictReturned` and the number of `ToolCalled` events. It finds the result by event type and never assumes that it is the last line of the stream.
 `ToTelemetry(exitCode, termination)` returns the `AgentTelemetry`.
 
 | Field of `AgentTelemetry` | Meaning |
@@ -212,6 +250,7 @@ even when the worker stops. An existing file at either path is overwritten.
 | `ToolCalls` | The number of `ToolCalled` events |
 | `ExitCode` | The exit code of the container, or `null` after a timeout |
 | `Termination` | `Exited`, or `TimedOut` when the run was stopped at the timeout |
+| `Verdict` | The verdict of the last `VerdictReturned`, or `null` when none was seen |
 | `FinishedCleanly` | `true` when `Termination` is `Exited`, `ExitCode` is 0 and `Finished` is not `null` and not an error |
 
 #### Timeout and cleanup
@@ -302,13 +341,20 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Builds_the_exact_command_line` | the arguments are `claude` and the flags above in order, and the environment holds exactly `CLAUDE_CODE_OAUTH_TOKEN` with the secret value, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` |
 | `Command_raises_the_bash_time_limits` | the environment holds `BASH_DEFAULT_TIMEOUT_MS` as `600000` and `BASH_MAX_TIMEOUT_MS` as `1800000` next to the token |
 | `Budget_is_written_with_the_invariant_culture` | under the culture `pl-PL`, a budget of `2.5` is written as `2.5` |
+| `Verdict_request_adds_the_json_schema` | with `RequestsVerdict` the arguments hold `--json-schema` and `ReviewVerdictSchema.Json` right after the budget, and without it no `--json-schema` |
+| `Schema_is_closed_and_requires_every_field` | the schema has `additionalProperties` `false` on the verdict and on a finding, and requires the four verdict fields and the finding `text` |
+| `Result_with_a_valid_verdict_yields_it` | a result with a valid `structured_output` gives `SessionFinished` and then `VerdictReturned` with the mapped values |
+| `Result_without_structured_output_has_no_verdict` | a result without `structured_output` gives only `SessionFinished` |
+| `Malformed_verdict_is_ignored` | fifteen shapes of `structured_output` give only `SessionFinished`. They cover an unknown decision, an extra property, a missing property, a string where a list belongs, a request for changes without a reason, values of the wrong JSON type and a lone surrogate |
+| `Structured_output_tool_call_is_only_a_tool_call` | an assistant line with a `StructuredOutput` tool call gives one `ToolCalled` and no verdict |
 
-`tests/Cade.Tests/Adapters/ClaudeCode/RecordedRunTests.cs` parses the recording
-`tests/Cade.Tests/Adapters/ClaudeCode/Recordings/first-real-run.jsonl`, a transcript of a real run.
+`tests/Cade.Tests/Adapters/ClaudeCode/RecordedRunTests.cs` parses two recordings of real runs,
+`tests/Cade.Tests/Adapters/ClaudeCode/Recordings/first-real-run.jsonl` and `review-verdict.jsonl` in the same folder.
 
 | Test | What it proves |
 |---|---|
 | `Real_transcript_yields_one_session_and_one_success` | the recording gives one `SessionStarted` for a `claude-sonnet-5-5` model, one `SessionFinished` with subtype `success` and at least one `ToolCalled` |
+| `Recorded_review_run_returns_its_verdict` | `Recordings/review-verdict.jsonl`, folded by an `AgentEventAccumulator`, finishes cleanly and carries the verdict `approve`, the reason `fixture`, `merge_as_is` and no findings |
 
 `tests/Cade.Tests/Application/PromptTemplateTests.cs` needs no Docker either. Each test renders a template through a
 `TaskPrompt`, a `FixPrompt` or a `ReviewPrompt`.
@@ -336,6 +382,8 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | Test | What it proves |
 |---|---|
 | `First_session_wins_last_result_wins_and_tools_are_counted` | across two calls of `AddRange` the first `SessionStarted` and the last `SessionFinished` are kept, both tool calls are counted, and the exit code and termination are passed on |
+| `Verdict_reaches_the_telemetry` | a `VerdictReturned` gives `AgentTelemetry.Verdict`, and a run without one gives `null` |
+| `Later_verdict_replaces_an_earlier_one` | across two calls of `AddRange` the last verdict is kept |
 
 `tests/Cade.Tests/Application/SandboxSessionTests.cs` needs no Docker. The first three cases use a runtime whose
 `StartAsync` throws `OperationCanceledException`. The fourth and fifth use a runtime that returns scripted lines. The

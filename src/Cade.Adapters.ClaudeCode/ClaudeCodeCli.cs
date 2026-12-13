@@ -14,23 +14,33 @@ internal sealed class ClaudeCodeCli : IAgentCli
 
     public string Name => "Claude Code";
 
-    public SandboxCommand BuildCommand(AgentInvocation invocation, SecretSet secrets) =>
-        new(
-            [
-                "claude", "-p", invocation.Prompt,
-                "--output-format", "stream-json",
-                "--verbose",
-                "--model", invocation.Model,
-                "--max-turns", invocation.MaxTurns.ToString(CultureInfo.InvariantCulture),
-                "--max-budget-usd", invocation.MaxBudgetUsd.ToString(CultureInfo.InvariantCulture),
-                "--permission-mode", "bypassPermissions"
-            ],
+    public SandboxCommand BuildCommand(AgentInvocation invocation, SecretSet secrets)
+    {
+        List<string> arguments =
+        [
+            "claude", "-p", invocation.Prompt,
+            "--output-format", "stream-json",
+            "--verbose",
+            "--model", invocation.Model,
+            "--max-turns", invocation.MaxTurns.ToString(CultureInfo.InvariantCulture),
+            "--max-budget-usd", invocation.MaxBudgetUsd.ToString(CultureInfo.InvariantCulture)
+        ];
+        if (invocation.RequestsVerdict)
+        {
+            arguments.AddRange(["--json-schema", ReviewVerdictSchema.Json]);
+        }
+
+        arguments.AddRange(["--permission-mode", "bypassPermissions"]);
+
+        return new SandboxCommand(
+            arguments,
             new Dictionary<string, string>
             {
                 [ClaudeCodeSecretKeys.OAuthToken.Name] = secrets.Get(ClaudeCodeSecretKeys.OAuthToken).Value,
                 ["BASH_DEFAULT_TIMEOUT_MS"] = BashDefaultTimeoutMs.ToString(CultureInfo.InvariantCulture),
                 ["BASH_MAX_TIMEOUT_MS"] = BashMaxTimeoutMs.ToString(CultureInfo.InvariantCulture)
             });
+    }
 
     public IReadOnlyList<AgentEvent> ParseLine(string line) => StreamJsonParser.Parse(line);
 }

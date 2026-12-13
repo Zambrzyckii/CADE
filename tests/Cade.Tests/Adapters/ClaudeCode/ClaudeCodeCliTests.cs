@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Text.Json;
 using Cade.Adapters.ClaudeCode;
 using Cade.Application.Agents;
 using Cade.Domain.Agents;
+using Cade.Domain.Reviews;
 using Cade.Domain.Secrets;
 
 namespace Cade.Tests.Adapters.ClaudeCode;
@@ -107,6 +109,106 @@ public sealed class ClaudeCodeCliTests
         {
             CultureInfo.CurrentCulture = previous;
         }
+    }
+
+    [Fact]
+    public void Verdict_request_adds_the_json_schema()
+    {
+        var withVerdict = Cli.BuildCommand(
+            new AgentInvocation("Review it.", "claude-sonnet-5-5", 30, 2m, RequestsVerdict: true), Secrets());
+        var without = Cli.BuildCommand(new AgentInvocation("Review it.", "claude-sonnet-5-5", 30, 2m), Secrets());
+
+        var arguments = withVerdict.Arguments.ToList();
+        var flag = arguments.IndexOf("--json-schema");
+        Assert.True(flag > 0);
+        Assert.Equal(ReviewVerdictSchema.Json, arguments[flag + 1]);
+        Assert.Equal("--max-budget-usd", arguments[flag - 2]);
+        Assert.DoesNotContain("--json-schema", without.Arguments);
+    }
+
+    [Fact]
+    public void Schema_is_closed_and_requires_every_field()
+    {
+        using var schema = JsonDocument.Parse(ReviewVerdictSchema.Json);
+        var root = schema.RootElement;
+        var finding = root.GetProperty("properties").GetProperty("findings").GetProperty("items");
+
+        Assert.False(root.GetProperty("additionalProperties").GetBoolean());
+        Assert.False(finding.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(
+            ["decision", "reasons", "recommendation", "findings"],
+            root.GetProperty("required").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal(["text"], finding.GetProperty("required").EnumerateArray().Select(e => e.GetString()));
+    }
+
+    [Fact]
+    public void Result_with_a_valid_verdict_yields_it()
+    {
+        const string line =
+            """{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"s-1","structured_output":{"decision":"request_changes","reasons":["Missing guard"],"recommendation":"needs_owner","findings":[{"text":"Null is not handled","path":"src/A.cs"},{"text":"Naming"}]}}""";
+
+        var events = Cli.ParseLine(line);
+
+        Assert.Equal(2, events.Count);
+        Assert.IsType<SessionFinished>(events[0]);
+        var verdict = Assert.IsType<VerdictReturned>(events[1]).Verdict;
+        Assert.Equal(ReviewDecision.RequestChanges, verdict.Decision);
+        Assert.Equal(["Missing guard"], verdict.Reasons);
+        Assert.Equal(MergeRecommendation.NeedsOwner, verdict.Recommendation);
+        Assert.Equal(["Null is not handled", "Naming"], verdict.Findings.Select(f => f.Text));
+        Assert.Equal(["src/A.cs", null], verdict.Findings.Select(f => f.Path));
+    }
+
+    [Fact]
+    public void Result_without_structured_output_has_no_verdict()
+    {
+        const string line =
+            """{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"s-1"}""";
+
+        Assert.IsType<SessionFinished>(Assert.Single(Cli.ParseLine(line)));
+    }
+
+    public static TheoryData<string> MalformedVerdicts => new()
+    {
+        """{"decision":"maybe","reasons":[],"recommendation":"merge_as_is","findings":[]}""",
+        """{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[],"extra":1}""",
+        """{"decision":"approve","reasons":"fine","recommendation":"merge_as_is","findings":[]}""",
+        """{"decision":"request_changes","reasons":[],"recommendation":"needs_owner","findings":[]}""",
+        """{"decision":"approve","reasons":[],"findings":[]}"""
+    };
+
+    public static TheoryData<string> WrongKindVerdicts => new()
+    {
+        """{"decision":"approve","reasons":[1],"recommendation":"merge_as_is","findings":[]}""",
+        """{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[{"text":5}]}""",
+        """{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[{"text":"x","path":7}]}""",
+        """{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[{"text":"x","extra":true}]}""",
+        """{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":["x"]}""",
+        """{"decision":1,"reasons":[],"recommendation":"merge_as_is","findings":[]}""",
+        """{"decision":"approve","reasons":null,"recommendation":"merge_as_is","findings":{}}""",
+        """["approve"]""",
+        """{"decision":"approve","reasons":["\ud800"],"recommendation":"merge_as_is","findings":[]}""",
+        """{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[{"text":"x","path":"\ud800"}]}"""
+    };
+
+    [Theory]
+    [MemberData(nameof(MalformedVerdicts))]
+    [MemberData(nameof(WrongKindVerdicts))]
+    public void Malformed_verdict_is_ignored(string structuredOutput)
+    {
+        var line =
+            $$"""{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"s-1","structured_output":{{structuredOutput}}}""";
+
+        Assert.IsType<SessionFinished>(Assert.Single(Cli.ParseLine(line)));
+    }
+
+    [Fact]
+    public void Structured_output_tool_call_is_only_a_tool_call()
+    {
+        const string line =
+            """{"type":"assistant","message":{"content":[{"type":"tool_use","name":"StructuredOutput","input":{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[]}}]}}""";
+
+        Assert.Equal<AgentEvent>([new ToolCalled("StructuredOutput")], Cli.ParseLine(line));
     }
 
     private static SecretSet Secrets() =>

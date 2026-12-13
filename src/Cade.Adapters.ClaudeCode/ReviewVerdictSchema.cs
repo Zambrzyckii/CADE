@@ -1,0 +1,7 @@
+namespace Cade.Adapters.ClaudeCode;
+
+internal static class ReviewVerdictSchema
+{
+    public const string Json =
+        """{"type":"object","additionalProperties":false,"required":["decision","reasons","recommendation","findings"],"properties":{"decision":{"type":"string","enum":["approve","request_changes"]},"reasons":{"type":"array","items":{"type":"string"}},"recommendation":{"type":"string","enum":["merge_as_is","needs_owner"]},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["text"],"properties":{"text":{"type":"string"},"path":{"type":"string"}}}}}}""";
+}

@@ -12,11 +12,13 @@
 | Controller | The main Claude session that executes a plan and hands tasks to implementer and reviewer subagents |
 | Dependency | A task that must be merged before another task may be claimed. The task file lists it in `## Depends on` |
 | Fencing token | The attempt number of a task. Every write by a worker must match it, so a worker whose lease was taken over cannot write |
+| Finding | One observation in a verdict, a text of at most 2000 characters and an optional file path. A verdict holds at most 50 |
 | Golden set | Past tasks with known success criteria, replayed to test harness changes |
 | Handoff | A file in which a run records its state for the next run or the reviewer |
 | Harness | Everything around the model that shapes its work. Prompts, skills, hooks, tools, verifiers, sandbox |
 | Idempotency key | The text `task/<task id>/attempt/<n>/<action type>`, plus `/<purpose>` when given, that makes an outbox action unique, so it is never written twice |
 | Lease | The time until which one worker holds a task. `RenewAsync` extends it, and `ReapAsync` takes back a task whose lease ran out |
+| Merge recommendation | The reviewer's advice in a verdict, `merge_as_is` or `needs_owner` |
 | Mirror | The orchestrator's local bare copy of a target repository, fetched from GitHub. Workspaces are cloned from it |
 | Orchestrator git directory | The bare repository `<DataRoot>/gitdirs/<runId>.git` that the orchestrator creates for a run outside the workspace. The commit, the secret scan and the push use it, and nothing opens the agent's `.git` |
 | Outcome | How a run ended. Every run that got past preparation has exactly one |
@@ -35,5 +37,6 @@
 | Stage 0 | The walking skeleton. One task file goes through a sandbox to a pull request, with no queue and no policy gate |
 | Task file | A Markdown file that describes one task and is the input of stage 0. Its heading becomes the commit title |
 | Task kind | What a task is for, one of `spec`, `feature`, `fix` and `chore`. The task file names it in `## Kind` |
+| Verdict | The structured answer of a review run. A decision (`approve` or `request_changes`), reasons, a merge recommendation and findings. It comes from `structured_output` of the result line, and one that breaks the schema counts as none |
 | Verifier run | One pass of a project's checks against one commit. It has its own checkout, run network and sidecars, and one container per check. It has an id and an output folder and no `runs` row |
 | Workspace | The per-run clone of the target repository at the base commit, on the agent ref. The sandbox works in it |
