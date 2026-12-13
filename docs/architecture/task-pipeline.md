@@ -40,8 +40,9 @@ which `TaskState.IsLeased` tests.
 
 1. It takes the step whose `Handles` is the state. A leased state with no step throws `InvalidOperationException`.
 2. It runs the step and gets a `TaskStepResult` with the next state, a reason and a retry delay. It redacts the reason
-   with `ISecretStore` before it writes it. The one exception is a stop in step 3, which writes the constant reason
-   `attempt cancelled` as it is.
+   with `ISecretStore` before it writes it. The exception is a stop, which writes the constant reason
+   `attempt cancelled` as it is. That holds for a step that returns `TaskStepResult.Cancelled` (step 3) and for an
+   `OperationCanceledException` that reaches the pipeline while the token is cancelled.
 3. When the result equals `TaskStepResult.Cancelled` and the token is cancelled, it calls `ITaskQueue.RequeueStoppedAsync`.
    Any other result with the next state `queued` calls `ITaskQueue.RequeueAsync`. Both return the state the queue reports.
 4. Otherwise it calls `ITaskQueue.TransitionAsync` from the state to the next state. The transition to `delivering`

@@ -292,10 +292,11 @@ Any other exception, such as a Docker daemon that is down, also exits with 3, pr
 
 Every attempt that reaches the sandbox leaves a run directory `<DataRoot>/runs/<runId>/`, by default
 `~/.local/share/cade/runs/<runId>/`. It holds `record.json`, `transcript.jsonl` and `stderr.log`, described in
-[Run records](../architecture/run-records.md). The record is missing only when `IRunRecordStore.SaveAsync` itself fails.
-A verifier run has a folder of its own, `<taskId>-<yyyyMMddHHmmss>-verify-<n>`, with the check output in `transcript.jsonl` and
-`stderr.log` and no `record.json`.
-The task then goes to `needs_human` with the reason `could not save the run record: <message>`. A run that ends in
+[Run records](../architecture/run-records.md). The record of an agent run is missing only when
+`IRunRecordStore.SaveAsync` itself fails. The task then goes to `needs_human` with the reason
+`could not save the run record: <message>`. A verifier run has a folder of its own,
+`<taskId>-<yyyyMMddHHmmss>-verify-<n>`, with the check output in `transcript.jsonl` and `stderr.log` and never a
+`record.json`. A run that ends in
 `AgentFailed`, `TimedOut`, `SecretDetected` or `Cancelled` archives its workspace to `<DataRoot>/kept/<runId>.tar`, so you
 can look at what the agent left. An `OrchestratorError` archives it only when the workspace already existed, so a failed
 mirror fetch or clone leaves none. A run that ended in `Committed` or `NoChanges` deletes its workspace, and when that

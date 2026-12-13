@@ -2,8 +2,9 @@
 
 ## Purpose
 
-The verification ladder decides whether a committed change may reach delivery. It is a list of rungs, and this is the
-order in which `VerificationLadder` evaluates them.
+The verification ladder decides whether a committed change may reach delivery. The first five items below are the rungs
+that `VerificationLadder` evaluates, in this order. The sixth is the reviewer session that `ReviewingStep` starts after
+them.
 
 1. The project verifiers, which are the commands of the target project, such as its build and its tests.
 2. The integrity checks, which look at how the change treats tests and configuration.
@@ -14,7 +15,7 @@ order in which `VerificationLadder` evaluates them.
 
 The order goes from the checks a machine decides to the check that costs a model session. The first five rungs all run on
 every pass, in this order, and a failed rung does not stop the next one. The report therefore lists every failure at
-once. The reviewer runs only when all of them pass.
+once. The reviewer runs only when no rung failed. A rung that is `Recorded` or `Skipped` does not hold it back.
 
 The page covers the files that configure the rungs, which are read before a run starts, the verifier run, which executes
 the checks of the first and the fifth rung in containers, the five rungs that are evaluated over that evidence, the

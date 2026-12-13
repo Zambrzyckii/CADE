@@ -137,8 +137,10 @@ bug and throws `InvalidOperationException`.
 
 `RunPreparation` passes the handoff text through `SecretSet.Redact` before it fills `{{handoff}}`, in both prompts. The
 handoff is written by the agent in a sandbox that holds the Claude token, and the prompt reaches the container as an
-argument of `claude -p`, which the host can read. The failure and the diff are not redacted there. They come from the
-check output of a commit that `ScanCommitStep` has scanned, and from the verdict, which `ReviewingStep` redacts.
+argument of `claude -p`, which the host can read. The failure and the diff are not redacted there. The failure is
+either the output of checks that ran in verifier containers, whose environment holds no token, or the verdict, which
+`ReviewingStep` redacts. The diff covers the change from the base commit to the head commit, and `ScanCommitStep`
+scanned each commit of it for the secrets before the ladder ran.
 
 `Render` makes one pass over the template with a generated regular expression. Text inside a value is never scanned
 again, so a task that contains Angular's `{{title}}` reaches the agent unchanged. `Render` throws
