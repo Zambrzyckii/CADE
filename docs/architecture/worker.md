@@ -66,7 +66,7 @@ held until it expires.
 
 A stop cancels the token of every attempt. The pipeline hands the task back as `queued` with the reason
 `attempt cancelled`, unless the run had already settled an outcome, which is written as usual. The claim raised the
-attempt count, so a stop uses one of the three attempts, and the third stop sends the task to `needs_human`. Every slot
+attempt count, so a stop uses one of the remaining attempts, and a stop that uses the last one sends the task to `needs_human`. Every slot
 returns once its attempt is handed back.
 
 An exception that leaves an attempt is logged as `Queue slot <n> failed and goes on`, and the slot waits `PollSeconds`
