@@ -171,7 +171,8 @@ lock, then finds the lease cleared and skips the row. The reaper writes no outbo
 `status_reason`, sets `available_at` to now and sets `max_attempt` to `attempt` plus 3. `attempt` stays where it is, so
 idempotency keys of the new attempts never collide with the old ones, and the task still gets three fresh attempts. The
 `RetryResult` says whether the task was requeued and what state it is in, and the state is null when no task has the
-id. A task in any other state is left unchanged.
+id. A task in any other state is left unchanged. The command `cade retry` calls it and turns the result into its three
+answers, see [Setup](../operations/setup.md#retry-a-task).
 
 ### Mirror lock
 

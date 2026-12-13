@@ -57,8 +57,8 @@ The project folder is chosen by the repository name in lower case, so `Zambrzyck
 template and the version through `IHarness` before the run id exists. Both files must exist. A missing file throws
 `InvalidInputException` with the message `Harness file '<path>' does not exist.` before any container starts. The pipeline
 requeues the task after 60 seconds with `orchestrator error before the agent: <message>`, see
-[Task pipeline](task-pipeline.md#steps). Fixing the file lets the next attempt run. `run-once` runs the same
-preparation, and there the exception ends the command with exit code 3.
+[Task pipeline](task-pipeline.md#steps). Fixing the file lets the next attempt run. `cade enqueue` reads the same two files before it inserts a task, so a missing
+file is usually found there, and the command exits with 3.
 
 `HarnessPath` is also the host folder that is mounted at `/harness` in the sandbox, read-only.
 `RunPreparation` takes `IHarness.Location` into the `PreparedRun`, `RunAgentStep` passes it as the `HarnessLocation` of

@@ -77,7 +77,7 @@ marked, and its tree hash does not describe what actually ran.
 | `Result` | `RunResult` | the `RunOutcome`, the list of error messages, the start time and the duration |
 
 `RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review` or `Fix`. `RunRequest.Kind` carries it into
-`RunService`, which passes it to `Run.Start`, and `Run.Identity` returns it. `ImplementStep` and `RunOnceCommand` pass
+`RunService`, which passes it to `Run.Start`, and `Run.Identity` returns it. `ImplementStep` passes
 `RunKind.Implement`, and the other two values are not used yet. `RunPipeline` runs the step list registered for the kind,
 see [Task pipeline](task-pipeline.md#run-step-lists).
 
@@ -92,8 +92,8 @@ the run has by then.
 where an operator finds it. `FileRunRecordStore` in `src/Cade.Adapters.Local/Runs/` creates the run directory when
 needed, writes `record.json` in it and returns the path. The directory comes from `RunDirectoryLayout.DirectoryFor`
 and the file name is `RunDirectoryLayout.RecordFile`. `RunFinalizer` saves with `CancellationToken.None`, so a cancelled
-run still leaves its record. `RunOnceCommand` prints the returned path as the `record:` line, or `record: not saved`
-and exits with 3 when `RunFinalizer` could not save the record.
+run still leaves its record. When `RunFinalizer` could not save the record, the report has no record location and
+the task goes to `needs_human`.
 
 `RunRecordDocument` in the same folder holds one flat property for each field of
 the file, and `RunRecordDocument.From(record)` maps the four parts onto them. The JSON uses camelCase names and is
@@ -230,7 +230,6 @@ of its own. It is derived from `claude_version` and `model` of each `runs` row.
 `Committed` and `NoChanges`, `KeepsWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
 `Committed` only. `RunFinalizer` uses `KeepsWorkspace` to decide which workspaces to archive, and it also archives a
 workspace whose delete failed. It uses `KeepsGitDirectory` to decide whether to delete the git directory.
-`RunOnceCommand` uses `IsSuccess` for the exit code.
 
 ### Files of a run
 
@@ -313,7 +312,7 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 | The harness folder is outside a repository, the repository has no commit, or the folder is not committed | `IHarness.ReadVersion` throws `InvalidInputException` |
 | No `tasks` row has the slug of the run | `PostgresRunRecordStore.SaveAsync` throws `InvalidOperationException` with `No task <slug> exists for run <run id>.` after `record.json` was written |
 | The insert into `runs` fails, for example because the database is down | `SaveAsync` throws the Npgsql exception after `record.json` was written |
-| The run directory or `record.json` cannot be written, or the insert into `runs` fails | The store throws, `RunFinalizer` catches it and returns a report with no record location and the error `could not save the run record: <message>`. The task goes to `needs_human` with that reason, and `RunOnceCommand` prints `record: not saved` and exits with 3 |
+| The run directory or `record.json` cannot be written, or the insert into `runs` fails | The store throws, `RunFinalizer` catches it and returns a report with no record location and the error `could not save the run record: <message>`. The task goes to `needs_human` with that reason |
 | `record.json` already exists in the run directory | `SaveAsync` overwrites it |
 | The workspace location is not a direct child of `<DataRoot>/workspaces/` | `FindSecret` throws `UntrustedWorkspaceException` before it opens anything |
 | The commit or the base commit is not in the git directory | `FindSecret` throws `InvalidOperationException` |
@@ -376,5 +375,4 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `A_run_whose_workspace_cannot_be_archived_records_why` | the archive failure is appended to the earlier error as `<error>. Also could not archive the workspace: <message>` |
 | `A_run_whose_git_directory_cannot_be_deleted_keeps_its_outcome_and_records_why` | for a run with `NoChanges`, the outcome is kept and the error is `could not delete the git directory: <message>` |
 | `A_run_whose_workspace_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome is `Committed`, the error is `could not delete the workspace: <message>` and the leftover workspace is archived |
-| `Unsaved_record_exits_3_and_says_so` | a record store that throws gives the lines `outcome: Committed` and `record: not saved` and exit code 3 |
 | `Body_names_the_runtime` and `Body_lists_step_notes_after_the_record` | the runtime row and the note rows of the pull request body |

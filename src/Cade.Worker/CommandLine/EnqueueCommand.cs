@@ -1,0 +1,27 @@
+using System.Globalization;
+using Cade.Application.Ports;
+using Cade.Application.Queue;
+using Cade.Domain.Repositories;
+using Cade.Domain.Tasks;
+
+namespace Cade.Worker.CommandLine;
+
+internal sealed class EnqueueCommand(IHarness harness, ISchemaMigrator migrator, ITaskQueue queue, CommandOutput output)
+{
+    public async Task<ExitCode> RunAsync(EnqueueArguments arguments, CancellationToken ct)
+    {
+        var spec = TaskFile.Read(arguments.TaskPath);
+        var repository = RepositoryId.Parse(arguments.Repository);
+        var baseBranch = BranchName.Parse(arguments.BaseBranch);
+        harness.ReadProjectInstructions(repository);
+        harness.ReadPromptTemplate();
+
+        await migrator.MigrateAsync(ct);
+        var result = await queue.EnqueueAsync(
+            new NewTask(TaskSource.File, spec.Id.Value, spec, repository, baseBranch, arguments.Priority), ct);
+
+        var status = result.Created ? "queued" : $"already exists, {result.State.Name}";
+        output.Out.WriteLine(string.Create(CultureInfo.InvariantCulture, $"task {spec.Id} ({result.TaskId}): {status}"));
+        return ExitCode.Success;
+    }
+}

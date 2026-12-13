@@ -28,6 +28,8 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
 
     public string DatabaseName { get; }
 
+    public string ConnectionString => new NpgsqlConnectionStringBuilder(ServerConnectionString) { Database = DatabaseName }.ConnectionString;
+
     public static async Task<PostgresTestDatabase> CreateAsync(bool migrate = true)
     {
         var secrets = LoadPassword();

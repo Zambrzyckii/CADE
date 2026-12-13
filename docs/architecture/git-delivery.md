@@ -115,8 +115,8 @@ set.
 4. The folder is deleted.
 
 Two outputs changed with the archive. The record error `could not hide the workspace git directory: <message>` is gone
-and `could not archive the workspace: <message>` replaces it, and `run-once` no longer prints the stderr warning that
-named a kept workspace with a `.git` entry. The error `could not delete the git directory: <message>` is new.
+and `could not archive the workspace: <message>` replaces it, and nothing prints the stderr warning that
+named a kept workspace with a `.git` entry any more. The error `could not delete the git directory: <message>` is new.
 
 Any exception in these steps, except an entry that the tar writer refused before writing a byte, is caught and returned
 as `Failure`. The folder then stays where it was, and
@@ -343,7 +343,7 @@ and forces the branch again.
 | The agent writes `.git/MERGE_HEAD` | the commit still has the base commit as its only parent |
 | The agent leaves a nested repository, a `.git` path or a `.GIT` path in the workspace | the commit leaves it out, and no gitlink enters the tree |
 | The base commit holds a gitlink or a path with a `.git` segment | `CommitChanges` throws `InvalidOperationException` before it writes the tree |
-| `user.name` or `user.email` is not set | `GitConfigCommitAuthor.Read` throws `InvalidInputException` when `RunPreparation` reads the author, so the command exits with 3 before any container, run id or record exists |
+| `user.name` or `user.email` is not set | `GitConfigCommitAuthor.Read` throws `InvalidInputException` when `RunPreparation` reads the author, so the attempt fails before any container, run id or record exists and the task is queued again |
 | `PushBranchAsync` gets a commit that the branch of the git directory does not point at | it throws `InvalidOperationException` and pushes nothing |
 | A workspace location is not a direct child of `<DataRoot>/workspaces/` | `GitDirFor` and `ArchiveFor` throw `UntrustedWorkspaceException`, so a commit, scan, push, `Release` or archive never touches another folder |
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `PushBranchAsync` throws `PushRejectedException` naming the reference and the message |

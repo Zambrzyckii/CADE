@@ -3,6 +3,7 @@ using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local;
+using Cade.Adapters.Postgres;
 using Cade.Application;
 using Cade.Application.Secrets;
 using Microsoft.Extensions.DependencyInjection;
@@ -79,12 +80,15 @@ public sealed class SharedValuesTests
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services
             .AddCadeApplication(builder.Configuration)
+            .AddCadeQueue(builder.Configuration)
             .AddClaudeCodeAgent()
             .AddDockerSandbox(builder.Configuration)
             .AddFileStorage(builder.Configuration)
             .AddGitWorkspaces()
+            .AddMirrorLock()
             .AddGitHarness(builder.Configuration)
-            .AddGitHubDelivery(builder.Configuration);
+            .AddGitHubDelivery(builder.Configuration)
+            .AddPostgres(builder.Configuration);
         using var host = builder.Build();
 
         var registered = host.Services.GetServices<RequiredSecret>().Select(secret => secret.Key.Name).Order().ToList();

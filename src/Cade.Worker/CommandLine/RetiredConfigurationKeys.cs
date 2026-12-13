@@ -21,16 +21,8 @@ internal static class RetiredConfigurationKeys
         ("Cade:CloneUrlTemplate", "Cade:GitHub:CloneUrlTemplate"),
     ];
 
-    public static string? FindIn(IConfiguration configuration)
-    {
-        foreach (var (retired, current) in Renamed)
-        {
-            if (configuration[retired] is not null)
-            {
-                return $"configuration key '{retired}' was renamed to '{current}', set {current.Replace(":", "__")} instead.";
-            }
-        }
-
-        return null;
-    }
+    public static IReadOnlyList<string> FindIn(IConfiguration configuration) =>
+        [.. Renamed
+            .Where(key => configuration[key.Retired] is not null)
+            .Select(key => $"configuration key '{key.Retired}' was renamed to '{key.Current}', set {key.Current.Replace(":", "__")} instead.")];
 }

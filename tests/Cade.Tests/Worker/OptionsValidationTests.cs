@@ -23,6 +23,9 @@ public sealed class OptionsValidationTests : IDisposable
         { "Cade:Harness:Path", "\"\"", "must not be empty" },
         { "Cade:GitHub:CloneUrlTemplate", "\"https://github.com/x.git\"", "must contain {0}" },
         { "Cade:GitHub:ApiBaseUrl", "\"http://api.github.com/\"", "must be an absolute https URL" },
+        { "Cade:Queue:Concurrency", "0", "must be at least 1" },
+        { "Cade:Queue:RenewSeconds", "0", "must be at least 1" },
+        { "Cade:Postgres:ConnectionString", "\"\"", "must not be empty" },
     };
 
     public void Dispose() => _fixture.Dispose();
@@ -77,8 +80,25 @@ public sealed class OptionsValidationTests : IDisposable
     }
 
     [Fact]
+    public async Task Unconvertible_value_is_reported_alone()
+    {
+        _fixture.Set("Cade:Agent:MaxTurns", "abc");
+        _fixture.Set("Cade:Docker:Network", "");
+
+        var result = await _fixture.RunAsync(_fixture.ValidArguments);
+
+        Assert.Equal(3, result.ExitCode);
+        var line = Assert.Single(result.Error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        Assert.StartsWith("Failed to convert configuration value", line);
+    }
+
+    [Fact]
+    [Trait("Category", "Postgres")]
     public async Task Valid_configuration_starts()
     {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        _fixture.UseDatabase(database);
+
         var result = await _fixture.RunAsync(_fixture.ValidArguments);
 
         Assert.Equal(0, result.ExitCode);

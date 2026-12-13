@@ -6,13 +6,13 @@ then pushes the result as an `agent/<task>` branch with a pull request that a pe
 
 ## Status
 
-Stage 0, the walking skeleton, is done. The `run-once` command ran the five stage 0 tasks against Claushh, eight
-runs in all, and opened two pull requests.
+Stage 0, the walking skeleton, is done. A one-shot command ran the five stage 0 tasks against Claushh, eight runs in
+all, and opened two pull requests. The command is gone. CADE is now a worker that takes tasks from a Postgres queue.
 
 ## Quick start
 
 Everything runs on Linux from the repository root. [Setup](docs/operations/setup.md) has the details and the
-expected output of the checks, the proxy and the run, and [Sandbox image](docs/architecture/sandbox-image.md) has
+expected output of the checks, the proxy and the commands, and [Sandbox image](docs/architecture/sandbox-image.md) has
 those of the image build.
 
 1. Install Docker with the compose plugin, the .NET 10 SDK, a global git identity and a logged-in GitHub CLI.
@@ -40,15 +40,23 @@ those of the image build.
    scripts/check-egress.sh
    ```
 
-7. Run one task. CADE needs the file `harness/projects/<name>/CLAUDE.md` with the rules for the target repository,
-   where `<name>` is that repository's name in lower case, as [Harness](docs/architecture/harness.md) describes.
-   `harness/projects/claushh/` is the one for Claushh.
+7. Start the worker. It applies the database migrations, cleans up after a worker that died and then waits for tasks. It
+   needs the file `harness/projects/<name>/CLAUDE.md` with the rules for the target repository, where `<name>` is that
+   repository's name in lower case, as [Harness](docs/architecture/harness.md) describes.
+   `harness/projects/claushh/` is the one for Claushh. Leave it running and use a second terminal for the next step.
 
    ```bash
-   dotnet run --project src/Cade.Worker -- run-once --repo <owner>/<name> --task <task file> --base main
+   dotnet run --project src/Cade.Worker -- worker
    ```
 
-   It prints the outcome, the pull request URL when one was opened, and the path of the run record.
+8. Enqueue a task. The worker takes it, runs it in a sandbox and delivers a pull request. Stop the worker with Ctrl+C.
+
+   ```bash
+   dotnet run --project src/Cade.Worker -- enqueue --repo <owner>/<name> --task <task file> --base main
+   ```
+
+   It prints `task <id> (<row id>): queued`. [Setup](docs/operations/setup.md#read-a-tasks-state) shows how to read the
+   state of the task, and [Setup](docs/operations/setup.md#retry-a-task) how to retry one that waits for you.
 
 ## Documentation
 

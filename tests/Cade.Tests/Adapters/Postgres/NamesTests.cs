@@ -22,6 +22,12 @@ public sealed class NamesTests
     }
 
     [Fact]
+    public void Task_state_display_names_agree_with_the_database_names()
+    {
+        Assert.All(Enum.GetValues<TaskState>(), state => Assert.Equal(TaskStateNames.ToDb(state), state.Name));
+    }
+
+    [Fact]
     public void Task_kind_names_round_trip()
     {
         Assert.All(Enum.GetValues<TaskKind>(), kind => Assert.Equal(kind, TaskKindNames.Parse(TaskKindNames.ToDb(kind))));

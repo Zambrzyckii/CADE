@@ -1,4 +1,6 @@
+using Cade.Application.Ports;
 using Cade.Domain.Errors;
+using Cade.Worker.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -8,14 +10,15 @@ using Microsoft.Extensions.Options;
 
 namespace Cade.Worker.CommandLine;
 
-internal static class RunOnceHostExtensions
+internal static class CommandHostExtensions
 {
     private const string LoggingSection = "Logging";
     private const string SettingsFile = "appsettings.json";
+    private const string UnconvertibleValue = "Failed to convert configuration value";
 
-    public static HostApplicationBuilder AddRunOnceCommand(this HostApplicationBuilder builder, string[] args)
+    public static HostApplicationBuilder AddCommand(this HostApplicationBuilder builder, string[] args)
     {
-        _ = RunOnceArguments.TryParse(args, out var arguments);
+        _ = CommandArguments.TryParse(args, out var arguments);
         string? configurationError = null;
         if (arguments is not null)
         {
@@ -24,7 +27,13 @@ internal static class RunOnceHostExtensions
 
         builder.Services.AddSingleton(new CommandLineInput(arguments, configurationError));
         builder.Services.AddSingleton(new CommandOutput(Console.Out, Console.Error));
-        builder.Services.AddSingleton<RunOnceCommand>();
+        builder.Services.AddSingleton<WorkerCommand>();
+        builder.Services.AddSingleton<EnqueueCommand>();
+        builder.Services.AddSingleton<RetryCommand>();
+        if (arguments is WorkerArguments)
+        {
+            builder.Services.AddWorkerLoops();
+        }
 
         builder.Logging.AddConfiguration(builder.Configuration.GetSection(LoggingSection));
         builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
@@ -39,7 +48,7 @@ internal static class RunOnceHostExtensions
         var input = host.Services.GetRequiredService<CommandLineInput>();
         if (input.Arguments is not { } arguments)
         {
-            output.Error.WriteLine(RunOnceArguments.Usage);
+            output.Error.WriteLine(CommandArguments.Usage);
             return (int)ExitCode.Usage;
         }
 
@@ -49,19 +58,34 @@ internal static class RunOnceHostExtensions
             return (int)ExitCode.Error;
         }
 
-        if (RetiredConfigurationKeys.FindIn(host.Services.GetRequiredService<IConfiguration>()) is { } retired)
+        var retired = RetiredConfigurationKeys.FindIn(host.Services.GetRequiredService<IConfiguration>());
+        if (retired.Count > 0)
         {
-            output.Error.WriteLine(retired);
+            foreach (var message in retired)
+            {
+                output.Error.WriteLine(message);
+            }
+
             return (int)ExitCode.Error;
         }
 
         try
         {
             host.Services.GetService<IStartupValidator>()?.Validate();
+            if (arguments is WorkerArguments && !await MigrateAsync(host))
+            {
+                return (int)ExitCode.Success;
+            }
+
             await host.StartAsync();
-            var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
-            var exitCode = await host.Services.GetRequiredService<RunOnceCommand>()
-                .RunAsync(arguments, lifetime.ApplicationStopping);
+            var stopping = host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+            var exitCode = arguments switch
+            {
+                WorkerArguments => await host.Services.GetRequiredService<WorkerCommand>().RunAsync(),
+                EnqueueArguments enqueue => await host.Services.GetRequiredService<EnqueueCommand>().RunAsync(enqueue, stopping),
+                RetryArguments retry => await host.Services.GetRequiredService<RetryCommand>().RunAsync(retry, stopping),
+                _ => throw new InvalidOperationException($"Unknown command {arguments.GetType().Name}."),
+            };
             return (int)exitCode;
         }
         catch (OptionsValidationException exception)
@@ -78,12 +102,17 @@ internal static class RunOnceHostExtensions
 
             return (int)ExitCode.Error;
         }
+        catch (InvalidOperationException exception) when (exception.Message.StartsWith(UnconvertibleValue, StringComparison.Ordinal))
+        {
+            output.Error.WriteLine(exception.Message);
+            return (int)ExitCode.Error;
+        }
         catch (Exception exception)
         {
             output.Error.WriteLine(exception.Message);
             if (exception is not CadeException)
             {
-                Log.CommandFailed(host.Services.GetRequiredService<ILogger<RunOnceCommand>>(), exception);
+                Log.CommandFailed(host.Services.GetRequiredService<ILogger<WorkerCommand>>(), exception);
             }
 
             return (int)ExitCode.Error;
@@ -91,6 +120,20 @@ internal static class RunOnceHostExtensions
         finally
         {
             await host.StopAsync();
+        }
+    }
+
+    private static async Task<bool> MigrateAsync(IHost host)
+    {
+        using var signals = new ShutdownSignals();
+        try
+        {
+            await host.Services.GetRequiredService<ISchemaMigrator>().MigrateAsync(signals.Token);
+            return true;
+        }
+        catch (OperationCanceledException) when (signals.Token.IsCancellationRequested)
+        {
+            return false;
         }
     }
 

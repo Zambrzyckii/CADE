@@ -208,8 +208,8 @@ the value.
 | accepted by `NpgsqlConnectionStringBuilder` | `Cade:Postgres:ConnectionString is not a valid connection string.` |
 | no password | `Cade:Postgres:ConnectionString must not hold a password, it comes from postgres.env.` |
 
-`AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IRepositoryLock` and the data source. The Worker does not
-call it yet.
+`AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IRepositoryLock` and the data source. `Program.cs` of the Worker calls it
+after the other modules.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
 `$HOME/.config/cade/postgres.env`, and it does not read `Cade:Storage:PostgresEnvFile`. Keep the default path unless you

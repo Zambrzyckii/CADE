@@ -11,7 +11,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 |---|---|
 | Sandbox image | 6 |
 | Network and proxy | 6 |
-| Git and delivery | 13 |
+| Git and delivery | 14 |
 | Configuration and tests | 5 |
 | Real runs | 6 |
 
@@ -209,40 +209,58 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 ### The run ends with a secret found message
 
-- Symptom: the outcome is `SecretDetected`, the command exits with 1 and `Error` of `record.json` is `secret found in
-  commit: <label>`. The label is the name of a secret key such as `CLAUDE_CODE_OAUTH_TOKEN`, or `sk-ant- pattern`. Nothing
-  was pushed and no pull request exists.
+- Symptom: the outcome is `SecretDetected`, `Error` of `record.json` is `secret found in commit: <label>` and the task is
+  in `needs_human` with the same text as its `status_reason`. The label is the name of a secret key such as
+  `CLAUDE_CODE_OAUTH_TOKEN`, or `sk-ant- pattern`. Nothing was pushed and no pull request exists.
 - Cause: `ScanCommitStep` found the value of a loaded secret, or the text `sk-ant-`, in the content or in a path of
   the single commit the worker made from the workspace.
 - Fix: none is needed for the run, because refusing is the intended result. The workspace is archived to
   `<DataRoot>/kept/<runId>.tar`. Read its files without running git, find what made the agent write the value, and run
-  the task again. The record names the label and never the value.
+  the task again with `cade retry`. The record names the label and never the value.
 
 ### The run ends with Cancelled
 
-- Symptom: the outcome is `Cancelled`, the command exits with 1 and `error` of `record.json` is `null`. The container
-  `cade-run-<runId>` is gone and the workspace is archived to `<DataRoot>/kept/<runId>.tar`.
-- Cause: Ctrl+C, SIGTERM or SIGQUIT reached the worker, and `ConsoleLifetime` cancelled the token of the run. No step
+- Symptom: the outcome is `Cancelled`, `error` of `record.json` is `null` and the task is back in `queued` with the reason
+  `attempt cancelled`. The container `cade-run-<runId>` is gone and the workspace is archived to
+  `<DataRoot>/kept/<runId>.tar`.
+- Cause: Ctrl+C, SIGTERM or SIGQUIT reached the worker, and `ConsoleLifetime` cancelled the token of the attempt. No step
   starts after the cancel, and the agent stops. The mirror fetch and the clone observe the cancel while
-  data is transferred, and each checks it before it starts. A cancel that arrives while the command still checks its
-  input (the image id) exits with 3 and writes no record instead.
-- Fix: none is needed for the run. Run the task again when you want it.
+  data is transferred, and each checks it before it starts. A cancel before the run id exists leaves no record, and the
+  task is queued again the same way.
+- Fix: none is needed for the run. The next worker claims the task again, and the attempt count is kept.
 - A worker that a script starts in the background with `cmd &` ignores SIGINT and SIGQUIT, because a non-interactive
   shell starts such a command with both signals ignored. Stop that worker with SIGTERM (`kill <pid>`) to get the
-  `Cancelled` record. SIGKILL leaves the container running, so remove it with `docker rm -f cade-run-<runId>`.
+  `Cancelled` record. SIGKILL leaves the container running until the next worker starts, see
+  [the startup sweep](#what-the-startup-sweep-cleans-up-after-a-crash).
 
-### `run-once` exits with 3 after the run finished
+### A task is in `needs_human` because the run record was not saved
 
-- Symptom: exit code 3, the lines `outcome: <outcome>` and `record: not saved` on stdout, and `record.json` is missing.
-- Cause: exit 3 covers two cases, an input check that failed before anything ran and a failed write of the record
-  after the run (`IRunRecordStore.SaveAsync`), so a container may have run. `RunFinalizer` caught the exception and
-  `RunOnceCommand` reports the gap.
-- Fix: for a failed record write, check that the data root is writable. A `Committed` run keeps its git directory
-  `<DataRoot>/gitdirs/<runId>.git` with the commit, and its workspace is gone, because `RunFinalizer` deletes it before
-  `IRunRecordStore.SaveAsync` runs, unless the delete failed. `transcript.jsonl` and `stderr.log` were written during
-  the run, so `<DataRoot>/runs/<runId>/` may still hold them. Only a run that kept its workspace (`AgentFailed`,
-  `TimedOut`, `OrchestratorError`, `SecretDetected` or `Cancelled`, or a run whose delete failed) has an archive in
-  `<DataRoot>/kept/<runId>.tar`. The exit codes are in [Setup](setup.md#run-one-task).
+- Symptom: the task is in `needs_human` and `tasks.status_reason` reads `could not save the run record: <message>`.
+  `record.json` is missing and there is no row in `runs`.
+- Cause: the failed write of the record after the run (`IRunRecordStore.SaveAsync`). A container may have run.
+  `RunFinalizer` caught the exception, and `ImplementOutcomes` sends a report without a record location to `needs_human`.
+- Fix: check that the data root is writable and that the database is up. A `Committed` run has no workspace, because
+  `RunFinalizer` deletes it before `IRunRecordStore.SaveAsync` runs, unless the delete failed, and the pipeline releases
+  its git directory. `transcript.jsonl` and `stderr.log` were written during the run, so `<DataRoot>/runs/<runId>/` may still
+  hold them. Only a run that kept its workspace (`AgentFailed`, `TimedOut`, `OrchestratorError`, `SecretDetected` or
+  `Cancelled`, or a run whose delete failed) has an archive in `<DataRoot>/kept/<runId>.tar`. Then run `cade retry` for the
+  task. The states are in [Task states](../architecture/task-states.md).
+
+### What the startup sweep cleans up after a crash
+
+- Symptom: after `kill -9` or a power loss, a container labelled `cade.role=sandbox` still runs, a folder is left in
+  `<DataRoot>/workspaces/`, and a task is in `running` with a lease that has not expired yet. The next `cade worker` logs
+  `Startup sweep removed <n> sandboxes, archived <n> workspaces and removed <n> git directories`.
+- Cause: a worker that is killed cannot hand its tasks back or remove its sandbox. The reaper of a later worker takes the
+  task back when the lease runs out, which takes 60 seconds by default. The sweep runs before any slot claims a task and assumes that
+  no other worker runs on the host.
+- Fix: none is needed. The sweep removes every container with the label `cade.role=sandbox`, archives every folder in
+  `<DataRoot>/workspaces/` to `<DataRoot>/kept/<folder>.tar`, and deletes every git directory under `<DataRoot>/gitdirs/`
+  except those that a `push_branch` action of a `delivering` or `needs_human` task still needs. It touches no container
+  without the label. Each item that cannot be removed or archived is a warning that names it, and the sweep goes on. A
+  sweep that cannot start at all, because Docker or Postgres is down, ends the command with exit code 3 and one line when
+  the error is an `InvalidInputException` or another `CadeException`. Any other error also exits with 3, and its stack trace
+  is logged. See [Worker](../architecture/worker.md#startup-sweep).
 
 ### A task is in `needs_human` after a failed outbox action
 
@@ -253,25 +271,31 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   (`no handler for <key name>`), or the payload could not be read (`could not read the payload: <message>`). The
   dispatcher replaces every loaded secret in the message with `***` before it is stored.
 - Fix: read the rows of the task with `select seq, type, status, attempts, last_error from outbox_actions where task_id =
-  <id> order by seq`, and remove the cause. `ITaskQueue.RetryAsync` moves a `needs_human` task back to `queued`, and no
-  command calls it at this commit. The failed rows stay as history. The git directory of the push is `<DataRoot>/gitdirs/<workspace folder>.git`,
+  <id> order by seq`, and remove the cause. `cade retry <task>` moves a `needs_human` task back to `queued`, see
+  [Setup](setup.md#retry-a-task). The failed rows stay as history. The git directory of the push is `<DataRoot>/gitdirs/<workspace folder>.git`,
   where the folder is the last part of the `workspace` in the payload of the push action. It stays on disk until a
   task is `delivered`, because the dispatcher releases it only then, and `IOutboxStore.WorkspacesInUseAsync` lists it for
   the startup sweep of the worker, which must keep it. See [Outbox](../architecture/outbox.md#retries-and-failure).
 
 ## Configuration and tests
 
-### `run-once` exits with 3 before anything runs
+### A command exits with 3 before anything runs
 
-- Symptom: exit code 3, a message on stderr and no container, run directory or record.
+- Symptom: exit code 3, a message on stderr and no container, run directory or record. An error that the operator can fix
+  prints one line and no stack trace.
 - Cause: an input check failed, and the message names the cause. A configuration problem is found first, before the
-  command reads the task file. A retired flat key such as `Cade__MaxBudgetUsd` prints the new name
+  command reads the task file. Every retired flat key such as `Cade__MaxBudgetUsd` prints its own line with the new name
   `Cade__Agent__MaxBudgetUsd`. A bad value prints the key and the rule, for example `Cade:Agent:MaxTurns must be at
-  least 1.`. A malformed or unreadable `appsettings.json` prints its path. An invalid task file, repository name, base
-  branch or secrets file gives the same symptom. So does a harness that cannot be read, which means a missing prompt
-  template or project `CLAUDE.md`, a harness folder that is not inside a git repository, a repository with no
-  commits, or a harness folder that is not committed at `HEAD`. A missing git `user.name` or `user.email` and Docker
-  not naming the image give it too.
+  least 1.`, and a value of the wrong type prints `Failed to convert configuration value ...`. A malformed or unreadable
+  `appsettings.json` prints its path. For `cade enqueue`, an invalid task file, a task file that does not exist or cannot
+  be read (`Task file '<path>' does not exist.`), an invalid repository name or base branch, and a harness that
+  cannot be read give the same symptom. The harness check means a missing prompt template or project `CLAUDE.md`. An
+  unknown dependency and a `feature` task without a `spec` dependency are refused by the queue and print the same way.
+  A database password file that does not exist (`Secrets file '<path>' does not exist.`), is unreadable (`Secrets file
+  '<path>' cannot be read: <message>.`) or is open to the group or others stops every command that opens the database. A missing secrets file, a missing git `user.name` or
+  `user.email` and a sandbox image that is not built (`Sandbox image '<reference>' is not built. Run
+  scripts/build-sandbox-image.sh.`) do not stop a command. They fail the preparation of an attempt, so the task is queued
+  again after 60 seconds with `orchestrator error before the agent: <message>` as its reason.
 - Fix: rename the variable or correct the value, or fix the input that the message names. The keys and rules are in
   [Configuration](configuration.md#validation), and the retired keys are in
   [Configuration](configuration.md#retired-keys).

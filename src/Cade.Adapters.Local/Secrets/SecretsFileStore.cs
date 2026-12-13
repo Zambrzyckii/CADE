@@ -29,11 +29,23 @@ internal sealed class SecretsFileStore(string path, IEnumerable<RequiredSecret> 
                 $"Secrets file '{path}' is accessible by group or others. Run chmod 600 '{path}'.");
         }
 
-        var entries = SecretsFileParser.Parse(File.ReadLines(path));
+        var entries = ReadEntries();
         RejectRepeatedKey(entries);
 
         var values = entries.ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
         return new SecretSet(required.Select(item => new Secret(item.Key, Require(values, item.Key))));
+    }
+
+    private IReadOnlyList<SecretsFileEntry> ReadEntries()
+    {
+        try
+        {
+            return SecretsFileParser.Parse(File.ReadLines(path));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidInputException($"Secrets file '{path}' cannot be read: {exception.Message.TrimEnd('.')}.", exception);
+        }
     }
 
     private void RejectRepeatedKey(IReadOnlyList<SecretsFileEntry> entries)

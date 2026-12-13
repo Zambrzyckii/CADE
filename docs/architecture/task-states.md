@@ -88,9 +88,10 @@ Each state is left by the parts that the table names, see [Worker](worker.md).
 | `running`, `verifying`, `reviewing`, `gated` | `TaskPipeline` in the slot that holds the lease. It moves the task along the path to `delivering`, to `needs_human` or back to `queued` |
 | any leased state | the reaper, when the lease has expired. It moves the task to `queued`, or to `needs_human` at the attempt limit |
 | `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action that fails for good moves it to `needs_human` |
+| `needs_human` | the command `cade retry`, which moves the task back to `queued` through `ITaskQueue.RetryAsync` |
 
-No part of the worker moves a task out of `awaiting_answer`, `awaiting_decision`, `delivered`, `needs_human` and
-`closed` at this commit. Nothing puts a task in `fixing` yet, and the reaper would move it like any other leased state.
+No part of the worker moves a task out of `awaiting_answer`, `awaiting_decision`, `delivered` and `closed` at this
+commit, and only the operator moves one out of `needs_human`. Nothing puts a task in `fixing` yet, and the reaper would move it like any other leased state.
 
 ### Task kinds
 

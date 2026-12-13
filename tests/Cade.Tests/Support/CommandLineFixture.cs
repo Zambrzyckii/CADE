@@ -4,6 +4,7 @@ using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local;
+using Cade.Adapters.Postgres;
 using Cade.Application;
 using Cade.Application.Ports;
 using Cade.Domain.Repositories;
@@ -20,6 +21,7 @@ internal sealed class CommandLineFixture : IDisposable
 
     private const string ValidSecrets = "CLAUDE_CODE_OAUTH_TOKEN=test-claude-token\nCADE_GITHUB_TOKEN=test-github-token\n";
     private const string ValidTask = "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
+    private const string UnusedDatabase = "Host=127.0.0.1;Port=55432;Database=cade_unused;Username=cade";
 
     private readonly TempDir _root = new();
     private readonly TempDir _config = new();
@@ -41,10 +43,12 @@ internal sealed class CommandLineFixture : IDisposable
         ContentRoot = Path.Combine(_root.Path, "content");
         DataRoot = Path.Combine(_root.Path, "data");
         SecretsFile = Path.Combine(_config.Path, "secrets.env");
+        PostgresEnvFile = Path.Combine(_config.Path, "postgres.env");
         TaskPath = Path.Combine(_config.Path, "update-readme-file.md");
         Directory.CreateDirectory(ContentRoot);
         WriteSecrets(ValidSecrets);
         WriteTask(ValidTask);
+        WriteOwnerOnly(PostgresEnvFile, "POSTGRES_PASSWORD=test-db-password\n");
 
         _settings = new JsonObject
         {
@@ -69,7 +73,13 @@ internal sealed class CommandLineFixture : IDisposable
                     ["Network"] = DockerTestEnvironment.SandboxNetwork,
                     ["ProxyUrl"] = "http://cade-proxy:3128",
                 },
-                ["Storage"] = new JsonObject { [nameof(DataRoot)] = DataRoot, [nameof(SecretsFile)] = SecretsFile },
+                ["Storage"] = new JsonObject
+                {
+                    [nameof(DataRoot)] = DataRoot,
+                    [nameof(SecretsFile)] = SecretsFile,
+                    [nameof(PostgresEnvFile)] = PostgresEnvFile,
+                },
+                ["Postgres"] = new JsonObject { ["ConnectionString"] = UnusedDatabase },
                 ["Harness"] = new JsonObject { ["Path"] = Path.Combine(_harness.Path, "harness") },
                 ["GitHub"] = new JsonObject
                 {
@@ -87,9 +97,19 @@ internal sealed class CommandLineFixture : IDisposable
 
     public string SecretsFile { get; }
 
+    public string PostgresEnvFile { get; }
+
     public string TaskPath { get; }
 
-    public string[] ValidArguments => ["run-once", "--repo", RepositoryName, "--task", TaskPath, "--base", "main"];
+    public string[] ValidArguments => ["enqueue", "--repo", RepositoryName, "--task", TaskPath, "--base", "main"];
+
+    public void UseDatabase(PostgresTestDatabase database)
+    {
+        ((JsonObject)((JsonObject)_settings["Cade"]!)["Storage"]!).Remove(nameof(PostgresEnvFile));
+        Set("Cade:Postgres:ConnectionString", database.ConnectionString);
+    }
+
+    public void DeletePromptTemplate() => File.Delete(Path.Combine(_harness.Path, "harness", "prompts", "task.md"));
 
     public void Set(string key, JsonNode? value)
     {
@@ -108,29 +128,25 @@ internal sealed class CommandLineFixture : IDisposable
 
     public void WriteContentFile(string name, string content) => File.WriteAllText(Path.Combine(ContentRoot, name), content);
 
-    public void WriteSecrets(string content)
-    {
-        File.WriteAllText(SecretsFile, content);
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(SecretsFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        }
-    }
+    public void WriteSecrets(string content) => WriteOwnerOnly(SecretsFile, content);
 
     public void WriteTask(string content) => File.WriteAllText(TaskPath, content);
 
     public IHost Build(string[] args, CommandOutput output, Action<IServiceCollection>? replace = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = ContentRoot });
-        builder.AddRunOnceCommand(args);
+        builder.AddCommand(args);
         builder.Services
             .AddCadeApplication(builder.Configuration)
+            .AddCadeQueue(builder.Configuration)
             .AddClaudeCodeAgent()
             .AddDockerSandbox(builder.Configuration)
             .AddFileStorage(builder.Configuration)
             .AddGitWorkspaces()
+            .AddMirrorLock()
             .AddGitHarness(builder.Configuration)
-            .AddGitHubDelivery(builder.Configuration);
+            .AddGitHubDelivery(builder.Configuration)
+            .AddPostgres(builder.Configuration);
 
         builder.Services.AddSingleton<ISandboxRuntime>(new ScriptedSandboxRuntime("success"));
         builder.Services.AddSingleton<IRepositoryHost>(new FakeRepositoryHost(_remote.Path));
@@ -158,6 +174,15 @@ internal sealed class CommandLineFixture : IDisposable
         _harness.Dispose();
         _config.Dispose();
         _root.Dispose();
+    }
+
+    private static void WriteOwnerOnly(string path, string content)
+    {
+        File.WriteAllText(path, content);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
     }
 
     private string AppsettingsPath => Path.Combine(ContentRoot, "appsettings.json");

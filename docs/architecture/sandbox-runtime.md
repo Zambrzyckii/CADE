@@ -17,7 +17,7 @@ handle.
 | Member | What it does |
 |---|---|
 | `Name` | The name of the runtime. `DockerSandboxRuntime` returns `docker`, and `ProvenanceFactory` writes it to `Runtime` in the run record. |
-| `ResolveImageAsync(ImageReference)` | Returns a `SandboxImage` with the reference and the id of the image on the host. A missing image throws `DockerImageNotFoundException`. |
+| `ResolveImageAsync(ImageReference)` | Returns a `SandboxImage` with the reference and the id of the image on the host. A missing image throws `InvalidInputException` with `Sandbox image '<reference>' is not built. Run scripts/build-sandbox-image.sh.` |
 | `StartAsync(SandboxSpec)` | Creates and starts the container with the name of the spec. |
 | `ReadOutputAsync(SandboxName)` | Yields `OutputLine` values from the start of the container until it exits. |
 | `WaitAsync(SandboxName)` | Returns the exit code. |
@@ -141,7 +141,7 @@ on first use, and the options as `IOptions<DockerSandboxOptions>`. The builder r
 
 | Situation | What happens |
 |---|---|
-| The image is not on the host | `ResolveImageAsync` throws `DockerImageNotFoundException`, and so does `StartAsync` for an image that is gone by then. The adapter never pulls, which keeps a missing `cade/*` image from being replaced by a stranger's image of the same name. |
+| The image is not on the host | `ResolveImageAsync` throws `InvalidInputException` with the message that names the build script, and `StartAsync` throws the Docker exception for an image that is gone by then. The adapter never pulls, which keeps a missing `cade/*` image from being replaced by a stranger's image of the same name. |
 | The network does not exist | The container is created, and `StartContainerAsync` fails with a `DockerContainerNotFoundException` whose message names the network. The adapter removes the created container and rethrows. |
 | The Docker daemon is not reachable | The first call throws `HttpRequestException`. |
 | The command exits with a non-zero code | Not an error. `WaitAsync` returns the code and the caller decides. |
@@ -187,4 +187,4 @@ container settings are checked on the create request.
 | `Failed_start_removes_the_created_container` | with a network that does not exist, `StartAsync` throws a `DockerApiException` and no container with that name is left |
 | `Container_has_no_swap_an_init_process_and_the_sandbox_network` | the created container has equal memory and swap limits, an init process and the network `cade-sandbox` |
 | `Resolve_returns_the_local_image_id` | `ResolveImageAsync` returns the id that `docker inspect` shows |
-| `Resolve_of_a_missing_image_throws_the_docker_exception` | a missing image gives `DockerImageNotFoundException` and nothing is pulled |
+| `Image_that_was_never_built_is_invalid_input` | a missing image gives `InvalidInputException` with the message that names `scripts/build-sandbox-image.sh`, and nothing is pulled |

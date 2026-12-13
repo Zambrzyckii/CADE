@@ -36,22 +36,24 @@ registered service in a decorator, and `AddMirrorLock` uses it to wrap `IWorkspa
 | `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator`, `PostgresTaskQueue` behind `ITaskQueue`, `PostgresOutboxStore` and `PostgresOutboxClaim` behind `IOutboxStore` and `IOutboxClaim`, `PostgresRepositoryLock` behind `IRepositoryLock`, the data source factory, `PostgresOptions`, the secret key of the database password, the migrations, the name maps for task states, task kinds, task sources and outbox types, and `OutboxPayloadCodec`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
 
 `Cade.Worker` is the composition root. `Program.cs` creates the host and calls the module extensions, and the folder
-`CommandLine` holds the `run-once` command, its arguments, its exit codes and `TaskFile`, and the folder `Hosting` holds
-the hosted services of the worker loops, see [Worker](worker.md). The Worker holds no
+`CommandLine` holds the three commands `worker`, `enqueue` and `retry`, their arguments, their exit codes and `TaskFile`, and
+the folder `Hosting` holds the hosted services of the worker loops and `WorkerFailure`, see [Worker](worker.md). The Worker holds no
 adapter logic and reaches the adapters only through their extension methods.
 
 ### Module extensions
 
-Each project that registers services exposes one public static class in its root namespace.
+Each project that registers services exposes one public static class in its root namespace. The Worker is the exception,
+its class is in `Cade.Worker.Hosting`.
 
 | Project | Class | Extension methods |
 |---|---|---|
-| `Cade.Application` | `ApplicationServiceCollectionExtensions` | `AddCadeApplication`, `AddMirrorLock`, `AddRequiredSecret` |
+| `Cade.Application` | `ApplicationServiceCollectionExtensions` | `AddCadeApplication`, `AddCadeQueue`, `AddMirrorLock`, `AddRequiredSecret` |
 | `Cade.Adapters.ClaudeCode` | `ClaudeCodeServiceCollectionExtensions` | `AddClaudeCodeAgent` |
 | `Cade.Adapters.Docker` | `DockerServiceCollectionExtensions` | `AddDockerSandbox` |
 | `Cade.Adapters.Local` | `LocalServiceCollectionExtensions` | `AddFileStorage`, `AddGitWorkspaces`, `AddGitHarness` |
 | `Cade.Adapters.GitHub` | `GitHubServiceCollectionExtensions` | `AddGitHubDelivery` |
 | `Cade.Adapters.Postgres` | `PostgresServiceCollectionExtensions` | `AddPostgres` |
+| `Cade.Worker` | `WorkerServiceCollectionExtensions` | `AddWorkerLoops` |
 
 An extension that needs settings takes the `IConfiguration`, binds its section to an options class and validates it on
 start. `AddGitWorkspaces` needs `AddFileStorage` first, because it uses the `StorageLayout` that `AddFileStorage`

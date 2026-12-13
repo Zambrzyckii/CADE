@@ -1,9 +1,6 @@
 using System.Runtime.Versioning;
-using Cade.Adapters.Local.Workspaces;
+using System.Text.Json;
 using Cade.Application.Ports;
-using Cade.Application.Workspaces;
-using Cade.Domain.Runs;
-using Cade.Domain.Workspaces;
 using Cade.Worker.CommandLine;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.EnvironmentVariables;
@@ -19,19 +16,32 @@ using Microsoft.Extensions.Options;
 
 namespace Cade.Tests.Worker;
 
-public sealed class RunOnceCommandLineTests : IDisposable
+public sealed class CommandLineTests : IDisposable
 {
     private readonly CommandLineFixture _fixture = new();
 
     public void Dispose() => _fixture.Dispose();
 
     [Fact]
-    public async Task Missing_option_exits_2()
+    public async Task Usage_lists_the_three_commands()
     {
-        var result = await _fixture.RunAsync(["run-once", "--repo", CommandLineFixture.RepositoryName, "--task", _fixture.TaskPath]);
+        var result = await _fixture.RunAsync(["serve"]);
 
         Assert.Equal(2, result.ExitCode);
-        Assert.Equal(RunOnceArguments.Usage + Environment.NewLine, result.Error);
+        Assert.Equal(CommandArguments.Usage + Environment.NewLine, result.Error);
+        Assert.Equal("", result.Out);
+        Assert.Contains("cade worker", CommandArguments.Usage);
+        Assert.Contains("cade enqueue", CommandArguments.Usage);
+        Assert.Contains("cade retry", CommandArguments.Usage);
+    }
+
+    [Fact]
+    public async Task Missing_option_exits_2()
+    {
+        var result = await _fixture.RunAsync(["enqueue", "--repo", CommandLineFixture.RepositoryName, "--task", _fixture.TaskPath]);
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Equal(CommandArguments.Usage + Environment.NewLine, result.Error);
         Assert.Equal("", result.Out);
     }
 
@@ -39,10 +49,10 @@ public sealed class RunOnceCommandLineTests : IDisposable
     public async Task Repeated_option_exits_2()
     {
         var result = await _fixture.RunAsync(
-            ["run-once", "--repo", CommandLineFixture.RepositoryName, "--repo", "test/other", "--base", "main"]);
+            ["enqueue", "--repo", CommandLineFixture.RepositoryName, "--repo", "test/other", "--base", "main"]);
 
         Assert.Equal(2, result.ExitCode);
-        Assert.Equal(RunOnceArguments.Usage + Environment.NewLine, result.Error);
+        Assert.Equal(CommandArguments.Usage + Environment.NewLine, result.Error);
     }
 
     [Fact]
@@ -50,10 +60,10 @@ public sealed class RunOnceCommandLineTests : IDisposable
     {
         _fixture.WriteAppsettings("{ not json");
 
-        var result = await _fixture.RunAsync(["run-once"]);
+        var result = await _fixture.RunAsync(["enqueue"]);
 
         Assert.Equal(2, result.ExitCode);
-        Assert.Equal(RunOnceArguments.Usage + Environment.NewLine, result.Error);
+        Assert.Equal(CommandArguments.Usage + Environment.NewLine, result.Error);
     }
 
     [Fact]
@@ -109,6 +119,55 @@ public sealed class RunOnceCommandLineTests : IDisposable
     }
 
     [Fact]
+    public async Task Every_retired_key_is_reported()
+    {
+        _fixture.Set("Cade:Model", "claude-sonnet-5-5");
+        _fixture.Set("Cade:Cpus", 2);
+
+        var result = await _fixture.RunAsync(_fixture.ValidArguments);
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Equal(
+            "configuration key 'Cade:Cpus' was renamed to 'Cade:Sandbox:Cpus', set Cade__Sandbox__Cpus instead."
+            + Environment.NewLine
+            + "configuration key 'Cade:Model' was renamed to 'Cade:Agent:Model', set Cade__Agent__Model instead."
+            + Environment.NewLine,
+            result.Error);
+        Assert.Equal("", result.Out);
+    }
+
+    [Fact]
+    public async Task Unconvertible_value_prints_one_line_and_exits_3()
+    {
+        _fixture.Set("Cade:Agent:MaxTurns", "abc");
+
+        var result = await _fixture.RunAsync(_fixture.ValidArguments);
+
+        Assert.Equal(3, result.ExitCode);
+        var line = Assert.Single(result.Error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        Assert.StartsWith("Failed to convert configuration value", line);
+        Assert.Contains("Cade:Agent:MaxTurns", line);
+        Assert.Equal("", result.Out);
+    }
+
+    [Fact]
+    public async Task Missing_task_file_prints_one_line_and_exits_3()
+    {
+        var path = Path.Combine(_fixture.ContentRoot, "absent-task.md");
+        var args = _fixture.ValidArguments;
+        args[4] = path;
+
+        var result = await _fixture.RunAsync(args);
+
+        Assert.Equal(3, result.ExitCode);
+        var line = Assert.Single(result.Error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        Assert.Contains(path, line);
+        Assert.Contains("does not exist", line);
+        Assert.DoesNotContain(result.Error.Split(Environment.NewLine), text => text.StartsWith("   at ", StringComparison.Ordinal));
+        Assert.Equal("", result.Out);
+    }
+
+    [Fact]
     public async Task Invalid_task_exits_3_with_the_message()
     {
         _fixture.WriteTask("no title here\n");
@@ -153,40 +212,6 @@ public sealed class RunOnceCommandLineTests : IDisposable
     }
 
     [Fact]
-    public async Task Committed_run_exits_0_and_prints_two_lines()
-    {
-        var result = await _fixture.RunAsync(_fixture.ValidArguments);
-
-        Assert.Equal(0, result.ExitCode);
-        Assert.Equal("", result.Error);
-        var lines = result.Out.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal(2, lines.Length);
-        Assert.Equal("outcome: Committed", lines[0]);
-        Assert.StartsWith("record: ", lines[1]);
-        Assert.True(File.Exists(lines[1]["record: ".Length..]));
-    }
-
-    [Fact]
-    public async Task Unsaved_record_exits_3_and_says_so()
-    {
-        var result = await _fixture.RunAsync(
-            _fixture.ValidArguments, services => services.AddSingleton<IRunRecordStore>(new UnwritableRecordStore()));
-
-        Assert.Equal(3, result.ExitCode);
-        Assert.Equal(["outcome: Committed", "record: not saved"], result.Out.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
-    }
-
-    [Fact]
-    public async Task Agent_failure_exits_1()
-    {
-        var result = await _fixture.RunAsync(
-            _fixture.ValidArguments, services => services.AddSingleton<ISandboxRuntime>(new ScriptedSandboxRuntime("fail")));
-
-        Assert.Equal(1, result.ExitCode);
-        Assert.StartsWith("outcome: AgentFailed" + Environment.NewLine, result.Out);
-    }
-
-    [Fact]
     public void Console_logger_writes_every_level_to_stderr()
     {
         using var host = _fixture.Build(_fixture.ValidArguments, new CommandOutput(TextWriter.Null, TextWriter.Null));
@@ -194,6 +219,24 @@ public sealed class RunOnceCommandLineTests : IDisposable
         var options = host.Services.GetRequiredService<IOptions<ConsoleLoggerOptions>>().Value;
 
         Assert.Equal(LogLevel.Trace, options.LogToStandardErrorThreshold);
+    }
+
+    [Fact]
+    public void Console_logging_includes_scopes()
+    {
+        var shipped = File.ReadAllText(Path.Combine(RepositoryRoot.Path, "src", "Cade.Worker", "appsettings.json"));
+        using (var document = JsonDocument.Parse(shipped))
+        {
+            Assert.True(document.RootElement.GetProperty("Logging").GetProperty("Console").GetProperty("FormatterOptions")
+                .GetProperty("IncludeScopes").GetBoolean());
+        }
+
+        _fixture.WriteAppsettings(shipped);
+        using var host = _fixture.Build(_fixture.ValidArguments, new CommandOutput(TextWriter.Null, TextWriter.Null));
+
+        var formatter = host.Services.GetRequiredService<IOptionsMonitor<SimpleConsoleFormatterOptions>>().CurrentValue;
+
+        Assert.True(formatter.IncludeScopes);
     }
 
     [Fact]
@@ -223,10 +266,5 @@ public sealed class RunOnceCommandLineTests : IDisposable
         using var host = _fixture.Build(_fixture.ValidArguments, new CommandOutput(TextWriter.Null, TextWriter.Null));
 
         Assert.IsType<ConsoleLifetime>(host.Services.GetRequiredService<IHostLifetime>());
-    }
-
-    private sealed class UnwritableRecordStore : IRunRecordStore
-    {
-        public Task<string> SaveAsync(RunRecord record, CancellationToken ct) => throw new IOException("disk full");
     }
 }

@@ -6,8 +6,7 @@ The worker host is what keeps CADE running between commands. Three hosted servic
 slots claim tasks and run them through the task pipeline, the reaper takes back tasks whose worker died, and the outbox
 loop delivers the pushes and pull requests that the pipeline wrote. Before the first claim, a startup sweep clears what
 a dead worker left on the host. The loops are in `src/Cade.Application/Queue/` and the three hosted services that call
-them are in `src/Cade.Worker/Hosting/`. At this commit only tests compose them, because `Program.cs` calls neither
-`AddCadeQueue` nor `AddWorkerLoops`. The queue is described in [Task queue](task-queue.md), the pipeline in
+them are in `src/Cade.Worker/Hosting/`. `cade worker` runs them, see [Overview](overview.md#the-commands). The queue is described in [Task queue](task-queue.md), the pipeline in
 [Task pipeline](task-pipeline.md) and the outbox in [Outbox](outbox.md).
 
 ## How it works
@@ -32,14 +31,17 @@ flowchart TD
 ```
 
 `AddWorkerLoops` in `src/Cade.Worker/Hosting/WorkerServiceCollectionExtensions.cs` registers `QueueWorkerService`,
-`ReaperService` and `OutboxService`, in this order, as hosted services. It also sets `HostOptions.ShutdownTimeout` to
+`ReaperService` and `OutboxService`, in this order, as hosted services, and `WorkerFailure`. `AddCommand` calls it only for
+the command `worker`, so `enqueue` and `retry` start no loop. It also sets `HostOptions.ShutdownTimeout` to
 60 seconds, so a stopping worker has time to hand its tasks back. `AddCadeQueue` in `Cade.Application` binds and
 validates `QueueOptions` and registers `QueueWorker`, `Reaper` and `StartupSweep`. The services read their intervals
 from `QueueOptions` and use the system clock for every wait, never the `TimeProvider` of the application.
 
 ### Slots and leases
 
-`QueueWorkerService` runs `StartupSweep` once and then starts `Concurrency` slots with `Task.WhenAll`. Each slot is one
+`QueueWorkerService` runs `StartupSweep` once and then starts `Concurrency` slots with `Task.WhenAll`. A sweep that throws
+is not rethrown. The service records the exception in `WorkerFailure` and returns, so the host does not log it with a
+stack trace of its own and no slot starts. Each slot is one
 call of `QueueWorker.RunSlotAsync(slot, stopping)` and repeats these actions until the stop token is cancelled.
 
 1. It calls `ITaskQueue.ClaimAsync` with the owner `<machine>:<pid>:<slot>` and a lease of `LeaseSeconds`.
@@ -119,17 +121,16 @@ makes it independent of the run length, so a dead worker is noticed within about
 | Situation | What happens |
 |---|---|
 | The worker is killed with `kill -9` | Its sandbox keeps running and its lease runs out. A reaper, in this or another process, returns the task to `queued`, or to `needs_human` after the last attempt. The next worker start removes the orphan sandbox and archives the leftover workspace |
-| Docker or Postgres is not reachable at start | The sweep throws and `QueueWorkerService` fails. The host stops, because that is the default of a failed `BackgroundService`. No slot has claimed anything |
+| Docker or Postgres is not reachable at start, or a sandbox cannot be removed | The sweep throws and `QueueWorkerService` records the exception in `WorkerFailure`, which ends the wait of `WorkerCommand`. No slot has claimed anything. The command rethrows the exception, prints its message as one line and exits with 3 when it is a `CadeException`, and otherwise logs it through `Log.CommandFailed` and exits with 3. A cancel that is not a stop, such as a timeout of the Docker client, fails the worker the same way. Ctrl+C or SIGTERM during the sweep is not a failure, and the command exits with 0 |
 | A worker pauses past its lease and another worker takes the task | The next renewal throws `LeaseLostException`, the keeper cancels its token and sets `Lost`, and the pipeline writes nothing more |
 | A renewal fails for a reason other than a lost lease | A warning is logged and the next tick retries. If the database stays away past the lease, the task is reaped and the next renewal finds the lease lost |
 | The host stops while a task runs | The attempt is cancelled and the task returns to `queued` with its attempt count kept, unless the run had settled an outcome. The host waits up to 60 seconds |
 | An attempt throws out of the pipeline | The error is logged with its stack and the slot waits `PollSeconds` before it claims again |
 | The reaper or the outbox loop throws | The error is logged and the loop goes on after `PollSeconds` |
-| A sandbox could not be removed at the sweep | `RemoveAllAsync` throws and the sweep fails like an unreachable Docker daemon |
 
 ## Tests
 
-`LeaseKeeperTests`, `StartupSweepTests` and `WorkerHostTests` need `cade-postgres` and carry the Postgres trait. The
+`LeaseKeeperTests`, `StartupSweepTests`, `WorkerHostTests` and `QueueCommandLineTests` need `cade-postgres` and carry the Postgres trait. The
 others need nothing. [Testing](testing.md) says how to run them.
 
 | Test | What it proves |
@@ -144,6 +145,10 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Remove_all_filters_on_the_sandbox_label` | the container filter of `RemoveAllAsync` is exactly the label `cade.role=sandbox` |
 | `QueueOptionsTests` | the defaults pass, a renewal interval that is not below the lease fails, and each value below 1 fails with its own message |
 | `Loops_are_registered_with_a_sixty_second_shutdown_timeout` | `AddWorkerLoops` registers the three services in order and sets the shutdown timeout |
+| `Worker_loops_are_registered_only_for_the_worker_command` | `AddCommand` registers the three services for `worker` and none for `enqueue` and `retry` |
+| `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies `0001_initial.sql`, logs the startup sweep, stops when the test asks it to and exits with 0 |
+| `Failed_startup_sweep_prints_one_line_and_exits_3` | a sweep that throws `InvalidInputException` prints its message as the only stderr line and exits with 3 |
+| `Cancelled_call_that_is_not_a_stop_fails_the_worker` | a `TaskCanceledException` from the sweep exits with 3 and does not read as a stop |
 | `Worker_delivers_an_enqueued_task` | with real loops over a scripted sandbox, the task is delivered. The remote has one commit on `agent/<id>` by the configured author, one draft pull request exists, both actions are done, the git directory is gone and the run row is `committed`. The test waits up to 30 seconds |
 | `Stopping_the_worker_returns_a_running_task_to_queued` | stopping the host during a hanging run leaves the task `queued` on attempt 1 and removes every sandbox it started |
 | `Reaper_requeues_a_task_whose_worker_died` | a task claimed by `dead-worker` with an expired lease is reaped, run again and delivered on attempt 2 |

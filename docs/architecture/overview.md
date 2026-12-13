@@ -2,23 +2,89 @@
 
 ## Purpose
 
-This page follows one task through the `run-once` command and links the page of each part. `RunService` in
-`src/Cade.Application/Runs/RunService.cs` runs one task from a prepared input to a saved record. The command line in
-front of it is `src/Cade.Worker`, which composes the modules, reads the task and prints the result. The command runs
-one task file at a time and has no queue. A run ends after the secret scan with the outcome `Committed`, and the push
-and the pull request are outbox actions that `TaskPipeline` writes, see [Task pipeline](task-pipeline.md). The
+CADE is one worker process in front of a Postgres queue. The operator enqueues task files, the worker claims them,
+runs each one in a Docker sandbox through the task pipeline and delivers the result as a pull request. This page shows
+the process, the three commands, the task file and the exit codes, and then follows one run through `RunService` in
+`src/Cade.Application/Runs/RunService.cs`, which runs one task from a prepared input to a saved record. The command line
+and the composition root are in `src/Cade.Worker`. A run ends after the secret scan with the outcome `Committed`, and the
+push and the pull request are outbox actions that `TaskPipeline` writes, see [Task pipeline](task-pipeline.md). The
 projects of the solution and the rules between them are in [Solution](solution.md).
 
 ## How it works
 
-A run has a preparation phase and an execution phase. The line between them is the moment the run id exists.
+```mermaid
+flowchart LR
+    O[Operator] -->|cade enqueue| T[(tasks in Postgres)]
+    O -->|cade retry| T
+    O -->|cade worker| W
+    subgraph W[Worker process]
+        SW[Startup sweep] --> QS[Queue slots]
+        QS --> TP[TaskPipeline]
+        TP --> RS[RunService]
+        RP[Reaper]
+        OB[Outbox loop]
+    end
+    QS -->|claim, transition| T
+    RP -->|take back expired leases| T
+    RS -->|sandbox| D[Docker]
+    OB -->|push, pull request| G[GitHub]
+    OB -->|claim actions| T
+```
+
+The worker is the only long running part. `cade enqueue` and `cade retry` talk to the database and exit. The state of the
+queue lives in Postgres, so a worker that stops or dies loses nothing, see [Task queue](task-queue.md) and
+[Worker](worker.md).
+
+### The commands
+
+| Command | What it does |
+|---|---|
+| `cade worker` | Applies the database migrations, starts the startup sweep, the queue slots, the reaper and the outbox loop, and runs until Ctrl+C or SIGTERM |
+| `cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>]` | Checks the task file, the repository, the base branch and the harness files, and inserts the task. It prints `task <id> (<row id>): queued`, or `task <id> (<row id>): already exists, <state>` when the id is known |
+| `cade retry <task>` | Moves a task from `needs_human` back to `queued` with three more attempts. It prints `task <id>: queued again`, `no task <id>` or `task <id> is <state>, only needs_human can be retried` |
+
+`cade` stands for `dotnet run --project src/Cade.Worker --`. The steps to run each command are in
+[Setup](../operations/setup.md). The command line is `CommandArguments.TryParse` in `src/Cade.Worker/CommandLine`. A
+command that is not one of the three, or an option that is missing, repeated or unknown, prints the usage line and exits
+with 2 before any configuration is read.
+
+### The task file
+
+A task is one markdown file. Its name without `.md` is the task id, which is lowercase words joined by `-`, and its first
+line is the title. Five sections follow, `TaskSpec.Parse` in `src/Cade.Domain/Tasks` reads them, and `TaskFile.Read` checks
+the file name and passes the text on.
+
+| Section | Required | Holds |
+|---|---|---|
+| `## Goal` | yes | What the change is for |
+| `## Acceptance criteria` | yes | What must be true when the task is done |
+| `## Kind` | yes | One of `spec`, `feature`, `fix` and `chore` |
+| `## Parent` | no | The id of the parent task |
+| `## Depends on` | no | One `- <task id>` line for each task that must be merged first |
+
+The priority is not part of the file. It is the `--priority` option of `cade enqueue`, and a higher number is claimed
+first.
+
+### Exit codes
+
+| Exit code | Meaning |
+|---|---|
+| 0 | `worker` was stopped with Ctrl+C or SIGTERM, `enqueue` queued or found the task, `retry` queued it again |
+| 1 | `retry` found no such task, or the task is not in `needs_human` |
+| 2 | The command line is not one of the three commands |
+| 3 | An input check failed, a configuration key is retired or invalid, or the worker could not start. Errors that the operator can fix print one line and no stack trace |
+
+### A run
+
+A run has a preparation phase and an execution phase. The line between them is the moment the run id exists. The
+`running` step of the task pipeline, `ImplementStep`, starts it for each claimed attempt.
 
 ```mermaid
 flowchart TD
-    C[RunOnceCommand] -->|TaskSpec, RepositoryId, BranchName| S[RunService]
+    C[ImplementStep] -->|TaskSpec, RepositoryId, BranchName| S[RunService]
     S --> P[RunPreparation]
     P -->|secrets, instructions, template, harness version, image| S
-    P -. exception, nothing created .-> X[RunCommandAsync returns 3]
+    P -. exception, nothing created .-> X[the pipeline queues the task again]
     S --> R[Run.Start creates the run id]
     R --> L[RunPipeline]
     L --> S1[CreateWorkspaceStep]
@@ -36,12 +102,12 @@ flowchart TD
     F2 --> C
 ```
 
-`RunCommandAsync` validates the arguments and the configuration first. Then `RunOnceCommand` checks the task file, the
-repository and the base branch, and `RunPreparation` checks the rest. Nothing is created before all of them pass. The numbers in the list below are the order of the code.
+`ImplementStep` passes the task, the repository and the base branch of the claimed task to `RunService`, and
+`RunPreparation` checks the rest. Nothing is created before all of them pass. The numbers in the list below are the order
+of the code.
 
-1. `RunOnceCommand` reads the task file with `TaskFile.Read` and parses the repository and the base branch. When the task file
-   and the secrets file are both invalid, the error about the task file is the one reported, because the secrets file
-   is not read until the next step.
+1. `ImplementStep` builds the `RunRequest` from the claimed task. `cade enqueue` read the task file with `TaskFile.Read`
+   and parsed the repository and the base branch when the task was queued, so a run reads no task file.
 2. `RunPreparation.PrepareAsync` loads the secrets file, loads `harness/projects/<project>/CLAUDE.md` and
    `harness/prompts/task.md`, reads the harness version, reads the commit author through `ICommitAuthorSource` and
    asks the sandbox runtime for the image id. A failure here throws and leaves no run id, no run directory and no
@@ -72,8 +138,8 @@ finalizer runs on every path once the run id exists, because it is fixed code an
 ### The parts
 
 **Task file.** A markdown file whose name is the task id and whose first line is the title. It also holds a `## Kind`
-section, and may hold `## Parent` and `## Depends on`, see [Task states](task-states.md). `TaskFile.Read` checks
-all of them before anything is created, and the id check is what keeps the branch name `agent/<id>` safe to use in a refspec.
+section, and may hold `## Parent` and `## Depends on`, see [Task states](task-states.md). `cade enqueue` checks
+all of them through `TaskFile.Read` before anything is inserted, and the id check is what keeps the branch name `agent/<id>` safe to use in a refspec.
 See [Run records](run-records.md).
 
 **Input rules.** The identifiers a run starts from are value objects in `src/Cade.Domain`. `TaskId`, `TaskTitle`,
@@ -152,56 +218,66 @@ there is added as `could not delete the git directory: <message>` and changes no
 
 A failure to delete the workspace of a run that ended with `Committed` or `NoChanges` does not change the outcome.
 `RunFinalizer` keeps the outcome and adds `could not delete the workspace: <message>` to the errors of the record. It
-then archives the leftover workspace like any kept one. The command still exits with 0.
+then archives the leftover workspace like any kept one. The task goes on as usual.
 
-The command exits with 0 for `Committed` and `NoChanges`, with 1 for the other outcomes and with 3 when the record was
-not saved. [Setup](../operations/setup.md) shows the output.
+`TaskPipeline` maps the outcome onto the next state of the task, see [Task pipeline](task-pipeline.md#outcomes).
 
 ### Composition
 
 `src/Cade.Worker/Program.cs` is the composition root and holds no logic. It creates a host with
-`Host.CreateEmptyApplicationBuilder`, calls `AddRunOnceCommand` on the builder and then one extension method on
+`Host.CreateEmptyApplicationBuilder`, calls `AddCommand` on the builder and then one extension method on
 `IServiceCollection` for each module, in this order.
 
 | Extension | Project |
 |---|---|
-| `AddCadeApplication` | `Cade.Application` |
+| `AddCadeApplication`, `AddCadeQueue` | `Cade.Application` |
 | `AddClaudeCodeAgent` | `Cade.Adapters.ClaudeCode` |
 | `AddDockerSandbox` | `Cade.Adapters.Docker` |
-| `AddFileStorage`, `AddGitWorkspaces`, `AddGitHarness` | `Cade.Adapters.Local` |
+| `AddFileStorage`, `AddGitWorkspaces` | `Cade.Adapters.Local` |
+| `AddMirrorLock` | `Cade.Application` |
+| `AddGitHarness` | `Cade.Adapters.Local` |
 | `AddGitHubDelivery` | `Cade.Adapters.GitHub` |
+| `AddPostgres` | `Cade.Adapters.Postgres` |
 
-`RunCommandAsync` then runs the command on the built host. The adapter types are `internal`, so the Worker can reach
-them only through these extensions. Each extension binds and validates its own section of the configuration, see
-[Configuration](../operations/configuration.md).
+`AddCommand` registers `AddWorkerLoops`, the three hosted services of the worker, only for `cade worker`, so `enqueue` and
+`retry` start no loop. `RunCommandAsync` then runs the command on the built host. The adapter types are `internal`, so the
+Worker can reach them only through these extensions. Each extension binds and validates its own section of the
+configuration, see [Configuration](../operations/configuration.md).
 
-The command line lives in `src/Cade.Worker/CommandLine`. `RunOnceArguments.TryParse` checks the arguments before any
+The command line lives in `src/Cade.Worker/CommandLine`. `CommandArguments.TryParse` checks the arguments before any
 configuration is read, so a usage error always wins. `RunCommandAsync` does these steps in order.
 
 1. A usage error prints the usage line and returns 2. A malformed or unreadable `appsettings.json` prints its message
    and returns 3.
-2. A retired configuration key prints its new name and returns 3.
+2. Every retired configuration key prints its new name, one line each, and returns 3.
 3. `IStartupValidator` validates the options before the host starts, so the host has nothing to log. A bad value prints
-   its message and returns 3. `IHost.StartAsync` then lets `ConsoleLifetime` take Ctrl+C, SIGTERM and SIGQUIT.
-4. `RunOnceCommand` runs with the `ApplicationStopping` token as its cancellation token and returns 0, 1 or 3. It
-   returns 3 when the record was not saved.
-5. Any other exception prints its message and returns 3. An exception that is not a `CadeException` is also logged with
+   its message and returns 3, and so does a value that cannot be converted to its type.
+4. For `worker`, `ISchemaMigrator.MigrateAsync` runs before `IHost.StartAsync`, so no hosted service sees a database
+   without its tables. Ctrl+C or SIGTERM during the migration returns 0. `IHost.StartAsync` then lets `ConsoleLifetime`
+   take Ctrl+C, SIGTERM and SIGQUIT.
+5. `WorkerCommand` waits until the host is stopping and returns 0. When `QueueWorkerService` recorded a failed startup
+   sweep in `WorkerFailure`, the command throws it instead, see [Worker](worker.md#failure-modes).
+6. `EnqueueCommand` and `RetryCommand` check their input, apply the migrations and call `ITaskQueue`. They return 0, or
+   1 for a refused retry.
+7. Any other exception prints its message and returns 3. An exception that is not a `CadeException` is also logged with
    its stack trace.
-6. `IHost.StopAsync` runs in a `finally`.
+8. `IHost.StopAsync` runs in a `finally`.
 
 The exit codes are the members of the internal enum `ExitCode`. Logs go to stderr at every level, so stdout holds only
-the `outcome:` and `record:` lines. The levels come from the `Logging` section.
+the lines of `enqueue` and `retry`. The levels come from the `Logging` section, and the console formatter includes the
+log scopes, so a line shows the `RunId` and the `TaskId`.
 
 ## Failure modes
 
 | Situation | Result |
 |---|---|
-| The secrets file, the task file or a harness file is invalid, the git identity is missing, or Docker cannot name the image | `RunService.RunAsync` or `TaskFile.Read` throws, `RunCommandAsync` prints the message on stderr and exits with 3. No container, run id or record exists. |
-| The repository argument is not `<owner>/<name>` or the base branch is empty or has whitespace or control characters | `RepositoryId.Parse` or `BranchName.Parse` throws `InvalidInputException` before anything is created. `RunCommandAsync` prints the message on stderr and exits with 3. No container, run id or record exists. |
-| An option has a bad value, a retired key is set, or `appsettings.json` is malformed or unreadable | The command prints the message on stderr and exits with 3 before the task file is read, see [Configuration](../operations/configuration.md) |
+| The task file does not exist, cannot be read or is invalid, or a harness file for the repository is missing | `cade enqueue` prints one line on stderr and exits with 3. Nothing is inserted, see [Setup](../operations/setup.md#enqueue-a-task) |
+| The repository argument is not `<owner>/<name>` or the base branch is empty or has whitespace or control characters | `RepositoryId.Parse` or `BranchName.Parse` throws `InvalidInputException` before anything is inserted. The command prints the message on stderr and exits with 3 |
+| An option has a bad value, a retired key is set, or `appsettings.json` is malformed or unreadable | The command prints the message on stderr, one line for each retired key, and exits with 3 before it reads the task file, see [Configuration](../operations/configuration.md) |
+| The secrets file is invalid, the git identity is missing, or Docker cannot name the image, at the start of an attempt | `RunPreparation` throws before the run id exists, and `TaskPipeline` queues the task again after 60 seconds, see [Task pipeline](task-pipeline.md#failure-modes). No container, run id or record exists |
 | Any other exception of a step, such as a failed mirror fetch | The record has `OrchestratorError` and the message, with both tokens replaced by `***`. The workspace is archived once it exists. |
-| Ctrl+C, SIGTERM or SIGQUIT while the command runs | `ConsoleLifetime` cancels the `ApplicationStopping` token that `RunOnceCommand` passes to `RunService.RunAsync`. A cancel during the input checks (the image id) reaches `RunCommandAsync`, which exits with 3 and writes no record. Once the run id exists, the record has `Cancelled` with no error text and the command exits with 1. `RunPipeline` checks the token before each step, so no step starts after a cancel. `SandboxSession` removes the container when the agent is running. The mirror fetch and the clone observe the token while data is transferred, and each checks it before it starts. The commit and the secret scan take no token, so a cancel during them takes effect before the next step. A step that has already finished the run keeps its outcome, so a cancel that arrives after the agent exited with `TimedOut`, `AgentFailed`, `NoChanges` or `SecretDetected` changes nothing. The workspace is archived once it exists. |
-| `IRunRecordStore.SaveAsync` throws (for example `IOException` or `UnauthorizedAccessException`) after the run started | `RunFinalizer` catches it and returns a report with no record location and the error `could not save the run record: <message>`. `RunOnceCommand` prints `outcome:` and `record: not saved` and exits with 3, although a container may have run. `record.json` is missing, so check `<DataRoot>/runs/<runId>/` |
+| Ctrl+C, SIGTERM or SIGQUIT while the worker runs | `ConsoleLifetime` cancels the `ApplicationStopping` token, which stops every slot. The attempt is cancelled through the token of its lease keeper, `RunPipeline` checks it before each step, and `SandboxSession` removes the container when the agent is running. The mirror fetch and the clone observe the token while data is transferred, and each checks it before it starts. The commit and the secret scan take no token, so a cancel during them takes effect before the next step. A step that has already finished the run keeps its outcome, so a cancel that arrives after the agent exited with `TimedOut`, `AgentFailed`, `NoChanges` or `SecretDetected` changes nothing. A cancelled run has the outcome `Cancelled` with no error text, its workspace is archived and the task returns to `queued`, see [Worker](worker.md#slots-and-leases) |
+| `IRunRecordStore.SaveAsync` throws (for example `IOException` or `UnauthorizedAccessException`) after the run started | `RunFinalizer` catches it and returns a report with no record location and the error `could not save the run record: <message>`. The task goes to `needs_human` with that reason, although a container may have run. `record.json` is missing, so check `<DataRoot>/runs/<runId>/` |
 
 ## Tests
 
@@ -210,7 +286,7 @@ name is a sentence about a run, and each body sets the world up, runs one task a
 the real `RunService`, the real Local adapters and a `ScriptedSandboxRuntime`, so they need no Docker. The driver is
 `RunScenario`, see [Testing](testing.md). `RunScenarioDockerTests` runs four of the same cases against the image
 `cade/fake-claude:test` and carries `[Trait("Category", "Docker")]`. A run pushes nothing and opens no pull request, and
-`FakeRepositoryHost` stands in for GitHub.
+`FakeRepositoryHost` stands in for GitHub. The command line has its own tests, see [Testing](testing.md).
 `RunPreparationTests` uses `SpyRuntime`, which throws when a container is started.
 
 | Test | What it proves |

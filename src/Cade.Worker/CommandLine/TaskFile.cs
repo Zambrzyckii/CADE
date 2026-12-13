@@ -18,6 +18,22 @@ public static class TaskFile
                 $"{source} is invalid, the file name '{fileName}' must be lowercase words joined by '-' and end with {Extension}.");
         }
 
-        return TaskSpec.Parse(id, File.ReadAllText(path), source);
+        return TaskSpec.Parse(id, ReadText(path, source), source);
+    }
+
+    private static string ReadText(string path, string source)
+    {
+        try
+        {
+            return File.ReadAllText(path);
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new InvalidInputException($"{source} does not exist.", exception);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidInputException($"{source} cannot be read: {exception.Message.TrimEnd('.')}.", exception);
+        }
     }
 }

@@ -48,6 +48,17 @@ public sealed class SecretsFileStoreTests : IDisposable
     }
 
     [Fact]
+    public void Unreadable_secrets_file_is_invalid_input()
+    {
+        var path = Write("CLAUDE_CODE_OAUTH_TOKEN=a\nCADE_GITHUB_TOKEN=b\n", UnixFileMode.None);
+
+        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Load());
+
+        Assert.StartsWith($"Secrets file '{path}' cannot be read: ", ex.Message);
+        Assert.DoesNotContain("..", ex.Message);
+    }
+
+    [Fact]
     public void Missing_file_names_the_path()
     {
         var path = Path.Combine(_dir.Path, "absent.env");

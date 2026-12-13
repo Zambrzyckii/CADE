@@ -9,6 +9,7 @@ public static class WorkerServiceCollectionExtensions
 
     public static IServiceCollection AddWorkerLoops(this IServiceCollection services)
     {
+        services.AddSingleton<WorkerFailure>();
         services.AddHostedService<QueueWorkerService>();
         services.AddHostedService<ReaperService>();
         services.AddHostedService<OutboxService>();

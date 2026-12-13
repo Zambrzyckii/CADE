@@ -2,6 +2,7 @@ using System.Globalization;
 using Cade.Adapters.Docker;
 using Cade.Application.Ports;
 using Cade.Application.Sandbox;
+using Cade.Domain.Errors;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
@@ -201,16 +202,16 @@ public sealed class DockerSandboxRuntimeTests
     }
 
     [Fact]
-    public async Task Resolve_of_a_missing_image_throws_the_docker_exception()
+    public async Task Image_that_was_never_built_is_invalid_input()
     {
         DockerTestEnvironment.Require();
         using var docker = new DockerClientBuilder().Build();
         var runtime = NewRuntime(docker);
 
-        await Assert.ThrowsAsync<DockerImageNotFoundException>(
-            () => runtime.ResolveImageAsync(ImageReference.Parse("cade/missing:none"), CancellationToken.None));
+        var error = await Assert.ThrowsAsync<InvalidInputException>(
+            () => runtime.ResolveImageAsync(ImageReference.Parse("cade/never-built:0"), CancellationToken.None));
 
-        await Assert.ThrowsAsync<DockerImageNotFoundException>(() => docker.Images.InspectImageAsync("cade/missing:none", TestContext.Current.CancellationToken));
+        Assert.Equal("Sandbox image 'cade/never-built:0' is not built. Run scripts/build-sandbox-image.sh.", error.Message);
     }
 
     private static DockerSandboxRuntime NewRuntime(IDockerClient docker, string network = DockerTestEnvironment.SandboxNetwork) =>

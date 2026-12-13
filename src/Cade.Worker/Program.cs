@@ -2,21 +2,25 @@ using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local;
+using Cade.Adapters.Postgres;
 using Cade.Application;
 using Cade.Worker.CommandLine;
 using Microsoft.Extensions.Hosting;
 
 var builder = Host.CreateEmptyApplicationBuilder(
     new HostApplicationBuilderSettings { ContentRootPath = AppContext.BaseDirectory });
-builder.AddRunOnceCommand(args);
+builder.AddCommand(args);
 builder.Services
     .AddCadeApplication(builder.Configuration)
+    .AddCadeQueue(builder.Configuration)
     .AddClaudeCodeAgent()
     .AddDockerSandbox(builder.Configuration)
     .AddFileStorage(builder.Configuration)
     .AddGitWorkspaces()
+    .AddMirrorLock()
     .AddGitHarness(builder.Configuration)
-    .AddGitHubDelivery(builder.Configuration);
+    .AddGitHubDelivery(builder.Configuration)
+    .AddPostgres(builder.Configuration);
 
 using var host = builder.Build();
 return await host.RunCommandAsync();

@@ -205,8 +205,8 @@ sandbox and holds the message with every secret replaced by `***`. After a timeo
 the failure, so a removal failure is thrown then. A container whose creation was still in flight at the daemon when the
 removal arrived is not covered, and the name `cade-run-<RunId>` then shows it in `docker ps -a`.
 
-`RunOnceCommand` passes the `ApplicationStopping` token of the host, which `ConsoleLifetime` cancels on Ctrl+C,
-SIGTERM and SIGQUIT. The handlers of `ConsoleLifetime` keep the process alive, so the `finally` block above runs, the container is
+The slots of the worker give the run the token of their lease keeper, which follows the `ApplicationStopping` token of the
+host, and `ConsoleLifetime` cancels that token on Ctrl+C, SIGTERM and SIGQUIT. The handlers of `ConsoleLifetime` keep the process alive, so the `finally` block above runs, the container is
 removed, `RunService` ends the run with `Cancelled` and `RunFinalizer` writes the record. The host stops its
 handlers when it is disposed, so a late signal never breaks the process.
 
