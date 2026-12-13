@@ -2,12 +2,13 @@ using Cade.Application.Ports;
 using Cade.Application.Runs;
 using Cade.Application.Verification;
 using Cade.Domain.Errors;
+using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks;
 
-public sealed class ReviewingStep(RunService runs, IHarness harness, IHandoffStore handoffs, IRunResultStore results) : ITaskStep
+public sealed class ReviewingStep(RunService runs, IHarness harness, IHandoffStore handoffs, IRunResultStore results, ISecretStore secrets) : ITaskStep
 {
     public TaskState Handles => TaskState.Reviewing;
 
@@ -41,13 +42,25 @@ public sealed class ReviewingStep(RunService runs, IHarness harness, IHandoffSto
             return failure;
         }
 
-        var verdict = report.Record.Agent?.Verdict
-            ?? throw new InvalidOperationException($"The review run {report.Record.Identity.Run} finished without a verdict.");
+        var verdict = Redact(report.Record.Agent?.Verdict
+            ?? throw new InvalidOperationException($"The review run {report.Record.Identity.Run} finished without a verdict."));
         await results.SaveVerdictAsync(report.Record.Identity.Run, commit, verdict, ct);
 
         attempt.Verdict = verdict;
         var decision = FixPolicy.AfterReview(verdict, attempt.FixRounds);
         attempt.FixBrief = decision.Brief;
         return decision.Result;
+    }
+
+    // The reviewer runs in a sandbox that holds the Claude token and its text is agent influenced, so the verdict is
+    // redacted whole before it is stored, before FixPolicy cuts a reason and before a brief is built from it.
+    private ReviewVerdict Redact(ReviewVerdict verdict)
+    {
+        var redact = SecretRedaction.For(secrets, SecretRedaction.WithheldReason);
+        return ReviewVerdict.Create(
+            verdict.Decision,
+            [.. verdict.Reasons.Select(redact)],
+            verdict.Recommendation,
+            [.. verdict.Findings.Select(finding => new ReviewFinding(redact(finding.Text), finding.Path is null ? null : redact(finding.Path)))]);
     }
 }

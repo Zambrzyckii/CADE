@@ -58,6 +58,8 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 
     public string? HangingSidecar { get; init; }
 
+    public string? LeakedSecret { get; set; }
+
     public Task FirstLineSent => _firstLineSent.Task;
 
     public Task<SandboxImage> ResolveImageAsync(ImageReference image, CancellationToken ct) =>
@@ -257,17 +259,18 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         {
             "fail" => 1L,
             "success" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test" => 0L,
-            "review-approve" or "review-changes" or "review-none" => 0L,
+            "review-approve" or "review-changes" or "review-none" or "review-leak" => 0L,
             _ => 2L,
         };
 
-    private static IEnumerable<OutputLine> Output(string scenario) =>
+    private IEnumerable<OutputLine> Output(string scenario) =>
         scenario switch
         {
             "success" or "nochange" or "leak" or "fix-success" or "two-files" or "delete-test" => Lines("success.jsonl"),
             "hang" => Lines("success.jsonl").Take(1),
             "fail" => Lines("failure.jsonl"),
             "review-approve" or "review-changes" or "review-none" => Lines(scenario + ".jsonl"),
+            "review-leak" => LeakingReview(),
             _ => [new OutputLine(OutputChannel.StdErr, $"unknown scenario: {scenario}")],
         };
 
@@ -294,6 +297,18 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             File.WriteAllText(Path.Combine(spec.Handoff.Value, "handoff.md"), text);
         }
     }
+
+    // The recording of review-changes with a first reason of 190 characters and a space, followed by LeakedSecret, so the
+    // secret crosses character 200 of the reason.
+    private IEnumerable<OutputLine> LeakingReview() =>
+        Lines("review-changes.jsonl").Select(
+            line => line with
+            {
+                Text = line.Text.Replace(
+                    "Add the missing test for the empty list",
+                    new string('x', 190) + " " + LeakedSecret,
+                    StringComparison.Ordinal),
+            });
 
     private static IEnumerable<OutputLine> Lines(string file) =>
         File.ReadLines(Path.Combine(RepositoryRoot.Path, "tests", "Cade.Tests", "FakeClaude", file))

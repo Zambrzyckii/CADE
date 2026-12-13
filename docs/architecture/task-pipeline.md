@@ -26,7 +26,11 @@ flowchart TD
     R -. NoChanges, AgentFailed, TimedOut, SecretDetected, error after the agent .-> H[needs_human]
     V -. no rounds left, size rung failed again after the size round, error .-> H
     W -. no rounds left, no verdict, error .-> H
-    R -. error before the agent, Cancelled .-> Q[queued, or needs_human at the attempt limit]
+    R -. error before the agent .-> Q[queued, or needs_human at the attempt limit]
+    R -. stop .-> S[queued, no attempt spent]
+    V -. stop .-> S
+    W -. stop .-> S
+    F -. stop .-> S
     P -. LeaseLostException .-> N[returns null, nothing more is written]
 ```
 
@@ -113,7 +117,7 @@ only after `RunService` returned for the run that wrote it, see [Harness](harnes
 | Step | Order of work |
 |---|---|
 | `VerifyingStep` | reads `verifiers.json` and `sidecars.json`, compares the base and head commits with `IWorkspaceGit.Compare`, reads the pending scenarios file at both commits when the project has a `specification`, counts the verifier run, runs `VerifierRunner`, evaluates `VerificationLadder`, stores the report on the head run with `IRunResultStore.SaveVerificationAsync`, keeps `Changes` and `Verification` on the attempt and applies `FixPolicy.AfterVerification` |
-| `ReviewingStep` | counts the review, builds `ReviewDiff.Build` from `Changes` and the ignored globs of the size limit, reads the handoff of the head run, runs `RunService` with a review request, stores the verdict with `IRunResultStore.SaveVerdictAsync`, keeps it on the attempt and applies `FixPolicy.AfterReview` |
+| `ReviewingStep` | counts the review, builds `ReviewDiff.Build` from `Changes` and the ignored globs of the size limit, reads the handoff of the head run, runs `RunService` with a review request, redacts the verdict with `ISecretStore` (reasons, finding texts and paths), stores it with `IRunResultStore.SaveVerdictAsync`, keeps it on the attempt and applies `FixPolicy.AfterReview` |
 | `FixingStep` | counts the fix round, reads the handoff of the head run, runs `RunService` with a fix request that holds the head workspace, the head commit and the brief, adds the committed report to `Fixes`, releases the git directory of the superseded head and clears the brief |
 
 `FollowUpOutcomes.FailureOf(report, label)` wins in the review and fix steps. The label is `review <n>` or `fix round <n>`.
@@ -247,8 +251,8 @@ shuts down or when the keeper finds the lease lost.
 | A step throws after the agent started, such as a verifier infrastructure error or an unparseable pending scenarios file at the base commit | the task goes to `needs_human` with `orchestrator error: <message>` through a fenced transition, and no fix round is spent |
 | The change fails a rung | up to two fix rounds, then `needs_human` with the failure report in the reason, see the fix policy above |
 | The reviewer returns no verdict | `needs_human` with `review <n> failed (...)` and no fix round |
-| The message of an exception or the reason of a step result holds a secret value | `TaskPipeline` replaces every secret of `ISecretStore.Load` with `***` before it writes the reason or logs it. A reason of the review or fix steps can hold text that the agent influenced, such as the first reason of the reviewer |
-| The secrets cannot be loaded to redact a message | the reason of an exception holds only its type name, and the reason of a step result is replaced by `reason withheld because the secrets could not be loaded`, so no unredacted text reaches the database |
+| The message of an exception or the reason of a step result holds a secret value | `TaskPipeline` replaces every secret of `ISecretStore.Load` with `***` before it writes the reason or logs it. A reason of the review or fix steps can hold text that the agent influenced, such as the first reason of the reviewer. `ReviewingStep` redacts the whole verdict first, because `FixPolicy` cuts a reason to 200 characters and a cut can leave a prefix of a secret that no later redaction finds |
+| The secrets cannot be loaded to redact a message | the reason of an exception holds only its type name, and the reason of a step result is replaced by `reason withheld because the secrets could not be loaded`, so no unredacted text reaches the database. `ReviewingStep` replaces every reason, finding text and finding path of the verdict the same way. The reason `attempt cancelled` of a stop is a constant and is written as it is |
 | `RunFinalizer` cannot save the run record | the report has no record location and the task goes to `needs_human` with `could not save the run record: <message>`. The git directory is released, and no action is written |
 | The preparation of the run throws, for example `InvalidInputException` for a missing harness file | the task is requeued after 60 seconds with the redacted message, and no sandbox starts and no run directory exists |
 | The task has a leased state with no registered step | `InvalidOperationException`, handled like any other step error |
@@ -272,6 +276,10 @@ shuts down or when the keeper finds the lease lost.
 | `Integrity_rules_are_recorded_but_do_not_block` | a deleted test file still delivers, the body and the stored report name both fired rules |
 | `Fix_run_that_cannot_save_its_record_leaves_no_git_directory` | a fix run that commits but whose record save fails gives `could not save the run record: disk full` and no git directory is left |
 | `Reason_from_a_follow_up_step_is_redacted_before_it_is_stored` | a step result whose reason holds the GitHub token is stored with `***` |
+| `Reviewer_reason_with_a_token_at_the_cut_is_redacted_before_it_is_cut_and_stored` | a reviewer reason with the GitHub token across character 200 leaves no prefix of 8 characters in the task reason, the stored verdicts or the fix prompts |
+| `Step_reason_is_withheld_when_the_secrets_cannot_be_loaded` | a secret store that throws gives the reason `reason withheld because the secrets could not be loaded` |
+| `Stop_keeps_its_reason_when_the_secrets_cannot_be_loaded` | a stop with a secret store that throws still stores `attempt cancelled` |
+| `Stop_thrown_by_a_step_spends_no_attempt` | a step that cancels the token and throws `OperationCanceledException` queues the task with `max_attempt` 4 through the handler of the pipeline |
 | `Missing_verdict_ends_in_needs_human_without_a_fix_round` | a review run with no verdict gives `review 1 failed` and no fix run row |
 | `Verifier_infrastructure_error_ends_in_needs_human` | a runtime that throws when a check starts gives `orchestrator error` and no outbox row |
 | `Agent_without_changes_ends_in_needs_human` | `agent made no changes`, no action, and no folder, git directory or archive |

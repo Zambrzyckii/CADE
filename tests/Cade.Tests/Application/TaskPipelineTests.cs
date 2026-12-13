@@ -5,6 +5,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Tasks;
 using Cade.Domain.Runs;
+using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using LibGit2Sharp;
 using Microsoft.Extensions.DependencyInjection;
@@ -564,6 +565,97 @@ public sealed class TaskPipelineTests
             "reviewer requested changes after 2 fix rounds: rotate ***", await fixture.Scalar<string>("select status_reason from tasks"));
     }
 
+    [Fact]
+    public async Task Reviewer_reason_with_a_token_at_the_cut_is_redacted_before_it_is_cut_and_stored()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Then("review-leak");
+        scenario.Sandbox.LeakedSecret = RunScenario.GitHubToken;
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-leak");
+        var prefix = RunScenario.GitHubToken[..8];
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        var reason = await fixture.Scalar<string>("select status_reason from tasks");
+        Assert.StartsWith("reviewer requested changes after 2 fix rounds: ", reason);
+        Assert.Contains("***", reason);
+        Assert.DoesNotContain(prefix, reason);
+        var verdicts = await fixture.Scalar<string>("select string_agg((result->'verdict')::text, ' ') from runs where kind = 'review'");
+        Assert.Contains("***", verdicts);
+        Assert.DoesNotContain(prefix, verdicts);
+        foreach (var fixSpec in scenario.Sandbox.StartedSpecs.Where(spec => spec.Name.Value.Contains("-fix-", StringComparison.Ordinal)))
+        {
+            Assert.DoesNotContain(prefix, string.Join('\n', fixSpec.Command.Arguments));
+        }
+    }
+
+    [Fact]
+    public async Task Stop_thrown_by_a_step_spends_no_attempt()
+    {
+        using var stop = new CancellationTokenSource();
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess().AgentEditsTheReadme(),
+            services =>
+            {
+                services.RemoveAll<ITaskStep>();
+                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
+                services.AddSingleton<ITaskStep>(new StoppingStep(TaskState.Verifying, stop));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-stop-thrown");
+
+        var state = await fixture.Pipeline.RunAsync(claim, stop.Token);
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(4, await fixture.Scalar<int>("select max_attempt from tasks"));
+        Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Step_reason_is_withheld_when_the_secrets_cannot_be_loaded()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess(),
+            services =>
+            {
+                services.RemoveAll<ITaskStep>();
+                services.AddSingleton<ITaskStep>(new ResultStep(TaskState.Running, TaskStepResult.To(TaskState.NeedsHuman, "any reason")));
+                services.RemoveAll<ISecretStore>();
+                services.AddSingleton<ISecretStore>(new UnreadableSecretStore());
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-withheld");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            "reason withheld because the secrets could not be loaded", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Stop_keeps_its_reason_when_the_secrets_cannot_be_loaded()
+    {
+        using var stop = new CancellationTokenSource();
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess(),
+            services =>
+            {
+                services.RemoveAll<ITaskStep>();
+                services.AddSingleton<ITaskStep>(new ResultStep(TaskState.Running, TaskStepResult.Cancelled, stop));
+                services.RemoveAll<ISecretStore>();
+                services.AddSingleton<ISecretStore>(new UnreadableSecretStore());
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-stop-unreadable");
+
+        var state = await fixture.Pipeline.RunAsync(claim, stop.Token);
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal(4, await fixture.Scalar<int>("select max_attempt from tasks"));
+        Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
     private sealed class CancellingAfterSaveStore(IRunRecordStore inner, CancellationTokenSource stop) : IRunRecordStore
     {
         public async Task<string> SaveAsync(RunRecord record, CancellationToken ct)
@@ -609,5 +701,21 @@ public sealed class TaskPipelineTests
             stop?.Cancel();
             return Task.FromResult(result);
         }
+    }
+
+    private sealed class StoppingStep(TaskState handles, CancellationTokenSource stop) : ITaskStep
+    {
+        public TaskState Handles => handles;
+
+        public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+        {
+            await stop.CancelAsync();
+            throw new OperationCanceledException(stop.Token);
+        }
+    }
+
+    private sealed class UnreadableSecretStore : ISecretStore
+    {
+        public SecretSet Load() => throw new IOException("secrets file is gone");
     }
 }

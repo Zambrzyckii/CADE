@@ -290,11 +290,13 @@ is a copy of the one in `Program.cs`, so a new module needs a line in both.
 | `Services` | The service provider. It publishes the seed repository and builds the provider once, and in Docker it checks the image and the proxy container first |
 | `GitDirectoryOf(run)`, `RunDirectoryOf(run)`, `WorkspaceStateOf(run)` | The path of the git directory and of the run directory of a run id, and whether its workspace is deleted, archived or still on disk |
 | `WithRuntime`, `WithSecrets`, `ForRepository`, `GitIdentityIsMissing`, `WithHarnessFile` | Used by `RunPreparationTests` to swap in `SpyRuntime`, write another secrets file, ask for another repository, make the commit author source throw `InvalidInputException` with the given message or commit another content for a file of the harness repository |
-| `WithVerifiers(json)` | Commits another `verifiers.json` for the sample project. Only `TaskPipelineTests` use it, through `PipelineFixture`. The source repository of every scenario also holds `tests/a.test` with the line `Assert.True(x)`, which the scenario `delete-test` removes |
+| `WithVerifiers(json)` | Commits another `verifiers.json` for the sample project. Only `TaskPipelineTests` use it, through `PipelineFixture` |
 | `Host`, `Sandbox`, `Remote` | `FakeRepositoryHost`, the `ScriptedSandboxRuntime` (`null` in Docker) and the bare remote |
 | `SavedRecord`, `SavedRecordLocation` | The `RunRecord` and the path that `IRunRecordStore.SaveAsync` received and returned |
 | `RunAsync(request)`, `FixRequest(head, failure, handoff, sequence)`, `ReviewRequest(commit, diff, handoff, sequence)` | `RunAsync` runs any `RunRequest` through the same services. `RunTaskAsync` is `RunAsync` of an implement request. The other two build a fix request that continues from the workspace and commit of an earlier `ScenarioResult`, and a review request |
 | `ScenarioResult` | The `RunReport`, the outcome, the record as read back from `record.json`, a `WorkspaceState` of `Deleted`, `Archived` or `StillOnDisk`, and whether the remote has `agent/<task id>` |
+
+The source repository of every scenario also holds `tests/a.test` with the line `Assert.True(x)`, which the scenario `delete-test` removes.
 
 `ScriptedSandboxRuntime(scenario)` plays the scenarios of `FakeClaude/fake-claude.sh` without a container. `Then(scenario)`
 queues another one. Agent sandboxes take the queued scenarios in order and the last one repeats. A sandbox whose command holds
@@ -302,7 +304,8 @@ queues another one. Agent sandboxes take the queued scenarios in order and the l
 pipeline with the default scenario gets an approving verdict. The scenarios `fix-success` (appends a line with a counter
 to `fix-change.txt` and writes a handoff, so every round changes the tree), `two-files` (writes `a.txt` and `b.txt`) and
 `delete-test` (deletes `tests/a.test`) exist only here, and `review-approve`, `review-changes` and `review-none` print the
-file of the same name. Only a review scenario runs without a workspace. An agent scenario whose spec has no workspace throws `InvalidOperationException`. An agent scenario writes
+file of the same name. The scenario `review-leak` prints `review-changes.jsonl` with a first reason of 190 characters, a space
+and the text of the property `LeakedSecret`, so a secret crosses character 200 of the reason. Only a review scenario runs without a workspace. An agent scenario whose spec has no workspace throws `InvalidOperationException`. An agent scenario writes
 the same files into the workspace of the spec, `fake-change.txt` for `success` and `leak.txt` with the Claude token
 from the command environment for `leak`, and it yields the lines of `FakeClaude/success.jsonl` or `failure.jsonl`,
 which it reads through `RepositoryRoot`. It returns exit code 0, or 1 for `fail`. For `hang` it yields the first line,
