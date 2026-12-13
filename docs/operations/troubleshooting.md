@@ -128,9 +128,9 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 ### libgit2 rejects a path as the remote of a fetch
 
 - Symptom: `Commands.Fetch` documents a remote name or URL, but it rejects a filesystem path as a name.
-- Fix: `BranchPusher` adds a remote named `workspace` that points at the workspace in a temporary bare repository and
-  fetches from that name (`src/Cade.Adapters.Local/WorkspaceGit/BranchPusher.cs`). The push never goes through the workspace's
-  own repository. See [Git delivery](../architecture/git-delivery.md).
+- Fix: `OwnedGitDirectory.Create` adds a temporary remote named `mirror` that points at `file://<mirror>` in the
+  orchestrator's git directory and fetches from that name (`src/Cade.Adapters.Local/WorkspaceGit/OwnedGitDirectory.cs`).
+  The push never goes through the workspace's own repository. See [Git delivery](../architecture/git-delivery.md).
 
 ### libgit2 cannot push to a non-bare repository
 
@@ -139,28 +139,28 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   (`tests/Cade.Tests/Support/RunScenario.cs`), pushes the seed repository's `main` into it and gives its path to
   `FakeRepositoryHost`, which returns it as the clone URL and the push target.
 
-### The verified opening accepted a `.git` that points to another repository
+### A check of the agent's `.git` could miss a way to redirect git
 
-- Symptom: found in review. A `.git/commondir` file naming another repository, or a `.git/objects` link to another
-  repository's objects, was accepted.
-- Fix: `WorkspaceGitVerifier.Verify` also rejects any `commondir` entry and any symbolic link anywhere under the
-  workspace's `.git` (`src/Cade.Adapters.Local/WorkspaceGit/WorkspaceGitVerifier.cs`). The rows `commondir` and
-  `symlink_inside_git` of `Every_member_rejects_an_untrusted_git_directory` cover them.
-  Stage 1 may replace these checks.
+- Symptom: found in review. A list of checks on the workspace's `.git` accepted a `.git/commondir` file naming another
+  repository and a `.git/objects` link to another repository's objects, and each new check left room for the next
+  trick.
+- Fix: nothing opens the workspace's `.git` any more. `OwnedGitDirectory` opens the orchestrator's own git directory
+  `<DataRoot>/gitdirs/<runId>.git`, and the commit takes only the files of the workspace, with every `.git` path and every
+  nested repository left out (`src/Cade.Adapters.Local/WorkspaceGit/WorkspaceCommitter.cs`). The six violations of
+  `Agent_git_tampering_never_reaches_the_commit_or_the_push` leave the commit, the scan and the push unchanged.
 
-### Git in a kept workspace runs the agent's configuration
+### Git in an archived workspace runs the agent's configuration
 
 - Symptom: none yet, and the point is to keep it that way. A failed run keeps its workspace, and the agent wrote the
-  `.git/config` there. A `git status`, a git-aware shell prompt or an IDE opened in that directory would run its
+  `.git/config` there. A `git status`, a git-aware shell prompt or an IDE opened in an extracted copy would run its
   `core.fsmonitor`, `core.pager` or a hook as you, where the secrets file is readable.
-- Fix: `RunFinalizer` calls `IWorkspaceStore.Retain` for every kept workspace, which renames the top-level `.git` entry
-  (a directory, a file or a symlink, and it never follows a link) to `.git.untrusted`. That removes only the most
-  obvious trigger. The agent can plant a bare repository layout (`HEAD`, `objects/`, `refs/`, `config`) at the
-  workspace root or in any folder, and host git reads its config. The protection is the rule never to run git or
-  open a git-aware tool anywhere in a kept workspace, and to delete the workspace after you looked at it. If the
-  rename fails, the outcome stays, the message is added to `error` of `record.json` and `RunOnceCommand` prints a warning
-  on stderr with the workspace path. Tests `Failed_agent_keeps_workspace_and_records_AgentFailed`,
-  `Commit_with_a_secret_is_not_pushed` and the `HideAgentGit_*` tests.
+- Fix: `RunFinalizer` calls `IWorkspaceStore.Retain` for every kept workspace. It writes the folder to
+  `<DataRoot>/kept/<runId>.tar` without following links and deletes the folder, so nothing sits on disk where a tool could
+  discover it. The rule is never to run git or open a git-aware tool in an extracted archive, and to delete the
+  extracted copy after you looked at it. If the archive fails, the outcome stays, the folder stays, the message is added
+  to `error` of `record.json` as `could not archive the workspace: <message>`, and the folder must be treated the same
+  way. Tests `Failed_agent_keeps_workspace_and_records_AgentFailed`, `Commit_with_a_secret_is_not_pushed` and the
+  `Retain_*` and `Archive_*` tests.
 
 ### An agent-written `MERGE_HEAD` adds a second parent to the commit
 
@@ -168,7 +168,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   forged parent.
 - Fix: `WorkspaceCommitter` builds the tree from the index and the commit with
   `repo.ObjectDatabase.CreateCommit(..., [baseCommit], ...)` (`WorkspaceCommitter.CommitAll`), so
-  the only parent is the base commit. Test `Merge_head_written_by_the_agent_adds_no_parent`.
+  the only parent is the base commit, and it reads no state from the agent's `.git`. Test
+  `Agent_merge_state_adds_no_parent`.
 
 ### A push rejected by the remote returns normally
 
@@ -185,18 +186,16 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   one and the pusher is never asked to push it. Test `Non_agent_branches_are_rejected`
   (`tests/Cade.Tests/Domain/AgentBranchTests.cs`).
 
-### The run ends with an untrusted workspace message
+### The run ends with an untrusted workspace or git entry message
 
-- Symptom: the outcome is `OrchestratorError` and `Error` of `record.json` holds one of these messages. `'<path>' is not
-  a real directory.`, `The workspace repository declares alternate object stores.`, `The workspace repository names a
-  common directory.`, `'<path>' is a symbolic link inside the workspace's .git.` or `The workspace repository does not
-  resolve to its own directory.`
-- Cause: the agent changed the workspace's `.git`, and `VerifiedWorkspaceRepository.Open` threw
-  `UntrustedWorkspaceException`. The last message also appears when `core.worktree` points elsewhere. Nothing was
+- Symptom: the outcome is `OrchestratorError` and `Error` of `record.json` holds one of these messages. `'<path>' is
+  not a direct child of '<DataRoot>/workspaces'.` or `The index holds the git entry '<path>', so no commit is made.`
+- Cause: the first message means a workspace location was not a folder directly under `<DataRoot>/workspaces/`, and
+  `StorageLayout.GitDirFor` threw `UntrustedWorkspaceException`. The second means the base commit holds a gitlink, which
+  is a submodule, or a path with a `.git` segment, and `WorkspaceCommitter` refused to commit on top of it. Nothing was
   committed, scanned or pushed.
-- Fix: none is needed for the run, because refusing is the intended result. The workspace is kept with `.git` renamed
-  to `.git.untrusted`. Read its files without running git and delete it afterwards. See
-  [Git delivery](../architecture/git-delivery.md).
+- Fix: for the first, find why the location differs from `StorageLayout.WorkspaceFor(run)`. For the second, the
+  repository needs a base commit without submodules. See [Git delivery](../architecture/git-delivery.md).
 
 ### The run ends with a rejected push message
 
@@ -204,7 +203,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   followed by each refused reference and the remote's message.
 - Cause: the remote refused the ref and `BranchPusher` threw `PushRejectedException`. One cause is a
   `refs/heads/agent/<task id>.lock` file in the remote. The pull request was not requested.
-- Fix: remove the cause on the remote and run the task again. A rerun force pushes the same branch. The workspace is kept.
+- Fix: remove the cause on the remote and run the task again. A rerun force pushes the same branch. The workspace is archived under `<DataRoot>/kept/`.
 
 ### The run ends with a secret found message
 
@@ -213,14 +212,14 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   was pushed and no pull request exists.
 - Cause: `ScanCommitStep` found the value of a loaded secret, or the text `sk-ant-`, in the content or in a path of
   the single commit the worker made from the workspace.
-- Fix: none is needed for the run, because refusing is the intended result. The workspace is kept with `.git` renamed
-  to `.git.untrusted`. Read its files without running git, find what made the agent write the value, and run the task
-  again. The record names the label and never the value.
+- Fix: none is needed for the run, because refusing is the intended result. The workspace is archived to
+  `<DataRoot>/kept/<runId>.tar`. Read its files without running git, find what made the agent write the value, and run
+  the task again. The record names the label and never the value.
 
 ### The run ends with Cancelled
 
 - Symptom: the outcome is `Cancelled`, the command exits with 1 and `error` of `record.json` is `null`. The container
-  `cade-run-<runId>` is gone and the workspace is kept with `.git` renamed to `.git.untrusted`.
+  `cade-run-<runId>` is gone and the workspace is archived to `<DataRoot>/kept/<runId>.tar`.
 - Cause: Ctrl+C, SIGTERM or SIGQUIT reached the worker, and `ConsoleLifetime` cancelled the token of the run. No step
   starts after the cancel, and the agent stops. The mirror fetch, the clone and the push observe the cancel while
   data is transferred, and each checks it before it starts. A cancel that arrives while the command still checks its
@@ -240,8 +239,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   data root is writable. The workspace is gone after a pull request, because `RunFinalizer` deletes it before
   `IRunRecordStore.SaveAsync` runs, unless the delete failed. `transcript.jsonl` and `stderr.log` were written during
   the run, so `<DataRoot>/runs/<runId>/` may still hold them. Only a run that kept its workspace (`AgentFailed`,
-  `TimedOut`, `OrchestratorError`, `SecretDetected` or `Cancelled`, or a run whose delete failed) has a directory left in
-  `<DataRoot>/workspaces/<runId>/`. The exit codes are in [Setup](setup.md#run-one-task).
+  `TimedOut`, `OrchestratorError`, `SecretDetected` or `Cancelled`, or a run whose delete failed) has an archive in
+  `<DataRoot>/kept/<runId>.tar`. The exit codes are in [Setup](setup.md#run-one-task).
 
 ## Configuration and tests
 

@@ -31,7 +31,7 @@ flowchart TD
     S4 -. SecretDetected .-> F
     S6 -->|PullRequestOpened| F[RunFinalizer]
     L -. a cancel becomes Cancelled, any other exception OrchestratorError .-> F
-    F --> F1[retain or discard the workspace]
+    F --> F1[archive or discard the workspace, delete the git directory]
     F1 --> F2[save the record with a token that cannot cancel]
     F2 --> C
 ```
@@ -52,9 +52,9 @@ repository and the base branch, and `RunPreparation` checks the rest. Nothing is
    finishes the run. Each step records its facts
    on the `Run` and returns `StepResult.Continue` or `StepResult.Finish(outcome)`. The order is written in one place,
    `AddCadeApplication`. A list of steps that ends without an outcome is a bug and throws `InvalidOperationException`.
-5. `RunFinalizer` keeps or deletes the workspace, redacts the errors, saves the record as `record.json` through
-   `IRunRecordStore` and returns a `RunReport` with the outcome, the pull request, the path of the record and the
-   retained workspace.
+5. `RunFinalizer` archives or deletes the workspace, deletes the git directory, redacts the errors, saves the record as
+   `record.json` through `IRunRecordStore` and returns a `RunReport` with the outcome, the pull request, the path of the
+   record and the archived workspace.
 
 | Step | Ports it uses | Ends the run with |
 |---|---|---|
@@ -105,8 +105,8 @@ environment, the GitHub token is used by the orchestrator only. See [Configurati
 [Setup](../operations/setup.md).
 
 **Mirror and workspace.** `GitWorkspaceStore` implements the port `IWorkspaceStore`. Its `CreateAsync` keeps a bare
-copy of the target repository up to date through `RepositoryMirror` and clones a per-run workspace from it, so the
-sandbox never reaches GitHub. See [Git delivery](git-delivery.md).
+copy of the target repository up to date through `RepositoryMirror`, clones a per-run workspace from it and creates the orchestrator's own git directory for the run,
+so the sandbox never reaches GitHub. See [Git delivery](git-delivery.md).
 
 **Sandbox.** `AgentRunner` builds the `SandboxSpec` and `SandboxSession` starts the sandbox image through
 `ISandboxRuntime` with the workspace at `/workspace` and the harness read-only at `/harness`. The session removes the
@@ -119,9 +119,9 @@ How the harness folder is used is in [Harness](harness.md).
 `StreamJsonParser`, which turns the line into events, and `AgentEventAccumulator` keeps the session, the result and the
 tool call count. See [Agent run](agent-run.md).
 
-**Commit, push and pull request.** These run only after the container is gone, because the agent can write the
-workspace's `.git`. `IWorkspaceGit.CommitChanges` makes the one commit, `FindSecret` checks it,
-`PushBranchAsync` publishes `agent/<id>`. `OpenPullRequestStep` then asks `IRepositoryHost` for an open pull request
+**Commit, push and pull request.** These run only after the container is gone. They use the orchestrator's git
+directory and never open the agent's `.git`. `IWorkspaceGit.CommitChanges` makes the one commit from the files of the
+workspace, `FindSecret` checks it, `PushBranchAsync` publishes `agent/<id>` from that commit. `OpenPullRequestStep` then asks `IRepositoryHost` for an open pull request
 for the branch and asks it to create one only when there is none. See [Git delivery](git-delivery.md).
 
 **Run record.** `RunFinalizer` builds a `RunRecord` of four parts and hands it to `IRunRecordStore.SaveAsync`.
@@ -134,25 +134,23 @@ The steps run in the order of the table and the first match wins.
 
 | Step | Check | Outcome | Workspace |
 |---|---|---|---|
-| `RunAgentStep` | The agent timed out | `TimedOut` | kept |
-| `RunAgentStep` | The exit code is not 0, there is no result line, or the result has `is_error` | `AgentFailed` | kept |
-| `CommitChangesStep` | `CommitChanges` returns `null` | `NoChanges` | deleted, or kept with `.git` hidden when the delete fails |
-| `ScanCommitStep` | `FindSecret` returns a needle | `SecretDetected` with `secret found in commit: <label>`, nothing pushed | kept |
-| `OpenPullRequestStep` | Push and pull request succeed | `PullRequestOpened` with the URL | deleted, or kept with `.git` hidden when the delete fails |
-| any step | The cancellation token is cancelled, see [Failure modes](#failure-modes) | `Cancelled` with no error text | kept once it exists |
-| any step | An exception, except a cancel and a failed `IRunRecordStore.SaveAsync` | `OrchestratorError` with the exception message | kept once it exists, so a failed mirror fetch or clone leaves none |
+| `RunAgentStep` | The agent timed out | `TimedOut` | archived |
+| `RunAgentStep` | The exit code is not 0, there is no result line, or the result has `is_error` | `AgentFailed` | archived |
+| `CommitChangesStep` | `CommitChanges` returns `null` | `NoChanges` | deleted, or archived when the delete fails |
+| `ScanCommitStep` | `FindSecret` returns a needle | `SecretDetected` with `secret found in commit: <label>`, nothing pushed | archived |
+| `OpenPullRequestStep` | Push and pull request succeed | `PullRequestOpened` with the URL | deleted, or archived when the delete fails |
+| any step | The cancellation token is cancelled, see [Failure modes](#failure-modes) | `Cancelled` with no error text | archived once it exists |
+| any step | An exception, except a cancel and a failed `IRunRecordStore.SaveAsync` | `OrchestratorError` with the exception message | archived once it exists, so a failed mirror fetch or clone leaves none |
 
-`RunFinalizer` renames the top-level `.git` of every kept workspace to `.git.untrusted` before it writes the record.
-That removes only the most obvious trigger, because the agent can plant a bare repository layout anywhere in the
-workspace. The protection is the rule never to run git or open a git-aware tool in a kept workspace. If the rename
-fails, the message is added to the errors of the record and `RunOnceCommand` prints a warning on stderr. See
-[Git delivery](git-delivery.md).
+`RunFinalizer` archives the workspace of every kept outcome to `<DataRoot>/kept/<runId>.tar` and deletes the folder. The
+archive is a plain tar file, so listing it runs no code. If the archive fails, the folder stays and the message is added
+to the errors of the record as `could not archive the workspace: <message>`. After that, for every outcome, it deletes
+the orchestrator's git directory of the run. A failure there is added as `could not delete the git directory:
+<message>` and changes nothing else. See [Git delivery](git-delivery.md).
 
 A failure to delete the workspace of a run that ended with `PullRequestOpened` or `NoChanges` does not change the
 outcome. `RunFinalizer` keeps the outcome and the pull request URL and adds `could not delete the workspace: <message>`
-to the errors of the record. It then retains the leftover workspace like any kept one, so its `.git` is renamed to
-`.git.untrusted`, a rename failure is added to the errors and `RunOnceCommand` prints the warning when the `.git` entry stays.
-The command still exits with 0.
+to the errors of the record. It then archives the leftover workspace like any kept one. The command still exits with 0.
 
 The command exits with 0 for `PullRequestOpened` and `NoChanges` and with 1 for the rest.
 [Setup](../operations/setup.md) shows the output.
@@ -198,9 +196,9 @@ the `outcome:`, `pull request:` and `record:` lines. The levels come from the `L
 | The secrets file, the task file or a harness file is invalid, the git identity is missing, or Docker cannot name the image | `RunService.RunAsync` or `TaskFile.Read` throws, `RunCommandAsync` prints the message on stderr and exits with 3. No container, run id or record exists. |
 | The repository argument is not `<owner>/<name>` or the base branch is empty or has whitespace or control characters | `RepositoryId.Parse` or `BranchName.Parse` throws `InvalidInputException` before anything is created. `RunCommandAsync` prints the message on stderr and exits with 3. No container, run id or record exists. |
 | An option has a bad value, a retired key is set, or `appsettings.json` is malformed or unreadable | The command prints the message on stderr and exits with 3 before the task file is read, see [Configuration](../operations/configuration.md) |
-| Any other exception of a step, such as a failed mirror fetch | The record has `OrchestratorError` and the message, with both tokens replaced by `***`. The workspace stays once it exists. |
-| Ctrl+C, SIGTERM or SIGQUIT while the command runs | `ConsoleLifetime` cancels the `ApplicationStopping` token that `RunOnceCommand` passes to `RunService.RunAsync`. A cancel during the input checks (the image id) reaches `RunCommandAsync`, which exits with 3 and writes no record. Once the run id exists, the record has `Cancelled` with no error text and the command exits with 1. `RunPipeline` checks the token before each step, so no step starts after a cancel. `SandboxSession` removes the container when the agent is running. The mirror fetch, the clone and the push observe the token while data is transferred, and each checks it before it starts. The commit and the secret scan take no token, so a cancel during them takes effect before the next step. A step that has already finished the run keeps its outcome, so a cancel that arrives after the agent exited with `TimedOut`, `AgentFailed`, `NoChanges` or `SecretDetected` changes nothing. A cancel during the pull request request stops the wait for GitHub's answer, so the record has `Cancelled` with the `agent/` branch pushed and a pull request that may still have been created. The workspace stays once it exists, with `.git` renamed. |
-| The remote refuses the push | `PushBranchAsync` throws `PushRejectedException`, so the record has `OrchestratorError` and the workspace stays |
+| Any other exception of a step, such as a failed mirror fetch | The record has `OrchestratorError` and the message, with both tokens replaced by `***`. The workspace is archived once it exists. |
+| Ctrl+C, SIGTERM or SIGQUIT while the command runs | `ConsoleLifetime` cancels the `ApplicationStopping` token that `RunOnceCommand` passes to `RunService.RunAsync`. A cancel during the input checks (the image id) reaches `RunCommandAsync`, which exits with 3 and writes no record. Once the run id exists, the record has `Cancelled` with no error text and the command exits with 1. `RunPipeline` checks the token before each step, so no step starts after a cancel. `SandboxSession` removes the container when the agent is running. The mirror fetch, the clone and the push observe the token while data is transferred, and each checks it before it starts. The commit and the secret scan take no token, so a cancel during them takes effect before the next step. A step that has already finished the run keeps its outcome, so a cancel that arrives after the agent exited with `TimedOut`, `AgentFailed`, `NoChanges` or `SecretDetected` changes nothing. A cancel during the pull request request stops the wait for GitHub's answer, so the record has `Cancelled` with the `agent/` branch pushed and a pull request that may still have been created. The workspace is archived once it exists. |
+| The remote refuses the push | `PushBranchAsync` throws `PushRejectedException`, so the record has `OrchestratorError` and the workspace is archived |
 | `IRunRecordStore.SaveAsync` throws (for example `IOException` or `UnauthorizedAccessException`) after the run started | It is the only exception that escapes `RunService.RunAsync` after the run id exists. `RunCommandAsync` prints the message on stderr and exits with 3, although a container may have run and a pull request may exist. `record.json` is missing, so check `<DataRoot>/runs/<runId>/` and the remote |
 
 ## Tests
@@ -219,16 +217,17 @@ directory and opens no real pull request, because `FakeRepositoryHost` stands in
 | `Missing_project_harness_fails_before_any_container_starts` | a repository whose project has no `CLAUDE.md` throws with the same result |
 | `A_run_whose_agent_edits_the_readme_opens_a_pull_request_and_deletes_its_workspace` | the outcome is `PullRequestOpened`, one draft goes out with the agent branch and the base `main`, the remote has `agent/<id>` with one commit over `main` by the given author, the saved record reads back equal to `record.json` at the returned path, the transcript has 5 lines and the workspace is gone |
 | `A_run_whose_agent_changes_nothing_ends_with_NoChanges_and_deletes_its_workspace` | `NoChanges`, no draft, no agent branch on the remote, workspace deleted |
-| `A_run_whose_agent_fails_ends_with_AgentFailed_and_keeps_its_workspace_with_git_hidden` | `AgentFailed` with exit code 1, no draft, the workspace kept with `.git` renamed to `.git.untrusted` |
-| `A_run_whose_agent_never_finishes_ends_with_TimedOut` | `TimedOut` with no exit code, the container removed, the workspace kept with `.git` renamed |
+| `A_run_whose_agent_fails_ends_with_AgentFailed_and_archives_its_workspace` | `AgentFailed` with exit code 1, no draft, the workspace archived in `kept/` and its git directory gone |
+| `A_run_whose_agent_never_finishes_ends_with_TimedOut` | `TimedOut` with no exit code, the container removed, the workspace archived |
 | `A_run_whose_agent_commits_a_token_pushes_nothing` | `SecretDetected` with `secret found in commit: CLAUDE_CODE_OAUTH_TOKEN`, no draft, nothing pushed |
 | `A_run_for_a_branch_with_an_open_pull_request_reuses_it` | the URL of the open pull request is the result and no draft is created |
 | `A_run_whose_workspace_cannot_be_created_records_the_error_without_the_token` | the error of the record holds `***` where the message held the GitHub token |
 | `A_run_that_fails_after_it_started_still_writes_its_record` | `record.json` exists, the outcome is `OrchestratorError` and `baseCommit` is empty |
-| `A_run_whose_workspace_cannot_be_hidden_records_why` | the hide failure follows the earlier error in the joined `error` field |
-| `A_run_whose_workspace_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome and the pull request URL stay, the record says why the workspace is still there and its `.git` is renamed to `.git.untrusted` |
-| `A_cancelled_run_removes_its_sandbox_and_keeps_its_workspace_with_git_hidden` | a cancel after the first line of agent output removes the container and keeps the workspace with `.git` renamed. The outcome is `Cancelled` |
-| `A_run_cancelled_between_steps_starts_no_further_step` | a cancel right after the workspace is created gives `Cancelled` with no error text, no container is started and the workspace is kept with `.git` renamed |
+| `A_run_whose_workspace_cannot_be_archived_records_why` | the archive failure follows the earlier error in the joined `error` field and the folder stays |
+| `A_run_whose_git_directory_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome and the pull request URL stay, the record says why the git directory is still there |
+| `A_run_whose_workspace_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome and the pull request URL stay, the record says why the workspace could not be deleted and the leftover is archived |
+| `A_cancelled_run_removes_its_sandbox_and_archives_its_workspace` | a cancel after the first line of agent output removes the container and archives the workspace. The outcome is `Cancelled` |
+| `A_run_cancelled_between_steps_starts_no_further_step` | a cancel right after the workspace is created gives `Cancelled` with no error text, no container is started and the workspace is archived |
 | `A_cancel_exception_without_a_cancel_request_is_an_orchestrator_error` | a `TaskCanceledException` thrown by the pull request lookup while the run token is not cancelled gives `OrchestratorError` with the exception message in the record, not `Cancelled` |
 | `Fake_success_ends_with_a_pull_request_and_a_record` | the Docker run of the first scenario, with the same checks |
 | `Agent_without_changes_opens_no_pull_request` | the Docker run of the no change scenario |

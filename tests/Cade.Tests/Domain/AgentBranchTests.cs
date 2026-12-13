@@ -18,6 +18,17 @@ public sealed class AgentBranchTests
         Assert.Equal($"Branch '{branch}' is not under 'agent/'.", ex.Message);
     }
 
+    [Theory]
+    [InlineData("agent/x:refs/heads/main")]
+    [InlineData("agent/../main")]
+    [InlineData("agent/Upper")]
+    public void Branches_whose_name_is_not_a_task_id_are_rejected(string branch)
+    {
+        var ex = Assert.Throws<InvalidInputException>(() => AgentBranch.Parse(branch));
+
+        Assert.Equal($"Branch '{branch}' is not 'agent/' followed by a task id.", ex.Message);
+    }
+
     [Fact]
     public void Agent_branch_is_accepted()
     {

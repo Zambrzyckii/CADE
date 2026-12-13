@@ -45,7 +45,8 @@ internal sealed class RunScenario : IAsyncDisposable
     private string _repository = "test/sample";
     private int _timeoutSeconds = 60;
     private string? _createFailure;
-    private string? _hideFailure;
+    private string? _archiveFailure;
+    private string? _releaseFailure;
     private string? _deleteFailure;
     private bool _cancelAfterCreate;
     private string? _identityFailure;
@@ -91,6 +92,9 @@ internal sealed class RunScenario : IAsyncDisposable
 
     public string? SavedRecordLocation { get; private set; }
 
+    public bool GitDirectoriesAreEmpty =>
+        !Directory.Exists(_layout.GitDirs) || Directory.GetFileSystemEntries(_layout.GitDirs).Length == 0;
+
     public bool RunsIsEmpty => !Directory.Exists(_layout.Runs) || Directory.GetFileSystemEntries(_layout.Runs).Length == 0;
 
     public static RunScenario InProcess() => new(inDocker: false);
@@ -129,9 +133,15 @@ internal sealed class RunScenario : IAsyncDisposable
         return this;
     }
 
-    public RunScenario WorkspaceCannotBeHidden(string message)
+    public RunScenario WorkspaceCannotBeArchived(string message)
     {
-        _hideFailure = message;
+        _archiveFailure = message;
+        return this;
+    }
+
+    public RunScenario GitDirectoryCannotBeDeleted(string message)
+    {
+        _releaseFailure = message;
         return this;
     }
 
@@ -282,8 +292,9 @@ internal sealed class RunScenario : IAsyncDisposable
         services.AddSingleton<IWorkspaceStore>(provider => new FailingWorkspaceStore(
             ActivatorUtilities.CreateInstance<GitWorkspaceStore>(provider),
             _createFailure,
-            _hideFailure,
+            _archiveFailure,
             _deleteFailure,
+            _releaseFailure,
             _cancelAfterCreate ? () => _runCancellation!.Cancel() : null));
         services.AddSingleton<IRunRecordStore>(
             provider => new RecordingRunRecordStore(ActivatorUtilities.CreateInstance<FileRunRecordStore>(provider), this));
@@ -298,20 +309,12 @@ internal sealed class RunScenario : IAsyncDisposable
 
     private WorkspaceState WorkspaceStateOf(string run)
     {
-        var workspace = Path.Combine(_layout.Workspaces, run);
-        if (!Directory.Exists(workspace))
+        if (Directory.Exists(Path.Combine(_layout.Workspaces, run)))
         {
-            return WorkspaceState.Deleted;
+            return WorkspaceState.StillOnDisk;
         }
 
-        if (Directory.Exists(Path.Combine(workspace, ".git")))
-        {
-            return WorkspaceState.KeptWithGitPresent;
-        }
-
-        return Directory.Exists(Path.Combine(workspace, WorkspaceRetention.HiddenGitName))
-            ? WorkspaceState.KeptWithGitHidden
-            : throw new InvalidOperationException($"The kept workspace '{workspace}' has neither .git nor .git.untrusted.");
+        return File.Exists(Path.Combine(_layout.Kept, run + ".tar")) ? WorkspaceState.Archived : WorkspaceState.Deleted;
     }
 
     private bool RemoteHasAgentBranch()
@@ -326,7 +329,7 @@ internal sealed class RunScenario : IAsyncDisposable
     }
 
     private sealed class FailingWorkspaceStore(
-        IWorkspaceStore inner, string? createFailure, string? hideFailure, string? deleteFailure, Action? afterCreate)
+        IWorkspaceStore inner, string? createFailure, string? archiveFailure, string? deleteFailure, string? releaseFailure, Action? afterCreate)
         : IWorkspaceStore
     {
         public async Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct)
@@ -342,9 +345,9 @@ internal sealed class RunScenario : IAsyncDisposable
         }
 
         public RetainedWorkspace Retain(Workspace workspace) =>
-            hideFailure is null
+            archiveFailure is null
                 ? inner.Retain(workspace)
-                : new RetainedWorkspace(workspace.Location, GitMetadataState.StillPresent, hideFailure);
+                : new RetainedWorkspace(workspace.Location, null, archiveFailure);
 
         public void Discard(Workspace workspace)
         {
@@ -355,6 +358,18 @@ internal sealed class RunScenario : IAsyncDisposable
 
             inner.Discard(workspace);
         }
+
+        public void Release(Workspace workspace)
+        {
+            if (releaseFailure is not null)
+            {
+                throw new IOException(releaseFailure);
+            }
+
+            inner.Release(workspace);
+        }
+
+        public SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep) => inner.Sweep(keep);
     }
 
     private sealed class RecordingRunRecordStore(IRunRecordStore inner, RunScenario scenario) : IRunRecordStore

@@ -177,23 +177,6 @@ public sealed class RunOnceCommandLineTests : IDisposable
     }
 
     [Fact]
-    public async Task Retained_workspace_with_git_metadata_prints_the_warning()
-    {
-        var result = await _fixture.RunAsync(
-            _fixture.ValidArguments,
-            services =>
-            {
-                services.AddSingleton<ISandboxRuntime>(new ScriptedSandboxRuntime("fail"));
-                services.AddSingleton<IWorkspaceStore>(
-                    provider => new GitMetadataStillPresentStore(ActivatorUtilities.CreateInstance<GitWorkspaceStore>(provider)));
-            });
-
-        Assert.Equal(1, result.ExitCode);
-        Assert.Contains("warning: the kept workspace '", result.Error);
-        Assert.Contains("' still has a .git entry. Never run git or open a git-aware tool there.", result.Error);
-    }
-
-    [Fact]
     public void Console_logger_writes_every_level_to_stderr()
     {
         using var host = _fixture.Build(_fixture.ValidArguments, new CommandOutput(TextWriter.Null, TextWriter.Null));
@@ -230,15 +213,5 @@ public sealed class RunOnceCommandLineTests : IDisposable
         using var host = _fixture.Build(_fixture.ValidArguments, new CommandOutput(TextWriter.Null, TextWriter.Null));
 
         Assert.IsType<ConsoleLifetime>(host.Services.GetRequiredService<IHostLifetime>());
-    }
-
-    private sealed class GitMetadataStillPresentStore(IWorkspaceStore inner) : IWorkspaceStore
-    {
-        public Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct) => inner.CreateAsync(request, ct);
-
-        public RetainedWorkspace Retain(Workspace workspace) =>
-            new(workspace.Location, GitMetadataState.StillPresent, "the test refuses to hide it");
-
-        public void Discard(Workspace workspace) => inner.Discard(workspace);
     }
 }

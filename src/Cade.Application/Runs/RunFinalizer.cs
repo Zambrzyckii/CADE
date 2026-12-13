@@ -33,18 +33,18 @@ public sealed class RunFinalizer(
             return null;
         }
 
-        if (!outcome.KeepsWorkspace && TryDiscard(run, workspace))
+        RetainedWorkspace? retained = null;
+        if (outcome.KeepsWorkspace || !TryDiscard(run, workspace))
         {
-            return null;
+            retained = workspaces.Retain(workspace);
+            Log.WorkspaceRetained(logger, retained.Workspace.Value, retained.Archive);
+            if (retained.Failure is { } failure)
+            {
+                run.AddError($"could not archive the workspace: {failure}");
+            }
         }
 
-        var retained = workspaces.Retain(workspace);
-        Log.WorkspaceRetained(logger, retained.Location.Value, retained.GitMetadata);
-        if (retained.HideFailure is { } failure)
-        {
-            run.AddError($"could not hide the workspace git directory: {failure}");
-        }
-
+        TryRelease(run, workspace);
         return retained;
     }
 
@@ -59,6 +59,18 @@ public sealed class RunFinalizer(
         {
             run.AddError($"could not delete the workspace: {exception.Message}");
             return false;
+        }
+    }
+
+    private void TryRelease(Run run, Workspace workspace)
+    {
+        try
+        {
+            workspaces.Release(workspace);
+        }
+        catch (Exception exception)
+        {
+            run.AddError($"could not delete the git directory: {exception.Message}");
         }
     }
 }

@@ -190,7 +190,7 @@ Ctrl+C, SIGTERM and SIGQUIT cancel the run. A cancel during the input checks (th
 record. After that the run checks for a cancel before each step, and the agent stops when it comes. The mirror fetch,
 the clone and the push observe the cancel while data is transferred, and each checks it before it starts. A cancel
 during the pull request request stops the wait for GitHub's answer. The command removes the container
-`cade-run-<runId>` if one exists, hides the workspace's `.git` and writes a record with `Cancelled` and no error text,
+`cade-run-<runId>` if one exists, archives the workspace and writes a record with `Cancelled` and no error text,
 then exits with 1. The commit and the secret
 scan take no token, so a cancel during them takes effect before the next step. A run that has already ended as
 `TimedOut`, `AgentFailed`, `NoChanges` or `SecretDetected` when the cancel arrives keeps that outcome. A cancel while
@@ -203,19 +203,20 @@ it with `docker rm -f cade-run-<runId>`. The same cases are in the failure modes
 The run directory is `<DataRoot>/runs/<runId>/`, by default `~/.local/share/cade/runs/<runId>/`. It holds `record.json`,
 `transcript.jsonl` and `stderr.log`, described in [Run records](../architecture/run-records.md). The record is missing
 only when `IRunRecordStore.SaveAsync` itself fails, which exits with 3. A run that ends in `AgentFailed`, `TimedOut`,
-`SecretDetected` or `Cancelled` keeps its workspace in `<DataRoot>/workspaces/<runId>/`, so you can look at what the agent left. An `OrchestratorError`
-keeps it only when the workspace already existed, so a failed mirror fetch or clone leaves none. A run that ended in
-`PullRequestOpened` or `NoChanges` deletes its workspace, and when that delete fails the outcome stays and the leftover
-workspace is kept like the others. Before it writes the record, the worker renames the workspace's top-level `.git`
-entry to `.git.untrusted`. That removes only the most obvious trigger.
+`SecretDetected` or `Cancelled` archives its workspace to `<DataRoot>/kept/<runId>.tar`, so you can look at what the
+agent left. An `OrchestratorError` archives it only when the workspace already existed, so a failed mirror fetch or
+clone leaves none. A run that ended in `PullRequestOpened` or `NoChanges` deletes its workspace, and when that delete
+fails the outcome stays and the leftover workspace is archived like the others. The worker deletes the git directory
+`<DataRoot>/gitdirs/<runId>.git` of every run when the run ends. If the archive itself fails, the folder stays in
+`<DataRoot>/workspaces/<runId>/` and `error` of `record.json` says `could not archive the workspace: <message>`.
 
-Never run git in a kept workspace, and never open one in an IDE or a shell prompt that runs git, at the root or in any
-folder. The agent wrote the files there, and it can plant a bare repository layout (`HEAD`, `objects/`, `refs/` and
-`config`) that host git discovers and reads. A `core.fsmonitor`, `core.pager` or hook in its config would run on your
-machine, where the secrets file is readable. Inspect the files with a plain viewer, and delete the workspace when you
-are done. The renamed `.git.untrusted` is agent-written content too, so run no git command on it either. If the
-rename fails, the worker prints `warning: the kept workspace '<path>' still has a .git entry` on stderr, and the
-failure is in `error` of `record.json`. Treat that workspace the same way.
+List an archive with `tar -tf <DataRoot>/kept/<runId>.tar` and read single files with `tar -xOf <archive> <path>`. Never
+run git in an extracted archive, and never open the extracted folder in an IDE or a shell prompt that runs git, at the
+root or in any folder. The agent wrote the files there, and it can leave a `.git` or a bare repository layout (`HEAD`,
+`objects/`, `refs/` and `config`) that host git discovers and reads. A `core.fsmonitor`, `core.pager` or hook in its
+config would run on your machine, where the secrets file is readable. Inspect the files with a plain viewer and delete
+the extracted folder when you are done. The worker itself never opens that `.git`, because it commits, scans and
+pushes through its own git directory.
 
 To check a transcript for a token before you publish it, run `scripts/scan-transcript.sh <file>`. It reads the secrets
 file with the rules of the worker and honours `Cade__Storage__SecretsFile`. It does not check the file mode, so it also

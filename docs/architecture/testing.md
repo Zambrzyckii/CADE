@@ -132,24 +132,24 @@ dependency rules change, never to make a build pass. The rules, the table and th
 
 ### Workspace git trust
 
-The agent can write the workspace's `.git`, so `Cade.Adapters.Local` must open a workspace only through
-`VerifiedWorkspaceRepository.Open`. Two tests keep that rule, see [Git delivery](git-delivery.md).
+The agent can write the workspace's `.git`, so nothing in `Cade.Adapters.Local` opens it, and only `OwnedGitDirectory` opens
+an orchestrator git directory. Two tests keep that rule, see [Git delivery](git-delivery.md).
 
-`WorkspaceGitTrustTests` is the trust theory. `Every_member_rejects_an_untrusted_git_directory` has 18 rows, the six
-violations `core_worktree`, `git_file`, `symlinked_git_directory`, `alternates`, `commondir` and `symlink_inside_git`
-times the three members of `IWorkspaceGit`. Each row changes a workspace that has a pending file, calls one member and
-expects `UntrustedWorkspaceException`. It then compares a snapshot of `HEAD`, `packed-refs` and `refs/` of the
-workspace's git directory and of the repositories the violation points at with the snapshot from before the call, and it
-expects the remote to have no refs. `Fresh_workspace_is_accepted` is the case that must keep working.
+`WorkspaceGitTrustTests` is the trust theory. `Agent_git_tampering_never_reaches_the_commit_or_the_push` has 6 rows, the
+violations `core_worktree`, `git_file`, `symlinked_git_directory`, `alternates`, `commondir` and `symlink_inside_git`.
+Each row changes the agent's `.git` of a workspace that has a pending file and expects `CommitChanges`, `FindSecret` and
+`PushBranchAsync` to work on the true files. It checks the commit, the secret scan and the ref on the remote. It then
+compares a snapshot of `HEAD`, `packed-refs` and `refs/` of the agent's git directory and of the repositories the
+violation points at with the snapshot from before the call.
 
 `RepositoryConstructionTests` reads the compiled IL of `Cade.Adapters.Local` with framework reflection. For every type
 (nested and compiler generated types included) and every method and constructor declared on it, it walks the bytes
 with a table built from `System.Reflection.Emit.OpCodes`, skips each operand by its type and resolves each method token
 with `Module.ResolveMethod`. A `LibGit2Sharp.Repository` constructor adds the outermost declaring type, so a lambda or
-an async method counts for the type that wrote it. The test fails and names each type that is not one of the six
+an async method counts for the type that wrote it. The test fails and names each type that is not one of the five
 allowed ones. It sees every source form of a construction, and it does not see a construction through reflection or
-which path an allowed type passes. `The_scan_finds_the_verified_opener` requires the scan to find
-`VerifiedWorkspaceRepository`, so a scan that sees nothing cannot pass.
+which path an allowed type passes. `The_scan_finds_the_owned_git_directory` requires the scan to find
+`OwnedGitDirectory`, so a scan that sees nothing cannot pass.
 
 ### Shared values
 
@@ -182,7 +182,7 @@ the exit code and the text of stdout and stderr.
 | Class | What it covers |
 |---|---|
 | `RunOnceArgumentsTests` | the two valid orders of the options, and no command, a wrong command, a missing, a repeated and an unknown option and an extra argument |
-| `RunOnceCommandLineTests` | exit 2 for a usage error, also with a malformed `appsettings.json`, exit 3 for a malformed or unreadable file, a retired key, an invalid task, task title or repository with nothing started, exit 0 and the three output lines, exit 1 for a failed agent, the warning for a kept workspace with its `.git`, the console logger on stderr, the two configuration sources, which must be the only ones, and the console lifetime |
+| `RunOnceCommandLineTests` | exit 2 for a usage error, also with a malformed `appsettings.json`, exit 3 for a malformed or unreadable file, a retired key, an invalid task, task title or repository with nothing started, exit 0 and the three output lines, exit 1 for a failed agent, the console logger on stderr, the two configuration sources, which must be the only ones, and the console lifetime |
 | `OptionsValidationTests` | one row for each validation rule, which exits with 3 and names the key, a case that prints only the message under the shipped log levels, a case with several bad values, and a valid configuration that starts |
 | `CompositionTests` | every port resolves from the module extensions, and `AddGitWorkspaces` without `AddFileStorage` fails at composition |
 
@@ -259,12 +259,12 @@ is a copy of the one in `Program.cs`, so a new module needs a line in both.
 | `AgentEditsTheReadme()`, `AgentChangesNothing()`, `AgentFails()`, `AgentNeverFinishes()`, `AgentCommitsTheClaudeToken()` | The agent scenarios `success`, `nochange`, `fail`, `hang` and `leak`. `AgentNeverFinishes` sets a timeout of one second, or the number of seconds it is given. In Docker each method commits `.cade-fake-script` to the seed |
 | `PullRequestIsAlreadyOpen(url)` | `FakeRepositoryHost` finds an open pull request with that URL |
 | `PullRequestLookupFails(exception)` | `FakeRepositoryHost` throws that exception when the pipeline looks for an open pull request |
-| `WorkspaceCannotBeCreated`, `WorkspaceCannotBeHidden`, `WorkspaceCannotBeDeleted` | The real `IWorkspaceStore` is wrapped in a decorator that fails only `CreateAsync`, `Retain` or `Discard` with the given message |
+| `WorkspaceCannotBeCreated`, `WorkspaceCannotBeArchived`, `WorkspaceCannotBeDeleted`, `GitDirectoryCannotBeDeleted` | The real `IWorkspaceStore` is wrapped in a decorator that fails only `CreateAsync`, `Retain`, `Discard` or `Release` with the given message. A failed `Retain` returns a `RetainedWorkspace` with that `Failure` and leaves the folder |
 | `CancelledAfterTheWorkspaceIsCreated` | The same decorator cancels the token source of the run right after `CreateAsync` returns, so the run is cancelled between two steps |
 | `WithRuntime`, `WithSecrets`, `ForRepository`, `GitIdentityIsMissing` | Used by `RunPreparationTests` to swap in `SpyRuntime`, write another secrets file, ask for another repository or make the commit author source throw `InvalidInputException` with the given message |
 | `Host`, `Sandbox`, `Remote` | `FakeRepositoryHost`, the `ScriptedSandboxRuntime` (`null` in Docker) and the bare remote |
 | `SavedRecord`, `SavedRecordLocation` | The `RunRecord` and the path that `IRunRecordStore.SaveAsync` received and returned |
-| `ScenarioResult` | The outcome, the pull request, the record as read back from `record.json`, a `WorkspaceState` of `Deleted`, `KeptWithGitHidden` or `KeptWithGitPresent`, and whether the remote has `agent/<task id>` |
+| `ScenarioResult` | The outcome, the pull request, the record as read back from `record.json`, a `WorkspaceState` of `Deleted`, `Archived` or `StillOnDisk`, and whether the remote has `agent/<task id>` |
 
 `ScriptedSandboxRuntime(scenario)` plays the scenarios of `FakeClaude/fake-claude.sh` without a container. It writes
 the same files into the workspace of the spec, `fake-change.txt` for `success` and `leak.txt` with the Claude token

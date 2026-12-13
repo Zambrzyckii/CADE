@@ -22,7 +22,7 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Sandbox:Cpus` | `2` | The CPU limit of the sandbox container |
 | `Cade:Docker:Network` | `cade-sandbox` | The Docker network the sandbox joins, see [Egress proxy](../architecture/egress-proxy.md) |
 | `Cade:Docker:ProxyUrl` | `http://cade-proxy:3128` | The proxy the sandbox uses for outbound traffic |
-| `Cade:Storage:DataRoot` | empty | The folder for mirrors, workspaces and runs. Empty means the default below |
+| `Cade:Storage:DataRoot` | empty | The folder for mirrors, workspaces, git directories, archives and runs. Empty means the default below |
 | `Cade:Storage:SecretsFile` | empty | The path of the secrets file. Empty means the default below |
 | `Cade:Harness:Path` | `harness` | The harness folder that is mounted into the sandbox. The run record stores a version stamp of it |
 | `Cade:GitHub:CloneUrlTemplate` | `https://github.com/{0}.git` | A `string.Format` template that `GitHubRepositoryHost` fills in. `{0}` is replaced with `<owner>/<name>` |
@@ -116,7 +116,13 @@ project resolves the harness path.
 | `HarnessPath` | `Cade:Harness:Path`, made absolute against the current directory when it is relative |
 | `Mirrors` | `<DataRoot>/mirrors` |
 | `Workspaces` | `<DataRoot>/workspaces` |
+| `GitDirs` | `<DataRoot>/gitdirs`, one bare repository `<runId>.git` per run, owned by the orchestrator |
+| `Kept` | `<DataRoot>/kept`, one archive `<runId>.tar` per workspace that a run kept |
 | `Runs` | `<DataRoot>/runs` |
+
+`StorageLayout.EnsureDataRoot` creates `DataRoot` with mode 0700 before the worker writes under it, and it sets an
+existing `DataRoot` to 0700 when the group or others hold any permission bit. The folders below it are created with the
+usual mode and stay out of reach behind that root.
 
 `Resolve` throws `InvalidInputException` when a default is needed and neither the XDG variable nor `HOME` is
 set. Both locations are outside the repository, which is public and must hold no secrets.

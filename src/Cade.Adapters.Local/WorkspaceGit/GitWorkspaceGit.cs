@@ -1,3 +1,4 @@
+using Cade.Adapters.Local.Storage;
 using Cade.Application.Delivery;
 using Cade.Application.Ports;
 using Cade.Domain.Repositories;
@@ -6,24 +7,24 @@ using Cade.Domain.Workspaces;
 
 namespace Cade.Adapters.Local.WorkspaceGit;
 
-internal sealed class GitWorkspaceGit : IWorkspaceGit
+internal sealed class GitWorkspaceGit(StorageLayout layout) : IWorkspaceGit
 {
     public CommitId? CommitChanges(Workspace workspace, TaskTitle message, CommitAuthor author, DateTimeOffset when)
     {
-        using var verified = VerifiedWorkspaceRepository.Open(workspace);
-        return WorkspaceCommitter.CommitAll(verified, workspace, message, author, when);
+        using var owned = OwnedGitDirectory.OpenWithWorkspace(layout, workspace);
+        return WorkspaceCommitter.CommitAll(owned, workspace, message, author, when);
     }
 
     public SecretNeedle? FindSecret(Workspace workspace, CommitId commit, IReadOnlyList<SecretNeedle> needles)
     {
-        using var verified = VerifiedWorkspaceRepository.Open(workspace);
-        return CommitSecretScanner.Find(verified, workspace, commit, needles);
+        using var owned = OwnedGitDirectory.OpenBare(layout, workspace);
+        return CommitSecretScanner.Find(owned, workspace, commit, needles);
     }
 
-    public Task PushBranchAsync(Workspace workspace, RemoteTarget target, CancellationToken ct)
+    public Task PushBranchAsync(Workspace workspace, CommitId commit, RemoteTarget target, CancellationToken ct)
     {
-        using var verified = VerifiedWorkspaceRepository.Open(workspace);
-        BranchPusher.Push(verified, workspace, target, ct);
+        using var owned = OwnedGitDirectory.OpenBare(layout, workspace);
+        BranchPusher.Push(owned, workspace, commit, target, ct);
         return Task.CompletedTask;
     }
 }

@@ -14,8 +14,7 @@ public sealed class RepositoryConstructionTests
     [
         "Cade.Adapters.Local.Workspaces.WorkspaceCloner",
         "Cade.Adapters.Local.Workspaces.RepositoryMirror",
-        "Cade.Adapters.Local.WorkspaceGit.VerifiedWorkspaceRepository",
-        "Cade.Adapters.Local.WorkspaceGit.BranchPusher",
+        "Cade.Adapters.Local.WorkspaceGit.OwnedGitDirectory",
         "Cade.Adapters.Local.Harness.GitHarness",
         "Cade.Adapters.Local.Harness.GitConfigCommitAuthor",
     ];
@@ -39,14 +38,14 @@ public sealed class RepositoryConstructionTests
     }
 
     [Fact]
-    public void The_scan_finds_the_verified_opener()
+    public void The_scan_finds_the_owned_git_directory()
     {
-        Assert.Contains(typeof(VerifiedWorkspaceRepository).FullName!, Constructing.Value);
+        Assert.Contains(typeof(OwnedGitDirectory).FullName!, Constructing.Value);
     }
 
     private static SortedSet<string> FindConstructingTypes()
     {
-        var assembly = typeof(VerifiedWorkspaceRepository).Assembly;
+        var assembly = typeof(OwnedGitDirectory).Assembly;
         var found = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var type in assembly.GetTypes())
         {

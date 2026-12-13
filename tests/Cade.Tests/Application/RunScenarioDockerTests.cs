@@ -67,7 +67,7 @@ public sealed class RunScenarioDockerTests
         Assert.Equal(RunOutcome.AgentFailed, run.Outcome);
         Assert.Equal(1, run.Record.ExitCode);
         Assert.Empty(scenario.Host.Created);
-        Assert.Equal(WorkspaceState.KeptWithGitHidden, run.Workspace);
+        Assert.Equal(WorkspaceState.Archived, run.Workspace);
         Assert.True(File.Exists(Path.Combine(scenario.RunDirectoryOf(run), RunDirectoryLayout.RecordFile)));
     }
 
@@ -84,6 +84,6 @@ public sealed class RunScenarioDockerTests
         Assert.DoesNotContain(RunScenario.ClaudeToken, error);
         Assert.Empty(scenario.Host.Created);
         Assert.False(run.RemoteHasAgentBranch);
-        Assert.Equal(WorkspaceState.KeptWithGitHidden, run.Workspace);
+        Assert.Equal(WorkspaceState.Archived, run.Workspace);
     }
 }

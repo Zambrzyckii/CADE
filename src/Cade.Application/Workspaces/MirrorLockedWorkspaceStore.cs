@@ -16,4 +16,8 @@ public sealed class MirrorLockedWorkspaceStore(IWorkspaceStore inner, IRepositor
     public RetainedWorkspace Retain(Workspace workspace) => inner.Retain(workspace);
 
     public void Discard(Workspace workspace) => inner.Discard(workspace);
+
+    public void Release(Workspace workspace) => inner.Release(workspace);
+
+    public SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep) => inner.Sweep(keep);
 }

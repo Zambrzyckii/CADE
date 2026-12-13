@@ -6,7 +6,9 @@ public sealed class PushBranchStep(IWorkspaceGit git, IRepositoryHost host) : IR
 {
     public async Task<StepResult> ExecuteAsync(RunContext context, CancellationToken ct)
     {
-        await git.PushBranchAsync(context.Workspace, host.PushTarget(context.Run.Repository, context.Prepared.Secrets), ct);
+        var commit = context.Run.Commit ?? throw new InvalidOperationException("The run has no commit to push.");
+        await git.PushBranchAsync(
+            context.Workspace, commit, host.PushTarget(context.Run.Repository, context.Prepared.Secrets), ct);
         return StepResult.Continue;
     }
 }

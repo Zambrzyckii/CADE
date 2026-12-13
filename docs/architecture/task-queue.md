@@ -192,7 +192,7 @@ outlives its process. The cancellation token cancels the waiting statement, so a
 
 `MirrorLockedWorkspaceStore` in `src/Cade.Application/Workspaces/` is a decorator of `IWorkspaceStore`. Its
 `CreateAsync` holds the lock of `request.Repository` around the inner `CreateAsync`, which contains the mirror fetch,
-and releases it when the inner call returns or throws. `Retain` and `Discard` pass straight through.
+and releases it when the inner call returns or throws. `Retain`, `Discard`, `Release` and `Sweep` pass straight through.
 
 `AddMirrorLock` in `ApplicationServiceCollectionExtensions` registers the decorator. It uses
 `DecorationExtensions.Decorate`, which replaces the last registration of a service with a singleton that builds the
@@ -221,7 +221,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 |---|---|
 | `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the reaper, retry and the database accepting every state name |
 | `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |
-| `MirrorLockedWorkspaceStoreTests` | `CreateAsync` runs inside the lock, the lock is released when it throws, and `Retain` and `Discard` skip the lock |
+| `MirrorLockedWorkspaceStoreTests` | `CreateAsync` runs inside the lock, the lock is released when it throws, and `Retain`, `Discard`, `Release` and `Sweep` skip the lock |
 | `DecorationExtensionsTests` | a decorator over a type registration and over a factory registration, and the error for a missing registration |
 | `NamesTests` | the round trip and the spelling of `TaskSourceNames` next to the other name maps |
 

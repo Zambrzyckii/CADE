@@ -127,7 +127,7 @@ public sealed class AgentRunnerTests : IDisposable
         using var docker = new DockerClientBuilder().Build();
         var runner = new AgentRunner(
             new ClaudeCodeCli(),
-            new FileRunOutputStore(new RunDirectoryLayout(_runs.Path)),
+            new FileRunOutputStore(new RunDirectoryLayout(_runs.Path), TestStorage.Under(_runs.Path)),
             new SandboxSession(
                 new DockerSandboxRuntime(
                     docker,

@@ -16,7 +16,7 @@ public sealed class FileRunRecordStoreTests : IDisposable
     private readonly TempDir _runs = new();
     private readonly FileRunRecordStore _store;
 
-    public FileRunRecordStoreTests() => _store = new FileRunRecordStore(new RunDirectoryLayout(_runs.Path));
+    public FileRunRecordStoreTests() => _store = new FileRunRecordStore(new RunDirectoryLayout(_runs.Path), TestStorage.Under(_runs.Path));
 
     public void Dispose() => _runs.Dispose();
 

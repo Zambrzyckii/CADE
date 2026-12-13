@@ -18,7 +18,7 @@ public sealed class PostgresRunRecordStoreTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _database = await PostgresTestDatabase.CreateAsync();
-        _store = new PostgresRunRecordStore(new FileRunRecordStore(new RunDirectoryLayout(_runs.Path)), _database.DataSource);
+        _store = new PostgresRunRecordStore(new FileRunRecordStore(new RunDirectoryLayout(_runs.Path), TestStorage.Under(_runs.Path)), _database.DataSource);
     }
 
     public async ValueTask DisposeAsync()

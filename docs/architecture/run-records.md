@@ -135,16 +135,21 @@ The field `kind`, written right after `runId`, changes the format of `record.jso
 
 #### Errors
 
-`Run.Errors` is a list that becomes `RunResult.Errors`. It gets its entries from four places.
+`Run.Errors` is a list that becomes `RunResult.Errors`. It gets its entries from five places.
 
 | Entry | Added by |
 |---|---|
 | the message of an exception | `RunService`, when the pipeline throws anything but a cancel. It adds the raw message and finishes the run with `OrchestratorError` |
 | `secret found in commit: <label>` | `ScanCommitStep`, when it finishes the run with `SecretDetected` |
-| `could not hide the workspace git directory: <message>` | `RunFinalizer`, for a kept workspace whose `.git` could not be renamed. It comes after the entries that are already there |
-| `could not delete the workspace: <message>` | `RunFinalizer`, for a workspace that could not be removed. The outcome stays as it was, and the workspace is retained as a kept one, so a hide failure can follow this entry |
+| `could not archive the workspace: <message>` | `RunFinalizer`, for a workspace that is kept and could not be written to its archive. The folder stays on disk. It comes after the entries that are already there |
+| `could not delete the workspace: <message>` | `RunFinalizer`, for a workspace that could not be removed. The outcome stays as it was, and the workspace is archived as a kept one, so an archive failure can follow this entry |
+| `could not delete the git directory: <message>` | `RunFinalizer`, when `IWorkspaceStore.Release` throws. The outcome stays as it was |
 
-A cancelled run adds no entry, so its `Error` is `null` unless the finalizer adds the hide failure above.
+A cancelled run adds no entry, so its `Error` is `null` unless the finalizer adds one of the failures above.
+
+The entry `could not archive the workspace: <message>` replaces the earlier entry `could not hide the workspace git
+directory: <message>`, and `could not delete the git directory: <message>` is new. Both change the text of the `error`
+field of `record.json` and of the column `error` of `runs`, so a reader that matches on the old text must change.
 
 `RunFinalizer` is the one place that redacts. It passes every entry of the list through `SecretSet.Redact` before it
 builds the `RunResult`. `SecretSet.Redact` replaces every loaded secret value with `***`. It replaces longer values
@@ -164,14 +169,16 @@ So `["first.", "second"]` is written as `first. Also second`.
 `RunFinalizer.FinishAsync` is fixed code that runs after the pipeline on every path. It does these things in order.
 
 1. When the run has a workspace, it keeps or deletes it by `RunOutcome.KeepsWorkspace`. It calls
-   `IWorkspaceStore.Retain` and logs the retained workspace, or calls `IWorkspaceStore.Discard`. A delete that throws
-   is caught and added to the errors, and the workspace is then retained like a kept one. The outcome and the pull
-   request URL survive it.
+   `IWorkspaceStore.Retain`, which archives the folder to `<DataRoot>/kept/<runId>.tar`, and logs the archive, or it
+   calls `IWorkspaceStore.Discard`. A delete that throws is caught and added to the errors, and the workspace is then
+   archived like a kept one. An archive that fails is added to the errors and leaves the folder in place. The outcome
+   and the pull request URL survive both. Then it calls `IWorkspaceStore.Release` to delete the git directory of the
+   run, whatever the outcome. A failure there is added to the errors too.
 2. It builds the `RunProvenance` with `ProvenanceFactory` and the `RunResult` with the redacted errors.
 3. It saves the `RunRecord` with `CancellationToken.None`. An exception from the store escapes and `RunCommandAsync` exits
    with 3.
 4. It returns a `RunReport` with the outcome, the pull request, the path of the record and the `RetainedWorkspace`,
-   which is `null` when the workspace was deleted or never existed. A workspace whose delete failed is retained, so the
+   which is `null` when the workspace was deleted or never existed. A workspace whose delete failed is archived, so the
    report carries it. The report carries no errors.
 
 ### Runs table
@@ -206,13 +213,12 @@ of its own. It is derived from `claude_version` and `model` of each `runs` row.
 | `TimedOut` | The agent did not finish within `TimeoutSeconds` and was stopped |
 | `OrchestratorError` | The worker itself failed, and the agent did not |
 | `SecretDetected` | The commit holds a secret value or an `sk-ant-` string, so nothing was pushed. `Error` names the label of the secret and never its value |
-| `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be hidden |
+| `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
 
 `RunOutcomeRules` in `src/Cade.Domain/Runs/RunOutcomeRules.cs` adds two extension members. `IsSuccess` is true for
 `PullRequestOpened` and `NoChanges`, and `KeepsWorkspace` is true for every other outcome. `RunFinalizer` uses
-`KeepsWorkspace` to decide which workspaces to retain, and it also retains a workspace whose delete failed.
-`RunOnceCommand` uses `IsSuccess` for the exit code. It prints the
-warning about a kept workspace when `RunReport.RetainedWorkspace` says the `.git` entry is still present.
+`KeepsWorkspace` to decide which workspaces to archive, and it also archives a workspace whose delete failed.
+`RunOnceCommand` uses `IsSuccess` for the exit code.
 
 ### Files of a run
 
@@ -270,9 +276,10 @@ pushed to a public repository. `ScanCommitStep` builds the needles with `SecretS
 gives one `SecretNeedle` for each loaded secret, in the order of `SecretSet.All`, with the key name as label, and then
 the text `sk-ant-` with the label `sk-ant- pattern`.
 
-1. `GitWorkspaceGit` opens the workspace with `VerifiedWorkspaceRepository.Open` and hands it to `CommitSecretScanner`.
-2. It compares the tree of `workspace.BaseCommit` with the tree of the commit and takes every added, modified or
-   renamed file. Binary files are included.
+1. `GitWorkspaceGit` opens the orchestrator's git directory of the run with `OwnedGitDirectory.OpenBare` and hands it to
+   `CommitSecretScanner`. The agent's `.git` is never read.
+2. It compares the tree of `workspace.BaseCommit` with the tree of the commit, with rename detection forced on, and takes
+   every added, modified or renamed file. Binary files are included.
 3. For each of them it searches the UTF-8 bytes of the path, and of the old path of a rename, for the UTF-8 bytes of
    each needle in order. A directory name is part of the path.
 4. It reads the full content of each file and runs the same search on its bytes.
@@ -293,8 +300,8 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 | The insert into `runs` fails, for example because the database is down | `SaveAsync` throws the Npgsql exception after `record.json` was written |
 | The run directory or `record.json` cannot be written | `FileRunRecordStore.SaveAsync` throws the `IOException` or `UnauthorizedAccessException`. `RunFinalizer` does not catch it, so `RunCommandAsync` prints the message and exits with 3 |
 | `record.json` already exists in the run directory | `SaveAsync` overwrites it |
-| The workspace's `.git` fails the checks of `VerifiedWorkspaceRepository.Open` | `FindSecret` throws `UntrustedWorkspaceException` before it reads any file |
-| The commit or the base commit is not in the workspace | `FindSecret` throws `InvalidOperationException` |
+| The workspace location is not a direct child of `<DataRoot>/workspaces/` | `FindSecret` throws `UntrustedWorkspaceException` before it opens anything |
+| The commit or the base commit is not in the git directory | `FindSecret` throws `InvalidOperationException` |
 
 ## Tests
 
@@ -331,7 +338,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Token_value_in_a_directory_name_is_found` | a new file in a directory named like the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
 | `Sk_ant_pattern_in_a_modified_file_is_found` | a tracked file that gains `sk-ant-abc` gives `sk-ant- pattern` |
 | `Clean_commit_returns_null` | a commit without a secret gives `null` |
-| `FindSecret_finds_a_token_in_the_old_path_of_a_renamed_file` | with `diff.renames` set to true, a file renamed away from a path that holds the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
+| `FindSecret_finds_a_token_in_the_old_path_of_a_renamed_file` | a file renamed away from a path that holds the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN`, because the scanner forces rename detection |
 | `Run_keeps_its_kind_in_the_identity` | the kind given to `Run.Start` is the `Kind` of `Run.Identity` |
 | `No_errors_give_null`, `One_error_is_unchanged`, `Two_errors_are_joined_with_Also`, `A_trailing_period_is_dropped_before_Also` and `Three_errors_are_joined_in_order` | `RunResult.Error` joins the errors with the rule above |
 | `Saved_record_becomes_a_row_with_every_value` | every column of the `runs` row equals the value of the record, with the kind `implement` and the outcome `agent_failed`. It needs `cade-postgres` |
@@ -350,5 +357,6 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Agent_version_without_a_tag_is_the_image_reference` | an image reference with no tag gives the whole reference |
 | `Model_falls_back_to_the_configured_model` | without a session the model is `AgentOptions.Model` |
 | `A_run_whose_workspace_cannot_be_created_records_the_error_without_the_token` | the error of the record holds `***` where the message held the GitHub token |
-| `A_run_whose_workspace_cannot_be_hidden_records_why` | the hide failure is appended to the earlier error as `<error>. Also could not hide the workspace git directory: <message>` |
-| `A_run_whose_workspace_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome is `PullRequestOpened`, the URL is kept, the error is `could not delete the workspace: <message>` and the leftover workspace has its `.git` renamed |
+| `A_run_whose_workspace_cannot_be_archived_records_why` | the archive failure is appended to the earlier error as `<error>. Also could not archive the workspace: <message>` |
+| `A_run_whose_git_directory_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome is `PullRequestOpened`, the URL is kept and the error is `could not delete the git directory: <message>` |
+| `A_run_whose_workspace_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome is `PullRequestOpened`, the URL is kept, the error is `could not delete the workspace: <message>` and the leftover workspace is archived |

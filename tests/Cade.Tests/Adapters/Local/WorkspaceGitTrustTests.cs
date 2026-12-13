@@ -1,7 +1,6 @@
+using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Application.Delivery;
-using Cade.Application.Ports;
-using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
@@ -21,48 +20,29 @@ public sealed class WorkspaceGitTrustTests : IDisposable
         "symlink_inside_git",
     ];
 
-    private static readonly string[] Members =
-    [
-        nameof(IWorkspaceGit.CommitChanges),
-        nameof(IWorkspaceGit.FindSecret),
-        nameof(IWorkspaceGit.PushBranchAsync),
-    ];
-
     private static readonly CommitAuthor Author = new("Owner", "owner@example.invalid");
 
     private static readonly DateTimeOffset When = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
 
     private static readonly string[] GitDirectoryFiles = ["HEAD", "packed-refs"];
 
-    private readonly GitWorkspaceGit _git = new();
     private readonly TempRepo _source = TempRepo.Create();
     private readonly TempRepo _other = TempRepo.Create();
     private readonly TempRepo _remote = TempRepo.Create(bare: true);
     private readonly TempDir _data = new();
     private readonly TempDir _elsewhere = new();
+    private readonly StorageLayout _layout;
+    private readonly GitWorkspaceGit _git;
     private readonly Workspace _workspace;
 
     public WorkspaceGitTrustTests()
     {
+        _layout = TestStorage.Under(_data.Path);
+        _git = new GitWorkspaceGit(_layout);
         _workspace = TestStorage.CreateWorkspace(_data.Path, _source.Path);
     }
 
-    public static TheoryData<string, string> Cases
-    {
-        get
-        {
-            var cases = new TheoryData<string, string>();
-            foreach (var violation in Violations)
-            {
-                foreach (var member in Members)
-                {
-                    cases.Add(violation, member);
-                }
-            }
-
-            return cases;
-        }
-    }
+    public static TheoryData<string> Cases => [.. Violations];
 
     public void Dispose()
     {
@@ -75,49 +55,33 @@ public sealed class WorkspaceGitTrustTests : IDisposable
 
     private string WorkspaceGitPath => Path.Combine(_workspace.Location.Value, ".git");
 
-    [Fact]
-    public void Fresh_workspace_is_accepted()
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public async Task Agent_git_tampering_never_reaches_the_commit_or_the_push(string violation)
     {
-        File.WriteAllText(Path.Combine(_workspace.Location.Value, "a.txt"), "a");
+        File.WriteAllText(Path.Combine(_workspace.Location.Value, "a.txt"), "test-claude-token");
+        Apply(violation);
+        var before = RefsSnapshot();
 
         var commit = _git.CommitChanges(_workspace, TaskTitle.Parse("Add first file"), Author, When);
 
         Assert.NotNull(commit);
-        using var repo = new Repository(_workspace.Location.Value);
-        Assert.Equal("agent/t1", repo.Head.FriendlyName);
-    }
-
-    [Theory]
-    [MemberData(nameof(Cases))]
-    public async Task Every_member_rejects_an_untrusted_git_directory(string violation, string member)
-    {
-        File.WriteAllText(Path.Combine(_workspace.Location.Value, "a.txt"), "a");
-        Apply(violation);
-        var before = RefsSnapshot();
-
-        await Assert.ThrowsAsync<UntrustedWorkspaceException>(() => Invoke(member));
-
-        Assert.Equal(before, RefsSnapshot());
-        using var remote = new Repository(_remote.Path);
-        Assert.Empty(remote.Refs);
-    }
-
-    private async Task Invoke(string member)
-    {
-        switch (member)
+        using (var repo = new Repository(_layout.GitDirFor(_workspace.Location)))
         {
-            case nameof(IWorkspaceGit.CommitChanges):
-                _git.CommitChanges(_workspace, TaskTitle.Parse("Add first file"), Author, When);
-                break;
-            case nameof(IWorkspaceGit.FindSecret):
-                _git.FindSecret(_workspace, _workspace.BaseCommit, [new SecretNeedle("token", "test-claude-token")]);
-                break;
-            case nameof(IWorkspaceGit.PushBranchAsync):
-                await _git.PushBranchAsync(_workspace, new RemoteTarget(RemoteUrl.Parse(_remote.Path), null), CancellationToken.None);
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(member), member, "Unknown member.");
+            var made = repo.Lookup<Commit>(commit.Value);
+            Assert.Equal([_workspace.BaseCommit.Value], made.Parents.Select(p => p.Sha));
+            Assert.NotNull(made.Tree["a.txt"]);
         }
+
+        Assert.Equal(
+            "token",
+            _git.FindSecret(_workspace, commit, [new SecretNeedle("token", "test-claude-token")])?.Label);
+        await _git.PushBranchAsync(
+            _workspace, commit, new RemoteTarget(RemoteUrl.Parse(_remote.Path), null), CancellationToken.None);
+
+        using var remote = new Repository(_remote.Path);
+        Assert.Equal(commit.Value, remote.Refs["refs/heads/agent/t1"].TargetIdentifier);
+        Assert.Equal(before, RefsSnapshot());
     }
 
     private void Apply(string violation)

@@ -5,6 +5,7 @@
 | Advisory lock | A Postgres lock that a connection takes by a number and holds until it releases it or closes. `MirrorLockedWorkspaceStore` holds one per repository around the mirror fetch |
 | Agent CLI | The command-line agent that works inside the sandbox. Claude Code today |
 | Agent ref | The branch `agent/<task-id>`. It is the only kind of ref the orchestrator pushes |
+| Archived workspace | The folder of a run that did not deliver, written to a tar file under `kept/` and then deleted. Replaces "retained workspace" and "kept workspace" |
 | Attempt | One claim of a task by a worker. The number only grows, and idempotency keys contain it |
 | CADE | Controlled Agent Development Engine. The self-hosted harness in this repository that runs Claude Code in Docker sandboxes and turns tasks into pull requests |
 | Controller | The main Claude session that executes a plan and hands tasks to implementer and reviewer subagents |
@@ -16,13 +17,13 @@
 | Idempotency key | The text `task/<task id>/attempt/<n>/<action type>`, plus `/<purpose>` when given, that makes an outbox action unique, so it is never written twice |
 | Lease | The time until which one worker holds a task. `RenewAsync` extends it, and `ReapAsync` takes back a task whose lease ran out |
 | Mirror | The orchestrator's local bare copy of a target repository, fetched from GitHub. Workspaces are cloned from it |
+| Orchestrator git directory | The bare repository `<DataRoot>/gitdirs/<runId>.git` that the orchestrator creates for a run outside the workspace. The commit, the secret scan and the push use it, and nothing opens the agent's `.git` |
 | Outcome | How a run ended. Every run that got past preparation has exactly one |
 | Policy gate | Deterministic rules applied to a run's diff before delivery |
 | Preparation | The checks and reads a run needs before it exists. A failed preparation leaves nothing behind |
 | Provenance | The versions of everything that took part in a run. Part of the run record |
 | Reaper | The queue operation that takes back every task whose lease has expired |
 | Repository host | The service that holds the target repository and its pull requests. GitHub today |
-| Retained workspace | A workspace kept after a run that did not deliver, with its agent-written git metadata hidden. Replaces "kept workspace" |
 | Run | One end-to-end execution of a task, from the task file to the delivered pull request or to a recorded outcome |
 | Run id | The identifier of a run, written `<task-id>-<UTC yyyyMMddHHmmss>` |
 | Run record | The stored result of a run, with its outcome and the data needed to reproduce it |

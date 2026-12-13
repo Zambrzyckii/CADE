@@ -13,10 +13,17 @@ public sealed record AgentBranch
 
     public static AgentBranch For(TaskId task) => new(Prefix + task.Value);
 
-    public static AgentBranch Parse(string value) =>
-        value.StartsWith(Prefix, StringComparison.Ordinal) && value.Length > Prefix.Length
+    public static AgentBranch Parse(string value)
+    {
+        if (!value.StartsWith(Prefix, StringComparison.Ordinal) || value.Length == Prefix.Length)
+        {
+            throw new InvalidInputException($"Branch '{value}' is not under '{Prefix}'.");
+        }
+
+        return TaskId.TryParse(value[Prefix.Length..], out _)
             ? new AgentBranch(value)
-            : throw new InvalidInputException($"Branch '{value}' is not under '{Prefix}'.");
+            : throw new InvalidInputException($"Branch '{value}' is not '{Prefix}' followed by a task id.");
+    }
 
     public override string ToString() => Value;
 }
