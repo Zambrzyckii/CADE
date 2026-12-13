@@ -6,8 +6,11 @@ using Cade.Adapters.Local;
 using Cade.Adapters.Local.Harness;
 using Cade.Adapters.Postgres;
 using Cade.Application;
+using Cade.Application.Agents;
 using Cade.Application.Secrets;
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
+using Cade.Domain.Secrets;
 using Cade.Tests.Support;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -16,6 +19,8 @@ namespace Cade.Tests.Shared;
 
 public sealed class SharedValuesTests
 {
+    private static readonly string[] PostgresReady = ["pg_isready"];
+
     [Fact]
     public void Appsettings_image_is_the_shared_name_and_claude_version()
     {
@@ -143,6 +148,42 @@ public sealed class SharedValuesTests
         Assert.Null(verification.Specification);
         Assert.Equal("postgres", sidecar.Name);
         Assert.Equal("CLAUSHH_TEST_DATABASE", sidecar.ConnectionVariable);
+    }
+
+    [Fact]
+    public void Sidecar_variables_cannot_take_the_names_of_the_agent_command_environment()
+    {
+        var secrets = new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-claude-token")]);
+        var command = new ClaudeCodeCli().BuildCommand(new AgentInvocation("Do the thing.", "claude-sonnet-5-5", 30, 2m), secrets);
+        var names = command.Environment.Keys.Where(name => name != ClaudeCodeSecretKeys.OAuthToken.Name).ToList();
+        Assert.NotEmpty(names);
+        using var repo = TempRepo.Create();
+        var harness = new GitHarness(new HarnessLayout(Path.Combine(repo.Path, "harness")));
+        var project = RepositoryId.Parse("test/sample");
+        var directory = Directory.CreateDirectory(Path.Combine(repo.Path, "harness", "projects", "sample")).FullName;
+
+        void WriteSidecar(string variable) =>
+            File.WriteAllText(Path.Combine(directory, "sidecars.json"), JsonSerializer.Serialize(new
+            {
+                sidecars = new[]
+                {
+                    new
+                    {
+                        name = "db", image = "postgres:17.11", ready = PostgresReady, memoryBytes = 536870912, cpus = 1,
+                        connection = new { variable, value = "x" }
+                    }
+                }
+            }));
+
+        WriteSidecar("TEST_DATABASE");
+        Assert.Single(harness.ReadSidecars(project));
+        foreach (var name in names)
+        {
+            WriteSidecar(name);
+
+            var error = Assert.Throws<InvalidInputException>(() => harness.ReadSidecars(project));
+            Assert.Contains("variable must be upper-case letters", error.Message, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

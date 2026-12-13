@@ -97,6 +97,15 @@ Each check starts with `spawn` and `detached: true`, so it leads its own process
 sends `SIGKILL` to the whole group, which ends the children of the shell too. A child that left the group and keeps the
 output pipes open is abandoned five seconds after the kill.
 
+A check is finished when its shell exits, not when its output pipes close. A group member that outlives the shell, such as
+a build server that a command started in the background, may keep the pipes open. Five seconds after the shell exits,
+the script kills the group, drops what is left of the pipes and reports the exit code of the shell, with the output
+received so far. Without this, the check would wait for `timeoutSeconds` and then report `ok`.
+
+On `SIGTERM`, `SIGINT` and `SIGHUP`, for example when the Bash limit of Claude Code stops the script, it sends `SIGKILL` to
+the group of the running check and exits with 128 plus the number of the signal. Otherwise the check would stay in the
+sandbox and keep using the sidecar, which could break the next run of the script.
+
 ### The handoff
 
 A run writes `/handoff/handoff.md` to say what it changed, what it did not do, the result of its last check and its open

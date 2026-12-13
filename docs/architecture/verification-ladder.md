@@ -181,7 +181,7 @@ worker fails before the run id exists, and the pipeline queues the task again as
 |---|---|
 | `PathGlobTests` | The matching rules and the rejected patterns |
 | `ProjectFilesTests` | Reading both files, and every rule above through `GitHarness`, including an unknown key and a `null` entry in lists of both files |
-| `SharedValuesTests` | The Claushh files are valid and its sidecar uses the shared Postgres image |
+| `SharedValuesTests` | The Claushh files are valid, its sidecar uses the shared Postgres image and a sidecar variable cannot take the name of an environment variable that `ClaudeCodeCli` sets, the token excluded |
 | `CadeCheckTests` | `cade-check` in a real container, see [Harness](harness.md#cade-check) |
 | `RunPreparationTests` | An invalid `verifiers.json` fails before the run exists, and so does a broken template |
 | `QueueCommandLineTests` | `cade enqueue` with an invalid `verifiers.json` exits with 3 |

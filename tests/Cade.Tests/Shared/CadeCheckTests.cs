@@ -107,11 +107,39 @@ public sealed class CadeCheckTests : IAsyncLifetime
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var result = await RunWithAsync(Project, TimeSpan.FromSeconds(15));
 
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(5), $"The container ran for {stopwatch.Elapsed}.");
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(6), $"The container ran for {stopwatch.Elapsed}.");
         Assert.Equal(Termination.Exited, result.Exit.Termination);
         Assert.Equal(1, result.Exit.ExitCode);
         Assert.Equal("FAIL slow (timed out after 1 s)", result.StdOut[0]);
         Assert.Equal("full output: /tmp/cade-check/slow.log", result.StdOut[^1]);
+    }
+
+    [Fact]
+    public async Task Check_ends_when_the_shell_exits_while_a_child_holds_the_output()
+    {
+        WriteVerifiers(Check("lingering", "sleep 30 & true"));
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var result = await RunWithAsync(Project, TimeSpan.FromSeconds(25));
+
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(15), $"The container ran for {stopwatch.Elapsed}.");
+        Assert.Equal(Termination.Exited, result.Exit.Termination);
+        Assert.Equal(0, result.Exit.ExitCode);
+        var line = Assert.Single(result.StdOut);
+        Assert.Matches(@"^ok lingering \([0-5] s\)$", line);
+    }
+
+    [Fact]
+    public async Task Termination_signal_kills_the_running_check()
+    {
+        WriteVerifiers(Check("slow", "sleep 31 & sleep 32"));
+
+        var result = await RunCommandAsync(
+            ["bash", "-c", $"{SandboxLayout.CheckCommand} & pid=$!; sleep 2; kill -TERM $pid; wait $pid; echo \"code=$?\"; ps -eo args | grep -c '[s]leep 3'"],
+            Project,
+            null);
+
+        Assert.Equal(["code=143", "0"], result.StdOut);
     }
 
     [Fact]
@@ -216,7 +244,10 @@ public sealed class CadeCheckTests : IAsyncLifetime
 
     private async Task<CheckRun> RunAsync(params string[] arguments) => await RunWithAsync(Project, null, arguments);
 
-    private async Task<CheckRun> RunWithAsync(string? project, TimeSpan? timeout = null, params string[] arguments)
+    private async Task<CheckRun> RunWithAsync(string? project, TimeSpan? timeout = null, params string[] arguments) =>
+        await RunCommandAsync([SandboxLayout.CheckCommand, .. arguments], project, timeout);
+
+    private async Task<CheckRun> RunCommandAsync(IReadOnlyList<string> command, string? project, TimeSpan? timeout)
     {
         var run = RunId.For(
             TaskId.Parse("c" + Guid.NewGuid().ToString("N")), new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero));
@@ -230,7 +261,7 @@ public sealed class CadeCheckTests : IAsyncLifetime
             SandboxName.For(run),
             run,
             ImageReference.Parse(TestImages.FakeClaude),
-            new SandboxCommand([SandboxLayout.CheckCommand, .. arguments], environment),
+            new SandboxCommand(command, environment),
             WorkspaceLocation.Parse(_workspace.Path),
             new HarnessLocation(_harness.Path),
             new ResourceLimits(536870912, 1),

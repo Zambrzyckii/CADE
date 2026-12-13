@@ -15,6 +15,9 @@ const EXCERPT_LINE_LENGTH = 300;
 const MAX_PENDING_CHARS = 65536;
 const KILL_GRACE_MS = 5000;
 const MATCH = /error|fail|exception|assert/i;
+const FORWARDED_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
+
+let running = null;
 
 function stop(reason) {
   process.stderr.write(`cade-check: ${reason}\n`);
@@ -89,6 +92,7 @@ function runCheck(check) {
     let finished = false;
     let timer;
     let grace;
+    let drain;
 
     const finish = () => {
       if (finished) {
@@ -97,6 +101,8 @@ function runCheck(check) {
       finished = true;
       clearTimeout(timer);
       clearTimeout(grace);
+      clearTimeout(drain);
+      running = null;
       fs.closeSync(log);
       const seconds = Number((process.hrtime.bigint() - started) / 1000000000n);
       const code = exitCode !== null ? exitCode : 128 + (os.constants.signals[exitSignal] || 0);
@@ -164,18 +170,22 @@ function runCheck(check) {
       }
     };
 
+    const abandon = () => {
+      killGroup();
+      child.stdout.destroy();
+      child.stderr.destroy();
+      out.end();
+      err.end();
+      finish();
+    };
+
+    running = child;
     timer = setTimeout(() => {
       if (exitCode === null && exitSignal === null) {
         timedOut = true;
       }
       killGroup();
-      grace = setTimeout(() => {
-        child.stdout.destroy();
-        child.stderr.destroy();
-        out.end();
-        err.end();
-        finish();
-      }, KILL_GRACE_MS);
+      grace = setTimeout(abandon, KILL_GRACE_MS);
     }, check.timeoutSeconds * 1000);
 
     child.on('error', (error) => {
@@ -186,6 +196,7 @@ function runCheck(check) {
     child.on('exit', (code, signal) => {
       exitCode = code;
       exitSignal = signal;
+      drain = setTimeout(abandon, KILL_GRACE_MS);
     });
     child.on('close', () => {
       out.end();
@@ -193,6 +204,21 @@ function runCheck(check) {
       finish();
     });
   });
+}
+
+function forwardSignals() {
+  for (const name of FORWARDED_SIGNALS) {
+    process.on(name, () => {
+      if (running !== null) {
+        try {
+          process.kill(-running.pid, 'SIGKILL');
+        } catch (error) {
+          // The group has already ended.
+        }
+      }
+      process.exit(128 + os.constants.signals[name]);
+    });
+  }
 }
 
 function report(result) {
@@ -225,6 +251,7 @@ async function main() {
     stop(`cannot create ${LOG_DIRECTORY} (${error.code})`);
   }
 
+  forwardSignals();
   let passed = 0;
   let failed = 0;
   for (const check of selected) {
