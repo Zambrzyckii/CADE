@@ -27,8 +27,8 @@ task steps that drive them. `VerifyingStep` runs the deterministic rungs, `Revie
 
 ### Project files
 
-Each target project has two files in its harness folder, see [Harness](harness.md). The folder name is the repository
-name in lower case.
+Each target project has two files in its harness folder, see [Harness](harness.md). The folder name is the project that
+`harness/projects.json` gives for the repository, see [Harness](harness.md#router).
 
 | File | Content | When it is missing |
 |---|---|---|

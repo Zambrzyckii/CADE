@@ -24,6 +24,9 @@ public static class IssueTaskIds
         return TaskId.Parse(project + Marker + number.ToString(CultureInfo.InvariantCulture));
     }
 
+    public static string? ReservedMessage(TaskId id) =>
+        TryRead(id, out _, out _) ? $"Task id '{id.Value}' is reserved for issue tasks." : null;
+
     public static bool TryRead(TaskId id, [NotNullWhen(true)] out string? project, out int number)
     {
         project = null;

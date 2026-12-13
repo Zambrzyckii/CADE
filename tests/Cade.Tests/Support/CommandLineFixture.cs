@@ -33,6 +33,11 @@ internal sealed class CommandLineFixture : IDisposable
     public CommandLineFixture()
     {
         _harness.Commit("harness/projects/sample/CLAUDE.md", "Sample.\n", "Add sample project");
+        _harness.Commit(
+            "harness/projects.json",
+            """{ "projects": [ { "repository": "test/sample", "project": "sample" }, { "repository": "test/other", "project": "other" } ] }""",
+            "Add router");
+        _harness.Commit("harness/projects/sample/policy.json", """{ "defaultCategory": "change" }""", "Add sample policy");
         _harness.Commit("harness/projects/sample/verifiers.json", SampleRun.VerifiersJson, "Add sample verifiers");
         _harness.Commit("harness/prompts/task.md", SampleRun.TaskTemplate, "Add prompt");
         _harness.Commit("harness/prompts/fix.md", SampleRun.FixTemplate, "Add fix prompt");

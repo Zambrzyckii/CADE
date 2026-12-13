@@ -109,6 +109,50 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Enqueue_for_an_unrouted_repository_exits_3()
+    {
+        var args = _fixture.ValidArguments;
+        args[2] = "test/absent";
+
+        var result = await _fixture.RunAsync(args);
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Equal("Repository 'test/absent' has no project in harness/projects.json." + Environment.NewLine, result.Error);
+        Assert.Equal("", result.Out);
+        Assert.Equal(0, await Scalar<int>("select count(*) from tasks"));
+    }
+
+    [Fact]
+    public async Task Enqueue_with_an_issue_task_id_exits_3()
+    {
+        var issuePath = Path.Combine(Path.GetDirectoryName(_fixture.TaskPath)!, "claushh-issue-3.md");
+        File.Copy(_fixture.TaskPath, issuePath);
+        var args = _fixture.ValidArguments;
+        args[4] = issuePath;
+
+        var result = await _fixture.RunAsync(args);
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Equal("Task id 'claushh-issue-3' is reserved for issue tasks." + Environment.NewLine, result.Error);
+        Assert.Equal("", result.Out);
+        Assert.Equal(0, await Scalar<int>("select count(*) from tasks"));
+    }
+
+    [Fact]
+    public async Task Enqueue_with_an_invalid_policy_file_exits_3()
+    {
+        _fixture.WriteHarnessFile(Path.Combine("projects", "sample", "policy.json"), """{ "defaultCategory": "Code" }""");
+
+        var result = await _fixture.RunAsync(_fixture.ValidArguments);
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Contains(Path.Combine("projects", "sample", "policy.json"), result.Error);
+        Assert.Single(result.Error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        Assert.Equal("", result.Out);
+        Assert.Equal(0, await Scalar<int>("select count(*) from tasks"));
+    }
+
+    [Fact]
     public async Task Enqueue_with_an_invalid_verifiers_file_exits_3()
     {
         _fixture.WriteHarnessFile(Path.Combine("projects", "sample", "verifiers.json"), "{ \"verifierz\": [] }");

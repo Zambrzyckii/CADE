@@ -121,7 +121,7 @@ names are the constants `TaskPrompt.RepositoryPlaceholder`, `BranchPlaceholder`,
 |---|---|
 | `{{repo}}` | `RepositoryId.ToString()`, which is `<owner>/<name>` as given in `--repo` |
 | `{{branch}}` | `AgentBranch.Value`, which `Run` builds with `AgentBranch.For(task.Id)` as `agent/<task id>` |
-| `{{project_instructions}}` | `ProjectInstructions.Text`, the whole text of `harness/projects/<project>/CLAUDE.md`, where `<project>` is the repository name in lower case |
+| `{{project_instructions}}` | `ProjectInstructions.Text`, the whole text of `harness/projects/<project>/CLAUDE.md`, where `<project>` is the project that `harness/projects.json` gives for the repository |
 | `{{task}}` | `TaskSpec.Body`, which is the whole task file including its title line |
 
 `PromptTemplate` does not read files. `RunPreparation` reads the template and the project instructions through

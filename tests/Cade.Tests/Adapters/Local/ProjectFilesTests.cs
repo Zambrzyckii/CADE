@@ -41,6 +41,11 @@ public sealed class ProjectFilesTests : IDisposable
 
     private readonly TempRepo _repo = TempRepo.Create();
 
+    public ProjectFilesTests()
+    {
+        _repo.Commit("harness/projects.json", """{ "projects": [ { "repository": "test/sample", "project": "sample" } ] }""", "Add router");
+    }
+
     public static TheoryData<string, string> InvalidChecks => new()
     {
         { Verifiers("""{ "name": "Bad Name", "run": "true", "timeoutSeconds": 60 }"""), "check name 'Bad Name' must be lowercase words joined by '-' and at most 40 characters" },
@@ -95,7 +100,7 @@ public sealed class ProjectFilesTests : IDisposable
 
     private string HarnessPath => Path.Combine(_repo.Path, "harness");
 
-    private GitHarness Harness => new(new HarnessLayout(HarnessPath));
+    private GitHarness Harness => new(new HarnessLayout(HarnessPath, new ProjectRouter(HarnessPath)));
 
     private static string Verifiers(string checks) => ValidVerifiers.Replace(
         """[ { "name": "backend-tests", "run": "dotnet test", "timeoutSeconds": 1200 } ]""", "[" + checks + "]", StringComparison.Ordinal);

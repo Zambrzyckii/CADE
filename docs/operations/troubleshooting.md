@@ -352,10 +352,13 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   `appsettings.json` prints its path. For `cade enqueue`, an invalid task file, a task file that does not exist or cannot
   be read (`Task file '<path>' does not exist.`), an invalid repository name or base branch, and a harness that
   cannot be read give the same symptom. The harness check means a missing prompt template (`task.md`, `fix.md` or `review.md`),
-  project `CLAUDE.md`, project `review-skill.md` or project `verifiers.json`
-  (`Harness file '<path>' does not exist.`), and a `verifiers.json` or `sidecars.json` that breaks a rule
-  (`Harness file '<path>' is invalid, <rule>.`). The rules are in
-  [Verification ladder](../architecture/verification-ladder.md#project-files). An
+  `projects.json`, project `CLAUDE.md`, project `review-skill.md`, project `verifiers.json` or project `policy.json`
+  (`Harness file '<path>' does not exist.`), a `projects.json`, `policy.json`, `verifiers.json` or `sidecars.json` that
+  breaks a rule (`Harness file '<path>' is invalid, <rule>.`), and a repository that `projects.json` does not list
+  (`Repository '<owner/name>' has no project in harness/projects.json.`). The rules are in
+  [Harness](../architecture/harness.md#router) and
+  [Verification ladder](../architecture/verification-ladder.md#project-files). A task id of the form
+  `<project>-issue-<number>` is refused with `Task id '<id>' is reserved for issue tasks.` An
   unknown dependency and a `feature` task without a `spec` dependency are refused by the queue and print the same way.
   A database password file that does not exist (`Secrets file '<path>' does not exist.`), is unreadable (`Secrets file
   '<path>' cannot be read: <message>.`) or is open to the group or others stops every command that opens the database. A missing secrets file, a missing git `user.name` or

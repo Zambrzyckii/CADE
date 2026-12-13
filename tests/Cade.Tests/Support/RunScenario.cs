@@ -58,6 +58,11 @@ internal sealed class RunScenario : IAsyncDisposable
     private RunScenario(bool inDocker)
     {
         _harnessRepo.Commit("harness/projects/sample/CLAUDE.md", "Sample.\n", "Add sample project");
+        _harnessRepo.Commit(
+            "harness/projects.json",
+            """{ "projects": [ { "repository": "test/sample", "project": "sample" }, { "repository": "test/other", "project": "other" } ] }""",
+            "Add router");
+        _harnessRepo.Commit("harness/projects/sample/policy.json", """{ "defaultCategory": "change" }""", "Add sample policy");
         _harnessRepo.Commit("harness/projects/sample/verifiers.json", SampleRun.VerifiersJson, "Add sample verifiers");
         _harnessRepo.Commit("harness/prompts/task.md", SampleRun.TaskTemplate, "Add prompt");
         _harnessRepo.Commit("harness/prompts/fix.md", SampleRun.FixTemplate, "Add fix prompt");

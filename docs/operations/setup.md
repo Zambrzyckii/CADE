@@ -217,10 +217,12 @@ line on stderr and exits with 2.
 usage: cade worker | cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>] | cade retry <task>
 ```
 
-The command checks the task file, the repository name, the base branch and the harness files. The project
-instructions come from `harness/projects/claushh/CLAUDE.md`, because the project is the repository name in lower case.
-The checks come from `harness/projects/claushh/verifiers.json` and the optional services from
-`harness/projects/claushh/sidecars.json` in the same folder. The prompt templates are `harness/prompts/task.md`, `fix.md` and `review.md`, and the review rules are in `review-skill.md` of the project folder. A task
+The command checks the task file, the repository name, the base branch and the harness files. It refuses a task id of
+the form `<project>-issue-<number>`, which is reserved for tasks that come from issues, with `Task id '<id>' is reserved
+for issue tasks.` The project is the one that `harness/projects.json` gives for the repository, so
+`Zambrzyckii/Claushh` is `claushh`. The project instructions come from `harness/projects/claushh/CLAUDE.md`. The checks
+come from `harness/projects/claushh/verifiers.json` and the optional services from
+`harness/projects/claushh/sidecars.json` in the same folder, and the policy from `harness/projects/claushh/policy.json`. The prompt templates are `harness/prompts/task.md`, `fix.md` and `review.md`, and the review rules are in `review-skill.md` of the project folder. A task
 that fails one of these checks is never inserted. The
 command then inserts the task with the source `file` and the task id as its external id, and prints one line on stdout.
 
@@ -233,6 +235,11 @@ A task is identified by its file name, so enqueuing the same name again never re
 changed, and a delivered task never runs again. A new attempt at changed work needs a new file name. The queue also
 refuses a task that depends on an unknown task and a `feature` task that depends on no `spec` task, and the command then
 exits with 3 and inserts nothing.
+
+A new target project needs a line in `harness/projects.json` that maps its repository to a project name, and a folder
+`harness/projects/<project>/` with `CLAUDE.md`, `verifiers.json`, `review-skill.md` and `policy.json`. A repository that
+has no line fails the command with `Repository '<owner/name>' has no project in harness/projects.json.` and exit code 3.
+The formats are in [Harness](../architecture/harness.md#router).
 
 ## Read a task's state
 

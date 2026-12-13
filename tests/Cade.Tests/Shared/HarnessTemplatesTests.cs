@@ -11,12 +11,12 @@ public sealed class HarnessTemplatesTests
 {
     private static readonly string HarnessRoot = Path.Combine(RepositoryRoot.Path, "harness");
 
-    private static readonly RepositoryId Claushh = RepositoryId.Parse("owner/claushh");
+    private static readonly RepositoryId Claushh = RepositoryId.Parse("Zambrzyckii/Claushh");
 
     private static readonly TaskSpec Task = TaskSpec.Parse(
         TaskId.Parse("update-readme-file"), "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "test");
 
-    private static GitHarness Harness => new(new HarnessLayout(HarnessRoot));
+    private static GitHarness Harness => new(new HarnessLayout(HarnessRoot, new ProjectRouter(HarnessRoot)));
 
     private static TaskPrompt TaskPromptFor() =>
         new(Claushh, AgentBranch.For(Task.Id), Harness.ReadProjectInstructions(Claushh), Task);

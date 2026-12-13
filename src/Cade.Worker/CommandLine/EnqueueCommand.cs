@@ -1,6 +1,7 @@
 using System.Globalization;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
@@ -14,9 +15,15 @@ internal sealed class EnqueueCommand(IHarness harness, ISchemaMigrator migrator,
         var spec = TaskFile.Read(arguments.TaskPath);
         var repository = RepositoryId.Parse(arguments.Repository);
         var baseBranch = BranchName.Parse(arguments.BaseBranch);
+        if (IssueTaskIds.ReservedMessage(spec.Id) is { } reserved)
+        {
+            throw new InvalidInputException(reserved);
+        }
+
         harness.ReadProjectInstructions(repository);
         harness.ReadVerification(repository);
         harness.ReadSidecars(repository);
+        harness.ReadPolicy(repository);
         foreach (var kind in Enum.GetValues<RunKind>())
         {
             harness.ReadPromptTemplate(kind);

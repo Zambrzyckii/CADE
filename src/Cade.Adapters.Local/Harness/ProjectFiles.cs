@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Cade.Application.Policy;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
 using Cade.Domain.Errors;
@@ -54,6 +55,23 @@ internal static class ProjectFiles
             new SizeLimit(size.ProductionFiles, size.ProductionLines, size.TestFiles, size.TestLines, Globs(path, size.Ignored)),
             new IntegrityRules(integrity.TestCaseMarkers, integrity.SkipMarkers, integrity.AssertionMarkers, Globs(path, integrity.ConfigFiles)),
             document.Specification is null ? null : Specification(path, document.Specification));
+    }
+
+    public static ProjectPolicy ParsePolicy(string path, string json)
+    {
+        var document = Deserialize<PolicyDocument>(path, json);
+        RejectNulls(path, "neverAlone", document.NeverAlone);
+        RejectNulls(path, "routine", document.Routine);
+        var neverAlone = NeverAloneRules(path, document.NeverAlone);
+        var routine = RoutineCategories(path, document.Routine);
+
+        var fallback = document.DefaultCategory;
+        if (!TaskId.TryParse(fallback, out _) || NeverAloneCategory.All.Contains(fallback))
+        {
+            throw Invalid(path, $"defaultCategory '{fallback}' must be lowercase words joined by '-' and not a never-alone name");
+        }
+
+        return new ProjectPolicy(neverAlone, routine, fallback);
     }
 
     public static IReadOnlyList<SidecarDefinition> ParseSidecars(string path, string json)
@@ -115,7 +133,7 @@ internal static class ProjectFiles
         return sidecars;
     }
 
-    private static T Deserialize<T>(string path, string json)
+    internal static T Deserialize<T>(string path, string json)
         where T : class
     {
         try
@@ -128,6 +146,86 @@ internal static class ProjectFiles
             throw Invalid(path, $"it is not valid JSON: {error.Message.TrimEnd('.')}");
         }
     }
+
+    private static List<NeverAloneRule> NeverAloneRules(string path, List<NeverAloneDocument> documents)
+    {
+        var categories = new HashSet<string>(StringComparer.Ordinal);
+        var rules = new List<NeverAloneRule>();
+        foreach (var rule in documents)
+        {
+            if (!NeverAloneCategory.Configurable.Contains(rule.Category))
+            {
+                throw Invalid(path,
+                    $"category '{rule.Category}' does not take paths, the categories that do are {string.Join(", ", NeverAloneCategory.Configurable)}");
+            }
+
+            if (!categories.Add(rule.Category))
+            {
+                throw Invalid(path, $"category '{rule.Category}' is listed twice");
+            }
+
+            RejectNulls(path, $"category '{rule.Category}' paths", rule.Paths);
+            if (rule.Paths.Count == 0)
+            {
+                throw Invalid(path, $"category '{rule.Category}' needs at least one path");
+            }
+
+            rules.Add(new NeverAloneRule(rule.Category, Globs(path, rule.Paths)));
+        }
+
+        return rules;
+    }
+
+    private static List<RoutineCategory> RoutineCategories(string path, List<RoutineDocument> documents)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var categories = new List<RoutineCategory>();
+        foreach (var category in documents)
+        {
+            var name = category.Name;
+            if (!TaskId.TryParse(name, out _))
+            {
+                throw Invalid(path, $"routine category '{name}' must be lowercase words joined by '-'");
+            }
+
+            if (NeverAloneCategory.All.Contains(name))
+            {
+                throw Invalid(path, $"routine category '{name}' uses a never-alone name");
+            }
+
+            if (!names.Add(name))
+            {
+                throw Invalid(path, $"routine category '{name}' is listed twice");
+            }
+
+            RejectNulls(path, $"routine category '{name}' onlyPaths", category.OnlyPaths);
+            RejectNulls(path, $"routine category '{name}' kinds", category.Kinds);
+            RejectNulls(path, $"routine category '{name}' labels", category.Labels);
+            var kinds = category.Kinds.Select(kind => RoutineKind(path, name, kind)).ToList();
+            if (category.MaxLines < 1)
+            {
+                throw Invalid(path, $"routine category '{name}' maxLines must be at least 1");
+            }
+
+            if (category.Labels.Any(string.IsNullOrWhiteSpace))
+            {
+                throw Invalid(path, $"routine category '{name}' has an empty label");
+            }
+
+            categories.Add(new RoutineCategory(name, Globs(path, category.OnlyPaths), kinds, category.Labels, category.MaxLines));
+        }
+
+        return categories;
+    }
+
+    private static TaskKind RoutineKind(string path, string name, string kind) => kind switch
+    {
+        "spec" => TaskKind.Spec,
+        "feature" => TaskKind.Feature,
+        "fix" => TaskKind.Fix,
+        "chore" => TaskKind.Chore,
+        _ => throw Invalid(path, $"routine category '{name}' kind '{kind}' must be one of spec, feature, fix, chore"),
+    };
 
     private static void RejectNullEntries(string path, VerificationDocument document)
     {
@@ -243,5 +341,5 @@ internal static class ProjectFiles
         && !ReservedSuffixes.Any(suffix => name.EndsWith(suffix, StringComparison.Ordinal))
         && !ReservedNames.Contains(name);
 
-    private static InvalidInputException Invalid(string path, string rule) => new($"Harness file '{path}' is invalid, {rule}.");
+    internal static InvalidInputException Invalid(string path, string rule) => new($"Harness file '{path}' is invalid, {rule}.");
 }

@@ -47,4 +47,16 @@ public sealed class IssueTaskIdsTests
         Assert.Throws<ArgumentException>(() => IssueTaskIds.For("Claushh", 1));
         Assert.Throws<ArgumentException>(() => IssueTaskIds.For("claushh", 0));
     }
+
+    [Fact]
+    public void Reserved_id_has_a_refusal_message()
+    {
+        Assert.Equal("Task id 'claushh-issue-3' is reserved for issue tasks.", IssueTaskIds.ReservedMessage(TaskId.Parse("claushh-issue-3")));
+    }
+
+    [Fact]
+    public void Other_id_has_no_refusal_message()
+    {
+        Assert.Null(IssueTaskIds.ReservedMessage(TaskId.Parse("update-readme-file")));
+    }
 }

@@ -14,10 +14,12 @@ the CADE repository.
 | `harness/managed/hooks/block-push.sh` | The hook that blocks `git push`. |
 | `harness/managed/hooks/read-command.js` | The Node program that reads the command out of the hook input for `block-push.sh`. |
 | `harness/bin/cade-check` | The script that runs the checks of a project, see [cade-check](#cade-check). |
+| `harness/projects.json` | The router from a repository to its project folder. See [Router](#router). |
 | `harness/projects/<project>/CLAUDE.md` | The rules for one target project. At this commit there is `claushh`. |
 | `harness/projects/<project>/verifiers.json` | The checks, the test file patterns, the size limit and the integrity markers of the project. See [Verification ladder](verification-ladder.md#project-files). |
 | `harness/projects/<project>/sidecars.json` | The services that the checks of the project need, optional. See [Verification ladder](verification-ladder.md#project-files). |
 | `harness/projects/<project>/review-skill.md` | The review rules of one target project. At this commit there is `claushh`. |
+| `harness/projects/<project>/policy.json` | The never-alone paths, the routine categories and the default category of the project. See [Project policy](#project-policy). |
 | `harness/prompts/task.md` | The prompt template of an implement run, shared by all projects. |
 | `harness/prompts/fix.md` | The prompt template of a fix run. |
 | `harness/prompts/review.md` | The prompt template of a review run. |
@@ -34,6 +36,105 @@ finishes, not to start containers, to leave every change uncommitted and to chan
 The file used to forbid `dotnet test`, because the API tests start PostgreSQL through Testcontainers and the sandbox has
 no Docker. A run now gets the `postgres` sidecar of `harness/projects/claushh/sidecars.json` on its own network, and the
 connection string is in `CLAUSHH_TEST_DATABASE`. See [Verification ladder](verification-ladder.md#project-files).
+
+### Router
+
+`harness/projects.json` says which project folder serves which repository. Every file of a project is found through it,
+so the folder name no longer has to equal the repository name.
+
+```json
+{
+  "projects": [
+    { "repository": "Zambrzyckii/Claushh", "project": "claushh" }
+  ]
+}
+```
+
+`ProjectRouter` in `src/Cade.Adapters.Local/Harness/` reads the file on every call. The file is small, and a change to
+the harness between two runs must count. The lookup ignores letter case, so `zambrzyckii/claushh` finds the entry above.
+A repository that is not listed has no project, and `IHarness.ProjectOf` returns `null` for it. Every other member that
+reads a project file throws `InvalidInputException` with `Repository '<owner/name>' has no project in
+harness/projects.json.` This replaces the missing `CLAUDE.md` error that an unlisted repository gave before the router. A missing file is `Harness file '<path>' does not exist.` Every other problem is
+`Harness file '<path>' is invalid, <rule>.` with one of these rules.
+
+| Problem | Rule |
+|---|---|
+| The text is not JSON, or it has a key that the format does not know | `it is not valid JSON: <message>` |
+| A `repository` is not `<owner>/<name>` | The message of `RepositoryId.Parse`, without its final period |
+| A `project` is not lowercase words joined by `-` | `project '<p>' must be lowercase words joined by '-'` |
+| Two entries name the same repository, whatever the letter case | `repository '<r>' is listed twice` |
+| Two entries name the same project | `project '<p>' is listed twice` |
+| The `projects` list holds `null` | `projects must not hold null` |
+
+The router also decides `CADE_PROJECT`. `ProjectVerification.Project` is the project that the router gives, and it is the
+folder that `cade-check` reads. A new target project needs a line in this file, see [Setup](../operations/setup.md#enqueue-a-task).
+
+### Project policy
+
+`harness/projects/<project>/policy.json` holds the rules that classify a change. At this commit the file is read and
+validated by `IHarness.ReadPolicy`, and `cade enqueue` reads it so that a broken file stops at enqueue. No code evaluates
+the rules yet. A missing file is `Harness file '<path>' does not exist.` `neverAlone` and `routine` may be left out,
+`defaultCategory` is required.
+
+| Key | Meaning |
+|---|---|
+| `neverAlone` | A list of `{ "category", "paths" }`. The paths are the files that belong to the category. The category is one of the six names in the next table |
+| `routine` | A list of categories for a change that is safe to treat as routine. Each has a `name` and these conditions, and every condition that is set must hold |
+| `routine[].onlyPaths` | Every changed path matches at least one of these patterns |
+| `routine[].kinds` | The kind of the task is one of `spec`, `feature`, `fix` and `chore` listed here |
+| `routine[].labels` | The issue carried one of these labels when CADE took it in |
+| `routine[].maxLines` | At most this many lines changed, at least 1 |
+| `defaultCategory` | The category of a change that is neither never-alone nor routine |
+
+`maxLines` counts the added and the removed lines of every non-binary file that `sizeLimit.ignored` of `verifiers.json`
+does not cover. Production lines and test lines are not counted apart, unlike the size rung of the
+[Verification ladder](verification-ladder.md).
+
+`NeverAloneCategory` in `src/Cade.Application/Policy/` holds the eight names, in the order that decides which one wins
+when several apply.
+
+| Name | Takes paths in `policy.json` |
+|---|---|
+| `workflows-or-ci` | yes |
+| `dependencies` | yes |
+| `migrations` | yes |
+| `auth-or-secrets` | yes |
+| `deleted-files-or-public-api` | yes |
+| `weakened-tests` | no, only code can fire it |
+| `specification` | no, only code can fire it |
+| `harness` | yes |
+
+`ProjectFiles.ParsePolicy` checks the text and maps it to `ProjectPolicy`, `NeverAloneRule` and `RoutineCategory`. The
+patterns are `PathGlob` patterns. These are the rules, each reported as `Harness file '<path>' is invalid, <rule>.`
+
+| Problem | Rule |
+|---|---|
+| The text is not JSON, a key is unknown or `defaultCategory` is missing | `it is not valid JSON: <message>` |
+| A `neverAlone` category is not one of the six | `category '<c>' does not take paths, the categories that do are <the six, joined by ", ">` |
+| A `neverAlone` category appears twice | `category '<c>' is listed twice` |
+| A `neverAlone` category has no path | `category '<c>' needs at least one path` |
+| A routine name is not lowercase words joined by `-` | `routine category '<n>' must be lowercase words joined by '-'` |
+| A routine name is one of the eight names | `routine category '<n>' uses a never-alone name` |
+| A routine name appears twice | `routine category '<n>' is listed twice` |
+| A routine kind is not one of the four | `routine category '<n>' kind '<k>' must be one of spec, feature, fix, chore` |
+| `maxLines` is below 1 | `routine category '<n>' maxLines must be at least 1` |
+| A routine label is empty or only spaces | `routine category '<n>' has an empty label` |
+| `defaultCategory` is not lowercase words joined by `-`, or is one of the eight names | `defaultCategory '<d>' must be lowercase words joined by '-' and not a never-alone name` |
+| A pattern is not a valid `PathGlob` | The message of `PathGlob.Parse`, without its final period |
+| A list holds `null` | `<list> must not hold null` |
+
+The Claushh file has six never-alone rules, two routine categories and the default category `code`.
+
+| Entry | Paths | Reason |
+|---|---|---|
+| `workflows-or-ci` | `.github/**` | The workflows and Dependabot configuration decide what runs with the repository's rights |
+| `dependencies` | `**/*.csproj`, `Directory.Build.props`, `global.json`, `dotnet-tools.json`, `web/package.json`, `web/package-lock.json`, `web/.npmrc` | These files choose the code that is installed. `web/.npmrc` can point npm at another registry, so it counts as a dependency change |
+| `migrations` | `src/Data/Migrations/**`, `src/Data/ClaushhDbContext.cs` | A change to the schema or to the model that produces it |
+| `auth-or-secrets` | `src/Auth/**`, `src/appsettings*.json`, `deploy/**` | `deploy/**` holds the environment files and the install script of the service, so it counts as secrets handling |
+| `deleted-files-or-public-api` | `src/**/*Endpoints.cs`, `src/**/*Hub.cs` | The endpoints and hubs are the public API of Claushh |
+| `harness` | `CLAUDE.md`, `.claude/**` | These files instruct agents |
+| routine `docs` | only `docs/**` and `*.md` | A change that touches nothing but documentation |
+| routine `tests` | only `tests/**` | A change that touches nothing but tests |
 
 ### Prompt templates
 
@@ -144,21 +245,27 @@ harness only through it.
 | `ReadReviewSkill(repository)` | The text of `projects/<project>/review-skill.md` |
 | `ReadVerification(repository)` | The `ProjectVerification` read from `projects/<project>/verifiers.json` |
 | `ReadSidecars(repository)` | The `SidecarDefinition` list read from `projects/<project>/sidecars.json`, empty when the file does not exist |
+| `ProjectOf(repository)` | The project that `projects.json` gives for the repository, compared ignoring letter case, or `null` |
+| `ReadPolicy(repository)` | The `ProjectPolicy` read from `projects/<project>/policy.json` |
+
+`<project>` is the project of the router. Every member that reads a project file resolves it first, and a repository
+without a project throws `InvalidInputException`, see [Router](#router).
 
 `GitHarness` in `src/Cade.Adapters.Local/Harness/` implements it on top of a `HarnessLayout`. `HarnessLayout` is built
 from the harness folder, which `AddGitHarness` resolves from `Cade:Harness:Path` with `HarnessOptions.ResolvePath` against the
-current directory. It is the one place that knows the layout of the folder.
+current directory, and from a `ProjectRouter` for the same folder. It is the one place that knows the layout of the folder.
 
 | Member | Path |
 |---|---|
 | `Root` | The harness folder |
 | `PromptTemplateFile(kind)` | `<root>/prompts/task.md`, `fix.md` or `review.md` |
 | `ReviewSkillFile(repository)` | `<root>/projects/<name>/review-skill.md` |
-| `ProjectInstructionsFile(repository)` | `<root>/projects/<name>/CLAUDE.md`, where `<name>` is `RepositoryId.Name` in lower case |
+| `ProjectInstructionsFile(repository)` | `<root>/projects/<name>/CLAUDE.md`, where `<name>` is the project of the router |
 | `VerificationFile(repository)` | `<root>/projects/<name>/verifiers.json` |
 | `SidecarsFile(repository)` | `<root>/projects/<name>/sidecars.json` |
+| `PolicyFile(repository)` | `<root>/projects/<name>/policy.json` |
 
-The project folder is chosen by the repository name in lower case, so `Zambrzyckii/Claushh` uses
+The project folder is the one that `projects.json` names for the repository, so `Zambrzyckii/Claushh` uses
 `harness/projects/claushh/CLAUDE.md`. The project file is inlined into the prompt as `{{project_instructions}}`, see
 [Agent run](agent-run.md).
 
@@ -168,15 +275,17 @@ The project folder is chosen by the repository name in lower case, so `Zambrzyck
 verification file, the sidecar file, the template of the run kind, the review skill of a review run and the version
 through `IHarness` before the run id exists. It renders the prompt, and the `PreparedRun` carries the prompt, the
 verification and the sidecars. The project instructions, the verification file and the template must
-exist, and the sidecar file is optional. A prompt over `PromptTemplate.MaxPromptBytes`, 120 000 bytes in UTF-8, throws
+exist, and the sidecar file is optional. The router must name the repository. A prompt over `PromptTemplate.MaxPromptBytes`, 120 000 bytes in UTF-8, throws
 `InvalidInputException` with `The rendered <kind> prompt has <n> bytes, over the limit of 120000.` The prompt is one
 argument of `claude -p`, and Linux refuses a single argument over 128 KiB. A missing file throws `InvalidInputException` with the message
 `Harness file '<path>' does not exist.` before any container starts. A verification or sidecar file that breaks a rule
 throws `InvalidInputException` with `Harness file '<path>' is invalid, <rule>.`, see
 [Verification ladder](verification-ladder.md#project-files). The pipeline
 requeues the task after 60 seconds with `orchestrator error before the agent: <message>`, see
-[Task pipeline](task-pipeline.md#steps). Fixing the file lets the next attempt run. `cade enqueue` reads the same files before it inserts a task. It also reads the three templates and the review skill,
-so a missing file is found there, and the command exits with 3. It does not render a template, so a template with an
+[Task pipeline](task-pipeline.md#steps). Fixing the file lets the next attempt run. `cade enqueue` reads the same files before it inserts a task. It also reads `policy.json`, the three templates and the
+review skill, so a missing or broken file is found there, and the command exits with 3. A repository without a project
+fails there with the message of the router, and a task id of the form `<project>-issue-<number>` is refused before any
+harness file is read. It does not render a template, so a template with an
 unknown placeholder is found when the run is prepared.
 
 `HarnessPath` is also the host folder that is mounted at `/harness` in the sandbox, read-only.
@@ -208,3 +317,14 @@ All three are `InvalidInputException`, because each one describes a harness that
 
 `ICommitAuthorSource` is the port for the identity of the commit. `GitConfigCommitAuthor` implements it with the same
 `HarnessLayout`. See [Git delivery](git-delivery.md#commit).
+
+## Tests
+
+| Class | Covers |
+|---|---|
+| `ProjectRouterTests` | The lookup, its case rule, an unlisted repository, every rule of `projects.json` and a missing file |
+| `PolicyFilesTests` | A full policy, a policy with empty lists left out, every rule of `policy.json` and a missing file |
+| `NeverAloneCategoryTests` | The order of the eight names and the six that take paths |
+| `GitHarnessTests` | The version stamp, the files of a project found through the router, the case rule of the project folder and the message of an unrouted repository |
+| `SharedValuesTests` | The router line and the policy of Claushh are valid |
+| `QueueCommandLineTests` | `cade enqueue` exits with 3 for an unrouted repository, a reserved issue task id and an invalid `policy.json` |

@@ -15,13 +15,17 @@ public sealed class GitHarnessTests : IDisposable
     {
         _repo.Commit("harness/prompts/task.md", "prompt", "Add harness");
         _repo.Commit("harness/projects/sample/CLAUDE.md", "Sample.\n", "Add sample project");
+        _repo.Commit(
+            "harness/projects.json",
+            """{ "projects": [ { "repository": "test/sample", "project": "sample" }, { "repository": "test/other", "project": "other" } ] }""",
+            "Add router");
     }
 
     public void Dispose() => _repo.Dispose();
 
     private string HarnessPath => Path.Combine(_repo.Path, "harness");
 
-    private GitHarness Harness => new(new HarnessLayout(HarnessPath));
+    private GitHarness Harness => new(new HarnessLayout(HarnessPath, new ProjectRouter(HarnessPath)));
 
     private string RevParse(string revision)
     {
@@ -84,11 +88,31 @@ public sealed class GitHarnessTests : IDisposable
     }
 
     [Fact]
-    public void Project_folder_is_the_lowercased_repository_name()
+    public void Repository_lookup_ignores_letter_case()
     {
         var instructions = Harness.ReadProjectInstructions(RepositoryId.Parse("test/Sample"));
 
         Assert.Equal("Sample.\n", instructions.Text);
+    }
+
+    [Fact]
+    public void Instructions_are_read_from_the_routed_project()
+    {
+        File.WriteAllText(
+            Path.Combine(HarnessPath, ProjectRouter.FileName),
+            """{ "projects": [ { "repository": "Other/Name", "project": "sample" } ] }""");
+
+        var instructions = Harness.ReadProjectInstructions(RepositoryId.Parse("Other/Name"));
+
+        Assert.Equal("Sample.\n", instructions.Text);
+    }
+
+    [Fact]
+    public void Unrouted_repository_names_the_router_file()
+    {
+        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadProjectInstructions(RepositoryId.Parse("test/absent")));
+
+        Assert.Equal("Repository 'test/absent' has no project in harness/projects.json.", error.Message);
     }
 
     [Fact]

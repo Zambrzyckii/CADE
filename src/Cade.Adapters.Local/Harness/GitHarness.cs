@@ -1,3 +1,4 @@
+using Cade.Application.Policy;
 using Cade.Application.Ports;
 using Cade.Application.Prompts;
 using Cade.Application.Sandbox;
@@ -42,13 +43,21 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
     public ProjectVerification ReadVerification(RepositoryId repository)
     {
         var path = layout.VerificationFile(repository);
-        return ProjectFiles.ParseVerification(HarnessLayout.ProjectName(repository), path, ReadFile(path));
+        return ProjectFiles.ParseVerification(layout.ProjectName(repository), path, ReadFile(path));
     }
 
     public IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository)
     {
         var path = layout.SidecarsFile(repository);
         return File.Exists(path) ? ProjectFiles.ParseSidecars(path, ReadFile(path)) : [];
+    }
+
+    public string? ProjectOf(RepositoryId repository) => layout.ProjectOf(repository);
+
+    public ProjectPolicy ReadPolicy(RepositoryId repository)
+    {
+        var path = layout.PolicyFile(repository);
+        return ProjectFiles.ParsePolicy(path, ReadFile(path));
     }
 
     private static WorkingTreeState StateOf(bool dirty) => dirty ? WorkingTreeState.Dirty : WorkingTreeState.Clean;

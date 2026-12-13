@@ -1,3 +1,4 @@
+using Cade.Application.Policy;
 using Cade.Application.Prompts;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
@@ -22,4 +23,8 @@ public interface IHarness
     ProjectVerification ReadVerification(RepositoryId repository);
 
     IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository);
+
+    string? ProjectOf(RepositoryId repository);
+
+    ProjectPolicy ReadPolicy(RepositoryId repository);
 }

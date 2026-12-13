@@ -154,6 +154,7 @@ become `the parent must be '#<number>', '- #<number>' or a task id` and
 and an issue number with the marker `-issue-` and throws `ArgumentException` when the project is not a valid task id or
 the number is below 1. `TryRead` splits an id at the last marker. It succeeds when the part before it is a valid task id
 and the part after it is a number of 1 to 9 digits without a leading zero.
+`ReservedMessage` gives `Task id '<id>' is reserved for issue tasks.` for an id that `TryRead` accepts and `null` for any other id. `cade enqueue` uses it to refuse such an id in a task file.
 
 ### Names in the database
 
@@ -170,5 +171,5 @@ the `status` and `kind` columns and back, for example `AwaitingDecision` and `aw
 | `TaskTransitionsTests` | the happy path, the fix loop, the way back to `queued` and `needs_human` from every leased state, a queued task going to `needs_human`, no skip from `running` to `delivering`, no way out of `closed`, the message of `Ensure`, the 31 pairs, and that a delivered task may return to `queued` and may not go to `running` |
 | `TaskSpecTests` | the kind, parent and dependency rules above, headings of both forms in any letter case or with spaces at their end, `_No response_`, a section that appears twice, issue references, the list of all problems, quoted headings and an appended section that ends `Depends on` |
 | `TaskTitleTests` | the rules of the title, including control and format characters |
-| `IssueTaskIdsTests` | building an issue task id, reading it back, the last marker, ids that are not issue ids and the arguments that throw |
+| `IssueTaskIdsTests` | building an issue task id, reading it back, the last marker, ids that are not issue ids, the arguments that throw and the refusal message |
 | `NamesTests` | the round trip and the spelling of the name maps, and that the outbox type names equal the idempotency key names |
