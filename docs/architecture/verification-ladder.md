@@ -32,7 +32,7 @@ Each target project has two files in its harness folder, see [Harness](harness.m
 
 | File | Content | When it is missing |
 |---|---|---|
-| `harness/projects/<project>/verifiers.json` | The checks, the test file patterns, the size limit, the integrity markers and the optional specification rules | An error, because every project needs checks |
+| `harness/projects/<project>/verifiers.json` | The checks, the test file patterns, the size limit, the integrity markers, the optional specification rules and the optional review rules | An error, because every project needs checks |
 | `harness/projects/<project>/sidecars.json` | The services that the checks need, such as a database | No sidecars |
 
 `IHarness.ReadVerification` returns a `ProjectVerification` and `IHarness.ReadSidecars` returns a list of
@@ -76,8 +76,9 @@ segment or a `..` segment, or has `**` inside a longer segment. The message is `
 | `sizeLimit` | Required. `productionFiles`, `productionLines`, `testFiles` and `testLines`, and the optional `ignored` patterns |
 | `integrity` | Required. `testCaseMarkers`, `skipMarkers`, `assertionMarkers` and `configFiles`, all required |
 | `specification` | Optional. `scenarios` and `driver` patterns and the `pendingFile` path, all required inside it |
+| `review` | Optional. The three optional pattern lists `shownInFull`, `notShown` and `packageLocks`, which decide what the reviewer sees of the files that `sizeLimit.ignored` leaves out, see [The diff the reviewer gets](#the-diff-the-reviewer-gets) |
 
-`ProjectVerification.Architecture` is empty and `Specification` is `null` when the file leaves them out.
+`ProjectVerification.Architecture` is empty and `Specification` is `null` when the file leaves them out. `ProjectVerification.Review` is a `ReviewDiffRules` with three empty lists when the file has no `review` object or leaves a list out. The review rules only change the text of the reviewer's diff. `SizeLimitRung` and the routine `maxLines` of the policy never read them.
 
 | Rule | Message after `is invalid, ` |
 |---|---|
@@ -148,6 +149,7 @@ a sidecar variable from taking a name that CADE, Claude Code or the proxy settin
 | `testFiles` of `tests/**`, `web/src/**/*.spec.ts` and `web/e2e/**` | These are the places where Claushh keeps tests. |
 | 6 production files and 200 lines, 6 test files and 400 lines | The Claushh tests are integration tests with long arrange sections, so a change of 200 lines needs up to twice as many test lines. |
 | `ignored` of `web/package-lock.json` and `src/Data/Migrations/**` | A lock file and a generated migration change by hundreds of lines with no code to review. |
+| `review` of `shownInFull` for `src/Data/Migrations/**`, `notShown` for `*.Designer.cs` and `*ModelSnapshot.cs` in that folder, and `packageLocks` for `web/package-lock.json` | The reviewer must still read the hand-written migration in full, and the two generated companions of a migration add nothing to it. A lock file reaches the reviewer as a list of packages that changed. |
 | Markers such as ` it(` and ` test(` start with a space | The marker is a literal substring, so ` it(` does not match `submit(`. |
 | `web/.npmrc` is a config file | It sets the Node options of every npm script, the test run included. |
 
@@ -429,20 +431,66 @@ flowchart TD
 
 ### The diff the reviewer gets
 
-`ReviewDiff.Build(changes, leftOut)` in `src/Cade.Application/Verification/ReviewDiff.cs` turns the `ChangeSet` of a
-change, see [Git delivery](git-delivery.md#change-sets), into the text that the reviewer reads. The prompt travels as one
-argument of `claude -p` and Linux refuses a single argument over 128 KiB, so the text has a byte cap, `ReviewDiff.MaxBytes`
-of 60 000.
+`ReviewDiff.Build(changes, leftOut, rules, locks)` in `src/Cade.Application/Verification/ReviewDiff.cs` turns the
+`ChangeSet` of a change, see [Git delivery](git-delivery.md#change-sets), into the text that the reviewer reads. `leftOut`
+is `sizeLimit.ignored`, `rules` is the `review` object of `verifiers.json` and `locks` holds one `PackageLockSummary` for
+each lock file. The prompt travels as one argument of `claude -p` and Linux refuses a single argument over 128 KiB, so the
+text has a byte cap, `ReviewDiff.MaxBytes` of 60 000. `ReviewDiff` is pure. `ReviewingStep` reads the lock files and hands
+the summaries in.
+
+The layout of this text is a contract of the review prompt. It changed when the `review` object was added. A lock file
+that `packageLocks` covers no longer appears on the `Left out` line, and a migration that `shownInFull` covers is shown.
+A project with no `review` object gets the layout it had before.
 
 1. The files are taken in ordinal path order.
-2. The files that the `leftOut` patterns cover are not shown. A file is covered when its path matches a pattern and, for a
-   renamed file, its old path matches one too. A production file renamed into an ignored folder is therefore shown. When
-   at least one file is left out, the first line is `Left out of this diff, generated or lock files: ` followed by their
-   paths joined with `, `.
-3. The `Patch` of every other file follows, line by line.
+2. Each file gets the first treatment that fits. A file is covered by a list of patterns when its path matches one and,
+   for a renamed file, its old path matches one too.
+
+| Order | The file is | Treatment |
+|---|---|---|
+| 1 | covered by `sizeLimit.ignored` and by `shownInFull` and not covered by `notShown` | Its patch is shown in full, as for any other file |
+| 2 | covered by `packageLocks` | A package lock block, see below |
+| 3 | covered by `sizeLimit.ignored` | Named on the `Left out` line |
+| 4 | any other file | Its patch is shown |
+
+3. When at least one file is left out, the first line is `Left out of this diff, generated or lock files: ` followed by their
+   paths joined with `, `. The patches and the lock blocks follow in path order, line by line.
 4. `WholeLines.Within` keeps whole lines while the UTF-8 size of the kept text, with one byte for each line break, stays
    within `MaxBytes`. At the first line that does not fit, it adds the last line `[diff truncated]` and stops, so a line is
    never cut in the middle. The result has no final line break.
+
+A package lock block starts with the line `Package lock <path>:`. One line follows for each package that differs between
+the lock file at the base commit and at the head commit, sorted by package name.
+
+| Line | Meaning |
+|---|---|
+| `added <name> <version>` | The package is in the head lock file only |
+| `removed <name> <version>` | The package is in the base lock file only |
+| `changed <name> <old> to <new>` | The version differs |
+| `changed source of <name> <version>` | The version is the same and `resolved` or `integrity` differs, a typical sign of a swapped package |
+
+At most `ReviewDiff.MaxLockLines`, 200, package lines are shown. The line `and <n> more` follows when there are more.
+A package without a `version`, such as a linked workspace, is shown as `unversioned`. A lock file with no difference has
+the header line only. A lock file that could not be read gets the single line
+`Package lock <path>: could not be read, <reason>`, and so does a covered lock file that has no summary.
+
+`ReviewingStep` reads the lock file text with `IWorkspaceGit.ReadFile` at `Attempt.BaseCommit`, under the old path of a
+renamed file, and at the head commit. A file that does not exist there reads as `null`, which the reader treats as a lock
+file with no packages. It passes both texts to `IPackageLockReader.Compare`. The only implementation is
+`NpmPackageLockReader` in `src/Cade.Adapters.Local/PackageLocks/`.
+
+| Rule of `NpmPackageLockReader` | Detail |
+|---|---|
+| Format | `lockfileVersion` 2 or 3. The packages come from the `packages` object |
+| Which entries | The keys that start with `node_modules/` and the keys that hold `/node_modules/`, such as the dependency of a workspace folder. The name of a package is the rest of a key that starts with `node_modules/` and the whole key otherwise, so `@scope/pkg`, a nested `a/node_modules/dep` and `packages/web/node_modules/dep` are told apart. The root key `""` and the other keys, such as a workspace folder itself, are skipped |
+| Compared per entry | `version`, then `resolved` and `integrity` |
+| Bounds | At most 16 000 000 characters of text, a JSON depth of 64, and 300 characters for a name or a version |
+| Refused text | The text is not JSON, is not an object, has no `lockfileVersion` of 2 or 3 or no `packages` object, has an entry or a `version`, `resolved` or `integrity` of the wrong type, or has a name or a version that is empty or holds a space, a control character or an invalid character |
+
+A refused text, or a binary lock file, gives an `InvalidInputException` with a one-line reason. `ReviewingStep` turns it
+into the `could not be read` line and the review goes on. The lock file text is agent written and reaches the reviewer
+model only, so the refusals keep a forged name or version from adding lines to the summary. A missing commit or a head run
+without a workspace is not a fault of the text and ends the attempt in `needs_human` like any other orchestrator error.
 
 `WholeLines` is internal to `Cade.Application`.
 
@@ -468,6 +516,7 @@ because the agent has started by then, see [Task pipeline](task-pipeline.md#step
 | The change is over the size limit after the size round | `needs_human` with `change is over the size limit after a fix round, split the task: <summary>` |
 | The reviewer asks for changes after two fix rounds | `needs_human` with `reviewer requested changes after 2 fix rounds: <first reason>` |
 | The reviewer returns no verdict | `needs_human` with `review <n> failed (...)` |
+| A lock file in `packageLocks` is binary or not a readable npm lock file | The diff holds `Package lock <path>: could not be read, <reason>` and the review runs. The step does not fail |
 
 | Failure of a verifier run | Result |
 |---|---|
@@ -479,13 +528,14 @@ because the agent has started by then, see [Task pipeline](task-pipeline.md#step
 | Class | Covers |
 |---|---|
 | `PathGlobTests` | The matching rules and the rejected patterns |
-| `ReviewDiffTests` | The patches in path order, the left out files that are named and not shown, a renamed file that is left out only when both its paths match, and the cut at the byte limit with multi-byte lines |
-| `ProjectFilesTests` | Reading both files, and every rule above through `GitHarness`, including an unknown key and a `null` entry in lists of both files |
-| `SharedValuesTests` | The Claushh files are valid, its sidecar uses the shared Postgres image and a sidecar variable cannot take the name of an environment variable that `ClaudeCodeCli` sets, the token excluded |
+| `ReviewDiffTests` | The patches in path order, the left out files that are named and not shown, a renamed file that is left out only when both its paths match, a migration that is shown in full while its generated companions stay out, the package lock block with its order, its 200 line cap, its header-only block and its `could not be read` line, the lock files that `PackageLocksOf` selects, empty rules that keep the old output, and the cut at the byte limit with multi-byte lines |
+| `NpmPackageLockReaderTests` | Added, removed, version changed and source changed packages, nested and scoped names, the skipped root and workspace folder keys, a workspace dependency, a missing side, lockfile version 2, and every refused text with its one-line reason |
+| `ProjectFilesTests` | Reading both files, and every rule above through `GitHarness`, including an unknown key and a `null` entry in lists of both files, and the optional `review` object with its lists, its invalid patterns and its `null` entries |
+| `SharedValuesTests` | The Claushh files are valid, with its three `review` lists, its sidecar uses the shared Postgres image and a sidecar variable cannot take the name of an environment variable that `ClaudeCodeCli` sets, the token excluded |
 | `CadeCheckTests` | `cade-check` in a real container, see [Harness](harness.md#cade-check) |
 | `VerifierRunnerTests` | The container of each check, its name, network, role, command and workspace, the environment of a verifier container, a sidecar variable that takes the name `CADE_PROJECT`, the status, exit code and output of each result, the cut of a long output to whole lines within 64 KiB, the cleanup after a failed start and the run directory. They use `ScriptedSandboxRuntime` and need no Docker |
 | `VerifierRunnerDockerTests` | A check that sees the committed file and not the uncommitted one, no container or network left behind, and a check that reaches the sidecar. They carry the Docker trait |
-| `ProjectVerifiersRungTests`, `IntegrityRungTests`, `SizeLimitRungTests` and `ArchitectureRungTests` | The results of each rung, every integrity rule, the limits with ignored, binary and renamed files, and the skipped architecture rung. They build `LadderEvidence` through `LadderSamples` and need no Docker |
+| `ProjectVerifiersRungTests`, `IntegrityRungTests`, `SizeLimitRungTests` and `ArchitectureRungTests` | The results of each rung, every integrity rule, the limits with ignored, binary and renamed files, a migration that the reviewer sees in full and that still does not count, and the skipped architecture rung. They build `LadderEvidence` through `LadderSamples` and need no Docker |
 | `PendingScenariosTests` | The lines that are read, the ignored lines, a missing file, each malformed line with its line number, the 200 character limit and a repeated scenario |
 | `SpecificationGateRungTests` | The skipped gate, a broken base file that throws, an invalid pending file, a pending file or a folder of it replaced by a link, then every rule of each task kind, among them a feature that changes a scenario, keeps a line of its spec or removes a line of another task, a spec that adds a line for another task, and a fix that edits an existing scenario line. They need no Docker |
 | `FixPolicyTests`, `FixBriefTests` and `LadderNotesTests` | The rows of the fix policy, the brief of a report and of a verdict with its cut at 24 KiB, the two largest prompts below the argument limit, and the notes of the pull request body |

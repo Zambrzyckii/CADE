@@ -136,6 +136,16 @@ internal sealed class RunScenario : IAsyncDisposable
 
     public RunScenario AgentChangesNothing() => Script("nochange");
 
+    public RunScenario AgentChangesThePackageLock() => Script("lock-change");
+
+    public RunScenario AgentBreaksThePackageLock() => Script("lock-broken");
+
+    public RunScenario WithSeedFile(string path, string content)
+    {
+        _seed.Commit(path, content, "Add seed file");
+        return this;
+    }
+
     public RunScenario AgentFails() => Script("fail");
 
     public RunScenario AgentNeverFinishes(int timeoutSeconds = 1)

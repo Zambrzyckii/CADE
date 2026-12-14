@@ -16,7 +16,7 @@ the CADE repository.
 | `harness/bin/cade-check` | The script that runs the checks of a project, see [cade-check](#cade-check). |
 | `harness/projects.json` | The router from a repository to its project folder. See [Router](#router). |
 | `harness/projects/<project>/CLAUDE.md` | The rules for one target project. At this commit there is `claushh`. |
-| `harness/projects/<project>/verifiers.json` | The checks, the test file patterns, the size limit and the integrity markers of the project. See [Verification ladder](verification-ladder.md#project-files). |
+| `harness/projects/<project>/verifiers.json` | The checks, the test file patterns, the size limit, the integrity markers, the optional specification rules and the optional `review` object of the project. The `review` object holds the lists `shownInFull`, `notShown` and `packageLocks`, which decide what the reviewer sees of the files that the size limit ignores. See [Verification ladder](verification-ladder.md#project-files) and [The diff the reviewer gets](verification-ladder.md#the-diff-the-reviewer-gets). |
 | `harness/projects/<project>/sidecars.json` | The services that the checks of the project need, optional. See [Verification ladder](verification-ladder.md#project-files). |
 | `harness/projects/<project>/review-skill.md` | The review rules of one target project. At this commit there is `claushh`. |
 | `harness/projects/<project>/policy.json` | The never-alone paths, the routine categories and the default category of the project. See [Project policy](#project-policy). |

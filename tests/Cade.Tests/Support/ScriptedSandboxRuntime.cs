@@ -13,8 +13,12 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
     public const string QuestionText = "Which database should the report read from?\nThe task names two.\n";
 
     public const string WorkflowText = "name: ci\non: push\n";
+    public const string PackageLockAtBase = """{ "lockfileVersion": 3, "packages": { "": { "name": "web" }, "node_modules/left-pad": { "version": "1.0.0" }, "node_modules/gone": { "version": "2.0.0" } } }""";
+    public const string PackageLockAtHead = """{ "lockfileVersion": 3, "packages": { "": { "name": "web" }, "node_modules/left-pad": { "version": "1.1.0" }, "node_modules/fresh": { "version": "3.0.0" } } }""";
+    public const string BrokenPackageLock = "{ not json";
 
     private const string WorkflowFile = ".github/workflows/ci.yml";
+    private const string PackageLockFile = "web/package-lock.json";
     private const string DefaultAgentScenario = "success";
     private const string DefaultReviewScenario = "review-approve";
     private const string ReviewPrefix = "review-";
@@ -142,6 +146,14 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             case "fix-adds-workflow":
                 WriteWorkflow(spec, WorkflowText);
                 WriteHandoff(spec, FixHandoffText);
+                break;
+            case "lock-change":
+                WritePackageLock(spec, PackageLockAtHead);
+                WriteHandoff(spec, HandoffText);
+                break;
+            case "lock-broken":
+                WritePackageLock(spec, BrokenPackageLock);
+                WriteHandoff(spec, HandoffText);
                 break;
             case "leak":
                 File.WriteAllText(
@@ -307,6 +319,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             "fail" or "failed-question" => 1L,
             "success" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => 0L,
             "workflow" or "workflow-with-token" or "workflow-with-marker" or "renamed-into-workflows" or "fix-adds-workflow" => 0L,
+            "lock-change" or "lock-broken" => 0L,
             "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker" or "question-token" => 0L,
             "review-approve" or "review-changes" or "review-none" or "review-leak" => 0L,
             _ => 2L,
@@ -317,6 +330,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         {
             "success" or "nochange" or "leak" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => Lines("success.jsonl"),
             "workflow" or "workflow-with-token" or "workflow-with-marker" or "renamed-into-workflows" or "fix-adds-workflow" => Lines("success.jsonl"),
+            "lock-change" or "lock-broken" => Lines("success.jsonl"),
             "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker" or "question-token" => Lines("success.jsonl"),
             "failed-question" => Lines("failure.jsonl"),
             "hang" => Lines("success.jsonl").Take(1),
@@ -355,6 +369,13 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         var path = Path.Combine(WorkspaceOf(spec), WorkflowFile);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         return path;
+    }
+
+    private static void WritePackageLock(SandboxSpec spec, string text)
+    {
+        var path = Path.Combine(WorkspaceOf(spec), PackageLockFile);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
     }
 
     private static void WriteWorkflow(SandboxSpec spec, string text) => File.WriteAllText(WorkflowPath(spec), text);

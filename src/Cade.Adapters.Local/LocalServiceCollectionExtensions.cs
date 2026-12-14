@@ -1,5 +1,6 @@
 using System.Collections;
 using Cade.Adapters.Local.Harness;
+using Cade.Adapters.Local.PackageLocks;
 using Cade.Adapters.Local.Runs;
 using Cade.Adapters.Local.Secrets;
 using Cade.Adapters.Local.Storage;
@@ -44,6 +45,7 @@ public static class LocalServiceCollectionExtensions
 
         services.AddSingleton<IWorkspaceStore, GitWorkspaceStore>();
         services.AddSingleton<IWorkspaceGit, GitWorkspaceGit>();
+        services.AddSingleton<IPackageLockReader, NpmPackageLockReader>();
         return services;
     }
 

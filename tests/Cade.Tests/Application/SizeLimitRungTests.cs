@@ -25,6 +25,17 @@ public sealed class SizeLimitRungTests
         Enumerable.Range(1, count).Select(number => Files($"{folder}/F{number}.cs", lines));
 
     [Fact]
+    public void Migration_shown_to_the_reviewer_in_full_still_does_not_count()
+    {
+        var project = Project with { Review = new ReviewDiffRules([PathGlob.Parse("src/Data/Migrations/**")], [], []) };
+
+        var result = _rung.Evaluate(Evidence(project, [Files("src/Data/Migrations/M.cs", 900), Files("src/Orders.cs", 10)]));
+
+        Assert.Equal(RungStatus.Passed, result.Status);
+        Assert.Equal("1 production files and 10 lines, 0 test files and 0 lines", result.Summary);
+    }
+
+    [Fact]
     public void Change_within_the_limits_passes()
     {
         var result = Evaluate([.. Many("src", 5, 20), Files("src/Edited.cs", 50, 50), .. Many("tests", 3, 100)]);

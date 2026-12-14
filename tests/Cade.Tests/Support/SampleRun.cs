@@ -32,6 +32,16 @@ internal static class SampleRun
         }
         """;
 
+    public const string VerifiersJsonWithPackageLock = """
+        {
+          "verifiers": [ { "name": "ok", "run": "true", "timeoutSeconds": 60 } ],
+          "testFiles": ["tests/**"],
+          "sizeLimit": { "productionFiles": 6, "productionLines": 200, "testFiles": 6, "testLines": 400, "ignored": ["web/package-lock.json"] },
+          "integrity": { "testCaseMarkers": ["[Fact"], "skipMarkers": ["Skip ="], "assertionMarkers": ["Assert."], "configFiles": [] },
+          "review": { "packageLocks": ["web/package-lock.json"] }
+        }
+        """;
+
     public static RunIdentity Identity() => new(
         RunId.For(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero)),
         TaskId.Parse("t1"),
@@ -95,5 +105,6 @@ internal static class SampleRun
         [PathGlob.Parse("tests/**")],
         new SizeLimit(6, 200, 6, 400, []),
         new IntegrityRules(["[Fact"], ["Skip ="], ["Assert."], []),
-        null);
+        null,
+        ReviewDiffRules.None);
 }

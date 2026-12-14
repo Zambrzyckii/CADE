@@ -147,6 +147,10 @@ public sealed class SharedValuesTests
         Assert.Equal(["backend-build", "backend-tests", "web-tests", "web-build"], verification.Verifiers.Select(check => check.Name));
         Assert.Empty(verification.Architecture);
         Assert.Null(verification.Specification);
+        Assert.Equal(["src/Data/Migrations/**"], verification.Review.ShownInFull.Select(glob => glob.Pattern));
+        Assert.Equal(
+            ["src/Data/Migrations/*.Designer.cs", "src/Data/Migrations/*ModelSnapshot.cs"], verification.Review.NotShown.Select(glob => glob.Pattern));
+        Assert.Equal(["web/package-lock.json"], verification.Review.PackageLocks.Select(glob => glob.Pattern));
         Assert.Equal("postgres", sidecar.Name);
         Assert.Equal("CLAUSHH_TEST_DATABASE", sidecar.ConnectionVariable);
     }

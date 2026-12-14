@@ -1153,6 +1153,54 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
+    public async Task Reviewer_gets_the_package_lock_summary_read_at_base_and_head()
+    {
+        var scenario = RunScenario.InProcess().AgentChangesThePackageLock()
+            .WithSeedFile("web/package-lock.json", ScriptedSandboxRuntime.PackageLockAtBase)
+            .WithVerifiers(SampleRun.VerifiersJsonWithPackageLock);
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("review-lock-summary");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var prompt = ReviewPromptOf(scenario);
+        Assert.Contains(
+            "Package lock web/package-lock.json:\nadded fresh 3.0.0\nremoved gone 2.0.0\nchanged left-pad 1.0.0 to 1.1.0", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("diff --git a/web/package-lock.json", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("lockfileVersion", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("Left out of this diff", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Package_lock_without_a_base_file_is_all_added()
+    {
+        var scenario = RunScenario.InProcess().AgentChangesThePackageLock().WithVerifiers(SampleRun.VerifiersJsonWithPackageLock);
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("review-lock-new");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        Assert.Contains(
+            "Package lock web/package-lock.json:\nadded fresh 3.0.0\nadded left-pad 1.1.0", ReviewPromptOf(scenario), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Broken_package_lock_gives_a_note_and_the_review_still_runs()
+    {
+        var scenario = RunScenario.InProcess().AgentBreaksThePackageLock().WithVerifiers(SampleRun.VerifiersJsonWithPackageLock);
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("review-lock-broken");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        Assert.Contains(
+            "Package lock web/package-lock.json: could not be read, it is not valid JSON", ReviewPromptOf(scenario), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Invalid_policy_at_the_gate_needs_a_human()
     {
         var scenario = RunScenario.InProcess().AgentEditsTheReadme().WithHarnessFile("projects/sample/policy.json", """{ "defaultCategory": "Bad Name" }""");
@@ -1279,6 +1327,13 @@ public sealed class TaskPipelineTests
                     new Secret(SecretKey.Parse("CLAUDE_CODE_OAUTH_TOKEN"), RunScenario.ClaudeToken),
                     new Secret(SecretKey.Parse("CADE_GITHUB_TOKEN"), RunScenario.GitHubToken)
                 ]);
+    }
+
+    private static string ReviewPromptOf(RunScenario scenario)
+    {
+        var review = scenario.Sandbox!.StartedSpecs.Single(spec => spec.Command.Arguments.Contains("--json-schema"));
+        var arguments = review.Command.Arguments.ToList();
+        return arguments[arguments.IndexOf("-p") + 1];
     }
 
     private sealed class SwitchableSecretStore : ISecretStore

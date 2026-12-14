@@ -2,13 +2,16 @@ using Cade.Application.Ports;
 using Cade.Application.Runs;
 using Cade.Application.Verification;
 using Cade.Domain.Errors;
+using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks;
 
-public sealed class ReviewingStep(RunService runs, IHarness harness, IHandoffStore handoffs, IRunResultStore results, ISecretStore secrets) : ITaskStep
+public sealed class ReviewingStep(
+    RunService runs, IHarness harness, IHandoffStore handoffs, IRunResultStore results, ISecretStore secrets, IWorkspaceGit git,
+    IPackageLockReader locks) : ITaskStep
 {
     public TaskState Handles => TaskState.Reviewing;
 
@@ -20,7 +23,9 @@ public sealed class ReviewingStep(RunService runs, IHarness harness, IHandoffSto
         var task = attempt.Task;
 
         var review = ++attempt.Reviews;
-        var diff = ReviewDiff.Build(changes, harness.ReadVerification(task.Repository).SizeLimit.Ignored);
+        var project = harness.ReadVerification(task.Repository);
+        var ignored = project.SizeLimit.Ignored;
+        var diff = ReviewDiff.Build(changes, ignored, project.Review, ReadPackageLocks(attempt, head, commit, changes, project));
         var request = new RunRequest(RunKind.Review, task.Spec, task.Repository, task.BaseBranch)
         {
             Review = new ReviewInput(commit, diff, handoffs.Read(head.Record.Identity.Run)),
@@ -52,6 +57,38 @@ public sealed class ReviewingStep(RunService runs, IHarness harness, IHandoffSto
         attempt.FixBrief = decision.Brief;
         return decision.Result;
     }
+
+    // The lock text is agent written. A lock file that cannot be read becomes a one line note in the diff and never ends the step.
+    // A missing commit or workspace is not about the text, so those exceptions end the attempt as in VerifyingStep.
+    private Dictionary<string, PackageLockSummary> ReadPackageLocks(
+        Attempt attempt, RunReport head, CommitId commit, ChangeSet changes, ProjectVerification project)
+    {
+        var summaries = new Dictionary<string, PackageLockSummary>(StringComparer.Ordinal);
+        var files = ReviewDiff.PackageLocksOf(changes, project.SizeLimit.Ignored, project.Review);
+        if (files.Count == 0)
+        {
+            return summaries;
+        }
+
+        var workspace = head.Workspace ?? throw new InvalidOperationException("The head run kept no workspace to read the lock files from.");
+        foreach (var file in files)
+        {
+            try
+            {
+                var before = git.ReadFile(workspace, attempt.BaseCommit, file.OldPath ?? file.Path);
+                var after = git.ReadFile(workspace, commit, file.Path);
+                summaries[file.Path] = PackageLockSummary.Of(locks.Compare(before, after));
+            }
+            catch (InvalidInputException error)
+            {
+                summaries[file.Path] = PackageLockSummary.Unreadable(OneLine(error.Message));
+            }
+        }
+
+        return summaries;
+    }
+
+    private static string OneLine(string message) => new([.. message.Select(character => char.IsControl(character) ? ' ' : character)]);
 
     // The reviewer runs in a sandbox that holds the Claude token and its text is agent influenced, so the verdict is
     // redacted whole before it is stored, before FixPolicy cuts a reason and before a brief is built from it.

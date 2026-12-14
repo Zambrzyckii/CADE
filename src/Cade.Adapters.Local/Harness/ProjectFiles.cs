@@ -54,7 +54,8 @@ internal static class ProjectFiles
             Globs(path, document.TestFiles),
             new SizeLimit(size.ProductionFiles, size.ProductionLines, size.TestFiles, size.TestLines, Globs(path, size.Ignored)),
             new IntegrityRules(integrity.TestCaseMarkers, integrity.SkipMarkers, integrity.AssertionMarkers, Globs(path, integrity.ConfigFiles)),
-            document.Specification is null ? null : Specification(path, document.Specification));
+            document.Specification is null ? null : Specification(path, document.Specification),
+            new ReviewDiffRules(Globs(path, document.Review.ShownInFull), Globs(path, document.Review.NotShown), Globs(path, document.Review.PackageLocks)));
     }
 
     public static ProjectPolicy ParsePolicy(string path, string json)
@@ -242,6 +243,9 @@ internal static class ProjectFiles
         RejectNulls(path, "skipMarkers", document.Integrity.SkipMarkers);
         RejectNulls(path, "assertionMarkers", document.Integrity.AssertionMarkers);
         RejectNulls(path, "configFiles", document.Integrity.ConfigFiles);
+        RejectNulls(path, "shownInFull", document.Review.ShownInFull);
+        RejectNulls(path, "notShown", document.Review.NotShown);
+        RejectNulls(path, "packageLocks", document.Review.PackageLocks);
         if (document.Specification is not null)
         {
             RejectNulls(path, "scenarios", document.Specification.Scenarios);

@@ -7,4 +7,5 @@ public sealed record ProjectVerification(
     IReadOnlyList<PathGlob> TestFiles,
     SizeLimit SizeLimit,
     IntegrityRules Integrity,
-    SpecificationRules? Specification);
+    SpecificationRules? Specification,
+    ReviewDiffRules Review);

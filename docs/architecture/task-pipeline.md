@@ -133,7 +133,7 @@ only after `RunService` returned for the run that wrote it, see [Harness](harnes
 | Step | Order of work |
 |---|---|
 | `VerifyingStep` | reads `verifiers.json` and `sidecars.json`, compares the base and head commits with `IWorkspaceGit.Compare`, reads the pending scenarios file at both commits when the project has a `specification`, counts the verifier run, runs `VerifierRunner`, evaluates `VerificationLadder`, redacts the report with `ISecretStore` (summaries, details and fired entries), stores it on the head run with `IRunResultStore.SaveVerificationAsync`, keeps `Changes` and `Verification` on the attempt and applies `FixPolicy.AfterVerification` |
-| `ReviewingStep` | counts the review, builds `ReviewDiff.Build` from `Changes` and the ignored globs of the size limit, reads the handoff of the head run, runs `RunService` with a review request, redacts the verdict with `ISecretStore` (reasons, finding texts and paths), stores it with `IRunResultStore.SaveVerdictAsync`, keeps it on the attempt and applies `FixPolicy.AfterReview` |
+| `ReviewingStep` | counts the review, builds `ReviewDiff.Build` from `Changes`, the ignored globs of the size limit and the `review` rules of `verifiers.json`, with a summary of each covered package lock file that it reads with `IWorkspaceGit.ReadFile` at the base and the head commit and compares with `IPackageLockReader`, reads the handoff of the head run, runs `RunService` with a review request, redacts the verdict with `ISecretStore` (reasons, finding texts and paths), stores it with `IRunResultStore.SaveVerdictAsync`, keeps it on the attempt and applies `FixPolicy.AfterReview` |
 | `FixingStep` | counts the fix round, reads the handoff of the head run, runs `RunService` with a fix request that holds the head workspace, the head commit and the brief, adds the committed report to `Fixes`, releases the git directory of the superseded head and clears the brief |
 
 `FollowUpOutcomes.FailureOf(report, label)` wins in the review and fix steps. The label is `review <n>` or `fix round <n>`.
@@ -375,6 +375,9 @@ shuts down or when the keeper finds the lease lost.
 | `Renamed_workflow_is_held_in_the_pipeline` | a test file renamed into `.github/workflows/` is held and its old path stays inside the fence |
 | `Fix_round_adding_a_workflow_is_held` | a fix round that adds the workflow file after a failed check is held, and nothing is pushed |
 | `Reviewing_step_keeps_the_review_run` | after a request for changes and a second review, the proposal names the second review run |
+| `Reviewer_gets_the_package_lock_summary_read_at_base_and_head` | a lock file that exists at the base and changes at the head reaches the review prompt as the `Package lock` block with an added, a removed and a changed package, and not as a patch or on the `Left out` line |
+| `Package_lock_without_a_base_file_is_all_added` | a lock file that the agent adds reads as null at the base and every package is added |
+| `Broken_package_lock_gives_a_note_and_the_review_still_runs` | a lock file that is not JSON gives the `could not be read` line and the task still reaches `delivering` |
 | `Hold_comment_that_would_be_refused_shows_no_patch` | a workflow patch that holds the CADE marker still gives `awaiting_decision`, and the comment says the patch could not be shown |
 | `Hold_comment_shows_no_patch_when_the_secrets_cannot_be_loaded` | a secret store that throws at the gate still gives `awaiting_decision` and the withheld comment |
 | `Invalid_policy_at_the_gate_needs_a_human` | an invalid `policy.json` gives `orchestrator error before the policy gate` and no action |
