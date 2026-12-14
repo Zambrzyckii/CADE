@@ -1,6 +1,7 @@
 using Cade.Application.Agents;
 using Cade.Application.Composition;
 using Cade.Application.Delivery;
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
@@ -20,6 +21,7 @@ using Cade.Domain.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Cade.Application;
 
@@ -129,6 +131,16 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<Reaper>();
         services.AddSingleton<StartupSweep>();
         services.AddSingleton<MergeObserver>();
+        return services;
+    }
+
+    public static IServiceCollection AddCadeIntake(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<IntakeOptions>()
+            .Bind(configuration.GetSection(IntakeOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<IntakeOptions>, IntakeOptionsValidator>();
+        services.AddSingleton<IssuePoller>();
         return services;
     }
 

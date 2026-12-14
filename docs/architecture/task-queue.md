@@ -8,7 +8,8 @@ implementation `PostgresTaskQueue` in `src/Cade.Adapters.Postgres/`. The queue a
 change and its outbox actions are written together. This page describes the queue operations, the lease and its fence,
 and the repository lock that keeps two workers from fetching one mirror at once. The loops that call the queue are in
 [Worker](worker.md). Each slot claims and runs tasks, a keeper renews the lease, the reaper loop calls `ReapAsync` and the
-merge observer records the state of open pull requests.
+merge observer records the state of open pull requests. The issue poller enqueues the tasks of the owner's issues and
+closes the tasks of closed issues, see [Intake](intake.md).
 
 ## How it works
 
@@ -85,14 +86,14 @@ issue are stored in `tasks.labels`. A task that already exists changes nothing, 
 
 `RecordIssueAsync` is for an issue that has no task yet, because an outbox action can belong to an `issues` row alone.
 It inserts the row for the lowercase repository and the number when it is missing, and it returns the id of the row in
-both cases.
+both cases. The issue poller calls it for every owner issue that has no task, before it decides what to do with the issue.
 
 `IssueTasksAsync` returns one `IssueTask` per `issues` row of the repository that has a task, ordered by issue number.
 It includes closed tasks. The repository is compared in lowercase. Each entry holds the task id, the slug, the id of the
 `issues` row, the issue number, the state, the attempt, `state_since`, the status reason, the pull request number and the
 merge state. `FailureReported` is true when an outbox row exists with the key of a comment with the purpose
 `failure-report` for the task and its current attempt, which `OutboxKeys.For` builds. The method reads those keys with one
-query for the whole list.
+query for the whole list. The issue poller reads it at the start of the pass for each repository.
 
 `MergeStateOfAsync` returns `merge_state` of a task, or null when the task has no pull request.
 
@@ -351,7 +352,8 @@ attempt continues, see [Claim](#claim).
 `issue closed` and `state_since` to `now()` where the task is in a state that `TaskTransitions` lets move to `closed`.
 Those are `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` and `needs_human`. The method returns true when a
 row changed. A task in a leased state or in `delivering` has no way to `closed` in the table, so the method returns false
-and changes nothing. The caller tries again on a later pass.
+and changes nothing. The issue poller calls it for a task whose issue is closed or gone, counts the task only when the
+result is true, and tries again on a later pass otherwise.
 
 ### Mirror lock
 

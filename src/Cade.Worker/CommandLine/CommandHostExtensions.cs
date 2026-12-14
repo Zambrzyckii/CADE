@@ -32,7 +32,7 @@ internal static class CommandHostExtensions
         builder.Services.AddSingleton<RetryCommand>();
         if (arguments is WorkerArguments)
         {
-            builder.Services.AddWorkerLoops();
+            builder.Services.AddWorkerLoops(builder.Configuration);
         }
 
         builder.Logging.AddConfiguration(builder.Configuration.GetSection(LoggingSection));

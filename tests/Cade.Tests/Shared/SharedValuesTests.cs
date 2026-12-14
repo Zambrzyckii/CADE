@@ -232,6 +232,7 @@ public sealed class SharedValuesTests
         builder.Services
             .AddCadeApplication(builder.Configuration)
             .AddCadeQueue(builder.Configuration)
+            .AddCadeIntake(builder.Configuration)
             .AddClaudeCodeAgent()
             .AddDockerSandbox(builder.Configuration)
             .AddFileStorage(builder.Configuration)

@@ -91,17 +91,19 @@ Each state is left by the parts that the table names, see [Worker](worker.md).
 | any leased state | the reaper, when the lease has expired. It moves the task to `queued`, or to `needs_human` at the attempt limit |
 | `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action that fails for good moves it to `needs_human` |
 | `needs_human` | the command `cade retry`, which moves the task back to `queued` through `ITaskQueue.RetryAsync` |
+| `queued`, `awaiting_answer`, `awaiting_decision`, `delivered`, `needs_human` | the issue poller of an issue task, which moves the task to `closed` through `ITaskQueue.CloseAsync` when its issue is closed or gone, see [Intake](intake.md#closed-issues) |
 
 The queue can move a task out of `awaiting_answer`, `delivered` and `needs_human` with `ApplyCommandAsync` and out of
-`queued`, `awaiting_answer`, `awaiting_decision`, `delivered` and `needs_human` with `CloseAsync`. No loop of the worker calls
-either method at this commit, so in practice only the operator moves a task out of `needs_human`, with `cade retry`, and
-nothing moves a task out of `awaiting_decision`, `delivered` and `closed`. `VerifyingStep` and `ReviewingStep` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStep` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
+`queued`, `awaiting_answer`, `awaiting_decision`, `delivered` and `needs_human` with `CloseAsync`. The issue poller calls
+`CloseAsync`, and no loop of the worker calls `ApplyCommandAsync` at this commit. So the operator moves a task out of
+`needs_human` with `cade retry`, the poller closes the task of a closed issue, and nothing else moves a task out of
+`awaiting_decision` and `delivered`. `VerifyingStep` and `ReviewingStep` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStep` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
 
 ### What part 3 drives
 
 Part 3 of the MVP uses these transitions. The table in `TaskTransitions` allows all of them. The rows marked as moved
-today have a mover in `ITaskQueue` at this commit. Only `cade retry` is called by anything yet. The queue methods in the
-other rows wait for the intake loop.
+today have a mover in `ITaskQueue` at this commit. Only `cade retry` and the issue poller, through `CloseAsync`, call
+one of them yet. The queue methods in the other rows wait for the loop that reads the owner's comments.
 
 | Transition | Moved today |
 |---|---|
@@ -110,7 +112,7 @@ other rows wait for the intake loop.
 | `gated` to `awaiting_decision` | no |
 | `needs_human` to `queued` | yes, by `cade retry` and by `ApplyCommandAsync` with a retry |
 | `delivered` to `queued` | yes, by `ApplyCommandAsync` with a fix |
-| `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` or `needs_human` to `closed` | yes, by `CloseAsync` |
+| `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` or `needs_human` to `closed` | yes, by `CloseAsync`, called by the issue poller |
 
 ### Task kinds
 

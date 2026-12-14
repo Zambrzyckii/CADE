@@ -88,4 +88,19 @@ internal static partial class Log
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not delete the checkout of verifier run {Run}: {Error}")]
     public static partial void CheckoutDiscardFailed(ILogger logger, string run, string error);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Intake acts for {Login} ({Id})")]
+    public static partial void IntakeActsFor(ILogger logger, string login, long id);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Intake of {Repository} failed: {Error}")]
+    public static partial void IntakeRepositoryFailed(ILogger logger, string repository, string error);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Task {Task} created from issue {Issue} of {Repository}")]
+    public static partial void IssueTaskCreated(ILogger logger, string task, int issue, RepositoryId repository);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Issue {Issue} of {Repository} is not ready, {Problems} problems")]
+    public static partial void IssueNotReady(ILogger logger, int issue, RepositoryId repository, int problems);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Task {Task} closed with its issue {Issue} of {Repository}")]
+    public static partial void IssueTaskClosed(ILogger logger, string task, int issue, RepositoryId repository);
 }

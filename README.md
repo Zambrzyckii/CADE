@@ -60,6 +60,11 @@ those of the image build.
    It prints `task <id> (<row id>): queued`. [Setup](docs/operations/setup.md#read-a-tasks-state) shows how to read the
    state of the task, and [Setup](docs/operations/setup.md#retry-a-task) how to retry one that waits for you.
 
+Issues are the second way in. When `Cade__Intake__Repositories__0__Repository` names a repository, the worker reads the
+open issues that you opened and labelled `agent` there, queues the ready ones as tasks and comments on the others.
+[Setup](docs/operations/setup.md#enable-intake-for-a-repository) has the steps and [Intake](docs/architecture/intake.md)
+the rules.
+
 ## Documentation
 
 [docs/README.md](docs/README.md) is the index of the architecture pages and the operations guides.

@@ -22,7 +22,8 @@ CADE reads two secrets from `~/.config/cade/secrets.env` (or `$XDG_CONFIG_HOME/c
 1. Run `claude setup-token`. Store the token in the file as `CLAUDE_CODE_OAUTH_TOKEN=<token>`.
 2. Create a fine-grained personal access token on GitHub. Limit it to the repository `Zambrzyckii/Claushh` and
    set the permissions Contents and Pull requests to read and write. The expiry is your choice, 90 days is
-   suggested. Store the token in the same file as `CADE_GITHUB_TOKEN=<token>`.
+   suggested. Store the token in the same file as `CADE_GITHUB_TOKEN=<token>`. Intake also needs the permission Issues,
+   see [Enable intake for a repository](#enable-intake-for-a-repository).
 3. Restrict the file with `chmod 600 ~/.config/cade/secrets.env`.
 
 To create the file without a token passing through the shell, run `mkdir -p ~/.config/cade`, then
@@ -200,9 +201,44 @@ diff harness/templates/ISSUE_TEMPLATE/cade-task.yml /path/to/project/.github/ISS
 diff harness/templates/pull_request_template.md /path/to/project/.github/pull_request_template.md
 ```
 
+## Enable intake for a repository
+
+Intake lets the owner start a task by opening an issue. It is off until a repository is configured. The steps below
+turn it on for one repository, for example `Zambrzyckii/Claushh`.
+
+1. Give the token in `CADE_GITHUB_TOKEN` the permission Issues set to read and write, next to Contents and Pull
+   requests. Editing the permissions of a fine-grained token keeps its value, so the secrets file stays as it is. The
+   poller lists issues with the read permission, and the labels and comments that CADE writes need the write permission.
+2. Make sure the repository has a line in `harness/projects.json`, see [Harness](../architecture/harness.md#router). A
+   repository without one gets a comment on each issue and no task.
+3. Create the five labels in the repository. CADE adds and removes only the last four, and `agent` stays yours.
+
+   ```bash
+   gh label create agent --repo Zambrzyckii/Claushh --color 1d76db --description "CADE may start this issue"
+   gh label create agent:needs-spec --repo Zambrzyckii/Claushh --color fbca04 --description "Not ready for CADE yet, see its comment"
+   gh label create agent:routine --repo Zambrzyckii/Claushh --color 0e8a16 --description "CADE pull request, no gate rule fired"
+   gh label create agent:needs-decision --repo Zambrzyckii/Claushh --color d93f0b --description "CADE pull request or change that needs the owner's decision"
+   gh label create agent:awaiting-owner --repo Zambrzyckii/Claushh --color 5319e7 --description "Waits for the owner"
+   ```
+
+4. Name the repository in the environment of the worker, then start the worker as in the next section. The base branch is
+   `main` unless `Cade__Intake__Repositories__0__BaseBranch` says otherwise. Another repository takes the next index.
+
+   ```bash
+   export Cade__Intake__Repositories__0__Repository=Zambrzyckii/Claushh
+   ```
+
+5. Open an issue from the form that [Add the templates to a project](#add-the-templates-to-a-project) copied, and add the
+   label `agent` when it is ready.
+
+Within a minute the worker reads the issue. A ready issue becomes the task `<project>-issue-<number>`. An issue that is
+not ready gets a comment that lists the problems and the label `agent:needs-spec`, and CADE reads it again after every
+edit. The poller ignores issues and pull requests of other authors, whatever labels they carry. How it decides is in
+[Intake](../architecture/intake.md).
+
 ## Run the worker
 
-The worker is one process that runs the queue slots, the reaper, the outbox loop and the merge observer until it is stopped, see
+The worker is one process that runs the queue slots, the reaper, the outbox loop and the merge observer until it is stopped, and the intake loop when a repository is configured, see
 [Worker](../architecture/worker.md). It needs the pieces from the sections above. That means a passing
 `scripts/preflight.sh`, the image `cade/sandbox:2.1.340` (`scripts/build-sandbox-image.sh`), the running proxy and
 database, the secrets file and the database password file. Start it from the repository root, because `Cade:Harness:Path`

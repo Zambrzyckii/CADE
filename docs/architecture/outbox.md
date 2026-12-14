@@ -7,8 +7,8 @@ a task does not call GitHub. It describes the action, and the task queue writes 
 state change. `OutboxDispatcher` later runs the action. A crash between the call and its record runs the action again,
 and each handler is written so that a second run changes nothing. This page describes the types the actions are made of,
 the dispatcher, the handlers and the retries. At this commit the task queue stores the actions in the transaction of a
-state change, see [Task queue](task-queue.md#transitions-and-the-outbox), and the dispatcher and the two delivery
-handlers exist. `TaskPipeline` writes the push and the pull request actions in the transition of a task to `delivering`,
+state change, see [Task queue](task-queue.md#transitions-and-the-outbox), and the dispatcher and the handlers of the
+five action types exist. `TaskPipeline` writes the push and the pull request actions in the transition of a task to `delivering`,
 see [Task pipeline](task-pipeline.md#delivery-actions). `OutboxService` calls the dispatcher in a loop, see
 [Worker](worker.md#outbox-loop).
 
@@ -80,7 +80,8 @@ exists. `OutboxAction` has `long? TaskId`, `int? Attempt` and `long? IssueId`. T
 | `EnqueueForIssueAsync(issueId, actions, ct)` | locks the `issues` row with `select ... for update`, then inserts each action with the next `seq` after the highest of that issue. The key is `OutboxKeys.ForIssue(issueId, type, purpose)`, and `on conflict (idempotency_key) do nothing` makes a repeated write a no-op |
 | `EnqueueForTaskAsync(taskId, attempt, expected, actions, ct)` | the same for a task, outside a lease. It locks the `tasks` row, inserts nothing unless the task is in `expected` at `attempt`, and uses `OutboxKeys.For` |
 
-Both return how many rows they inserted. The second returns 0 when the task has moved on. The lock serializes writers,
+The issue poller calls `EnqueueForIssueAsync` for the comments and labels that belong to an issue without a task, see
+[Intake](intake.md). Both return how many rows they inserted. The second returns 0 when the task has moved on. The lock serializes writers,
 so two writers for one task never take the same `seq`. A write outside a lease has no lease to order it, so the
 row lock does that work. Each action needs a purpose, and a missing or invalid one throws `ArgumentException` before any
 row is written.

@@ -1,3 +1,5 @@
+using Cade.Application.Intake;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -7,13 +9,18 @@ public static class WorkerServiceCollectionExtensions
 {
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(60);
 
-    public static IServiceCollection AddWorkerLoops(this IServiceCollection services)
+    public static IServiceCollection AddWorkerLoops(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddSingleton<WorkerFailure>();
         services.AddHostedService<QueueWorkerService>();
         services.AddHostedService<ReaperService>();
         services.AddHostedService<OutboxService>();
         services.AddHostedService<MergeObserverService>();
+        if (configuration.GetSection(IntakeOptions.SectionName).GetSection(nameof(IntakeOptions.Repositories)).GetChildren().Any())
+        {
+            services.AddHostedService<IntakeService>();
+        }
+
         services.Configure<HostOptions>(options => options.ShutdownTimeout = ShutdownTimeout);
         return services;
     }

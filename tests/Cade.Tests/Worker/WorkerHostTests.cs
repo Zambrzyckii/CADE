@@ -31,7 +31,7 @@ public sealed class WorkerHostTests
                         ["Cade:Queue:PollSeconds"] = "1",
                     })
                     .Build();
-                services.AddCadeQueue(configuration).AddWorkerLoops().AddMirrorLock();
+                services.AddCadeQueue(configuration).AddWorkerLoops(configuration).AddMirrorLock();
             });
 
     private static async Task<RunningWorker> StartAsync(PipelineFixture fixture)

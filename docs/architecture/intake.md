@@ -1,0 +1,234 @@
+# Intake
+
+## Purpose
+
+Intake turns the owner's GitHub issues into tasks. The owner writes an issue from the form in `harness/templates/` and adds
+the label `agent`. `IssuePoller` in `src/Cade.Application/Intake/` reads those issues, checks that each one is a ready task
+and queues it, so the second way in needs no task file. An issue that is not ready gets one comment that lists what is
+missing, and the label `agent:needs-spec`. A task whose issue was closed is closed too. `IntakeService` in
+`src/Cade.Worker/Hosting/` calls the poller once a minute. The service exists only when a repository is configured, so a
+worker without intake sends GitHub no intake request. Every write to GitHub is an outbox action, see [Outbox](outbox.md).
+The queue calls the poller makes are in [Task queue](task-queue.md), and the task rules are in
+[Task states](task-states.md#task-file-sections).
+
+## How it works
+
+```mermaid
+sequenceDiagram
+    participant S as IntakeService
+    participant P as IssuePoller
+    participant G as GitHub
+    participant H as IHarness
+    participant Q as ITaskQueue
+    participant O as IOutboxStore
+    S->>P: PollOnceAsync, every PollSeconds
+    P->>G: the token's user, once per process
+    loop each configured repository
+        P->>G: list open issues with the label agent by the owner
+        P->>Q: IssueTasksAsync
+        loop each owner issue without a task
+            P->>Q: RecordIssueAsync
+            P->>H: ProjectOf
+            alt no project
+                P->>O: post_comment no-project
+            else problems
+                P->>O: post_comment and add_labels, keyed by the problems
+            else ready
+                P->>Q: EnqueueAsync
+                P->>O: remove_labels when the issue carries agent:needs-spec
+            end
+        end
+        loop each task that is not closed and whose issue is not listed
+            P->>G: GetIssueAsync
+            P->>Q: CloseAsync when the issue is closed or gone
+        end
+    end
+```
+
+One pass reads the secrets once. It then reads the user of the token once per process, and logs
+`Intake acts for <login> (<id>)` the first time. A failed read is not kept, so the next pass tries again, and it fails the
+whole pass. Then it handles the repositories of `Cade:Intake:Repositories` in the order of the configuration. The pass
+returns an `IntakeReport` with four counts, summed over the repositories that finished.
+
+| Count | Meaning |
+|---|---|
+| `Issues` | The owner's open issues with the label `agent` that are not pull requests, whether or not they already have a task |
+| `Enqueued` | Issues that became a task in this pass |
+| `NotReady` | Issues without a task that are not ready or have no project. Each pass counts them again |
+| `Closed` | Tasks that this pass moved to `closed` |
+
+For each repository the poller does these steps.
+
+1. It lists the open issues of the repository that carry the label `agent` and that the owner opened, and reads the issue
+   tasks of the repository with `ITaskQueue.IssueTasksAsync`.
+2. For each issue in number order, it skips a pull request, an issue whose author is not the owner and an issue that has a
+   task in any state. The other issues go to the checks below.
+3. For each task that is not closed and whose issue is not in the list, it asks `IRepositoryHost.GetIssueAsync`. A missing issue or a closed
+   one calls `ITaskQueue.CloseAsync`.
+
+A failure in one repository is logged as `Intake of <repository> failed` with the message redacted, and the pass goes on
+with the next one. A stop ends the pass and is not logged.
+
+### Who counts as the owner
+
+The owner is the user of CADE's own token, read with `IRepositoryHost.GetTokenUserAsync` once per worker process. The
+poller compares the author of an issue with that user by the numeric user id, never by the login. The list request also
+filters on the login of the owner, and the poller checks the id again for every issue, because the filter is the host's
+and the check is CADE's.
+
+The token is the right anchor for three reasons. CADE acts with that token, so its user is by construction the account
+that GitHub shows for every action of the factory. A login written into the configuration could drift from the token.
+And a login can be renamed and then taken by someone else, while the id stays with the account.
+
+A repository can be public, so anyone can open an issue or a pull request in it. These cases create no task, no `issues`
+row and no outbox action.
+
+| Case | Why |
+|---|---|
+| An issue by another author, even one whose login equals the owner's login | The id differs |
+| A pull request that carries the label `agent` | The issues API returns pull requests too, and `IssueSnapshot.IsPullRequest` marks them |
+
+CADE never adds or removes the label `agent` itself. The label handlers and the payload codec refuse it, see
+[Outbox](outbox.md#labels-cade-writes).
+
+### Router
+
+`IHarness.ProjectOf` gives the project of the repository from `harness/projects.json`, see
+[Harness](harness.md#router). The list of repositories that the poller reads is operator configuration and the router is
+a harness file, so a polled repository can have no project. The issue then gets one comment, `ReadinessComment.NoProject`,
+under the purpose `no-project`, and no task. The poller still records the `issues` row, because the comment belongs to it.
+
+### Definition of Ready
+
+An issue is ready when `TaskSpec.Problems` finds nothing. The poller builds the markdown from `# <issue title>`, a blank
+line and the body of the issue, so the same parser reads a task file and an issue. An issue form writes each field as
+`### <Label>`, which the parser reads like `## <Label>`. The rules and their texts are in
+[Task states](task-states.md#task-file-sections). The title also has to pass `TaskTitle`, which refuses control and format
+characters, so a title that reverses its own reading in a list is not ready.
+
+`EnqueueAsync` can still refuse a spec that parses. A dependency or a parent that is not a task and a feature that
+depends on no spec task throw `InvalidInputException`. The poller turns that message into the one problem of the issue,
+for example `Task sample-issue-5 depends on unknown task sample-issue-9.`
+
+A ready issue becomes a task with the source `GitHubIssue`, the base branch of its `IntakeRepository`, priority 0, the
+issue number and the labels the issue carries. When the issue carries `agent:needs-spec`, the poller writes
+`remove_labels` for it under the purpose `ready`. The label is removed once, because the key of the action is fixed.
+
+An issue with problems gets two actions of its `issues` row in one transaction, `post_comment` and `add_labels` with
+`agent:needs-spec`. `ReadinessComment.For` writes the comment. It says that CADE did not start the issue because its task
+is not ready, lists the problems as `- <problem>` lines inside a fenced block, and says that CADE checks the issue again
+on the next pass.
+
+The purpose of both actions is `ReadinessComment.PurposeFor`, which is `needs-spec-` and the first 12 lowercase hex
+digits of the SHA-256 of the problems joined by a line feed. The key of an action is built from its issue row, its type
+and its purpose, and a repeated key is ignored. So a pass that finds the same problems again writes nothing new, and each
+distinct list of problems is reported once. An edit that changes the problems gives a new purpose, so the owner gets a new
+comment for it. An edit that makes the issue ready makes the task, because the poller parses every owner issue that has
+no task on every pass. The list already holds the body, so the check costs no extra request.
+
+### Task ids and references
+
+The task id of an issue is `<project>-issue-<number>`, built by `IssueTaskIds.For`, for example `claushh-issue-12`. The
+branch is `agent/<task id>`. The router gives one project per repository, so the id is unique across repositories without
+the login of the owner. The external id is `<owner>/<name>#<number>` with the repository in lowercase, because the queue
+stores the repository of an issue in lowercase, and the poller builds the id the same way. A task enqueued for
+`Zambrzyckii/Claushh#12` and for `zambrzyckii/claushh#12` is one task.
+
+In an issue task, a line `- #12` under `Depends on` and `#12`, `- #12` or a task id as the first line of `Parent` mean
+the issue of the same repository. `TaskSpec.Parse` resolves the number with the project of the task's own id, so
+`claushh-issue-20` reads `- #12` as `claushh-issue-12`.
+
+### Closed issues
+
+The poller closes the task of an issue that the owner closed. For each task that is not closed and whose issue is not in
+the list, it reads the issue. A missing issue or a closed one calls `ITaskQueue.CloseAsync`, and the pass counts a task
+only when the call returns true.
+
+- A task in `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` or `needs_human` closes with the reason
+  `issue closed`.
+- A task in a leased state or in `delivering` has no way to `closed`, so the call returns false. The poller reads the
+  issue again on the next pass and closes the task once it has left that state.
+- An issue that is open but lost the label `agent` changes nothing, because removing a label is too weak a signal to stop
+  work.
+- A closed task keeps its issue row, so an issue that is opened again and still carries the label gives no new task.
+
+### Request budget
+
+A pass sends one list request for each configured repository, with one request for each page of 100 issues. It sends one
+`GetIssueAsync` for each task that is not closed and whose issue is not in the list, and none when every such task is listed. A comment or a
+label that the outbox delivers costs the requests of its handler. The merge observer reads each open pull request on its
+own interval, see [Worker](worker.md#merge-observer). The requests per hour are
+
+```text
+3600 / PollSeconds * (repositories + tasks whose issue is not listed)
+  + 3600 / MergePollSeconds * open pull requests
+  + the outbox writes
+```
+
+With the defaults of 60 seconds for both intervals, one repository, no unlisted task and 10 open pull requests, that is
+60 x 1 + 60 x 10 = 660 requests an hour, plus the outbox writes. A token of the owner is limited to 5000 requests an
+hour, so the budget holds with room. An open pull request costs 60 requests an hour, and a task whose issue lost its
+label costs 60 as well.
+
+## Configuration
+
+`IntakeOptions` binds the section `Cade:Intake`. `AddCadeIntake` validates it when the host starts. The default has no
+repository, and then no intake loop is registered.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `PollSeconds` | 60 | How often `IntakeService` runs a pass. It must be at least 30 |
+| `Repositories` | empty | The repositories to read. Each entry has a `Repository` as `<owner>/<name>` and a `BaseBranch`, which is `main` by default |
+
+An environment variable enables a repository, for example `Cade__Intake__Repositories__0__Repository=Zambrzyckii/Claushh`.
+[Setup](../operations/setup.md#enable-intake-for-a-repository) has the steps.
+
+| Check | Message |
+|---|---|
+| `PollSeconds` below 30 | `Cade:Intake:PollSeconds must be at least 30.` |
+| A `Repository` that is not `<owner>/<name>` | the message of `RepositoryId.Parse` |
+| A `BaseBranch` with whitespace or a control character | the message of `BranchName.Parse` |
+| A repository listed twice, whatever the letter case | `Cade:Intake:Repositories lists <repository> twice.` |
+
+## Failure modes
+
+| Situation | What happens |
+|---|---|
+| The token's user cannot be read | The pass fails, `IntakeService` logs `The intake loop failed and goes on` and waits `PollSeconds`. The user is read again on the next pass |
+| One repository cannot be listed, for example GitHub answers 403 | The poller logs a warning with the redacted message and goes on with the next repository |
+| The repository has no project | The issue gets one comment and no task. The comment is not repeated |
+| The issue has problems | The issue gets one comment and the label for each distinct list of problems, and no task |
+| The issue is edited into a ready task | The next pass queues it and writes the removal of `agent:needs-spec` |
+| The issue is closed while its task runs | The task keeps its state, and a later pass closes it |
+| The worker stops during a pass | The pass ends at once. Each queue call and each outbox write is one transaction and a repeated outbox key is ignored, so a later pass repeats the work of an issue that has no task and nothing twice |
+| The worker stops after a task was queued and before `agent:needs-spec` was removed | The label stays on an issue that has a task, because a later pass skips an issue that has a task. Nothing in this commit repairs it |
+
+## Tests
+
+`IssuePollerTests` needs `cade-postgres` and carries the Postgres trait. `ReadinessCommentTests` and
+`IntakeOptionsTests` need nothing. `IssuePollerTests` runs the poller on the services of `PipelineFixture`, with a
+`FakeRepositoryHost`. [Testing](testing.md) says how to run them.
+
+| Test | What it proves |
+|---|---|
+| `Ready_issue_becomes_a_task` | the task `sample-issue-5` with the kind `chore`, the external id `test/sample#5`, the label and the report |
+| `Second_pass_creates_no_second_task` | a second pass adds no task |
+| `Issue_by_another_author_gives_no_task` | an author with another id and the owner's login gives no task, no `issues` row and no action |
+| `Pull_request_with_the_label_gives_no_task` | a pull request with the label gives no task, no `issues` row and no action |
+| `Unready_issue_gets_one_comment_and_the_label` | one comment with the problem inside a fence and one label action, and a second pass adds none |
+| `Edited_issue_with_other_problems_is_reported_again` | other problems give a second comment |
+| `Edited_ready_issue_becomes_a_task_and_loses_the_label` | the edit gives the task and one `remove_labels` of `agent:needs-spec` |
+| `Unknown_dependency_is_reported_as_a_problem` | `- #9` without a task 9 names `sample-issue-9` in the comment |
+| `Feature_without_a_spec_is_reported_as_a_problem` | a feature that depends on no spec task is not ready |
+| `Repository_without_a_project_gets_one_comment` | the text of `ReadinessComment.NoProject` once, and no task |
+| `Issue_title_with_a_control_character_is_not_ready` | the title rule of `TaskTitle` is reported |
+| `Closed_issue_closes_a_waiting_task` | a `needs_human` task is closed and counted |
+| `Closed_issue_leaves_a_running_task_for_a_later_pass` | a running task is not closed or counted, and the next pass closes it after it left the state |
+| `Issue_without_the_label_keeps_its_task` | an open issue without the label changes nothing |
+| `Reopened_issue_of_a_closed_task_gives_no_new_task` | the closed task stays the only task |
+| `Failing_repository_does_not_stop_the_others` | a repository whose list throws is skipped and the next one is ingested |
+| `Owner_is_read_once_per_process` | two passes call `GetTokenUserAsync` once |
+| `Comment_lists_every_problem_inside_a_fence` | the text of `ReadinessComment.For` |
+| `Purpose_depends_only_on_the_problems` | equal lists give equal purposes, different or reordered lists different ones, and each follows the task id rule |
+| `Poll_interval_must_be_at_least_30`, `Repository_must_be_owner_and_name`, `Repository_listed_twice_is_rejected` | the three checks of the table above, through the composed host with exit code 3 |
+| `Intake_loop_is_registered_only_with_repositories` | `AddCommand` registers `IntakeService` for `worker` with a repository and for no other case |

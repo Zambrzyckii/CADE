@@ -5,9 +5,11 @@
 The worker host is what keeps CADE running between commands. Four hosted services run beside each other. The queue
 slots claim tasks and run them through the task pipeline, the reaper takes back tasks whose worker died, the outbox
 loop delivers the pushes and pull requests that the pipeline wrote, and the merge observer records which of those pull
-requests were merged or closed. Before the first claim, a startup sweep clears what a dead worker left on the host. The
-loops are in `src/Cade.Application/Queue/` and `src/Cade.Application/Outbox/`, and the four hosted services that call
-them are in `src/Cade.Worker/Hosting/`. `cade worker` runs them, see [Overview](overview.md#the-commands). The queue is
+requests were merged or closed. A fifth service, the intake loop, runs only when a repository is configured under
+`Cade:Intake:Repositories`. It turns the owner's issues into tasks, see [Intake](intake.md). Before the first claim, a
+startup sweep clears what a dead worker left on the host. The loops are in `src/Cade.Application/Queue/`,
+`src/Cade.Application/Outbox/` and `src/Cade.Application/Intake/`, and the hosted services that call them are in
+`src/Cade.Worker/Hosting/`. `cade worker` runs them, see [Overview](overview.md#the-commands). The queue is
 described in [Task queue](task-queue.md), the pipeline in [Task pipeline](task-pipeline.md) and the outbox in
 [Outbox](outbox.md).
 
@@ -23,6 +25,7 @@ flowchart TD
         RS[ReaperService] --> RP[Reaper]
         OS[OutboxService] --> D[OutboxDispatcher]
         MS[MergeObserverService] --> MO[MergeObserver]
+        IS[IntakeService, with a repository] --> IP[IssuePoller]
     end
     SW -->|remove sandboxes| DK[Docker]
     SW -->|archive folders, delete git directories| FS[Data root]
@@ -33,14 +36,20 @@ flowchart TD
     D -->|push, open pull request| GH[GitHub]
     MO -->|list open deliveries, record merged or closed| DB
     MO -->|read pull request state| GH
+    IP -->|list and read issues| GH
+    IP -->|enqueue tasks, close tasks| DB
+    IP -->|write comment and label actions| DB
 ```
 
-`AddWorkerLoops` in `src/Cade.Worker/Hosting/WorkerServiceCollectionExtensions.cs` registers `QueueWorkerService`,
-`ReaperService`, `OutboxService` and `MergeObserverService`, in this order, as hosted services, and `WorkerFailure`. `AddCommand` calls it only for
+`AddWorkerLoops(IConfiguration)` in `src/Cade.Worker/Hosting/WorkerServiceCollectionExtensions.cs` registers `QueueWorkerService`,
+`ReaperService`, `OutboxService` and `MergeObserverService`, in this order, as hosted services, and `WorkerFailure`. It
+adds `IntakeService` after them when `Cade:Intake:Repositories` has at least one entry. `AddCommand` calls it only for
 the command `worker`, so `enqueue` and `retry` start no loop. It also sets `HostOptions.ShutdownTimeout` to
 60 seconds, so a stopping worker has time to hand its tasks back. `AddCadeQueue` in `Cade.Application` binds and
-validates `QueueOptions` and registers `QueueWorker`, `Reaper`, `StartupSweep` and `MergeObserver`. The services read their intervals
-from `QueueOptions` and use the system clock for every wait, never the `TimeProvider` of the application.
+validates `QueueOptions` and registers `QueueWorker`, `Reaper`, `StartupSweep` and `MergeObserver`. `AddCadeIntake` binds
+and validates `IntakeOptions` and registers `IssuePoller`. The queue services read their intervals
+from `QueueOptions` and `IntakeService` reads its interval from `IntakeOptions`. All of them use the system clock for every wait, never the
+`TimeProvider` of the application.
 
 ### Slots and leases
 
@@ -114,6 +123,14 @@ What the queue writes for each result, and why a merge counts as "merged as is" 
 commit, is in [Task queue](task-queue.md#dependencies-and-merges). The delay of a minute costs nothing, because a merge
 is a human action.
 
+### Intake loop
+
+`IntakeService` calls `IssuePoller.PollOnceAsync` every `Cade:Intake:PollSeconds` and starts with a pass at once. The pass
+reads the owner's issues, queues the ready ones, comments on the others and closes the tasks of closed issues, see
+[Intake](intake.md#how-it-works). A failure that ends a pass, such as an unreadable token user, is logged as
+`The intake loop failed and goes on`, and the loop waits the same interval. A failure of one repository is handled inside
+the pass. A stop ends the pass at once and is not logged.
+
 ### Startup sweep
 
 `StartupSweep.RunAsync` runs before any slot claims a task, so everything it finds belongs to a worker that is gone. It
@@ -136,6 +153,8 @@ second worker on the same host would lose the sandbox it is running. The reaper,
 wait for the sweep. None starts a sandbox or reads a git directory outside the keep set.
 
 ## Configuration
+
+`IntakeOptions` binds the section `Cade:Intake`, which [Intake](intake.md#configuration) describes.
 
 `QueueOptions` binds the section `Cade:Queue`. `AddCadeQueue` validates every value when the host starts.
 
@@ -166,6 +185,7 @@ makes it independent of the run length, so a dead worker is noticed within about
 | The reaper or the outbox loop throws | The error is logged and the loop goes on after `PollSeconds` |
 | GitHub cannot be reached, or refuses a read, for one pull request | The merge observer logs a warning for that delivery, records the others and tries the failed one at the next pass |
 | The merge observer throws outside a delivery | The error is logged and the loop goes on after `MergePollSeconds` |
+| The intake pass throws, or one repository fails | The loop logs a failed pass and goes on after `PollSeconds` of `Cade:Intake`. A failed repository is logged and the pass goes on with the next one, see [Intake](intake.md#failure-modes) |
 
 ## Tests
 
@@ -183,8 +203,10 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Startup_sweep_archives_leftover_workspaces` | a leftover folder becomes `kept/r1.tar` and the folder is gone |
 | `Git_directory_of_a_task_waiting_for_delivery_is_kept` | the git directory named by a pending push of a delivering task stays and an unnamed one is removed |
 | `QueueOptionsTests` | the defaults pass, a renewal interval that is not below the lease fails, and each value below 1 fails with its own message |
-| `Loops_are_registered_with_a_sixty_second_shutdown_timeout` | `AddWorkerLoops` registers the four services in order and sets the shutdown timeout |
+| `Loops_are_registered_with_a_sixty_second_shutdown_timeout` | `AddWorkerLoops` registers the four services in order, when no repository is configured, and sets the shutdown timeout |
+| `Intake_loop_follows_the_four_loops_when_a_repository_is_configured` | with one entry under `Cade:Intake:Repositories`, `AddWorkerLoops` adds `IntakeService` after the four services |
 | `Worker_loops_are_registered_only_for_the_worker_command` | `AddCommand` registers the four services for `worker` and none for `enqueue` and `retry` |
+| `Intake_loop_is_registered_only_with_repositories` | `AddCommand` registers `IntakeService` for `worker` only when a repository is configured, and registers no loop for `retry` |
 | `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies `0001_initial.sql`, `0002_review_outcome.sql` and `0003_intake.sql`, logs the startup sweep, stops when the test asks it to and exits with 0 |
 | `Failed_startup_sweep_prints_one_line_and_exits_3` | a sweep that throws `InvalidInputException` prints its message as the only stderr line and exits with 3 |
 | `Cancelled_call_that_is_not_a_stop_fails_the_worker` | a `TaskCanceledException` from the sweep exits with 3 and does not read as a stop |
@@ -196,5 +218,5 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Failure_for_one_delivery_does_not_stop_the_others` | a failing read for one delivery leaves it `open`, records the other, and logs a warning that names the task and shows the token as `***` |
 
 `WorkerHostTests` builds a host on the services of `PipelineFixture` and adds `AddCadeQueue`, `AddWorkerLoops` and
-`AddMirrorLock` through its configure hook. No test calls `RemoveAllAsync` of `DockerSandboxRuntime`, because it would
+`AddMirrorLock` through its configure hook, with a configuration that lists no intake repository. No test calls `RemoveAllAsync` of `DockerSandboxRuntime`, because it would
 remove the sandboxes of tests that run in parallel. The tests use `SpyRuntime` and `ScriptedSandboxRuntime`.

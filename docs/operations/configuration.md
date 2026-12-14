@@ -39,8 +39,12 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Queue:ReaperSeconds` | `30` | How often the reaper takes back tasks whose lease expired |
 | `Cade:Queue:PollSeconds` | `2` | How long an idle slot and the outbox loop wait before they look again |
 | `Cade:Queue:MergePollSeconds` | `60` | How often the merge observer reads the pull requests of delivered tasks |
+| `Cade:Intake:PollSeconds` | `60` | How often the intake loop reads the owner's issues. It must be at least 30 |
+| `Cade:Intake:Repositories` | empty | The repositories whose issues the intake loop reads. Each entry has `Repository` as `<owner>/<name>` and `BaseBranch`, which is `main` by default. With no entry the worker starts no intake loop |
 
-The `Cade:Queue` values are explained in [Worker](../architecture/worker.md#configuration).
+The `Cade:Queue` values are explained in [Worker](../architecture/worker.md#configuration) and the `Cade:Intake` values in
+[Intake](../architecture/intake.md#configuration). An entry of the list is set with an index, for example
+`Cade__Intake__Repositories__0__Repository=Zambrzyckii/Claushh`.
 
 The section `Logging` is the standard .NET logging configuration. The default level is `Information`, and
 `Microsoft` is `Warning`. `Logging:Console:FormatterName` is `simple`, and the formatter option `IncludeScopes` is
@@ -66,6 +70,7 @@ Each module reads its own section, through an extension method on `IServiceColle
 |---|---|---|
 | `AddCadeApplication` | `Cade.Application` | `Cade:Agent`, `Cade:Sandbox` |
 | `AddCadeQueue` | `Cade.Application` | `Cade:Queue` |
+| `AddCadeIntake` | `Cade.Application` | `Cade:Intake` |
 | `AddDockerSandbox` | `Cade.Adapters.Docker` | `Cade:Docker` |
 | `AddFileStorage` | `Cade.Adapters.Local` | `Cade:Storage` |
 | `AddGitHarness` | `Cade.Adapters.Local` | `Cade:Harness` |
@@ -108,6 +113,8 @@ start.
 | `Cade:GitHub:CloneUrlTemplate` | contains `{0}` |
 | `Cade:GitHub:ApiBaseUrl` | an absolute `https` URL |
 | `Cade:Queue:Concurrency`, `LeaseSeconds`, `RenewSeconds`, `ReaperSeconds`, `PollSeconds`, `MergePollSeconds` | at least 1, and `RenewSeconds` below `LeaseSeconds` |
+| `Cade:Intake:PollSeconds` | at least 30 |
+| `Cade:Intake:Repositories` | each `Repository` is `<owner>/<name>`, each `BaseBranch` has no whitespace or control character, and no repository is listed twice, whatever the letter case |
 | `Cade:Postgres:ConnectionString` | not empty, a valid Npgsql connection string, and without a password |
 
 `Cade:Storage` has no rule, because an empty value selects the default path.
@@ -258,4 +265,5 @@ A missing file makes every `docker compose up` fail with `env file ... not found
 | `HarnessOptionsTests` | the relative harness path made absolute against a given current directory |
 | `SecretsFileStoreTests` | the file format, the failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
 | `OptionsValidationTests` | one row for each rule of the validation table, which must exit with code 3 and name the key, and the case of several bad values |
+| `IntakeOptionsTests` | the three rules of `Cade:Intake`, a poll interval below 30, a repository that is not `<owner>/<name>` and a repository listed twice, each with exit code 3 |
 | `CommandLineTests` | the retired-key checks, a value that cannot be converted, a malformed or unreadable `appsettings.json`, the console scopes, printed by the real console logger under the shipped `appsettings.json`, and the two configuration sources |

@@ -2,8 +2,9 @@
 
 ## Purpose
 
-CADE is one worker process in front of a Postgres queue. The operator enqueues task files, the worker claims them,
-runs each one in a Docker sandbox through the task pipeline and delivers the result as a pull request. This page shows
+CADE is one worker process in front of a Postgres queue. The operator enqueues task files, or opens issues in a
+repository that intake reads, see [Intake](intake.md). The worker claims the tasks, runs each one in a Docker sandbox
+through the task pipeline and delivers the result as a pull request. This page shows
 the process, the three commands, the task file and the exit codes, and then follows one run through `RunService` in
 `src/Cade.Application/Runs/RunService.cs`, which runs one task from a prepared input to a saved record. The command line
 and the composition root are in `src/Cade.Worker`. A run ends after the secret scan with the outcome `Committed`, and the
@@ -17,6 +18,7 @@ flowchart LR
     O[Operator] -->|cade enqueue| T[(tasks in Postgres)]
     O -->|cade retry| T
     O -->|cade worker| W
+    O -->|issue with the label agent| G
     subgraph W[Worker process]
         SW[Startup sweep] --> QS[Queue slots]
         QS --> TP[TaskPipeline]
@@ -24,6 +26,7 @@ flowchart LR
         RP[Reaper]
         OB[Outbox loop]
         MO[Merge observer]
+        IP[Issue poller]
     end
     QS -->|claim, transition| T
     RP -->|take back expired leases| T
@@ -32,6 +35,8 @@ flowchart LR
     OB -->|claim actions| T
     MO -->|read pull request state| G
     MO -->|record merged or closed| T
+    IP -->|read the owner's issues| G
+    IP -->|enqueue, close| T
 ```
 
 The worker is the only long running part. `cade enqueue` and `cade retry` talk to the database and exit. The state of the
@@ -42,7 +47,7 @@ queue lives in Postgres, so a worker that stops or dies loses nothing, see [Task
 
 | Command | What it does |
 |---|---|
-| `cade worker` | Applies the database migrations, starts the startup sweep, the queue slots, the reaper, the outbox loop and the merge observer, and runs until Ctrl+C or SIGTERM |
+| `cade worker` | Applies the database migrations, starts the startup sweep, the queue slots, the reaper, the outbox loop and the merge observer, and the issue poller when `Cade:Intake:Repositories` lists a repository. It runs until Ctrl+C or SIGTERM |
 | `cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>]` | Checks the task file, the repository, the base branch and the harness files, and inserts the task. It prints `task <id> (<row id>): queued`, or `task <id> (<row id>): already exists, <state>` when the id is known |
 | `cade retry <task>` | Moves a task from `needs_human` back to `queued` with three more attempts. It prints `task <id>: queued again`, `no task <id>` or `task <id> is <state>, only needs_human can be retried` |
 
@@ -236,7 +241,7 @@ then archives the leftover workspace like any kept one. The task goes on as usua
 
 | Extension | Project |
 |---|---|
-| `AddCadeApplication`, `AddCadeQueue` | `Cade.Application` |
+| `AddCadeApplication`, `AddCadeQueue`, `AddCadeIntake` | `Cade.Application` |
 | `AddClaudeCodeAgent` | `Cade.Adapters.ClaudeCode` |
 | `AddDockerSandbox` | `Cade.Adapters.Docker` |
 | `AddFileStorage`, `AddGitWorkspaces` | `Cade.Adapters.Local` |
@@ -245,8 +250,8 @@ then archives the leftover workspace like any kept one. The task goes on as usua
 | `AddGitHubDelivery` | `Cade.Adapters.GitHub` |
 | `AddPostgres` | `Cade.Adapters.Postgres` |
 
-`AddCommand` registers `AddWorkerLoops`, the four hosted services of the worker, only for `cade worker`, so `enqueue` and
-`retry` start no loop. `RunCommandAsync` then runs the command on the built host. The adapter types are `internal`, so the
+`AddCommand` registers `AddWorkerLoops`, the four hosted services of the worker and the fifth for intake when a repository
+is configured, only for `cade worker`, so `enqueue` and `retry` start no loop. `RunCommandAsync` then runs the command on the built host. The adapter types are `internal`, so the
 Worker can reach them only through these extensions. Each extension binds and validates its own section of the
 configuration, see [Configuration](../operations/configuration.md).
 
