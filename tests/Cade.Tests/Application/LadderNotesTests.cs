@@ -44,7 +44,7 @@ public sealed class LadderNotesTests
 
         var notes = LadderNotes.For(attempt);
 
-        Assert.Equal(new StepNote("Review", "approved, needs the owner, 2 findings outside the scope"), notes[0]);
+        Assert.Equal(new StepNote("Review", "approved, needs the owner, 2 non-blocking findings"), notes[0]);
     }
 
     [Fact]

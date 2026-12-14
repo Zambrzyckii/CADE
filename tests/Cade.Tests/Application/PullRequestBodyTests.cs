@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Text;
 using Cade.Application.Delivery;
+using Cade.Application.Verification;
 using Cade.Domain.Agents;
 using Cade.Domain.Tasks;
 
@@ -17,10 +19,10 @@ public sealed class PullRequestBodyTests
         CultureInfo.CurrentCulture = new CultureInfo("pl-PL");
         try
         {
-            var body = PullRequestBody.Build(Task, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), []);
+            var body = PullRequestBody.Build(Task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), []);
 
-            Assert.StartsWith(Task.Body.TrimEnd(), body);
-            Assert.Contains("\n---\n", body);
+            Assert.StartsWith("## Task\n", body);
+            Assert.Contains(Task.Body.TrimEnd(), body);
             Assert.Contains("| Field | Value |", body);
             Assert.Contains("| Run | t1-20261210080910 |", body);
             Assert.Contains($"| Base commit | {SampleRun.BaseCommit} |", body);
@@ -43,7 +45,7 @@ public sealed class PullRequestBodyTests
     {
         var agent = SampleRun.Agent() with { Finished = new SessionFinished("s1", "success", false, 7, null, 95000, null) };
 
-        var body = PullRequestBody.Build(Task, SampleRun.Identity(), SampleRun.Provenance(), agent, []);
+        var body = PullRequestBody.Build(Task, null, null, SampleRun.Identity(), SampleRun.Provenance(), agent, []);
 
         Assert.Contains("| Cost (USD, estimate) | not reported |", body);
     }
@@ -51,7 +53,7 @@ public sealed class PullRequestBodyTests
     [Fact]
     public void Body_names_the_runtime()
     {
-        var body = PullRequestBody.Build(Task, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), []);
+        var body = PullRequestBody.Build(Task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), []);
 
         Assert.Contains("| Runtime | docker |", body);
     }
@@ -61,7 +63,7 @@ public sealed class PullRequestBodyTests
     {
         var notes = new[] { new StepNote("Verification", "not run in this version"), new StepNote("Review", "not run in this version") };
 
-        var body = PullRequestBody.Build(Task, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
+        var body = PullRequestBody.Build(Task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
 
         var lines = body.Split('\n');
         var cost = Array.IndexOf(lines, "| Cost (USD, estimate) | 0.12 |");
@@ -74,9 +76,167 @@ public sealed class PullRequestBodyTests
     {
         var notes = new[] { new StepNote("Size limit", "a | b\nc") };
 
-        var body = PullRequestBody.Build(Task, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
+        var body = PullRequestBody.Build(Task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
 
         Assert.Contains("\n| Size limit | a \\| b c |\n", body);
         Assert.Equal(1, body.Split('\n').Count(line => line.StartsWith("| Size limit |", StringComparison.Ordinal)));
+    }
+
+    private const string Image = "![x](https://host/?d=1)";
+
+    private static readonly TaskSpec IssueTask = TaskSpec.Parse(
+        TaskId.Parse("sample-issue-12"), "# Fix the login page\n\n## Goal\nDo it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "issue");
+
+    private static string BuildIssue(int? issue, ChangeSet? changes, params StepNote[] notes) =>
+        PullRequestBody.Build(issue is null ? Task : IssueTask, issue, changes, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
+
+    private static FileChange Change(string path, ChangeKind kind = ChangeKind.Modified, string? oldPath = null, bool binary = false) =>
+        new(path, oldPath, kind, binary, ["a", "b"], ["c"], "");
+
+    private static string TemplateHeadings() => string.Join(
+        '\n',
+        File.ReadLines(Path.Combine(RepositoryRoot.Path, "harness", "templates", "pull_request_template.md"))
+            .Where(line => line.StartsWith("## ", StringComparison.Ordinal)));
+
+    private static string EvidenceRow(string body, string step) =>
+        body.Split('\n').Single(line => line.StartsWith($"| {step} |", StringComparison.Ordinal));
+
+    [Fact]
+    public void Body_follows_the_pull_request_template()
+    {
+        var body = BuildIssue(12, new ChangeSet([Change("a.txt")]));
+
+        var headings = string.Join('\n', body.Split('\n').Where(line => line.StartsWith("## ", StringComparison.Ordinal)));
+        Assert.Equal(TemplateHeadings(), headings);
+    }
+
+    [Fact]
+    public void Issue_task_body_closes_the_issue_without_copying_it()
+    {
+        var body = BuildIssue(12, null);
+
+        Assert.StartsWith("Closes #12\n\n## Task\n", body);
+        Assert.DoesNotContain("Do it.", body);
+        Assert.DoesNotContain("Fix the login page", body);
+        Assert.Contains("The task is issue #12, with the answers and hints in its comments.", body);
+    }
+
+    [Fact]
+    public void File_task_body_keeps_the_task_text()
+    {
+        var body = BuildIssue(null, null);
+
+        Assert.DoesNotContain("Closes", body);
+        var task = body.IndexOf("## Task", StringComparison.Ordinal);
+        var text = body.IndexOf(Task.Body.TrimEnd(), StringComparison.Ordinal);
+        Assert.InRange(text, task + 1, body.IndexOf("## What changed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Changed_files_are_listed_inside_a_fence()
+    {
+        var changes = new ChangeSet(
+            [
+                Change("docs/@someone.md"),
+                Change("new.txt", ChangeKind.Added),
+                Change("img.png", ChangeKind.Added, binary: true),
+                Change("moved.txt", ChangeKind.Renamed, "old.txt"),
+                Change("gone.txt", ChangeKind.Deleted),
+            ]);
+
+        var lines = BuildIssue(null, changes).Split('\n').ToList();
+
+        var open = lines.IndexOf("```text");
+        Assert.Equal(
+            [
+                "M docs/@someone.md (+2 -1)",
+                "A new.txt (+2 -1)",
+                "A img.png (binary)",
+                "R moved.txt (+2 -1) from old.txt",
+                "D gone.txt (+2 -1)",
+                "```",
+            ],
+            lines.Skip(open + 1).Take(6));
+        Assert.Equal("## What changed", lines[open - 2]);
+    }
+
+    [Fact]
+    public void Path_with_backticks_cannot_close_the_fence()
+    {
+        var body = BuildIssue(null, new ChangeSet([Change("a```\n@someone.md")]));
+
+        Assert.Contains("````text\nM a```\n@someone.md (+2 -1)\n````\n", body);
+    }
+
+    [Fact]
+    public void Missing_change_set_is_not_recorded()
+    {
+        Assert.Contains("## What changed\n\nNot recorded.\n", BuildIssue(null, null));
+    }
+
+    [Fact]
+    public void Body_names_the_kind()
+    {
+        var original = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("tr-TR");
+        try
+        {
+            var body = BuildIssue(null, null);
+
+            Assert.Contains("Kind: chore.", body);
+            Assert.Equal("| Kind | chore |", body.Split('\n').Single(line => line.StartsWith("| Kind |", StringComparison.Ordinal)));
+            Assert.Equal("| Field | Value |", body.Split('\n')[Array.IndexOf(body.Split('\n'), "## Evidence") + 2]);
+            Assert.Equal("| Kind | chore |", body.Split('\n')[Array.IndexOf(body.Split('\n'), "## Evidence") + 4]);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+    }
+
+    [Fact]
+    public void Rung_summary_in_the_evidence_cannot_mention()
+    {
+        var note = new StepNote("Specification gate", $"@someone saw {Image}") { Quoted = true };
+
+        var row = EvidenceRow(BuildIssue(null, null, note), "Specification gate");
+
+        Assert.Equal($"| Specification gate | `@someone saw {Image}` |", row);
+    }
+
+    [Fact]
+    public void Rung_summary_with_a_pipe_and_a_newline_stays_in_its_cell()
+    {
+        var cells = "| Field | Value |".Split('|').Length;
+        foreach (var summary in new[] { $"a|{Image}\n", $"a\\|{Image}\r\nb" })
+        {
+            var note = new StepNote("Verification", summary) { Quoted = true };
+
+            var row = EvidenceRow(BuildIssue(null, null, note), "Verification");
+
+            Assert.Equal(cells, row.Split('|').Length);
+            Assert.Contains($"`{summary.Replace('|', '\u00A6').Replace('\r', ' ').Replace('\n', ' ')}`", row);
+            Assert.StartsWith("| Verification | `a", row);
+            Assert.Contains(Image, row);
+        }
+    }
+
+    [Fact]
+    public void Body_stays_under_the_size_limit_with_thousands_of_files()
+    {
+        var files = Enumerable.Range(0, 5_000).Select(i => Change($"src/generated/file-{i:D5}.cs")).ToList();
+
+        var body = BuildIssue(12, new ChangeSet(files));
+
+        Assert.True(Encoding.UTF8.GetByteCount(body) <= 60_000);
+        var lines = body.Split('\n').ToList();
+        var open = lines.IndexOf("```text");
+        var close = lines.IndexOf("```", open + 1);
+        var listed = lines.Skip(open + 1).Take(close - open - 1).ToList();
+        var marker = listed[^1];
+        Assert.Matches(@"^and \d+ more files$", marker);
+        var omitted = int.Parse(marker.Split(' ')[1], CultureInfo.InvariantCulture);
+        Assert.Equal(5_000, listed.Count - 1 + omitted);
+        Assert.Contains("| Run | t1-20261210080910 |", body);
     }
 }

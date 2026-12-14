@@ -49,10 +49,12 @@ public sealed class TaskPipelineTests
         Assert.Equal("agent/pipeline-success", draft.Head.Value);
         Assert.Equal("main", draft.Base.Value);
         Assert.Equal(RunScenario.TaskTitle, draft.Title.Value);
-        Assert.StartsWith(RunScenario.ValidTask.TrimEnd(), draft.Body);
+        Assert.StartsWith("## Task\n\nKind: chore.\n\n" + RunScenario.ValidTask.TrimEnd(), draft.Body);
+        Assert.Contains("## What changed\n\n```text\n", draft.Body);
+        Assert.Contains("| Kind | chore |", draft.Body);
         Assert.Contains(runId, draft.Body);
         Assert.Contains("| Runtime | ", draft.Body);
-        Assert.Contains("| Verification | passed: ok |", draft.Body);
+        Assert.Contains("| Verification | `passed: ok` |", draft.Body);
         Assert.Contains("| Review | approved, merge as is |", draft.Body);
         Assert.Contains("| Policy gate | not run in this version |", draft.Body);
         Assert.Equal("implement,review", await fixture.Scalar<string>("select string_agg(kind, ',' order by kind) from runs"));
@@ -373,10 +375,26 @@ public sealed class TaskPipelineTests
         Assert.Equal("merge_as_is", await fixture.Scalar<string>(Review("recommendation")));
         Assert.NotNull(await fixture.Scalar<string>("select result->>'recordedAt' from runs where kind = 'review'"));
         var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
-        Assert.Contains("| Verification | passed: ok |", body);
-        Assert.Contains("| Specification gate | not configured for this project |", body);
+        Assert.Contains("| Verification | `passed: ok` |", body);
+        Assert.Contains("| Specification gate | `not configured for this project` |", body);
         Assert.Contains("| Review | approved, merge as is |", body);
         Assert.Contains("| Fix rounds | 0 |", body);
+    }
+
+    [Fact]
+    public async Task Issue_task_delivers_a_body_that_closes_its_issue()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(RunScenario.InProcess().AgentEditsTheReadme());
+        var claim = await ClaimIssueAsync(fixture, 12);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
+        Assert.StartsWith("Closes #12\n\n## Task\n", body);
+        Assert.Contains("The task is issue #12, with the answers and hints in its comments.", body);
+        Assert.DoesNotContain("Change it.", body);
+        Assert.Contains("## What changed\n\n```text\n", body);
     }
 
     [Fact]
@@ -504,7 +522,7 @@ public sealed class TaskPipelineTests
         Assert.Equal(TaskState.Delivering, state);
         var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
         Assert.Contains(
-            "| Integrity | rules fired: deleted-test-file (tests/a.test), fewer-assertions (1 removed, 0 added) |", body);
+            "| Integrity | `rules fired: deleted-test-file (tests/a.test), fewer-assertions (1 removed, 0 added)` |", body);
         Assert.Equal(
             "deleted-test-file (tests/a.test)",
             await fixture.Scalar<string>(

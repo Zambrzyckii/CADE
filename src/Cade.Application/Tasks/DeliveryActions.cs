@@ -16,7 +16,9 @@ public static class DeliveryActions
         var agent = record.Agent ?? throw Missing("agent result");
 
         var (spec, repository) = (attempt.Task.Spec, attempt.Task.Repository);
-        var body = PullRequestBody.Build(spec, record.Identity, record.Provenance, agent, [.. LadderNotes.For(attempt), .. attempt.Notes]);
+        var body = PullRequestBody.Build(
+            spec, attempt.Task.Issue, attempt.Changes, record.Identity, record.Provenance, agent,
+            [.. LadderNotes.For(attempt), .. attempt.Notes]);
         return
         [
             new NewOutboxAction(

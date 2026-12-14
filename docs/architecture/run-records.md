@@ -301,12 +301,14 @@ whole run, and `BaseCommit` is empty when the failure came before the workspace 
 
 ### Pull request body
 
-`PullRequestBody.Build(task, identity, provenance, agent, notes)` in `src/Cade.Application/Delivery/PullRequestBody.cs`
-returns the task body, a blank line, a line `---`, a blank line, and a two-column table
-with the header `| Field | Value |`.
+`PullRequestBody.Build(task, issue, changes, identity, provenance, agent, notes)` in
+`src/Cade.Application/Delivery/PullRequestBody.cs` returns the body of the pull request. The sections before the table
+are in [Git delivery](git-delivery.md#pull-request-body). The table follows the heading `## Evidence` and a blank line. It
+has the header `| Field | Value |` and these rows.
 
 | Row | Value |
 |---|---|
+| Kind | the kind of the task in lower case, such as `chore` |
 | Run | `identity.Run` |
 | Base commit | `identity.BaseCommit`, or an empty text when it is `null` |
 | CADE commit | `provenance.Harness.Repository.Sha`, followed by ` (dirty)` when its state is `Dirty` |
@@ -317,7 +319,7 @@ with the header `| Field | Value |`.
 | Runtime | `provenance.Runtime` |
 | Turns | `agent.Finished.NumTurns`, or `not reported` when there is no result line |
 | Cost (USD, estimate) | `agent.Finished.TotalCostUsd`, or `not reported` when there is no result line or it reports no cost |
-| one row for each `StepNote` | the step name and its result, in the order of the notes |
+| one row for each `StepNote` | the step name and its result, in the order of the notes. A note with `Quoted` set shows the result as a code span |
 
 Numbers are formatted with `CultureInfo.InvariantCulture`, so the cost of `0.12m` is `0.12` on a machine with a
 Polish culture too. The method takes no `RunResult`, so the caller can build the body before the outcome is known.
@@ -325,7 +327,9 @@ Polish culture too. The method takes no `RunResult`, so the caller can build the
 implement run, and the notes of the attempt, which are the ladder notes of `LadderNotes.For(attempt)` followed by the note `Policy gate` with `not run in this version`.
 The telemetry comes from the implement run even when fix runs followed, and the push carries the commit of the head run.
 
-Every cell of the table is escaped. A `|` becomes `\|`, and a carriage return or a line feed becomes a space, so a note cannot break the table.
+Every cell of the table is cleaned. In a cell that CADE wrote, a `|` becomes `\|`. In a rung note, which holds text
+that CADE did not write, a `|` becomes `¦` and the result is a code span. In both, a carriage return or a line feed
+becomes a space, so a note cannot break the table.
 
 ### Secret scan
 

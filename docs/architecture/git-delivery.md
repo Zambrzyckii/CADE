@@ -363,10 +363,38 @@ the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/
 `OpenPullRequest` is a `PullRequestRef` with the body that GitHub holds. The host reads the token from the `SecretSet`
 at each call. The text of a `RemoteTarget` shows the secret as `CADE_GITHUB_TOKEN(***)`.
 
-The body is built by `PullRequestBody.Build(task, identity, provenance, agent, notes)` in
-`src/Cade.Application/Delivery/PullRequestBody.cs`. It takes the `TaskSpec`, the `RunIdentity` and `RunProvenance` of
-the implement run, the `AgentTelemetry` of the agent and the notes of the ladder, the review, the fix rounds and the steps that did not run. It takes no `RunResult`, so
-`DeliveryActions` can build it before the pull request exists. The rows of the table are in [Run records](run-records.md#pull-request-body).
+### Pull request body
+
+`PullRequestBody.Build(task, issue, changes, identity, provenance, agent, notes)` in
+`src/Cade.Application/Delivery/PullRequestBody.cs` builds the body. `DeliveryActions.For` passes `attempt.Task.Issue` and
+`attempt.Changes`. The headings are those of `harness/templates/pull_request_template.md`. The method takes no
+`RunResult`, so `DeliveryActions` can build the body before the pull request exists. The layout changed with this
+contract. Earlier bodies started with the task text and a line `---`.
+
+1. For an issue task, the line `Closes #<issue>` and a blank line.
+2. `## Task`, the line `Kind: <kind>.` and then the text. A file task shows its task file, trimmed. An issue task shows
+   the line `The task is issue #<issue>, with the answers and hints in its comments.` and nothing of the issue, because
+   the issue text belongs to its author and the body is public.
+3. `## What changed`, then one line for each file of the change set inside `CommentText.Fenced`, written as
+   `<A, M, D or R> <path> (+<added> -<removed>)`. A rename adds ` from <old path>` and a binary file shows `(binary)`
+   instead of the counts. Without a change set the section says `Not recorded.`.
+4. `## Evidence`, then the table of [Run records](run-records.md#pull-request-body), whose first row is `Kind`.
+
+The closing keyword closes the issue when the pull request is merged into the default branch of the repository, and
+only then. A pull request against another base branch leaves the issue open.
+
+Text that CADE did not write cannot reach GitHub raw. Paths come from the agent, so they sit in a fence that is longer
+than any run of backticks in the list, and a path cannot mention a user, link or load an image. The rung summaries of
+the ladder can hold such paths too, and a table cell cannot hold a fence. `LadderNotes.For` marks each rung note as
+`Quoted`, and the body writes it as a code span through `CommentText.InlineCode`, after each `|` became `¦` (U+00A6) and
+each line break became a space. The pipe is replaced and not escaped, because GitHub splits a row on every unescaped `|`
+and a backslash in the text could pair with an added backslash and leave the pipe live. The other cells are written by
+CADE, and escape `|` as `\|`.
+
+GitHub refuses a body over 65 536 characters. The list of files has no cap, because ignored paths such as lock files do
+not count toward the size limit, so the list is cut. The method builds the rest of the body first and keeps whole lines
+of the list while the body stays within `CommentText.MaxBytes` (60 000 bytes). The last line inside the fence is then
+`and <n> more files`.
 
 Each pull request call builds a new Octokit `GitHubClient` with the `cade` product header, the base address
 `GitHubOptions.ApiBaseUrl` and the token as credentials. Each awaits Octokit through `WaitAsync(ct)`.

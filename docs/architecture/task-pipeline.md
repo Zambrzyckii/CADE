@@ -91,7 +91,7 @@ the retry with the reason `attempt cancelled` and no delay. The pipeline turns i
 token is cancelled, see [Cancellation and lost leases](#cancellation-and-lost-leases).
 
 The notes reach the pull request body. `DeliveryActions.For` passes `LadderNotes.For(attempt)` followed by `attempt.Notes`
-to `PullRequestBody.Build`, which writes one row `| <Step> | <Result> |` for each note after the row of the cost. The
+to `PullRequestBody.Build` together with the issue number of the task and `attempt.Changes`. It writes one row `| <Step> | <Result> |` for each note after the row of the cost. The
 same method writes the row `| Runtime | <runtime> |` after the row of the image.
 
 `ImplementStep` lets an exception from the preparation of the run, such as a missing harness file for the repository,
@@ -165,10 +165,11 @@ has no output, so its summary and exit code are all the fix run can read. For a 
 `WholeLines.Within` with `FixBrief.MaxBytes` of 24 KiB and end with `[brief truncated]` when they were cut.
 
 `LadderNotes.For(attempt)` writes one note for each rung of `Verification`, then `Review` and then `Fix rounds`. The review
-note is `approved, merge as is` or `approved, needs the owner`, followed by `, <n> findings outside the scope` when the
-verdict has findings. The note `Fix rounds` is `0`, or the count and the run ids, such as
-`1 (<task>-<yyyyMMddHHmmss>-fix-1)`. `PullRequestBody` escapes every table cell, so `|` becomes `\|` and a line break
-becomes a space, and a note cannot break the table.
+note is `approved, merge as is` or `approved, needs the owner`, followed by `, <n> non-blocking findings` when the
+verdict has findings. Earlier versions wrote `findings outside the scope`, and that text is a contract change. The note `Fix rounds` is `0`, or the count and the run ids, such as
+`1 (<task>-<yyyyMMddHHmmss>-fix-1)`. The rung notes are marked `Quoted`, because their summaries can hold agent paths. `PullRequestBody` writes them as a
+code span, so a `|` becomes `¦` and a line break becomes a space. It escapes `|` as `\|` in the other cells. No note can
+break the table.
 
 ### Outcomes
 
@@ -240,7 +241,7 @@ that committed and then asked is released like any other end that is not `delive
 | `seq` | Type | Payload |
 |---|---|---|
 | 1 | `push_branch` | the repository, and the location, the agent branch, the base commit and the commit of the head run |
-| 2 | `open_pull_request` | a `PullRequestDraft` with the agent branch as head, the base branch of the task, the title of the task and the body from `PullRequestBody.Build` with the record of the implement run and the notes of the attempt |
+| 2 | `open_pull_request` | a `PullRequestDraft` with the agent branch as head, the base branch of the task, the title of the task and the body from `PullRequestBody.Build` with the issue number of the task, the change set of the attempt, the record of the implement run and the notes of the attempt |
 
 The push takes the head, so a task that went through fix rounds delivers the commit of its last fix run. The base commit of
 a fix run is the commit it continued from, which `BranchPusher` ignores. The body keeps the record of the implement run.
