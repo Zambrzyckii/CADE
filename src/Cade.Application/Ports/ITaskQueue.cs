@@ -1,3 +1,4 @@
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
@@ -10,10 +11,17 @@ public interface ITaskQueue
     // Inserts the task, its parent and its dependencies in one transaction. A task that already exists for the same
     // source and external id comes back with Created false and nothing is written. Throws InvalidInputException when a
     // dependency or the parent is unknown or a feature depends on no spec task, and then nothing is inserted.
+    // A GitHubIssue task needs IssueNumber and an id that IssueTaskIds.TryRead accepts, else ArgumentException. The
+    // external id and the issues row use the lowercase repository. The same transaction creates the issues row of the
+    // repository and the number when it is missing and sets its task_id. The labels are stored.
+    // A file task with an id that IssueTaskIds.TryRead accepts throws InvalidInputException (IssueTaskIds.ReservedMessage).
+    // A slug that another task already holds throws InvalidInputException "Task <id> already exists for another issue or file.".
     Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct);
 
     // Takes the queued task with the highest priority, then the oldest, whose available_at has passed and whose every
-    // dependency is merged. Returns null when there is none.
+    // dependency is merged. Returns null when there is none. QueuedTask carries the issue number and the labels of an
+    // issue task. It carries PullRequest whenever the task has a pull request number and pushed_sha, with the merge
+    // state and the command of the latest owner command, null when there is none.
     Task<Claim?> ClaimAsync(string owner, TimeSpan duration, CancellationToken ct);
 
     // Extends the lease. Throws LeaseLostException when the lease is no longer held, whatever leased state the task is in.
@@ -53,4 +61,25 @@ public interface ITaskQueue
     // Moves every queued task that has a dependency whose pull request was closed to needs_human, with the reason naming
     // that dependency. It catches a task that was retried or enqueued after the close was recorded. Returns the moved tasks.
     Task<IReadOnlyList<BlockedTask>> ParkBlockedTasksAsync(CancellationToken ct);
+
+    // Every issue task of the repository, closed ones included, ordered by issue number.
+    Task<IReadOnlyList<IssueTask>> IssueTasksAsync(RepositoryId repository, CancellationToken ct);
+
+    // The id of the issues row of the repository and the number, inserted when missing.
+    Task<long> RecordIssueAsync(RepositoryId repository, int number, CancellationToken ct);
+
+    // Moves the task to closed with the reason "issue closed" from queued, awaiting_answer, awaiting_decision, delivered
+    // or needs_human. Returns false and changes nothing in any other state.
+    Task<bool> CloseAsync(long taskId, CancellationToken ct);
+
+    // Applies an owner command in one transaction. The comment id is recorded once, so the same comment is
+    // AlreadyApplied the second time. The command applies when its attempt is the attempt of the task and the state fits,
+    // which is awaiting_answer for an answer, needs_human for a retry and delivered with an open pull request for a fix.
+    // Otherwise nothing is written and the result is NotApplicable. Applying appends the appendix to the spec, queues the
+    // task with three more attempts and writes the actions, all together.
+    Task<CommandOutcome> ApplyCommandAsync(
+        OwnerCommand command, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
+
+    // The merge state of the task, or null when it has no pull request.
+    Task<PullRequestStatus?> MergeStateOfAsync(long taskId, CancellationToken ct);
 }

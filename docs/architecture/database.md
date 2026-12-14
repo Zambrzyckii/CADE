@@ -75,8 +75,8 @@ One row per task, with its state, its lease and its pull request.
 | Column | Meaning |
 |---|---|
 | `id` | The key |
-| `source` | Where the task came from, `file` or `github_issue`. A later stage writes `github_issue` |
-| `external_id` | The identifier of the task in its source. `(source, external_id)` is unique, so the same task enqueued twice is one row |
+| `source` | Where the task came from, `file` or `github_issue`. `EnqueueAsync` writes `github_issue` for a task made from an issue |
+| `external_id` | The identifier of the task in its source. `(source, external_id)` is unique, so the same task enqueued twice is one row. For an issue it is `<owner>/<name>#<number>` with the repository in lowercase |
 | `slug` | The unique short name, lowercase words joined by single hyphens |
 | `kind` | `spec`, `feature`, `fix` or `chore` |
 | `parent_id` | The task this one belongs to, or null. It never points to the task itself |
@@ -96,7 +96,7 @@ One row per task, with its state, its lease and its pull request.
 | `merge_state` | `open`, `merged` or `closed`, or null before a pull request exists. The outbox sets `open` when it opens the pull request, and the merge observer sets `merged` or `closed` once, see [Task queue](task-queue.md#dependencies-and-merges) |
 | `merged_sha` | The head commit GitHub reports at the merge. The merge observer sets it, and a closed pull request leaves it null |
 | `merge_changed_at` | When the pull request was merged or closed, as GitHub reports it, or `now()` when GitHub reports none. The merge observer sets it |
-| `labels` | The labels of the issue a task came from, a `text[]` that is empty for a file task. Nothing writes it yet |
+| `labels` | The labels of the issue a task came from, a `text[]` that is empty for a file task. `EnqueueAsync` writes it when it creates the task |
 | `state_since` | When `status` last changed, see [State since](#state-since) |
 | `created_at`, `updated_at` | Row times, set by the database |
 
@@ -106,17 +106,17 @@ with a lease by its end time, and `tasks_open_pull_requests` covers rows with an
 ##### State since
 
 `state_since` is set by the column default when a row is inserted. Every statement that assigns `status` also assigns
-`state_since = now()`. There are ten of them. In `PostgresTaskQueue` they are the claim, `TransitionAsync`,
+`state_since = now()`. There are twelve of them. In `PostgresTaskQueue` they are the claim, `TransitionAsync`,
 `RequeueAsync`, `RequeueStoppedAsync`, `ReapAsync`, `RetryAsync`, the update of the dependents in
-`RecordPullRequestStateAsync` and `ParkBlockedTasksAsync`. In `PostgresOutboxClaim` they are `CompleteAsync`, which
+`RecordPullRequestStateAsync`, `ParkBlockedTasksAsync`, `CloseAsync` and `ApplyCommandAsync`. In `PostgresOutboxClaim` they are `CompleteAsync`, which
 delivers the task, and `WriteFailureAsync`, which sends it to `needs_human`. `FailAsync` and the store that cannot read
 a payload both reach `WriteFailureAsync`, so one assignment covers both paths. `RenewAsync` and the update of the
 finished task in `RecordPullRequestStateAsync` change no status and keep the value.
 
 There is no trigger. A trigger would set the column whatever statement ran, but the rule of this adapter is that the SQL
 that changes a row stays in a raw string beside the method that runs it, so a reader sees the whole effect there.
-The price is that a new statement that sets `status` must set `state_since` too, and `StateSinceTests` drives each of the
-ten to catch one that does not.
+The price is that a new statement that sets `status` must set `state_since` too. `StateSinceTests` drives ten of the
+twelve to catch one that does not, and `IssueTaskQueueTests` checks the time that `CloseAsync` and `ApplyCommandAsync` set.
 
 #### `task_dependencies`
 
@@ -125,7 +125,10 @@ index `task_dependencies_target` finds the tasks that wait for a given one.
 
 #### `issues`
 
-One row per GitHub issue that CADE has seen, so that an action can belong to an issue before a task exists.
+One row per GitHub issue that CADE has seen, so that an action can belong to an issue before a task exists. `PostgresTaskQueue`
+writes it. `EnqueueAsync` inserts the row of a new issue task, or sets `task_id` on a row that has none, and `RecordIssueAsync`
+inserts a row without a task. Both write the repository in lowercase, because GitHub repository names are case-insensitive,
+and `IssueTasksAsync` compares in lowercase.
 
 | Column | Meaning |
 |---|---|
@@ -136,7 +139,8 @@ One row per GitHub issue that CADE has seen, so that an action can belong to an 
 
 #### `owner_commands`
 
-One row per owner comment that was applied as a command, so that a comment acts at most once. A later stage writes it.
+One row per owner comment that was applied as a command, so that a comment acts at most once. `ApplyCommandAsync` writes it
+in the transaction that applies the command, and the claim reads it to find the latest command of a task.
 
 | Column | Meaning |
 |---|---|

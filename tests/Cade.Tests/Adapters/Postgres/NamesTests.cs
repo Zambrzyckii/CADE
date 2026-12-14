@@ -1,4 +1,5 @@
 using Cade.Adapters.Postgres;
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
@@ -45,6 +46,22 @@ public sealed class NamesTests
     {
         Assert.Equal("file", TaskSourceNames.ToDb(TaskSource.File));
         Assert.Equal("github_issue", TaskSourceNames.ToDb(TaskSource.GitHubIssue));
+    }
+
+    [Fact]
+    public void Owner_command_kind_names_round_trip()
+    {
+        Assert.All(
+            Enum.GetValues<OwnerCommandKind>(),
+            kind => Assert.Equal(kind, OwnerCommandKindNames.Parse(OwnerCommandKindNames.ToDb(kind))));
+    }
+
+    [Fact]
+    public void Owner_command_kind_names_are_lowercase()
+    {
+        Assert.Equal("answer", OwnerCommandKindNames.ToDb(OwnerCommandKind.Answer));
+        Assert.Equal("retry", OwnerCommandKindNames.ToDb(OwnerCommandKind.Retry));
+        Assert.Equal("fix", OwnerCommandKindNames.ToDb(OwnerCommandKind.Fix));
     }
 
     [Fact]

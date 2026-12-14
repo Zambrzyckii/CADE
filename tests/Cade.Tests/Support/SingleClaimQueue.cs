@@ -1,3 +1,4 @@
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
@@ -50,4 +51,17 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
         throw new NotSupportedException();
 
     public Task<IReadOnlyList<BlockedTask>> ParkBlockedTasksAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<IssueTask>> IssueTasksAsync(RepositoryId repository, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<long> RecordIssueAsync(RepositoryId repository, int number, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<bool> CloseAsync(long taskId, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<CommandOutcome> ApplyCommandAsync(
+        OwnerCommand command, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<PullRequestStatus?> MergeStateOfAsync(long taskId, CancellationToken ct) => throw new NotSupportedException();
 }
