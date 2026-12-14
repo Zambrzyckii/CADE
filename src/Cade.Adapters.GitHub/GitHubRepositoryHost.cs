@@ -176,7 +176,9 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
             Head = $"{repository.Owner}:{head}",
             Base = baseBranch?.Value
         };
-        return await ClientFor(secrets).PullRequest.GetAllForRepository(repository.Owner, repository.Name, request).WaitAsync(ct);
+        return await ClientFor(secrets).PullRequest
+            .GetAllForRepository(repository.Owner, repository.Name, request, new ApiOptions { PageSize = PageSize })
+            .WaitAsync(ct);
     }
 
     private GitHubClient ClientFor(SecretSet secrets) =>

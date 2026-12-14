@@ -580,7 +580,7 @@ fake token `test-github-token` and the repository `test/sample`.
 | `Created_comment_returns_its_id` | the id of the answer is returned and the request body holds the text |
 | `Labels_are_added_in_one_request` | one `POST` with both label names |
 | `Removing_a_label_that_is_not_there_succeeds` | a 404 on the `DELETE` throws nothing |
-| `Open_pull_request_is_found_by_head` | the query holds `head=test:agent/t1` and `state=open`, and the number of the first result comes back |
+| `Open_pull_request_is_found_by_head` | the query holds `head=test:agent/t1`, `state=open` and `per_page=100`, and the number of the first result comes back |
 | `Other_errors_escape` | a 500 on the list throws an `ApiException` |
 
 The calls that create and update a pull request and the one that finds it with a base branch have no automated test of their own. The choice among them is tested in

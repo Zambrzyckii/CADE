@@ -219,6 +219,7 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
         var query = QueryOf(Assert.Single(_server.Requests));
         Assert.Equal("test:agent/t1", query["head"]);
         Assert.Equal("open", query["state"]);
+        Assert.Equal("100", query["per_page"]);
     }
 
     [Fact]
