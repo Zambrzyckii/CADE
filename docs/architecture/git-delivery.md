@@ -408,7 +408,7 @@ Each member builds its client as the pull request members do. Every list reads e
 |---|---|---|
 | `GetTokenUserAsync(secrets, ct)` | `User.Current()` | the `HostUser` that the token acts as |
 | `ListOpenIssuesAsync(repository, label, creator, secrets, ct)` | `Issue.GetAllForRepository(owner, name, request, options)` with state `Open`, the label, `Creator` set to the login of `creator`, sorted by creation time ascending | the issues, with `IsPullRequest` true for an item that holds a `pull_request` object, because the issues API also returns pull requests |
-| `GetIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)` | the issue, or `null` when GitHub answers 404 |
+| `GetIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)` | the issue, or `null` when GitHub answers 404 or 410 |
 | `ListCommentsAsync(repository, number, since, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, request, options)` with `Since` set | the comments ordered by creation time. `Since` filters on the update time, so an edited old comment comes back and the caller reads the creation time |
 | `FindCommentAsync(repository, number, marker, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, options)` | the id of the first comment of the token's own user whose body contains the marker, or `null`. The user id comes from `User.Current()` once per token, or again when two first lookups run at the same time, and is kept for the lifetime of the adapter, so a comment of another user with the marker never counts |
 | `CreateCommentAsync(repository, number, body, secrets, ct)` | `Issue.Comment.Create(owner, name, number, body)` | the id of the new comment |
@@ -416,7 +416,7 @@ Each member builds its client as the pull request members do. Every list reads e
 | `RemoveLabelAsync(repository, number, label, secrets, ct)` | `Issue.Labels.RemoveFromIssue(owner, name, number, label)` | nothing |
 | `FindOpenPullRequestNumberAsync(repository, head, secrets, ct)` | `PullRequest.GetAllForRepository(owner, name, request)` with state `Open` and the head `<owner>:<head>` | the number of the first pull request, or `null` |
 
-A 404 is mapped in two places only. `GetIssueAsync` returns `null` for it, and `RemoveLabelAsync` treats it as success,
+A 404 is mapped in two places only, and `GetIssueAsync` also maps a 410, which GitHub answers for a deleted issue and for which Octokit has no exception type of its own. `GetIssueAsync` returns `null` for both, and `RemoveLabelAsync` treats a 404 as success,
 because a label that is not on the issue is already removed. Every other `ApiException` escapes, so the caller logs it and
 tries again on its next pass.
 
@@ -574,6 +574,7 @@ fake token `test-github-token` and the repository `test/sample`.
 | `Open_issue_list_filters_by_label_state_and_creator` | the query holds `labels=agent`, `state=open`, `creator=owner`, `per_page=100`, `sort=created` and `direction=asc` |
 | `Pull_requests_in_the_list_are_marked` | an item with a `pull_request` object has `IsPullRequest`, and a null body reads as an empty text |
 | `Missing_issue_reads_as_null` | a 404 on one issue gives `null` |
+| `Deleted_issue_reads_as_null` | a 410 on one issue gives `null` |
 | `Closed_issue_reads_as_closed` | the state `closed` gives `IssueState.Closed` |
 | `Comments_are_read_since_the_time` | the query holds `since=2026-12-12T10:00:00Z` and the comments come back ordered by creation time with their ids, authors and times mapped |
 | `Comment_with_the_marker_is_found` | the id of the comment that holds the marker, and `null` for another marker |

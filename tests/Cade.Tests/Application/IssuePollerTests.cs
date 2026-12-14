@@ -227,6 +227,62 @@ public sealed class IssuePollerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Closed_issue_closes_a_delivered_task()
+    {
+        await EnqueueIssueTaskAsync(5);
+        await _fixture.Execute("update tasks set status = 'delivered', state_since = now()");
+        _fixture.Scenario.Host.AddIssue(Issue(5));
+        _fixture.Scenario.Host.SetIssueState(5, IssueState.Closed);
+
+        var report = await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal(new IntakeReport(0, 0, 0, 1), report);
+        Assert.Equal("closed", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal("issue closed", await _fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Deleted_issue_closes_its_task()
+    {
+        await EnqueueIssueTaskAsync(5);
+
+        var report = await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal(new IntakeReport(0, 0, 0, 1), report);
+        Assert.Equal("closed", await _fixture.Scalar<string>("select status from tasks"));
+    }
+
+    [Fact]
+    public async Task Issue_that_throws_does_not_stop_the_next_one()
+    {
+        _fixture.Scenario.Host.AddIssue(Issue(5, body: ReadyBody.Replace("Change it.", "Change\0it.", StringComparison.Ordinal)));
+        _fixture.Scenario.Host.AddIssue(Issue(6));
+
+        var report = await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal(new IntakeReport(2, 1, 0, 0), report);
+        Assert.Equal("sample-issue-6", await _fixture.Scalar<string>("select slug from tasks"));
+    }
+
+    [Fact]
+    public async Task Closure_check_that_throws_does_not_stop_the_next_one()
+    {
+        var host = _fixture.Scenario.Host;
+        await EnqueueIssueTaskAsync(5);
+        await EnqueueIssueTaskAsync(6);
+        host.AddIssue(Issue(5, labels: []));
+        host.AddIssue(Issue(6, labels: []));
+        host.SetIssueState(6, IssueState.Closed);
+        host.FailIssueRead(5, "boom");
+
+        var report = await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal(new IntakeReport(0, 0, 0, 1), report);
+        Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks where slug = 'sample-issue-5'"));
+        Assert.Equal("closed", await _fixture.Scalar<string>("select status from tasks where slug = 'sample-issue-6'"));
+    }
+
+    [Fact]
     public async Task Closed_issue_leaves_a_running_task_for_a_later_pass()
     {
         await EnqueueIssueTaskAsync(5);

@@ -66,8 +66,10 @@ For each repository the poller does these steps.
 3. For each task that is not closed and whose issue is not in the list, it asks `IRepositoryHost.GetIssueAsync`. A missing issue or a closed
    one calls `ITaskQueue.CloseAsync`.
 
-A failure in one repository is logged as `Intake of <repository> failed` with the message redacted, and the pass goes on
-with the next one. A stop ends the pass and is not logged.
+A failure for one issue, in the checks of an issue or in the closure check of a task, is logged as
+`Intake of issue <number> of <repository> failed` with the message redacted, and the pass goes on with the next issue.
+That issue counts in `Issues` and in no other count. A failure of the list itself is logged as
+`Intake of <repository> failed`, and the pass goes on with the next repository. A stop ends the pass and is not logged.
 
 ### Who counts as the owner
 
@@ -150,6 +152,9 @@ only when the call returns true.
   issue again on the next pass and closes the task once it has left that state.
 - An issue that is open but lost the label `agent` changes nothing, because removing a label is too weak a signal to stop
   work.
+- An issue that GitHub answers with 404 or 410 (deleted) reads as missing, so `GitHubRepositoryHost.GetIssueAsync`
+  returns null and the poller treats it like a closed issue. The task closes with the same reason and under the same state
+  rules.
 - A closed task keeps its issue row, so an issue that is opened again and still carries the label gives no new task.
 
 ### Request budget
@@ -196,6 +201,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 |---|---|
 | The token's user cannot be read | The pass fails, `IntakeService` logs `The intake loop failed and goes on` and waits `PollSeconds`. The user is read again on the next pass |
 | One repository cannot be listed, for example GitHub answers 403 | The poller logs a warning with the redacted message and goes on with the next repository |
+| One issue fails, for example the database refuses its text or GitHub fails to read it | The poller logs a warning with the redacted message and goes on with the next issue. The issue is tried again in the next pass |
 | The repository has no project | The issue gets one comment and no task. The comment is not repeated |
 | The issue has problems | The issue gets one comment and the label for each distinct list of problems, and no task |
 | The issue is edited into a ready task | The next pass queues it and writes the removal of `agent:needs-spec` |
@@ -223,6 +229,10 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | `Repository_without_a_project_gets_one_comment` | the text of `ReadinessComment.NoProject` once, and no task |
 | `Issue_title_with_a_control_character_is_not_ready` | the title rule of `TaskTitle` is reported |
 | `Closed_issue_closes_a_waiting_task` | a `needs_human` task is closed and counted |
+| `Closed_issue_closes_a_delivered_task` | a `delivered` task is closed and counted |
+| `Deleted_issue_closes_its_task` | an issue that the host reports as missing closes its task |
+| `Issue_that_throws_does_not_stop_the_next_one` | an issue whose text the database refuses is skipped and the next issue is queued |
+| `Closure_check_that_throws_does_not_stop_the_next_one` | a failing read of one task's issue leaves that task and still closes the next one |
 | `Closed_issue_leaves_a_running_task_for_a_later_pass` | a running task is not closed or counted, and the next pass closes it after it left the state |
 | `Issue_without_the_label_keeps_its_task` | an open issue without the label changes nothing |
 | `Reopened_issue_of_a_closed_task_gives_no_new_task` | the closed task stays the only task |

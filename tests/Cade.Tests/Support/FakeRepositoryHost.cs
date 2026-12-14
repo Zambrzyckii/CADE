@@ -17,6 +17,7 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     private readonly Dictionary<(string Head, string Base), OpenPullRequest> _open = [];
     private readonly Dictionary<int, PullRequestState> _states = [];
     private readonly Dictionary<int, string> _failures = [];
+    private readonly Dictionary<int, string> _issueReadFailures = [];
     private readonly Dictionary<int, IssueSnapshot> _issues = [];
     private readonly Dictionary<int, List<string>> _labels = [];
     private readonly Dictionary<int, List<IssueCommentSnapshot>> _comments = [];
@@ -39,6 +40,8 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     public void SetState(int number, PullRequestState state) => _states[number] = state;
 
     public void FailStateReadFor(int number, string message) => _failures[number] = message;
+
+    public void FailIssueRead(int number, string message) => _issueReadFailures[number] = message;
 
     // Makes the named member of this class throw InvalidOperationException for the repository. GetTokenUserAsync has no
     // repository, so it takes null.
@@ -128,7 +131,12 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
                 .ToList());
 
     public Task<IssueSnapshot?> GetIssueAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct) =>
-        Enter(nameof(GetIssueAsync), repository, () => _issues.TryGetValue(number, out var issue) ? WithLabels(issue) : null);
+        Enter(
+            nameof(GetIssueAsync),
+            repository,
+            () => _issueReadFailures.TryGetValue(number, out var failure)
+                ? throw new InvalidOperationException(failure)
+                : _issues.TryGetValue(number, out var issue) ? WithLabels(issue) : null);
 
     public Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(
         RepositoryId repository, int number, DateTimeOffset since, SecretSet secrets, CancellationToken ct) =>

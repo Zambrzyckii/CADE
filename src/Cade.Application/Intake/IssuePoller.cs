@@ -88,13 +88,24 @@ public sealed class IssuePoller(
                 continue;
             }
 
-            if (await IngestAsync(repository, baseBranch, issue, ct))
+            try
             {
-                enqueued++;
+                if (await IngestAsync(repository, baseBranch, issue, ct))
+                {
+                    enqueued++;
+                }
+                else
+                {
+                    notReady++;
+                }
             }
-            else
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                notReady++;
+                throw;
+            }
+            catch (Exception exception)
+            {
+                Log.IntakeIssueFailed(logger, issue.Number, repository, loaded.Redact(exception.Message));
             }
         }
 
@@ -178,11 +189,22 @@ public sealed class IssuePoller(
         var closed = 0;
         foreach (var task in tasks.Where(task => task.State != TaskState.Closed && !listedNumbers.Contains(task.Issue)))
         {
-            var issue = await host.GetIssueAsync(repository, task.Issue, loaded, ct);
-            if ((issue is null || issue.State == IssueState.Closed) && await queue.CloseAsync(task.TaskId, ct))
+            try
             {
-                closed++;
-                Log.IssueTaskClosed(logger, task.Slug.Value, task.Issue, repository);
+                var issue = await host.GetIssueAsync(repository, task.Issue, loaded, ct);
+                if ((issue is null || issue.State == IssueState.Closed) && await queue.CloseAsync(task.TaskId, ct))
+                {
+                    closed++;
+                    Log.IssueTaskClosed(logger, task.Slug.Value, task.Issue, repository);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                Log.IntakeIssueFailed(logger, task.Issue, repository, loaded.Redact(exception.Message));
             }
         }
 

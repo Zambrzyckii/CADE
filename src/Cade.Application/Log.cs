@@ -95,6 +95,9 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Warning, Message = "Intake of {Repository} failed: {Error}")]
     public static partial void IntakeRepositoryFailed(ILogger logger, string repository, string error);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Intake of issue {Issue} of {Repository} failed: {Error}")]
+    public static partial void IntakeIssueFailed(ILogger logger, int issue, RepositoryId repository, string error);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Task {Task} created from issue {Issue} of {Repository}")]
     public static partial void IssueTaskCreated(ILogger logger, string task, int issue, RepositoryId repository);
 

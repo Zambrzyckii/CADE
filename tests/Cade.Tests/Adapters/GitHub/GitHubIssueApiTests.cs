@@ -98,6 +98,17 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Deleted_issue_reads_as_null()
+    {
+        _server.Answer("GET", "/repos/test/sample/issues/5", 410, """{"message":"This issue was deleted"}""");
+
+        var issue = await _host.GetIssueAsync(Repository, 5, Secrets, TestContext.Current.CancellationToken);
+
+        Assert.Null(issue);
+        Assert.Equal("/repos/test/sample/issues/5", Assert.Single(_server.Requests).Path);
+    }
+
+    [Fact]
     public async Task Closed_issue_reads_as_closed()
     {
         _server.Answer(

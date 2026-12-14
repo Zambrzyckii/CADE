@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Net;
 using Cade.Application.Delivery;
 using Cade.Application.Ports;
 using Cade.Domain.Issues;
@@ -101,7 +102,7 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
             var issue = await ClientFor(secrets).Issue.Get(repository.Owner, repository.Name, number).WaitAsync(ct);
             return ToSnapshot(issue);
         }
-        catch (NotFoundException)
+        catch (ApiException exception) when (exception is NotFoundException || exception.StatusCode == HttpStatusCode.Gone)
         {
             return null;
         }
