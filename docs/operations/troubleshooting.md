@@ -361,10 +361,10 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   you.` and the label `agent:awaiting-owner`.
 - Cause: the issue poller writes one report for each waiting period of a task in `needs_human`, see
   [Intake](../architecture/intake.md#failure-reports). The comment holds, in this order, the status reason of the task in a
-  fenced block, for each failed check the line `<rung>, <summary>` with its details in a fenced block, the reasons of the
+  fenced block, for each failed check the name of the rung and a fenced block with its summary and details, the reasons of the
   reviewer when the last verdict requested changes, the ids of the runs of the attempt in inline code, and the line that
   names the reply. A task that was parked because a task it depends on was closed has no run, so its report holds the
-  reason and the closing line only. Every fenced part is cut to 8 KiB, and the whole comment stays under 60 000 bytes.
+  reason and the closing line only. Every fenced part is cut to 8 KiB, and the whole comment stays under 60 000 bytes. When the evidence is too large for that, it is left out and the reason is cut instead, and the closing line stays.
 - Where the full output lives: the details of a failed check are the tail of the output that the verification report
   stored, so the rest is on disk. `select id, result->'verification'->>'verifierRun' from runs where task_id = <id> order by
   started_at` gives the verifier run, and `<DataRoot>/runs/<verifier run id>/transcript.jsonl` holds the output of every
@@ -372,9 +372,10 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   [Run records](../architecture/run-records.md#files-of-a-run).
 - Fix: remove the cause and run `cade retry <task>`, see [Setup](setup.md#retry-a-task). The report names the reply
   `/retry`, but no loop of the worker reads the owner's comments at this commit, so the command line is the way.
-- No report appears: look in the worker log for `Intake of issue <number> of <repository> failed`. The reason is usually a
-  stored result document that no longer passes the domain checks, such as a verdict that requests changes without a reason,
-  and the poller tries again at every pass. A report that was written but not posted failed in the outbox, see
+- No report appears: look in the worker log for `Intake of issue <number> of <repository> failed`. A stored result document
+  that no longer passes the domain checks, such as a verdict that requests changes without a reason, is logged and the
+  report is written from the reason alone, so a report without evidence is the sign of it. Another failure, such as a lost
+  connection, keeps the report back and the poller tries again at every pass. A report that was written but not posted failed in the outbox, see
   [A task is in `needs_human` after a failed outbox action](#a-task-is-in-needs_human-after-a-failed-outbox-action) and
   [An action failed with "Comment held back"](#an-action-failed-with-comment-held-back).
 

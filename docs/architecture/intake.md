@@ -202,17 +202,22 @@ The comment has these parts in this order. A part that has nothing to show is le
 |---|---|
 | Opening | `CADE stopped working on this task and needs you.` |
 | Reason | the status reason of the task inside a fenced block, or `no reason was recorded` |
-| `### Checks that failed` | for each failed rung of the latest report the line `<rung>, <summary>` and its details inside a fenced block |
+| `### Checks that failed` | for each failed rung of the latest report the name of the rung, then its summary and its details together inside one fenced block |
 | `### Reviewer` | when the latest verdict requests changes, its reasons as `- <reason>` lines inside a fenced block |
 | `Runs of this attempt` | the run ids, each in inline code. A run id is lowercase words joined by `-`, so it needs no fence |
 | Closing | `Reply /retry and a hint to start a new attempt with the hint added to the task, or close the issue to stop.` |
 
-The text of the reason, the details and the reasons of the reviewer comes from the task, the checks and a model, so it
-is untrusted. Each of them goes inside a block that `CommentText.Fenced` makes, whose fence is longer than any run of
+The text of the reason, the summaries, the details and the reasons of the reviewer comes from the task, the checks, the
+agent and a model, so it is untrusted. A summary can hold paths and scenario lines that the agent chose, and
+`ItemList.OneLine` strips only `|` and line breaks, so it could hold `@user` or an image link. Only the name of the rung,
+which CADE owns, stands outside a fence. Each of them goes inside a block that `CommentText.Fenced` makes, whose fence is longer than any run of
 backticks in the text, so the text cannot close the block or start a mention outside it. Each of them is also cut to
-`FailureReport.MaxDetailBytes`, which is 8 KiB, with `CommentText.Cut`. When all parts together still exceed
-`CommentText.MaxBytes`, `FailureReport.For` halves that limit until they fit. The comment then stays under the limit that
-the comment handler enforces, see [Outbox](outbox.md#handlers). The evidence comes from the database, so the report costs
+`FailureReport.MaxDetailBytes`, which is 8 KiB, with `CommentText.Cut`. A summary and its details are cut together. When
+all parts together still exceed `CommentText.MaxBytes`, `FailureReport.For` halves that limit and builds the text again,
+down to 64 bytes. When the text still does not fit, for example with thousands of failed rungs, it leaves the evidence out
+and cuts the reason to what the opening and the closing line leave. So the opening and the closing line are never cut, and
+the comment always stays under the limit that the comment handler enforces, see [Outbox](outbox.md#handlers). The handler
+appends its own marker after that check. The evidence comes from the database, so the report costs
 no GitHub request.
 
 `RunResultCodec` reads the stored documents back through the same constructors that built them. A verdict goes through
@@ -307,7 +312,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | The worker stops during a pass | The pass ends at once. Each queue call and each outbox write is one transaction and a repeated outbox key is ignored, so a later pass repeats the work of an issue that has no task and nothing twice |
 | The worker stops after a task was queued and before `agent:needs-spec` was removed | The label stays on an issue that has a task, because a later pass skips an issue that has a task. The repair of the next pass removes it, see [Label repair](#label-repair) |
 | A task goes to `needs_human` | The next pass writes the failure report and the label once for that waiting period |
-| The stored evidence of the attempt cannot be read, for example a verdict that requests changes without a reason | The report of that task fails with `InvalidInputException`, which is logged as a failure of the issue. The task has no report until the document is repaired, and the next pass tries again. The other tasks are not affected |
+| The stored evidence of the attempt cannot be read, for example a verdict that requests changes without a reason | The poller logs the `InvalidInputException` as a failure of the issue and writes the report from the status reason alone, without the evidence. The label is set as for any report. Another failure, such as a lost connection, fails the step for that task and the next pass tries again |
 | The owner removes `agent:awaiting-owner` from an issue that waits | The next pass restores it once for that waiting period |
 
 ## Tests
@@ -343,7 +348,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | `Failure_report_follows_a_closed_dependency` | a task in `needs_human` at attempt 0 with no run gets its report with the reason |
 | `Failure_report_carries_the_evidence_of_the_attempt` | a failed rung and the run id of the attempt appear in the comment |
 | `Failure_report_is_written_even_when_the_issue_is_not_listed` | the report does not need the issue in the list |
-| `Failure_report_with_unreadable_evidence_does_not_stop_the_next_task` | a tampered verdict fails one task and the next task is reported |
+| `Failure_report_with_unreadable_evidence_falls_back_to_the_reason` | a tampered verdict still gives a report with the reason and no evidence, with its label, and the next task is reported too |
 | `Waiting_task_gets_its_label_back`, `Every_waiting_state_gets_its_label_back` | `awaiting_answer` and `awaiting_decision` get one `add_labels` with the key `restore-<epoch>` |
 | `Waiting_task_that_has_its_label_gets_no_action` | a waiting task whose issue carries the label gets no action |
 | `Needs_human_task_gets_the_label_back_after_its_report` | a task in `needs_human` gets no restore in the pass that writes its report, and one in the next pass |

@@ -13,6 +13,7 @@ public static class FailureReport
     private const string NoReason = "no reason was recorded";
     private const string Closing = "Reply /retry and a hint to start a new attempt with the hint added to the task, or close the issue to stop.";
     private const int SmallestLimit = 64;
+    private const int FenceSlack = 16;
 
     // The purpose of the report and of its label for the waiting period that began at stateSince. The queue builds the
     // key of FailureReported from it too, so the poller and the queue agree on one key.
@@ -20,18 +21,22 @@ public static class FailureReport
         string.Create(CultureInfo.InvariantCulture, $"{Purpose}-{stateSince.ToUnixTimeSeconds()}");
 
     // The comment for an issue task in needs_human, at most CommentText.MaxBytes. When the parts together are too long,
-    // every cut part gets half the limit again until they fit.
+    // every cut part gets half the limit again, down to SmallestLimit. When they still do not fit, the evidence is left
+    // out and only the reason is cut to what remains, so the opening and the closing line are never cut.
     public static string For(string? reason, AttemptEvidence evidence)
     {
-        var limit = MaxDetailBytes;
-        var text = Build(reason, evidence, limit);
-        while (Encoding.UTF8.GetByteCount(text) > CommentText.MaxBytes && limit > SmallestLimit)
+        for (var limit = MaxDetailBytes; limit >= SmallestLimit; limit /= 2)
         {
-            limit /= 2;
-            text = Build(reason, evidence, limit);
+            var text = Build(reason, evidence, limit);
+            if (Encoding.UTF8.GetByteCount(text) <= CommentText.MaxBytes)
+            {
+                return text;
+            }
         }
 
-        return Encoding.UTF8.GetByteCount(text) > CommentText.MaxBytes ? CommentText.Cut(text, CommentText.MaxBytes) : text;
+        var empty = new AttemptEvidence([], null, null, null);
+        var room = CommentText.MaxBytes - Encoding.UTF8.GetByteCount(Build("", empty, 0));
+        return Build(reason, empty, Math.Max(room / 2 - FenceSlack, 0));
     }
 
     private static string Build(string? reason, AttemptEvidence evidence, int limit)
@@ -48,11 +53,8 @@ public static class FailureReport
             var checks = new StringBuilder("### Checks that failed");
             foreach (var rung in failures)
             {
-                checks.Append('\n').Append(rung.Rung).Append(", ").Append(rung.Summary);
-                if (!string.IsNullOrEmpty(rung.Details))
-                {
-                    checks.Append('\n').Append(CommentText.Fenced(CommentText.Cut(rung.Details, limit)));
-                }
+                var text = string.IsNullOrEmpty(rung.Details) ? rung.Summary : $"{rung.Summary}\n{rung.Details}";
+                checks.Append('\n').Append(rung.Rung).Append('\n').Append(CommentText.Fenced(CommentText.Cut(text, limit)));
             }
 
             parts.Add(checks.ToString());

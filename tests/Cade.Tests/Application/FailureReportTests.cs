@@ -47,9 +47,33 @@ public sealed class FailureReportTests
         var text = FailureReport.For("checks failed", new AttemptEvidence([], report, null, null));
 
         Assert.Contains("### Checks that failed\n", text, StringComparison.Ordinal);
-        Assert.Contains("Verification, failed: tests (exit 1)\n```text\n### tests\nboom\n```", text, StringComparison.Ordinal);
-        Assert.Contains("SizeLimit, too many files\n```text\n9 files changed\n```", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("Integrity, passed", text, StringComparison.Ordinal);
+        Assert.Contains("Verification\n```text\nfailed: tests (exit 1)\n### tests\nboom\n```", text, StringComparison.Ordinal);
+        Assert.Contains("SizeLimit\n```text\ntoo many files\n9 files changed\n```", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Integrity", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Summary_is_inside_a_fence()
+    {
+        const string summary = "missing scenario for @user and ![x](http://example.invalid/a.png) and [y](http://example.invalid)";
+        var report = new VerificationReport(null, [new RungResult("Specification", RungStatus.Failed, summary, null, [])]);
+
+        var text = FailureReport.For("stopped", new AttemptEvidence([], report, null, null));
+
+        Assert.Contains($"### Checks that failed\nSpecification\n```text\n{summary}\n```", text, StringComparison.Ordinal);
+        var outside = string.Join('\n', text.Split('\n').Where((_, index) => !InsideFence(text, index)));
+        Assert.DoesNotContain("@user", outside, StringComparison.Ordinal);
+        Assert.DoesNotContain("![x]", outside, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Summary_with_a_fence_of_its_own_stays_inside_one()
+    {
+        var report = new VerificationReport(null, [new RungResult("Specification", RungStatus.Failed, "a ```` b @user", "details", [])]);
+
+        var text = FailureReport.For("stopped", new AttemptEvidence([], report, null, null));
+
+        Assert.Contains("Specification\n`````text\na ```` b @user\ndetails\n`````", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -134,6 +158,29 @@ public sealed class FailureReportTests
     }
 
     [Fact]
+    public void Closing_line_survives_evidence_that_cannot_fit()
+    {
+        var rungs = Enumerable.Range(0, 3000).Select(i => new RungResult("Verification", RungStatus.Failed, $"failed {i}", "x", [])).ToList();
+        var runs = Enumerable.Range(0, 3000).Select(i => RunId.Parse($"sample-issue-5-20261214{i:000000}")).ToList();
+        var huge = new string('x', 100_000);
+
+        var text = FailureReport.For(huge, new AttemptEvidence(runs, new VerificationReport(null, rungs), null, null));
+
+        Assert.True(Encoding.UTF8.GetByteCount(text) <= CommentText.MaxBytes);
+        Assert.StartsWith(Opening, text, StringComparison.Ordinal);
+        Assert.EndsWith("\n\n" + Closing, text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Closing_line_survives_a_reason_made_of_backticks()
+    {
+        var text = FailureReport.For(new string('`', 100_000), new AttemptEvidence([], null, null, null));
+
+        Assert.True(Encoding.UTF8.GetByteCount(text) <= CommentText.MaxBytes);
+        Assert.EndsWith("\n\n" + Closing, text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void One_long_detail_is_cut_to_the_detail_limit()
     {
         var huge = string.Join('\n', Enumerable.Repeat(new string('x', 200), 400));
@@ -152,5 +199,24 @@ public sealed class FailureReportTests
 
         Assert.Equal($"failure-report-{since.ToUnixTimeSeconds()}", FailureReport.PurposeFor(since));
         Assert.True(TaskId.TryParse(FailureReport.PurposeFor(since), out _));
+    }
+
+    private static bool InsideFence(string text, int lineIndex)
+    {
+        var inside = false;
+        var lines = text.Split('\n');
+        for (var i = 0; i <= lineIndex; i++)
+        {
+            if (lines[i].StartsWith("```", StringComparison.Ordinal))
+            {
+                inside = !inside;
+                if (i == lineIndex)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return inside;
     }
 }

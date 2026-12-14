@@ -451,7 +451,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
 
         var comment = Assert.IsType<PostCommentPayload>(
             (await _fixture.ActionsAsync()).Single(action => action.Type == OutboxActionType.PostComment).Payload);
-        Assert.Contains("### Checks that failed\nVerification, failed: tests (exit 1)\n```text\nboom\n```", comment.Body);
+        Assert.Contains("### Checks that failed\nVerification\n```text\nfailed: tests (exit 1)\nboom\n```", comment.Body);
         Assert.Contains("`sample-issue-5-20261214090000`", comment.Body);
     }
 
@@ -624,24 +624,37 @@ public sealed class IssuePollerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Failure_report_with_unreadable_evidence_does_not_stop_the_next_task()
+    public async Task Failure_report_with_unreadable_evidence_falls_back_to_the_reason()
     {
         var host = _fixture.Scenario.Host;
         host.AddIssue(Issue(5));
         host.AddIssue(Issue(6));
         await EnqueueIssueTaskAsync(5);
         await EnqueueIssueTaskAsync(6);
-        await _fixture.Execute("update tasks set status = 'needs_human', attempt = 1, state_since = '2026-12-14 10:00:00+00'");
+        await _fixture.Execute(
+            "update tasks set status = 'needs_human', attempt = 1, state_since = '2026-12-14 10:00:00+00', status_reason = 'checks failed'");
         await InsertRunAsync(
             "sample-issue-5", "sample-issue-5-20261214090000", 1,
             """{"verdict":{"decision":"request_changes","reasons":[],"recommendation":"needs_owner","findings":[]}}""");
+        var poller = PollerFor(Sample);
 
-        var report = await PollerFor(Sample).PollOnceAsync(Ct);
+        var report = await poller.PollOnceAsync(Ct);
+        await poller.PollOnceAsync(Ct);
 
         Assert.Equal(2, report.Issues);
         Assert.Equal(
-            ["sample-issue-6"],
-            await _fixture.Strings("select t.slug from outbox_actions a join tasks t on t.id = a.task_id where a.type = 'post_comment'"));
+            ["sample-issue-5", "sample-issue-6"],
+            await _fixture.Strings(
+                "select t.slug from outbox_actions a join tasks t on t.id = a.task_id where a.type = 'post_comment' order by t.slug"));
+        Assert.Equal(
+            ["sample-issue-5", "sample-issue-6"],
+            await _fixture.Strings(
+                "select t.slug from outbox_actions a join tasks t on t.id = a.task_id where a.idempotency_key like '%/add_labels/failure-report-%' order by t.slug"));
+        var comment = Assert.IsType<PostCommentPayload>(
+            (await _fixture.ActionsAsync()).First(action => action.Type == OutboxActionType.PostComment).Payload);
+        Assert.Contains("```text\nchecks failed\n```", comment.Body);
+        Assert.DoesNotContain("Runs of this attempt", comment.Body);
+        Assert.DoesNotContain("### Reviewer", comment.Body);
     }
 
     private static IssueSnapshot Issue(
