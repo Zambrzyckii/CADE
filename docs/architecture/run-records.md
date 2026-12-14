@@ -337,7 +337,7 @@ becomes a space, so a note cannot break the table.
 token is readable inside the sandbox, so an agent that was talked into writing it to a file would otherwise get it
 pushed to a public repository. `ScanCommitStep` builds the needles with `SecretScanPolicy.NeedlesFor(secrets)`. It
 gives one `SecretNeedle` for each loaded secret, in the order of `SecretSet.All`, with the key name as label, and then
-the text `sk-ant-` with the label `sk-ant- pattern`.
+the text `sk-ant-` with the label `Anthropic key prefix`.
 
 1. `GitWorkspaceGit` opens the orchestrator's git directory of the run with `OwnedGitDirectory.OpenBare` and hands it to
    `CommitSecretScanner`. The agent's `.git` is never read.
@@ -347,7 +347,7 @@ the text `sk-ant-` with the label `sk-ant- pattern`.
    each needle in order. A directory name is part of the path.
 4. It reads the full content of each file and runs the same search on its bytes.
 5. It returns the first matching `SecretNeedle`, whose label is `CLAUDE_CODE_OAUTH_TOKEN`, `CADE_GITHUB_TOKEN` or
-   `sk-ant- pattern`, and returns `null` when nothing matches. `ScanCommitStep` writes only the label, as
+   `Anthropic key prefix`, and returns `null` when nothing matches. `ScanCommitStep` writes only the label, as
    `secret found in commit: <label>`. The `ToString()` of a `SecretNeedle` returns the label.
 
 The scan looks for the exact bytes of the values. It does not see a value that the agent encoded, split or
@@ -426,7 +426,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Token_value_in_a_new_file_is_found` | a new file with the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
 | `Token_value_in_a_file_name_is_found` | a new file whose name holds the GitHub token gives `CADE_GITHUB_TOKEN` |
 | `Token_value_in_a_directory_name_is_found` | a new file in a directory named like the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
-| `Sk_ant_pattern_in_a_modified_file_is_found` | a tracked file that gains `sk-ant-abc` gives `sk-ant- pattern` |
+| `Sk_ant_pattern_in_a_modified_file_is_found` | a tracked file that gains `sk-ant-abc` gives `Anthropic key prefix` |
 | `Clean_commit_returns_null` | a commit without a secret gives `null` |
 | `FindSecret_finds_a_token_in_the_old_path_of_a_renamed_file` | a file renamed away from a path that holds the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN`, because the scanner forces rename detection |
 | `Run_keeps_its_kind_in_the_identity` | the kind given to `Run.Start` is the `Kind` of `Run.Identity` |

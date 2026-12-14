@@ -186,14 +186,15 @@ and the labels are on [Trust ladder](trust-ladder.md).
 | Situation | Next state | Reason | Written with the move |
 |---|---|---|---|
 | `ReadPolicy` or `ReadVerification` throws `InvalidInputException` | `needs_human` | `orchestrator error before the policy gate: <message>` | nothing |
-| a change under `.github/workflows/` and an issue task | `awaiting_decision` | `workflow change held` | `add_labels` of `agent:needs-decision` and `agent:awaiting-owner` on the issue, then `post_comment` with `WorkflowHoldComment`, both with the purpose `workflow-hold`. A comment that `CommentRules.Check` would refuse is replaced by `WorkflowHoldComment.Withheld` |
+| a change under `.github/workflows/` and an issue task | `awaiting_decision` | `workflow change held` | `add_labels` of `agent:needs-decision` and `agent:awaiting-owner` on the issue, then `post_comment` with `WorkflowHoldComment`, both with the purpose `workflow-hold`. A comment that `CommentRules.Check` would refuse, or that cannot be checked because the secrets cannot be loaded, is replaced by `WorkflowHoldComment.Withheld` |
 | a change under `.github/workflows/` and a file task | `needs_human` | `the change touches workflow files, CADE never pushes them` | nothing |
 | otherwise | `delivering` | none | through `DeliverAsync`, see [Delivery actions](#delivery-actions) |
 
 A held change leaves no `push_branch` and no `open_pull_request` action. The pipeline releases the git directory of the
-head run, because the state is not `delivering`. The patch of each held change is redacted with `SecretRedaction.For` before
-`WorkflowHoldComment.For` builds the comment. When the secrets cannot be loaded, the patch is replaced by
-`patch withheld because the secrets could not be loaded`.
+head run, because the state is not `delivering`. The step loads the secrets once. It redacts the patch of each held change with
+them before `WorkflowHoldComment.For` builds the comment, and it checks the comment with `CommentRules.Check`. When the
+secrets cannot be loaded, the comment is `WorkflowHoldComment.Withheld("the secrets could not be loaded")`, and a refused
+comment becomes `Withheld` with the reason of the refusal. Neither holds a patch.
 
 In the last row the step asks `IAutonomyPolicy.LevelFor` for the level of the action `Merge` in the category, sets
 `Attempt.Proposal` to the category, the recommendation of the verdict and the review run, and adds the note `Policy gate`
@@ -375,6 +376,7 @@ shuts down or when the keeper finds the lease lost.
 | `Fix_round_adding_a_workflow_is_held` | a fix round that adds the workflow file after a failed check is held, and nothing is pushed |
 | `Reviewing_step_keeps_the_review_run` | after a request for changes and a second review, the proposal names the second review run |
 | `Hold_comment_that_would_be_refused_shows_no_patch` | a workflow patch that holds the CADE marker still gives `awaiting_decision`, and the comment says the patch could not be shown |
+| `Hold_comment_shows_no_patch_when_the_secrets_cannot_be_loaded` | a secret store that throws at the gate still gives `awaiting_decision` and the withheld comment |
 | `Invalid_policy_at_the_gate_needs_a_human` | an invalid `policy.json` gives `orchestrator error before the policy gate` and no action |
 | `Fix_run_that_cannot_save_its_record_leaves_no_git_directory` | a fix run that commits but whose record save fails gives `could not save the run record: disk full` and no git directory is left |
 | `Reason_from_a_follow_up_step_is_redacted_before_it_is_stored` | a step result whose reason holds the GitHub token is stored with `***` |

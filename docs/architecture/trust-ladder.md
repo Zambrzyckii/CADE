@@ -141,10 +141,10 @@ because the patch holds the paths. The patch is cut to the room that is left, wi
 
 The patch is text that the agent wrote and it reaches an issue comment, so `PolicyGateStep` redacts the patch of each held
 change with the secrets of `ISecretStore` and the token patterns before it builds the comment. `WorkflowHoldComment.For`
-itself does not redact. When the secrets cannot be loaded, the patch is replaced by
-`patch withheld because the secrets could not be loaded`. The step then checks the comment with `CommentRules.Check`, as
-`PostCommentHandler` will. A refusal, or secrets that cannot be loaded, gives `WorkflowHoldComment.Withheld(reason)` instead,
-which holds no patch.
+itself does not redact. The step loads the secrets once, redacts the patches with them and checks the comment with
+`CommentRules.Check`, as `PostCommentHandler` will. A refusal gives `WorkflowHoldComment.Withheld(<reason of the refusal>)`
+instead, and secrets that cannot be loaded give `WorkflowHoldComment.Withheld("the secrets could not be loaded")`. A withheld
+comment holds no patch, and no label of a secret check contains a needle of `SecretScanPolicy`, so the handler accepts it.
 
 ### Shadow decisions
 
@@ -163,7 +163,7 @@ category, the proposal `merge_as_is` or `needs_owner`, and the review run. The e
 | `verdict`, `decided_at` | empty until the pull request is merged or closed. The merge observer then sets them, see [Task queue](task-queue.md#dependencies-and-merges) |
 
 The proposal is written with the delivery or not at all. A lost lease writes no row and no action. A review run without
-`recordedAt` throws and rolls the delivery back. A task has one merge decision. While its pull request is open,
+`recordedAt` throws and rolls the delivery back. A task has one open `merge` row, meaning one without a verdict. While its pull request is open,
 `tasks.merge_state` is `open`, the first proposal stands and a later delivery writes no second row, because the owner's
 verdict will be compared with that pull request. When the task has a decision without a verdict and no open pull request,
 an earlier delivery failed before the pull request existed. The row is then rewritten in the same transaction with the new
@@ -214,7 +214,7 @@ and the labels are constants in code, so no file can turn them off.
 | `GateCommentTests` | the paths only inside the fence, a fence longer than a backtick run, the routine comment, the named proposal, the byte limit, the patch only inside the fence of the hold comment and its cut |
 | `HarnessAutonomyPolicyTests` | `Ask` for each never-alone category, `docs` and `code` |
 | `DeliveryDecisionTests` | the decision with the delivery or not at all, the proposal time, no second decision while the pull request is open, the rewrite of a stale proposal, a delivery without a proposal and the rollback without a verdict |
-| `TaskPipelineTests` | the labels, the comment and the decision of a routine delivery and of a fired rule, a held workflow change of an issue task and of a file task, a renamed workflow, a workflow added by a fix round, the redacted patch, a hold comment that is refused, the review run of the proposal and an invalid policy |
+| `TaskPipelineTests` | the labels, the comment and the decision of a routine delivery and of a fired rule, a held workflow change of an issue task and of a file task, a renamed workflow, a workflow added by a fix round, the redacted patch, a hold comment that is refused or that needs unreadable secrets, the review run of the proposal and an invalid policy |
 | `MergeStateTests` and `MergeObserverTests` | the `remove_labels` action of a finished pull request, written once and for a merge and a close only |
 | `PolicyFilesTests` | the routine category without a condition is refused |
 | `NamesTests` | the round trip and the spelling of `MergeRecommendationNames` |

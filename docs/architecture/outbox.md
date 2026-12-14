@@ -214,7 +214,7 @@ handlers hold the same rule for a payload that did not come through the codec.
 `PostCommentHandler` calls `CommentRules.Check` (`src/Cade.Application/Outbox/CommentRules.cs`) for the first three checks, in this order. `ImplementStep` calls the same method on the question comment before a task waits for an answer, see [Task pipeline](task-pipeline.md#questions).
 
 1. A needle of `SecretScanPolicy.NeedlesFor(secrets)` found in the body throws `OutboxRefusedException` `Comment held back, it contains <label>.`
-   The label is the secret key name or `sk-ant- pattern`, never a value.
+   The label is the secret key name or `Anthropic key prefix`, never a value.
 2. A body over `CommentText.MaxBytes` (60 000 bytes of UTF-8) throws `OutboxRefusedException` `Comment held back, it has <n> bytes.`
 3. A body that already holds `OutboxMarker.Prefix` throws `OutboxRefusedException` `Comment held back, it contains a CADE marker.`
    Text that CADE did not write could otherwise carry the marker of another action, and that action would find this

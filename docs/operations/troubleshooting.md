@@ -243,7 +243,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: the outcome is `SecretDetected`, `Error` of `record.json` is `secret found in commit: <label>` and the task is
   in `needs_human` with the same text as its `status_reason`. The label is the name of a secret key such as
-  `CLAUDE_CODE_OAUTH_TOKEN`, or `sk-ant- pattern`. Nothing was pushed and no pull request exists.
+  `CLAUDE_CODE_OAUTH_TOKEN`, or `Anthropic key prefix`. Nothing was pushed and no pull request exists.
 - Cause: `ScanCommitStep` found the value of a loaded secret, or the text `sk-ant-`, in the content or in a path of
   the single commit the worker made from the workspace.
 - Fix: none is needed for the run, because refusing is the intended result. The workspace is archived to
@@ -323,7 +323,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   `Comment held back, it has <n> bytes.` Nothing was posted. When the action
   belongs to a task in `delivering`, the task is in `needs_human` with the reason `outbox action post_comment failed: <error>`.
 - Cause: the handler checks every comment body before it posts. A body that holds the value of a loaded secret, or the
-  text `sk-ant-`, is refused, and the label in the message names the secret key or `sk-ant- pattern`, never the value.
+  text `sk-ant-`, is refused, and the label in the message names the secret key or `Anthropic key prefix`, never the value.
   A body that holds the text `<!-- cade` is refused with `it contains a CADE marker`, which is not a secret. The
   handler appends its own marker to every comment, and a body that carries another one could make a later action find
   this comment and skip its own post. A body over 60 000 bytes of UTF-8 is refused too. The dispatcher does not retry a refused action, because the same

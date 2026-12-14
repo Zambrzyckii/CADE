@@ -1063,6 +1063,34 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
+    public async Task Hold_comment_shows_no_patch_when_the_secrets_cannot_be_loaded()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("workflow"));
+        var store = new SwitchableSecretStore();
+        await using var fixture = await PipelineFixture.CreateAsync(
+            scenario,
+            services =>
+            {
+                services.RemoveAll<ISecretStore>();
+                services.AddSingleton<ISecretStore>(store);
+                services.Remove(services.Single(
+                    descriptor => descriptor.ServiceType == typeof(ITaskStep) && descriptor.ImplementationType == typeof(PolicyGateStep)));
+                services.AddSingleton<ITaskStep>(
+                    provider => new UnreadingGateStep(ActivatorUtilities.CreateInstance<PolicyGateStep>(provider), store));
+            });
+        var claim = await ClaimIssueAsync(fixture, 15);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.AwaitingDecision, state);
+        var actions = await fixture.ActionsAsync();
+        Assert.Equal([OutboxActionType.AddLabels, OutboxActionType.PostComment], actions.Select(action => action.Type));
+        Assert.Equal(
+            WorkflowHoldComment.Withheld("the secrets could not be loaded"), Assert.IsType<PostCommentPayload>(actions[1].Payload).Body);
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from outbox_actions where type in ('push_branch', 'open_pull_request')"));
+    }
+
+    [Fact]
     public async Task Workflow_change_of_a_file_task_needs_a_human()
     {
         var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("workflow"));
@@ -1251,6 +1279,30 @@ public sealed class TaskPipelineTests
                     new Secret(SecretKey.Parse("CLAUDE_CODE_OAUTH_TOKEN"), RunScenario.ClaudeToken),
                     new Secret(SecretKey.Parse("CADE_GITHUB_TOKEN"), RunScenario.GitHubToken)
                 ]);
+    }
+
+    private sealed class SwitchableSecretStore : ISecretStore
+    {
+        public bool Unreadable { get; set; }
+
+        public SecretSet Load() => Unreadable
+            ? throw new IOException("secrets file is gone")
+            : new SecretSet(
+                [
+                    new Secret(SecretKey.Parse("CLAUDE_CODE_OAUTH_TOKEN"), RunScenario.ClaudeToken),
+                    new Secret(SecretKey.Parse("CADE_GITHUB_TOKEN"), RunScenario.GitHubToken)
+                ]);
+    }
+
+    private sealed class UnreadingGateStep(ITaskStep inner, SwitchableSecretStore store) : ITaskStep
+    {
+        public TaskState Handles => inner.Handles;
+
+        public Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+        {
+            store.Unreadable = true;
+            return inner.RunAsync(attempt, ct);
+        }
     }
 
     private sealed class UnreadableSecretStore : ISecretStore

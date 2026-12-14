@@ -15,7 +15,6 @@ namespace Cade.Application.Tasks;
 public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, ISecretStore secrets) : ITaskStep
 {
     private const string HoldPurpose = "workflow-hold";
-    private const string PatchWithheld = "patch withheld because the secrets could not be loaded";
 
     public TaskState Handles => TaskState.Gated;
 
@@ -54,7 +53,6 @@ public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, I
         return Task.FromResult(TaskStepResult.To(TaskState.Delivering));
     }
 
-    // The patch is agent text that reaches an issue comment, so it is redacted before the comment is built.
     private TaskStepResult Held(QueuedTask task, GateResult gate)
     {
         if (task.Issue is not { } number)
@@ -62,9 +60,8 @@ public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, I
             return TaskStepResult.To(TaskState.NeedsHuman, "the change touches workflow files, CADE never pushes them");
         }
 
-        var redact = SecretRedaction.For(secrets, PatchWithheld);
-        var held = gate.HeldWorkflows.Select(change => change with { Patch = redact(change.Patch) }).ToArray();
         var target = IssueTarget.Issue(number);
+        var comment = HoldComment(gate.HeldWorkflows);
         return TaskStepResult.To(TaskState.AwaitingDecision, "workflow change held") with
         {
             Actions =
@@ -75,17 +72,16 @@ public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, I
                     HoldPurpose),
                 new NewOutboxAction(
                     OutboxActionType.PostComment,
-                    new PostCommentPayload(task.Repository, target, HoldComment(held)),
+                    new PostCommentPayload(task.Repository, target, comment),
                     HoldPurpose),
             ],
         };
     }
 
-    // The comment is checked as PostCommentHandler will check it, so a patch that holds the CADE marker or a secret never
-    // leaves the task waiting without a comment.
-    private string HoldComment(FileChange[] held)
+    // The secrets are loaded once. The patch is redacted with them and the comment is then checked as PostCommentHandler will
+    // check it, so a patch that holds the CADE marker or a secret never leaves the task waiting without a comment.
+    private string HoldComment(IReadOnlyList<FileChange> held)
     {
-        var comment = WorkflowHoldComment.For(held);
         SecretSet loaded;
         try
         {
@@ -96,6 +92,7 @@ public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, I
             return WorkflowHoldComment.Withheld("the secrets could not be loaded");
         }
 
+        var comment = WorkflowHoldComment.For([.. held.Select(change => change with { Patch = loaded.Redact(change.Patch) })]);
         return CommentRules.Check(comment, loaded) is { } refusal ? WorkflowHoldComment.Withheld(refusal.Reason) : comment;
     }
 

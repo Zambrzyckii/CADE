@@ -257,7 +257,7 @@ public sealed class GitWorkspaceGitTests : IDisposable
     {
         var commit = CommitFile("README.md", "initial sk-ant-abc");
 
-        Assert.Equal("sk-ant- pattern", _git.FindSecret(_workspace, commit, Needles)?.Label);
+        Assert.Equal("Anthropic key prefix", _git.FindSecret(_workspace, commit, Needles)?.Label);
     }
 
     [Fact]

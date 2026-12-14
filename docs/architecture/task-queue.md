@@ -326,7 +326,7 @@ lease, the `MergeProposal` of the attempt, which is null when the step made none
    recommendation as `merge_as_is` or `needs_owner` (`MergeRecommendationNames`), the review run as `proposal_run_id` and
    `proposed_at` taken from `result->>'recordedAt'` of that run, read in SQL. A review run without `recordedAt` throws
    `InvalidOperationException` with `Review run <id> has no recorded verdict.` and the whole transaction rolls back. A task
-   has one merge decision. While `merge_state` is `open` and a decision without a verdict exists, nothing is written. When
+   keeps one open `merge` row, meaning one without a verdict. While `merge_state` is `open` and a decision without a verdict exists, nothing is written. When
    such a decision exists and the pull request is not open, the row is updated with the new category, proposal, review run
    and `proposed_at`, so a retry after a failed delivery replaces the stale proposal.
 3. It writes the actions with the same insert as `TransitionAsync`.
