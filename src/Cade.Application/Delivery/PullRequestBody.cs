@@ -14,7 +14,7 @@ public static class PullRequestBody
     private const string NotReported = "not reported";
     private const string NotRecorded = "Not recorded.";
     private const char PipeLookalike = '\u00A6';
-    private const int MaxQuotedNoteBytes = 1_024;
+    private const int MaxCellBytes = 1_024;
 
     public static string Build(
         TaskSpec task, int? issue, ChangeSet? changes, RunIdentity identity, RunProvenance provenance, AgentTelemetry agent,
@@ -124,10 +124,16 @@ public static class PullRequestBody
 
     private static string Row(string field, string cell) => $"| {Cell(field)} | {cell} |";
 
-    private static string Cell(string text) => OneLine(text.Replace("|", "\\|"));
+    private static string Cell(string text) => OneLine(Shorten(text.Replace("|", "\\|"), MaxCellBytes));
 
-    private static string QuotedCell(string text) =>
-        CommentText.InlineCode(Shorten(text.Replace('|', PipeLookalike).Replace('\r', ' ').Replace('\n', ' '), MaxQuotedNoteBytes));
+    private static string QuotedCell(string text)
+    {
+        var cleaned = text.Replace('|', PipeLookalike).Replace('\r', ' ').Replace('\n', ' ');
+        var shortened = Shorten(cleaned, MaxCellBytes);
+        var span = CommentText.InlineCode(shortened);
+        var fences = Bytes(span) - Bytes(shortened);
+        return Bytes(span) > MaxCellBytes ? CommentText.InlineCode(Shorten(cleaned, Math.Max(0, MaxCellBytes - fences))) : span;
+    }
 
     private static string Shorten(string text, int maxBytes)
     {
@@ -136,7 +142,7 @@ public static class PullRequestBody
             return text;
         }
 
-        var marker = $" [cut at {maxBytes.ToString(CultureInfo.InvariantCulture)} bytes]";
+        var marker = $" [cut at {MaxCellBytes.ToString(CultureInfo.InvariantCulture)} bytes]";
         var kept = new StringBuilder();
         var size = Bytes(marker);
         foreach (var rune in text.EnumerateRunes())

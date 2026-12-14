@@ -104,9 +104,51 @@ public sealed class CommentTextTests
     }
 
     [Fact]
-    public void Cut_keeps_text_that_fits_and_the_marker_when_nothing_does()
+    public void Cut_keeps_text_that_fits_and_returns_nothing_when_not_even_the_marker_fits()
     {
         Assert.Equal("a\nb", CommentText.CutClosingFences("a\nb", 3));
-        Assert.Equal("[cut at 0 bytes]", CommentText.CutClosingFences("a\nb", 0));
+        Assert.Equal("", CommentText.CutClosingFences("a\nb", 0));
+        Assert.Equal("", CommentText.CutClosingFences("abcdefghij", 5));
+    }
+
+    [Fact]
+    public void Cut_closes_an_indented_fence_at_its_indent()
+    {
+        var text = Lines(["1. Steps", "   ```sh", .. Enumerable.Repeat("   inside the fence", 50)]);
+
+        var lines = CommentText.CutClosingFences(text, 200).Split('\n');
+
+        Assert.StartsWith("[cut at", lines[^1], StringComparison.Ordinal);
+        Assert.Equal("   ```", lines[^2]);
+    }
+
+    [Fact]
+    public void Cut_tracks_a_fence_opened_after_a_bare_carriage_return()
+    {
+        var text = "intro\r```\r" + string.Concat(Enumerable.Repeat("inside\r", 50));
+
+        var lines = CommentText.CutClosingFences(text, 150).Split('\n');
+
+        Assert.Equal("```", lines[^2]);
+        Assert.Equal(2, lines.Count(line => line == "```"));
+    }
+
+    [Fact]
+    public void Fence_followed_by_a_no_break_space_is_not_a_closing_fence()
+    {
+        var text = Lines(["```", "code", "```\u00A0", .. Enumerable.Repeat("more text in the fence", 50)]);
+
+        var lines = CommentText.CutClosingFences(text, 200).Split('\n');
+
+        Assert.Equal("```", lines[^2]);
+        Assert.Equal(2, lines.Count(line => line == "```"));
+    }
+
+    [Fact]
+    public void Text_that_fits_gets_an_open_fence_closed_and_a_closed_one_is_unchanged()
+    {
+        Assert.Equal("```\ncode\n```", CommentText.CutClosingFences("```\ncode", 100));
+        Assert.Equal("  ~~~~\ncode\n  ~~~~", CommentText.CutClosingFences("  ~~~~\ncode", 100));
+        Assert.Equal("```\ncode\n```", CommentText.CutClosingFences("```\ncode\n```", 100));
     }
 }

@@ -57,18 +57,21 @@ public static class CommentText
     }
 
     // Cut keeps whole lines and does not look at fences, so a fence opened in the kept text could swallow what the caller
-    // writes next. This variant closes such a fence with a fence of the same character and length before the marker.
-    // A cut text always ends with the marker, also when no line fits.
+    // writes next. This variant closes such a fence on a line of its own, with the character, the length and the indent
+    // of the opening line, so a fence inside a list item stays inside it. It does so whether or not the text is cut.
+    // A cut text ends with the marker and its line endings become line feeds. The result is empty when the marker does
+    // not fit, so it is never longer than maxBytes.
     public static string CutClosingFences(string text, int maxBytes)
     {
-        if (Encoding.UTF8.GetByteCount(text) <= maxBytes)
+        var lines = SplitLines(text);
+        var closer = OpenFence(lines) is { } open ? "\n" + Closing(open) : "";
+        if (Encoding.UTF8.GetByteCount(text) + Encoding.UTF8.GetByteCount(closer) <= maxBytes)
         {
-            return text;
+            return text + closer;
         }
 
         var marker = $"[cut at {maxBytes.ToString(CultureInfo.InvariantCulture)} bytes]";
-        var lines = text.Split('\n');
-        var budget = maxBytes - Encoding.UTF8.GetByteCount(marker) - 1 - (LongestFenceRun(lines) + 1);
+        var budget = maxBytes - Encoding.UTF8.GetByteCount(marker) - 1 - (LongestClosing(lines) + 1);
         var kept = new List<string>();
         var size = 0;
         foreach (var line in lines)
@@ -82,49 +85,51 @@ public static class CommentText
             kept.Add(line);
         }
 
-        if (OpenFence(kept) is var (mark, length))
+        if (OpenFence(kept) is { } stillOpen)
         {
-            kept.Add(new string(mark, length));
+            kept.Add(Closing(stillOpen));
         }
 
         kept.Add(marker);
-        return string.Join('\n', kept);
+        var result = string.Join('\n', kept);
+        return Encoding.UTF8.GetByteCount(result) <= maxBytes ? result : "";
     }
 
-    private static int LongestFenceRun(IEnumerable<string> lines) =>
-        lines.Select(FenceRun).Select(fence => fence.Length).DefaultIfEmpty(0).Max();
+    private static string Closing(Fence fence) => new string(' ', fence.Indent) + new string(fence.Mark, fence.Length);
 
-    private static (char Mark, int Length) FenceRun(string line)
+    private static int LongestClosing(IEnumerable<string> lines) =>
+        lines.Select(FenceOf).Select(fence => fence.Indent + fence.Length).DefaultIfEmpty(0).Max();
+
+    private static Fence FenceOf(string line)
     {
-        var rest = line.TrimEnd('\r');
-        var indent = rest.Length - rest.TrimStart(' ').Length;
-        if (indent > MaxFenceIndent || indent == rest.Length || rest[indent] is not ('`' or '~'))
+        var indent = line.Length - line.TrimStart(' ').Length;
+        if (indent > MaxFenceIndent || indent == line.Length || line[indent] is not ('`' or '~'))
         {
             return default;
         }
 
-        var mark = rest[indent];
-        var length = rest.Skip(indent).TakeWhile(c => c == mark).Count();
-        return length >= MinimumFence ? (mark, length) : default;
+        var mark = line[indent];
+        var length = line.Skip(indent).TakeWhile(c => c == mark).Count();
+        return length >= MinimumFence ? new Fence(mark, length, indent) : default;
     }
 
-    private static (char Mark, int Length)? OpenFence(IEnumerable<string> lines)
+    private static Fence? OpenFence(IEnumerable<string> lines)
     {
-        (char Mark, int Length)? open = null;
+        Fence? open = null;
         foreach (var line in lines)
         {
-            var (mark, length) = FenceRun(line);
-            if (length == 0)
+            var fence = FenceOf(line);
+            if (fence.Length == 0)
             {
                 continue;
             }
 
-            var info = line.TrimEnd('\r').TrimStart(' ')[length..];
+            var info = line[(fence.Indent + fence.Length)..];
             if (open is null)
             {
-                open = mark == '`' && info.Contains('`') ? null : (mark, length);
+                open = fence.Mark == '`' && info.Contains('`') ? null : fence;
             }
-            else if (mark == open.Value.Mark && length >= open.Value.Length && info.Trim().Length == 0)
+            else if (fence.Mark == open.Value.Mark && fence.Length >= open.Value.Length && info.Trim(' ', '\t').Length == 0)
             {
                 open = null;
             }
@@ -132,6 +137,10 @@ public static class CommentText
 
         return open;
     }
+
+    private readonly record struct Fence(char Mark, int Length, int Indent);
+
+    private static string[] SplitLines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
 
     private static int LongestBacktickRun(string text)
     {

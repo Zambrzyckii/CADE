@@ -419,6 +419,9 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Huge_rung_summary_is_cut_and_the_body_stays_within_the_limit` | a rung summary of 100 000 bytes and one full of backticks and pipes are cut to 1 024 bytes with a visible marker, the rows keep the cell count and the body stays within 60 000 bytes |
 | `Path_with_a_line_break_stays_on_one_line_inside_the_list_fence` | a path and an old path with a line break and a fence line give one line each in the list |
 | `Task_text_cut_inside_a_fence_gets_the_fence_closed` | a task text cut inside an open four-backtick fence has that fence closed before the cut marker and before `## What changed` |
+| `Every_table_cell_is_cut_to_a_bounded_size` | a model name and a trusted note and step name of 100 000 bytes give rows under 2 200 bytes that end with the cut marker |
+| `Task_text_that_fits_gets_its_open_fence_closed` | a task text with an unclosed fence has it closed before `## What changed` and no cut marker |
+| `Task_text_cut_inside_an_indented_fence_gets_it_closed_at_the_same_indent` | a text cut inside a fence indented by three spaces gets a closing fence with three spaces before the cut marker |
 | `Step_note_cannot_be_trusted_from_outside_the_assembly` | `StepNote.Trusted` and the setter of `Result` are not public |
 | `Long_task_text_is_cut_to_keep_the_body_within_the_limit` and `Short_task_text_is_not_cut` | a task text over 100 000 bytes is cut with a visible note and the body stays within 60 000 bytes, a short one is kept whole |
 | `Token_value_in_a_new_file_is_found` | a new file with the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |

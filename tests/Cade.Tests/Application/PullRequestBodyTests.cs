@@ -349,4 +349,44 @@ public sealed class PullRequestBodyTests
         Assert.False(trusted!.IsPublic);
         Assert.False(typeof(StepNote).GetProperty(nameof(StepNote.Result))!.SetMethod!.IsPublic);
     }
+
+    [Fact]
+    public void Every_table_cell_is_cut_to_a_bounded_size()
+    {
+        var provenance = SampleRun.Provenance() with { Model = new string('m', 100_000) };
+        var notes = new[] { StepNote.Trusted(new string('s', 5_000), new string('r', 100_000)) };
+
+        var body = PullRequestBody.Build(Task, null, null, SampleRun.Identity(), provenance, SampleRun.Agent(), notes);
+
+        var rows = body.Split('\n').Where(line => line.StartsWith("| ", StringComparison.Ordinal)).ToList();
+        Assert.All(rows, row => Assert.True(Encoding.UTF8.GetByteCount(row) < 2_200));
+        Assert.Contains("[cut at 1024 bytes]", EvidenceRow(body, "Model"));
+        Assert.Contains("[cut at 1024 bytes]", rows[^1]);
+    }
+
+    [Fact]
+    public void Task_text_that_fits_gets_its_open_fence_closed()
+    {
+        var task = new TaskSpec(TaskId.Parse("open"), TaskTitle.Parse("An open fence task"), "# T\n\n## Goal\n```\ncode\n", TaskKind.Chore, null, []);
+
+        var body = PullRequestBody.Build(task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), []);
+
+        Assert.Contains("```\ncode\n```\n\n## What changed", body);
+        Assert.DoesNotContain("[cut at", body);
+    }
+
+    [Fact]
+    public void Task_text_cut_inside_an_indented_fence_gets_it_closed_at_the_same_indent()
+    {
+        var text = "# Big task\n\n## Goal\n1. Steps\n   ```sh\n" + string.Join('\n', Enumerable.Repeat("   " + new string('x', 96), 1_000)) + "\n";
+        var task = new TaskSpec(TaskId.Parse("big"), TaskTitle.Parse("A very big task"), text, TaskKind.Chore, null, []);
+
+        var body = PullRequestBody.Build(
+            task, null, new ChangeSet([Change("a.txt")]), SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), []);
+
+        var lines = body.Split('\n').ToList();
+        var changed = lines.IndexOf("## What changed");
+        Assert.StartsWith("[cut at ", lines[changed - 2], StringComparison.Ordinal);
+        Assert.Equal("   ```", lines[changed - 3]);
+    }
 }

@@ -395,23 +395,27 @@ fix round note that way, `AddCadeApplication` builds the `Policy gate` note that
 the constructor, so they are quoted. The factory, the flag and the setter of `Result` are `internal`, so code outside `Cade.Application` can neither
 call `Trusted` nor carry the flag to new text with a `with` expression.
 
-GitHub refuses a body over 65 536 characters, so the body is kept within `CommentText.MaxBytes` (60 000 bytes). Three parts
-can grow without a cap of their own. The list of files has none, because ignored paths such as lock files do not count
-toward the size limit, a file task text has none, and a rung summary can hold agent paths. The method bounds them in
-this order.
+GitHub refuses a body over 65 536 characters, so the body is kept within `CommentText.MaxBytes` (60 000 bytes). The
+list of files has no cap of its own, because ignored paths such as lock files do not count toward the size limit, and a
+file task text has none either. The method bounds every part in this order.
 
-1. A note that is not trusted is cut to 1 024 bytes before it becomes a code span, and the cut text ends with
-   ` [cut at 1024 bytes]`. The code span adds only its own backtick fences, so each such cell is bounded.
+1. Every cell of the table is cut to 1 024 bytes, and a cut cell ends with ` [cut at 1024 bytes]`. The cut happens
+   after the `|` is escaped or replaced, and a quoted cell is cut so that its code span, with its backtick fences,
+   stays within the same size. The table has 11 rows for the fields and at most 8 for the notes, which are the five rungs,
+   the review, the fix rounds and the policy gate, and a row is at most about 2 100 bytes, so the table has a fixed
+   maximum of about 40 000 bytes.
 2. The method measures the fixed parts, which are the headings, the table and the room that the list needs for a fence
-   and the line `and <n> more files`.
-3. It cuts the task text to what is left with `CommentText.CutClosingFences`. A cut text ends with `[cut at <n> bytes]`,
-   also when no line fits, and a fence that the kept text leaves open is closed before that line, so the cut text
-   cannot swallow the headings that follow.
+   and the line `and <n> more files`. The fence is as long as the longest run of backticks in a path, and a path is one
+   line of at most the length that the file system allows.
+3. It cuts the task text to what is left with `CommentText.CutClosingFences`. A cut text ends with `[cut at <n> bytes]`.
+   The text is empty when even that line does not fit. A fence that the kept text leaves open is closed on a line of its
+   own with the same character, length and indent, so the text cannot swallow the headings that follow. The same
+   closing applies when the text fits, because an unclosed fence in the task file would swallow them too.
 4. It keeps whole lines of the list while the body stays within the limit, and the last line inside the fence is
    `and <n> more files`.
 
-The bound holds unless the fixed parts alone are larger than the limit, which the cap on the notes rules out. The
-fields of the table are short values that the run recorded.
+The parts of steps 1 and 2 are bounded and stay below the limit, so the cuts of steps 3 and 4 always have room, and the
+body is within 60 000 bytes for any task text, any change set and any note.
 
 Each pull request call builds a new Octokit `GitHubClient` with the `cade` product header, the base address
 `GitHubOptions.ApiBaseUrl` and the token as credentials. Each awaits Octokit through `WaitAsync(ct)`.
