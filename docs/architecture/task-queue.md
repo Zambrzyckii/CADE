@@ -73,11 +73,14 @@ that `IssueTaskIds.TryRead` accepts. Otherwise `EnqueueAsync` throws `ArgumentEx
 
 Repository names are case-insensitive on GitHub, so the queue stores the repository of an issue in lowercase. The
 external id is `<owner>/<name>#<number>` in lowercase, and the queue lowercases the id it is given before it looks for
-an existing task. `issues.repo` is lowercase as well. `tasks.repo` keeps the case of the `RepositoryId`, because the git
+an existing task. After that the id must equal the lowercase repository, `#` and `IssueNumber`, else `EnqueueAsync` throws
+`ArgumentException`. `issues.repo` is lowercase as well. `tasks.repo` keeps the case of the `RepositoryId`, because the git
 remote is built from it. A task enqueued twice with a different case of the repository is one task.
 
 When the task is created, the same transaction writes the row of `issues` for the lowercase repository and the issue
-number. A row that `RecordIssueAsync` made earlier gets the `task_id`, and a missing row is inserted. The labels of the
+number. A row that `RecordIssueAsync` made earlier gets the `task_id`, and a missing row is inserted. A row that already
+belongs to another task makes the call throw `InvalidInputException` with `Issue <repository>#<number> already belongs to
+another task.`, and the transaction rolls back, so no task is left without its row. The labels of the
 issue are stored in `tasks.labels`. A task that already exists changes nothing, as for a file task.
 
 `RecordIssueAsync` is for an issue that has no task yet, because an outbox action can belong to an `issues` row alone.
@@ -321,8 +324,9 @@ flowchart TD
 
 1. It inserts the command into `owner_commands` with `on conflict (comment_id) do nothing`. When no row was inserted, the
    comment was applied before. The call returns `AlreadyApplied` with the state of the task and changes nothing else.
-2. It reads `status`, `attempt` and `merge_state` of the task with `for update`, so two commands for one task run one
-   after the other.
+2. It reads `status`, `attempt` and `merge_state` of the task with `for no key update`, so two commands for one task run
+   one after the other. The weaker lock is enough, and it does not conflict with the key share lock that the insert of
+   step 1 took through the foreign key, so two concurrent commands cannot deadlock.
 3. The command applies when its attempt is the attempt of the task and the state fits. An answer needs `awaiting_answer`,
    a retry needs `needs_human`, and a fix needs `delivered` with `merge_state` `open`. Otherwise the transaction rolls
    back, so the comment is not recorded and the owner may write it again. The call returns `NotApplicable` with the state.
@@ -334,7 +338,9 @@ flowchart TD
    the type and the purpose, and the `seq` is the next one of the task.
 6. It commits and returns `Applied` with `queued`.
 
-A task id that does not exist is a bug of the caller and surfaces as the foreign key error of `owner_commands`.
+Every action needs a purpose, because a key without one could equal the key of an action of the pipeline in the same
+attempt, and `on conflict do nothing` would drop the reply. A missing purpose throws `ArgumentException` before the
+transaction starts. A task id that does not exist is a bug of the caller and surfaces as the foreign key error of `owner_commands`.
 
 The table `owner_commands` is the only record that a comment was used. It also tells the claim which request the next
 attempt continues, see [Claim](#claim).
@@ -388,7 +394,9 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | A pull request state is recorded for a task that is no longer `open` | Nothing is written and the result is an empty list, so the first recorded state stands |
 | The id of a new task is already used by a task with another source or external id | `InvalidInputException` with `Task <id> already exists for another issue or file.`, and nothing is inserted |
 | A file task has the id of an issue task | `InvalidInputException`, and nothing is inserted |
-| An issue task has no issue number or an id of another form | `ArgumentException` |
+| An issue task has no issue number, an id of another form or an external id that is not the repository and the number | `ArgumentException` |
+| The issue of a new issue task already belongs to another task | `InvalidInputException`, and nothing is inserted |
+| A command action has no purpose | `ArgumentException`, and nothing is written |
 | An owner command is for another attempt or another state | `ApplyCommandAsync` returns `NotApplicable`, and nothing is written |
 | The same comment is applied twice | The second call returns `AlreadyApplied`, and nothing is written |
 | A task is closed while a worker holds it | `CloseAsync` returns false and the task keeps its state |

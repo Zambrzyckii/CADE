@@ -13,14 +13,16 @@ public interface ITaskQueue
     // dependency or the parent is unknown or a feature depends on no spec task, and then nothing is inserted.
     // A GitHubIssue task needs IssueNumber and an id that IssueTaskIds.TryRead accepts, else ArgumentException. The
     // external id and the issues row use the lowercase repository. The same transaction creates the issues row of the
-    // repository and the number when it is missing and sets its task_id. The labels are stored.
+    // repository and the number when it is missing and sets its task_id. The labels are stored. The external id must be the
+    // lowercase repository, '#' and IssueNumber, else ArgumentException. An issues row that belongs to another task throws
+    // InvalidInputException and nothing is inserted.
     // A file task with an id that IssueTaskIds.TryRead accepts throws InvalidInputException (IssueTaskIds.ReservedMessage).
     // A slug that another task already holds throws InvalidInputException "Task <id> already exists for another issue or file.".
     Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct);
 
     // Takes the queued task with the highest priority, then the oldest, whose available_at has passed and whose every
     // dependency is merged. Returns null when there is none. QueuedTask carries the issue number and the labels of an
-    // issue task. It carries PullRequest whenever the task has a pull request number and pushed_sha, with the merge
+    // issue task. It carries PullRequest whenever the task has a pull request number, pushed_sha and merge_state, with the merge
     // state and the command of the latest owner command, null when there is none.
     Task<Claim?> ClaimAsync(string owner, TimeSpan duration, CancellationToken ct);
 
@@ -76,7 +78,8 @@ public interface ITaskQueue
     // AlreadyApplied the second time. The command applies when its attempt is the attempt of the task and the state fits,
     // which is awaiting_answer for an answer, needs_human for a retry and delivered with an open pull request for a fix.
     // Otherwise nothing is written and the result is NotApplicable. Applying appends the appendix to the spec, queues the
-    // task with three more attempts and writes the actions, all together.
+    // task with three more attempts and writes the actions, all together. Every action needs a purpose, else
+    // ArgumentException, so its key cannot collide with an action of the pipeline.
     Task<CommandOutcome> ApplyCommandAsync(
         OwnerCommand command, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 

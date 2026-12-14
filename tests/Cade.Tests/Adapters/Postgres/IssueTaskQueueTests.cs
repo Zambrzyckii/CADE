@@ -183,12 +183,36 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
     public async Task Slug_taken_by_another_task_is_invalid_input()
     {
         await AddIssueTask(5);
+        var other = IssueTask(5, "test/other#5") with { Repository = RepositoryId.Parse("test/other") };
 
-        var error = await Assert.ThrowsAsync<InvalidInputException>(
-            () => _queue.EnqueueAsync(IssueTask(5, "test/other#5"), Ct));
+        var error = await Assert.ThrowsAsync<InvalidInputException>(() => _queue.EnqueueAsync(other, Ct));
 
         Assert.Equal("Task sample-issue-5 already exists for another issue or file.", error.Message);
         Assert.Equal(1, await Scalar<int>("select count(*) from tasks"));
+    }
+
+    [Fact]
+    public async Task External_id_that_is_not_the_repository_and_the_number_is_a_bug()
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => _queue.EnqueueAsync(IssueTask(5, "test/sample#6"), Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => _queue.EnqueueAsync(IssueTask(5, "test/other#5"), Ct));
+
+        Assert.Equal(0, await Scalar<int>("select count(*) from tasks"));
+    }
+
+    [Fact]
+    public async Task Issue_that_belongs_to_another_task_is_invalid_input_and_leaves_no_task()
+    {
+        var file = TaskId.Parse("other");
+        var fileTask = await _queue.EnqueueAsync(
+            new NewTask(TaskSource.File, "other", TaskSpec.Parse(file, Markdown(), "other"), Repository, BranchName.Parse("main"), 0), Ct);
+        await Execute("insert into issues (repo, number, task_id) values ('test/sample', 5, @id)", new { id = fileTask.TaskId });
+
+        var error = await Assert.ThrowsAsync<InvalidInputException>(() => _queue.EnqueueAsync(IssueTask(5, "test/sample#5"), Ct));
+
+        Assert.Equal("Issue test/sample#5 already belongs to another task.", error.Message);
+        Assert.Equal(1, await Scalar<int>("select count(*) from tasks"));
+        Assert.Equal(fileTask.TaskId, await Scalar<long>("select task_id from issues where number = 5"));
     }
 
     [Fact]
@@ -440,7 +464,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
     [Theory]
     [InlineData("merged")]
     [InlineData("closed")]
-    public async Task Fix_on_a_finished_pull_request_is_not_applicable(string mergeState)
+    public async Task Fix_on_a_merged_pull_request_is_not_applicable(string mergeState)
     {
         var id = await AddIssueTask(5);
         await SetState(id, "delivered");
@@ -474,6 +498,21 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
             $"task/{id}/attempt/1/remove_labels/command-100",
             await Scalar<string>("select idempotency_key from outbox_actions where type = 'remove_labels'"));
         Assert.Equal(2, await Scalar<int>("select seq from outbox_actions where type = 'remove_labels'"));
+    }
+
+    [Fact]
+    public async Task Command_action_without_a_purpose_is_a_bug()
+    {
+        var id = await AddIssueTask(5);
+        await SetState(id, "awaiting_answer");
+        var action = new NewOutboxAction(
+            OutboxActionType.RemoveLabels, new RemoveLabelsPayload(Repository, IssueTarget.Issue(5), [AgentLabels.AwaitingOwner]));
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Answer), "\nAnswer\n", [action], Ct));
+
+        Assert.Equal("awaiting_answer", await Scalar<string>("select status from tasks where id = @id", new { id }));
+        Assert.Equal(0, await Scalar<int>("select count(*) from owner_commands"));
     }
 
     [Fact]

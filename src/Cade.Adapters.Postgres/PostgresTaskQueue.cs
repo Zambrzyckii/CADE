@@ -1,3 +1,4 @@
+using System.Globalization;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
@@ -38,6 +39,12 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
             issueRepo = LowercaseRepository(task.Repository);
             externalId = externalId.ToLowerInvariant();
+            if (externalId != string.Create(CultureInfo.InvariantCulture, $"{issueRepo}#{task.IssueNumber}"))
+            {
+                throw new ArgumentException(
+                    $"The external id '{task.ExternalId}' of an issue task must be the repository and the issue number, '{issueRepo}#{task.IssueNumber}'.",
+                    nameof(task));
+            }
         }
         else if (IssueTaskIds.ReservedMessage(spec.Id) is { } reserved)
         {
@@ -91,7 +98,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         await LinkAsync(connection, transaction, id.Value, spec, ct);
         if (issueRepo is not null)
         {
-            await connection.ExecuteAsync(new CommandDefinition(
+            var linked = await connection.ExecuteAsync(new CommandDefinition(
                 """
                 insert into issues (repo, number, task_id) values (@repo, @number, @taskId)
                 on conflict (repo, number) do update set task_id = excluded.task_id where issues.task_id is null
@@ -99,6 +106,10 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 new { repo = issueRepo, number = task.IssueNumber, taskId = id.Value },
                 transaction,
                 cancellationToken: ct));
+            if (linked == 0)
+            {
+                throw new InvalidInputException($"Issue {issueRepo}#{task.IssueNumber} already belongs to another task.");
+            }
         }
 
         await transaction.CommitAsync(ct);
@@ -473,6 +484,11 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     public async Task<CommandOutcome> ApplyCommandAsync(
         OwnerCommand command, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
     {
+        if (actions.Any(action => action.Purpose is null))
+        {
+            throw new ArgumentException("An outbox action written with a command needs a purpose.", nameof(actions));
+        }
+
         await using var connection = await db.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
@@ -495,7 +511,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             cancellationToken: ct));
 
         var task = await connection.QuerySingleAsync<CommandTargetRow>(new CommandDefinition(
-            """select status, attempt, merge_state from tasks where id = @taskId for update""",
+            """select status, attempt, merge_state from tasks where id = @taskId for no key update""",
             new { taskId = command.TaskId },
             transaction,
             cancellationToken: ct));
