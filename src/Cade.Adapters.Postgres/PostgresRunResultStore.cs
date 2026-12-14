@@ -1,3 +1,4 @@
+using Cade.Application.Intake;
 using Cade.Application.Ports;
 using Cade.Application.Verification;
 using Cade.Domain.Repositories;
@@ -37,6 +38,40 @@ internal sealed class PostgresRunResultStore(NpgsqlDataSource db) : IRunResultSt
             new { run = run.Value, commit = commit.Value, document = RunResultCodec.Serialize(verdict) },
             cancellationToken: ct));
         RequireRow(updated, run);
+    }
+
+    public async Task<AttemptEvidence> ReadAttemptAsync(long taskId, int attempt, CancellationToken ct)
+    {
+        await using var connection = await db.OpenConnectionAsync(ct);
+        var rows = (await connection.QueryAsync<AttemptRow>(new CommandDefinition(
+            """
+            select id, (result->'verification')::text as verification, (result->'verdict')::text as verdict,
+                   result->>'question' as question
+            from runs
+            where task_id = @taskId and attempt = @attempt
+            order by started_at, id
+            """,
+            new { taskId, attempt },
+            cancellationToken: ct))).ToList();
+
+        var verification = rows.LastOrDefault(row => row.Verification is not null)?.Verification;
+        var verdict = rows.LastOrDefault(row => row.Verdict is not null)?.Verdict;
+        return new AttemptEvidence(
+            [.. rows.Select(row => RunId.Parse(row.Id))],
+            verification is null ? null : RunResultCodec.ReadVerification(verification),
+            verdict is null ? null : RunResultCodec.ReadVerdict(verdict),
+            rows.LastOrDefault(row => row.Question is not null)?.Question);
+    }
+
+    private sealed class AttemptRow
+    {
+        public string Id { get; set; } = "";
+
+        public string? Verification { get; set; }
+
+        public string? Verdict { get; set; }
+
+        public string? Question { get; set; }
     }
 
     private static void RequireRow(int updated, RunId run)

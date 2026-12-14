@@ -95,7 +95,10 @@ Each state is left by the parts that the table names, see [Worker](worker.md).
 
 The queue can move a task out of `awaiting_answer`, `delivered` and `needs_human` with `ApplyCommandAsync` and out of
 `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` and `needs_human` with `CloseAsync`. The issue poller calls
-`CloseAsync`, and no loop of the worker calls `ApplyCommandAsync` at this commit. So the operator moves a task out of
+`CloseAsync`, and no loop of the worker calls `ApplyCommandAsync` at this commit. The issue poller and the merge observer
+also read the state of a task, but they move none. They write label and comment actions of the task through
+`IOutboxStore.EnqueueForTaskAsync`, which writes nothing for a task that is no longer in the state they read, see
+[Intake](intake.md#label-repair). So the operator moves a task out of
 `needs_human` with `cade retry`, the poller closes the task of a closed issue, and nothing else moves a task out of
 `awaiting_decision` and `delivered`. `VerifyingStep` and `ReviewingStep` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStep` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
 

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Cade.Adapters.Postgres;
 using Cade.Application.Verification;
+using Cade.Domain.Errors;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
@@ -102,5 +103,91 @@ public sealed class RunResultCodecTests
         var finding = json.RootElement.GetProperty("findings")[0];
         Assert.Equal("te\uFFFDxt", finding.GetProperty("text").GetString());
         Assert.Equal("src/\uFFFDA.cs", finding.GetProperty("path").GetString());
+    }
+
+    [Fact]
+    public void Verification_report_round_trips()
+    {
+        var report = new VerificationReport(
+            VerifierRun,
+            [
+                new RungResult("Verification", RungStatus.Failed, "failed: tests (exit 1)", "### tests\nboom", []),
+                new RungResult("Architecture", RungStatus.Skipped, "not configured for this project", null, []),
+                new RungResult("Integrity", RungStatus.Recorded, "recorded", null, ["skip (a.cs)"]),
+            ]);
+
+        var read = RunResultCodec.ReadVerification(RunResultCodec.Serialize(report));
+
+        Assert.Equal(VerifierRun, read.VerifierRun);
+        Assert.Equal(report.Rungs.Count, read.Rungs.Count);
+        for (var i = 0; i < report.Rungs.Count; i++)
+        {
+            Assert.Equal(report.Rungs[i].Rung, read.Rungs[i].Rung);
+            Assert.Equal(report.Rungs[i].Status, read.Rungs[i].Status);
+            Assert.Equal(report.Rungs[i].Summary, read.Rungs[i].Summary);
+            Assert.Equal(report.Rungs[i].Details, read.Rungs[i].Details);
+            Assert.Equal(report.Rungs[i].Fired, read.Rungs[i].Fired);
+        }
+
+        Assert.False(read.Passed);
+    }
+
+    [Fact]
+    public void Verification_report_without_a_verifier_run_reads_back_without_one()
+    {
+        var read = RunResultCodec.ReadVerification(RunResultCodec.Serialize(new VerificationReport(null, [])));
+
+        Assert.Null(read.VerifierRun);
+        Assert.Empty(read.Rungs);
+    }
+
+    [Fact]
+    public void Verdict_round_trips_through_its_factory()
+    {
+        var verdict = ReviewVerdict.Create(
+            ReviewDecision.RequestChanges,
+            ["Add the missing test"],
+            MergeRecommendation.NeedsOwner,
+            [new ReviewFinding("The log line repeats the path", "src/A.cs"), new ReviewFinding("No path here", null)]);
+
+        var read = RunResultCodec.ReadVerdict(RunResultCodec.Serialize(verdict));
+
+        Assert.Equal(verdict.Decision, read.Decision);
+        Assert.Equal(verdict.Reasons, read.Reasons);
+        Assert.Equal(verdict.Recommendation, read.Recommendation);
+        Assert.Equal(verdict.Findings, read.Findings);
+    }
+
+    [Fact]
+    public void Tampered_verdict_is_refused()
+    {
+        const string json = """{"decision":"request_changes","reasons":[],"recommendation":"needs_owner","findings":[]}""";
+
+        Assert.Throws<InvalidInputException>(() => RunResultCodec.ReadVerdict(json));
+    }
+
+    [Fact]
+    public void Verdict_without_findings_reads_with_none()
+    {
+        var read = RunResultCodec.ReadVerdict("""{"decision":"approve","reasons":[],"recommendation":"merge_as_is"}""");
+
+        Assert.Equal(ReviewDecision.Approve, read.Decision);
+        Assert.Empty(read.Findings);
+    }
+
+    [Theory]
+    [InlineData("""{"decision":"maybe","reasons":[],"recommendation":"merge_as_is","findings":[]}""")]
+    [InlineData("not json")]
+    public void Malformed_verdict_is_refused(string json)
+    {
+        Assert.Throws<InvalidInputException>(() => RunResultCodec.ReadVerdict(json));
+    }
+
+    [Theory]
+    [InlineData("""{"verifierRun":null,"passed":true,"rungs":[{"rung":"V","status":"maybe","summary":"s","details":null,"fired":[]}]}""")]
+    [InlineData("not json")]
+    public void Malformed_verification_is_refused(string json)
+    {
+        Assert.Throws<InvalidInputException>(() => RunResultCodec.ReadVerification(json));
     }
 }

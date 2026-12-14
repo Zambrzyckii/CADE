@@ -18,7 +18,6 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     private const string VerdictMergedAfterChanges = "merged_after_changes";
     private const string VerdictClosed = "closed";
     private const string SlugConstraint = "tasks_slug_key";
-    private const string FailureReportPurpose = "failure-report";
 
     private static readonly string[] LeasedNames = [.. TaskStateRules.Leased.Select(TaskStateNames.ToDb)];
 
@@ -321,7 +320,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         await using var connection = await db.OpenConnectionAsync(ct);
         var rows = await connection.QueryAsync<OpenDeliveryRow>(new CommandDefinition(
             """
-            select id, slug, repo, pull_request_number, pushed_sha
+            select id, slug, repo, pull_request_number, pushed_sha, status, attempt, state_since
             from tasks
             where merge_state = @open
             order by id
@@ -329,7 +328,12 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             new { open = PullRequestStatusNames.ToDb(PullRequestStatus.Open) },
             cancellationToken: ct));
         return [.. rows.Select(row => new OpenDelivery(
-            row.Id, TaskId.Parse(row.Slug), RepositoryId.Parse(row.Repo), row.PullRequestNumber, CommitId.Parse(row.PushedSha)))];
+            row.Id, TaskId.Parse(row.Slug), RepositoryId.Parse(row.Repo), row.PullRequestNumber, CommitId.Parse(row.PushedSha))
+        {
+            State = TaskStateNames.Parse(row.Status),
+            Attempt = row.Attempt,
+            StateSince = ToUtc(row.StateSince),
+        })];
     }
 
     public async Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(long taskId, PullRequestState state, CancellationToken ct)
@@ -434,7 +438,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             new { repo = LowercaseRepository(repository) },
             cancellationToken: ct))).ToList();
 
-        var keys = rows.ToDictionary(row => row.TaskId, row => FailureReportKey(row.TaskId, row.Attempt));
+        var keys = rows.ToDictionary(row => row.TaskId, row => FailureReportKey(row.TaskId, row.Attempt, ToUtc(row.StateSince)));
         var reported = (await connection.QueryAsync<string>(new CommandDefinition(
             """select idempotency_key from outbox_actions where idempotency_key = any(@keys)""",
             new { keys = keys.Values.ToArray() },
@@ -447,7 +451,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             row.Issue,
             TaskStateNames.Parse(row.Status),
             row.Attempt,
-            new DateTimeOffset(DateTime.SpecifyKind(row.StateSince, DateTimeKind.Utc)),
+            ToUtc(row.StateSince),
             row.StatusReason,
             row.PullRequestNumber,
             row.MergeState is null ? null : PullRequestStatusNames.Parse(row.MergeState),
@@ -554,8 +558,10 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     private static string LowercaseRepository(RepositoryId repository) => repository.ToString().ToLowerInvariant();
 
-    private static string FailureReportKey(long taskId, int attempt) =>
-        OutboxKeys.For(taskId, attempt, OutboxActionType.PostComment, FailureReportPurpose);
+    private static DateTimeOffset ToUtc(DateTime stateSince) => new(DateTime.SpecifyKind(stateSince, DateTimeKind.Utc));
+
+    private static string FailureReportKey(long taskId, int attempt, DateTimeOffset stateSince) =>
+        OutboxKeys.For(taskId, attempt, OutboxActionType.PostComment, FailureReport.PurposeFor(stateSince));
 
     private static bool Fits(OwnerCommandKind kind, TaskState state, string? mergeState) => kind switch
     {
@@ -722,6 +728,12 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         public int PullRequestNumber { get; set; }
 
         public string PushedSha { get; set; } = "";
+
+        public string Status { get; set; } = "";
+
+        public int Attempt { get; set; }
+
+        public DateTime StateSince { get; set; }
     }
 
     private sealed class FinishedRow

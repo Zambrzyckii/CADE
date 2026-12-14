@@ -268,5 +268,38 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
             () => _host.ListOpenIssuesAsync(Repository, "agent", Owner, Secrets, TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task Pull_request_state_carries_its_labels()
+    {
+        _server.Answer(
+            "GET",
+            "/repos/test/sample/pulls/9",
+            200,
+            """
+            {"number":9,"state":"open","merged":false,"closed_at":null,"merged_at":null,
+             "head":{"sha":"0123456789abcdef0123456789abcdef01234567"},
+             "labels":[{"name":"agent:routine"},{"name":"agent:awaiting-owner"}]}
+            """);
+
+        var state = await _host.GetPullRequestStateAsync(Repository, 9, Secrets, TestContext.Current.CancellationToken);
+
+        Assert.Equal(PullRequestStatus.Open, state.Status);
+        Assert.Equal(["agent:routine", "agent:awaiting-owner"], state.Labels);
+    }
+
+    [Fact]
+    public async Task Pull_request_state_without_labels_has_none()
+    {
+        _server.Answer(
+            "GET",
+            "/repos/test/sample/pulls/9",
+            200,
+            """{"number":9,"state":"open","merged":false,"head":{"sha":"0123456789abcdef0123456789abcdef01234567"}}""");
+
+        var state = await _host.GetPullRequestStateAsync(Repository, 9, Secrets, TestContext.Current.CancellationToken);
+
+        Assert.Empty(state.Labels);
+    }
+
     private static NameValueCollection QueryOf(StubRequest request) => HttpUtility.ParseQueryString(request.Query);
 }

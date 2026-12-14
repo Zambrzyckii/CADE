@@ -151,7 +151,12 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.Equal(IssueTarget.Issue(5), removal.Target);
         Assert.Equal([AgentLabels.NeedsSpec], removal.Labels);
         await poller.PollOnceAsync(Ct);
-        Assert.Equal(3, (await _fixture.ActionsAsync()).Count);
+        await poller.PollOnceAsync(Ct);
+        var after = await _fixture.ActionsAsync();
+        Assert.Equal(4, after.Count);
+        Assert.Equal(
+            "clear-needs-spec",
+            (await _fixture.Strings("select idempotency_key from outbox_actions order by id"))[3].Split('/')[^1]);
     }
 
     [Fact]
@@ -357,6 +362,286 @@ public sealed class IssuePollerTests : IAsyncLifetime
         await poller.PollOnceAsync(Ct);
 
         Assert.Equal(1, _fixture.Scenario.Host.Calls("GetTokenUserAsync"));
+    }
+
+    private const string Since = "2026-12-14 10:00:00+00";
+    private static readonly long SinceEpoch = DateTimeOffset.Parse(Since, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeSeconds();
+
+    private Task SetTaskAsync(string status, int attempt = 1, string stateSince = Since, string? reason = null) =>
+        _fixture.Execute(
+            "update tasks set status = @status, attempt = @attempt, state_since = @stateSince::timestamptz, status_reason = @reason where slug = 'sample-issue-5'",
+            new { status, attempt, stateSince, reason });
+
+    private Task InsertRunAsync(string slug, string run, int attempt, string result) =>
+        _fixture.Execute(
+            """
+            insert into runs (id, task_id, attempt, kind, base_branch, repo_commit, repo_dirty, harness_tree, harness_dirty,
+                claude_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path, result)
+            select @run, id, @attempt, 'implement', 'main', 'a1', false, 'h1', false, '2.1.340', 'm', 'i',
+                'docker', 0, now(), 0, 'committed', 'p', @result::jsonb
+            from tasks where slug = @slug
+            """,
+            new { slug, run, attempt, result });
+
+    private async Task<long> TaskIdAsync() => await _fixture.Scalar<long>("select id from tasks where slug = 'sample-issue-5'");
+
+    [Fact]
+    public async Task Needs_human_task_gets_one_failure_report_per_attempt()
+    {
+        var host = _fixture.Scenario.Host;
+        host.AddIssue(Issue(5));
+        await EnqueueIssueTaskAsync(5);
+        await SetTaskAsync("needs_human", attempt: 1, reason: "checks failed");
+        var poller = PollerFor(Sample);
+        var id = await TaskIdAsync();
+
+        await poller.PollOnceAsync(Ct);
+        await poller.PollOnceAsync(Ct);
+
+        Assert.Equal(
+            [$"task/{id}/attempt/1/post_comment/failure-report-{SinceEpoch}"],
+            await _fixture.Strings("select idempotency_key from outbox_actions where type = 'post_comment'"));
+        var comment = Assert.IsType<PostCommentPayload>(
+            (await _fixture.ActionsAsync()).Single(action => action.Type == OutboxActionType.PostComment).Payload);
+        Assert.Equal(IssueTarget.Issue(5), comment.Target);
+        Assert.Contains("CADE stopped working on this task and needs you.", comment.Body);
+        Assert.Contains("```text\nchecks failed\n```", comment.Body);
+        Assert.Equal(
+            [$"task/{id}/attempt/1/add_labels/failure-report-{SinceEpoch}"],
+            await _fixture.Strings("select idempotency_key from outbox_actions where type = 'add_labels' and idempotency_key like '%failure-report%'"));
+
+        await SetTaskAsync("needs_human", attempt: 2, stateSince: "2026-12-14 11:00:00+00", reason: "checks failed again");
+        await poller.PollOnceAsync(Ct);
+        await poller.PollOnceAsync(Ct);
+
+        var keys = await _fixture.Strings("select idempotency_key from outbox_actions where type = 'post_comment' order by seq");
+        Assert.Equal(2, keys.Count);
+        Assert.Equal($"task/{id}/attempt/2/post_comment/failure-report-{SinceEpoch + 3600}", keys[1]);
+    }
+
+    [Fact]
+    public async Task Failure_report_follows_a_closed_dependency()
+    {
+        _fixture.Scenario.Host.AddIssue(Issue(5));
+        await EnqueueIssueTaskAsync(5);
+        await SetTaskAsync("needs_human", attempt: 0, reason: "dependency sample-issue-3 was closed without merge");
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        var comment = Assert.IsType<PostCommentPayload>(
+            (await _fixture.ActionsAsync()).Single(action => action.Type == OutboxActionType.PostComment).Payload);
+        Assert.Contains("```text\ndependency sample-issue-3 was closed without merge\n```", comment.Body);
+        Assert.DoesNotContain("Runs of this attempt", comment.Body);
+        Assert.Equal(
+            [$"task/{await TaskIdAsync()}/attempt/0/post_comment/failure-report-{SinceEpoch}"],
+            await _fixture.Strings("select idempotency_key from outbox_actions where type = 'post_comment'"));
+    }
+
+    [Fact]
+    public async Task Failure_report_carries_the_evidence_of_the_attempt()
+    {
+        _fixture.Scenario.Host.AddIssue(Issue(5));
+        await EnqueueIssueTaskAsync(5);
+        await SetTaskAsync("needs_human", attempt: 1, reason: "checks failed");
+        await InsertRunAsync(
+            "sample-issue-5", "sample-issue-5-20261214090000", 1,
+            """{"verification":{"verifierRun":null,"passed":false,"rungs":[{"rung":"Verification","status":"failed","summary":"failed: tests (exit 1)","details":"boom","fired":[]}]}}""");
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        var comment = Assert.IsType<PostCommentPayload>(
+            (await _fixture.ActionsAsync()).Single(action => action.Type == OutboxActionType.PostComment).Payload);
+        Assert.Contains("### Checks that failed\nVerification, failed: tests (exit 1)\n```text\nboom\n```", comment.Body);
+        Assert.Contains("`sample-issue-5-20261214090000`", comment.Body);
+    }
+
+    [Fact]
+    public async Task Failure_report_is_written_even_when_the_issue_is_not_listed()
+    {
+        await EnqueueIssueTaskAsync(5);
+        await SetTaskAsync("needs_human", reason: "checks failed");
+        _fixture.Scenario.Host.AddIssue(Issue(5, labels: []));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from outbox_actions where type = 'post_comment'"));
+    }
+
+    [Fact]
+    public async Task Waiting_task_gets_its_label_back()
+    {
+        _fixture.Scenario.Host.AddIssue(Issue(5));
+        await EnqueueIssueTaskAsync(5);
+        await SetTaskAsync("awaiting_answer");
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        var action = Assert.Single(await _fixture.ActionsAsync());
+        var payload = Assert.IsType<AddLabelsPayload>(action.Payload);
+        Assert.Equal(IssueTarget.Issue(5), payload.Target);
+        Assert.Equal([AgentLabels.AwaitingOwner], payload.Labels);
+        Assert.Equal(
+            $"task/{await TaskIdAsync()}/attempt/1/add_labels/restore-{SinceEpoch}",
+            await _fixture.Scalar<string>("select idempotency_key from outbox_actions"));
+    }
+
+    [Theory]
+    [InlineData("awaiting_decision")]
+    [InlineData("awaiting_answer")]
+    public async Task Every_waiting_state_gets_its_label_back(string status)
+    {
+        _fixture.Scenario.Host.AddIssue(Issue(5));
+        await EnqueueIssueTaskAsync(5);
+        await SetTaskAsync(status);
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.IsType<AddLabelsPayload>(Assert.Single(await _fixture.ActionsAsync()).Payload);
+    }
+
+    [Fact]
+    public async Task Waiting_task_that_has_its_label_gets_no_action()
+    {
+        _fixture.Scenario.Host.AddIssue(Issue(5, labels: [AgentLabels.Start, AgentLabels.AwaitingOwner]));
+        await EnqueueIssueTaskAsync(5);
+        await SetTaskAsync("awaiting_answer");
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Empty(await _fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Needs_human_task_gets_the_label_back_after_its_report()
+    {
+        var host = _fixture.Scenario.Host;
+        host.AddIssue(Issue(5));
+        await EnqueueIssueTaskAsync(5);
+        await SetTaskAsync("needs_human", reason: "checks failed");
+        var poller = PollerFor(Sample);
+        await poller.PollOnceAsync(Ct);
+        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from outbox_actions where idempotency_key like '%restore%'"));
+
+        await poller.PollOnceAsync(Ct);
+
+        Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from outbox_actions where idempotency_key like '%/add_labels/restore-%'"));
+    }
+
+    [Fact]
+    public async Task Task_that_does_not_wait_loses_the_label()
+    {
+        _fixture.Scenario.Host.AddIssue(Issue(5, labels: [AgentLabels.Start, AgentLabels.AwaitingOwner]));
+        await EnqueueIssueTaskAsync(5);
+        await SetTaskAsync("queued");
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        var action = Assert.Single(await _fixture.ActionsAsync());
+        var payload = Assert.IsType<RemoveLabelsPayload>(action.Payload);
+        Assert.Equal(IssueTarget.Issue(5), payload.Target);
+        Assert.Equal([AgentLabels.AwaitingOwner], payload.Labels);
+        Assert.Equal(
+            $"task/{await TaskIdAsync()}/attempt/1/remove_labels/clear-{SinceEpoch}",
+            await _fixture.Scalar<string>("select idempotency_key from outbox_actions"));
+    }
+
+    [Fact]
+    public async Task Delivered_task_loses_the_issue_label()
+    {
+        _fixture.Scenario.Host.AddIssue(Issue(5, labels: [AgentLabels.Start, AgentLabels.AwaitingOwner]));
+        await EnqueueIssueTaskAsync(5);
+        await SetTaskAsync("delivered");
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.IsType<RemoveLabelsPayload>(Assert.Single(await _fixture.ActionsAsync()).Payload);
+    }
+
+    [Theory]
+    [InlineData("running")]
+    [InlineData("verifying")]
+    [InlineData("reviewing")]
+    [InlineData("fixing")]
+    [InlineData("gated")]
+    [InlineData("delivering")]
+    public async Task Task_in_a_leased_state_or_delivering_is_not_repaired(string status)
+    {
+        _fixture.Scenario.Host.AddIssue(Issue(5, labels: [AgentLabels.Start, AgentLabels.AwaitingOwner, AgentLabels.NeedsSpec]));
+        await EnqueueIssueTaskAsync(5);
+        await SetTaskAsync(status);
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Empty(await _fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Issue_with_a_task_loses_needs_spec()
+    {
+        _fixture.Scenario.Host.AddIssue(Issue(5, labels: [AgentLabels.Start, AgentLabels.NeedsSpec]));
+        await EnqueueIssueTaskAsync(5);
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        var action = Assert.Single(await _fixture.ActionsAsync());
+        var payload = Assert.IsType<RemoveLabelsPayload>(action.Payload);
+        Assert.Equal([AgentLabels.NeedsSpec], payload.Labels);
+        Assert.Equal(
+            $"task/{await TaskIdAsync()}/attempt/0/remove_labels/clear-needs-spec",
+            await _fixture.Scalar<string>("select idempotency_key from outbox_actions"));
+    }
+
+    [Fact]
+    public async Task Repair_runs_once_per_waiting_period()
+    {
+        _fixture.Scenario.Host.AddIssue(Issue(5));
+        await EnqueueIssueTaskAsync(5);
+        await SetTaskAsync("awaiting_answer");
+        var poller = PollerFor(Sample);
+
+        await poller.PollOnceAsync(Ct);
+        await poller.PollOnceAsync(Ct);
+
+        Assert.Single(await _fixture.ActionsAsync());
+
+        await SetTaskAsync("awaiting_answer", attempt: 1, stateSince: "2026-12-14 12:00:00+00");
+        await poller.PollOnceAsync(Ct);
+
+        Assert.Equal(2, (await _fixture.ActionsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task Repair_leaves_a_task_whose_issue_is_not_listed()
+    {
+        _fixture.Scenario.Host.AddIssue(Issue(5, labels: [AgentLabels.AwaitingOwner]));
+        await EnqueueIssueTaskAsync(5);
+        await SetTaskAsync("queued");
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Empty(await _fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Failure_report_with_unreadable_evidence_does_not_stop_the_next_task()
+    {
+        var host = _fixture.Scenario.Host;
+        host.AddIssue(Issue(5));
+        host.AddIssue(Issue(6));
+        await EnqueueIssueTaskAsync(5);
+        await EnqueueIssueTaskAsync(6);
+        await _fixture.Execute("update tasks set status = 'needs_human', attempt = 1, state_since = '2026-12-14 10:00:00+00'");
+        await InsertRunAsync(
+            "sample-issue-5", "sample-issue-5-20261214090000", 1,
+            """{"verdict":{"decision":"request_changes","reasons":[],"recommendation":"needs_owner","findings":[]}}""");
+
+        var report = await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal(2, report.Issues);
+        Assert.Equal(
+            ["sample-issue-6"],
+            await _fixture.Strings("select t.slug from outbox_actions a join tasks t on t.id = a.task_id where a.type = 'post_comment'"));
     }
 
     private static IssueSnapshot Issue(

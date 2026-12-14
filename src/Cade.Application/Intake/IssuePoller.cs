@@ -18,11 +18,13 @@ public sealed class IssuePoller(
     IHarness harness,
     ITaskQueue queue,
     IOutboxStore outbox,
+    IRunResultStore results,
     ISecretStore secrets,
     ILogger<IssuePoller> logger)
 {
     private const string NoProjectPurpose = "no-project";
     private const string ReadyPurpose = "ready";
+    private const string ClearNeedsSpecPurpose = "clear-needs-spec";
 
     private HostUser? _owner;
 
@@ -110,7 +112,114 @@ public sealed class IssuePoller(
         }
 
         var closed = await CloseTasksOfClosedIssuesAsync(repository, tasks, listed, loaded, ct);
+        await ReportFailuresAsync(repository, tasks, loaded, ct);
+        await RepairLabelsAsync(repository, tasks, listed, loaded, ct);
         return new IntakeReport(issues, enqueued, notReady, closed);
+    }
+
+    // One report for each waiting period of a task in needs_human. The key holds the attempt and the state_since, so a
+    // task that fails again is reported again and a repeated pass writes nothing.
+    private async Task ReportFailuresAsync(
+        RepositoryId repository, IReadOnlyList<IssueTask> tasks, SecretSet loaded, CancellationToken ct)
+    {
+        foreach (var task in tasks.Where(task => task.State == TaskState.NeedsHuman && !task.FailureReported))
+        {
+            await GuardedAsync(
+                repository,
+                task,
+                loaded,
+                async () =>
+                {
+                    var evidence = await results.ReadAttemptAsync(task.TaskId, task.Attempt, ct);
+                    var purpose = FailureReport.PurposeFor(task.StateSince);
+                    var target = IssueTarget.Issue(task.Issue);
+                    await outbox.EnqueueForTaskAsync(
+                        task.TaskId,
+                        task.Attempt,
+                        TaskState.NeedsHuman,
+                        [
+                            new NewOutboxAction(
+                                OutboxActionType.PostComment,
+                                new PostCommentPayload(repository, target, FailureReport.For(task.StatusReason, evidence)),
+                                purpose),
+                            new NewOutboxAction(
+                                OutboxActionType.AddLabels, new AddLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]), purpose),
+                        ],
+                        ct);
+                },
+                ct);
+        }
+    }
+
+    // Compares the labels of this pass's list with the state each task had when the pass read the tasks. The labels were
+    // read before the tasks, so a repair can only follow the newer state, and EnqueueForTaskAsync checks the state again.
+    private async Task RepairLabelsAsync(
+        RepositoryId repository, IReadOnlyList<IssueTask> tasks, IReadOnlyList<IssueSnapshot> listed, SecretSet loaded, CancellationToken ct)
+    {
+        var labelsOf = listed.ToDictionary(issue => issue.Number, issue => issue.Labels);
+        foreach (var task in tasks.Where(task => task.State != TaskState.Closed && LabelRepair.Applies(task.State)))
+        {
+            if (!labelsOf.TryGetValue(task.Issue, out var labels))
+            {
+                continue;
+            }
+
+            var actions = RepairsFor(repository, task, labels);
+            if (actions.Count > 0)
+            {
+                await GuardedAsync(
+                    repository, task, loaded, () => outbox.EnqueueForTaskAsync(task.TaskId, task.Attempt, task.State, actions, ct), ct);
+            }
+        }
+    }
+
+    private static List<NewOutboxAction> RepairsFor(RepositoryId repository, IssueTask task, IReadOnlyList<string> labels)
+    {
+        var actions = new List<NewOutboxAction>();
+        var target = IssueTarget.Issue(task.Issue);
+        var carriesAwaiting = labels.Contains(AgentLabels.AwaitingOwner);
+        var waits = task.State is TaskState.AwaitingAnswer or TaskState.AwaitingDecision
+            || (task.State == TaskState.NeedsHuman && task.FailureReported);
+        if (waits && !carriesAwaiting)
+        {
+            actions.Add(new NewOutboxAction(
+                OutboxActionType.AddLabels,
+                new AddLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]),
+                LabelRepair.Purpose("restore", task.StateSince)));
+        }
+        else if (!waits && task.State != TaskState.NeedsHuman && carriesAwaiting)
+        {
+            actions.Add(new NewOutboxAction(
+                OutboxActionType.RemoveLabels,
+                new RemoveLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]),
+                LabelRepair.Purpose("clear", task.StateSince)));
+        }
+
+        if (labels.Contains(AgentLabels.NeedsSpec))
+        {
+            actions.Add(new NewOutboxAction(
+                OutboxActionType.RemoveLabels,
+                new RemoveLabelsPayload(repository, target, [AgentLabels.NeedsSpec]),
+                ClearNeedsSpecPurpose));
+        }
+
+        return actions;
+    }
+
+    private async Task GuardedAsync(RepositoryId repository, IssueTask task, SecretSet loaded, Func<Task> step, CancellationToken ct)
+    {
+        try
+        {
+            await step();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            Log.IntakeIssueFailed(logger, task.Issue, repository, loaded.Redact(exception.Message));
+        }
     }
 
     private async Task<bool> IngestAsync(RepositoryId repository, BranchName baseBranch, IssueSnapshot issue, CancellationToken ct)

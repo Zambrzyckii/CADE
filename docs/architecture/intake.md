@@ -5,7 +5,9 @@
 Intake turns the owner's GitHub issues into tasks. The owner writes an issue from the form in `harness/templates/` and adds
 the label `agent`. `IssuePoller` in `src/Cade.Application/Intake/` reads those issues, checks that each one is a ready task
 and queues it, so the second way in needs no task file. An issue that is not ready gets one comment that lists what is
-missing, and the label `agent:needs-spec`. A task whose issue was closed is closed too. `IntakeService` in
+missing, and the label `agent:needs-spec`. A task whose issue was closed is closed too. A task that stopped in `needs_human` gets one failure report on its issue, and
+the labels `agent:awaiting-owner` and `agent:needs-spec` are set right again when they drifted from the state of the task.
+`IntakeService` in
 `src/Cade.Worker/Hosting/` calls the poller once a minute. The service exists only when a repository is configured, so a
 worker without intake sends GitHub no intake request. Every write to GitHub is an outbox action, see [Outbox](outbox.md).
 The queue calls the poller makes are in [Task queue](task-queue.md), and the task rules are in
@@ -21,6 +23,7 @@ sequenceDiagram
     participant H as IHarness
     participant Q as ITaskQueue
     participant O as IOutboxStore
+    participant R as IRunResultStore
     S->>P: PollOnceAsync, every PollSeconds
     P->>G: the token's user, once per process
     loop each configured repository
@@ -41,6 +44,13 @@ sequenceDiagram
         loop each task that is not closed and whose issue is not listed
             P->>G: GetIssueAsync
             P->>Q: CloseAsync when the issue is closed or gone
+        end
+        loop each task in needs_human without a report for its waiting period
+            P->>R: ReadAttemptAsync
+            P->>O: post_comment and add_labels for the failure report
+        end
+        loop each settled task whose issue is listed
+            P->>O: add_labels or remove_labels when the labels drifted
         end
     end
 ```
@@ -65,10 +75,15 @@ For each repository the poller does these steps.
    task in any state. The other issues go to the checks below.
 3. For each task that is not closed and whose issue is not in the list, it asks `IRepositoryHost.GetIssueAsync`. A missing issue or a closed
    one calls `ITaskQueue.CloseAsync`.
+4. For each task in `needs_human` whose waiting period has no failure report, it writes the report, see
+   [Failure reports](#failure-reports).
+5. For each task that is not closed, whose state is settled and whose issue is in the list, it compares the labels of the
+   issue with the state and writes the repairs, see [Label repair](#label-repair).
 
-A failure for one issue, in the checks of an issue or in the closure check of a task, is logged as
+A failure for one issue, in the checks of an issue, in the closure check of a task, in the report of a task or in its
+label repair, is logged as
 `Intake of issue <number> of <repository> failed` with the message redacted, and the pass goes on with the next issue.
-That issue counts in `Issues` and in no other count. A failure of the list itself is logged as
+That issue counts in `Issues` and in no other count. The report and the repair of a task change no count. A failure of the list itself is logged as
 `Intake of <repository> failed`, and the pass goes on with the next repository. A stop ends the pass and is not logged.
 
 ### Who counts as the owner
@@ -157,6 +172,89 @@ only when the call returns true.
   rules.
 - A closed task keeps its issue row, so an issue that is opened again and still carries the label gives no new task.
 
+### Failure reports
+
+A task that stopped in `needs_human` waits for the owner, so the poller tells him why on the issue. The poller reports a
+task that is in `needs_human` and whose `IssueTask.FailureReported` is false. It does not matter whether the issue is in
+the list of this pass, because the report is about the task. For each such task it does these steps.
+
+1. It reads the evidence of the attempt with `IRunResultStore.ReadAttemptAsync(task, attempt)`. The result is an
+   `AttemptEvidence` with the ids of the runs of that attempt by start time, and the latest verification report, the latest
+   review verdict and the latest question that any of those runs stored in `runs.result`. A task that never ran, for
+   example one that went to `needs_human` because a task it depends on was closed, has attempt 0 and no runs, and its
+   evidence is empty.
+2. It builds the comment with `FailureReport.For(statusReason, evidence)`.
+3. It writes two actions of the task with `IOutboxStore.EnqueueForTaskAsync`, `post_comment` with the report on the issue
+   and `add_labels` with `agent:awaiting-owner`. The call expects the state `needs_human` and the attempt it read, so it
+   writes nothing for a task that has moved on.
+
+`FailureReport.PurposeFor` gives the purpose of both actions. It is `failure-report-` and the Unix seconds of the
+`state_since` of the task, so `failure-report-<epoch>`. The key of an action holds the task, the attempt, the
+type and the purpose, so one report is written for each waiting period. `IssueTasksAsync` builds the same key to set
+`FailureReported`, from the same `FailureReport.PurposeFor`, so the two sides cannot drift. The attempt alone would not be
+enough, because it rises only when a worker claims the task. A task that a closed dependency parked, that `cade retry`
+queued again and that the merge observer parked again has the same attempt both times, and only `state_since` tells the
+two periods apart.
+
+The comment has these parts in this order. A part that has nothing to show is left out.
+
+| Part | Content |
+|---|---|
+| Opening | `CADE stopped working on this task and needs you.` |
+| Reason | the status reason of the task inside a fenced block, or `no reason was recorded` |
+| `### Checks that failed` | for each failed rung of the latest report the line `<rung>, <summary>` and its details inside a fenced block |
+| `### Reviewer` | when the latest verdict requests changes, its reasons as `- <reason>` lines inside a fenced block |
+| `Runs of this attempt` | the run ids, each in inline code. A run id is lowercase words joined by `-`, so it needs no fence |
+| Closing | `Reply /retry and a hint to start a new attempt with the hint added to the task, or close the issue to stop.` |
+
+The text of the reason, the details and the reasons of the reviewer comes from the task, the checks and a model, so it
+is untrusted. Each of them goes inside a block that `CommentText.Fenced` makes, whose fence is longer than any run of
+backticks in the text, so the text cannot close the block or start a mention outside it. Each of them is also cut to
+`FailureReport.MaxDetailBytes`, which is 8 KiB, with `CommentText.Cut`. When all parts together still exceed
+`CommentText.MaxBytes`, `FailureReport.For` halves that limit until they fit. The comment then stays under the limit that
+the comment handler enforces, see [Outbox](outbox.md#handlers). The evidence comes from the database, so the report costs
+no GitHub request.
+
+`RunResultCodec` reads the stored documents back through the same constructors that built them. A verdict goes through
+`ReviewVerdict.Create`, so a document that was edited by hand to request changes without a reason is refused with
+`InvalidInputException`, and so is a document that is not JSON or holds an unknown status.
+
+### Label repair
+
+The poller sets the labels right again from the state of the task, because labels are written by outbox actions and the
+owner can change them by hand. The poller reads only labels it already has. The list of the pass holds the labels of each issue, and the list is read before the tasks, so a repair can
+only follow a newer state than the labels. The repair applies to a task that is not closed, whose issue is in the list and
+whose state is settled. A task in a leased state or in `delivering` is skipped, because the pipeline is about to change
+its labels itself.
+
+| State of the task | Labels of the issue | Action | Purpose |
+|---|---|---|---|
+| `awaiting_answer` or `awaiting_decision` | lacks `agent:awaiting-owner` | `add_labels` | `restore-<epoch>` |
+| `needs_human` with its failure report | lacks `agent:awaiting-owner` | `add_labels` | `restore-<epoch>` |
+| `needs_human` without its failure report | any | none, because the report adds the label | |
+| `queued` or `delivered` | carries `agent:awaiting-owner` | `remove_labels` | `clear-<epoch>` |
+| any settled state | carries `agent:needs-spec` | `remove_labels` | `clear-needs-spec` |
+
+`<epoch>` is the `state_since` of the task in Unix seconds, from `LabelRepair.Purpose`. A task gets at most one action from
+the first four rows and a second one from the last row, and both go in one call of `IOutboxStore.EnqueueForTaskAsync` with
+the state and the attempt that the pass read, so the call writes nothing for a task that has moved on. The key holds the epoch, so a repair runs at most once for each waiting period. When the owner removes the
+label again in the same period, the poller does not restore it again. An add or a remove that repeats a pending one
+changes nothing on GitHub. The `delivered` row removes the label from the issue only. The pull request of a delivered task
+carries it, see below. `agent:needs-spec` has no epoch, because no state brings it back, so the key holds the attempt and
+the purpose only.
+
+The labels `agent:routine` and `agent:needs-decision` are not repaired, because only the gate result of an attempt knows
+which one applies.
+
+#### Pull request repair
+
+The merge observer does the same for `agent:awaiting-owner` on an open pull request, see
+[Worker](worker.md#merge-observer). It reads the labels from the `PullRequest` that `GetPullRequestStateAsync` fetches
+anyway, and the state from the open delivery. The pull request of a `delivered` task gets the label back with the purpose
+`restore-pr-<epoch>`. The pull request of a task in any other settled state loses it with the purpose `clear-pr-<epoch>`,
+for example after `/fix` queued the task again. The target is the pull request number, because GitHub adds labels to a
+pull request through the issues API.
+
 ### Request budget
 
 A pass sends one list request for each configured repository, with one request for each page of 100 issues. It sends one
@@ -207,11 +305,14 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | The issue is edited into a ready task | The next pass queues it and writes the removal of `agent:needs-spec` |
 | The issue is closed while its task runs | The task keeps its state, and a later pass closes it |
 | The worker stops during a pass | The pass ends at once. Each queue call and each outbox write is one transaction and a repeated outbox key is ignored, so a later pass repeats the work of an issue that has no task and nothing twice |
-| The worker stops after a task was queued and before `agent:needs-spec` was removed | The label stays on an issue that has a task, because a later pass skips an issue that has a task. Nothing in this commit repairs it |
+| The worker stops after a task was queued and before `agent:needs-spec` was removed | The label stays on an issue that has a task, because a later pass skips an issue that has a task. The repair of the next pass removes it, see [Label repair](#label-repair) |
+| A task goes to `needs_human` | The next pass writes the failure report and the label once for that waiting period |
+| The stored evidence of the attempt cannot be read, for example a verdict that requests changes without a reason | The report of that task fails with `InvalidInputException`, which is logged as a failure of the issue. The task has no report until the document is repaired, and the next pass tries again. The other tasks are not affected |
+| The owner removes `agent:awaiting-owner` from an issue that waits | The next pass restores it once for that waiting period |
 
 ## Tests
 
-`IssuePollerTests` needs `cade-postgres` and carries the Postgres trait. `ReadinessCommentTests` and
+`IssuePollerTests` needs `cade-postgres` and carries the Postgres trait. `ReadinessCommentTests`, `FailureReportTests` and
 `IntakeOptionsTests` need nothing. `IssuePollerTests` runs the poller on the services of `PipelineFixture`, with a
 `FakeRepositoryHost`. [Testing](testing.md) says how to run them.
 
@@ -223,7 +324,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | `Pull_request_with_the_label_gives_no_task` | a pull request with the label gives no task, no `issues` row and no action |
 | `Unready_issue_gets_one_comment_and_the_label` | one comment with the problem inside a fence and one label action, and a second pass adds none |
 | `Edited_issue_with_other_problems_is_reported_again` | other problems give a second comment |
-| `Edited_ready_issue_becomes_a_task_and_loses_the_label` | the edit gives the task and one `remove_labels` of `agent:needs-spec` |
+| `Edited_ready_issue_becomes_a_task_and_loses_the_label` | the edit gives the task and one `remove_labels` of `agent:needs-spec` under the purpose `ready`, and the repair of the next pass adds one under `clear-needs-spec` and no more |
 | `Unknown_dependency_is_reported_as_a_problem` | `- #9` without a task 9 names `sample-issue-9` in the comment |
 | `Feature_without_a_spec_is_reported_as_a_problem` | a feature that depends on no spec task is not ready |
 | `Repository_without_a_project_gets_one_comment` | the text of `ReadinessComment.NoProject` once, and no task |
@@ -238,6 +339,19 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | `Reopened_issue_of_a_closed_task_gives_no_new_task` | the closed task stays the only task |
 | `Failing_repository_does_not_stop_the_others` | a repository whose list throws is skipped and the next one is ingested |
 | `Owner_is_read_once_per_process` | two passes call `GetTokenUserAsync` once |
+| `Needs_human_task_gets_one_failure_report_per_attempt` | two passes write one comment with the key of the attempt and the epoch, and a second failure at attempt 2 writes a second one |
+| `Failure_report_follows_a_closed_dependency` | a task in `needs_human` at attempt 0 with no run gets its report with the reason |
+| `Failure_report_carries_the_evidence_of_the_attempt` | a failed rung and the run id of the attempt appear in the comment |
+| `Failure_report_is_written_even_when_the_issue_is_not_listed` | the report does not need the issue in the list |
+| `Failure_report_with_unreadable_evidence_does_not_stop_the_next_task` | a tampered verdict fails one task and the next task is reported |
+| `Waiting_task_gets_its_label_back`, `Every_waiting_state_gets_its_label_back` | `awaiting_answer` and `awaiting_decision` get one `add_labels` with the key `restore-<epoch>` |
+| `Waiting_task_that_has_its_label_gets_no_action` | a waiting task whose issue carries the label gets no action |
+| `Needs_human_task_gets_the_label_back_after_its_report` | a task in `needs_human` gets no restore in the pass that writes its report, and one in the next pass |
+| `Task_that_does_not_wait_loses_the_label`, `Delivered_task_loses_the_issue_label` | `queued` and `delivered` tasks get one `remove_labels` with the key `clear-<epoch>` |
+| `Task_in_a_leased_state_or_delivering_is_not_repaired` | the five leased states and `delivering` get no repair, even when the issue carries both labels |
+| `Issue_with_a_task_loses_needs_spec` | one `remove_labels` of `agent:needs-spec` with the key `clear-needs-spec`, and a second pass adds none |
+| `Repair_runs_once_per_waiting_period` | two passes write one restore, and a new `state_since` writes a second |
+| `Repair_leaves_a_task_whose_issue_is_not_listed` | an issue without the label `agent` is not repaired |
 | `Comment_lists_every_problem_inside_a_fence` | the text of `ReadinessComment.For` |
 | `Purpose_depends_only_on_the_problems` | equal lists give equal purposes, different or reordered lists different ones, and each follows the task id rule |
 | `Poll_interval_must_be_at_least_30`, `Repository_must_be_owner_and_name`, `Repository_listed_twice_is_rejected` | the three checks of the table above, through the composed host with exit code 3 |

@@ -66,6 +66,10 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         "update tasks set status = @status, attempt = @attempt, max_attempt = 3, state_since = now() - interval '1 hour' where id = @id",
         new { id, status, attempt });
 
+    private async Task<string> ReportPurpose(long id) =>
+        FailureReport.PurposeFor(DateTimeOffset.FromUnixTimeSeconds(
+            await Scalar<long>("select floor(extract(epoch from state_since))::bigint from tasks where id = @id", new { id })));
+
     private Task SetPullRequest(long id, int number, string mergeState) => Execute(
         "update tasks set pull_request_number = @number, pull_request_url = @url, pushed_sha = @sha, merge_state = @mergeState where id = @id",
         new { id, number, url = $"https://example.invalid/pr/{number}", sha = Sha, mergeState });
@@ -540,10 +544,10 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         await Execute("update tasks set status_reason = 'checks failed' where id = @id", new { id = second });
         await Execute(
             "insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload) values (@id, 2, 1, 'post_comment', @key, '{}'::jsonb)",
-            new { id = second, key = OutboxKeys.For(second, 2, OutboxActionType.PostComment, "failure-report") });
+            new { id = second, key = OutboxKeys.For(second, 2, OutboxActionType.PostComment, await ReportPurpose(second)) });
         await Execute(
             "insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload) values (@id, 1, 1, 'post_comment', @key, '{}'::jsonb)",
-            new { id = first, key = OutboxKeys.For(first, 2, OutboxActionType.PostComment, "failure-report") });
+            new { id = first, key = OutboxKeys.For(first, 2, OutboxActionType.PostComment, await ReportPurpose(first)) });
 
         var tasks = await _queue.IssueTasksAsync(Repository, Ct);
 
@@ -565,7 +569,22 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         await SetState(id, "needs_human", attempt: 2);
         await Execute(
             "insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload) values (@id, 1, 1, 'post_comment', @key, '{}'::jsonb)",
-            new { id, key = OutboxKeys.For(id, 1, OutboxActionType.PostComment, "failure-report") });
+            new { id, key = OutboxKeys.For(id, 1, OutboxActionType.PostComment, await ReportPurpose(id)) });
+
+        var tasks = await _queue.IssueTasksAsync(Repository, Ct);
+
+        Assert.False(tasks.Single().FailureReported);
+    }
+
+    [Fact]
+    public async Task Failure_report_of_an_earlier_waiting_period_does_not_count()
+    {
+        var id = await AddIssueTask(5);
+        await SetState(id, "needs_human", attempt: 2);
+        await Execute(
+            "insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload) values (@id, 2, 1, 'post_comment', @key, '{}'::jsonb)",
+            new { id, key = OutboxKeys.For(id, 2, OutboxActionType.PostComment, await ReportPurpose(id)) });
+        await Execute("update tasks set state_since = state_since + interval '10 minutes' where id = @id", new { id });
 
         var tasks = await _queue.IssueTasksAsync(Repository, Ct);
 

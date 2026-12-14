@@ -1,10 +1,14 @@
+using Cade.Application.Intake;
+using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Domain.Repositories;
+using Cade.Domain.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Queue;
 
-public sealed class MergeObserver(ITaskQueue queue, IRepositoryHost host, ISecretStore secrets, ILogger<MergeObserver> logger)
+public sealed class MergeObserver(
+    ITaskQueue queue, IOutboxStore outbox, IRepositoryHost host, ISecretStore secrets, ILogger<MergeObserver> logger)
 {
     public async Task<int> ObserveOnceAsync(CancellationToken ct)
     {
@@ -34,6 +38,7 @@ public sealed class MergeObserver(ITaskQueue queue, IRepositoryHost host, ISecre
                 var state = await host.GetPullRequestStateAsync(delivery.Repository, delivery.PullRequestNumber, loaded, ct);
                 if (state.Status == PullRequestStatus.Open)
                 {
+                    await RepairAwaitingLabelAsync(delivery, state, ct);
                     continue;
                 }
 
@@ -56,5 +61,36 @@ public sealed class MergeObserver(ITaskQueue queue, IRepositoryHost host, ISecre
         }
 
         return recorded;
+    }
+
+    // The labels come from the read above and the state from the delivery list, so the outbox call checks the state again
+    // under the row lock and writes nothing for a task that has moved on. The purpose holds the state_since of the state
+    // that was read, so a repair runs at most once per waiting period.
+    private async Task RepairAwaitingLabelAsync(OpenDelivery delivery, PullRequestState state, CancellationToken ct)
+    {
+        if (!LabelRepair.Applies(delivery.State))
+        {
+            return;
+        }
+
+        var carries = state.Labels.Contains(AgentLabels.AwaitingOwner);
+        var target = IssueTarget.Issue(delivery.PullRequestNumber);
+        NewOutboxAction? repair = (delivery.State, carries) switch
+        {
+            (TaskState.Delivered, false) => new NewOutboxAction(
+                OutboxActionType.AddLabels,
+                new AddLabelsPayload(delivery.Repository, target, [AgentLabels.AwaitingOwner]),
+                LabelRepair.Purpose("restore-pr", delivery.StateSince)),
+            (not TaskState.Delivered, true) => new NewOutboxAction(
+                OutboxActionType.RemoveLabels,
+                new RemoveLabelsPayload(delivery.Repository, target, [AgentLabels.AwaitingOwner]),
+                LabelRepair.Purpose("clear-pr", delivery.StateSince)),
+            _ => null,
+        };
+
+        if (repair is not null)
+        {
+            await outbox.EnqueueForTaskAsync(delivery.TaskId, delivery.Attempt, delivery.State, [repair], ct);
+        }
     }
 }

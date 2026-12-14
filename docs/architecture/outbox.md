@@ -81,7 +81,9 @@ exists. `OutboxAction` has `long? TaskId`, `int? Attempt` and `long? IssueId`. T
 | `EnqueueForTaskAsync(taskId, attempt, expected, actions, ct)` | the same for a task, outside a lease. It locks the `tasks` row, inserts nothing unless the task is in `expected` at `attempt`, and uses `OutboxKeys.For` |
 
 The issue poller calls `EnqueueForIssueAsync` for the comments and labels that belong to an issue without a task, see
-[Intake](intake.md). Both return how many rows they inserted. The second returns 0 when the task has moved on. The lock serializes writers,
+[Intake](intake.md). It calls `EnqueueForTaskAsync` for the failure report and the label repair of an issue task, see
+[Intake](intake.md#failure-reports), and the merge observer calls it for the label repair of a pull request, see
+[Worker](worker.md#merge-observer). Both return how many rows they inserted. The second returns 0 when the task has moved on. The lock serializes writers,
 so two writers for one task never take the same `seq`. A write outside a lease has no lease to order it, so the
 row lock does that work. Each action needs a purpose, and a missing or invalid one throws `ArgumentException` before any
 row is written.

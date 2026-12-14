@@ -1,3 +1,4 @@
+using Cade.Domain.Errors;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
@@ -60,5 +61,24 @@ public sealed class RunIdTests
         };
 
         Assert.Equal(7, ids.Select(id => id.Value).Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData("t1-20261212120000")]
+    [InlineData("t1-20261212120000-review-1")]
+    [InlineData("t1-20261212120000-verify-2")]
+    public void Parse_reads_a_run_id_back(string value)
+    {
+        Assert.Equal(value, RunId.Parse(value).Value);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("T1-20261212120000")]
+    [InlineData("t1 20261212120000")]
+    [InlineData("t1-`20261212120000`")]
+    public void Parse_refuses_text_that_is_not_a_run_id(string value)
+    {
+        Assert.Throws<InvalidInputException>(() => RunId.Parse(value));
     }
 }

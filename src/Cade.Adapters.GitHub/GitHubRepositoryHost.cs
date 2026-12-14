@@ -62,14 +62,15 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
     {
         var pullRequest = await ClientFor(secrets).PullRequest.Get(repository.Owner, repository.Name, number).WaitAsync(ct);
         var head = CommitId.Parse(pullRequest.Head.Sha);
+        var labels = (pullRequest.Labels ?? []).Select(label => label.Name).ToList();
         if (pullRequest.Merged)
         {
-            return new PullRequestState(PullRequestStatus.Merged, head, pullRequest.MergedAt);
+            return new PullRequestState(PullRequestStatus.Merged, head, pullRequest.MergedAt) { Labels = labels };
         }
 
         return pullRequest.State.Value == ItemState.Closed
-            ? new PullRequestState(PullRequestStatus.Closed, head, pullRequest.ClosedAt)
-            : new PullRequestState(PullRequestStatus.Open, head, null);
+            ? new PullRequestState(PullRequestStatus.Closed, head, pullRequest.ClosedAt) { Labels = labels }
+            : new PullRequestState(PullRequestStatus.Open, head, null) { Labels = labels };
     }
 
     public async Task<HostUser> GetTokenUserAsync(SecretSet secrets, CancellationToken ct)

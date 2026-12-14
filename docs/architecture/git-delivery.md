@@ -381,7 +381,8 @@ Each pull request call builds a new Octokit `GitHubClient` with the `cade` produ
 3. `UpdatePullRequestBodyAsync` calls `PullRequest.Update(owner, name, number, new PullRequestUpdate { Body = body })`.
 4. `GetPullRequestStateAsync` calls `PullRequest.Get(owner, name, number)`. It returns `PullRequestStatus.Merged` with
    `MergedAt` when GitHub reports the pull request as merged, `Closed` with `ClosedAt` when its state is closed without
-   a merge, and `Open` with no time otherwise. The head is the commit id of `Head.Sha`. The merge observer calls it, see
+   a merge, and `Open` with no time otherwise. The head is the commit id of `Head.Sha`. `PullRequestState.Labels` holds the
+   names of `PullRequest.Labels`, the empty list when GitHub sends none. The merge observer calls it, see
    [Worker](worker.md#merge-observer).
 
 `PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequestPublisher.cs` decides which of the calls to make. It
@@ -565,7 +566,7 @@ see [Testing](testing.md#support-classes).
 | `Pull_request_closed_without_merge_reads_as_closed` | a closed pull request that was not merged gives `Closed` and its close time |
 | `Open_pull_request_reads_as_open_with_no_change_time` | an open pull request gives `Open` and no time |
 
-`tests/Cade.Tests/Adapters/GitHub/GitHubIssueApiTests.cs` runs the nine issue members against a `StubGitHubServer` with the
+`tests/Cade.Tests/Adapters/GitHub/GitHubIssueApiTests.cs` runs the nine issue members and the labels of a pull request state against a `StubGitHubServer` with the
 fake token `test-github-token` and the repository `test/sample`.
 
 | Test | What it proves |
@@ -583,6 +584,8 @@ fake token `test-github-token` and the repository `test/sample`.
 | `Labels_are_added_in_one_request` | one `POST` with both label names |
 | `Removing_a_label_that_is_not_there_succeeds` | a 404 on the `DELETE` throws nothing |
 | `Open_pull_request_is_found_by_head` | the query holds `head=test:agent/t1`, `state=open` and `per_page=100`, and the number of the first result comes back |
+| `Pull_request_state_carries_its_labels` | `GET /repos/test/sample/pulls/9` with two labels gives both names in `PullRequestState.Labels` |
+| `Pull_request_state_without_labels_has_none` | a pull request answer without a `labels` key gives an empty list |
 | `Other_errors_escape` | a 500 on the list throws an `ApiException` |
 
 The calls that create and update a pull request and the one that finds it with a base branch have no automated test of their own. The choice among them is tested in

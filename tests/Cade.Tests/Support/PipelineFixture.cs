@@ -103,6 +103,12 @@ internal sealed class PipelineFixture : IAsyncDisposable
         return await connection.ExecuteScalarAsync<T>(sql, parameters);
     }
 
+    public async Task<IReadOnlyList<string>> Strings(string sql, object? parameters = null)
+    {
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        return [.. await connection.QueryAsync<string>(sql, parameters)];
+    }
+
     public async Task Execute(string sql, object? parameters = null)
     {
         await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);

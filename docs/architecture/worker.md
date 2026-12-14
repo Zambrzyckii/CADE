@@ -104,12 +104,28 @@ handlers allow, see [Outbox](outbox.md).
    and 3 and does not load the secrets.
 2. For each delivery it asks `IRepositoryHost.GetPullRequestStateAsync` for the state of the pull request. The GitHub
    adapter reads the pull request with Octokit. It returns `Merged` when GitHub says it is merged, `Closed` when it is
-   closed without a merge, and `Open` otherwise.
+   closed without a merge, and `Open` otherwise. The state also holds the names of the labels of the pull request, which
+   the same `PullRequest.Get` returns.
 3. For `Merged` and `Closed` it calls `ITaskQueue.RecordPullRequestStateAsync` and logs one line. For each dependent
-   that the close sent to `needs_human` it logs a line too. `Open` changes nothing, and the next pass asks again.
+   that the close sent to `needs_human` it logs a line too. `Open` does not change the merge state, and the next pass asks
+   again. It repairs the label `agent:awaiting-owner` of the open pull request, see below.
 4. It calls `ITaskQueue.ParkBlockedTasksAsync`, also when no delivery is open, and logs a line for every task that
    it moves to `needs_human` because a task it depends on has a pull request closed without merge. This catches a
    dependent that `cade retry` queued again or that was enqueued after the close was recorded.
+
+The repair of the label uses what the pass has already read. `OpenDeliveriesAsync` returns the state, the attempt and the
+`state_since` of each task, and the state of the pull request holds its labels. The observer skips a task in a leased state
+or in `delivering`, because the pipeline is about to change its labels itself. For any other state it compares the label
+with the task and writes one action through `IOutboxStore.EnqueueForTaskAsync` on the number of the pull request.
+
+| State of the task | Labels of the pull request | Action | Purpose |
+|---|---|---|---|
+| `delivered` | lacks `agent:awaiting-owner` | `add_labels` | `restore-pr-<epoch>` |
+| any other settled state, for example `queued` after `/fix` | carries `agent:awaiting-owner` | `remove_labels` | `clear-pr-<epoch>` |
+
+`<epoch>` is `state_since` in Unix seconds. The outbox call checks the state and the attempt again under the lock of the
+task row, so a repair never follows a state the task has left, and the key holds the epoch, so it runs at most once for
+each waiting period. The gate labels are not repaired, see [Intake](intake.md#label-repair).
 
 The pass returns the number of deliveries recorded as merged or closed. A pull request that is reopened after its close
 was recorded is not observed again, because only tasks whose `merge_state` is `open` are read. A failure for one delivery, such as a network
@@ -216,6 +232,11 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Two_slots_deliver_two_tasks_of_one_repository` | with two slots, two tasks of one repository are both delivered and the remote has both branches |
 | `Observer_records_every_finished_pull_request` | with two merged or closed pull requests and one open one, the pass returns 2 and the open one stays `open` |
 | `Failure_for_one_delivery_does_not_stop_the_others` | a failing read for one delivery leaves it `open`, records the other, and logs a warning that names the task and shows the token as `***` |
+| `Delivered_pull_request_gets_the_awaiting_label_back` | an open pull request of a `delivered` task without the label gets one `add_labels` with the key `restore-pr-<epoch>`, and a second pass adds none |
+| `Delivered_pull_request_with_the_label_gets_no_action` | a delivered task whose pull request carries the label gets no action |
+| `Pull_request_of_a_task_that_does_not_wait_loses_the_label` | a `queued` task whose open pull request carries the label gets one `remove_labels` with the key `clear-pr-<epoch>` |
+| `Pull_request_of_a_task_in_a_leased_state_or_delivering_is_left_alone` | the five leased states and `delivering` get no action |
+| `Restore_follows_a_new_waiting_period` | a new `state_since` gives a second restore |
 
 `WorkerHostTests` builds a host on the services of `PipelineFixture` and adds `AddCadeQueue`, `AddWorkerLoops` and
 `AddMirrorLock` through its configure hook, with a configuration that lists no intake repository. No test calls `RemoveAllAsync` of `DockerSandboxRuntime`, because it would

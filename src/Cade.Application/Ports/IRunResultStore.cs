@@ -1,3 +1,4 @@
+using Cade.Application.Intake;
 using Cade.Application.Verification;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
@@ -13,4 +14,9 @@ public interface IRunResultStore
 
     // Sets result.verdict, result.commit and result.recordedAt (the database's now()) of the review run. Same error.
     Task SaveVerdictAsync(RunId run, CommitId commit, ReviewVerdict verdict, CancellationToken ct);
+
+    // The runs of the task's attempt by start time, and the latest verification report, verdict and question that any of
+    // them holds. A task or an attempt without runs gives empty evidence. A stored document that no longer passes the
+    // domain's checks throws InvalidInputException.
+    Task<AttemptEvidence> ReadAttemptAsync(long taskId, int attempt, CancellationToken ct);
 }

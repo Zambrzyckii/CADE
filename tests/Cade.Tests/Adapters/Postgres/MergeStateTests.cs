@@ -264,4 +264,21 @@ public sealed class MergeStateTests : IAsyncLifetime
         Assert.Equal(11, delivery.PullRequestNumber);
         Assert.Equal(PushedSha, delivery.PushedCommit.Value);
     }
+
+    [Fact]
+    public async Task Open_deliveries_carry_the_state_the_attempt_and_the_state_since()
+    {
+        var id = await DeliveredAsync("task-open", 11);
+        await using (var connection = await _database.DataSource.OpenConnectionAsync(Ct))
+        {
+            await connection.ExecuteAsync(
+                "update tasks set status = 'queued', attempt = 2, state_since = '2026-12-14 10:00:00+00' where id = @id", new { id });
+        }
+
+        var delivery = Assert.Single(await _queue.OpenDeliveriesAsync(Ct));
+
+        Assert.Equal(TaskState.Queued, delivery.State);
+        Assert.Equal(2, delivery.Attempt);
+        Assert.Equal(new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero), delivery.StateSince);
+    }
 }

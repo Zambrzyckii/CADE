@@ -34,6 +34,10 @@ for example `t1-20261212120000-verify-2`. The sequence starts at 1 and a smaller
 `ArgumentOutOfRangeException`. A verifier run has an id for its network, its containers, its checkout and its run
 directory, and no row in `runs` and no record. See [Verification ladder](verification-ladder.md#verifier-runs).
 
+`RunId.Parse(value)` reads an id back from text, for the run ids that `runs.id` and the stored verification report hold. It
+accepts the same text as `TaskId.Parse`, lowercase words and digits joined by `-`, and throws `InvalidInputException`
+for anything else. It does not check that the text has the shape of an id that the methods above build.
+
 ### Task file
 
 `TaskFile.Read(path)` in `src/Cade.Worker/CommandLine/TaskFile.cs` reads a task and returns a `TaskSpec` with `Id`,
@@ -371,6 +375,8 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Implement_run_id_keeps_its_format` | an implement run id has no suffix and sequence 2 throws `ArgumentOutOfRangeException` |
 | `Review_and_fix_run_ids_carry_kind_and_sequence` | the ids end in `-review-1` and `-fix-2`, and a sequence below 1 throws |
 | `Runs_of_one_attempt_differ_under_a_fixed_clock` | seven runs of one attempt at one instant give seven distinct ids |
+| `Parse_reads_a_run_id_back` | an implement, a review and a verifier run id come back unchanged from `RunId.Parse` |
+| `Parse_refuses_text_that_is_not_a_run_id` | an empty text, a capital letter, a space and a backtick throw `InvalidInputException` |
 | `Verifier_run_id_carries_its_sequence` | sequence 2 gives `t1-20261212120000-verify-2` and sequence 0 throws `ArgumentOutOfRangeException` |
 | `Success_and_retention_are_opposite` | for each of the eight outcomes, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `KeepsWorkspace` is its opposite |
 | `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other seven outcomes |

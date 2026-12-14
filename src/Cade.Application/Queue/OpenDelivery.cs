@@ -3,4 +3,11 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Queue;
 
-public sealed record OpenDelivery(long TaskId, TaskId Task, RepositoryId Repository, int PullRequestNumber, CommitId PushedCommit);
+public sealed record OpenDelivery(long TaskId, TaskId Task, RepositoryId Repository, int PullRequestNumber, CommitId PushedCommit)
+{
+    public TaskState State { get; init; }
+
+    public int Attempt { get; init; }
+
+    public DateTimeOffset StateSince { get; init; }
+}
