@@ -842,6 +842,40 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
+    public async Task Question_with_the_cade_marker_needs_a_human_instead_of_waiting()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("question-marker"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 11);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            "the agent's question could not be posted, it contains a CADE marker", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where result ? 'question'"));
+    }
+
+    [Fact]
+    public async Task Question_with_a_foreign_token_is_stored_and_posted_redacted()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("question-token"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 12);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.AwaitingAnswer, state);
+        const string redacted = "Is *** the right token?\nSecond line.";
+        Assert.Equal(redacted, await fixture.Scalar<string>("select result->>'question' from runs where kind = 'implement'"));
+        var comment = Assert.IsType<PostCommentPayload>((await fixture.ActionsAsync())[0].Payload);
+        Assert.Equal(QuestionComment.For(redacted), comment.Body);
+        Assert.DoesNotContain(ScriptedSandboxRuntime.ForeignToken, await fixture.Scalar<string>("select to_jsonb(r)::text from runs r"));
+        Assert.DoesNotContain(ScriptedSandboxRuntime.ForeignToken, await fixture.Scalar<string>("select payload::text from outbox_actions order by seq limit 1"));
+    }
+
+    [Fact]
     public async Task Failed_run_with_a_question_keeps_its_failure()
     {
         var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("failed-question"));

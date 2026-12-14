@@ -1,7 +1,3 @@
-using System.Globalization;
-using System.Text;
-using Cade.Application.Delivery;
-using Cade.Application.Intake;
 using Cade.Application.Ports;
 using Cade.Domain.Secrets;
 
@@ -14,23 +10,9 @@ public sealed class PostCommentHandler(IRepositoryHost host, IssueTargetResolver
     public async Task<OutboxResult> ExecuteAsync(OutboxAction action, SecretSet secrets, CancellationToken ct)
     {
         var payload = (PostCommentPayload)action.Payload;
-        var held = SecretScanPolicy.NeedlesFor(secrets)
-            .FirstOrDefault(needle => payload.Body.Contains(needle.Text, StringComparison.Ordinal));
-        if (held is not null)
+        if (CommentRules.Check(payload.Body, secrets) is { } refusal)
         {
-            throw new OutboxRefusedException($"Comment held back, it contains {held.Label}.");
-        }
-
-        var bytes = Encoding.UTF8.GetByteCount(payload.Body);
-        if (bytes > CommentText.MaxBytes)
-        {
-            throw new OutboxRefusedException(
-                $"Comment held back, it has {bytes.ToString(CultureInfo.InvariantCulture)} bytes.");
-        }
-
-        if (payload.Body.Contains(OutboxMarker.Prefix, StringComparison.Ordinal))
-        {
-            throw new OutboxRefusedException("Comment held back, it contains a CADE marker.");
+            throw new OutboxRefusedException(refusal.Message);
         }
 
         var number = await targets.NumberOfAsync(payload.Repository, payload.Target, secrets, ct);

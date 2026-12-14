@@ -211,7 +211,7 @@ Both label handlers throw `OutboxRefusedException` `The factory never adds or re
 outside `AgentLabels.Writable`, before they call GitHub. The payload codec refuses such a label on read, and the
 handlers hold the same rule for a payload that did not come through the codec.
 
-`PostCommentHandler` runs these checks in this order.
+`PostCommentHandler` calls `CommentRules.Check` (`src/Cade.Application/Outbox/CommentRules.cs`) for the first three checks, in this order. `ImplementStep` calls the same method on the question comment before a task waits for an answer, see [Task pipeline](task-pipeline.md#questions).
 
 1. A needle of `SecretScanPolicy.NeedlesFor(secrets)` found in the body throws `OutboxRefusedException` `Comment held back, it contains <label>.`
    The label is the secret key name or `sk-ant- pattern`, never a value.

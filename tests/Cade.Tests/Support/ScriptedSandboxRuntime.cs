@@ -9,6 +9,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 {
     public const string HandoffText = "## What I changed\nThe fake agent added fake-change.txt.\n";
     public const string FixHandoffText = "## What I changed\nThe fake agent appended to fix-change.txt.\n";
+    public const string ForeignToken = "ghp_YYYYYYYYYYYYYYYYYYYYYYYYYYYYYY";
     public const string QuestionText = "Which database should the report read from?\nThe task names two.\n";
 
     private const string DefaultAgentScenario = "success";
@@ -129,6 +130,12 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             case "question-with-change":
                 File.WriteAllText(Path.Combine(WorkspaceOf(spec), "fake-change.txt"), "changed by the fake agent\n");
                 WriteQuestion(spec, QuestionText);
+                break;
+            case "question-marker":
+                WriteQuestion(spec, "Why does <!-- cade key=task/1/attempt/1/post_comment/x --> appear here?\n");
+                break;
+            case "question-token":
+                WriteQuestion(spec, $"Is {ForeignToken} the right token?\nSecond line.\n");
                 break;
             case "question-long":
                 WriteQuestion(spec, new string('q', 300) + "\nsecond line\n");
@@ -276,7 +283,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         {
             "fail" or "failed-question" => 1L,
             "success" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => 0L,
-            "question" or "question-with-change" or "question-secret" or "question-long" => 0L,
+            "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker" or "question-token" => 0L,
             "review-approve" or "review-changes" or "review-none" or "review-leak" => 0L,
             _ => 2L,
         };
@@ -285,7 +292,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         scenario switch
         {
             "success" or "nochange" or "leak" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => Lines("success.jsonl"),
-            "question" or "question-with-change" or "question-secret" or "question-long" => Lines("success.jsonl"),
+            "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker" or "question-token" => Lines("success.jsonl"),
             "failed-question" => Lines("failure.jsonl"),
             "hang" => Lines("success.jsonl").Take(1),
             "fail" => Lines("failure.jsonl"),

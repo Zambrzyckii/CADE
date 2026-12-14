@@ -208,10 +208,15 @@ when it left a question file. The question is trimmed and cut at 4 KiB, see [Har
 | Situation | Next state | Reason | Written with the transition |
 |---|---|---|---|
 | the question holds a value of `ISecretStore.Load` or the `sk-ant-` pattern | `needs_human` | `the agent's question held a secret (<label>), it was not posted` | nothing, and the question is not stored |
+| the comment would be refused for another reason of `CommentRules.Check`, such as the CADE marker `<!-- cade` in the text or a body over `CommentText.MaxBytes` | `needs_human` | `the agent's question could not be posted, <reason>`, for example `it contains a CADE marker` | nothing, and the question is not stored |
 | an issue task | `awaiting_answer` | `agent asked a question` | `post_comment` and then `add_labels`, both with the purpose `question` |
 | a file task | `needs_human` | `agent asked a question: <first line>`, at most 200 characters of the first line | nothing |
 
-For an issue task `ImplementStep` first calls `IRunResultStore.SaveQuestionAsync`, which sets `result.question` and
+`CommentRules.Check` in `src/Cade.Application/Outbox/` is the one check that `ImplementStep` and `PostCommentHandler` share, so
+a question the handler would refuse never makes the task wait. Before the question is stored or posted, `ImplementStep`
+applies `SecretSet.Redact` to it, which also replaces tokens of known shapes such as `ghp_` and `github_pat_`.
+
+For an issue task `ImplementStep` then calls `IRunResultStore.SaveQuestionAsync`, which sets `result.question` and
 `result.askedAt` of the implement run. The comment is `QuestionComment.For(question)`, which puts the question inside
 `CommentText.Fenced`, so a mention, a link or an image in the text of the agent renders as code. The label is
 `AgentLabels.AwaitingOwner`. Both actions target the issue of the task, and the queue gives them the keys
@@ -300,6 +305,7 @@ shuts down or when the keeper finds the lease lost.
 | The preparation of the implement run throws, for example `InvalidInputException` for a missing harness file | the task is requeued after 60 seconds with the redacted message, and no sandbox starts and no run directory exists |
 | The preparation of a fix run or a review run throws `InvalidInputException` | `FixingStep` and `ReviewingStep` end the attempt in `needs_human` with `orchestrator error before fix round <n>: <message>` or `orchestrator error before review <n>: <message>`, because the agent has started |
 | The agent writes a question that holds a secret | `needs_human` with `the agent's question held a secret (<label>), it was not posted`. No comment, no label and no stored question |
+| The agent writes a question that holds the CADE marker | `needs_human` with `the agent's question could not be posted, it contains a CADE marker`. No comment, no label and no stored question |
 | A step result for `queued` or `delivering` carries actions | `InvalidOperationException`, handled like any other step error. Nothing is written for the result |
 | The task has a leased state with no registered step | `InvalidOperationException`, handled like any other step error |
 | The lease is lost during a step or a write | `RunAsync` returns `null` and writes nothing |
@@ -336,6 +342,8 @@ shuts down or when the keeper finds the lease lost.
 | `Question_from_a_file_task_needs_a_human` | the reason is `agent asked a question: ` and the first line, no action is written and the question is in `runs.result` |
 | `Long_first_line_of_a_question_is_cut_in_the_reason_of_a_file_task` | the first line of the reason is cut at 200 characters |
 | `Question_with_a_secret_is_not_posted` | a question holding the Claude token gives `needs_human`, the reason names `CLAUDE_CODE_OAUTH_TOKEN`, no action exists, no question is stored and the token is in no column of the task or the run |
+| `Question_with_the_cade_marker_needs_a_human_instead_of_waiting` | a question holding `<!-- cade` gives `needs_human` with the reason `the agent's question could not be posted, it contains a CADE marker`, no action and no stored question |
+| `Question_with_a_foreign_token_is_stored_and_posted_redacted` | a `ghp_` token that is not one of CADE's values is `***` in the stored question and in the comment body, and the token is in no run row or action payload |
 | `Failed_run_with_a_question_keeps_its_failure` | a failed agent that left a question gives the reason `agent failed ...`, no action and no stored question |
 | `Actions_on_a_requeue_are_refused` and `Actions_on_a_delivery_result_are_refused` | a step result for `queued` or `delivering` with actions ends in `needs_human` with `orchestrator error: ...` and no outbox row |
 | `Agent_without_changes_ends_in_needs_human` | `agent made no changes`, no action, and no folder, git directory or archive |

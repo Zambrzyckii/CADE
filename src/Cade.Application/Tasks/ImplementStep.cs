@@ -1,4 +1,3 @@
-using Cade.Application.Delivery;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
@@ -34,13 +33,17 @@ public sealed class ImplementStep(RunService runs, IHandoffStore handoffs, IRunR
             return null;
         }
 
-        var held = SecretScanPolicy.NeedlesFor(secrets.Load())
-            .FirstOrDefault(needle => question.Contains(needle.Text, StringComparison.Ordinal));
-        if (held is not null)
+        var loaded = secrets.Load();
+        if (CommentRules.Check(QuestionComment.For(question), loaded) is { } refusal)
         {
-            return TaskStepResult.To(TaskState.NeedsHuman, $"the agent's question held a secret ({held.Label}), it was not posted");
+            return TaskStepResult.To(
+                TaskState.NeedsHuman,
+                refusal.Secret is { } held
+                    ? $"the agent's question held a secret ({held.Label}), it was not posted"
+                    : $"the agent's question could not be posted, {refusal.Reason}");
         }
 
+        question = loaded.Redact(question);
         await results.SaveQuestionAsync(report.Record.Identity.Run, question, ct);
         if (attempt.Task.Issue is not { } number)
         {

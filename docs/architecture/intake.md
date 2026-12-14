@@ -415,11 +415,14 @@ part in posting it. `ImplementStep` writes the comment and the label with the tr
 
 The fence is longer than any run of backticks in the question, so the text of the agent cannot close it, and GitHub shows
 no mention, link, image or issue reference inside it. The comment is checked like every comment that CADE posts, see
-[Outbox](outbox.md). A question that holds a secret never gets here, because `ImplementStep` stops the task in
-`needs_human` first. A question that holds the marker text of CADE is refused by the handler of the comment. The refusal fails the
-action for good and skips the pending label action of the attempt, but only a task in `delivering` moves to `needs_human`
-by that, so this task stays in `awaiting_answer`. The label repair then adds `agent:awaiting-owner`, and the owner sees
-the label and no question. The failure report does not cover that case, because the task is not in `needs_human`.
+[Outbox](outbox.md). `ImplementStep` runs the same `CommentRules.Check` as `PostCommentHandler` on the comment text
+before it lets the task wait. A question that would be refused there, because it holds a secret, the marker text of CADE
+or too many bytes, never reaches `awaiting_answer`. The task goes to `needs_human` with a reason that says the question
+could not be posted and why, and never holds the question text, so the failure report reaches the owner. A question that
+passes is stored and posted with `SecretSet.Redact` applied, so a token of a known shape that is not one of CADE's own
+values appears as `***`. A refusal that still happens at the outbox, for example after the secrets file changed, fails the
+action for good and skips the pending label action, but only a task in `delivering` moves to `needs_human` by that, so
+the task would stay in `awaiting_answer`.
 
 The owner replies with a plain comment on the issue. The pass that sees it applies it as an answer, see
 [Owner commands](#owner-commands). The appendix of the spec holds the question from `runs.result`, which
