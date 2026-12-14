@@ -1,3 +1,4 @@
+using Cade.Application.Intake;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Microsoft.Extensions.Logging;
@@ -106,4 +107,7 @@ internal static partial class Log
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Task {Task} closed with its issue {Issue} of {Repository}")]
     public static partial void IssueTaskClosed(ILogger logger, string task, int issue, RepositoryId repository);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Comment {Comment} applied as {Command} to task {Task}")]
+    public static partial void OwnerCommandApplied(ILogger logger, OwnerCommandKind command, string task, long comment);
 }

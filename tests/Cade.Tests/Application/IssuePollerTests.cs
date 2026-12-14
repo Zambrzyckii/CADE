@@ -657,6 +657,446 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.DoesNotContain("### Reviewer", comment.Body);
     }
 
+    private static readonly DateTimeOffset WaitingSince = DateTimeOffset.Parse(Since, System.Globalization.CultureInfo.InvariantCulture);
+    private static readonly HostUser OwnerUser = new(1, "owner");
+
+    private static IssueCommentSnapshot Comment(long id, string body, double minutesAfter = 5, HostUser? author = null) =>
+        new(id, author ?? OwnerUser, body, WaitingSince.AddMinutes(minutesAfter));
+
+    private async Task WaitingAsync(string status, int attempt = 1)
+    {
+        _fixture.Scenario.Host.AddIssue(Issue(5));
+        await EnqueueIssueTaskAsync(5);
+        await SetTaskAsync(status, attempt);
+    }
+
+    private async Task DeliveredAsync(int pullRequest = 7, string mergeState = "open")
+    {
+        await WaitingAsync("delivered");
+        await _fixture.Execute(
+            "update tasks set pull_request_number = @pullRequest, pull_request_url = @url, pushed_sha = @sha, merge_state = @mergeState where slug = 'sample-issue-5'",
+            new
+            {
+                pullRequest,
+                url = $"https://example.invalid/pr/{pullRequest}",
+                sha = "0123456789abcdef0123456789abcdef01234567",
+                mergeState,
+            });
+    }
+
+    private Task<IReadOnlyList<string>> CommandKeysAsync() =>
+        _fixture.Strings("select idempotency_key from outbox_actions where idempotency_key ~ '/(command|ignored)-' order by id");
+
+    private async Task<IReadOnlyList<StoredActionView>> CommandActionsAsync()
+    {
+        var all = await _fixture.ActionsAsync();
+        var keys = await _fixture.Strings("select idempotency_key from outbox_actions order by seq");
+        return [.. all.Zip(keys, (action, key) => new StoredActionView(key, action.Type, action.Payload))
+            .Where(action => action.Key.Contains("/command-", StringComparison.Ordinal) || action.Key.Contains("/ignored-", StringComparison.Ordinal))];
+    }
+
+    private sealed record StoredActionView(string Key, OutboxActionType Type, object Payload);
+
+    [Fact]
+    public async Task Owner_answer_requeues_with_the_question_and_answer()
+    {
+        await WaitingAsync("awaiting_answer");
+        await InsertRunAsync("sample-issue-5", "sample-issue-5-20261214090000", 1, """{"question":"Which API?"}""");
+        _fixture.Scenario.Host.AddComment(5, Comment(11, "  Use the new API.\n"));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(4, await _fixture.Scalar<int>("select max_attempt - attempt + 1 from tasks"));
+        Assert.EndsWith(
+            "\n## Question from the agent\n> Which API?\n\n## Answer from the owner (comment 11)\n> Use the new API.\n",
+            await _fixture.Scalar<string>("select spec from tasks"),
+            StringComparison.Ordinal);
+        Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from owner_commands where command = 'answer' and comment_id = 11"));
+        var id = await TaskIdAsync();
+        var actions = await CommandActionsAsync();
+        Assert.Equal(
+            [$"task/{id}/attempt/1/post_comment/command-11", $"task/{id}/attempt/1/remove_labels/command-11"],
+            actions.Select(action => action.Key).Order());
+        var removal = Assert.IsType<RemoveLabelsPayload>(actions.Single(action => action.Type == OutboxActionType.RemoveLabels).Payload);
+        Assert.Equal(IssueTarget.Issue(5), removal.Target);
+        Assert.Equal([AgentLabels.AwaitingOwner], removal.Labels);
+        var reply = Assert.IsType<PostCommentPayload>(actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
+        Assert.Equal(IssueTarget.Issue(5), reply.Target);
+        Assert.Equal(CommandReplies.AnswerTaken, reply.Body);
+    }
+
+    [Fact]
+    public async Task Answer_without_a_recorded_question_says_so()
+    {
+        await WaitingAsync("awaiting_answer");
+        _fixture.Scenario.Host.AddComment(5, Comment(11, "Use the new API."));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.EndsWith(
+            "\n## Question from the agent\n> The question was not recorded.\n\n## Answer from the owner (comment 11)\n> Use the new API.\n",
+            await _fixture.Scalar<string>("select spec from tasks"),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Comment_older_than_the_waiting_state_is_not_an_answer()
+    {
+        await WaitingAsync("awaiting_answer");
+        _fixture.Scenario.Host.AddComment(5, Comment(11, "Use the new API.", minutesAfter: -30));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("awaiting_answer", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from owner_commands"));
+        Assert.Empty(await CommandKeysAsync());
+        Assert.Equal(1, _fixture.Scenario.Host.Calls("ListCommentsAsync"));
+    }
+
+    [Fact]
+    public async Task Comment_created_at_the_state_change_is_not_an_answer()
+    {
+        await WaitingAsync("needs_human");
+        _fixture.Scenario.Host.AddComment(5, Comment(11, "/retry now", minutesAfter: 0));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("needs_human", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from owner_commands"));
+        Assert.Empty(await CommandKeysAsync());
+    }
+
+    [Fact]
+    public async Task Comments_are_listed_from_a_minute_before_the_waiting_state()
+    {
+        await WaitingAsync("awaiting_answer");
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal(WaitingSince.AddMinutes(-1), _fixture.Scenario.Host.LastCommentsSince);
+    }
+
+    [Fact]
+    public async Task Comment_by_another_user_is_ignored()
+    {
+        await WaitingAsync("awaiting_answer");
+        _fixture.Scenario.Host.AddComment(5, Comment(11, "Use the new API.", author: new HostUser(2, "owner")));
+        _fixture.Scenario.Host.AddComment(5, Comment(12, "/retry", author: new HostUser(2, "owner")));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("awaiting_answer", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from owner_commands"));
+        Assert.Empty(await CommandKeysAsync());
+    }
+
+    [Fact]
+    public async Task Comment_with_the_cade_marker_is_ignored()
+    {
+        await WaitingAsync("awaiting_answer");
+        _fixture.Scenario.Host.AddComment(5, Comment(11, "Use the new API.\n\n<!-- cade key=task/1/attempt/1/post_comment -->"));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("awaiting_answer", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from owner_commands"));
+        Assert.Empty(await CommandKeysAsync());
+    }
+
+    [Fact]
+    public async Task Retry_command_requeues_with_its_hint()
+    {
+        await WaitingAsync("needs_human");
+        _fixture.Scenario.Host.AddComment(5, Comment(12, "/retry use the new API"));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.EndsWith(
+            "\n## Retry hint from the owner (comment 12)\n> use the new API\n",
+            await _fixture.Scalar<string>("select spec from tasks"),
+            StringComparison.Ordinal);
+        Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from owner_commands where command = 'retry'"));
+        var actions = await CommandActionsAsync();
+        var reply = Assert.IsType<PostCommentPayload>(actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
+        Assert.Equal(CommandReplies.RetryTaken, reply.Body);
+        Assert.Equal(IssueTarget.Issue(5), reply.Target);
+        Assert.Contains(actions, action => action.Type == OutboxActionType.RemoveLabels && action.Key.EndsWith("/command-12", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Retry_without_a_hint_adds_nothing_to_the_spec()
+    {
+        await WaitingAsync("needs_human");
+        var before = await _fixture.Scalar<string>("select spec from tasks");
+        _fixture.Scenario.Host.AddComment(5, Comment(12, "/retry"));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(before, await _fixture.Scalar<string>("select spec from tasks"));
+    }
+
+    [Fact]
+    public async Task Fix_command_on_the_pull_request_requeues_a_delivered_task()
+    {
+        await DeliveredAsync(pullRequest: 7);
+        _fixture.Scenario.Host.AddComment(7, Comment(13, "/fix shorten it"));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.EndsWith(
+            "\n## Changes requested by the owner (comment 13)\n> shorten it\n",
+            await _fixture.Scalar<string>("select spec from tasks"),
+            StringComparison.Ordinal);
+        Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from owner_commands where command = 'fix'"));
+        var actions = await CommandActionsAsync();
+        var removal = Assert.IsType<RemoveLabelsPayload>(actions.Single(action => action.Type == OutboxActionType.RemoveLabels).Payload);
+        Assert.Equal(IssueTarget.Issue(7), removal.Target);
+        Assert.Equal([AgentLabels.AwaitingOwner], removal.Labels);
+        var reply = Assert.IsType<PostCommentPayload>(actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
+        Assert.Equal(IssueTarget.Issue(7), reply.Target);
+        Assert.Equal(CommandReplies.FixTaken, reply.Body);
+        Assert.Equal(1, _fixture.Scenario.Host.Calls("ListCommentsAsync"));
+    }
+
+    [Fact]
+    public async Task Fix_command_on_the_issue_gets_one_reply_and_changes_nothing()
+    {
+        await WaitingAsync("needs_human");
+        _fixture.Scenario.Host.AddComment(5, Comment(14, "/fix shorten it"));
+        var poller = PollerFor(Sample);
+
+        await poller.PollOnceAsync(Ct);
+        await poller.PollOnceAsync(Ct);
+
+        Assert.Equal("needs_human", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from owner_commands"));
+        var action = Assert.Single(await CommandActionsAsync());
+        var reply = Assert.IsType<PostCommentPayload>(action.Payload);
+        Assert.Equal(IssueTarget.Issue(5), reply.Target);
+        Assert.Equal(CommandReplies.Ignored("/fix works on CADE's pull request while it is open"), reply.Body);
+        Assert.EndsWith("/post_comment/ignored-14", action.Key, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Retry_on_the_pull_request_gets_one_reply_there()
+    {
+        await DeliveredAsync(pullRequest: 7);
+        _fixture.Scenario.Host.AddComment(7, Comment(15, "/retry"));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("delivered", await _fixture.Scalar<string>("select status from tasks"));
+        var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
+        Assert.Equal(IssueTarget.Issue(7), reply.Target);
+        Assert.Equal(CommandReplies.Ignored("/retry works on the issue of a task that needs you"), reply.Body);
+    }
+
+    [Fact]
+    public async Task Retry_while_waiting_for_an_answer_gets_one_reply()
+    {
+        await WaitingAsync("awaiting_answer");
+        _fixture.Scenario.Host.AddComment(5, Comment(16, "/retry"));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("awaiting_answer", await _fixture.Scalar<string>("select status from tasks"));
+        var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
+        Assert.Equal(CommandReplies.Ignored("/retry works on the issue of a task that needs you"), reply.Body);
+    }
+
+    [Fact]
+    public async Task Unknown_command_gets_one_reply()
+    {
+        await WaitingAsync("awaiting_answer");
+        _fixture.Scenario.Host.AddComment(5, Comment(17, "/merge now"));
+        var poller = PollerFor(Sample);
+
+        await poller.PollOnceAsync(Ct);
+        await poller.PollOnceAsync(Ct);
+
+        Assert.Equal("awaiting_answer", await _fixture.Scalar<string>("select status from tasks"));
+        var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
+        Assert.Equal(
+            CommandReplies.Ignored("/merge is not a command CADE knows, it knows /retry and /fix"), reply.Body);
+    }
+
+    [Fact]
+    public async Task Invalid_fix_gets_one_reply_on_the_pull_request()
+    {
+        await DeliveredAsync(pullRequest: 7);
+        _fixture.Scenario.Host.AddComment(7, Comment(18, "/fix"));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("delivered", await _fixture.Scalar<string>("select status from tasks"));
+        var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
+        Assert.Equal(IssueTarget.Issue(7), reply.Target);
+        Assert.Equal(CommandReplies.Ignored("/fix needs a description of the change"), reply.Body);
+    }
+
+    [Fact]
+    public async Task Plain_comment_on_a_failed_task_gets_no_reply()
+    {
+        await WaitingAsync("needs_human");
+        _fixture.Scenario.Host.AddComment(5, Comment(19, "Thanks, I will look at it."));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("needs_human", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Empty(await CommandKeysAsync());
+    }
+
+    [Fact]
+    public async Task Plain_comment_on_the_pull_request_gets_no_reply()
+    {
+        await DeliveredAsync(pullRequest: 7);
+        _fixture.Scenario.Host.AddComment(7, Comment(19, "Looks fine so far."));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("delivered", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Empty(await CommandKeysAsync());
+    }
+
+    [Fact]
+    public async Task Only_the_first_command_of_a_pass_acts()
+    {
+        await WaitingAsync("needs_human");
+        _fixture.Scenario.Host.AddComment(5, Comment(21, "/retry first hint", minutesAfter: 5));
+        _fixture.Scenario.Host.AddComment(5, Comment(22, "/retry second hint", minutesAfter: 6));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks"));
+        var spec = await _fixture.Scalar<string>("select spec from tasks");
+        Assert.Contains("first hint", spec, StringComparison.Ordinal);
+        Assert.DoesNotContain("second hint", spec, StringComparison.Ordinal);
+        Assert.Equal(21L, await _fixture.Scalar<long>("select comment_id from owner_commands"));
+        Assert.All(await CommandActionsAsync(), action => Assert.EndsWith("/command-21", action.Key, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Comments_are_taken_oldest_first()
+    {
+        await WaitingAsync("needs_human");
+        _fixture.Scenario.Host.AddComment(5, Comment(31, "/retry later hint", minutesAfter: 9));
+        _fixture.Scenario.Host.AddComment(5, Comment(30, "/retry earlier hint", minutesAfter: 2));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal(30L, await _fixture.Scalar<long>("select comment_id from owner_commands"));
+    }
+
+    [Fact]
+    public async Task Edited_comment_acts_once()
+    {
+        var host = _fixture.Scenario.Host;
+        await WaitingAsync("needs_human");
+        host.AddComment(5, Comment(12, "/retry use the new API"));
+        var poller = PollerFor(Sample);
+        await poller.PollOnceAsync(Ct);
+        var spec = await _fixture.Scalar<string>("select spec from tasks");
+        var actions = await CommandActionsAsync();
+
+        await SetTaskAsync("needs_human");
+        await poller.PollOnceAsync(Ct);
+
+        Assert.Equal("needs_human", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from owner_commands"));
+        Assert.Equal(spec, await _fixture.Scalar<string>("select spec from tasks"));
+        Assert.Equal(actions.Count, (await CommandActionsAsync()).Count);
+        Assert.Equal(2, host.Calls("ListCommentsAsync"));
+    }
+
+    [Fact]
+    public async Task Command_on_a_task_that_moved_on_gets_a_reply_with_its_state()
+    {
+        var host = _fixture.Scenario.Host;
+        await WaitingAsync("awaiting_answer");
+        host.AddComment(5, Comment(11, "Use the new API."));
+        host.BeforeListComments = () => _fixture.Execute("update tasks set status = 'queued', state_since = now()");
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from owner_commands"));
+        var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
+        Assert.Equal(CommandReplies.Ignored("the task is now queued"), reply.Body);
+    }
+
+    [Fact]
+    public async Task Command_on_a_task_that_started_another_attempt_is_not_applied()
+    {
+        var host = _fixture.Scenario.Host;
+        await WaitingAsync("needs_human");
+        host.AddComment(5, Comment(12, "/retry"));
+        host.BeforeListComments = () => _fixture.Execute("update tasks set attempt = attempt + 1");
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("needs_human", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from owner_commands"));
+        var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
+        Assert.Equal(CommandReplies.Ignored("the task is now needs_human"), reply.Body);
+    }
+
+    [Theory]
+    [InlineData("queued")]
+    [InlineData("awaiting_decision")]
+    [InlineData("delivering")]
+    [InlineData("closed")]
+    public async Task Task_that_does_not_listen_costs_no_comment_request(string status)
+    {
+        await WaitingAsync(status);
+        _fixture.Scenario.Host.AddComment(5, Comment(11, "/retry"));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal(0, _fixture.Scenario.Host.Calls("ListCommentsAsync"));
+        Assert.Empty(await CommandKeysAsync());
+    }
+
+    [Theory]
+    [InlineData("merged")]
+    [InlineData("closed")]
+    public async Task Delivered_task_with_a_finished_pull_request_is_not_listened_to(string mergeState)
+    {
+        await DeliveredAsync(pullRequest: 7, mergeState: mergeState);
+        _fixture.Scenario.Host.AddComment(7, Comment(13, "/fix shorten it"));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("delivered", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(0, _fixture.Scenario.Host.Calls("ListCommentsAsync"));
+        Assert.Empty(await CommandKeysAsync());
+    }
+
+    [Fact]
+    public async Task Failing_comment_list_does_not_stop_the_next_task()
+    {
+        var host = _fixture.Scenario.Host;
+        host.AddIssue(Issue(5));
+        host.AddIssue(Issue(6));
+        await EnqueueIssueTaskAsync(5);
+        await EnqueueIssueTaskAsync(6);
+        await _fixture.Execute(
+            "update tasks set status = 'awaiting_answer', attempt = 1, state_since = @since::timestamptz", new { since = Since });
+        host.AddComment(6, Comment(11, "Use the new API."));
+        var lists = 0;
+        host.BeforeListComments = () =>
+            lists++ == 0 ? Task.FromException(new InvalidOperationException("boom")) : Task.CompletedTask;
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal(1, host.Calls("ListCommentsAsync"));
+        Assert.Equal("awaiting_answer", await _fixture.Scalar<string>("select status from tasks where slug = 'sample-issue-5'"));
+        Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks where slug = 'sample-issue-6'"));
+    }
+
     private static IssueSnapshot Issue(
         int number,
         string title = Title,

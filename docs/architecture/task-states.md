@@ -91,30 +91,31 @@ Each state is left by the parts that the table names, see [Worker](worker.md).
 | any leased state | the reaper, when the lease has expired. It moves the task to `queued`, or to `needs_human` at the attempt limit |
 | `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action that fails for good moves it to `needs_human` |
 | `needs_human` | the command `cade retry`, which moves the task back to `queued` through `ITaskQueue.RetryAsync` |
+| `awaiting_answer`, `needs_human`, `delivered` | the issue poller of an issue task, which moves the task back to `queued` through `ITaskQueue.ApplyCommandAsync` when the owner answers, writes `/retry` or writes `/fix`, see [Intake](intake.md#owner-commands) |
 | `queued`, `awaiting_answer`, `awaiting_decision`, `delivered`, `needs_human` | the issue poller of an issue task, which moves the task to `closed` through `ITaskQueue.CloseAsync` when its issue is closed or gone, see [Intake](intake.md#closed-issues) |
 
 The queue can move a task out of `awaiting_answer`, `delivered` and `needs_human` with `ApplyCommandAsync` and out of
 `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` and `needs_human` with `CloseAsync`. The issue poller calls
-`CloseAsync`, and no loop of the worker calls `ApplyCommandAsync` at this commit. The issue poller and the merge observer
-also read the state of a task, but they move none. They write label and comment actions of the task through
+both. The issue poller and the merge observer also read the state of a task for their label repairs, and they move none
+by that. They write label and comment actions of the task through
 `IOutboxStore.EnqueueForTaskAsync`, which writes nothing for a task that is no longer in the state they read, see
-[Intake](intake.md#label-repair). So the operator moves a task out of
-`needs_human` with `cade retry`, the poller closes the task of a closed issue, and nothing else moves a task out of
-`awaiting_decision` and `delivered`. `VerifyingStep` and `ReviewingStep` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStep` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
+[Intake](intake.md#label-repair). So the owner moves a task out of `awaiting_answer`, `needs_human` and `delivered` with a
+comment that the poller applies, the operator moves a task out of `needs_human` with `cade retry`, the poller closes the
+task of a closed issue, and nothing else moves a task out of `awaiting_decision`. `VerifyingStep` and `ReviewingStep` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStep` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
 
 ### What part 3 drives
 
 Part 3 of the MVP uses these transitions. The table in `TaskTransitions` allows all of them. The rows marked as moved
-today have a mover in `ITaskQueue` at this commit. Only `cade retry` and the issue poller, through `CloseAsync`, call
-one of them yet. The queue methods in the other rows wait for the loop that reads the owner's comments.
+today have a mover at this commit. `cade retry` calls `RetryAsync`, and the issue poller calls `CloseAsync` and
+`ApplyCommandAsync`. The rows marked no wait for a step of the pipeline that does not write them yet.
 
 | Transition | Moved today |
 |---|---|
 | `running` to `awaiting_answer` | no |
-| `awaiting_answer` to `queued` | yes, by `ApplyCommandAsync` with an answer |
+| `awaiting_answer` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with an answer |
 | `gated` to `awaiting_decision` | no |
-| `needs_human` to `queued` | yes, by `cade retry` and by `ApplyCommandAsync` with a retry |
-| `delivered` to `queued` | yes, by `ApplyCommandAsync` with a fix |
+| `needs_human` to `queued` | yes, by `cade retry` and by the issue poller through `ApplyCommandAsync` with a retry |
+| `delivered` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with a fix |
 | `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` or `needs_human` to `closed` | yes, by `CloseAsync`, called by the issue poller |
 
 ### Task kinds

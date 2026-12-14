@@ -236,6 +236,37 @@ not ready gets a comment that lists the problems and the label `agent:needs-spec
 edit. The poller ignores issues and pull requests of other authors, whatever labels they carry. How it decides is in
 [Intake](../architecture/intake.md).
 
+## Answer, retry and ask for a fix
+
+The owner steers a task with comments. CADE reads them in the same minute pass as the issues. It acts only on comments
+that your own account wrote, and it ignores comments by other users and its own comments.
+
+| When | Where | Write | What CADE does |
+|---|---|---|---|
+| The task waits for an answer, in `awaiting_answer` | the issue | the answer as plain text | Starts a new attempt with the question and your answer added to the task |
+| The task stopped and needs you, in `needs_human` | the issue | `/retry` and an optional hint | Starts a new attempt with three more tries and the hint added to the task |
+| The pull request of the task is open | the pull request | `/fix` and what to change | Starts a fix round on the pull request, with your request added to the task |
+
+CADE answers a command with a short comment. A comment that CADE cannot use gets one reply that starts with `CADE ignored
+this comment,` and says why, for example that `/fix` works on the pull request and `/retry` works on the issue. Plain text
+in any other state gets no reply, so you can still talk on the issue.
+
+A few rules to know.
+
+- A comment counts only when you wrote it after the task entered its waiting state. An older comment, even one you edit
+  later, is never an answer or a command.
+- One comment acts once. When you write several commands before CADE reads them, only the oldest one that CADE can apply acts.
+- A command is at most 8 KiB. `/fix` needs a description.
+- CADE reads conversation comments only. Comments on a line of the diff and the text of a review are never read, so write
+  `/fix` in the conversation tab of the pull request.
+- CADE compares the time of your comment with the time that its own server set for the waiting state, so the server must
+  keep NTP time. When the server clock is ahead of GitHub's, an answer written within that lead is treated as older and
+  ignored. Write it again.
+
+When you close a pull request without merging it, the task stays `delivered` with the pull request closed. No command
+starts it again and CADE no longer reads its comments. Close the issue to end the task, and open a new issue with the
+spec written again to try once more.
+
 ## Run the worker
 
 The worker is one process that runs the queue slots, the reaper, the outbox loop and the merge observer until it is stopped, and the intake loop when a repository is configured, see

@@ -37,6 +37,10 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
 
     public bool IgnoreCreatorFilter { get; set; }
 
+    public DateTimeOffset? LastCommentsSince { get; private set; }
+
+    public Func<Task>? BeforeListComments { get; set; }
+
     public void SetState(int number, PullRequestState state) => _states[number] = state;
 
     public void FailStateReadFor(int number, string message) => _failures[number] = message;
@@ -138,16 +142,23 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
                 ? throw new InvalidOperationException(failure)
                 : _issues.TryGetValue(number, out var issue) ? WithLabels(issue) : null);
 
-    public Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(
-        RepositoryId repository, int number, DateTimeOffset since, SecretSet secrets, CancellationToken ct) =>
-        Enter(
+    public async Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(
+        RepositoryId repository, int number, DateTimeOffset since, SecretSet secrets, CancellationToken ct)
+    {
+        LastCommentsSince = since;
+        if (BeforeListComments is { } hook)
+        {
+            await hook();
+        }
+
+        return await Enter(
             nameof(ListCommentsAsync),
             repository,
             () => (IReadOnlyList<IssueCommentSnapshot>)CommentsOf(number)
-                .Where(comment => comment.CreatedAt >= since)
                 .OrderBy(comment => comment.CreatedAt)
                 .ThenBy(comment => comment.Id)
                 .ToList());
+    }
 
     public Task<long?> FindCommentAsync(RepositoryId repository, int number, string marker, SecretSet secrets, CancellationToken ct) =>
         Enter(

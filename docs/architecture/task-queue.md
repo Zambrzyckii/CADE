@@ -314,7 +314,8 @@ is left alone. A pull request that is reopened after its close was recorded is n
 `ApplyCommandAsync` applies one comment of the owner, already read as an `OwnerCommand` with the task, the attempt the
 owner saw, the GitHub comment id, the kind (`Answer`, `Retry` or `Fix`), the text and the time of the comment. The caller
 also gives the text to append to the spec and the outbox actions of the reply. Everything runs in one
-`NpgsqlTransaction`.
+`NpgsqlTransaction`. The issue poller calls it for each comment of the owner that acts, see
+[Intake](intake.md#owner-commands).
 
 ```mermaid
 flowchart TD

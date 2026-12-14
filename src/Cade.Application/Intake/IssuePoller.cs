@@ -25,6 +25,9 @@ public sealed class IssuePoller(
     private const string NoProjectPurpose = "no-project";
     private const string ReadyPurpose = "ready";
     private const string ClearNeedsSpecPurpose = "clear-needs-spec";
+    private const string QuestionNotRecorded = "The question was not recorded.";
+    private const string RetryWrongPlace = "/retry works on the issue of a task that needs you";
+    private const string FixWrongPlace = "/fix works on CADE's pull request while it is open";
 
     private HostUser? _owner;
 
@@ -114,6 +117,7 @@ public sealed class IssuePoller(
         var closed = await CloseTasksOfClosedIssuesAsync(repository, tasks, listed, loaded, ct);
         await ReportFailuresAsync(repository, tasks, loaded, ct);
         await RepairLabelsAsync(repository, tasks, listed, loaded, ct);
+        await ApplyCommentsAsync(repository, tasks, owner, loaded, ct);
         return new IntakeReport(issues, enqueued, notReady, closed);
     }
 
@@ -220,6 +224,136 @@ public sealed class IssuePoller(
 
         return actions;
     }
+
+    // The owner's comments on the tasks that listen, see ListeningNumber. A comment counts when the owner wrote it, it holds
+    // no CADE marker and it was created after the task entered its state. The list is read from a minute earlier, because
+    // the host filters on update time and the poller's clock may differ from the host's. The creation time decides.
+    private async Task ApplyCommentsAsync(
+        RepositoryId repository, IReadOnlyList<IssueTask> tasks, HostUser owner, SecretSet loaded, CancellationToken ct)
+    {
+        foreach (var task in tasks)
+        {
+            if (ListeningNumber(task) is not { } number)
+            {
+                continue;
+            }
+
+            await GuardedAsync(
+                repository,
+                task,
+                loaded,
+                async () =>
+                {
+                    var listed = await host.ListCommentsAsync(repository, number, task.StateSince.AddMinutes(-1), loaded, ct);
+                    var comments = listed
+                        .Where(comment => comment.Author.Id == owner.Id
+                            && !comment.Body.Contains(OutboxMarker.Prefix, StringComparison.Ordinal)
+                            && comment.CreatedAt > task.StateSince)
+                        .OrderBy(comment => comment.CreatedAt)
+                        .ThenBy(comment => comment.Id);
+                    foreach (var comment in comments)
+                    {
+                        if (await HandleCommentAsync(repository, task, number, comment, loaded, ct))
+                        {
+                            break;
+                        }
+                    }
+                },
+                ct);
+        }
+    }
+
+    private static int? ListeningNumber(IssueTask task) => task.State switch
+    {
+        TaskState.AwaitingAnswer or TaskState.NeedsHuman => task.Issue,
+        TaskState.Delivered when task.MergeState == PullRequestStatus.Open => task.PullRequestNumber,
+        _ => null,
+    };
+
+    // Returns true when the comment was applied, which ends the comments of the task for this pass.
+    private async Task<bool> HandleCommentAsync(
+        RepositoryId repository, IssueTask task, int number, IssueCommentSnapshot comment, SecretSet loaded, CancellationToken ct)
+    {
+        switch (CommentCommand.Parse(comment.Body))
+        {
+            case PlainComment { Text.Length: > 0 } plain when task.State == TaskState.AwaitingAnswer:
+                var evidence = await ReadEvidenceAsync(repository, task, loaded, ct);
+                return await ApplyAsync(
+                    repository, task, number, comment, OwnerCommandKind.Answer, plain.Text,
+                    SpecAppendix.ForAnswer(evidence.Question ?? QuestionNotRecorded, plain.Text, comment.Id),
+                    CommandReplies.AnswerTaken, ct);
+            case PlainComment:
+                return false;
+            case RetryCommand retry when task.State == TaskState.NeedsHuman:
+                return await ApplyAsync(
+                    repository, task, number, comment, OwnerCommandKind.Retry, retry.Hint,
+                    SpecAppendix.ForRetry(retry.Hint, comment.Id), CommandReplies.RetryTaken, ct);
+            case RetryCommand:
+                await IgnoreAsync(repository, task, number, comment, RetryWrongPlace, ct);
+                return false;
+            case FixCommand fix when task.State == TaskState.Delivered:
+                return await ApplyAsync(
+                    repository, task, number, comment, OwnerCommandKind.Fix, fix.Request,
+                    SpecAppendix.ForFix(fix.Request, comment.Id), CommandReplies.FixTaken, ct);
+            case FixCommand:
+                await IgnoreAsync(repository, task, number, comment, FixWrongPlace, ct);
+                return false;
+            case UnknownCommand unknown:
+                await IgnoreAsync(
+                    repository, task, number, comment, $"{unknown.Word} is not a command CADE knows, it knows /retry and /fix", ct);
+                return false;
+            case InvalidCommand invalid:
+                await IgnoreAsync(repository, task, number, comment, invalid.Reason, ct);
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    private async Task<bool> ApplyAsync(
+        RepositoryId repository, IssueTask task, int number, IssueCommentSnapshot comment, OwnerCommandKind kind,
+        string text, string appendix, string acknowledgement, CancellationToken ct)
+    {
+        var purpose = CommandPurpose("command", comment.Id);
+        var target = IssueTarget.Issue(number);
+        var outcome = await queue.ApplyCommandAsync(
+            new OwnerCommand(task.TaskId, task.Attempt, comment.Id, kind, text, comment.CreatedAt),
+            appendix,
+            [
+                new NewOutboxAction(
+                    OutboxActionType.RemoveLabels, new RemoveLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]), purpose),
+                new NewOutboxAction(
+                    OutboxActionType.PostComment, new PostCommentPayload(repository, target, acknowledgement), purpose),
+            ],
+            ct);
+
+        switch (outcome.Status)
+        {
+            case CommandStatus.Applied:
+                Log.OwnerCommandApplied(logger, kind, task.Slug.Value, comment.Id);
+                return true;
+            case CommandStatus.NotApplicable:
+                await IgnoreAsync(repository, task, number, comment, $"the task is now {StateName(outcome.State)}", ct);
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    private async Task IgnoreAsync(
+        RepositoryId repository, IssueTask task, int number, IssueCommentSnapshot comment, string reason, CancellationToken ct)
+    {
+        await outbox.EnqueueForIssueAsync(
+            task.IssueRow,
+            [Comment(repository, number, CommandReplies.Ignored(reason), CommandPurpose("ignored", comment.Id))],
+            ct);
+    }
+
+    private static string CommandPurpose(string prefix, long commentId) =>
+        string.Create(CultureInfo.InvariantCulture, $"{prefix}-{commentId}");
+
+    private static string StateName(TaskState state) =>
+        string.Concat(state.ToString().Select((c, i) => i > 0 && char.IsUpper(c) ? $"_{char.ToLowerInvariant(c)}" : char.ToLowerInvariant(c).ToString()));
 
     private async Task GuardedAsync(RepositoryId repository, IssueTask task, SecretSet loaded, Func<Task> step, CancellationToken ct)
     {

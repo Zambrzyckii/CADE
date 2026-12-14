@@ -7,7 +7,8 @@ the label `agent`. `IssuePoller` in `src/Cade.Application/Intake/` reads those i
 and queues it, so the second way in needs no task file. An issue that is not ready gets one comment that lists what is
 missing, and the label `agent:needs-spec`. A task whose issue was closed is closed too. A task that stopped in `needs_human` gets one failure report on its issue, and
 the labels `agent:awaiting-owner` and `agent:needs-spec` are set right again when they drifted from the state of the task.
-`IntakeService` in
+The same pass reads the owner's comments on waiting issues and on open pull requests of CADE and applies each as a
+command, an answer, `/retry` or `/fix`, see [Owner commands](#owner-commands). `IntakeService` in
 `src/Cade.Worker/Hosting/` calls the poller once a minute. The service exists only when a repository is configured, so a
 worker without intake sends GitHub no intake request. Every write to GitHub is an outbox action, see [Outbox](outbox.md).
 The queue calls the poller makes are in [Task queue](task-queue.md), and the task rules are in
@@ -52,6 +53,12 @@ sequenceDiagram
         loop each settled task whose issue is listed
             P->>O: add_labels or remove_labels when the labels drifted
         end
+        loop each task in awaiting_answer or needs_human, and each delivered task with an open pull request
+            P->>G: list the comments of the issue or the pull request
+            P->>R: ReadAttemptAsync, for an answer
+            P->>Q: ApplyCommandAsync for the first owner comment that acts
+            P->>O: post_comment for a comment that is ignored
+        end
     end
 ```
 
@@ -79,11 +86,13 @@ For each repository the poller does these steps.
    [Failure reports](#failure-reports).
 5. For each task that is not closed, whose state is settled and whose issue is in the list, it compares the labels of the
    issue with the state and writes the repairs, see [Label repair](#label-repair).
+6. For each task that listens, it reads the comments and applies the first command of the owner, see
+   [Owner commands](#owner-commands).
 
-A failure for one issue, in the checks of an issue, in the closure check of a task, in the report of a task or in its
-label repair, is logged as
+A failure for one issue, in the checks of an issue, in the closure check of a task, in the report of a task, in its
+label repair or in the comments of its task, is logged as
 `Intake of issue <number> of <repository> failed` with the message redacted, and the pass goes on with the next issue.
-That issue counts in `Issues` and in no other count. The report and the repair of a task change no count. A failure of the list itself is logged as
+That issue counts in `Issues` and in no other count. The report, the repair and the comments of a task change no count. A failure of the list itself is logged as
 `Intake of <repository> failed`, and the pass goes on with the next repository. A stop ends the pass and is not logged.
 
 ### Who counts as the owner
@@ -260,23 +269,150 @@ anyway, and the state from the open delivery. The pull request of a `delivered` 
 for example after `/fix` queued the task again. The target is the pull request number, because GitHub adds labels to a
 pull request through the issues API.
 
+### Owner commands
+
+The owner steers a task with comments. The poller reads them for each task that listens and applies at most one command
+for a task in a pass. A comment counts only when all of these hold.
+
+| Condition | Why |
+|---|---|
+| The author id equals the id of the owner | A comment by another user changes nothing, whatever its login. The owner is the user of CADE's own token, see [Who counts as the owner](#who-counts-as-the-owner) |
+| The body does not contain `OutboxMarker.Prefix` | CADE's own comments carry its marker, and the owner's token wrote them, so the author check alone would let CADE read itself |
+| `CreatedAt` is after the `state_since` of the task | A comment written before the task entered its state is no answer to it, see [Why only comments after the state began](#why-only-comments-after-the-state-began) |
+
+`CommentCommand.Parse` reads the body. The first word of the trimmed body decides, and the first word ends at the first
+white space.
+
+| Body | Result |
+|---|---|
+| Over 8 KiB in UTF-8, `CommentCommand.MaxTextBytes` | `InvalidCommand` with `the comment is over 8 KiB`. The check comes first, so it holds for plain text too |
+| First word `/retry` | `RetryCommand` with the rest of the body, trimmed, which may be empty |
+| First word `/fix` and a rest | `FixCommand` with the rest, trimmed |
+| First word `/fix` and no rest | `InvalidCommand` with `/fix needs a description of the change` |
+| Any other first word that starts with `/`, such as `/merge` or `/retrying` | `UnknownCommand` with the word |
+| Anything else | `PlainComment` with the trimmed body |
+
+The words are matched exactly, so `/Retry` is unknown and `retry please` is plain text. A plain comment is never a
+command, so discussion cannot act.
+
+The state of the task decides where the poller listens and which command it takes.
+
+| State | Where it listens | Command it takes |
+|---|---|---|
+| `awaiting_answer` | the issue | a plain comment, as the answer |
+| `needs_human` | the issue | `/retry` |
+| `delivered` with `merge_state` open and a pull request number | the pull request | `/fix` |
+
+A task in any other state costs no comment request. That includes `awaiting_decision`, a `delivered` task whose pull
+request was merged or closed, and every leased state. For one task that listens the poller does these steps.
+
+1. It calls `IRepositoryHost.ListCommentsAsync` once with the time `state_since` minus one minute, and keeps the comments
+   that pass the three conditions above, oldest first, by creation time and then by id.
+2. For each comment it parses the body and takes the command that the table names for the state. A blank plain comment is
+   skipped.
+3. A command that the state takes goes to `ITaskQueue.ApplyCommandAsync`, see below. The first one that returns `Applied`
+   ends the comments of the task for this pass, because the task no longer listens. The queue records the comment id, so
+   a comment returns `AlreadyApplied` when it was used before, and the poller does nothing for it.
+4. Any other comment that parses to a command gets one reply, see [Replies](#replies). A plain comment in any state but
+   `awaiting_answer` gets nothing, unless it is over 8 KiB, which parses as invalid.
+
+`ApplyCommandAsync` gets the `OwnerCommand` with the task, the attempt of the pass, the comment id, the kind (`Answer`,
+`Retry` or `Fix`), the text and the creation time of the comment. It also gets the appendix for the spec and two actions
+that the queue writes in the same transaction as the move to `queued`.
+
+| Action | Payload | Purpose |
+|---|---|---|
+| `remove_labels` | `agent:awaiting-owner` on the issue, or on the pull request for `/fix` | `command-<comment id>` |
+| `post_comment` | the acknowledgement of the table below, on the place where the comment was written | `command-<comment id>` |
+
+The appendix is what `SpecAppendix` builds. Each part starts with a blank line and a `## ` heading, and every line of
+text that CADE did not write follows as `> ` and the line. A line of the question, the answer, the hint or the request
+therefore never starts with `## ` or `### `, and it cannot open a section of the task spec. `TaskSpec` reads the
+appended headings as unknown sections, so the kind, the parent and the dependencies of the task stay as they were. A
+line break of any style in the text becomes `\n`.
+
+| Command | Appendix |
+|---|---|
+| Answer | `## Question from the agent` with the quoted question, then `## Answer from the owner (comment <id>)` with the quoted answer |
+| Retry | `## Retry hint from the owner (comment <id>)` with the quoted hint, and nothing for an empty hint |
+| Fix | `## Changes requested by the owner (comment <id>)` with the quoted request |
+
+The question comes from `IRunResultStore.ReadAttemptAsync`, the latest question of the attempt. The poller reads it only
+when it is about to apply an answer. It uses the text `The question was not recorded.` when the attempt holds none, and
+also when the stored result cannot be read, which is logged like a failure of the report.
+
+A command applied through `ApplyCommandAsync` queues the task with three more attempts, the rule of `cade retry`, see
+[Task queue](task-queue.md#owner-commands).
+
+#### Replies
+
+`CommandReplies` holds the texts.
+
+| Case | Reply |
+|---|---|
+| Answer applied | `CADE started a new attempt with your answer added to the task.` |
+| Retry applied | `CADE started a new attempt.` |
+| Fix applied | `CADE started a fix round on this pull request.` |
+| Anything ignored | `CADE ignored this comment, ` and the reason |
+
+An ignored comment gets one `post_comment` on the place where it was written, written with
+`IOutboxStore.EnqueueForIssueAsync` for the `issues` row of the task under the purpose `ignored-<comment id>`. The key is
+fixed by the comment, so later passes add nothing and each comment is answered once.
+
+| Reason | When |
+|---|---|
+| `the task is now <state>` | `ApplyCommandAsync` returned `NotApplicable`, because the task moved on or began another attempt after the pass read it. The state is the name that the database uses, for example `needs_human` |
+| `<word> is not a command CADE knows, it knows /retry and /fix` | `UnknownCommand` |
+| the reason of the `InvalidCommand` | `/fix` without text, or a comment over 8 KiB |
+| `/retry works on the issue of a task that needs you` | `/retry` on a pull request, or on the issue of a task that waits for an answer |
+| `/fix works on CADE's pull request while it is open` | `/fix` on an issue |
+
+The word of an unknown command is the owner's own text and stands in the reply unfenced. It has no white space, and the
+owner wrote it.
+
+CADE reads conversation comments only, the comments of an issue and the comments in the conversation tab of a pull
+request. It never reads review comments on a line of the diff, and it never reads the body of a review.
+
+#### Why only comments after the state began
+
+A task waits for a new thing each time it enters `awaiting_answer`, `needs_human` or `delivered`. A comment from before
+that is an answer to something else, for example talk on the issue before the agent asked, or a `/retry` that was applied
+in an earlier period. The poller compares the creation time of the comment with `state_since`, which the queue sets with
+`now()` in every statement that moves the task. The comparison is strict, so a comment created at the moment of the change
+does not count.
+
+The host filters the list on the update time of a comment, not on its creation time. So a comment that was written long
+ago and edited just now comes back in the list, and the creation time decides. An edit never makes an old comment new.
+An edit of a comment that was applied returns the same comment id, which the queue refuses a second time, so a comment
+acts at most once.
+
+The one minute in the list request is a margin for the other direction. It lets the list include a comment that the host
+dated shortly before `state_since`. It does not change the creation check, which is exact. The two clocks that the check
+compares are the clock of the database server, which sets `state_since`, and the clock of GitHub, which dates the
+comment. A server clock ahead of GitHub's dates `state_since` too late, so an answer written within that lead after the
+state change has a creation time before `state_since`. The poller treats it as older and never applies it, and the owner
+has to write it again. So the server runs with NTP time.
+
 ### Request budget
 
 A pass sends one list request for each configured repository, with one request for each page of 100 issues. It sends one
-`GetIssueAsync` for each task that is not closed and whose issue is not in the list, and none when every such task is listed. A comment or a
-label that the outbox delivers costs the requests of its handler. The merge observer reads each open pull request on its
-own interval, see [Worker](worker.md#merge-observer). The requests per hour are
+`GetIssueAsync` for each task that is not closed and whose issue is not in the list, and none when every such task is
+listed. It sends one comment list for each task that listens, which covers the tasks in `awaiting_answer` or `needs_human`
+and the delivered tasks with an open pull request. A comment or a label that the outbox delivers costs the requests of its
+handler. The merge observer reads each open pull request on its own interval, see
+[Worker](worker.md#merge-observer). The requests per hour are
 
 ```text
-3600 / PollSeconds * (repositories + tasks whose issue is not listed)
+3600 / PollSeconds * (repositories + tasks whose issue is not listed + tasks that listen)
   + 3600 / MergePollSeconds * open pull requests
   + the outbox writes
 ```
 
-With the defaults of 60 seconds for both intervals, one repository, no unlisted task and 10 open pull requests, that is
-60 x 1 + 60 x 10 = 660 requests an hour, plus the outbox writes. A token of the owner is limited to 5000 requests an
-hour, so the budget holds with room. An open pull request costs 60 requests an hour, and a task whose issue lost its
-label costs 60 as well.
+With the defaults of 60 seconds for both intervals, one repository, 10 waiting tasks, 10 open pull requests and no
+unlisted task, that is 60 x 21 + 60 x 10 = 1860 requests an hour, plus the outbox writes. A token of the owner is limited
+to 5000 requests an hour, so the budget is under two fifths of it. An open pull request costs 120 requests an hour, 60
+for its comments and 60 for the merge observer, and a waiting task costs 60. The budget holds below about 40 open pull
+requests or 80 waiting tasks. A task whose issue lost its label costs 60 as well.
 
 ## Configuration
 
@@ -314,12 +450,19 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | A task goes to `needs_human` | The next pass writes the failure report and the label once for that waiting period |
 | The stored evidence of the attempt cannot be read, for example a verdict that requests changes without a reason | The poller logs the `InvalidInputException` as a failure of the issue and writes the report from the status reason alone, without the evidence. The label is set as for any report. Another failure, such as a lost connection, fails the step for that task and the next pass tries again |
 | The owner removes `agent:awaiting-owner` from an issue that waits | The next pass restores it once for that waiting period |
+| The comments of one task cannot be read, for example GitHub answers 403 | The poller logs `Intake of issue <number> of <repository> failed` with the redacted message and goes on with the next task. The next pass tries again |
+| The owner writes a command and the task moved on before it was applied | `ApplyCommandAsync` returns `NotApplicable`, nothing is written for the command, and the comment gets one reply that names the state |
+| The owner writes two commands before a pass | The first one acts. The second one is not read in that pass, and the next pass sees a task that no longer listens |
+| The owner's answer is dated before the state change because the clocks differ | The comment is ignored and gets no reply. The owner writes it again |
+| The worker stops after a command was applied and before its reply was delivered | The reply is an outbox action written in the transaction of the command, so the dispatcher sends it when the worker starts again |
 
 ## Tests
 
-`IssuePollerTests` needs `cade-postgres` and carries the Postgres trait. `ReadinessCommentTests`, `FailureReportTests` and
-`IntakeOptionsTests` need nothing. `IssuePollerTests` runs the poller on the services of `PipelineFixture`, with a
-`FakeRepositoryHost`. [Testing](testing.md) says how to run them.
+`IssuePollerTests` needs `cade-postgres` and carries the Postgres trait. `ReadinessCommentTests`, `FailureReportTests`,
+`CommentCommandTests`, `SpecAppendixTests` and `IntakeOptionsTests` need nothing. `IssuePollerTests` runs the poller on the
+services of `PipelineFixture`, with a `FakeRepositoryHost`. The fake returns every comment of an issue whatever the `since`
+of the request, as a host that filters on update time returns an old comment that was edited, so the poller's own check
+of the creation time is what the tests exercise. [Testing](testing.md) says how to run them.
 
 | Test | What it proves |
 |---|---|
@@ -357,6 +500,25 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | `Issue_with_a_task_loses_needs_spec` | one `remove_labels` of `agent:needs-spec` with the key `clear-needs-spec`, and a second pass adds none |
 | `Repair_runs_once_per_waiting_period` | two passes write one restore, and a new `state_since` writes a second |
 | `Repair_leaves_a_task_whose_issue_is_not_listed` | an issue without the label `agent` is not repaired |
+| `Owner_answer_requeues_with_the_question_and_answer` | an answer queues the task with three more attempts, ends the spec with the quoted question and answer, records the command and writes the `remove_labels` and `post_comment` actions under `command-<id>` |
+| `Answer_without_a_recorded_question_says_so` | the appendix holds `The question was not recorded.` |
+| `Comment_older_than_the_waiting_state_is_not_an_answer`, `Comment_created_at_the_state_change_is_not_an_answer` | a comment that the list returns although it was created before or at `state_since`, as an edited old comment is, changes nothing and gets no reply |
+| `Comments_are_listed_from_a_minute_before_the_waiting_state` | the `since` of the list is `state_since` minus one minute |
+| `Comment_by_another_user_is_ignored` | an author with another id and the owner's login changes nothing and gets no reply |
+| `Comment_with_the_cade_marker_is_ignored` | a comment of the owner's account that holds the marker changes nothing |
+| `Retry_command_requeues_with_its_hint`, `Retry_without_a_hint_adds_nothing_to_the_spec` | `/retry` queues a `needs_human` task and appends the hint, or nothing for an empty hint |
+| `Fix_command_on_the_pull_request_requeues_a_delivered_task` | `/fix` on the pull request queues the task, appends the request, and removes the label and replies on the pull request |
+| `Fix_command_on_the_issue_gets_one_reply_and_changes_nothing`, `Retry_on_the_pull_request_gets_one_reply_there`, `Retry_while_waiting_for_an_answer_gets_one_reply` | a command in the wrong place gets one reply with its reason, also after two passes |
+| `Unknown_command_gets_one_reply`, `Invalid_fix_gets_one_reply_on_the_pull_request` | the reply names the word or the invalid reason |
+| `Plain_comment_on_a_failed_task_gets_no_reply`, `Plain_comment_on_the_pull_request_gets_no_reply` | plain text outside `awaiting_answer` gets nothing |
+| `Only_the_first_command_of_a_pass_acts`, `Comments_are_taken_oldest_first` | the first comment by creation time acts and the second is neither applied nor answered |
+| `Edited_comment_acts_once` | the same comment id returned again after the task waits once more adds no row and no action |
+| `Command_on_a_task_that_moved_on_gets_a_reply_with_its_state`, `Command_on_a_task_that_started_another_attempt_is_not_applied` | a `NotApplicable` result gets the reply `the task is now <state>` and records nothing |
+| `Task_that_does_not_listen_costs_no_comment_request`, `Delivered_task_with_a_finished_pull_request_is_not_listened_to` | no comment list for `queued`, `awaiting_decision`, `delivering`, `closed` and for a delivered task whose pull request is merged or closed |
+| `Failing_comment_list_does_not_stop_the_next_task` | a failing list for one task still lets the next task apply its answer |
+| `Retry_takes_the_rest_as_its_hint`, `Fix_needs_a_request`, `Unknown_slash_word_is_unknown`, `Plain_text_is_plain`, `Similar_word_is_not_a_command`, `Text_over_8_KiB_is_invalid` | the grammar of `CommentCommand.Parse`, including the byte limit at its edge |
+| `Answer_quotes_question_and_answer`, `Empty_retry_hint_adds_nothing`, `Headings_name_the_comment` | the text of each `SpecAppendix` part |
+| `Quoted_heading_cannot_open_a_section`, `Retry_and_fix_text_cannot_open_a_section_either`, `Text_without_a_trailing_newline_still_starts_a_new_line` | text with `## Kind` or `### Depends on` lines leaves the parsed kind and dependencies of the spec unchanged, and each part starts on its own line |
 | `Comment_lists_every_problem_inside_a_fence` | the text of `ReadinessComment.For` |
 | `Purpose_depends_only_on_the_problems` | equal lists give equal purposes, different or reordered lists different ones, and each follows the task id rule |
 | `Poll_interval_must_be_at_least_30`, `Repository_must_be_owner_and_name`, `Repository_listed_twice_is_rejected` | the three checks of the table above, through the composed host with exit code 3 |
