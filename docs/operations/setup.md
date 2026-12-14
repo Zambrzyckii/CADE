@@ -22,7 +22,8 @@ CADE reads two secrets from `~/.config/cade/secrets.env` (or `$XDG_CONFIG_HOME/c
 1. Run `claude setup-token`. Store the token in the file as `CLAUDE_CODE_OAUTH_TOKEN=<token>`.
 2. Create a fine-grained personal access token on GitHub. Limit it to the repository `Zambrzyckii/Claushh` and
    set the permissions Contents and Pull requests to read and write. The expiry is your choice, 90 days is
-   suggested. Store the token in the same file as `CADE_GITHUB_TOKEN=<token>`.
+   suggested. Store the token in the same file as `CADE_GITHUB_TOKEN=<token>`. Intake also needs the permission Issues,
+   see [Enable intake for a repository](#enable-intake-for-a-repository).
 3. Restrict the file with `chmod 600 ~/.config/cade/secrets.env`.
 
 To create the file without a token passing through the shell, run `mkdir -p ~/.config/cade`, then
@@ -146,8 +147,9 @@ docker network rm cade-sandbox
 ## Task file
 
 A task is one markdown file, and its name without `.md` is the task id. The id is lowercase words joined by `-`. The
-first line is the title, which has 3 to 8 words, starts with an uppercase letter and has no period at the end. Five
-sections are read, and `## Goal`, `## Acceptance criteria` and `## Kind` are required.
+first line is the title, which has 3 to 8 words, starts with an uppercase letter, has no period at the end and holds no
+control or format characters, such as a tab or a zero-width space. Five sections are read, and `## Goal`,
+`## Acceptance criteria` and `## Kind` are required.
 
 ```markdown
 # Add a health check endpoint
@@ -170,15 +172,105 @@ add-monitoring-plan
 ```
 
 `## Kind` holds one of `spec`, `feature`, `fix` and `chore`. `## Parent` holds one task id and `## Depends on` holds one
-`- <task id>` line per dependency. A heading matches in any letter case and ignores spaces at its end. A task may not depend on itself, list a dependency twice, or depend on its parent.
+`- <task id>` line per dependency. A heading may start with `## ` or `### `, matches in any letter case and ignores
+spaces at its end. A section whose only content is `_No response_` counts as empty. An empty `## Parent` and an empty
+`## Depends on` mean none, and an empty `## Goal` or `## Acceptance criteria` is refused. A section may appear once. A
+task may not depend on itself, list a dependency twice, or depend on its parent. A task file refuses the issue
+references `#<number>`, which only the tasks that come from an issue use.
 `cade enqueue` checks these sections and stores them in the queue, see [Task queue](../architecture/task-queue.md#enqueue).
 A file that breaks a rule makes the command exit with 3 and print the rule, see
 [Run records](../architecture/run-records.md#task-file). A `feature` task lists its `spec` task under `## Depends on`,
 which is why the example above names `add-health-spec`.
 
+## Add the templates to a project
+
+`harness/templates/` holds an issue form and a pull request template for the repository that CADE works on. Copy both
+files byte for byte into `.github/` of that repository.
+
+| From | To |
+|---|---|
+| `harness/templates/ISSUE_TEMPLATE/cade-task.yml` | `.github/ISSUE_TEMPLATE/cade-task.yml` |
+| `harness/templates/pull_request_template.md` | `.github/pull_request_template.md` |
+
+Commit them on the default branch, because GitHub shows a template only from there. The form applies no label. Add the
+label `agent` to an issue yourself when the issue is ready. After a later change of a template in `harness/templates/`,
+copy the file again. To check a copy, compare it with the original.
+
+```bash
+diff harness/templates/ISSUE_TEMPLATE/cade-task.yml /path/to/project/.github/ISSUE_TEMPLATE/cade-task.yml
+diff harness/templates/pull_request_template.md /path/to/project/.github/pull_request_template.md
+```
+
+## Enable intake for a repository
+
+Intake lets the owner start a task by opening an issue. It is off until a repository is configured. The steps below
+turn it on for one repository, for example `Zambrzyckii/Claushh`.
+
+1. Give the token in `CADE_GITHUB_TOKEN` the permission Issues set to read and write, next to Contents and Pull
+   requests. Editing the permissions of a fine-grained token keeps its value, so the secrets file stays as it is. The
+   poller lists issues with the read permission, and the labels and comments that CADE writes need the write permission.
+2. Make sure the repository has a line in `harness/projects.json`, see [Harness](../architecture/harness.md#router). A
+   repository without one gets a comment on each issue and no task.
+3. Create the five labels in the repository. CADE adds and removes only the last four, and `agent` stays yours.
+
+   ```bash
+   gh label create agent --repo Zambrzyckii/Claushh --color 1d76db --description "CADE may start this issue"
+   gh label create agent:needs-spec --repo Zambrzyckii/Claushh --color fbca04 --description "Not ready for CADE yet, see its comment"
+   gh label create agent:routine --repo Zambrzyckii/Claushh --color 0e8a16 --description "CADE pull request, no gate rule fired"
+   gh label create agent:needs-decision --repo Zambrzyckii/Claushh --color d93f0b --description "CADE pull request or change that needs the owner's decision"
+   gh label create agent:awaiting-owner --repo Zambrzyckii/Claushh --color 5319e7 --description "Waits for the owner"
+   ```
+
+4. Name the repository in the environment of the worker, then start the worker as in the next section. The base branch is
+   `main` unless `Cade__Intake__Repositories__0__BaseBranch` says otherwise. Another repository takes the next index.
+
+   ```bash
+   export Cade__Intake__Repositories__0__Repository=Zambrzyckii/Claushh
+   ```
+
+5. Open an issue from the form that [Add the templates to a project](#add-the-templates-to-a-project) copied, and add the
+   label `agent` when it is ready.
+
+Within a minute the worker reads the issue. A ready issue becomes the task `<project>-issue-<number>`. An issue that is
+not ready gets a comment that lists the problems and the label `agent:needs-spec`, and CADE reads it again after every
+edit. The poller ignores issues and pull requests of other authors, whatever labels they carry. How it decides is in
+[Intake](../architecture/intake.md).
+
+## Answer, retry and ask for a fix
+
+The owner steers a task with comments. CADE reads them in the same minute pass as the issues. It acts only on comments
+that your own account wrote, and it ignores comments by other users and its own comments.
+
+| When | Where | Write | What CADE does |
+|---|---|---|---|
+| The task waits for an answer, in `awaiting_answer` | the issue | the answer as plain text | Starts a new attempt with the question and your answer added to the task |
+| The task stopped and needs you, in `needs_human` | the issue | `/retry` and an optional hint | Starts a new attempt with three more tries and the hint added to the task |
+| The pull request of the task is open | the pull request | `/fix` and what to change | Starts a fix round on the pull request, with your request added to the task |
+
+CADE answers a command with a short comment. A comment that CADE cannot use gets one reply that starts with `CADE ignored
+this comment,` and says why, for example that `/fix` works on the pull request and `/retry` works on the issue. Plain text
+in any other state gets no reply, so you can still talk on the issue.
+
+A few rules to know.
+
+- A comment counts only when you wrote it after the task entered its waiting state. An older comment, even one you edit
+  later, is never an answer or a command.
+- One comment acts once. When you write several commands before CADE reads them, only the oldest one that CADE can apply acts.
+- `/fix` needs a description. A comment over 8 KiB is refused with a reply when it starts with `/` or when CADE waits
+  for your answer. A long log that you paste as plain talk on a failed task or on a pull request gets no reply.
+- CADE reads conversation comments only. Comments on a line of the diff and the text of a review are never read, so write
+  `/fix` in the conversation tab of the pull request.
+- CADE compares the time of your comment with the time that its own server set for the waiting state, so the server must
+  keep NTP time. When the server clock is ahead of GitHub's, an answer written within that lead is treated as older and
+  ignored. Write it again.
+
+When you close a pull request without merging it, the task stays `delivered` with the pull request closed. No command
+starts it again and CADE no longer reads its comments. Close the issue to end the task, and open a new issue with the
+spec written again to try once more.
+
 ## Run the worker
 
-The worker is one process that runs the queue slots, the reaper, the outbox loop and the merge observer until it is stopped, see
+The worker is one process that runs the queue slots, the reaper, the outbox loop and the merge observer until it is stopped, and the intake loop when a repository is configured, see
 [Worker](../architecture/worker.md). It needs the pieces from the sections above. That means a passing
 `scripts/preflight.sh`, the image `cade/sandbox:2.1.340` (`scripts/build-sandbox-image.sh`), the running proxy and
 database, the secrets file and the database password file. Start it from the repository root, because `Cade:Harness:Path`
@@ -212,10 +304,12 @@ line on stderr and exits with 2.
 usage: cade worker | cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>] | cade retry <task>
 ```
 
-The command checks the task file, the repository name, the base branch and the harness files. The project
-instructions come from `harness/projects/claushh/CLAUDE.md`, because the project is the repository name in lower case.
-The checks come from `harness/projects/claushh/verifiers.json` and the optional services from
-`harness/projects/claushh/sidecars.json` in the same folder. The prompt templates are `harness/prompts/task.md`, `fix.md` and `review.md`, and the review rules are in `review-skill.md` of the project folder. A task
+The command checks the task file, the repository name, the base branch and the harness files. It refuses a task id of
+the form `<project>-issue-<number>`, which is reserved for tasks that come from issues, with `Task id '<id>' is reserved
+for issue tasks.` The project is the one that `harness/projects.json` gives for the repository, so
+`Zambrzyckii/Claushh` is `claushh`. The project instructions come from `harness/projects/claushh/CLAUDE.md`. The checks
+come from `harness/projects/claushh/verifiers.json` and the optional services from
+`harness/projects/claushh/sidecars.json` in the same folder, and the policy from `harness/projects/claushh/policy.json`. The prompt templates are `harness/prompts/task.md`, `fix.md`, `continue.md` and `review.md`, and the review rules are in `review-skill.md` of the project folder. A task
 that fails one of these checks is never inserted. The
 command then inserts the task with the source `file` and the task id as its external id, and prints one line on stdout.
 
@@ -228,6 +322,11 @@ A task is identified by its file name, so enqueuing the same name again never re
 changed, and a delivered task never runs again. A new attempt at changed work needs a new file name. The queue also
 refuses a task that depends on an unknown task and a `feature` task that depends on no `spec` task, and the command then
 exits with 3 and inserts nothing.
+
+A new target project needs a line in `harness/projects.json` that maps its repository to a project name, and a folder
+`harness/projects/<project>/` with `CLAUDE.md`, `verifiers.json`, `review-skill.md` and `policy.json`. A repository that
+has no line fails the command with `Repository '<owner/name>' has no project in harness/projects.json.` and exit code 3.
+The formats are in [Harness](../architecture/harness.md#router).
 
 ## Read a task's state
 

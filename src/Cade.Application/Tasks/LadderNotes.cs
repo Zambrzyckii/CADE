@@ -13,15 +13,15 @@ public static class LadderNotes
         if (attempt.Verdict is { Decision: ReviewDecision.Approve } verdict)
         {
             var text = verdict.Recommendation == MergeRecommendation.MergeAsIs ? "approved, merge as is" : "approved, needs the owner";
-            notes.Add(new StepNote(
+            notes.Add(StepNote.Trusted(
                 "Review",
                 verdict.Findings.Count > 0
-                    ? string.Create(CultureInfo.InvariantCulture, $"{text}, {verdict.Findings.Count} findings outside the scope")
+                    ? string.Create(CultureInfo.InvariantCulture, $"{text}, {verdict.Findings.Count} non-blocking findings")
                     : text));
         }
 
         var fixes = string.Join(", ", attempt.Fixes.Select(fix => fix.Record.Identity.Run.Value));
-        notes.Add(new StepNote(
+        notes.Add(StepNote.Trusted(
             "Fix rounds",
             attempt.Fixes.Count == 0 ? "0" : string.Create(CultureInfo.InvariantCulture, $"{attempt.Fixes.Count} ({fixes})")));
         return notes;

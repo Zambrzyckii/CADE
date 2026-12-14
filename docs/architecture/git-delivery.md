@@ -69,7 +69,9 @@ mirror lock of `MirrorLockedWorkspaceStore` covers it. `OwnedGitDirectory.Create
 `<DataRoot>/gitdirs/<runId>.git` (`StorageLayout.GitDirFor(location)`) with `Repository.Init(path, isBare: true)`. It adds
 a temporary remote with the URL `"file://" + mirrorPath`, fetches `+refs/heads/<base>:refs/heads/<base>` from it, removes
 the remote again and throws `InvalidOperationException` unless the git directory holds the base commit of the
-workspace. It also throws when the git directory already exists. The git directory lies outside the workspace, so the
+workspace. Removing the remote also drops the branches it fetched, so `OwnedGitDirectory` records every `refs/heads/*` it
+saw before the removal and creates them again afterwards. The git directory therefore keeps the base branch, which
+`IWorkspaceGit.MergeBase` reads. It also throws when the git directory already exists. The git directory lies outside the workspace, so the
 sandbox never mounts it, and its config is written by the orchestrator only.
 
 `StorageLayout.GitDirFor` and `StorageLayout.ArchiveFor` take a `WorkspaceLocation` and throw
@@ -276,6 +278,41 @@ scanner compares the base tree with the tree of the commit through `repo.Diff.Co
 of a renamed file is therefore found. The scan reads only objects of the git directory, so the agent's `.git` plays no
 part in it.
 
+### Continued pull requests
+
+`CreateAsync` with `WorkspaceRequest.PullRequest` makes the workspace of an owner's `/fix` on an open CADE pull request.
+`PullRequestStart` holds the commit CADE pushed last (`LastPushed`). A request with both `Start` and `PullRequest` throws
+`ArgumentException` when it is built, because a workspace has one starting point.
+
+1. The mirror is updated as for any run. It holds `refs/heads/agent/<task>` as GitHub has it now, including commits the
+   owner pushed to the branch after CADE's last push.
+2. `WorkspaceCloner.ClonePullRequest` opens the mirror and decides before it clones anything. When the mirror has no
+   such branch it throws `InvalidInputException` with `The branch <branch> does not exist on the remote.` When the branch
+   tip does not contain `LastPushed`, or the mirror does not know that commit at all, it throws `InvalidInputException`
+   with `The branch <branch> no longer holds the last pushed commit <sha>.` Neither refusal leaves a folder or a git
+   directory behind, and neither falls back to a workspace at the base branch. A tip that contains `LastPushed` means the
+   owner added commits and nobody rewrote the branch.
+3. The mirror is cloned on the agent branch through `"file://" + mirrorPath`, origin is removed, and the tip of the clone
+   must equal the tip that was checked. The clone keeps the owner's commits.
+4. `OwnedGitDirectory.Create` fetches the base branch and then `+refs/heads/<branch>:refs/heads/<branch>`, both from
+   the mirror, so the git directory holds the whole history of the branch.
+
+The returned `Workspace` has the branch tip as its `BaseCommit`, so the next commit has the tip as its only parent. A
+fast-forward push of that commit cannot lose a commit the owner made before the run started. See
+[Push](#push) for the commit the owner makes while the run is going.
+
+`IWorkspaceGit.MergeBase(workspace, baseBranch)` is the commit where the agent branch left the base branch. The ladder
+and the reviewer compare against it, and so does the pull request body, because it is the diff GitHub shows the owner. The
+size limit and the integrity rules are the exception. They count from the branch tip at the start of the attempt
+(`Attempt.StartCommit`), so the owner's commits do not count against the agent. The `Base commit` row of the body shows the
+merge base on a continuation, like `What changed`.
+`CommitComparer.MergeBase` reads `refs/heads/<agent branch>` and `refs/heads/<base>` of the orchestrator git directory
+and uses `ObjectDatabase.FindMergeBase`. It throws `InvalidOperationException` with `The branch <branch> has no merge
+base with <base>.` when the histories are unrelated. After the owner merged the base branch into the pull request
+branch, the merge base is the base branch commit that was merged. `IWorkspaceGit.IsAncestor(workspace, ancestor,
+descendant)` answers whether one commit lies in the history of another. The verifying step uses it to check that the
+commit under test still holds `LastPushed`.
+
 ### Change sets
 
 `GitWorkspaceGit.Compare(workspace, from, to)` returns the changes between two commits as a `ChangeSet`, and
@@ -307,10 +344,10 @@ git directory. Otherwise it returns the content decoded as UTF-8.
 
 ### Push
 
-`GitWorkspaceGit.PushBranchAsync(workspace, commit, target, ct)` publishes the agent branch from the orchestrator's git
-directory. `RemoteTarget` holds a `RemoteUrl` and optional `RemoteCredentials`, a user name and a `Secret`. The
+`GitWorkspaceGit.PushBranchAsync(workspace, commit, target, fastForwardOnly, ct)` publishes the agent branch from the
+orchestrator's git directory. `RemoteTarget` holds a `RemoteUrl` and optional `RemoteCredentials`, a user name and a `Secret`. The
 `ToString` of the credentials shows the key name and never the value. `PushBranchHandler` gets the target from
-`IRepositoryHost.PushTarget` and the commit from the payload of the action. `BranchPusher.Push(owned, workspace, commit, target, ct)`
+`IRepositoryHost.PushTarget` and the commit from the payload of the action. `BranchPusher.Push(owned, workspace, commit, target, fastForwardOnly, ct)`
 does the work.
 
 1. `OwnedGitDirectory.OpenBare(workspace)` opens the git directory only. The workspace folder does not have to exist,
@@ -323,7 +360,12 @@ does the work.
    `+refs/heads/<branch>:refs/heads/<branch>` is pushed with the leading `+`, so the push is forced. Forcing is safe
    because the branch belongs to the agent, and a rerun of a task replaces its earlier commit. The credentials handler
    returns the user name and the value of the password. Without credentials there is no handler, which is enough for a
-   local remote.
+   local remote. With `fastForwardOnly` the refspec has no `+`, so the remote refuses to move the branch to a commit that
+   does not contain its current tip. A `NonFastForwardException` of LibGit2Sharp and a rejection reported through
+   `OnPushStatusError` whose message, with the branch name taken out, names a fast-forward become `PushRejectedException` with `The remote refused a push of
+   <branch> that is not a fast-forward.` Any other rejection, such as a protected branch or a hook, keeps the remote's own
+   message in `The remote rejected the push (<reference>: <message>).` Only a continued pull request pushes this way, because its branch holds the owner's commits and a
+   forced push would delete the ones that arrived after the run started.
 4. libgit2 reports a ref the remote refused only through `PushOptions.OnPushStatusError`, and `Push` itself returns
    normally. The pusher collects each reference with its message and throws `PushRejectedException` naming them
    when any arrived.
@@ -363,34 +405,137 @@ the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/
 `OpenPullRequest` is a `PullRequestRef` with the body that GitHub holds. The host reads the token from the `SecretSet`
 at each call. The text of a `RemoteTarget` shows the secret as `CADE_GITHUB_TOKEN(***)`.
 
-The body is built by `PullRequestBody.Build(task, identity, provenance, agent, notes)` in
-`src/Cade.Application/Delivery/PullRequestBody.cs`. It takes the `TaskSpec`, the `RunIdentity` and `RunProvenance` of
-the implement run, the `AgentTelemetry` of the agent and the notes of the ladder, the review, the fix rounds and the steps that did not run. It takes no `RunResult`, so
-`DeliveryActions` can build it before the pull request exists. The rows of the table are in [Run records](run-records.md#pull-request-body).
+### Pull request body
 
-Each of the four pull request calls builds a new Octokit `GitHubClient` with the `cade` product header, the base address
+`PullRequestBody.Build(task, issue, changes, identity, provenance, agent, notes)` in
+`src/Cade.Application/Delivery/PullRequestBody.cs` builds the body. `DeliveryActions.For` passes `attempt.Task.Issue` and
+`attempt.Changes`. The headings are those of `harness/templates/pull_request_template.md`. The method takes no
+`RunResult`, so `DeliveryActions` can build the body before the pull request exists. The layout changed with this
+contract. Earlier bodies started with the task text and a line `---`.
+
+1. For an issue task, the line `Closes #<issue>` and a blank line.
+2. `## Task`, the line `Kind: <kind>.` and then the text. A file task shows its task file, trimmed. An issue task shows
+   the line `The task is issue #<issue>, with the answers and hints in its comments.` and nothing of the issue. A copy
+   would put text that CADE did not write into the body raw, and a closing keyword such as `Closes #7` inside it would
+   close another issue when the pull request is merged.
+3. `## What changed`, then one line for each file of the change set inside `CommentText.Fenced`, written as
+   `<A, M, D or R> <path> (+<added> -<removed>)`. A rename adds ` from <old path>` and a binary file shows `(binary)`
+   instead of the counts. A carriage return or a line feed in a path becomes a space, so a path is always one line. Without a change set the section says `Not recorded.`.
+4. `## Evidence`, then the table of [Run records](run-records.md#pull-request-body), whose first row is `Kind`.
+
+The closing keyword closes the issue when the pull request is merged into the default branch of the repository, and
+only then. A pull request against another base branch leaves the issue open.
+
+Text that CADE did not write cannot reach GitHub raw. Paths come from the agent, so they sit in a fence that is longer
+than any run of backticks in the list, and a path cannot mention a user, link or load an image. The rung summaries of
+the ladder can hold such paths too, and a table cell cannot hold a fence. A `StepNote` is quoted by default. The body
+writes its result as a code span through `CommentText.InlineCode`, after each `|` became `¦` (U+00A6) and each line
+break became a space. The pipe is replaced and not escaped, because GitHub splits a row on every unescaped `|` and a
+backslash in the text could pair with an added backslash and leave the pipe live. Only a note built through
+`StepNote.Trusted` is written as plain text, with `|` escaped as `\|`. `LadderNotes.For` builds the review note and the
+fix round note that way, `PolicyGateStep` builds the `Policy gate` note that way, and the rung notes are built with
+the constructor, so they are quoted. The factory, the flag and the setter of `Result` are `internal`, so code outside `Cade.Application` can neither
+call `Trusted` nor carry the flag to new text with a `with` expression.
+
+GitHub refuses a body over 65 536 characters, so the body is kept within `CommentText.MaxBytes` (60 000 bytes). The
+list of files has no cap of its own, because ignored paths such as lock files do not count toward the size limit, and a
+file task text has none either. The method bounds every part in this order.
+
+1. Every cell of the table is cut to 1 024 bytes, and a cut cell ends with ` [cut at 1024 bytes]`. The cut happens
+   after the `|` is escaped or replaced, and a quoted cell is cut so that its code span, with its backtick fences,
+   stays within the same size. The table has 11 rows for the fields and at most 8 for the notes, which are the five rungs,
+   the review, the fix rounds and the policy gate, and a row is at most about 2 100 bytes, so the table has a fixed
+   maximum of about 40 000 bytes.
+2. The method measures the fixed parts, which are the headings, the table and the room that the list needs for a fence
+   of three backticks around the line `and <n> more files`. What is left is the room of the task text.
+3. The task text is shown whole or not at all, and the method never cuts the text of the owner. A file task text, trimmed,
+   that fits the room goes under `## Task` byte for byte, also when it is exactly as long as the room. A longer text is
+   replaced by the line `The task text is <n> bytes, too long to show here. It is in the task file.`, where `<n>` is
+   the size of the trimmed text in UTF-8 bytes, and no part of the text is shown.
+4. The list gets what is left after step 3. It keeps whole lines while the list stays within that budget, and the last
+   line inside the fence is `and <n> more files`. The list is sized with the fence that its own lines need, so a list
+   that is cut never takes more room than the reserve of step 2 plus the lines that fit.
+
+The parts of steps 1 and 2 are bounded and stay below the limit, and the line of step 3 is short, so step 4 always has
+room, and the body is within 60 000 bytes for any task text, any change set and any note.
+
+Each pull request call builds a new Octokit `GitHubClient` with the `cade` product header, the base address
 `GitHubOptions.ApiBaseUrl` and the token as credentials. Each awaits Octokit through `WaitAsync(ct)`.
 
 1. `FindOpenPullRequestAsync` lists open pull requests with `PullRequest.GetAllForRepository(owner, name, request)`.
    The request filters on state `Open`, on the head `<owner>:<head>` and on the base branch. It returns the number, the
    `HtmlUrl` and the body of the first one, with a missing body as an empty text, or `null` when the list is empty.
+   `FindOpenPullRequestNumberAsync` builds its request in the same private method, without the base branch, see
+   [Issues, comments and labels](#issues-comments-and-labels).
 2. `CreatePullRequestAsync` calls `PullRequest.Create(owner, name, new NewPullRequest(title, head, base) { Body = body })`
    and returns the number and the `HtmlUrl` of the new pull request.
 3. `UpdatePullRequestBodyAsync` calls `PullRequest.Update(owner, name, number, new PullRequestUpdate { Body = body })`.
 4. `GetPullRequestStateAsync` calls `PullRequest.Get(owner, name, number)`. It returns `PullRequestStatus.Merged` with
    `MergedAt` when GitHub reports the pull request as merged, `Closed` with `ClosedAt` when its state is closed without
-   a merge, and `Open` with no time otherwise. The head is the commit id of `Head.Sha`. The merge observer calls it, see
+   a merge, and `Open` with no time otherwise. The head is the commit id of `Head.Sha`. `PullRequestState.Labels` holds the
+   names of `PullRequest.Labels`, the empty list when GitHub sends none. The merge observer calls it, see
    [Worker](worker.md#merge-observer).
 
 `PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequestPublisher.cs` decides which of the calls to make. It
 finds the open pull request first. It creates one only when there is none, and it updates the body only when the found
 body differs from the body of the draft. A rerun of a task therefore stays on the same pull request and shows the new
-body, because the force push already updated its branch. `OpenPullRequestHandler` calls the publisher, see
-[Outbox](outbox.md#handlers). The token is the owner's fine-grained token.
+body, because the force push already updated its branch. With the `UpdateOnly` flag of a continuation it never creates one.
+When it finds none, it throws `OutboxRefusedException` with `pull request #<n> is no longer open, CADE did not open a new one`,
+or with `the pull request is no longer open, CADE did not open a new one` when the payload carries no number.
+`OpenPullRequestHandler` calls the publisher, see [Outbox](outbox.md#handlers). The token is the owner's fine-grained token.
 
 `PushBranchHandler` calls `PushBranchAsync` for a push action of the outbox, with the workspace and the commit stored in
-the payload, see [Outbox](outbox.md#handlers). `TaskPipeline` writes the push action and the pull request action in the
-transition of the task to `delivering`, see [Task pipeline](task-pipeline.md#delivery-actions).
+the payload, see [Outbox](outbox.md#handlers). `TaskPipeline` writes the push action, the pull request action and the
+three gate actions in the transition of the task to `delivering`, see [Task pipeline](task-pipeline.md#delivery-actions).
+
+### Delivery labels and the gate comment
+
+The three actions after the pull request carry the verdict of the policy gate, see [Trust ladder](trust-ladder.md). Each
+has the purpose `gate` and targets the pull request through its head branch, so `IssueTargetResolver` finds the number
+once the pull request is open. The dispatcher runs them after the pull request, in `seq` order.
+
+| `seq` | Type | What it does |
+|---|---|---|
+| 3 | `add_labels` | adds `agent:routine` or `agent:needs-decision`, and `agent:awaiting-owner` |
+| 4 | `remove_labels` | removes the other of `agent:routine` and `agent:needs-decision`, so a rerun on the same pull request leaves one of them |
+| 5 | `post_comment` | posts `GateComment.For(gate, proposal)` |
+
+`GateComment` names the category, lists the fired rules and states the reviewer's proposal. Every path, pattern and
+integrity entry stands inside one fenced block, see [Trust ladder](trust-ladder.md#gate-comment). The labels are the
+four that `AgentLabels.Writable` allows. A comment that holds a secret, or one the handler refuses for another reason,
+fails the action at once, and the task ends in `needs_human` with the pull request still open, see
+[Outbox](outbox.md#retries-and-failure).
+
+### Issues, comments and labels
+
+Nine more members of `IRepositoryHost` read and write issues. The records are in `src/Cade.Domain/Issues/`.
+`HostUser` is the numeric user id and the login. `IssueSnapshot` is the number, the title, the body, the `IssueState`
+(`Open` or `Closed`), the author, the label names and `IsPullRequest`. `IssueCommentSnapshot` is the comment id, the author,
+the body and the creation time. A missing body is an empty text. No Octokit type crosses the port.
+
+Each member builds its client as the pull request members do. Every list reads every page with `ApiOptions.PageSize`
+100.
+
+| Member | Octokit call | What it returns |
+|---|---|---|
+| `GetTokenUserAsync(secrets, ct)` | `User.Current()` | the `HostUser` that the token acts as |
+| `ListOpenIssuesAsync(repository, label, creator, secrets, ct)` | `Issue.GetAllForRepository(owner, name, request, options)` with state `Open`, the label, `Creator` set to the login of `creator`, sorted by creation time ascending | the issues, with `IsPullRequest` true for an item that holds a `pull_request` object, because the issues API also returns pull requests |
+| `GetIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)` | the issue, or `null` when GitHub answers 404 or 410 |
+| `ListCommentsAsync(repository, number, since, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, request, options)` with `Since` set | the comments ordered by creation time. `Since` filters on the update time, so an edited old comment comes back and the caller reads the creation time |
+| `FindCommentAsync(repository, number, marker, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, options)` | the id of the first comment of the token's own user whose body contains the marker, or `null`. The user id comes from `User.Current()` once per token, or again when two first lookups run at the same time, and is kept for the lifetime of the adapter, so a comment of another user with the marker never counts |
+| `CreateCommentAsync(repository, number, body, secrets, ct)` | `Issue.Comment.Create(owner, name, number, body)` | the id of the new comment |
+| `AddLabelsAsync(repository, number, labels, secrets, ct)` | `Issue.Labels.AddToIssue(owner, name, number, labels)` | nothing. All names go in one request |
+| `RemoveLabelAsync(repository, number, label, secrets, ct)` | `Issue.Labels.RemoveFromIssue(owner, name, number, label)` | nothing |
+| `FindOpenPullRequestNumberAsync(repository, head, secrets, ct)` | `PullRequest.GetAllForRepository(owner, name, request)` with state `Open` and the head `<owner>:<head>` | the number of the first pull request, or `null` |
+
+A 404 is mapped in two places only, and `GetIssueAsync` also maps a 410, which GitHub answers for a deleted issue and for which Octokit has no exception type of its own. `GetIssueAsync` returns `null` for both, and `RemoveLabelAsync` treats a 404 as success,
+because a label that is not on the issue is already removed. Every other `ApiException` escapes, so the caller logs it and
+tries again on its next pass.
+
+The filter on the creator is a request parameter, and the caller still compares the author of each issue. Logins can be
+renamed and taken by another person, so code that decides who owns an issue or a comment compares `HostUser.Id` and never
+the login. Octokit 14 gives an `Issue` no author association and an `IssueComment` no issue number, so the snapshots carry
+neither.
 
 ## Cancellation
 
@@ -428,7 +573,12 @@ and forces the branch again.
 | `PushBranchAsync` gets a commit that the branch of the git directory does not point at | it throws `InvalidOperationException` and pushes nothing |
 | A workspace location is not a direct child of `<DataRoot>/workspaces/` | `GitDirFor` and `ArchiveFor` throw `UntrustedWorkspaceException`, so a commit, scan, push, `Release` or archive never touches another folder |
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `PushBranchAsync` throws `PushRejectedException` naming the reference and the message |
+| A fast-forward push meets a remote branch that gained a commit after the workspace was made | `PushBranchAsync` throws `PushRejectedException` with `The remote refused a push of <branch> that is not a fast-forward.` and the remote branch is unchanged. A fast-forward push that the remote refuses for another reason keeps the remote's message. `PushBranchHandler` turns it into `OutboxRefusedException`, so the action fails at once and the task goes to `needs_human` |
+| `/fix` runs on a pull request whose branch is gone from the mirror | `CreateAsync` throws `InvalidInputException` `The branch <branch> does not exist on the remote.` and the task goes to `needs_human` with that text |
+| `/fix` runs on a branch that no longer holds the last pushed commit | `CreateAsync` throws `InvalidInputException` `The branch <branch> no longer holds the last pushed commit <sha>.` and the task goes to `needs_human` with that text |
+| The agent branch and the base branch share no history | `MergeBase` throws `InvalidOperationException` and the attempt ends in `needs_human` as an orchestrator error |
 | An open pull request with the head and the base already exists | `PullRequestPublisher` leaves it open and replaces its body when the body differs. No second pull request is created |
+| The pull request of a continuation was closed after the gate read `merge_state` | `PullRequestPublisher` finds no open pull request, throws `OutboxRefusedException` and creates nothing |
 | A branch is not `agent/` followed by a task id | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push. The refspec of the push cannot carry a second ref |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the git directory and sets the remote URL itself |
 | The token is cancelled during the mirror fetch or the clone | The transfer stops and an `OperationCanceledException` reaches `RunService`, which ends the run with `Cancelled`, see [Cancellation](#cancellation) |
@@ -497,6 +647,20 @@ the "everything else" category of [Testing](testing.md).
 | `Commit_in_a_continued_workspace_has_the_earlier_commit_as_parent` | the new commit has exactly the earlier commit as its parent |
 | `Push_of_a_continued_workspace_carries_both_commits` | the remote branch is the new commit, its parent is the earlier commit and that one's parent is the base |
 | `Continued_workspace_needs_only_the_earlier_git_directory` | creation succeeds after the earlier workspace folder was discarded |
+| `Pull_request_start_begins_at_the_branch_tip` | the files, `HEAD`, `BaseCommit` and the branch of the git directory are those of the branch tip, there is no remote and the base branch is in the git directory |
+| `Owner_commits_on_the_branch_are_kept` | with the owner's commit on the branch the workspace starts at it, holds both files, and the next commit has it as its parent |
+| `Branch_without_the_last_pushed_commit_is_refused` | a branch moved off the base gives `InvalidInputException` with the commit and leaves no folder and no git directory |
+| `Last_pushed_commit_unknown_to_the_mirror_is_refused` | a commit the mirror does not have gives the same refusal |
+| `Missing_branch_is_refused` | a branch the remote does not have gives `InvalidInputException` and leaves no folder |
+| `Start_and_pull_request_together_is_a_bug` | a request with both starting points throws `ArgumentException` |
+| `Merge_base_is_where_the_branch_left_the_base` | with the base branch moved on, the merge base is the commit the branch left |
+| `Merge_base_follows_a_merge_of_the_base_into_the_branch` | after a merge of the base branch into the branch, the merge base is the merged base commit |
+| `Merge_base_of_unrelated_histories_is_refused` | `InvalidOperationException` with the two branch names |
+| `Ancestor_is_found_on_the_history_of_the_descendant` | a commit is an ancestor of itself and of its child, and not the other way round |
+| `Fast_forward_push_moves_the_branch` | a commit on top of the remote tip is pushed without `+` |
+| `Fast_forward_push_refuses_to_overwrite_a_newer_remote_commit` | the remote branch holds a commit the workspace does not have, the push throws `PushRejectedException` and the remote stays at that commit |
+| `Fast_forward_push_keeps_the_remote_message_for_another_rejection` | a rejection that is no non-fast-forward gives `The remote rejected the push (...)` and not the fast-forward text |
+| `Force_push_still_replaces_the_branch` | without `fastForwardOnly` the same push replaces the remote branch |
 | `Create_makes_an_orchestrator_git_directory_outside_the_workspace` | `<DataRoot>/gitdirs/<runId>.git` is a bare repository that holds the base commit |
 | `Retain_archives_the_workspace_and_removes_the_folder` | the tar is `<DataRoot>/kept/<runId>.tar`, holds `README.md` and `.git/HEAD`, and the folder is gone |
 | `Archive_stores_symlinks_without_following_them` | a link to `/etc/hostname` is a symbolic link entry |
@@ -520,7 +684,8 @@ the "everything else" category of [Testing](testing.md).
 | `The_scan_finds_the_owned_git_directory` | the IL scan finds `OwnedGitDirectory`, so a scan that sees nothing cannot pass |
 
 `tests/Cade.Tests/Adapters/GitHub/GitHubRepositoryHostTests.cs` needs no network. The three cases of the pull request state
-answer from an `HttpListener` on the loopback address, which the test gives to `GitHubOptions.ApiBaseUrl`.
+answer from a `StubGitHubServer` on the loopback address, whose `BaseAddress` the test gives to `GitHubOptions.ApiBaseUrl`,
+see [Testing](testing.md#support-classes).
 
 | Test | What it proves |
 |---|---|
@@ -531,7 +696,29 @@ answer from an `HttpListener` on the loopback address, which the test gives to `
 | `Pull_request_closed_without_merge_reads_as_closed` | a closed pull request that was not merged gives `Closed` and its close time |
 | `Open_pull_request_reads_as_open_with_no_change_time` | an open pull request gives `Open` and no time |
 
-The three calls that find, create and update a pull request have no automated test, because they talk to GitHub. The choice among them is tested in
+`tests/Cade.Tests/Adapters/GitHub/GitHubIssueApiTests.cs` runs the nine issue members and the labels of a pull request state against a `StubGitHubServer` with the
+fake token `test-github-token` and the repository `test/sample`.
+
+| Test | What it proves |
+|---|---|
+| `Token_user_is_read_from_the_user_endpoint` | `GET /user` gives the `HostUser` and the request carries the token |
+| `Open_issue_list_filters_by_label_state_and_creator` | the query holds `labels=agent`, `state=open`, `creator=owner`, `per_page=100`, `sort=created` and `direction=asc` |
+| `Pull_requests_in_the_list_are_marked` | an item with a `pull_request` object has `IsPullRequest`, and a null body reads as an empty text |
+| `Missing_issue_reads_as_null` | a 404 on one issue gives `null` |
+| `Deleted_issue_reads_as_null` | a 410 on one issue gives `null` |
+| `Closed_issue_reads_as_closed` | the state `closed` gives `IssueState.Closed` |
+| `Comments_are_read_since_the_time` | the query holds `since=2026-12-12T10:00:00Z` and the comments come back ordered by creation time with their ids, authors and times mapped |
+| `Comment_with_the_marker_is_found` | the id of the comment that holds the marker, and `null` for another marker |
+| `Comment_with_the_marker_by_another_user_is_ignored` | a comment of another user with the marker is skipped and the own comment is found, and `GET /user` is requested once for two lookups |
+| `Created_comment_returns_its_id` | the id of the answer is returned and the request body holds the text |
+| `Labels_are_added_in_one_request` | one `POST` with both label names |
+| `Removing_a_label_that_is_not_there_succeeds` | a 404 on the `DELETE` throws nothing |
+| `Open_pull_request_is_found_by_head` | the query holds `head=test:agent/t1`, `state=open` and `per_page=100`, and the number of the first result comes back |
+| `Pull_request_state_carries_its_labels` | `GET /repos/test/sample/pulls/9` with two labels gives both names in `PullRequestState.Labels` |
+| `Pull_request_state_without_labels_has_none` | a pull request answer without a `labels` key gives an empty list |
+| `Other_errors_escape` | a 500 on the list throws an `ApiException` |
+
+The calls that create and update a pull request and the one that finds it with a base branch have no automated test of their own. The choice among them is tested in
 `tests/Cade.Tests/Application/PullRequestPublisherTests.cs` against `FakeRepositoryHost`.
 
 | Test | What it proves |
@@ -539,5 +726,8 @@ The three calls that find, create and update a pull request have no automated te
 | `First_publish_creates_the_pull_request` | with no open pull request the publisher creates one and returns number 1 |
 | `Second_publish_updates_the_body_instead_of_creating` | a second publish with another body creates nothing and replaces the body of the open pull request |
 | `Same_body_is_not_updated_again` | a second publish with the same body updates nothing |
+| `Update_only_without_an_open_pull_request_is_refused_and_creates_nothing` | an update-only publish with no open pull request throws `OutboxRefusedException` that names the number and creates nothing |
+| `Update_only_without_a_known_number_refuses_without_the_number` | the same refusal without a number names no number |
+| `Update_only_with_an_open_pull_request_updates_the_body` | an update-only publish of an open pull request replaces the body |
 
 `PushBranchHandlerTests` in `tests/Cade.Tests/Application/` pushes through the real local adapter, see [Outbox](outbox.md#tests).

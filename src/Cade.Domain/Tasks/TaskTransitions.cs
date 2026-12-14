@@ -13,7 +13,7 @@ public static class TaskTransitions
         [TaskState.AwaitingDecision] = [TaskState.Closed],
         [TaskState.AwaitingAnswer] = [TaskState.Queued, TaskState.Closed],
         [TaskState.Delivering] = [TaskState.Delivered, TaskState.NeedsHuman],
-        [TaskState.Delivered] = [TaskState.Closed],
+        [TaskState.Delivered] = [TaskState.Queued, TaskState.Closed],
         [TaskState.NeedsHuman] = [TaskState.Queued, TaskState.Closed],
         [TaskState.Closed] = [],
     };

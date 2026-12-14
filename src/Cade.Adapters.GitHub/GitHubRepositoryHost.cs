@@ -1,6 +1,9 @@
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Net;
 using Cade.Application.Delivery;
 using Cade.Application.Ports;
+using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 using Microsoft.Extensions.Options;
@@ -10,6 +13,10 @@ namespace Cade.Adapters.GitHub;
 
 internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IRepositoryHost
 {
+    private const int PageSize = 100;
+
+    private readonly ConcurrentDictionary<string, long> _tokenUserIds = new();
+
     public RemoteUrl CloneUrl(RepositoryId repository) =>
         RemoteUrl.Parse(string.Format(CultureInfo.InvariantCulture, options.Value.CloneUrlTemplate, repository.ToString()));
 
@@ -18,18 +25,17 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
 
     public async Task<OpenPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
     {
-        var request = new PullRequestRequest
-        {
-            State = ItemStateFilter.Open,
-            Head = $"{draft.Repository.Owner}:{draft.Head}",
-            Base = draft.Base.Value
-        };
-        var existing = await ClientFor(secrets).PullRequest
-            .GetAllForRepository(draft.Repository.Owner, draft.Repository.Name, request)
-            .WaitAsync(ct);
+        var existing = await OpenPullRequestsAsync(draft.Repository, draft.Head, draft.Base, secrets, ct);
         return existing.Count > 0
             ? new OpenPullRequest(new PullRequestRef(existing[0].Number, new Uri(existing[0].HtmlUrl)), existing[0].Body ?? "")
             : null;
+    }
+
+    public async Task<int?> FindOpenPullRequestNumberAsync(
+        RepositoryId repository, AgentBranch head, SecretSet secrets, CancellationToken ct)
+    {
+        var existing = await OpenPullRequestsAsync(repository, head, null, secrets, ct);
+        return existing.Count > 0 ? existing[0].Number : null;
     }
 
     public async Task<PullRequestRef> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
@@ -56,14 +62,144 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
     {
         var pullRequest = await ClientFor(secrets).PullRequest.Get(repository.Owner, repository.Name, number).WaitAsync(ct);
         var head = CommitId.Parse(pullRequest.Head.Sha);
+        var labels = (pullRequest.Labels ?? []).Select(label => label.Name).ToList();
         if (pullRequest.Merged)
         {
-            return new PullRequestState(PullRequestStatus.Merged, head, pullRequest.MergedAt);
+            return new PullRequestState(PullRequestStatus.Merged, head, pullRequest.MergedAt) { Labels = labels };
         }
 
         return pullRequest.State.Value == ItemState.Closed
-            ? new PullRequestState(PullRequestStatus.Closed, head, pullRequest.ClosedAt)
-            : new PullRequestState(PullRequestStatus.Open, head, null);
+            ? new PullRequestState(PullRequestStatus.Closed, head, pullRequest.ClosedAt) { Labels = labels }
+            : new PullRequestState(PullRequestStatus.Open, head, null) { Labels = labels };
+    }
+
+    public async Task<HostUser> GetTokenUserAsync(SecretSet secrets, CancellationToken ct)
+    {
+        var user = await ClientFor(secrets).User.Current().WaitAsync(ct);
+        return new HostUser(user.Id, user.Login);
+    }
+
+    public async Task<IReadOnlyList<IssueSnapshot>> ListOpenIssuesAsync(
+        RepositoryId repository, string label, HostUser creator, SecretSet secrets, CancellationToken ct)
+    {
+        var request = new RepositoryIssueRequest
+        {
+            State = ItemStateFilter.Open,
+            Creator = creator.Login,
+            SortProperty = IssueSort.Created,
+            SortDirection = SortDirection.Ascending
+        };
+        request.Labels.Add(label);
+        var issues = await ClientFor(secrets).Issue
+            .GetAllForRepository(repository.Owner, repository.Name, request, new ApiOptions { PageSize = PageSize })
+            .WaitAsync(ct);
+        return issues.Select(ToSnapshot).ToList();
+    }
+
+    public async Task<IssueSnapshot?> GetIssueAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct)
+    {
+        try
+        {
+            var issue = await ClientFor(secrets).Issue.Get(repository.Owner, repository.Name, number).WaitAsync(ct);
+            return ToSnapshot(issue);
+        }
+        catch (ApiException exception) when (exception is NotFoundException || exception.StatusCode == HttpStatusCode.Gone)
+        {
+            return null;
+        }
+    }
+
+    public async Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(
+        RepositoryId repository, int number, DateTimeOffset since, SecretSet secrets, CancellationToken ct)
+    {
+        var comments = await ClientFor(secrets).Issue.Comment
+            .GetAllForIssue(
+                repository.Owner,
+                repository.Name,
+                number,
+                new IssueCommentRequest { Since = since },
+                new ApiOptions { PageSize = PageSize })
+            .WaitAsync(ct);
+        return comments
+            .Select(comment => new IssueCommentSnapshot(
+                comment.Id, new HostUser(comment.User.Id, comment.User.Login), comment.Body ?? "", comment.CreatedAt))
+            .OrderBy(comment => comment.CreatedAt)
+            .ToList();
+    }
+
+    public async Task<long?> FindCommentAsync(
+        RepositoryId repository, int number, string marker, SecretSet secrets, CancellationToken ct)
+    {
+        var comments = await ClientFor(secrets).Issue.Comment
+            .GetAllForIssue(repository.Owner, repository.Name, number, new ApiOptions { PageSize = PageSize })
+            .WaitAsync(ct);
+        var ownId = await TokenUserIdAsync(secrets, ct);
+        return comments
+            .FirstOrDefault(comment => comment.User?.Id == ownId && comment.Body?.Contains(marker, StringComparison.Ordinal) == true)
+            ?.Id;
+    }
+
+    public async Task<long> CreateCommentAsync(
+        RepositoryId repository, int number, string body, SecretSet secrets, CancellationToken ct)
+    {
+        var created = await ClientFor(secrets).Issue.Comment.Create(repository.Owner, repository.Name, number, body).WaitAsync(ct);
+        return created.Id;
+    }
+
+    public async Task AddLabelsAsync(
+        RepositoryId repository, int number, IReadOnlyList<string> labels, SecretSet secrets, CancellationToken ct)
+    {
+        await ClientFor(secrets).Issue.Labels
+            .AddToIssue(repository.Owner, repository.Name, number, labels.ToArray())
+            .WaitAsync(ct);
+    }
+
+    public async Task RemoveLabelAsync(RepositoryId repository, int number, string label, SecretSet secrets, CancellationToken ct)
+    {
+        try
+        {
+            await ClientFor(secrets).Issue.Labels.RemoveFromIssue(repository.Owner, repository.Name, number, label).WaitAsync(ct);
+        }
+        catch (NotFoundException)
+        {
+        }
+    }
+
+    private async Task<long> TokenUserIdAsync(SecretSet secrets, CancellationToken ct)
+    {
+        var token = secrets.Get(GitHubSecretKeys.Token).Value;
+        if (_tokenUserIds.TryGetValue(token, out var id))
+        {
+            return id;
+        }
+
+        id = (await GetTokenUserAsync(secrets, ct)).Id;
+        _tokenUserIds[token] = id;
+        return id;
+    }
+
+    private static IssueSnapshot ToSnapshot(Issue issue) =>
+        new(
+            issue.Number,
+            issue.Title,
+            issue.Body ?? "",
+            issue.State.Value == ItemState.Closed ? IssueState.Closed : IssueState.Open,
+            new HostUser(issue.User.Id, issue.User.Login),
+            issue.Labels.Select(label => label.Name).ToList(),
+            issue.PullRequest is not null);
+
+    private async Task<IReadOnlyList<PullRequest>> OpenPullRequestsAsync(
+        RepositoryId repository, AgentBranch head, BranchName? baseBranch, SecretSet secrets, CancellationToken ct)
+    {
+        var request = new PullRequestRequest
+        {
+            State = ItemStateFilter.Open,
+            Head = $"{repository.Owner}:{head}",
+            Base = baseBranch?.Value
+        };
+        return await ClientFor(secrets).PullRequest
+            .GetAllForRepository(repository.Owner, repository.Name, request, new ApiOptions { PageSize = PageSize })
+            .WaitAsync(ct);
     }
 
     private GitHubClient ClientFor(SecretSet secrets) =>

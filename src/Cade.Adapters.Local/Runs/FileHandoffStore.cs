@@ -10,7 +10,10 @@ internal sealed partial class FileHandoffStore(RunDirectoryLayout layout, ILogge
 {
     public const int MaxBytes = 32 * 1024;
     public const string FileName = "handoff.md";
+    public const int MaxQuestionBytes = 4 * 1024;
+    public const string QuestionFileName = "question.md";
     private const string TruncationNote = "\n[handoff truncated at 32 KiB]";
+    private const string QuestionTruncationNote = "\n[question cut at 4 KiB]";
 
     public HandoffLocation Create(RunId run)
     {
@@ -19,9 +22,17 @@ internal sealed partial class FileHandoffStore(RunDirectoryLayout layout, ILogge
         return new HandoffLocation(directory);
     }
 
-    public string? Read(RunId run)
+    public string? Read(RunId run) => ReadEntry(run, FileName, MaxBytes, TruncationNote);
+
+    public string? ReadQuestion(RunId run)
     {
-        var path = Path.Combine(layout.HandoffDirectory(run), FileName);
+        var text = ReadEntry(run, QuestionFileName, MaxQuestionBytes, QuestionTruncationNote)?.Trim();
+        return string.IsNullOrEmpty(text) ? null : text;
+    }
+
+    private string? ReadEntry(RunId run, string fileName, int maxBytes, string truncationNote)
+    {
+        var path = Path.Combine(layout.HandoffDirectory(run), fileName);
         var entry = new FileInfo(path);
         if (entry.LinkTarget is not null || Directory.Exists(path))
         {
@@ -59,10 +70,10 @@ internal sealed partial class FileHandoffStore(RunDirectoryLayout layout, ILogge
                 return null;
             }
 
-            var buffer = new byte[MaxBytes + 1];
+            var buffer = new byte[maxBytes + 1];
             var length = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-            return length > MaxBytes
-                ? Encoding.UTF8.GetString(buffer, 0, MaxBytes) + TruncationNote
+            return length > maxBytes
+                ? Encoding.UTF8.GetString(buffer, 0, maxBytes) + truncationNote
                 : Encoding.UTF8.GetString(buffer, 0, length);
         }
     }

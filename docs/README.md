@@ -20,7 +20,9 @@ turns tasks into pull requests.
 - [Task states](architecture/task-states.md)
 - [Task queue](architecture/task-queue.md)
 - [Task pipeline](architecture/task-pipeline.md)
+- [Trust ladder](architecture/trust-ladder.md)
 - [Outbox](architecture/outbox.md)
+- [Intake](architecture/intake.md)
 - [Worker](architecture/worker.md)
 - [Testing](architecture/testing.md)
 

@@ -243,7 +243,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: the outcome is `SecretDetected`, `Error` of `record.json` is `secret found in commit: <label>` and the task is
   in `needs_human` with the same text as its `status_reason`. The label is the name of a secret key such as
-  `CLAUDE_CODE_OAUTH_TOKEN`, or `sk-ant- pattern`. Nothing was pushed and no pull request exists.
+  `CLAUDE_CODE_OAUTH_TOKEN`, or `Anthropic key prefix`. Nothing was pushed and no pull request exists.
 - Cause: `ScanCommitStep` found the value of a loaded secret, or the text `sk-ant-`, in the content or in a path of
   the single commit the worker made from the workspace.
 - Fix: none is needed for the run, because refusing is the intended result. The workspace is archived to
@@ -316,6 +316,46 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   task is `delivered`, because the dispatcher releases it only then, and `IOutboxStore.WorkspacesInUseAsync` lists it for
   the startup sweep of the worker, which must keep it. See [Outbox](../architecture/outbox.md#retries-and-failure).
 
+### A task is in `needs_human` after `/fix`
+
+- Symptom: the owner wrote `/fix` on a pull request and the task is in `needs_human`. `tasks.status_reason` reads one of these.
+  - `The branch agent/<task> does not exist on the remote.`
+  - `The branch agent/<task> no longer holds the last pushed commit <sha>.`
+  - `pull request #<n> was merged before CADE continued it` or `pull request #<n> was closed before CADE continued it`
+  - `pull request #<n> was merged while CADE worked on it` or `... was closed while CADE worked on it`
+  - `outbox action push_branch failed: The remote refused a push of agent/<task> that is not a fast-forward.`
+- Cause: the first two are the refusals of the workspace. The branch was deleted, or somebody force pushed it so that it no
+  longer holds the commit CADE pushed last (`tasks.pushed_sha`). CADE never falls back to a fresh start, because that would
+  throw away the owner's commits, and it does not retry, because the same branch gives the same answer. The next two say the
+  pull request finished before the run started or while it ran. The last one says the owner pushed to the branch while the
+  run was going, so a fast-forward push would have overwritten his commit.
+- Fix: look at the pull request and the branch on GitHub. For a pull request that is open, restore or fix the branch and
+  write `/retry` on the issue, or run `cade retry`, which continues from the branch as it is then, with the request of the
+  `/retry` when it has text and otherwise the request of the last `/fix`. A pull request that was closed without a merge
+  starts afresh from the base branch after `/retry` or `cade retry`, with a new pull request. Only a retry that comes after
+  the close counts, so a retry from before it leaves the task in `needs_human` again. A `/retry` counts by the time of its
+  comment and the close by the time GitHub gives, so the order does not depend on when the worker saw either. `cade retry`
+  counts by the time of the command. A merged one needs no action. For a
+  refused push the owner's commit is on the branch, so write `/retry`, which continues from the branch with his commit. The
+  run record of a refused workspace has the outcome `orchestrator_error` and no agent. See [Task pipeline](../architecture/task-pipeline.md#continuing-a-pull-request) and
+  [Git delivery](../architecture/git-delivery.md#continued-pull-requests).
+
+### An action failed with "Comment held back"
+
+- Symptom: an `outbox_actions` row of type `post_comment` is `failed` after one attempt, and `last_error` reads
+  `Comment held back, it contains <label>.`, `Comment held back, it contains a CADE marker.` or
+  `Comment held back, it has <n> bytes.` Nothing was posted. When the action
+  belongs to a task in `delivering`, the task is in `needs_human` with the reason `outbox action post_comment failed: <error>`.
+- Cause: the handler checks every comment body before it posts. A body that holds the value of a loaded secret, or the
+  text `sk-ant-`, is refused, and the label in the message names the secret key or `Anthropic key prefix`, never the value.
+  A body that holds the text `<!-- cade` is refused with `it contains a CADE marker`, which is not a secret. The
+  handler appends its own marker to every comment, and a body that carries another one could make a later action find
+  this comment and skip its own post. A body over 60 000 bytes of UTF-8 is refused too. The dispatcher does not retry a refused action, because the same
+  body would be refused again.
+- Fix: find where the text came from with `select payload from outbox_actions where id = <id>`, remove the secret, the
+  `<!-- cade` text or the excess length at its source, and let a new action carry it. The refused row stays as history. See
+  [Outbox](../architecture/outbox.md#handlers).
+
 ### A task is in `needs_human` after verification or review
 
 - Symptom: the task is in `needs_human` and `tasks.status_reason` holds one of the reasons below, and no row exists in
@@ -330,6 +370,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 | `change is over the size limit after a fix round, split the task` | the size round did not make the change small enough | the summary names the exceeded values. Split the task into smaller tasks |
 | `reviewer requested changes after 2 fix rounds` | the reviewer still asked for changes after two fix runs. The first reason follows | `result->'verdict'->'reasons'` of the last review run |
 | `review <n> failed (...)` or `review <n> timed out` | the review run did not give a valid verdict, it failed or it timed out. No fix round was spent | the record of the run `<task>-<yyyyMMddHHmmss>-review-<n>`, see [Run records](../architecture/run-records.md) |
+| `the review diff is over 60000 bytes, CADE did not ask the reviewer` | the text of the diff for the reviewer was longer than `ReviewDiff.MaxBytes` and had to be cut, so CADE did not ask the reviewer for a verdict on code it would not see. No review run exists. Nothing of the attempt is kept. The workspace of the committed run is discarded, the git directory is deleted when the task goes to `needs_human` and no `push_branch` is written, so the change cannot be inspected | `tasks.status_reason`, and for an issue task the failure report on the issue. Split the work into smaller tasks. For an issue task reply `/retry` with a hint that names a smaller part of the work, because a hint is added to the stored task and editing the issue does not change it. For a file task enqueue the smaller tasks with `cade enqueue` |
 | `fix round <n> made no changes`, `failed`, `timed out` | the fix run did not commit | the record of the run `<task>-<yyyyMMddHHmmss>-fix-<n>`. A failed fix run keeps an archive of its workspace |
 | `orchestrator error: <message>` | an exception after the agent started, for example a check container that could not start, or a pending scenarios file that does not parse at the base commit | the worker log. No fix round was spent |
 | `orchestrator error in review <n>` or `orchestrator error in fix round <n>` | the run ended with an orchestrator error, for example a workspace that could not be created | the first error of the run record, see [Run records](../architecture/run-records.md) |
@@ -338,6 +379,30 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Fix: remove the cause and run `cade retry <task>`, see [Setup](setup.md#retry-a-task). The retry starts a new attempt
   with a new implement run, and the two fix rounds start again. The ladder is in
   [Verification ladder](../architecture/verification-ladder.md#how-the-steps-drive-the-ladder).
+
+### An issue holds a failure report
+
+- Symptom: the issue of a task in `needs_human` has a comment that starts with `CADE stopped working on this task and needs
+  you.` and the label `agent:awaiting-owner`.
+- Cause: the issue poller writes one report for each waiting period of a task in `needs_human`, see
+  [Intake](../architecture/intake.md#failure-reports). The comment holds, in this order, the status reason of the task in a
+  fenced block, for each failed check the name of the rung and a fenced block with its summary and details, the reasons of the
+  reviewer when the last verdict requested changes, the ids of the runs of the attempt in inline code, and the line that
+  names the reply. A task that was parked because a task it depends on was closed has no run, so its report holds the
+  reason and the closing line only. Every fenced part is cut to 8 KiB, and the whole comment stays under 60 000 bytes. When the evidence is too large for that, it is left out and the reason is cut instead, and the closing line stays.
+- Where the full output lives: the details of a failed check are the tail of the output that the verification report
+  stored, so the rest is on disk. `select id, result->'verification'->>'verifierRun' from runs where task_id = <id> order by
+  started_at` gives the verifier run, and `<DataRoot>/runs/<verifier run id>/transcript.jsonl` holds the output of every
+  check. The agent's own output is in `<DataRoot>/runs/<run id>/` for each run id of the comment, see
+  [Run records](../architecture/run-records.md#files-of-a-run).
+- Fix: remove the cause and run `cade retry <task>`, see [Setup](setup.md#retry-a-task). The report names the reply
+  `/retry`, but no loop of the worker reads the owner's comments at this commit, so the command line is the way.
+- No report appears: look in the worker log for `Intake of issue <number> of <repository> failed`. A stored result document
+  that no longer passes the domain checks, such as a verdict that requests changes without a reason, is logged and the
+  report is written from the reason alone, so a report without evidence is the sign of it. Another failure, such as a lost
+  connection, keeps the report back and the poller tries again at every pass. A report that was written but not posted failed in the outbox, see
+  [A task is in `needs_human` after a failed outbox action](#a-task-is-in-needs_human-after-a-failed-outbox-action) and
+  [An action failed with "Comment held back"](#an-action-failed-with-comment-held-back).
 
 ## Configuration and tests
 
@@ -351,11 +416,14 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   least 1.`, and a value of the wrong type prints `Failed to convert configuration value ...`. A malformed or unreadable
   `appsettings.json` prints its path. For `cade enqueue`, an invalid task file, a task file that does not exist or cannot
   be read (`Task file '<path>' does not exist.`), an invalid repository name or base branch, and a harness that
-  cannot be read give the same symptom. The harness check means a missing prompt template (`task.md`, `fix.md` or `review.md`),
-  project `CLAUDE.md`, project `review-skill.md` or project `verifiers.json`
-  (`Harness file '<path>' does not exist.`), and a `verifiers.json` or `sidecars.json` that breaks a rule
-  (`Harness file '<path>' is invalid, <rule>.`). The rules are in
-  [Verification ladder](../architecture/verification-ladder.md#project-files). An
+  cannot be read give the same symptom. The harness check means a missing prompt template (`task.md`, `fix.md`, `continue.md` or `review.md`),
+  `projects.json`, project `CLAUDE.md`, project `review-skill.md`, project `verifiers.json` or project `policy.json`
+  (`Harness file '<path>' does not exist.`), a `projects.json`, `policy.json`, `verifiers.json` or `sidecars.json` that
+  breaks a rule (`Harness file '<path>' is invalid, <rule>.`), and a repository that `projects.json` does not list
+  (`Repository '<owner/name>' has no project in harness/projects.json.`). The rules are in
+  [Harness](../architecture/harness.md#router) and
+  [Verification ladder](../architecture/verification-ladder.md#project-files). A task id of the form
+  `<project>-issue-<number>` is refused with `Task id '<id>' is reserved for issue tasks.` An
   unknown dependency and a `feature` task without a `spec` dependency are refused by the queue and print the same way.
   A database password file that does not exist (`Secrets file '<path>' does not exist.`), is unreadable (`Secrets file
   '<path>' cannot be read: <message>.`) or is open to the group or others stops every command that opens the database. A missing secrets file, a missing git `user.name` or

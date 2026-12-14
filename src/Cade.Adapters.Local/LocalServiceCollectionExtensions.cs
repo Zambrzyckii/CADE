@@ -1,5 +1,6 @@
 using System.Collections;
 using Cade.Adapters.Local.Harness;
+using Cade.Adapters.Local.PackageLocks;
 using Cade.Adapters.Local.Runs;
 using Cade.Adapters.Local.Secrets;
 using Cade.Adapters.Local.Storage;
@@ -44,6 +45,7 @@ public static class LocalServiceCollectionExtensions
 
         services.AddSingleton<IWorkspaceStore, GitWorkspaceStore>();
         services.AddSingleton<IWorkspaceGit, GitWorkspaceGit>();
+        services.AddSingleton<IPackageLockReader, NpmPackageLockReader>();
         return services;
     }
 
@@ -54,9 +56,13 @@ public static class LocalServiceCollectionExtensions
             .Validate(options => !string.IsNullOrWhiteSpace(options.Path), $"{HarnessOptions.SectionName}:Path must not be empty.")
             .ValidateOnStart();
 
-        services.AddSingleton(provider => new HarnessLayout(
-            provider.GetRequiredService<IOptions<HarnessOptions>>().Value.ResolvePath(Directory.GetCurrentDirectory())));
+        services.AddSingleton(provider =>
+        {
+            var root = provider.GetRequiredService<IOptions<HarnessOptions>>().Value.ResolvePath(Directory.GetCurrentDirectory());
+            return new HarnessLayout(root, new ProjectRouter(root));
+        });
         services.AddSingleton<IHarness, GitHarness>();
+        services.AddSingleton<IAutonomyPolicy, HarnessAutonomyPolicy>();
         services.AddSingleton<ICommitAuthorSource, GitConfigCommitAuthor>();
         return services;
     }

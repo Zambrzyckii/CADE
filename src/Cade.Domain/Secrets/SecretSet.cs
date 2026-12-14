@@ -23,8 +23,8 @@ public sealed record SecretSet
         ?? throw new InvalidOperationException($"Secret {key.Name} was never registered.");
 
     public string Redact(string text) =>
-        All.OrderByDescending(secret => secret.Value.Length)
-            .Aggregate(text, (redacted, secret) => redacted.Replace(secret.Value, RedactionMarker, StringComparison.Ordinal));
+        SecretPatterns.Redact(All.OrderByDescending(secret => secret.Value.Length)
+            .Aggregate(text, (redacted, secret) => redacted.Replace(secret.Value, RedactionMarker, StringComparison.Ordinal)));
 
     public override string ToString() => $"SecretSet({RedactionMarker})";
 }

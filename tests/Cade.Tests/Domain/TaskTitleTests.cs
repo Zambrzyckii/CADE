@@ -22,4 +22,18 @@ public sealed class TaskTitleTests
     {
         Assert.Equal("Fix the login page", TaskTitle.Parse("Fix the login page").Value);
     }
+
+    [Theory]
+    [InlineData("Fix\nthe bug now")]
+    [InlineData("Fix the\tbug now")]
+    [InlineData("Fix the bug\u0007 now")]
+    [InlineData("Fix the \u202ebug now")]
+    [InlineData("Fix the\u200bbug now")]
+    [InlineData("Fix the bug\U000E0041 now")]
+    public void Control_or_format_character_is_rejected(string title)
+    {
+        Assert.False(TaskTitle.TryParse(title, out _, out var rule));
+
+        Assert.Contains("control or format characters", rule);
+    }
 }

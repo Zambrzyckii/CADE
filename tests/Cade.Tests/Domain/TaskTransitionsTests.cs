@@ -65,8 +65,20 @@ public sealed class TaskTransitionsTests
     }
 
     [Fact]
-    public void Table_has_30_transitions()
+    public void Table_has_31_transitions()
     {
-        Assert.Equal(30, TaskTransitions.All.Count);
+        Assert.Equal(31, TaskTransitions.All.Count);
+    }
+
+    [Fact]
+    public void Delivered_task_can_return_to_queued_for_a_fix()
+    {
+        Assert.True(TaskTransitions.IsAllowed(TaskState.Delivered, TaskState.Queued));
+    }
+
+    [Fact]
+    public void Delivered_task_cannot_go_to_running()
+    {
+        Assert.False(TaskTransitions.IsAllowed(TaskState.Delivered, TaskState.Running));
     }
 }

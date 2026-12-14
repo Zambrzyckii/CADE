@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using Cade.Application.Prompts;
 using Cade.Application.Runs;
+using Cade.Application.Tasks;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
@@ -79,6 +80,19 @@ public sealed class RunPreparationTests
         Assert.Equal(
             $"test/sample agent/{RunScenario.TaskName} Sample.\n {request.Task.Body} FIX backend-tests failed HANDOFF I changed the readme.",
             prepared.Prompt);
+    }
+
+    [Fact]
+    public async Task Fix_failure_holding_a_secret_is_redacted_in_the_prompt()
+    {
+        await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
+        var token = "ghp_" + new string('Z', 30);
+
+        var prepared = await Prepare(scenario, FixRequest($"build failed with {RunScenario.GitHubToken} and {token}", null));
+
+        Assert.Contains("FIX build failed with *** and *** HANDOFF", prepared.Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(RunScenario.GitHubToken, prepared.Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(token, prepared.Prompt, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -184,6 +198,56 @@ public sealed class RunPreparationTests
         var prepared = await Prepare(scenario, FixRequest(new string('x', PromptTemplate.MaxPromptBytes - overhead), null));
 
         Assert.Equal(PromptTemplate.MaxPromptBytes, System.Text.Encoding.UTF8.GetByteCount(prepared.Prompt));
+    }
+
+    private static RunRequest ContinueRequest(string request) =>
+        Request(RunKind.Fix) with { Continue = new ContinueInput(Commit(), FixBrief.ForOwnerRequest(request)) };
+
+    [Fact]
+    public async Task Continuation_renders_the_fix_prompt_with_the_owner_request()
+    {
+        await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
+        var request = ContinueRequest("Use a shorter name.\nKeep the tests.");
+
+        var prepared = await Prepare(scenario, request);
+
+        Assert.Equal(
+            $"test/sample agent/{RunScenario.TaskName} Sample.\n {request.Task.Body} CONTINUE {request.Continue!.Brief} QUESTION {QuestionOffer.Paragraph}",
+            prepared.Prompt);
+        Assert.Contains("> Use a shorter name.\n> Keep the tests.", prepared.Prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Continuation_request_holding_a_secret_is_redacted_in_the_prompt()
+    {
+        await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
+
+        var prepared = await Prepare(scenario, ContinueRequest($"Use {RunScenario.GitHubToken} here."));
+
+        Assert.Contains("> Use *** here.", prepared.Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(RunScenario.GitHubToken, prepared.Prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Continue_without_a_fix_kind_is_a_bug()
+    {
+        await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
+        var request = Request(RunKind.Implement) with { Continue = new ContinueInput(Commit(), "brief") };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Prepare(scenario, request));
+
+        Assert.Equal(0, _runtime.StartCalls);
+    }
+
+    [Fact]
+    public async Task Fix_and_continue_together_is_a_bug()
+    {
+        await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
+        var request = FixRequest("backend-tests failed", null) with { Continue = new ContinueInput(Commit(), "brief") };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Prepare(scenario, request));
+
+        Assert.Equal(0, _runtime.StartCalls);
     }
 
     private static CommitId Commit() => CommitId.Parse(SampleRun.BaseCommit);

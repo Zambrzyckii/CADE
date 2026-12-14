@@ -2,12 +2,13 @@
 
 ## Purpose
 
-CADE is one worker process in front of a Postgres queue. The operator enqueues task files, the worker claims them,
-runs each one in a Docker sandbox through the task pipeline and delivers the result as a pull request. This page shows
+CADE is one worker process in front of a Postgres queue. The operator enqueues task files, or opens issues in a
+repository that intake reads, see [Intake](intake.md). The worker claims the tasks, runs each one in a Docker sandbox
+through the task pipeline and delivers the result as a pull request. This page shows
 the process, the three commands, the task file and the exit codes, and then follows one run through `RunService` in
 `src/Cade.Application/Runs/RunService.cs`, which runs one task from a prepared input to a saved record. The command line
 and the composition root are in `src/Cade.Worker`. A run ends after the secret scan with the outcome `Committed`, and the
-push and the pull request are outbox actions that `TaskPipeline` writes, see [Task pipeline](task-pipeline.md). Before delivery, the pipeline verifies the commit, asks a reviewer and starts at most two fix runs, see [Verification ladder](verification-ladder.md#how-the-steps-drive-the-ladder). The
+push and the pull request are outbox actions that `TaskPipeline` writes, see [Task pipeline](task-pipeline.md). Before delivery, the pipeline verifies the commit, asks a reviewer and starts at most two fix runs, see [Verification ladder](verification-ladder.md#how-the-steps-drive-the-ladder). Then the policy gate puts the change in a category, labels the pull request and holds a workflow change, see [Trust ladder](trust-ladder.md). The
 projects of the solution and the rules between them are in [Solution](solution.md).
 
 ## How it works
@@ -17,6 +18,7 @@ flowchart LR
     O[Operator] -->|cade enqueue| T[(tasks in Postgres)]
     O -->|cade retry| T
     O -->|cade worker| W
+    O -->|issue with the label agent| G
     subgraph W[Worker process]
         SW[Startup sweep] --> QS[Queue slots]
         QS --> TP[TaskPipeline]
@@ -24,6 +26,7 @@ flowchart LR
         RP[Reaper]
         OB[Outbox loop]
         MO[Merge observer]
+        IP[Issue poller]
     end
     QS -->|claim, transition| T
     RP -->|take back expired leases| T
@@ -32,6 +35,8 @@ flowchart LR
     OB -->|claim actions| T
     MO -->|read pull request state| G
     MO -->|record merged or closed| T
+    IP -->|read the owner's issues| G
+    IP -->|enqueue, close| T
 ```
 
 The worker is the only long running part. `cade enqueue` and `cade retry` talk to the database and exit. The state of the
@@ -42,7 +47,7 @@ queue lives in Postgres, so a worker that stops or dies loses nothing, see [Task
 
 | Command | What it does |
 |---|---|
-| `cade worker` | Applies the database migrations, starts the startup sweep, the queue slots, the reaper, the outbox loop and the merge observer, and runs until Ctrl+C or SIGTERM |
+| `cade worker` | Applies the database migrations, starts the startup sweep, the queue slots, the reaper, the outbox loop and the merge observer, and the issue poller when `Cade:Intake:Repositories` lists a repository. It runs until Ctrl+C or SIGTERM |
 | `cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>]` | Checks the task file, the repository, the base branch and the harness files, and inserts the task. It prints `task <id> (<row id>): queued`, or `task <id> (<row id>): already exists, <state>` when the id is known |
 | `cade retry <task>` | Moves a task from `needs_human` back to `queued` with three more attempts. It prints `task <id>: queued again`, `no task <id>` or `task <id> is <state>, only needs_human can be retried` |
 
@@ -64,6 +69,8 @@ the file name and passes the text on.
 | `## Kind` | yes | One of `spec`, `feature`, `fix` and `chore` |
 | `## Parent` | no | The id of the parent task |
 | `## Depends on` | no | One `- <task id>` line for each task that must be merged first |
+
+Each heading may also be written `### <Name>`, and a section that holds only `_No response_` is empty.
 
 The priority is not part of the file. It is the `--priority` option of `cade enqueue`, and a higher number is claimed
 first.
@@ -141,7 +148,7 @@ finalizer runs on every path once the run id exists, because it is fixed code an
 ### The parts
 
 **Task file.** A markdown file whose name is the task id and whose first line is the title. It also holds a `## Kind`
-section, and may hold `## Parent` and `## Depends on`, see [Task states](task-states.md). `cade enqueue` checks
+section (or `### Kind`), and may hold `## Parent` and `## Depends on`, see [Task states](task-states.md). `cade enqueue` checks
 all of them through `TaskFile.Read` before anything is inserted, and the id check is what keeps the branch name `agent/<id>` safe to use in a refspec.
 See [Run records](run-records.md).
 
@@ -159,8 +166,8 @@ would end up in a path, a refspec or a clone URL.
 | `AgentBranch` | `agent/` followed by at least one character. `AgentBranch.For` builds it from a `TaskId` |
 | `RunId` | `<task id>-<UTC yyyyMMddHHmmss>`, see [Run records](run-records.md) |
 
-`tests/Cade.Tests/Domain` holds one test class for each identifier value object and for `TaskSpec`, and `SecretTests` and
-`SecretSetTests` for the secret types. `RepositoryIdTests` includes `Rejects_names_that_leave_the_mirror_root`,
+`tests/Cade.Tests/Domain` holds one test class for each identifier value object and for `TaskSpec`, and `SecretTests`,
+`SecretSetTests` and `SecretPatternsTests` for the secret types. `RepositoryIdTests` includes `Rejects_names_that_leave_the_mirror_root`,
 which refuses `.`, `..`, `test/.`, `test/..`, `a/b/c`, a name with a trailing newline, an empty owner or name, a space
 in the owner and `_` in the owner.
 
@@ -191,9 +198,11 @@ tool call count. See [Agent run](agent-run.md).
 **Commit, push and pull request.** The commit runs only after the container is gone. It uses the orchestrator's git
 directory and never opens the agent's `.git`. `IWorkspaceGit.CommitChanges` makes the one commit from the files of the
 workspace and `FindSecret` checks it. The run ends there. When the task reaches `delivering`, `TaskPipeline` writes a
-push action and a pull request action, and `OutboxDispatcher` runs them later. The push publishes `agent/<id>` from the
-commit. `PullRequestPublisher` finds the open pull request of the branch, updates its body when it differs and creates a
-pull request only when there is none. See [Git delivery](git-delivery.md) and [Task pipeline](task-pipeline.md).
+push action, a pull request action and three gate actions, and `OutboxDispatcher` runs them later. The push publishes
+`agent/<id>` from the commit. `PullRequestPublisher` finds the open pull request of the branch, updates its body when it
+differs and creates a pull request only when there is none. The gate actions label the pull request `agent:routine` or
+`agent:needs-decision` and post the gate comment. A change under `.github/workflows/` is never pushed. See
+[Git delivery](git-delivery.md), [Task pipeline](task-pipeline.md) and [Trust ladder](trust-ladder.md).
 
 **Run record.** `RunFinalizer` builds a `RunRecord` of four parts and hands it to `IRunRecordStore.SaveAsync`.
 `FileRunRecordStore` stores it as `record.json` in `<DataRoot>/runs/<runId>/`, next to `transcript.jsonl` and
@@ -234,7 +243,7 @@ then archives the leftover workspace like any kept one. The task goes on as usua
 
 | Extension | Project |
 |---|---|
-| `AddCadeApplication`, `AddCadeQueue` | `Cade.Application` |
+| `AddCadeApplication`, `AddCadeQueue`, `AddCadeIntake` | `Cade.Application` |
 | `AddClaudeCodeAgent` | `Cade.Adapters.ClaudeCode` |
 | `AddDockerSandbox` | `Cade.Adapters.Docker` |
 | `AddFileStorage`, `AddGitWorkspaces` | `Cade.Adapters.Local` |
@@ -243,8 +252,8 @@ then archives the leftover workspace like any kept one. The task goes on as usua
 | `AddGitHubDelivery` | `Cade.Adapters.GitHub` |
 | `AddPostgres` | `Cade.Adapters.Postgres` |
 
-`AddCommand` registers `AddWorkerLoops`, the four hosted services of the worker, only for `cade worker`, so `enqueue` and
-`retry` start no loop. `RunCommandAsync` then runs the command on the built host. The adapter types are `internal`, so the
+`AddCommand` registers `AddWorkerLoops`, the four hosted services of the worker and the fifth for intake when a repository
+is configured, only for `cade worker`, so `enqueue` and `retry` start no loop. `RunCommandAsync` then runs the command on the built host. The adapter types are `internal`, so the
 Worker can reach them only through these extensions. Each extension binds and validates its own section of the
 configuration, see [Configuration](../operations/configuration.md).
 

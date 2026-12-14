@@ -1,0 +1,15 @@
+{
+  "neverAlone": [
+    { "category": "workflows-or-ci", "paths": [".github/**"] },
+    { "category": "dependencies", "paths": ["**/*.csproj", "Directory.Build.props", "global.json", "dotnet-tools.json", "web/package.json", "web/package-lock.json", "web/.npmrc"] },
+    { "category": "migrations", "paths": ["src/Data/Migrations/**", "src/Data/ClaushhDbContext.cs"] },
+    { "category": "auth-or-secrets", "paths": ["src/Auth/**", "src/appsettings*.json", "deploy/**"] },
+    { "category": "deleted-files-or-public-api", "paths": ["src/**/*Endpoints.cs", "src/**/*Hub.cs"] },
+    { "category": "harness", "paths": ["CLAUDE.md", ".claude/**"] }
+  ],
+  "routine": [
+    { "name": "docs", "onlyPaths": ["docs/**", "*.md"] },
+    { "name": "tests", "onlyPaths": ["tests/**"] }
+  ],
+  "defaultCategory": "code"
+}

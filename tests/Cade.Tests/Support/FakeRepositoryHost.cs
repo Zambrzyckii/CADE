@@ -1,6 +1,7 @@
 using Cade.Adapters.GitHub;
 using Cade.Application.Delivery;
 using Cade.Application.Ports;
+using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 
@@ -16,6 +17,15 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     private readonly Dictionary<(string Head, string Base), OpenPullRequest> _open = [];
     private readonly Dictionary<int, PullRequestState> _states = [];
     private readonly Dictionary<int, string> _failures = [];
+    private readonly Dictionary<int, string> _issueReadFailures = [];
+    private readonly Dictionary<int, IssueSnapshot> _issues = [];
+    private readonly Dictionary<int, List<string>> _labels = [];
+    private readonly Dictionary<int, List<IssueCommentSnapshot>> _comments = [];
+    private readonly Dictionary<int, List<string>> _posted = [];
+    private readonly Dictionary<string, int> _calls = [];
+    private readonly Dictionary<(string Member, string? Repository), string> _memberFailures = [];
+    private int _nextNumber = 1;
+    private long _nextCommentId = 1;
 
     public IReadOnlyList<PullRequestDraft> Created => _created;
 
@@ -23,9 +33,53 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
 
     public IReadOnlyList<OpenPullRequest> Updated => _updated;
 
+    public HostUser TokenUser { get; set; } = new(1, "owner");
+
+    public bool IgnoreCreatorFilter { get; set; }
+
+    public DateTimeOffset? LastCommentsSince { get; private set; }
+
+    public Func<Task>? BeforeListComments { get; set; }
+
+    // Registers an open pull request for the head and base, as if an earlier delivery had created it, so that publishing a
+    // draft for the same head and base updates it. Later numbers continue after it.
+    public void AddOpenPullRequest(int number, AgentBranch head, BranchName baseBranch, string body = "")
+    {
+        _open[(head.Value, baseBranch.Value)] = new OpenPullRequest(
+            new PullRequestRef(number, new Uri($"https://example.invalid/pr/{number}")), body);
+        _nextNumber = Math.Max(_nextNumber, number + 1);
+    }
+
     public void SetState(int number, PullRequestState state) => _states[number] = state;
 
     public void FailStateReadFor(int number, string message) => _failures[number] = message;
+
+    public void FailIssueRead(int number, string message) => _issueReadFailures[number] = message;
+
+    // Makes the named member of this class throw InvalidOperationException for the repository. GetTokenUserAsync has no
+    // repository, so it takes null.
+    public void Fail(string member, RepositoryId? repository, string message) => _memberFailures[(member, repository?.ToString())] = message;
+
+    public int Calls(string member) => _calls.GetValueOrDefault(member);
+
+    public void AddIssue(IssueSnapshot issue)
+    {
+        _issues[issue.Number] = issue;
+        _labels[issue.Number] = [.. issue.Labels];
+        _nextNumber = Math.Max(_nextNumber, issue.Number + 1);
+    }
+
+    public void SetIssueState(int number, IssueState state) => _issues[number] = _issues[number] with { State = state };
+
+    public void AddComment(int number, IssueCommentSnapshot comment)
+    {
+        CommentsOf(number).Add(comment);
+        _nextCommentId = Math.Max(_nextCommentId, comment.Id + 1);
+    }
+
+    public IReadOnlyList<string> Comments(int number) => _posted.GetValueOrDefault(number) ?? [];
+
+    public IReadOnlyList<string> LabelsOf(int number) => _labels.GetValueOrDefault(number) ?? [];
 
     public RemoteUrl CloneUrl(RepositoryId repository) => RemoteUrl.Parse(remotePath);
 
@@ -43,7 +97,8 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     {
         _created.Add(draft);
         _createTokens.Add(secrets.Get(GitHubSecretKeys.Token).Value);
-        var reference = new PullRequestRef(_created.Count, new Uri($"https://example.invalid/pr/{_created.Count}"));
+        var number = _nextNumber++;
+        var reference = new PullRequestRef(number, new Uri($"https://example.invalid/pr/{number}"));
         _open[(draft.Head.Value, draft.Base.Value)] = new OpenPullRequest(reference, draft.Body);
         return Task.FromResult(reference);
     }
@@ -70,5 +125,123 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
         }
 
         return Task.FromResult(_states.GetValueOrDefault(number) ?? new PullRequestState(PullRequestStatus.Open, OpenHead, null));
+    }
+
+    public Task<HostUser> GetTokenUserAsync(SecretSet secrets, CancellationToken ct) =>
+        Enter(nameof(GetTokenUserAsync), null, () => TokenUser);
+
+    public Task<IReadOnlyList<IssueSnapshot>> ListOpenIssuesAsync(
+        RepositoryId repository, string label, HostUser creator, SecretSet secrets, CancellationToken ct) =>
+        Enter(
+            nameof(ListOpenIssuesAsync),
+            repository,
+            () => (IReadOnlyList<IssueSnapshot>)_issues.Values
+                .Where(issue => issue.State == IssueState.Open)
+                .Where(issue => LabelsOf(issue.Number).Contains(label))
+                .Where(issue => IgnoreCreatorFilter || string.Equals(issue.Author.Login, creator.Login, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(issue => issue.Number)
+                .Select(WithLabels)
+                .ToList());
+
+    public Task<IssueSnapshot?> GetIssueAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct) =>
+        Enter(
+            nameof(GetIssueAsync),
+            repository,
+            () => _issueReadFailures.TryGetValue(number, out var failure)
+                ? throw new InvalidOperationException(failure)
+                : _issues.TryGetValue(number, out var issue) ? WithLabels(issue) : null);
+
+    public async Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(
+        RepositoryId repository, int number, DateTimeOffset since, SecretSet secrets, CancellationToken ct)
+    {
+        LastCommentsSince = since;
+        if (BeforeListComments is { } hook)
+        {
+            await hook();
+        }
+
+        return await Enter(
+            nameof(ListCommentsAsync),
+            repository,
+            () => (IReadOnlyList<IssueCommentSnapshot>)CommentsOf(number)
+                .OrderBy(comment => comment.CreatedAt)
+                .ThenBy(comment => comment.Id)
+                .ToList());
+    }
+
+    public Task<long?> FindCommentAsync(RepositoryId repository, int number, string marker, SecretSet secrets, CancellationToken ct) =>
+        Enter(
+            nameof(FindCommentAsync),
+            repository,
+            () => CommentsOf(number)
+                .FirstOrDefault(comment => comment.Author.Id == TokenUser.Id && comment.Body.Contains(marker, StringComparison.Ordinal))
+                ?.Id);
+
+    public Task<long> CreateCommentAsync(RepositoryId repository, int number, string body, SecretSet secrets, CancellationToken ct) =>
+        Enter(
+            nameof(CreateCommentAsync),
+            repository,
+            () =>
+            {
+                var id = _nextCommentId++;
+                CommentsOf(number).Add(new IssueCommentSnapshot(id, TokenUser, body, DateTimeOffset.UtcNow));
+                if (!_posted.TryGetValue(number, out var posted))
+                {
+                    _posted[number] = posted = [];
+                }
+
+                posted.Add(body);
+                return id;
+            });
+
+    public Task AddLabelsAsync(
+        RepositoryId repository, int number, IReadOnlyList<string> labels, SecretSet secrets, CancellationToken ct) =>
+        Enter(
+            nameof(AddLabelsAsync),
+            repository,
+            () =>
+            {
+                if (!_labels.TryGetValue(number, out var current))
+                {
+                    _labels[number] = current = [];
+                }
+
+                current.AddRange(labels.Where(label => !current.Contains(label)));
+                return 0;
+            });
+
+    public Task RemoveLabelAsync(RepositoryId repository, int number, string label, SecretSet secrets, CancellationToken ct) =>
+        Enter(nameof(RemoveLabelAsync), repository, () => _labels.GetValueOrDefault(number)?.Remove(label) ?? false);
+
+    public Task<int?> FindOpenPullRequestNumberAsync(
+        RepositoryId repository, AgentBranch head, SecretSet secrets, CancellationToken ct) =>
+        Enter(
+            nameof(FindOpenPullRequestNumberAsync),
+            repository,
+            () => _open
+                .Where(entry => entry.Key.Head == head.Value)
+                .Select(entry => entry.Value.Ref.Number)
+                .Where(number => _states.GetValueOrDefault(number)?.Status is null or PullRequestStatus.Open)
+                .Select(number => (int?)number)
+                .FirstOrDefault());
+
+    private List<IssueCommentSnapshot> CommentsOf(int number)
+    {
+        if (!_comments.TryGetValue(number, out var comments))
+        {
+            _comments[number] = comments = [];
+        }
+
+        return comments;
+    }
+
+    private IssueSnapshot WithLabels(IssueSnapshot issue) => issue with { Labels = [.. LabelsOf(issue.Number)] };
+
+    private Task<T> Enter<T>(string member, RepositoryId? repository, Func<T> action)
+    {
+        _calls[member] = _calls.GetValueOrDefault(member) + 1;
+        return _memberFailures.TryGetValue((member, repository?.ToString()), out var message)
+            ? Task.FromException<T>(new InvalidOperationException(message))
+            : Task.FromResult(action());
     }
 }

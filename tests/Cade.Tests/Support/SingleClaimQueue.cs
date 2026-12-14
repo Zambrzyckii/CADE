@@ -1,4 +1,6 @@
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
+using Cade.Application.Policy;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
@@ -30,6 +32,9 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
         Lease lease, TaskState from, TaskState to, string? reason, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
         Task.CompletedTask;
 
+    public Task DeliverAsync(Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
+        Task.CompletedTask;
+
     public Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<TaskState> RequeueAsync(Lease lease, TaskState from, string reason, TimeSpan delay, CancellationToken ct) =>
@@ -46,8 +51,22 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
 
     public Task<IReadOnlyList<OpenDelivery>> OpenDeliveriesAsync(CancellationToken ct) => throw new NotSupportedException();
 
-    public Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(long taskId, PullRequestState state, CancellationToken ct) =>
+    public Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(
+        long taskId, PullRequestState state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
         throw new NotSupportedException();
 
     public Task<IReadOnlyList<BlockedTask>> ParkBlockedTasksAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<IssueTask>> IssueTasksAsync(RepositoryId repository, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<long> RecordIssueAsync(RepositoryId repository, int number, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<bool> CloseAsync(long taskId, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<CommandOutcome> ApplyCommandAsync(
+        OwnerCommand command, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<PullRequestStatus?> MergeStateOfAsync(long taskId, CancellationToken ct) => throw new NotSupportedException();
 }

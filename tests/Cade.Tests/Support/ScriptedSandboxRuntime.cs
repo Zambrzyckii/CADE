@@ -9,7 +9,16 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 {
     public const string HandoffText = "## What I changed\nThe fake agent added fake-change.txt.\n";
     public const string FixHandoffText = "## What I changed\nThe fake agent appended to fix-change.txt.\n";
+    public const string ForeignToken = "ghp_YYYYYYYYYYYYYYYYYYYYYYYYYYYYYY";
+    public const string QuestionText = "Which database should the report read from?\nThe task names two.\n";
 
+    public const string WorkflowText = "name: ci\non: push\n";
+    public const string PackageLockAtBase = """{ "lockfileVersion": 3, "packages": { "": { "name": "web" }, "node_modules/left-pad": { "version": "1.0.0" }, "node_modules/gone": { "version": "2.0.0" } } }""";
+    public const string PackageLockAtHead = """{ "lockfileVersion": 3, "packages": { "": { "name": "web" }, "node_modules/left-pad": { "version": "1.1.0" }, "node_modules/fresh": { "version": "3.0.0" } } }""";
+    public const string BrokenPackageLock = "{ not json";
+
+    private const string WorkflowFile = ".github/workflows/ci.yml";
+    private const string PackageLockFile = "web/package-lock.json";
     private const string DefaultAgentScenario = "success";
     private const string DefaultReviewScenario = "review-approve";
     private const string ReviewPrefix = "review-";
@@ -118,9 +127,61 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             case "binary-pending":
                 File.WriteAllBytes(Path.Combine(WorkspaceOf(spec), "pending.txt"), [1, 0, 2, 0, 3]);
                 break;
+            case "workflow":
+                WriteWorkflow(spec, WorkflowText);
+                WriteHandoff(spec, HandoffText);
+                break;
+            case "workflow-with-token":
+                WriteWorkflow(spec, $"name: ci\nenv:\n  TOKEN: {ForeignToken}\n");
+                WriteHandoff(spec, HandoffText);
+                break;
+            case "workflow-with-marker":
+                WriteWorkflow(spec, "name: ci\n# <!-- cade key=task/1/attempt/1/post_comment/x -->\n");
+                WriteHandoff(spec, HandoffText);
+                break;
+            case "renamed-into-workflows":
+                File.Move(Path.Combine(WorkspaceOf(spec), "tests", "a.test"), WorkflowPath(spec));
+                WriteHandoff(spec, HandoffText);
+                break;
+            case "fix-adds-workflow":
+                WriteWorkflow(spec, WorkflowText);
+                WriteHandoff(spec, FixHandoffText);
+                break;
+            case "lock-change":
+                WritePackageLock(spec, PackageLockAtHead);
+                WriteHandoff(spec, HandoffText);
+                break;
+            case "lock-and-big-migration":
+                WritePackageLock(spec, PackageLockAtHead);
+                WriteFile(spec, "src/Data/Migrations/Big.cs", string.Concat(Enumerable.Repeat("// a long line of a generated looking migration body\n", 2000)));
+                WriteHandoff(spec, HandoffText);
+                break;
+            case "lock-broken":
+                WritePackageLock(spec, BrokenPackageLock);
+                WriteHandoff(spec, HandoffText);
+                break;
             case "leak":
                 File.WriteAllText(
                     Path.Combine(WorkspaceOf(spec), "leak.txt"), spec.Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"] + "\n");
+                break;
+            case "question" or "failed-question":
+                WriteQuestion(spec, QuestionText);
+                break;
+            case "question-with-change":
+                File.WriteAllText(Path.Combine(WorkspaceOf(spec), "fake-change.txt"), "changed by the fake agent\n");
+                WriteQuestion(spec, QuestionText);
+                break;
+            case "question-marker":
+                WriteQuestion(spec, "Why does <!-- cade key=task/1/attempt/1/post_comment/x --> appear here?\n");
+                break;
+            case "question-token":
+                WriteQuestion(spec, $"Is {ForeignToken} the right token?\nSecond line.\n");
+                break;
+            case "question-long":
+                WriteQuestion(spec, new string('q', 300) + "\nsecond line\n");
+                break;
+            case "question-secret":
+                WriteQuestion(spec, $"Is {spec.Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"]} the right token?\n");
                 break;
         }
 
@@ -260,8 +321,11 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
     private static long ExitCodeOf(string scenario) =>
         scenario switch
         {
-            "fail" => 1L,
+            "fail" or "failed-question" => 1L,
             "success" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => 0L,
+            "workflow" or "workflow-with-token" or "workflow-with-marker" or "renamed-into-workflows" or "fix-adds-workflow" => 0L,
+            "lock-change" or "lock-broken" or "lock-and-big-migration" => 0L,
+            "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker" or "question-token" => 0L,
             "review-approve" or "review-changes" or "review-none" or "review-leak" => 0L,
             _ => 2L,
         };
@@ -270,6 +334,10 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         scenario switch
         {
             "success" or "nochange" or "leak" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => Lines("success.jsonl"),
+            "workflow" or "workflow-with-token" or "workflow-with-marker" or "renamed-into-workflows" or "fix-adds-workflow" => Lines("success.jsonl"),
+            "lock-change" or "lock-broken" or "lock-and-big-migration" => Lines("success.jsonl"),
+            "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker" or "question-token" => Lines("success.jsonl"),
+            "failed-question" => Lines("failure.jsonl"),
             "hang" => Lines("success.jsonl").Take(1),
             "fail" => Lines("failure.jsonl"),
             "review-approve" or "review-changes" or "review-none" => Lines(scenario + ".jsonl"),
@@ -298,6 +366,32 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         if (spec.Handoff is not null)
         {
             File.WriteAllText(Path.Combine(spec.Handoff.Value, "handoff.md"), text);
+        }
+    }
+
+    private static string WorkflowPath(SandboxSpec spec)
+    {
+        var path = Path.Combine(WorkspaceOf(spec), WorkflowFile);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        return path;
+    }
+
+    private static void WritePackageLock(SandboxSpec spec, string text) => WriteFile(spec, PackageLockFile, text);
+
+    private static void WriteFile(SandboxSpec spec, string relativePath, string text)
+    {
+        var path = Path.Combine(WorkspaceOf(spec), relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+    }
+
+    private static void WriteWorkflow(SandboxSpec spec, string text) => File.WriteAllText(WorkflowPath(spec), text);
+
+    private static void WriteQuestion(SandboxSpec spec, string text)
+    {
+        if (spec.Handoff is not null)
+        {
+            File.WriteAllText(Path.Combine(spec.Handoff.Value, "question.md"), text);
         }
     }
 

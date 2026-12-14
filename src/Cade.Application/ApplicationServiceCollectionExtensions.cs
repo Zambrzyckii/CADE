@@ -1,6 +1,7 @@
 using Cade.Application.Agents;
 using Cade.Application.Composition;
 using Cade.Application.Delivery;
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
@@ -20,13 +21,12 @@ using Cade.Domain.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Cade.Application;
 
 public static class ApplicationServiceCollectionExtensions
 {
-    private const string NotRun = "not run in this version";
-
     public static IServiceCollection AddCadeApplication(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<AgentOptions>()
@@ -69,6 +69,10 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<PullRequestPublisher>();
         services.AddSingleton<IOutboxHandler, PushBranchHandler>();
         services.AddSingleton<IOutboxHandler, OpenPullRequestHandler>();
+        services.AddSingleton<IssueTargetResolver>();
+        services.AddSingleton<IOutboxHandler, AddLabelsHandler>();
+        services.AddSingleton<IOutboxHandler, RemoveLabelsHandler>();
+        services.AddSingleton<IOutboxHandler, PostCommentHandler>();
         services.AddSingleton<OutboxDispatcher>();
         services.AddSingleton<CreateWorkspaceStep>();
         services.AddSingleton<RunAgentStep>();
@@ -100,7 +104,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<ITaskStep, VerifyingStep>();
         services.AddSingleton<ITaskStep, ReviewingStep>();
         services.AddSingleton<ITaskStep, FixingStep>();
-        services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Gated, TaskState.Delivering, new StepNote("Policy gate", NotRun)));
+        services.AddSingleton<ITaskStep, PolicyGateStep>();
         services.AddSingleton<TaskPipeline>();
 
         return services;
@@ -125,6 +129,16 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<Reaper>();
         services.AddSingleton<StartupSweep>();
         services.AddSingleton<MergeObserver>();
+        return services;
+    }
+
+    public static IServiceCollection AddCadeIntake(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<IntakeOptions>()
+            .Bind(configuration.GetSection(IntakeOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<IntakeOptions>, IntakeOptionsValidator>();
+        services.AddSingleton<IssuePoller>();
         return services;
     }
 

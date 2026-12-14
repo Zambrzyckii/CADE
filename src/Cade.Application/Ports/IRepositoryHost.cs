@@ -1,4 +1,5 @@
 using Cade.Application.Delivery;
+using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 
@@ -19,4 +20,33 @@ public interface IRepositoryHost
 
     // Merged when GitHub says the pull request is merged, Closed when it is closed without a merge, else Open.
     Task<PullRequestState> GetPullRequestStateAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct);
+
+    // The account the token acts as.
+    Task<HostUser> GetTokenUserAsync(SecretSet secrets, CancellationToken ct);
+
+    // The open issues with the label that the creator opened, every page, oldest first. Pull requests come back too,
+    // marked by IsPullRequest.
+    Task<IReadOnlyList<IssueSnapshot>> ListOpenIssuesAsync(
+        RepositoryId repository, string label, HostUser creator, SecretSet secrets, CancellationToken ct);
+
+    // Null when the host answers 404.
+    Task<IssueSnapshot?> GetIssueAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct);
+
+    // The comments updated since the time, every page, ordered by creation time.
+    Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(
+        RepositoryId repository, int number, DateTimeOffset since, SecretSet secrets, CancellationToken ct);
+
+    // The id of the first comment whose body contains the marker, or null.
+    Task<long?> FindCommentAsync(RepositoryId repository, int number, string marker, SecretSet secrets, CancellationToken ct);
+
+    // Returns the id of the new comment.
+    Task<long> CreateCommentAsync(RepositoryId repository, int number, string body, SecretSet secrets, CancellationToken ct);
+
+    Task AddLabelsAsync(RepositoryId repository, int number, IReadOnlyList<string> labels, SecretSet secrets, CancellationToken ct);
+
+    // A label that is not on the issue counts as removed.
+    Task RemoveLabelAsync(RepositoryId repository, int number, string label, SecretSet secrets, CancellationToken ct);
+
+    // The number of the open pull request from the head, or null.
+    Task<int?> FindOpenPullRequestNumberAsync(RepositoryId repository, AgentBranch head, SecretSet secrets, CancellationToken ct);
 }

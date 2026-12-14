@@ -15,7 +15,7 @@ public sealed class GitConfigCommitAuthorTests
             repo.Config.Set("user.email", "owner@example.invalid", ConfigurationLevel.Local);
         }
 
-        var author = new GitConfigCommitAuthor(new HarnessLayout(source.Path)).Read();
+        var author = new GitConfigCommitAuthor(new HarnessLayout(source.Path, new ProjectRouter(source.Path))).Read();
 
         Assert.Equal("Owner Name", author.Name);
         Assert.Equal("owner@example.invalid", author.Email);

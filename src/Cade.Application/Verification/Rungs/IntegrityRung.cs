@@ -4,12 +4,14 @@ namespace Cade.Application.Verification.Rungs;
 
 public sealed class IntegrityRung : ILadderRung
 {
-    public string Name => "Integrity";
+    public const string RungName = "Integrity";
+
+    public string Name => RungName;
 
     public RungResult Evaluate(LadderEvidence evidence)
     {
         var rules = evidence.Project.Integrity;
-        var changes = evidence.Changes.Files;
+        var changes = evidence.OwnChanges.Files;
         var testFiles = evidence.Project.TestFiles;
         var tests = changes.Where(change => change.TouchesAny(testFiles)).ToArray();
         var fired = new List<string>();

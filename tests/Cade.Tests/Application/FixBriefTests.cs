@@ -47,6 +47,36 @@ public sealed class FixBriefTests
     }
 
     [Fact]
+    public void Owner_request_is_quoted()
+    {
+        var brief = FixBrief.ForOwnerRequest("Rename the helper.\r\n\r\nKeep the tests.\n");
+
+        Assert.Equal(
+            "## Owner request\n\nThe owner reviewed the open pull request and asked for these changes.\n\n"
+            + "> Rename the helper.\n>\n> Keep the tests.",
+            brief);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  \n ")]
+    public void Empty_owner_request_asks_to_finish_the_task(string request)
+    {
+        Assert.Equal(
+            "## Owner request\n\nThe owner asked for a new attempt on the open pull request. Finish the task from the branch as it is.",
+            FixBrief.ForOwnerRequest(request));
+    }
+
+    [Fact]
+    public void Owner_request_is_cut_at_the_limit()
+    {
+        var brief = FixBrief.ForOwnerRequest(string.Join('\n', Enumerable.Repeat(new string('r', 99), 1000)));
+
+        Assert.EndsWith("\n" + Marker, brief);
+        Assert.True(Encoding.UTF8.GetByteCount(brief[..^(Marker.Length + 1)]) <= FixBrief.MaxBytes);
+    }
+
+    [Fact]
     public void Brief_is_cut_at_its_limit()
     {
         var lines = Enumerable.Range(0, 5000).Select(i => $"error line {i}");

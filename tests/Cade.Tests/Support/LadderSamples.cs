@@ -16,8 +16,11 @@ internal static class LadderSamples
 
     public static LadderEvidence Evidence(
         ProjectVerification? project = null, IEnumerable<FileChange>? changes = null, IEnumerable<CheckResult>? checks = null,
-        TaskSpec? task = null, string? pendingAtBase = null, string? pendingAtHead = null) =>
+        TaskSpec? task = null, string? pendingAtBase = null, string? pendingAtHead = null, IEnumerable<FileChange>? agentChanges = null) =>
         new(
             task ?? SampleRun.Task(), project ?? SampleRun.Verification(), new ChangeSet([.. changes ?? []]), [.. checks ?? []],
-            pendingAtBase, pendingAtHead);
+            pendingAtBase, pendingAtHead)
+        {
+            AgentChanges = agentChanges is null ? null : new ChangeSet([.. agentChanges]),
+        };
 }

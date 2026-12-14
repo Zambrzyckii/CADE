@@ -41,9 +41,10 @@ those of the image build.
    ```
 
 7. Start the worker. It applies the database migrations, cleans up after a worker that died and then waits for tasks. It
-   needs the files `harness/projects/<name>/CLAUDE.md` with the rules for the target repository,
-   `harness/projects/<name>/verifiers.json` with its checks and `harness/projects/<name>/review-skill.md` with the review
-   rules, where `<name>` is that repository's name in lower case, as [Harness](docs/architecture/harness.md) describes.
+   needs a line in `harness/projects.json` that maps the target repository to `<name>`, and the files
+   `harness/projects/<name>/CLAUDE.md` with the rules for the repository, `harness/projects/<name>/verifiers.json` with
+   its checks, `harness/projects/<name>/review-skill.md` with the review rules and `harness/projects/<name>/policy.json`
+   with its policy, as [Harness](docs/architecture/harness.md#router) describes.
    `harness/projects/claushh/` is the one for Claushh. Leave it running and use a second terminal for the next step.
 
    ```bash
@@ -58,6 +59,11 @@ those of the image build.
 
    It prints `task <id> (<row id>): queued`. [Setup](docs/operations/setup.md#read-a-tasks-state) shows how to read the
    state of the task, and [Setup](docs/operations/setup.md#retry-a-task) how to retry one that waits for you.
+
+Issues are the second way in. When `Cade__Intake__Repositories__0__Repository` names a repository, the worker reads the
+open issues that you opened and labelled `agent` there, queues the ready ones as tasks and comments on the others.
+[Setup](docs/operations/setup.md#enable-intake-for-a-repository) has the steps and [Intake](docs/architecture/intake.md)
+the rules.
 
 ## Documentation
 

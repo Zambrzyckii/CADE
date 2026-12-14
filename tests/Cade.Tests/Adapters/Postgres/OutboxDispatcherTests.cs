@@ -63,6 +63,14 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         new OpenPullRequestPayload(new PullRequestDraft(
             Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"), "body")));
 
+    private static NewOutboxAction UpdateOnlyPullRequestAction() => new(
+        OutboxActionType.OpenPullRequest,
+        new OpenPullRequestPayload(
+            new PullRequestDraft(
+                Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"), "body"),
+            true,
+            7));
+
     private static FakeHandler Succeeding(OutboxActionType type, OutboxResult? result = null) =>
         new(type, (_, _) => Task.FromResult(result ?? OutboxResult.None));
 
@@ -153,6 +161,32 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
 
         Assert.False(ran);
         Assert.Equal(0, pullRequest.Calls);
+    }
+
+    [Fact]
+    public async Task Update_only_completion_leaves_a_closed_merge_state_closed()
+    {
+        await DeliveringTaskAsync(UpdateOnlyPullRequestAction());
+        await Execute("update tasks set pull_request_number = 7, pull_request_url = 'https://example.invalid/pr/7', merge_state = 'closed'");
+        var dispatcher = DispatcherWith(Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest)));
+
+        await dispatcher.DispatchOnceAsync(Ct);
+
+        Assert.Equal("delivered", await TaskStatus());
+        Assert.Equal("closed", await Scalar<string>("select merge_state from tasks"));
+        Assert.Equal(7, await Scalar<int>("select pull_request_number from tasks"));
+    }
+
+    [Fact]
+    public async Task Plain_completion_after_a_close_sets_the_merge_state_back_to_open()
+    {
+        await DeliveringTaskAsync(PullRequestAction());
+        await Execute("update tasks set merge_state = 'closed'");
+        var dispatcher = DispatcherWith(Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest)));
+
+        await dispatcher.DispatchOnceAsync(Ct);
+
+        Assert.Equal("open", await Scalar<string>("select merge_state from tasks"));
     }
 
     [Fact]
@@ -359,6 +393,41 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         Assert.StartsWith(
             "outbox action push_branch failed: could not read the payload: ",
             await Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Refused_action_fails_without_a_retry()
+    {
+        await DeliveringTaskAsync(PushAction(), PullRequestAction());
+        var refusing = new FakeHandler(
+            OutboxActionType.PushBranch, (_, _) => Task.FromException<OutboxResult>(new OutboxRefusedException("Comment held back, it has 9 bytes.")));
+
+        var ran = await DispatcherWith(refusing).DispatchOnceAsync(Ct);
+
+        Assert.True(ran);
+        Assert.Equal(1, refusing.Calls);
+        Assert.Equal("failed", await ActionStatus(1));
+        Assert.Equal(1, await Scalar<int>("select attempts from outbox_actions where seq = 1"));
+        Assert.Equal("Comment held back, it has 9 bytes.", await Scalar<string>("select last_error from outbox_actions where seq = 1"));
+        Assert.Equal("skipped", await ActionStatus(2));
+        Assert.Equal("needs_human", await TaskStatus());
+    }
+
+    [Fact]
+    public async Task Comment_id_is_stored_in_the_result()
+    {
+        var comment = new NewOutboxAction(
+            OutboxActionType.PostComment,
+            new PostCommentPayload(Repository, IssueTarget.Issue(5), "Hello"));
+        await DeliveringTaskAsync(comment);
+        var host = new FakeRepositoryHost("unused");
+        var handler = new PostCommentHandler(host, new IssueTargetResolver(host));
+
+        await DispatcherWith(handler).DispatchOnceAsync(Ct);
+
+        Assert.Equal("done", await ActionStatus(1));
+        Assert.Equal("1", await Scalar<string>("select result->>'commentId' from outbox_actions"));
+        Assert.Equal("delivered", await TaskStatus());
     }
 
     [Fact]

@@ -1,12 +1,19 @@
 using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using Cade.Application.Composition;
+using Cade.Application.Delivery;
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
+using Cade.Application.Prompts;
 using Cade.Application.Ports;
+using Cade.Application.Queue;
 using Cade.Application.Tasks;
+using Cade.Application.Verification;
+using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
+using Cade.Domain.Workspaces;
 using LibGit2Sharp;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -32,7 +39,7 @@ public sealed class TaskPipelineTests
         Assert.Null(await fixture.Scalar<string>("select lease_owner from tasks"));
         var runId = PipelineFixture.RunIdOf("pipeline-success");
         var actions = await fixture.ActionsAsync();
-        Assert.Equal([1, 2], actions.Select(action => action.Seq));
+        Assert.Equal([1, 2, 3, 4, 5], actions.Select(action => action.Seq));
         var push = Assert.IsType<PushBranchPayload>(actions[0].Payload);
         using (var gitDirectory = new Repository(fixture.Scenario.GitDirectoryOf(runId)))
         {
@@ -46,12 +53,14 @@ public sealed class TaskPipelineTests
         Assert.Equal("agent/pipeline-success", draft.Head.Value);
         Assert.Equal("main", draft.Base.Value);
         Assert.Equal(RunScenario.TaskTitle, draft.Title.Value);
-        Assert.StartsWith(RunScenario.ValidTask.TrimEnd(), draft.Body);
+        Assert.StartsWith("## Task\n\nKind: chore.\n\n" + RunScenario.ValidTask.TrimEnd(), draft.Body);
+        Assert.Contains("## What changed\n\n```text\nA fake-change.txt (+1 -0)\n```\n", draft.Body);
+        Assert.Contains("| Kind | chore |", draft.Body);
         Assert.Contains(runId, draft.Body);
         Assert.Contains("| Runtime | ", draft.Body);
-        Assert.Contains("| Verification | passed: ok |", draft.Body);
+        Assert.Contains("| Verification | `passed: ok` |", draft.Body);
         Assert.Contains("| Review | approved, merge as is |", draft.Body);
-        Assert.Contains("| Policy gate | not run in this version |", draft.Body);
+        Assert.Contains("| Policy gate | change, no rule fired, level Ask |", draft.Body);
         Assert.Equal("implement,review", await fixture.Scalar<string>("select string_agg(kind, ',' order by kind) from runs"));
         Assert.Equal("committed", await fixture.Scalar<string>("select outcome from runs where kind = 'implement'"));
         Assert.Equal(WorkspaceState.Deleted, fixture.Scenario.WorkspaceStateOf(runId));
@@ -370,10 +379,26 @@ public sealed class TaskPipelineTests
         Assert.Equal("merge_as_is", await fixture.Scalar<string>(Review("recommendation")));
         Assert.NotNull(await fixture.Scalar<string>("select result->>'recordedAt' from runs where kind = 'review'"));
         var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
-        Assert.Contains("| Verification | passed: ok |", body);
-        Assert.Contains("| Specification gate | not configured for this project |", body);
+        Assert.Contains("| Verification | `passed: ok` |", body);
+        Assert.Contains("| Specification gate | `not configured for this project` |", body);
         Assert.Contains("| Review | approved, merge as is |", body);
         Assert.Contains("| Fix rounds | 0 |", body);
+    }
+
+    [Fact]
+    public async Task Issue_task_delivers_a_body_that_closes_its_issue()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(RunScenario.InProcess().AgentEditsTheReadme());
+        var claim = await ClaimIssueAsync(fixture, 12);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
+        Assert.StartsWith("Closes #12\n\n## Task\n", body);
+        Assert.Contains("The task is issue #12, with the answers and hints in its comments.", body);
+        Assert.DoesNotContain("Change it.", body);
+        Assert.Contains("## What changed\n\n```text\nA fake-change.txt (+1 -0)\n```\n", body);
     }
 
     [Fact]
@@ -411,6 +436,10 @@ public sealed class TaskPipelineTests
         Assert.Contains("error CS0103", fixSpec.Command.Arguments[fixSpec.Command.Arguments.ToList().IndexOf("-p") + 1]);
         var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
         Assert.Contains($"| Fix rounds | 1 ({fixRun}) |", body);
+        using (var remote = new Repository(scenario.Remote.Path))
+        {
+            Assert.Matches($@"\| Base commit \| `?{remote.Branches["main"].Tip.Sha}`? \|", body);
+        }
     }
 
     [Fact]
@@ -501,7 +530,7 @@ public sealed class TaskPipelineTests
         Assert.Equal(TaskState.Delivering, state);
         var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
         Assert.Contains(
-            "| Integrity | rules fired: deleted-test-file (tests/a.test), fewer-assertions (1 removed, 0 added) |", body);
+            "| Integrity | `rules fired: deleted-test-file (tests/a.test), fewer-assertions (1 removed, 0 added)` |", body);
         Assert.Equal(
             "deleted-test-file (tests/a.test)",
             await fixture.Scalar<string>(
@@ -611,6 +640,59 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
+    public async Task Check_output_with_secrets_is_redacted_before_it_is_stored_and_used()
+    {
+        var token = "ghp_" + new string('Z', 30);
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Check("ok", new ScriptedCheck(1, $"error with {RunScenario.GitHubToken}", $"and {token}"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-redact");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        var stored = await fixture.Scalar<string>("select string_agg(result->'verification'->'rungs'->0->>'details', ' ') from runs");
+        Assert.Contains("error with ***", stored);
+        Assert.Contains("and ***", stored);
+        Assert.DoesNotContain(RunScenario.GitHubToken, stored);
+        Assert.DoesNotContain(token, stored);
+        var fixSpecs = scenario.Sandbox.StartedSpecs.Where(spec => spec.Name.Value.Contains("-fix-", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(fixSpecs);
+        foreach (var fixSpec in fixSpecs)
+        {
+            var prompt = fixSpec.Command.Arguments[fixSpec.Command.Arguments.ToList().IndexOf("-p") + 1];
+            Assert.Contains("error with ***", prompt);
+            Assert.DoesNotContain(RunScenario.GitHubToken, prompt);
+            Assert.DoesNotContain(token, prompt);
+        }
+    }
+
+    [Fact]
+    public async Task Verification_report_is_replaced_when_the_secrets_cannot_be_loaded_for_it()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Check("ok", new ScriptedCheck(1, "error CS0103"));
+        await using var fixture = await PipelineFixture.CreateAsync(
+            scenario,
+            services =>
+            {
+                services.RemoveAll<ISecretStore>();
+                services.AddSingleton<ISecretStore>(new UnreadableAfterVerifierSecretStore(scenario.Sandbox));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-withheld");
+
+        await fixture.Pipeline.RunAsync(claim, Ct);
+
+        var rung = "result->'verification'->'rungs'->0";
+        Assert.Equal(
+            "reason withheld because the secrets could not be loaded",
+            await fixture.Scalar<string>($"select {rung}->>'summary' from runs where kind = 'implement'"));
+        Assert.Equal(
+            "reason withheld because the secrets could not be loaded",
+            await fixture.Scalar<string>($"select {rung}->>'details' from runs where kind = 'implement'"));
+    }
+
+    [Fact]
     public async Task Stop_thrown_by_a_step_spends_no_attempt()
     {
         using var stop = new CancellationTokenSource();
@@ -675,6 +757,1042 @@ public sealed class TaskPipelineTests
         Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
     }
 
+    private const string Question = "Which database should the report read from?";
+
+    private static async Task<Claim> ClaimIssueAsync(PipelineFixture fixture, int number)
+    {
+        await fixture.EnqueueIssueTaskAsync(number, RunScenario.ValidTask, []);
+        return await fixture.ClaimAsync();
+    }
+
+    [Fact]
+    public async Task Question_from_an_issue_task_waits_for_the_answer()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("question"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 7);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.AwaitingAnswer, state);
+        Assert.Equal("awaiting_answer", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal("agent asked a question", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Null(await fixture.Scalar<string>("select lease_owner from tasks"));
+        var actions = await fixture.ActionsAsync();
+        Assert.Equal([OutboxActionType.PostComment, OutboxActionType.AddLabels], actions.Select(action => action.Type));
+        var comment = Assert.IsType<PostCommentPayload>(actions[0].Payload);
+        Assert.Equal(7, comment.Target.IssueNumber);
+        Assert.Equal(QuestionComment.For(ScriptedSandboxRuntime.QuestionText.Trim()), comment.Body);
+        var labels = Assert.IsType<AddLabelsPayload>(actions[1].Payload);
+        Assert.Equal(7, labels.Target.IssueNumber);
+        Assert.Equal([AgentLabels.AwaitingOwner], labels.Labels);
+        var keys = await fixture.Strings("select idempotency_key from outbox_actions order by seq");
+        Assert.Equal(
+            [$"task/{claim.Lease.TaskId}/attempt/1/post_comment/question", $"task/{claim.Lease.TaskId}/attempt/1/add_labels/question"],
+            keys);
+        Assert.Equal(
+            ScriptedSandboxRuntime.QuestionText.Trim(),
+            await fixture.Scalar<string>("select result->>'question' from runs where kind = 'implement'"));
+        Assert.True(await fixture.Scalar<bool>("select result->>'askedAt' is not null from runs where kind = 'implement'"));
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from outbox_actions where type = 'push_branch'"));
+        Assert.True(scenario.GitDirectoriesAreEmpty);
+    }
+
+    [Fact]
+    public async Task Question_with_changes_still_waits_and_drops_the_commit()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("question-with-change"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 8);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.AwaitingAnswer, state);
+        Assert.Equal("committed", await fixture.Scalar<string>("select outcome from runs where kind = 'implement'"));
+        Assert.Equal(
+            [OutboxActionType.PostComment, OutboxActionType.AddLabels], (await fixture.ActionsAsync()).Select(action => action.Type));
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where kind <> 'implement'"));
+        Assert.True(scenario.GitDirectoriesAreEmpty);
+        using var remote = new Repository(scenario.Remote.Path);
+        Assert.Null(remote.Branches["agent/sample-issue-8"]);
+    }
+
+    [Fact]
+    public async Task Question_from_a_file_task_needs_a_human()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("question"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-ask");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal($"agent asked a question: {Question}", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+        Assert.Equal(
+            ScriptedSandboxRuntime.QuestionText.Trim(),
+            await fixture.Scalar<string>("select result->>'question' from runs where kind = 'implement'"));
+    }
+
+    [Fact]
+    public async Task Long_first_line_of_a_question_is_cut_in_the_reason_of_a_file_task()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("question-long"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-ask-long");
+
+        await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(
+            "agent asked a question: " + new string('q', 200), await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Question_with_a_secret_is_not_posted()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("question-secret"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 9);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            "the agent's question held a secret (CLAUDE_CODE_OAUTH_TOKEN), it was not posted",
+            await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where result ? 'question'"));
+        Assert.DoesNotContain(RunScenario.ClaudeToken, await fixture.Scalar<string>("select to_jsonb(t)::text from tasks t"));
+        Assert.DoesNotContain(RunScenario.ClaudeToken, await fixture.Scalar<string>("select to_jsonb(r)::text from runs r"));
+        Assert.True(scenario.GitDirectoriesAreEmpty);
+    }
+
+    [Fact]
+    public async Task Question_with_the_cade_marker_needs_a_human_instead_of_waiting()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("question-marker"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 11);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            "the agent's question could not be posted, it contains a CADE marker", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where result ? 'question'"));
+    }
+
+    [Fact]
+    public async Task Question_with_a_foreign_token_is_stored_and_posted_redacted()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("question-token"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 12);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.AwaitingAnswer, state);
+        const string redacted = "Is *** the right token?\nSecond line.";
+        Assert.Equal(redacted, await fixture.Scalar<string>("select result->>'question' from runs where kind = 'implement'"));
+        var comment = Assert.IsType<PostCommentPayload>((await fixture.ActionsAsync())[0].Payload);
+        Assert.Equal(QuestionComment.For(redacted), comment.Body);
+        Assert.DoesNotContain(ScriptedSandboxRuntime.ForeignToken, await fixture.Scalar<string>("select to_jsonb(r)::text from runs r"));
+        Assert.DoesNotContain(ScriptedSandboxRuntime.ForeignToken, await fixture.Scalar<string>("select payload::text from outbox_actions order by seq limit 1"));
+    }
+
+    [Fact]
+    public async Task Failed_run_with_a_question_keeps_its_failure()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("failed-question"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 10);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.StartsWith("agent failed", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where result ? 'question'"));
+    }
+
+    private static string TextOutsideFences(string body)
+    {
+        var outside = new List<string>();
+        var inside = false;
+        foreach (var line in body.Split('\n'))
+        {
+            if (line.StartsWith("```", StringComparison.Ordinal))
+            {
+                inside = !inside;
+            }
+            else if (!inside)
+            {
+                outside.Add(line);
+            }
+        }
+
+        return string.Join('\n', outside);
+    }
+
+    [Fact]
+    public async Task Routine_delivery_labels_the_pull_request_and_records_the_proposal()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(RunScenario.InProcess().AgentEditsTheReadme());
+        var claim = await fixture.EnqueueAndClaimAsync("gate-routine");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var actions = await fixture.ActionsAsync();
+        Assert.Equal(
+            [
+                OutboxActionType.PushBranch, OutboxActionType.OpenPullRequest, OutboxActionType.AddLabels,
+                OutboxActionType.RemoveLabels, OutboxActionType.PostComment,
+            ],
+            actions.Select(action => action.Type));
+        var add = Assert.IsType<AddLabelsPayload>(actions[2].Payload);
+        Assert.Equal("agent/gate-routine", add.Target.PullRequestHead!.Value);
+        Assert.Equal([AgentLabels.Routine, AgentLabels.AwaitingOwner], add.Labels);
+        var remove = Assert.IsType<RemoveLabelsPayload>(actions[3].Payload);
+        Assert.Equal("agent/gate-routine", remove.Target.PullRequestHead!.Value);
+        Assert.Equal([AgentLabels.NeedsDecision], remove.Labels);
+        var comment = Assert.IsType<PostCommentPayload>(actions[4].Payload);
+        Assert.Equal("agent/gate-routine", comment.Target.PullRequestHead!.Value);
+        Assert.StartsWith("CADE put this pull request in the category change.\n\nNo rule of the policy gate fired.", comment.Body);
+        Assert.Contains("The reviewer proposes to merge it as is.", comment.Body);
+        Assert.Equal(
+            [
+                $"task/{claim.Lease.TaskId}/attempt/1/add_labels/gate",
+                $"task/{claim.Lease.TaskId}/attempt/1/remove_labels/gate",
+                $"task/{claim.Lease.TaskId}/attempt/1/post_comment/gate",
+            ],
+            (await fixture.Strings("select idempotency_key from outbox_actions where seq > 2 order by seq")));
+        Assert.Equal(1, await fixture.Scalar<int>("select count(*)::int from decisions"));
+        Assert.Equal("merge,change,merge_as_is", await fixture.Scalar<string>("select action || ',' || category || ',' || proposal from decisions"));
+        Assert.Equal(
+            await fixture.Scalar<string>("select id from runs where kind = 'review'"),
+            await fixture.Scalar<string>("select proposal_run_id from decisions"));
+        Assert.True(await fixture.Scalar<bool>(
+            "select d.proposed_at = (r.result->>'recordedAt')::timestamptz from decisions d join runs r on r.id = d.proposal_run_id"));
+        var body = Assert.IsType<OpenPullRequestPayload>(actions[1].Payload).Draft.Body;
+        Assert.Contains("| Policy gate | change, no rule fired, level Ask |", body);
+    }
+
+    [Fact]
+    public async Task Fired_rule_labels_the_pull_request_as_needing_a_decision()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("delete-test")));
+        var claim = await fixture.EnqueueAndClaimAsync("gate-fired");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var actions = await fixture.ActionsAsync();
+        Assert.Equal([AgentLabels.NeedsDecision, AgentLabels.AwaitingOwner], Assert.IsType<AddLabelsPayload>(actions[2].Payload).Labels);
+        Assert.Equal([AgentLabels.Routine], Assert.IsType<RemoveLabelsPayload>(actions[3].Payload).Labels);
+        var comment = Assert.IsType<PostCommentPayload>(actions[4].Payload).Body;
+        Assert.StartsWith("CADE put this pull request in the category deleted-files-or-public-api.", comment);
+        Assert.Contains(
+            "```text\ndeleted-files-or-public-api, files deleted: tests/a.test\n"
+            + "weakened-tests, deleted-test-file (tests/a.test)\nweakened-tests, fewer-assertions (1 removed, 0 added)\n```",
+            comment);
+        Assert.DoesNotContain("tests/a.test", TextOutsideFences(comment));
+        Assert.Equal("deleted-files-or-public-api", await fixture.Scalar<string>("select category from decisions"));
+        var body = Assert.IsType<OpenPullRequestPayload>(actions[1].Payload).Draft.Body;
+        Assert.Contains("| Policy gate | deleted-files-or-public-api, 3 rules fired, level Ask |", body);
+    }
+
+    [Fact]
+    public async Task Workflow_change_is_held_and_never_pushed()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("workflow"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 9);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        await AssertHeldAsync(fixture, scenario, state, 9);
+        var comment = Assert.IsType<PostCommentPayload>((await fixture.ActionsAsync())[1].Payload).Body;
+        Assert.Contains("```diff\n", comment);
+        Assert.Contains("+name: ci", comment);
+        Assert.DoesNotContain(".github/workflows/ci.yml", TextOutsideFences(comment));
+    }
+
+    private static async Task AssertHeldAsync(PipelineFixture fixture, RunScenario scenario, TaskState? state, int issue)
+    {
+        Assert.Equal(TaskState.AwaitingDecision, state);
+        Assert.Equal("awaiting_decision", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal("workflow change held", await fixture.Scalar<string>("select status_reason from tasks"));
+        var actions = await fixture.ActionsAsync();
+        Assert.Equal([OutboxActionType.AddLabels, OutboxActionType.PostComment], actions.Select(action => action.Type));
+        var labels = Assert.IsType<AddLabelsPayload>(actions[0].Payload);
+        Assert.Equal(issue, labels.Target.IssueNumber);
+        Assert.Equal([AgentLabels.NeedsDecision, AgentLabels.AwaitingOwner], labels.Labels);
+        Assert.Equal(issue, Assert.IsType<PostCommentPayload>(actions[1].Payload).Target.IssueNumber);
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from decisions"));
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from outbox_actions where type in ('push_branch', 'open_pull_request')"));
+        Assert.True(scenario.GitDirectoriesAreEmpty);
+    }
+
+    [Fact]
+    public async Task Held_workflow_patch_is_redacted_before_it_is_posted()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("workflow-with-token"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 13);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        await AssertHeldAsync(fixture, scenario, state, 13);
+        var comment = Assert.IsType<PostCommentPayload>((await fixture.ActionsAsync())[1].Payload).Body;
+        Assert.DoesNotContain(ScriptedSandboxRuntime.ForeignToken, comment);
+        Assert.Contains("TOKEN: ***", comment);
+        Assert.DoesNotContain(ScriptedSandboxRuntime.ForeignToken, await fixture.Scalar<string>("select to_jsonb(o)::text from outbox_actions o where type = 'post_comment'"));
+    }
+
+    [Fact]
+    public async Task Hold_comment_that_would_be_refused_shows_no_patch()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("workflow-with-marker"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 14);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        await AssertHeldAsync(fixture, scenario, state, 14);
+        var comment = Assert.IsType<PostCommentPayload>((await fixture.ActionsAsync())[1].Payload).Body;
+        Assert.Equal(
+            "CADE held this change back, because it changes GitHub Actions workflows, which CADE never pushes.\n\n"
+            + "The patch could not be shown, it contains a CADE marker.\n\n"
+            + "Close this issue to drop the task. To make the change, commit it yourself.",
+            comment);
+        Assert.Null(CommentRules.Check(comment, new SecretSet([])));
+    }
+
+    [Fact]
+    public async Task Hold_comment_shows_no_patch_when_the_secrets_cannot_be_loaded()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("workflow"));
+        var store = new SwitchableSecretStore();
+        await using var fixture = await PipelineFixture.CreateAsync(
+            scenario,
+            services =>
+            {
+                services.RemoveAll<ISecretStore>();
+                services.AddSingleton<ISecretStore>(store);
+                services.Remove(services.Single(
+                    descriptor => descriptor.ServiceType == typeof(ITaskStep) && descriptor.ImplementationType == typeof(PolicyGateStep)));
+                services.AddSingleton<ITaskStep>(
+                    provider => new UnreadingGateStep(ActivatorUtilities.CreateInstance<PolicyGateStep>(provider), store));
+            });
+        var claim = await ClaimIssueAsync(fixture, 15);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.AwaitingDecision, state);
+        var actions = await fixture.ActionsAsync();
+        Assert.Equal([OutboxActionType.AddLabels, OutboxActionType.PostComment], actions.Select(action => action.Type));
+        Assert.Equal(
+            WorkflowHoldComment.Withheld("the secrets could not be loaded"), Assert.IsType<PostCommentPayload>(actions[1].Payload).Body);
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from outbox_actions where type in ('push_branch', 'open_pull_request')"));
+    }
+
+    [Fact]
+    public async Task Workflow_change_of_a_file_task_needs_a_human()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("workflow"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("gate-file-workflow");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal("the change touches workflow files, CADE never pushes them", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from decisions"));
+        Assert.True(scenario.GitDirectoriesAreEmpty);
+    }
+
+    [Fact]
+    public async Task Renamed_workflow_is_held_in_the_pipeline()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("renamed-into-workflows"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 10);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        await AssertHeldAsync(fixture, scenario, state, 10);
+        var comment = Assert.IsType<PostCommentPayload>((await fixture.ActionsAsync())[1].Payload).Body;
+        Assert.DoesNotContain("tests/a.test", TextOutsideFences(comment));
+    }
+
+    [Fact]
+    public async Task Fix_round_adding_a_workflow_is_held()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(
+            new ScriptedSandboxRuntime("success").Then("fix-adds-workflow").Check("ok", new ScriptedCheck(1, "error CS0103"), new ScriptedCheck(0, "ok ok (0 s)")));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 11);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        await AssertHeldAsync(fixture, scenario, state, 11);
+        Assert.Equal(1, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'fix'"));
+    }
+
+    [Fact]
+    public async Task Reviewing_step_keeps_the_review_run()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Then("review-changes").Then("review-approve");
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("gate-review-run");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        Assert.Equal(2, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'review'"));
+        Assert.Equal(
+            await fixture.Scalar<string>("select id from runs where kind = 'review' order by started_at desc, id desc limit 1"),
+            await fixture.Scalar<string>("select proposal_run_id from decisions"));
+        Assert.EndsWith("-review-2", await fixture.Scalar<string>("select proposal_run_id from decisions"));
+    }
+
+    [Fact]
+    public async Task Reviewer_gets_the_package_lock_summary_read_at_base_and_head()
+    {
+        var scenario = RunScenario.InProcess().AgentChangesThePackageLock()
+            .WithSeedFile("web/package-lock.json", ScriptedSandboxRuntime.PackageLockAtBase)
+            .WithVerifiers(SampleRun.VerifiersJsonWithPackageLock);
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("review-lock-summary");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var prompt = ReviewPromptOf(scenario);
+        Assert.Contains(
+            "Package lock web/package-lock.json:\nadded fresh 3.0.0\nremoved gone 2.0.0\nchanged left-pad 1.0.0 to 1.1.0", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("diff --git a/web/package-lock.json", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("lockfileVersion", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("Left out of this diff", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Package_lock_without_a_base_file_is_all_added()
+    {
+        var scenario = RunScenario.InProcess().AgentChangesThePackageLock().WithVerifiers(SampleRun.VerifiersJsonWithPackageLock);
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("review-lock-new");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        Assert.Contains(
+            "Package lock web/package-lock.json:\nadded fresh 3.0.0\nadded left-pad 1.1.0", ReviewPromptOf(scenario), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Broken_package_lock_gives_a_note_and_the_review_still_runs()
+    {
+        var scenario = RunScenario.InProcess().AgentBreaksThePackageLock().WithVerifiers(SampleRun.VerifiersJsonWithPackageLock);
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("review-lock-broken");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        Assert.Contains(
+            "Package lock web/package-lock.json: could not be read, it is not valid JSON", ReviewPromptOf(scenario), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Cut_review_diff_skips_the_reviewer_and_needs_a_human()
+    {
+        var scenario = RunScenario.InProcess().AgentChangesTheLockAndAddsALargeMigration()
+            .WithVerifiers(SampleRun.VerifiersJsonWithMigrationsAndPackageLock);
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("review-diff-cut");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            "the review diff is over 60000 bytes, CADE did not ask the reviewer", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.DoesNotContain(scenario.Sandbox!.StartedSpecs, spec => spec.Command.Arguments.Contains("--json-schema"));
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'review'"));
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from decisions"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Invalid_policy_at_the_gate_needs_a_human()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme().WithHarnessFile("projects/sample/policy.json", """{ "defaultCategory": "Bad Name" }""");
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("gate-bad-policy");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.StartsWith(
+            "orchestrator error before the policy gate: ", await fixture.Scalar<string>("select status_reason from tasks"), StringComparison.Ordinal);
+        Assert.Empty(await fixture.ActionsAsync());
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from decisions"));
+    }
+
+    [Fact]
+    public async Task Actions_on_a_requeue_are_refused()
+    {
+        var action = new NewOutboxAction(OutboxActionType.AddLabels, new AddLabelsPayload(RepositoryId.Parse("test/sample"), IssueTarget.Issue(1), ["x"]));
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess().AgentEditsTheReadme(),
+            services =>
+            {
+                services.RemoveAll<ITaskStep>();
+                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
+                services.AddSingleton<ITaskStep>(
+                    new ResultStep(TaskState.Verifying, TaskStepResult.Retry("try again", TimeSpan.Zero) with { Actions = [action] }));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-requeue-actions");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.StartsWith("orchestrator error: ", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Actions_on_a_delivery_result_are_refused()
+    {
+        var action = new NewOutboxAction(OutboxActionType.AddLabels, new AddLabelsPayload(RepositoryId.Parse("test/sample"), IssueTarget.Issue(1), ["x"]));
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess().AgentEditsTheReadme(),
+            services =>
+            {
+                services.RemoveAll<ITaskStep>();
+                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
+                services.AddSingleton<ITaskStep>(
+                    new ResultStep(TaskState.Verifying, TaskStepResult.To(TaskState.Delivering) with { Actions = [action] }));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-delivery-actions");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.StartsWith("orchestrator error: ", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    private const string NoSuchCommit = "0123456789abcdef0123456789abcdef01234567";
+
+    // The task as /fix leaves it: delivered once with pull request 7 and the agent branch on the remote at the pushed commit,
+    // then queued again by the command. The mirror is fetched when the workspace is created, so a test may still change the
+    // remote between this call and the run.
+    private static async Task<(Claim Claim, string Pushed)> ClaimContinuationAsync(
+        PipelineFixture fixture, string slug, string mergeState = "open", string? command = "fix", string request = "Use a shorter name.",
+        bool branchOnRemote = true, string? retried = null, bool operatorRetry = false)
+    {
+        var scenario = fixture.Scenario;
+        _ = scenario.Services;
+        var branch = AgentBranch.Parse("agent/" + slug);
+        var pushed = branchOnRemote ? scenario.Remote.CommitToBranch(branch.Value, "pushed.txt", "first delivery", "First delivery") : NoSuchCommit;
+        await fixture.EnqueueAsync(slug);
+        await fixture.Execute(
+            """
+            update tasks
+            set status = case when @operatorRetry then 'needs_human' else 'queued' end, attempt = 1, max_attempt = 4, pushed_sha = @pushed,
+                pull_request_number = 7, pull_request_url = 'https://example.invalid/pr/7', merge_state = @mergeState,
+                merge_changed_at = case when @mergeState = 'open' then null else now() - interval '1 hour' end,
+                retried_at = case @retried when 'after' then now() when 'before' then now() - interval '2 hours' end
+            where slug = @slug
+            """,
+            new { slug, pushed, mergeState, retried, operatorRetry });
+        if (command is not null)
+        {
+            await fixture.Execute(
+                """
+                insert into owner_commands (comment_id, task_id, attempt, command, argument, commented_at)
+                select 1, id, 1, @command, @request, now() from tasks where slug = @slug
+                """,
+                new { slug, command, request });
+        }
+
+        await fixture.Execute(
+            """
+            insert into decisions (task_id, action, category, proposal, proposed_at, verdict, decided_at)
+            select id, 'merge', 'change', 'merge_as_is', now() - interval '1 hour',
+                   case when @mergeState = 'open' then null else 'closed' end,
+                   case when @mergeState = 'open' then null else now() end
+            from tasks where slug = @slug
+            """,
+            new { slug, mergeState });
+        if (mergeState == "open")
+        {
+            scenario.Host.AddOpenPullRequest(7, branch, BranchName.Parse("main"));
+        }
+
+        if (operatorRetry)
+        {
+            await fixture.Queue.RetryAsync(TaskId.Parse(slug), Ct);
+        }
+
+        return (await fixture.ClaimAsync(), pushed);
+    }
+
+    private static async Task AssertFreshStartAsync(PipelineFixture fixture, string slug, string pushed, TaskState? state)
+    {
+        var scenario = fixture.Scenario;
+        Assert.Equal(TaskState.Delivering, state);
+        Assert.Equal("implement,review", await fixture.Scalar<string>("select string_agg(kind, ',' order by kind) from runs"));
+        var actions = await fixture.ActionsAsync();
+        var push = Assert.IsType<PushBranchPayload>(actions[0].Payload);
+        Assert.False(push.FastForwardOnly);
+        Assert.False(Assert.IsType<OpenPullRequestPayload>(actions[1].Payload).UpdateOnly);
+        using (var remote = new Repository(scenario.Remote.Path))
+        {
+            Assert.Equal(remote.Branches["main"].Tip.Sha, push.BaseCommit.Value);
+        }
+
+        Assert.NotEqual(pushed, push.BaseCommit.Value);
+        var publisher = scenario.Services.GetRequiredService<PullRequestPublisher>();
+        var draft = Assert.IsType<OpenPullRequestPayload>(actions[1].Payload).Draft;
+        await publisher.PublishAsync(draft, scenario.Services.GetRequiredService<ISecretStore>().Load(), Ct);
+        Assert.Single(scenario.Host.Created);
+        Assert.Equal("closed,merge_as_is", string.Join(',', await fixture.Strings("select coalesce(verdict, proposal) from decisions order by id")));
+        Assert.Equal(2, await fixture.Scalar<int>("select count(*)::int from decisions"));
+        Assert.Contains("A fake-change.txt (+1 -0)", draft.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("pushed.txt", draft.Body, StringComparison.Ordinal);
+    }
+
+    private static string AgentPromptOf(RunScenario scenario, string runSuffix)
+    {
+        var spec = scenario.Sandbox!.StartedSpecs.Single(started => started.Name.Value.EndsWith(runSuffix, StringComparison.Ordinal));
+        var arguments = spec.Command.Arguments.ToList();
+        return arguments[arguments.IndexOf("-p") + 1];
+    }
+
+    [Fact]
+    public async Task Fix_command_continues_the_open_pull_request()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, pushed) = await ClaimContinuationAsync(fixture, "continue-open");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var run = PipelineFixture.FixRunIdOf("continue-open", 1);
+        Assert.Equal("fix,review", await fixture.Scalar<string>("select string_agg(kind, ',' order by kind) from runs"));
+        Assert.Equal(run, await fixture.Scalar<string>("select id from runs where kind = 'fix'"));
+        var actions = await fixture.ActionsAsync();
+        var push = Assert.IsType<PushBranchPayload>(actions[0].Payload);
+        Assert.True(push.FastForwardOnly);
+        var openPullRequest = Assert.IsType<OpenPullRequestPayload>(actions[1].Payload);
+        Assert.True(openPullRequest.UpdateOnly);
+        Assert.Equal(7, openPullRequest.Number);
+        Assert.Equal(pushed, push.BaseCommit.Value);
+        using (var gitDirectory = new Repository(scenario.GitDirectoryOf(run)))
+        {
+            var tip = gitDirectory.Branches["agent/continue-open"].Tip;
+            Assert.Equal(tip.Sha, push.Commit.Value);
+            Assert.Equal(pushed, Assert.Single(tip.Parents).Sha);
+        }
+
+        var prompt = AgentPromptOf(scenario, "-fix-1");
+        Assert.Contains("> Use a shorter name.", prompt, StringComparison.Ordinal);
+        Assert.Contains(QuestionOffer.Paragraph, prompt, StringComparison.Ordinal);
+        Assert.Equal(
+            [
+                OutboxActionType.PushBranch, OutboxActionType.OpenPullRequest, OutboxActionType.AddLabels,
+                OutboxActionType.RemoveLabels, OutboxActionType.PostComment,
+            ],
+            actions.Select(action => action.Type));
+        var dispatcher = scenario.Services.GetRequiredService<OutboxDispatcher>();
+        while (await dispatcher.DispatchOnceAsync(Ct))
+        {
+        }
+
+        Assert.Equal("delivered", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(push.Commit.Value, await fixture.Scalar<string>("select pushed_sha from tasks"));
+        Assert.Equal("done", await fixture.Scalar<string>("select string_agg(distinct status, ',') from outbox_actions"));
+        using (var remote = new Repository(scenario.Remote.Path))
+        {
+            var tip = remote.Branches["agent/continue-open"].Tip;
+            Assert.Equal(push.Commit.Value, tip.Sha);
+            Assert.Equal(pushed, Assert.Single(tip.Parents).Sha);
+        }
+
+        Assert.Empty(scenario.Host.Created);
+        Assert.Equal(7, Assert.Single(scenario.Host.Updated).Ref.Number);
+        Assert.Equal([AgentLabels.AwaitingOwner, AgentLabels.Routine], scenario.Host.LabelsOf(7).Order());
+        Assert.DoesNotContain("The reviewer proposes", Assert.IsType<PostCommentPayload>(actions[4].Payload).Body, StringComparison.Ordinal);
+        Assert.Equal(1, await fixture.Scalar<int>("select count(*)::int from decisions"));
+        Assert.True(await fixture.Scalar<bool>("select proposal_run_id is null and verdict is null from decisions"));
+    }
+
+    [Fact]
+    public async Task Continuation_ladder_compares_against_the_merge_base()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-base");
+        var owner = scenario.Remote.CommitToBranch("agent/continue-base", "owner.txt", "owner work", "Owner work");
+        var forkedFrom = scenario.Remote.BranchTip("main");
+        scenario.Remote.CommitToBranch("main", "later.txt", "main moved on", "Main moved on");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var actions = await fixture.ActionsAsync();
+        Assert.Equal(owner, Assert.IsType<PushBranchPayload>(actions[0].Payload).BaseCommit.Value);
+        var body = Assert.IsType<OpenPullRequestPayload>(actions[1].Payload).Draft.Body;
+        Assert.Contains("A fake-change.txt (+1 -0)", body, StringComparison.Ordinal);
+        Assert.Contains("A owner.txt (+1 -0)", body, StringComparison.Ordinal);
+        Assert.Contains("A pushed.txt (+1 -0)", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("later.txt", body, StringComparison.Ordinal);
+        Assert.Matches($@"\| Base commit \| `?{forkedFrom}`? \|", body);
+        var review = ReviewPromptOf(scenario);
+        Assert.Contains("owner.txt", review, StringComparison.Ordinal);
+        Assert.DoesNotContain("later.txt", review, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Continuation_size_limit_ignores_the_owners_commits()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var fixture = (await PipelineFixture.CreateAsync(scenario)).WithVerifiers(
+            SampleRun.VerifiersJson.Replace("\"productionFiles\": 6", "\"productionFiles\": 1", StringComparison.Ordinal));
+        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-size");
+        scenario.Remote.CommitToBranch("agent/continue-size", "owner-one.txt", "one", "Owner one");
+        scenario.Remote.CommitToBranch("agent/continue-size", "owner-two.txt", "two", "Owner two");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        Assert.Equal("true", await fixture.Scalar<string>("select result->'verification'->>'passed' from runs where kind = 'fix'"));
+        var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
+        Assert.Contains("A owner-one.txt (+1 -0)", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Continuation_size_limit_still_counts_the_agents_own_change()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("two-files").Then("fix-success"));
+        await using var fixture = (await PipelineFixture.CreateAsync(scenario)).WithVerifiers(
+            SampleRun.VerifiersJson.Replace("\"productionFiles\": 6", "\"productionFiles\": 1", StringComparison.Ordinal));
+        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-big");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.StartsWith(
+            "change is over the size limit after a fix round, split the task", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Ladder_fix_round_of_a_continuation_is_fix_2()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Check("ok", new ScriptedCheck(1, "error CS0103"), new ScriptedCheck(0, "ok ok (0 s)"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-round");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var second = PipelineFixture.FixRunIdOf("continue-round", 2);
+        Assert.Equal(
+            PipelineFixture.FixRunIdOf("continue-round", 1) + "," + second,
+            await fixture.Scalar<string>("select string_agg(id, ',' order by id) from runs where kind = 'fix'"));
+        var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
+        Assert.Contains($"| Fix rounds | 1 ({second}) |", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Continuation_allows_two_ladder_fix_rounds()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Check("ok", new ScriptedCheck(1, "error CS0103"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-rounds");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            string.Join(',', Enumerable.Range(1, 3).Select(sequence => PipelineFixture.FixRunIdOf("continue-rounds", sequence))),
+            await fixture.Scalar<string>("select string_agg(id, ',' order by id) from runs where kind = 'fix'"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Pull_request_merged_during_the_fix_needs_a_human()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-merged");
+        await fixture.Execute("update tasks set merge_state = 'merged'");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal("pull request #7 was merged while CADE worked on it", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+        Assert.Equal(1, await fixture.Scalar<int>("select count(*)::int from decisions"));
+    }
+
+    [Fact]
+    public async Task Pull_request_closed_during_the_fix_needs_a_human()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-closing");
+        await fixture.Execute("update tasks set merge_state = 'closed'");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal("pull request #7 was closed while CADE worked on it", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Merged_pull_request_before_the_start_needs_a_human_without_an_agent()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-early-merge", mergeState: "merged");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal("pull request #7 was merged before CADE continued it", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(scenario.Sandbox!.Started);
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Theory]
+    [InlineData("fix", null)]
+    [InlineData("fix", "before")]
+    [InlineData("answer", null)]
+    public async Task Closed_pull_request_before_the_start_needs_a_human(string command, string? retried)
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, _) = await ClaimContinuationAsync(
+            fixture, "continue-early-close", mergeState: "closed", command: command, retried: retried);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal("pull request #7 was closed before CADE continued it", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(scenario.Sandbox!.Started);
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs"));
+    }
+
+    [Fact]
+    public async Task Retry_after_a_closed_pull_request_starts_from_the_base_branch()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, pushed) = await ClaimContinuationAsync(
+            fixture, "continue-fresh", mergeState: "closed", command: "retry", request: "", retried: "after");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        await AssertFreshStartAsync(fixture, "continue-fresh", pushed, state);
+    }
+
+    [Fact]
+    public async Task Operator_retry_after_a_closed_pull_request_starts_from_the_base_branch()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, pushed) = await ClaimContinuationAsync(
+            fixture, "continue-operator", mergeState: "closed", command: null, operatorRetry: true);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        await AssertFreshStartAsync(fixture, "continue-operator", pushed, state);
+    }
+
+    [Fact]
+    public async Task Answer_after_a_fresh_start_continues_the_fresh_attempt()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, pushed) = await ClaimContinuationAsync(
+            fixture, "continue-answered", mergeState: "closed", command: "answer", request: "Option two.", retried: "after");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        await AssertFreshStartAsync(fixture, "continue-answered", pushed, state);
+    }
+
+    [Fact]
+    public async Task Missing_branch_of_an_open_pull_request_needs_a_human_without_a_retry()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-gone");
+        using (var remote = new Repository(scenario.Remote.Path))
+        {
+            remote.Branches.Remove("agent/continue-gone");
+        }
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal("The branch agent/continue-gone does not exist on the remote.", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(scenario.Sandbox!.Started);
+        Assert.Equal("orchestrator_error", await fixture.Scalar<string>("select outcome from runs"));
+        Assert.True(scenario.GitDirectoriesAreEmpty);
+    }
+
+    [Fact]
+    public async Task Rewritten_branch_of_an_open_pull_request_needs_a_human_naming_the_commit()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, pushed) = await ClaimContinuationAsync(fixture, "continue-rewritten");
+        using (var remote = new Repository(scenario.Remote.Path))
+        {
+            scenario.Remote.CommitToBranch("agent/continue-rewritten", "other.txt", "rewritten", "Rewritten", from: remote.Branches["main"].Tip.Sha);
+        }
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            $"The branch agent/continue-rewritten no longer holds the last pushed commit {pushed}.",
+            await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(scenario.Sandbox!.Started);
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Other_workspace_failure_of_a_continuation_still_retries()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme().WorkspaceCannotBeCreated("disk is full");
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-retry");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.StartsWith("orchestrator error before the agent: ", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Continuation_that_lost_the_last_pushed_commit_needs_a_human_naming_both_commits()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var fixture = await PipelineFixture.CreateAsync(
+            scenario, services => services.Decorate<IWorkspaceGit>((_, inner) => new NotAncestorGit(inner)));
+        var (claim, pushed) = await ClaimContinuationAsync(fixture, "continue-lost");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Matches(
+            $"^the branch no longer holds the last pushed commit {pushed}, the run ended at [0-9a-f]{{40}}$",
+            await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Question_in_a_continuation_takes_the_same_path_as_in_a_first_run()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("question"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-ask");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            "agent asked a question: Which database should the report read from?", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Equal(
+            ScriptedSandboxRuntime.QuestionText.Trim(),
+            await fixture.Scalar<string>("select result->>'question' from runs where id = @run", new { run = PipelineFixture.FixRunIdOf("continue-ask", 1) }));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Continuation_without_changes_needs_a_human()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("nochange"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-nothing");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal("agent made no changes", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.True(scenario.GitDirectoriesAreEmpty);
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Owner_workflow_commit_does_not_hold_a_continuation()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-owner-ci");
+        scenario.Remote.CommitToBranch("agent/continue-owner-ci", ".github/workflows/ci.yml", "name: ci\n", "Owner changes the workflow");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var actions = await fixture.ActionsAsync();
+        Assert.Equal(OutboxActionType.PushBranch, actions[0].Type);
+        var comment = Assert.IsType<PostCommentPayload>(actions[4].Payload).Body;
+        Assert.StartsWith("CADE put this pull request in the category workflows-or-ci.", comment, StringComparison.Ordinal);
+        Assert.DoesNotContain("Patch of the workflow files", comment, StringComparison.Ordinal);
+        Assert.Equal(1, await fixture.Scalar<int>("select count(*)::int from decisions"));
+    }
+
+    [Fact]
+    public async Task Continuation_that_adds_a_workflow_is_held()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("workflow"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-agent-ci");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            "the change touches workflow files, CADE never pushes them", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    private sealed class NotAncestorGit(IWorkspaceGit inner) : IWorkspaceGit
+    {
+        public CommitId? CommitChanges(Workspace workspace, TaskTitle message, CommitAuthor author, DateTimeOffset when) =>
+            inner.CommitChanges(workspace, message, author, when);
+
+        public SecretNeedle? FindSecret(Workspace workspace, CommitId commit, IReadOnlyList<SecretNeedle> needles) =>
+            inner.FindSecret(workspace, commit, needles);
+
+        public Task PushBranchAsync(Workspace workspace, CommitId commit, RemoteTarget target, bool fastForwardOnly, CancellationToken ct) =>
+            inner.PushBranchAsync(workspace, commit, target, fastForwardOnly, ct);
+
+        public CommitId MergeBase(Workspace workspace, BranchName baseBranch) => inner.MergeBase(workspace, baseBranch);
+
+        public bool IsAncestor(Workspace workspace, CommitId ancestor, CommitId descendant) => false;
+
+        public ChangeSet Compare(Workspace workspace, CommitId from, CommitId to) => inner.Compare(workspace, from, to);
+
+        public string? ReadFile(Workspace workspace, CommitId commit, string path) => inner.ReadFile(workspace, commit, path);
+    }
+
     private sealed class CancellingAfterSaveStore(IRunRecordStore inner, CancellationTokenSource stop) : IRunRecordStore
     {
         public async Task<string> SaveAsync(RunRecord record, CancellationToken ct)
@@ -730,6 +1848,48 @@ public sealed class TaskPipelineTests
         {
             await stop.CancelAsync();
             throw new OperationCanceledException(stop.Token);
+        }
+    }
+
+    private sealed class UnreadableAfterVerifierSecretStore(ScriptedSandboxRuntime sandbox) : ISecretStore
+    {
+        public SecretSet Load() => sandbox.VerifierSpecs.Count > 0
+            ? throw new IOException("secrets file is gone")
+            : new SecretSet(
+                [
+                    new Secret(SecretKey.Parse("CLAUDE_CODE_OAUTH_TOKEN"), RunScenario.ClaudeToken),
+                    new Secret(SecretKey.Parse("CADE_GITHUB_TOKEN"), RunScenario.GitHubToken)
+                ]);
+    }
+
+    private static string ReviewPromptOf(RunScenario scenario)
+    {
+        var review = scenario.Sandbox!.StartedSpecs.Single(spec => spec.Command.Arguments.Contains("--json-schema"));
+        var arguments = review.Command.Arguments.ToList();
+        return arguments[arguments.IndexOf("-p") + 1];
+    }
+
+    private sealed class SwitchableSecretStore : ISecretStore
+    {
+        public bool Unreadable { get; set; }
+
+        public SecretSet Load() => Unreadable
+            ? throw new IOException("secrets file is gone")
+            : new SecretSet(
+                [
+                    new Secret(SecretKey.Parse("CLAUDE_CODE_OAUTH_TOKEN"), RunScenario.ClaudeToken),
+                    new Secret(SecretKey.Parse("CADE_GITHUB_TOKEN"), RunScenario.GitHubToken)
+                ]);
+    }
+
+    private sealed class UnreadingGateStep(ITaskStep inner, SwitchableSecretStore store) : ITaskStep
+    {
+        public TaskState Handles => inner.Handles;
+
+        public Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+        {
+            store.Unreadable = true;
+            return inner.RunAsync(attempt, ct);
         }
     }
 

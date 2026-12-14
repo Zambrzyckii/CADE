@@ -74,6 +74,20 @@ internal sealed class PipelineFixture : IAsyncDisposable
                 RepositoryId.Parse(repository), BranchName.Parse("main"), 0),
             Ct);
 
+    public Task EnqueueIssueTaskAsync(int number, string markdown, IReadOnlyList<string> labels)
+    {
+        var slug = IssueTaskIds.For("sample", number);
+        return Queue.EnqueueAsync(
+            new NewTask(
+                TaskSource.GitHubIssue, $"test/sample#{number}", TaskSpec.Parse(slug, markdown, slug.Value),
+                RepositoryId.Parse("test/sample"), BranchName.Parse("main"), 0)
+            {
+                IssueNumber = number,
+                Labels = labels,
+            },
+            Ct);
+    }
+
     public async Task<Claim> ClaimAsync() =>
         await Queue.ClaimAsync(Owner, TimeSpan.FromSeconds(60), Ct) ?? throw new InvalidOperationException("Nothing was claimed.");
 
@@ -87,6 +101,12 @@ internal sealed class PipelineFixture : IAsyncDisposable
     {
         await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
         return await connection.ExecuteScalarAsync<T>(sql, parameters);
+    }
+
+    public async Task<IReadOnlyList<string>> Strings(string sql, object? parameters = null)
+    {
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        return [.. await connection.QueryAsync<string>(sql, parameters)];
     }
 
     public async Task Execute(string sql, object? parameters = null)

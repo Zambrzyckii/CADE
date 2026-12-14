@@ -19,6 +19,8 @@ internal static class SampleRun
 
     public const string FixTemplate = TaskTemplate + " FIX {{failure}} HANDOFF {{handoff}}";
 
+    public const string ContinueTemplate = TaskTemplate + " CONTINUE {{request}} QUESTION {{question}}";
+
     public const string ReviewTemplate = "REVIEW {{review_skill}} TASK {{task}} HANDOFF {{handoff}} DIFF {{diff}}";
 
     public const string ReviewSkill = "Sample review rules.\n";
@@ -29,6 +31,26 @@ internal static class SampleRun
           "testFiles": ["tests/**"],
           "sizeLimit": { "productionFiles": 6, "productionLines": 200, "testFiles": 6, "testLines": 400 },
           "integrity": { "testCaseMarkers": ["[Fact"], "skipMarkers": ["Skip ="], "assertionMarkers": ["Assert."], "configFiles": [] }
+        }
+        """;
+
+    public const string VerifiersJsonWithPackageLock = """
+        {
+          "verifiers": [ { "name": "ok", "run": "true", "timeoutSeconds": 60 } ],
+          "testFiles": ["tests/**"],
+          "sizeLimit": { "productionFiles": 6, "productionLines": 200, "testFiles": 6, "testLines": 400, "ignored": ["web/package-lock.json"] },
+          "integrity": { "testCaseMarkers": ["[Fact"], "skipMarkers": ["Skip ="], "assertionMarkers": ["Assert."], "configFiles": [] },
+          "review": { "packageLocks": ["web/package-lock.json"] }
+        }
+        """;
+
+    public const string VerifiersJsonWithMigrationsAndPackageLock = """
+        {
+          "verifiers": [ { "name": "ok", "run": "true", "timeoutSeconds": 60 } ],
+          "testFiles": ["tests/**"],
+          "sizeLimit": { "productionFiles": 6, "productionLines": 200, "testFiles": 6, "testLines": 400, "ignored": ["web/package-lock.json", "src/Data/Migrations/**"] },
+          "integrity": { "testCaseMarkers": ["[Fact"], "skipMarkers": ["Skip ="], "assertionMarkers": ["Assert."], "configFiles": [] },
+          "review": { "shownInFull": ["src/Data/Migrations/**"], "packageLocks": ["web/package-lock.json"] }
         }
         """;
 
@@ -95,5 +117,6 @@ internal static class SampleRun
         [PathGlob.Parse("tests/**")],
         new SizeLimit(6, 200, 6, 400, []),
         new IntegrityRules(["[Fact"], ["Skip ="], ["Assert."], []),
-        null);
+        null,
+        ReviewDiffRules.None);
 }

@@ -58,9 +58,15 @@ internal sealed class RunScenario : IAsyncDisposable
     private RunScenario(bool inDocker)
     {
         _harnessRepo.Commit("harness/projects/sample/CLAUDE.md", "Sample.\n", "Add sample project");
+        _harnessRepo.Commit(
+            "harness/projects.json",
+            """{ "projects": [ { "repository": "test/sample", "project": "sample" }, { "repository": "test/other", "project": "other" } ] }""",
+            "Add router");
+        _harnessRepo.Commit("harness/projects/sample/policy.json", """{ "defaultCategory": "change" }""", "Add sample policy");
         _harnessRepo.Commit("harness/projects/sample/verifiers.json", SampleRun.VerifiersJson, "Add sample verifiers");
         _harnessRepo.Commit("harness/prompts/task.md", SampleRun.TaskTemplate, "Add prompt");
         _harnessRepo.Commit("harness/prompts/fix.md", SampleRun.FixTemplate, "Add fix prompt");
+        _harnessRepo.Commit("harness/prompts/continue.md", SampleRun.ContinueTemplate, "Add continue prompt");
         _harnessRepo.Commit("harness/prompts/review.md", SampleRun.ReviewTemplate, "Add review prompt");
         _harnessRepo.Commit("harness/projects/sample/review-skill.md", SampleRun.ReviewSkill, "Add sample review skill");
 
@@ -130,6 +136,18 @@ internal sealed class RunScenario : IAsyncDisposable
     public RunScenario AgentEditsTheReadme() => Script("success");
 
     public RunScenario AgentChangesNothing() => Script("nochange");
+
+    public RunScenario AgentChangesThePackageLock() => Script("lock-change");
+
+    public RunScenario AgentBreaksThePackageLock() => Script("lock-broken");
+
+    public RunScenario AgentChangesTheLockAndAddsALargeMigration() => Script("lock-and-big-migration");
+
+    public RunScenario WithSeedFile(string path, string content)
+    {
+        _seed.Commit(path, content, "Add seed file");
+        return this;
+    }
 
     public RunScenario AgentFails() => Script("fail");
 

@@ -36,9 +36,9 @@ public sealed class PushBranchHandlerTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static OutboxAction ActionFor(WorkspaceLocation location, Workspace workspace, CommitId commit) => new(
+    private static OutboxAction ActionFor(WorkspaceLocation location, Workspace workspace, CommitId commit, bool fastForwardOnly = false) => new(
         1, 1, 1, 1, OutboxActionType.PushBranch, "task/1/attempt/1/push_branch",
-        new PushBranchPayload(Repository, location, workspace.Branch, workspace.BaseCommit, commit), 0, 5);
+        new PushBranchPayload(Repository, location, workspace.Branch, workspace.BaseCommit, commit, fastForwardOnly), 0, 5, null);
 
     private (Workspace Workspace, CommitId Commit) CommittedWorkspace()
     {
@@ -72,5 +72,35 @@ public sealed class PushBranchHandlerTests : IDisposable
 
         using var remote = new Repository(_remote.Path);
         Assert.Null(remote.Refs["refs/heads/agent/t1"]);
+    }
+
+    [Fact]
+    public async Task Refused_fast_forward_fails_without_a_retry()
+    {
+        var (workspace, commit) = CommittedWorkspace();
+        var owner = _source.CommitToBranch("agent/t1", "owner.txt", "owner", "Owner work", from: workspace.BaseCommit.Value);
+        using (var source = new Repository(_source.Path))
+        {
+            source.Network.Push(source.Network.Remotes.Add("target", _remote.Path), "refs/heads/agent/t1:refs/heads/agent/t1");
+        }
+
+        var refused = await Assert.ThrowsAsync<OutboxRefusedException>(
+            () => _handler.ExecuteAsync(ActionFor(workspace.Location, workspace, commit, fastForwardOnly: true), Secrets, Ct));
+
+        Assert.Equal("The remote refused a push of agent/t1 that is not a fast-forward.", refused.Message);
+        using var remote = new Repository(_remote.Path);
+        Assert.Equal(owner, remote.Refs["refs/heads/agent/t1"].TargetIdentifier);
+    }
+
+    [Fact]
+    public async Task Refused_force_push_keeps_its_own_failure_and_may_retry()
+    {
+        var (workspace, commit) = CommittedWorkspace();
+        var lockFile = Path.Combine(_remote.Path, "refs", "heads", "agent", "t1.lock");
+        Directory.CreateDirectory(Path.GetDirectoryName(lockFile)!);
+        File.WriteAllText(lockFile, "");
+
+        await Assert.ThrowsAsync<PushRejectedException>(
+            () => _handler.ExecuteAsync(ActionFor(workspace.Location, workspace, commit), Secrets, Ct));
     }
 }

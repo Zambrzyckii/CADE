@@ -18,11 +18,17 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
             var mirror = new RepositoryMirror(layout).EnsureUpToDate(request.Remote, request.Repository, ct);
             ct.ThrowIfCancellationRequested();
             var folder = layout.WorkspaceFor(request.Run);
-            var workspace = request.Start is { } start
-                ? WorkspaceCloner.CloneCommit(
-                    layout.GitDirFor(start.Source.Location), folder, start.Source.Branch, request.Branch, start.Commit, ct)
-                : WorkspaceCloner.Clone(mirror, folder, request.Base, request.Branch, ct);
-            OwnedGitDirectory.Create(layout, workspace, mirror, request.Base, request.Start?.Source);
+            var workspace = (request.Start, request.PullRequest) switch
+            {
+                ({ } start, _) => WorkspaceCloner.CloneCommit(
+                    layout.GitDirFor(start.Source.Location), folder, start.Source.Branch, request.Branch, start.Commit, ct),
+                (_, { } pullRequest) => WorkspaceCloner.ClonePullRequest(mirror, folder, request.Branch, pullRequest.LastPushed, ct),
+                _ => WorkspaceCloner.Clone(mirror, folder, request.Base, request.Branch, ct),
+            };
+            var branchSource = request.Start is { } earlier
+                ? new OwnedGitDirectory.BranchSource(layout.GitDirFor(earlier.Source.Location), earlier.Source.Branch)
+                : request.PullRequest is null ? null : new OwnedGitDirectory.BranchSource(mirror, request.Branch);
+            OwnedGitDirectory.Create(layout, workspace, mirror, request.Base, branchSource);
             return workspace;
         });
 

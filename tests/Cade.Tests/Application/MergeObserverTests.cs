@@ -1,5 +1,7 @@
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Postgres;
+using Cade.Application.Intake;
+using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
@@ -29,7 +31,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
     {
         _database = await PostgresTestDatabase.CreateAsync();
         _queue = new PostgresTaskQueue(_database.DataSource);
-        _observer = new MergeObserver(_queue, _host, new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])), _logger);
+        _observer = new MergeObserver(_queue, new PostgresOutboxStore(_database.DataSource), _host, new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])), _logger);
     }
 
     public async ValueTask DisposeAsync()
@@ -101,6 +103,13 @@ public sealed class MergeObserverTests : IAsyncLifetime
         Assert.Equal("merged", await MergeStateOf("task-a"));
         Assert.Equal("closed", await MergeStateOf("task-b"));
         Assert.Equal("open", await MergeStateOf("task-c"));
+        Assert.Equal(
+            "task-a,1,remove_labels,finished;task-b,2,remove_labels,finished",
+            await Scalar(
+                """
+                select string_agg(t.slug || ',' || (a.payload->'target'->>'issueNumber') || ',' || a.type || ',' || split_part(a.idempotency_key, '/', 6), ';' order by t.slug)
+                from outbox_actions a join tasks t on t.id = a.task_id where a.type = 'remove_labels'
+                """));
     }
 
     [Fact]
@@ -154,6 +163,112 @@ public sealed class MergeObserverTests : IAsyncLifetime
         await _observer.ObserveOnceAsync(Ct);
 
         Assert.Equal("needs_human", await Scalar("select status from tasks where slug = 'task-b'"));
+    }
+
+    private static PullRequestState OpenWith(params string[] labels) =>
+        new(PullRequestStatus.Open, CommitId.Parse(PushedSha), null) { Labels = labels };
+
+    private async Task<IReadOnlyList<(string Type, string Key)>> ActionsAsync()
+    {
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        return [.. (await connection.QueryAsync<(string, string)>(
+            "select type, idempotency_key from outbox_actions order by seq")).Select(row => (row.Item1, row.Item2))];
+    }
+
+    private async Task SetStateAsync(string slug, string status, int attempt, string stateSince)
+    {
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        await connection.ExecuteAsync(
+            "update tasks set status = @status, attempt = @attempt, state_since = @stateSince::timestamptz where slug = @slug",
+            new { slug, status, attempt, stateSince });
+    }
+
+    private static long Epoch(string stateSince) => DateTimeOffset.Parse(stateSince, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeSeconds();
+
+    [Fact]
+    public async Task Delivered_pull_request_gets_the_awaiting_label_back()
+    {
+        await DeliveredAsync("task-a", 1);
+        await SetStateAsync("task-a", "delivered", 1, "2026-12-14 10:00:00+00");
+        _host.SetState(1, OpenWith(AgentLabels.Routine));
+
+        await _observer.ObserveOnceAsync(Ct);
+        await _observer.ObserveOnceAsync(Ct);
+
+        var id = await Scalar("select id::text from tasks where slug = 'task-a'");
+        var action = Assert.Single(await ActionsAsync());
+        Assert.Equal("add_labels", action.Type);
+        Assert.Equal($"task/{id}/attempt/1/add_labels/restore-pr-{Epoch("2026-12-14 10:00:00+00")}", action.Key);
+        var payload = Assert.IsType<AddLabelsPayload>(
+            OutboxPayloadCodec.Deserialize(
+                OutboxActionType.AddLabels, (await Scalar("select payload::text from outbox_actions"))!));
+        Assert.Equal(IssueTarget.Issue(1), payload.Target);
+        Assert.Equal([AgentLabels.AwaitingOwner], payload.Labels);
+        Assert.Equal(Repository, payload.Repository);
+    }
+
+    [Fact]
+    public async Task Delivered_pull_request_with_the_label_gets_no_action()
+    {
+        await DeliveredAsync("task-a", 1);
+        _host.SetState(1, OpenWith(AgentLabels.AwaitingOwner));
+
+        await _observer.ObserveOnceAsync(Ct);
+
+        Assert.Empty(await ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Pull_request_of_a_task_that_does_not_wait_loses_the_label()
+    {
+        await DeliveredAsync("task-a", 1);
+        await SetStateAsync("task-a", "queued", 1, "2026-12-14 10:00:00+00");
+        _host.SetState(1, OpenWith(AgentLabels.Routine, AgentLabels.AwaitingOwner));
+
+        await _observer.ObserveOnceAsync(Ct);
+        await _observer.ObserveOnceAsync(Ct);
+
+        var id = await Scalar("select id::text from tasks where slug = 'task-a'");
+        var action = Assert.Single(await ActionsAsync());
+        Assert.Equal("remove_labels", action.Type);
+        Assert.Equal($"task/{id}/attempt/1/remove_labels/clear-pr-{Epoch("2026-12-14 10:00:00+00")}", action.Key);
+        var payload = Assert.IsType<RemoveLabelsPayload>(
+            OutboxPayloadCodec.Deserialize(
+                OutboxActionType.RemoveLabels, (await Scalar("select payload::text from outbox_actions"))!));
+        Assert.Equal(IssueTarget.Issue(1), payload.Target);
+        Assert.Equal([AgentLabels.AwaitingOwner], payload.Labels);
+    }
+
+    [Theory]
+    [InlineData("running")]
+    [InlineData("verifying")]
+    [InlineData("reviewing")]
+    [InlineData("fixing")]
+    [InlineData("gated")]
+    [InlineData("delivering")]
+    public async Task Pull_request_of_a_task_in_a_leased_state_or_delivering_is_left_alone(string status)
+    {
+        await DeliveredAsync("task-a", 1);
+        await SetStateAsync("task-a", status, 2, "2026-12-14 10:00:00+00");
+        _host.SetState(1, OpenWith(AgentLabels.AwaitingOwner));
+
+        await _observer.ObserveOnceAsync(Ct);
+
+        Assert.Empty(await ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Restore_follows_a_new_waiting_period()
+    {
+        await DeliveredAsync("task-a", 1);
+        await SetStateAsync("task-a", "delivered", 1, "2026-12-14 10:00:00+00");
+        _host.SetState(1, OpenWith());
+        await _observer.ObserveOnceAsync(Ct);
+
+        await SetStateAsync("task-a", "delivered", 2, "2026-12-14 11:00:00+00");
+        await _observer.ObserveOnceAsync(Ct);
+
+        Assert.Equal(2, (await ActionsAsync()).Count);
     }
 
     private sealed class SecretStore(SecretSet secrets) : ISecretStore

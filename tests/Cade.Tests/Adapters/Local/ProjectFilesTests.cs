@@ -16,7 +16,8 @@ public sealed class ProjectFilesTests : IDisposable
           "integrity": {
             "testCaseMarkers": ["[Fact"], "skipMarkers": ["Skip ="], "assertionMarkers": ["Assert."], "configFiles": ["global.json"]
           },
-          "specification": { "scenarios": ["spec/**"], "driver": ["steps/**"], "pendingFile": "pending.txt" }
+          "specification": { "scenarios": ["spec/**"], "driver": ["steps/**"], "pendingFile": "pending.txt" },
+          "review": { "shownInFull": ["db/Migrations/**"], "notShown": ["db/Migrations/*.Designer.cs"], "packageLocks": ["web/package-lock.json"] }
         }
         """;
 
@@ -41,6 +42,11 @@ public sealed class ProjectFilesTests : IDisposable
 
     private readonly TempRepo _repo = TempRepo.Create();
 
+    public ProjectFilesTests()
+    {
+        _repo.Commit("harness/projects.json", """{ "projects": [ { "repository": "test/sample", "project": "sample" } ] }""", "Add router");
+    }
+
     public static TheoryData<string, string> InvalidChecks => new()
     {
         { Verifiers("""{ "name": "Bad Name", "run": "true", "timeoutSeconds": 60 }"""), "check name 'Bad Name' must be lowercase words joined by '-' and at most 40 characters" },
@@ -56,6 +62,9 @@ public sealed class ProjectFilesTests : IDisposable
         { WithVerifiersReplaced("\"skipMarkers\": [\"Skip =\"]", "\"skipMarkers\": [\"\"]"), "skipMarkers must not hold an empty marker" },
         { WithVerifiersReplaced("\"pending.txt\"", "\"../pending.txt\""), "specification pendingFile must be a relative path without '..'" },
         { WithVerifiersReplaced("\"testFiles\": [\"tests/**\"]", "\"testFiles\": [\"\"]"), "Path pattern '' is invalid, it is empty" },
+        { WithVerifiersReplaced("\"shownInFull\": [\"db/Migrations/**\"]", "\"shownInFull\": [\"/db\"]"), "Path pattern '/db' is invalid, it must not start with '/'" },
+        { WithVerifiersReplaced("\"notShown\": [\"db/Migrations/*.Designer.cs\"]", "\"notShown\": [\"a/../b\"]"), "Path pattern 'a/../b' is invalid, it must not hold a '..' segment" },
+        { WithVerifiersReplaced("\"packageLocks\": [\"web/package-lock.json\"]", "\"packageLocks\": [\"\"]"), "Path pattern '' is invalid, it is empty" },
     };
 
     public static TheoryData<string, string> NullEntries => new()
@@ -66,6 +75,9 @@ public sealed class ProjectFilesTests : IDisposable
         { WithVerifiersReplaced("\"testCaseMarkers\": [\"[Fact\"]", "\"testCaseMarkers\": [null]"), "testCaseMarkers must not hold null" },
         { WithVerifiersReplaced("\"configFiles\": [\"global.json\"]", "\"configFiles\": [null]"), "configFiles must not hold null" },
         { WithVerifiersReplaced("\"scenarios\": [\"spec/**\"]", "\"scenarios\": [null]"), "scenarios must not hold null" },
+        { WithVerifiersReplaced("\"shownInFull\": [\"db/Migrations/**\"]", "\"shownInFull\": [null]"), "shownInFull must not hold null" },
+        { WithVerifiersReplaced("\"notShown\": [\"db/Migrations/*.Designer.cs\"]", "\"notShown\": [null]"), "notShown must not hold null" },
+        { WithVerifiersReplaced("\"packageLocks\": [\"web/package-lock.json\"]", "\"packageLocks\": [null]"), "packageLocks must not hold null" },
     };
 
     public static TheoryData<string, string> NullSidecarEntries => new()
@@ -95,7 +107,7 @@ public sealed class ProjectFilesTests : IDisposable
 
     private string HarnessPath => Path.Combine(_repo.Path, "harness");
 
-    private GitHarness Harness => new(new HarnessLayout(HarnessPath));
+    private GitHarness Harness => new(new HarnessLayout(HarnessPath, new ProjectRouter(HarnessPath)));
 
     private static string Verifiers(string checks) => ValidVerifiers.Replace(
         """[ { "name": "backend-tests", "run": "dotnet test", "timeoutSeconds": 1200 } ]""", "[" + checks + "]", StringComparison.Ordinal);
@@ -155,6 +167,9 @@ public sealed class ProjectFilesTests : IDisposable
         Assert.Equal(["spec/**"], verification.Specification.Scenarios.Select(glob => glob.Pattern));
         Assert.Equal(["steps/**"], verification.Specification.Driver.Select(glob => glob.Pattern));
         Assert.Equal("pending.txt", verification.Specification.PendingFile);
+        Assert.Equal(["db/Migrations/**"], verification.Review.ShownInFull.Select(glob => glob.Pattern));
+        Assert.Equal(["db/Migrations/*.Designer.cs"], verification.Review.NotShown.Select(glob => glob.Pattern));
+        Assert.Equal(["web/package-lock.json"], verification.Review.PackageLocks.Select(glob => glob.Pattern));
 
         Assert.Equal("postgres", sidecar.Name);
         Assert.Equal("postgres:17.11", sidecar.Image.Value);
@@ -184,6 +199,37 @@ public sealed class ProjectFilesTests : IDisposable
         Assert.Empty(verification.Architecture);
         Assert.Empty(verification.SizeLimit.Ignored);
         Assert.Null(verification.Specification);
+        Assert.Empty(verification.Review.ShownInFull);
+        Assert.Empty(verification.Review.NotShown);
+        Assert.Empty(verification.Review.PackageLocks);
+    }
+
+    [Fact]
+    public void Review_object_may_hold_only_some_lists()
+    {
+        Write("verifiers.json", WithVerifiersReplaced(
+            "\"review\": { \"shownInFull\": [\"db/Migrations/**\"], \"notShown\": [\"db/Migrations/*.Designer.cs\"], \"packageLocks\": [\"web/package-lock.json\"] }",
+            "\"review\": { \"packageLocks\": [\"web/package-lock.json\"] }"));
+
+        var review = Harness.ReadVerification(Sample).Review;
+
+        Assert.Empty(review.ShownInFull);
+        Assert.Empty(review.NotShown);
+        Assert.Equal(["web/package-lock.json"], review.PackageLocks.Select(glob => glob.Pattern));
+    }
+
+    [Theory]
+    [InlineData("\"review\": null")]
+    [InlineData("\"review\": { \"shownInFull\": null }")]
+    [InlineData("\"review\": { \"shownInfull\": [] }")]
+    public void Malformed_review_object_is_rejected(string review)
+    {
+        var json = ValidVerifiers[..ValidVerifiers.IndexOf("\"review\"", StringComparison.Ordinal)] + review + "\n}";
+        Write("verifiers.json", json);
+
+        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadVerification(Sample));
+
+        Assert.Contains("is invalid, it is not valid JSON: ", error.Message);
     }
 
     [Fact]

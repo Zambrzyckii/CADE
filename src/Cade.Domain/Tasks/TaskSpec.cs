@@ -1,3 +1,4 @@
+using System.Globalization;
 using Cade.Domain.Errors;
 
 namespace Cade.Domain.Tasks;
@@ -5,115 +6,262 @@ namespace Cade.Domain.Tasks;
 public sealed record TaskSpec(
     TaskId Id, TaskTitle Title, string Body, TaskKind Kind, TaskId? Parent, IReadOnlyList<TaskId> DependsOn)
 {
-    private const string TitleMarker = "# ";
-    private const string HeadingMarker = "## ";
-    private const string KindHeading = "## Kind";
-    private const string ParentHeading = "## Parent";
-    private const string DependsOnHeading = "## Depends on";
-    private const string DependencyMarker = "- ";
+    public const string NoResponse = "_No response_";
 
-    private static readonly string[] RequiredHeadings = ["## Goal", "## Acceptance criteria", KindHeading];
+    private const string TitleMarker = "# ";
+    private const string DependencyMarker = "- ";
+    private const string IssueReferenceMarker = "#";
+    private const string Goal = "Goal";
+    private const string AcceptanceCriteria = "Acceptance criteria";
+    private const string KindName = "Kind";
+    private const string ParentName = "Parent";
+    private const string DependsOnName = "Depends on";
+    private const int MaxReferenceDigits = 9;
+
+    private static readonly string[] HeadingMarkers = ["## ", "### "];
+    private static readonly string[] KnownSections = [Goal, AcceptanceCriteria, KindName, ParentName, DependsOnName];
+    private static readonly string[] RequiredSections = [Goal, AcceptanceCriteria, KindName];
+    private static readonly string[] NonEmptySections = [Goal, AcceptanceCriteria];
+
+    public static IReadOnlyList<string> Problems(TaskId id, string markdown) => Read(id, markdown).Problems;
 
     public static TaskSpec Parse(TaskId id, string markdown, string source)
     {
+        var reading = Read(id, markdown);
+        if (reading.Problems.Count > 0)
+        {
+            throw new InvalidInputException($"{source} is invalid, {reading.Problems[0]}.");
+        }
+
+        return new TaskSpec(id, reading.Title!, markdown, reading.Kind, reading.Parent, reading.DependsOn);
+    }
+
+    private static Reading Read(TaskId id, string markdown)
+    {
         var lines = markdown.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
-        if (!lines[0].StartsWith(TitleMarker, StringComparison.Ordinal))
-        {
-            throw Invalid(source, "the first line must be '# <Title>'");
-        }
+        var sections = ReadSections(lines);
+        var issueProject = IssueTaskIds.TryRead(id, out var project, out _) ? project : null;
+        var reading = new Reading();
 
-        if (!TaskTitle.TryParse(lines[0][TitleMarker.Length..], out var title, out var rule))
-        {
-            throw Invalid(source, rule);
-        }
-
-        foreach (var heading in RequiredHeadings)
-        {
-            if (IndexOfHeading(lines, heading) < 0)
-            {
-                throw Invalid(source, $"the file must contain a line '{heading}'");
-            }
-        }
-
-        var kind = ParseKind(SectionLines(lines, KindHeading)?.FirstOrDefault() ?? string.Empty, source);
-        var parent = ParseParent(SectionLines(lines, ParentHeading), source);
-        var dependsOn = ParseDependsOn(id, parent, SectionLines(lines, DependsOnHeading) ?? [], source);
-
-        return new TaskSpec(id, title, markdown, kind, parent, dependsOn);
+        ReadTitle(lines[0], reading);
+        CheckStructure(sections, reading);
+        ReadKind(sections, reading);
+        ReadParent(sections, issueProject, reading);
+        ReadDependsOn(id, sections, issueProject, reading);
+        return reading;
     }
 
-    private static TaskKind ParseKind(string value, string source) => value switch
+    private static void ReadTitle(string firstLine, Reading reading)
     {
-        "spec" => TaskKind.Spec,
-        "feature" => TaskKind.Feature,
-        "fix" => TaskKind.Fix,
-        "chore" => TaskKind.Chore,
-        _ => throw Invalid(source, "the kind must be one of spec, feature, fix, chore"),
-    };
-
-    private static TaskId? ParseParent(List<string>? section, string source)
-    {
-        if (section is null)
+        if (!firstLine.StartsWith(TitleMarker, StringComparison.Ordinal))
         {
-            return null;
+            reading.Problems.Add("the first line must be '# <Title>'");
+            return;
         }
 
-        return TaskId.TryParse(section.FirstOrDefault() ?? string.Empty, out var parent)
-            ? parent
-            : throw Invalid(source, "the parent must be a task id");
+        if (TaskTitle.TryParse(firstLine[TitleMarker.Length..], out var title, out var rule))
+        {
+            reading.Title = title;
+            return;
+        }
+
+        reading.Problems.Add(rule);
     }
 
-    private static List<TaskId> ParseDependsOn(TaskId self, TaskId? parent, IReadOnlyList<string> section, string source)
+    private static void CheckStructure(Dictionary<string, List<List<string>>> sections, Reading reading)
     {
+        foreach (var name in RequiredSections.Where(name => !sections.ContainsKey(name)))
+        {
+            reading.Problems.Add($"the task needs a section '{name}' with the heading '## {name}' or '### {name}'");
+        }
+
+        foreach (var name in KnownSections.Where(name => sections.TryGetValue(name, out var found) && found.Count > 1))
+        {
+            reading.Problems.Add($"the section '{name}' appears more than once");
+        }
+
+        foreach (var name in NonEmptySections.Where(name => sections.TryGetValue(name, out var found) && found[0].Count == 0))
+        {
+            reading.Problems.Add($"the section '{name}' must not be empty");
+        }
+    }
+
+    private static void ReadKind(Dictionary<string, List<List<string>>> sections, Reading reading)
+    {
+        if (!sections.TryGetValue(KindName, out var found))
+        {
+            return;
+        }
+
+        var kind = found[0].FirstOrDefault() switch
+        {
+            "spec" => TaskKind.Spec,
+            "feature" => TaskKind.Feature,
+            "fix" => TaskKind.Fix,
+            "chore" => TaskKind.Chore,
+            _ => (TaskKind?)null,
+        };
+
+        if (kind is null)
+        {
+            reading.Problems.Add("the kind must be one of spec, feature, fix, chore");
+            return;
+        }
+
+        reading.Kind = kind.Value;
+    }
+
+    private static void ReadParent(Dictionary<string, List<List<string>>> sections, string? issueProject, Reading reading)
+    {
+        if (!sections.TryGetValue(ParentName, out var found) || found[0].Count == 0)
+        {
+            return;
+        }
+
+        var value = found[0][0];
+        var reference = issueProject is not null && value.StartsWith(DependencyMarker + IssueReferenceMarker, StringComparison.Ordinal)
+            ? ParseReference(value[DependencyMarker.Length..], issueProject)
+            : ParseReference(value, issueProject);
+
+        if (reference is null)
+        {
+            reading.Problems.Add(issueProject is null
+                ? "the parent must be a task id"
+                : "the parent must be '#<number>', '- #<number>' or a task id");
+            return;
+        }
+
+        reading.Parent = reference;
+    }
+
+    private static void ReadDependsOn(
+        TaskId self, Dictionary<string, List<List<string>>> sections, string? issueProject, Reading reading)
+    {
+        if (!sections.TryGetValue(DependsOnName, out var found))
+        {
+            return;
+        }
+
         var dependencies = new List<TaskId>();
-        foreach (var line in section)
+        var problems = new List<string>();
+        var malformed = false;
+        foreach (var line in found[0])
         {
-            if (!line.StartsWith(DependencyMarker, StringComparison.Ordinal)
-                || !TaskId.TryParse(line[DependencyMarker.Length..], out var dependency))
+            var dependency = line.StartsWith(DependencyMarker, StringComparison.Ordinal)
+                ? ParseReference(line[DependencyMarker.Length..], issueProject)
+                : null;
+
+            if (dependency is null)
             {
-                throw Invalid(source, "each dependency must be a line '- <task id>'");
+                malformed = true;
+                continue;
             }
 
             if (dependencies.Contains(dependency))
             {
-                throw Invalid(source, $"dependency '{dependency}' is listed twice");
+                problems.Add($"dependency '{dependency}' is listed twice");
             }
-
-            if (dependency == self)
+            else if (dependency == self)
             {
-                throw Invalid(source, "a task cannot depend on itself");
+                problems.Add("a task cannot depend on itself");
             }
-
-            if (dependency == parent)
+            else if (dependency == reading.Parent)
             {
-                throw Invalid(source, "the parent cannot be a dependency");
+                problems.Add("the parent cannot be a dependency");
             }
-
-            dependencies.Add(dependency);
+            else
+            {
+                dependencies.Add(dependency);
+            }
         }
 
-        return dependencies;
-    }
-
-    private static int IndexOfHeading(string[] lines, string heading) =>
-        Array.FindIndex(lines, line => string.Equals(line.TrimEnd(), heading, StringComparison.OrdinalIgnoreCase));
-
-    private static List<string>? SectionLines(string[] lines, string heading)
-    {
-        var start = IndexOfHeading(lines, heading);
-        if (start < 0)
+        if (malformed)
         {
-            return null;
+            reading.Problems.Add(issueProject is null
+                ? "each dependency must be a line '- <task id>'"
+                : "each dependency must be a line '- #<number>' or '- <task id>'");
         }
 
-        return lines
-            .Skip(start + 1)
-            .TakeWhile(line => !line.StartsWith(HeadingMarker, StringComparison.Ordinal))
-            .Select(line => line.Trim())
-            .Where(line => line.Length > 0)
-            .ToList();
+        reading.Problems.AddRange(problems.Distinct());
+        reading.DependsOn = dependencies;
     }
 
-    private static InvalidInputException Invalid(string source, string rule) =>
-        new($"{source} is invalid, {rule}.");
+    private static TaskId? ParseReference(string text, string? issueProject)
+    {
+        if (issueProject is not null && text.StartsWith(IssueReferenceMarker, StringComparison.Ordinal))
+        {
+            var digits = text[IssueReferenceMarker.Length..];
+            return digits.Length is > 0 and <= MaxReferenceDigits
+                && digits[0] != '0'
+                && digits.All(char.IsAsciiDigit)
+                    ? IssueTaskIds.For(issueProject, int.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture))
+                    : null;
+        }
+
+        return TaskId.TryParse(text, out var id) ? id : null;
+    }
+
+    private static Dictionary<string, List<List<string>>> ReadSections(string[] lines)
+    {
+        var sections = new Dictionary<string, List<List<string>>>(StringComparer.Ordinal);
+        List<string>? current = null;
+        foreach (var line in lines)
+        {
+            var marker = HeadingMarkers.FirstOrDefault(m => line.StartsWith(m, StringComparison.Ordinal));
+            if (marker is null)
+            {
+                AddContent(current, line);
+                continue;
+            }
+
+            current = null;
+            var name = KnownSections.FirstOrDefault(
+                known => string.Equals(line.TrimEnd(), marker + known, StringComparison.OrdinalIgnoreCase));
+            if (name is null)
+            {
+                continue;
+            }
+
+            current = [];
+            if (!sections.TryGetValue(name, out var found))
+            {
+                found = [];
+                sections[name] = found;
+            }
+
+            found.Add(current);
+        }
+
+        foreach (var content in sections.Values.SelectMany(found => found))
+        {
+            if (content.TrueForAll(line => line == NoResponse))
+            {
+                content.Clear();
+            }
+        }
+
+        return sections;
+    }
+
+    private static void AddContent(List<string>? current, string line)
+    {
+        var trimmed = line.Trim();
+        if (current is not null && trimmed.Length > 0)
+        {
+            current.Add(trimmed);
+        }
+    }
+
+    private sealed class Reading
+    {
+        public List<string> Problems { get; } = [];
+
+        public TaskTitle? Title { get; set; }
+
+        public TaskKind Kind { get; set; }
+
+        public TaskId? Parent { get; set; }
+
+        public IReadOnlyList<TaskId> DependsOn { get; set; } = [];
+    }
 }

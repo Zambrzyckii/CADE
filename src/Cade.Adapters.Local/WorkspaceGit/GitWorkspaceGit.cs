@@ -22,11 +22,23 @@ internal sealed class GitWorkspaceGit(StorageLayout layout) : IWorkspaceGit
         return CommitSecretScanner.Find(owned, workspace, commit, needles);
     }
 
-    public Task PushBranchAsync(Workspace workspace, CommitId commit, RemoteTarget target, CancellationToken ct)
+    public Task PushBranchAsync(Workspace workspace, CommitId commit, RemoteTarget target, bool fastForwardOnly, CancellationToken ct)
     {
         using var owned = OwnedGitDirectory.OpenBare(layout, workspace);
-        BranchPusher.Push(owned, workspace, commit, target, ct);
+        BranchPusher.Push(owned, workspace, commit, target, fastForwardOnly, ct);
         return Task.CompletedTask;
+    }
+
+    public CommitId MergeBase(Workspace workspace, BranchName baseBranch)
+    {
+        using var owned = OwnedGitDirectory.OpenBare(layout, workspace);
+        return CommitComparer.MergeBase(owned, workspace.Branch, baseBranch);
+    }
+
+    public bool IsAncestor(Workspace workspace, CommitId ancestor, CommitId descendant)
+    {
+        using var owned = OwnedGitDirectory.OpenBare(layout, workspace);
+        return CommitComparer.IsAncestor(owned, ancestor, descendant);
     }
 
     public ChangeSet Compare(Workspace workspace, CommitId from, CommitId to)

@@ -178,4 +178,67 @@ public sealed class FileHandoffStoreTests : IDisposable
     {
         Assert.Equal(SandboxLayout.HandoffFile, SandboxLayout.HandoffPath + "/" + FileHandoffStore.FileName);
     }
+
+    private string QuestionFile => Path.Combine(_runs.Path, _run.Value, "handoff", FileHandoffStore.QuestionFileName);
+
+    [Fact]
+    public void Question_is_read_and_trimmed()
+    {
+        Store.Create(_run);
+        File.WriteAllText(QuestionFile, "\n  Which branch should the fix target?\n\n");
+
+        Assert.Equal("Which branch should the fix target?", Store.ReadQuestion(_run));
+        Assert.Empty(_logger.Entries);
+    }
+
+    [Fact]
+    public void Missing_or_empty_question_reads_as_null()
+    {
+        Store.Create(_run);
+        Assert.Null(Store.ReadQuestion(_run));
+        Assert.Empty(_logger.Entries);
+
+        File.WriteAllText(QuestionFile, "");
+        Assert.Null(Store.ReadQuestion(_run));
+
+        File.WriteAllText(QuestionFile, " \n\t\n");
+        Assert.Null(Store.ReadQuestion(_run));
+    }
+
+    [Fact]
+    public void Symlinked_question_is_not_followed()
+    {
+        Store.Create(_run);
+        using var outside = new TempDir();
+        var secret = Path.Combine(outside.Path, "outside.txt");
+        File.WriteAllText(secret, "outside");
+        File.CreateSymbolicLink(QuestionFile, secret);
+
+        var text = Store.ReadQuestion(_run);
+
+        Assert.Null(text);
+        var warning = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Equal("outside", File.ReadAllText(secret));
+    }
+
+    [Fact]
+    public void Long_question_is_cut_with_a_note()
+    {
+        Store.Create(_run);
+        File.WriteAllText(QuestionFile, new string('q', 6 * 1024));
+
+        var text = Store.ReadQuestion(_run);
+
+        Assert.NotNull(text);
+        Assert.StartsWith(new string('q', 4096), text, StringComparison.Ordinal);
+        Assert.EndsWith("\n[question cut at 4 KiB]", text, StringComparison.Ordinal);
+        Assert.Equal(4096 + "\n[question cut at 4 KiB]".Length, text.Length);
+    }
+
+    [Fact]
+    public void Question_file_name_matches_the_sandbox_layout()
+    {
+        Assert.Equal(SandboxLayout.QuestionFile, SandboxLayout.HandoffPath + "/" + FileHandoffStore.QuestionFileName);
+    }
 }

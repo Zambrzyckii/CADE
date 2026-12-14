@@ -34,6 +34,10 @@ for example `t1-20261212120000-verify-2`. The sequence starts at 1 and a smaller
 `ArgumentOutOfRangeException`. A verifier run has an id for its network, its containers, its checkout and its run
 directory, and no row in `runs` and no record. See [Verification ladder](verification-ladder.md#verifier-runs).
 
+`RunId.Parse(value)` reads an id back from text, for the run ids that `runs.id` and the stored verification report hold. It
+accepts the same text as `TaskId.Parse`, lowercase words and digits joined by `-`, and throws `InvalidInputException`
+for anything else. It does not check that the text has the shape of an id that the methods above build.
+
 ### Task file
 
 `TaskFile.Read(path)` in `src/Cade.Worker/CommandLine/TaskFile.cs` reads a task and returns a `TaskSpec` with `Id`,
@@ -43,13 +47,13 @@ text. A broken rule throws `InvalidInputException` with the message `Task file '
 | Part | Rule |
 |---|---|
 | `Id` | The file name without `.md`. `TaskId` allows lowercase letters `a` to `z`, digits and single `-` between words, so `fix-login-page` is valid and `fix_login` or `fix--login` is not |
-| `Title` | The first line, written `# <Title>`. `TaskTitle` requires 3 to 8 words separated by single spaces, an uppercase first letter and no `.` at the end |
-| `Body` | The whole file. It must contain a line `## Goal`, a line `## Acceptance criteria` and a line `## Kind` |
+| `Title` | The first line, written `# <Title>`. `TaskTitle` requires no control or format characters, 3 to 8 words separated by single spaces, an uppercase first letter and no `.` at the end |
+| `Body` | The whole file. It must contain a heading `## Goal` or `### Goal`, a heading `## Acceptance criteria` or `### Acceptance criteria` and a heading `## Kind` or `### Kind` |
 | `Kind` | The first non-empty line of the section `## Kind`, one of `spec`, `feature`, `fix` and `chore` |
 | `Parent` | The task id on the first non-empty line of the optional section `## Parent`, or none |
 | `DependsOn` | The task ids of the optional section `## Depends on`, one `- <task id>` line each, in file order. See [Task states](task-states.md#task-file-sections) |
 
-A `## ` heading matches without regard to case and ignores whitespace at its end, so `## Depends On` and a `## Depends on`
+A heading of either form, `## ` or `### `, matches without regard to case and ignores whitespace at its end, so `## Depends On`, `### depends on` and a `## Depends on`
 heading with spaces after it are the same heading as `## Depends on`. The values below a heading are case sensitive.
 
 `TaskId` tests one character at a time and not with a regular expression that ends in `$`, which also matches before a
@@ -179,11 +183,22 @@ The entry `could not archive the workspace: <message>` replaces the earlier entr
 directory: <message>`, and `could not delete the git directory: <message>` is new. Both change the text of the `error`
 field of `record.json` and of the column `error` of `runs`, so a reader that matches on the old text must change.
 
-`RunFinalizer` is the one place that redacts. It passes every entry of the list through `SecretSet.Redact` before it
-builds the `RunResult`. `SecretSet.Redact` replaces every loaded secret value with `***`. It replaces longer values
-first, so a value that contains another is masked whole. The list of the record never holds a secret value, whichever
+#### Redaction
+
+`RunFinalizer` is the one place that redacts the errors of a run. It passes every entry of the list through
+`SecretSet.Redact` before it builds the `RunResult`. `SecretSet.Redact` first replaces every loaded secret value with
+`***`. It replaces longer values first, so a value that contains another is masked whole. It then replaces every token
+that matches `SecretPatterns` with `***`. The patterns are `sk-ant-` followed by at least 20 characters of letters,
+digits, `_` or `-`, `ghp_`, `gho_`, `ghu_`, `ghs_` or `ghr_` followed by at least 30 letters or digits, and `github_pat_`
+followed by at least 22 letters, digits or `_`. A token of a known format is masked also when its value was never
+loaded, and a bare prefix or a shorter run stays as it is. The list of the record never holds a secret value, whichever
 step or exception the text came from. `RunService` logs the text of an exception only after the same replacement, and
 it never hands the exception object to the logger.
+
+The report of the verification ladder is redacted in `VerifyingStep`, not here. `runs.result.verification` holds the
+summary, the details and the fired entries after the same replacement, see
+[Verification ladder](verification-ladder.md#how-the-steps-drive-the-ladder). The notes of the pull request are built from the same
+redacted report on the attempt, and the failure report of an issue reads the stored one, so neither carries a secret value.
 
 `RunResult.Error` in `src/Cade.Domain/Runs/RunResult.cs` joins the list into one string. `RunRecordDocument` writes it as
 the `Error` field and `PostgresRunRecordStore` stores it in the column `error`, so the file and the table never join
@@ -286,14 +301,16 @@ whole run, and `BaseCommit` is empty when the failure came before the workspace 
 
 ### Pull request body
 
-`PullRequestBody.Build(task, identity, provenance, agent, notes)` in `src/Cade.Application/Delivery/PullRequestBody.cs`
-returns the task body, a blank line, a line `---`, a blank line, and a two-column table
-with the header `| Field | Value |`.
+`PullRequestBody.Build(task, issue, changes, identity, provenance, agent, notes)` in
+`src/Cade.Application/Delivery/PullRequestBody.cs` returns the body of the pull request. The sections before the table
+are in [Git delivery](git-delivery.md#pull-request-body). The table follows the heading `## Evidence` and a blank line. It
+has the header `| Field | Value |` and these rows.
 
 | Row | Value |
 |---|---|
+| Kind | the kind of the task in lower case, such as `chore` |
 | Run | `identity.Run` |
-| Base commit | `identity.BaseCommit`, or an empty text when it is `null` |
+| Base commit | `identity.BaseCommit`, or an empty text when it is `null`. `DeliveryActions` passes `Attempt.BaseCommit`. For a plain task, also after ladder fix rounds, that is the base commit of the implement run, the same value as `identity.BaseCommit`. For a continuation it is the merge base of the branch and the base branch, not the branch tip the continuation run started at |
 | CADE commit | `provenance.Harness.Repository.Sha`, followed by ` (dirty)` when its state is `Dirty` |
 | Harness tree | `provenance.Harness.Harness.Sha`, followed by ` (dirty)` when its state is `Dirty` |
 | Claude Code | `provenance.Agent.Version` |
@@ -302,15 +319,17 @@ with the header `| Field | Value |`.
 | Runtime | `provenance.Runtime` |
 | Turns | `agent.Finished.NumTurns`, or `not reported` when there is no result line |
 | Cost (USD, estimate) | `agent.Finished.TotalCostUsd`, or `not reported` when there is no result line or it reports no cost |
-| one row for each `StepNote` | the step name and its result, in the order of the notes |
+| one row for each `StepNote` | the step name and its result, in the order of the notes. A note built through the constructor shows the result as a code span, and `StepNote.Trusted` builds a note that shows it as plain text |
 
 Numbers are formatted with `CultureInfo.InvariantCulture`, so the cost of `0.12m` is `0.12` on a machine with a
 Polish culture too. The method takes no `RunResult`, so the caller can build the body before the outcome is known.
 `DeliveryActions.For` passes the identity, the provenance and the telemetry of the agent from the `RunRecord` of the
-implement run, and the notes of the attempt, which are the ladder notes of `LadderNotes.For(attempt)` followed by the note `Policy gate` with `not run in this version`.
+implement run, and the notes of the attempt, which are the ladder notes of `LadderNotes.For(attempt)` followed by the note `Policy gate` that `PolicyGateStep` adds, which holds the category, the number of fired rules and the autonomy level, see [Trust ladder](trust-ladder.md).
 The telemetry comes from the implement run even when fix runs followed, and the push carries the commit of the head run.
 
-Every cell of the table is escaped. A `|` becomes `\|`, and a carriage return or a line feed becomes a space, so a note cannot break the table.
+Every cell of the table is cleaned. In a cell that CADE wrote, which is a field, a step name or a note built through `StepNote.Trusted`, a `|` becomes `\|`. In every other note, which can hold text
+that CADE did not write, a `|` becomes `¦` and the result is a code span. In both, a carriage return or a line feed
+becomes a space, so a note cannot break the table.
 
 ### Secret scan
 
@@ -318,7 +337,7 @@ Every cell of the table is escaped. A `|` becomes `\|`, and a carriage return or
 token is readable inside the sandbox, so an agent that was talked into writing it to a file would otherwise get it
 pushed to a public repository. `ScanCommitStep` builds the needles with `SecretScanPolicy.NeedlesFor(secrets)`. It
 gives one `SecretNeedle` for each loaded secret, in the order of `SecretSet.All`, with the key name as label, and then
-the text `sk-ant-` with the label `sk-ant- pattern`.
+the text `sk-ant-` with the label `Anthropic key prefix`.
 
 1. `GitWorkspaceGit` opens the orchestrator's git directory of the run with `OwnedGitDirectory.OpenBare` and hands it to
    `CommitSecretScanner`. The agent's `.git` is never read.
@@ -328,7 +347,7 @@ the text `sk-ant-` with the label `sk-ant- pattern`.
    each needle in order. A directory name is part of the path.
 4. It reads the full content of each file and runs the same search on its bytes.
 5. It returns the first matching `SecretNeedle`, whose label is `CLAUDE_CODE_OAUTH_TOKEN`, `CADE_GITHUB_TOKEN` or
-   `sk-ant- pattern`, and returns `null` when nothing matches. `ScanCommitStep` writes only the label, as
+   `Anthropic key prefix`, and returns `null` when nothing matches. `ScanCommitStep` writes only the label, as
    `secret found in commit: <label>`. The `ToString()` of a `SecretNeedle` returns the label.
 
 The scan looks for the exact bytes of the values. It does not see a value that the agent encoded, split or
@@ -360,6 +379,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Invalid_ids_are_rejected` | an empty id, uppercase, `_`, a leading or trailing `-`, `--`, a space and non-ASCII letters are refused |
 | `Trailing_newline_is_rejected` | the id `fix-login\n` is refused |
 | `Invalid_titles_report_the_rule` | `TaskTitle.TryParse` returns the text of the broken rule |
+| `Control_or_format_character_is_rejected` | a title with a line break, a tab, a bell, a bidirectional override or a zero-width space is refused |
 | `Missing_heading_is_named` | a task without `## Goal` or without `## Acceptance criteria` is refused with the heading in the message |
 | `Missing_kind_is_rejected` | a task without `## Kind` is refused with the heading in the message |
 | `Message_starts_with_the_source` | the message of `TaskSpec.Parse` begins with the source it was given |
@@ -370,6 +390,8 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Implement_run_id_keeps_its_format` | an implement run id has no suffix and sequence 2 throws `ArgumentOutOfRangeException` |
 | `Review_and_fix_run_ids_carry_kind_and_sequence` | the ids end in `-review-1` and `-fix-2`, and a sequence below 1 throws |
 | `Runs_of_one_attempt_differ_under_a_fixed_clock` | seven runs of one attempt at one instant give seven distinct ids |
+| `Parse_reads_a_run_id_back` | an implement, a review and a verifier run id come back unchanged from `RunId.Parse` |
+| `Parse_refuses_text_that_is_not_a_run_id` | an empty text, a capital letter, a space and a backtick throw `InvalidInputException` |
 | `Verifier_run_id_carries_its_sequence` | sequence 2 gives `t1-20261212120000-verify-2` and sequence 0 throws `ArgumentOutOfRangeException` |
 | `Success_and_retention_are_opposite` | for each of the eight outcomes, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `KeepsWorkspace` is its opposite |
 | `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other seven outcomes |
@@ -381,12 +403,30 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `No_errors_write_null` | an empty error list writes `null` |
 | `Missing_agent_writes_nulls_and_zero_tool_calls` | without a base commit and without telemetry, `baseCommit` is an empty string, the session and result fields and the exit code are `null` and `toolCalls` is 0 |
 | `Save_returns_the_record_path` | `SaveAsync` returns `<runs>/<runId>/record.json` and the file exists |
-| `Body_has_task_text_and_run_table` | the body starts with the task and has the table rows, with the cost as `0.12` under the `pl-PL` culture |
+| `Body_has_task_text_and_run_table` | the body starts with `## Task`, holds the task text and has the table rows, with the cost as `0.12` under the `pl-PL` culture |
 | `Missing_cost_shows_not_reported` | a result line without a cost shows `not reported` |
+| `Body_follows_the_pull_request_template` | the `## ` lines of the body equal those of `harness/templates/pull_request_template.md`, in order |
+| `Issue_task_body_closes_the_issue_without_copying_it` | the body starts with `Closes #12`, names the issue and holds neither the goal nor the title of the task |
+| `File_task_body_keeps_the_task_text` | a file task has no `Closes` line and its text is under `## Task` |
+| `Changed_files_are_listed_inside_a_fence` | modified, added, binary, renamed and deleted files give the lines of the list, and a path with `@someone` sits between the fence lines |
+| `Path_with_backticks_cannot_close_the_fence` | a path with three backticks and a line break gets a four-backtick fence |
+| `Missing_change_set_is_not_recorded` | without a change set the section says `Not recorded.` |
+| `Body_names_the_kind` | `Kind: chore.` and the first row `| Kind | chore |`, also under the `tr-TR` culture |
+| `Rung_summary_in_the_evidence_cannot_mention` | a rung summary with `@someone` and an image shows inside a code span |
+| `Rung_summary_with_a_pipe_and_a_newline_stays_in_its_cell` | a pipe, a backslash before a pipe and a line break leave the row with the cell count of the header, and the image syntax inside the code span |
+| `Plain_step_note_renders_quoted` and `Trusted_step_note_renders_plain` | a note built with the constructor is a code span and a note built through `StepNote.Trusted` is plain |
+| `Body_stays_under_the_size_limit_with_thousands_of_files` | 5 000 changed files give a body within 60 000 bytes whose list ends with `and <n> more files`, and the listed lines plus `<n>` make 5 000 |
+| `Huge_rung_summary_is_cut_and_the_body_stays_within_the_limit` | a rung summary of 100 000 bytes and one full of backticks and pipes are cut to 1 024 bytes with a visible marker, the rows keep the cell count and the body stays within 60 000 bytes |
+| `Path_with_a_line_break_stays_on_one_line_inside_the_list_fence` | a path and an old path with a line break and a fence line give one line each in the list |
+| `Every_table_cell_is_cut_to_a_bounded_size` | a model name of 100 000 bytes, a trusted note of 100 000 bytes and a step name of 5 000 bytes give rows under 2 200 bytes that end with the cut marker |
+| `Task_text_that_fits_is_kept_byte_for_byte` | a task text with a fence opened on a list line is in the body unchanged |
+| `Task_text_exactly_at_the_room_is_shown_and_one_byte_more_is_not` | a text that makes the body exactly 60 000 bytes is shown, and one byte more gives the line with its size and no part of the text |
+| `Step_note_cannot_be_trusted_from_outside_the_assembly` | `StepNote.Trusted` and the setter of `Result` are not public |
+| `Long_task_text_is_replaced_by_a_line_naming_its_size` and `Short_task_text_is_not_cut` | a task text over 100 000 bytes with 3 000 files gives the line with the size, no part of the text and a body within 60 000 bytes, a short text is kept whole |
 | `Token_value_in_a_new_file_is_found` | a new file with the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
 | `Token_value_in_a_file_name_is_found` | a new file whose name holds the GitHub token gives `CADE_GITHUB_TOKEN` |
 | `Token_value_in_a_directory_name_is_found` | a new file in a directory named like the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
-| `Sk_ant_pattern_in_a_modified_file_is_found` | a tracked file that gains `sk-ant-abc` gives `sk-ant- pattern` |
+| `Sk_ant_pattern_in_a_modified_file_is_found` | a tracked file that gains `sk-ant-abc` gives `Anthropic key prefix` |
 | `Clean_commit_returns_null` | a commit without a secret gives `null` |
 | `FindSecret_finds_a_token_in_the_old_path_of_a_renamed_file` | a file renamed away from a path that holds the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN`, because the scanner forces rename detection |
 | `Run_keeps_its_kind_in_the_identity` | the kind given to `Run.Start` is the `Kind` of `Run.Identity` |

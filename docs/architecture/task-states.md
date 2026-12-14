@@ -2,7 +2,7 @@
 
 ## Purpose
 
-A task has a state, and the state says what CADE does with it next. This page lists the twelve states, the 30
+A task has a state, and the state says what CADE does with it next. This page lists the twelve states, the 31
 transitions between them, which part of the worker moves a task out of each state, the task kinds and the rules for the
 task file sections that name a kind, a parent and dependencies. The task queue stores the state and moves a task along
 these transitions, see [Task queue](task-queue.md).
@@ -43,6 +43,7 @@ stateDiagram-v2
     awaiting_answer --> closed
     delivering --> delivered
     delivering --> needs_human
+    delivered --> queued
     delivered --> closed
     needs_human --> queued
     needs_human --> closed
@@ -66,12 +67,13 @@ operator input, so it is not a `CadeException`.
 | `awaiting_decision` | `closed` |
 | `awaiting_answer` | `queued`, `closed` |
 | `delivering` | `delivered`, `needs_human` |
-| `delivered` | `closed` |
+| `delivered` | `queued`, `closed` |
 | `needs_human` | `queued`, `closed` |
 | `closed` | none |
 
 Every leased state can also return to `queued` or go to `needs_human`. A fix run ends in a commit that must be
-verified again, so `fixing` goes to `verifying` and not back to `running`.
+verified again, so `fixing` goes to `verifying` and not back to `running`. A delivered task goes back to `queued` when its
+pull request needs another round, and to `closed` when it is done.
 
 ### Leased states
 
@@ -85,33 +87,85 @@ Each state is left by the parts that the table names, see [Worker](worker.md).
 | State | Moved out by |
 |---|---|
 | `queued` | a queue slot of the worker, whose claim moves the task to `running`, and the merge observer, which on every pass moves a task to `needs_human` when a task it depends on has a pull request closed without merge. That includes a task that `cade retry` queued again or that was enqueued after the close |
-| `running`, `verifying`, `reviewing`, `fixing`, `gated` | `TaskPipeline` in the slot that holds the lease. It moves the task along the path to `delivering`, to `needs_human` or back to `queued` |
+| `running`, `verifying`, `reviewing`, `fixing`, `gated` | `TaskPipeline` in the slot that holds the lease. It moves the task along the path to `delivering`, to `needs_human` or back to `queued`. `ImplementStep` moves a `running` issue task to `awaiting_answer` when the agent asks a question |
 | any leased state | the reaper, when the lease has expired. It moves the task to `queued`, or to `needs_human` at the attempt limit |
 | `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action that fails for good moves it to `needs_human` |
 | `needs_human` | the command `cade retry`, which moves the task back to `queued` through `ITaskQueue.RetryAsync` |
+| `awaiting_answer`, `needs_human`, `delivered` | the issue poller of an issue task, which moves the task back to `queued` through `ITaskQueue.ApplyCommandAsync` when the owner answers, writes `/retry` or writes `/fix`, see [Intake](intake.md#owner-commands) |
+| `queued`, `awaiting_answer`, `awaiting_decision`, `delivered`, `needs_human` | the issue poller of an issue task, which moves the task to `closed` through `ITaskQueue.CloseAsync` when its issue is closed or gone, see [Intake](intake.md#closed-issues) |
 
-No part of the worker moves a task out of `awaiting_answer`, `awaiting_decision`, `delivered` and `closed` at this
-commit, and only the operator moves one out of `needs_human`. `VerifyingStep` and `ReviewingStep` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStep` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
+The queue can move a task out of `awaiting_answer`, `delivered` and `needs_human` with `ApplyCommandAsync` and out of
+`queued`, `awaiting_answer`, `awaiting_decision`, `delivered` and `needs_human` with `CloseAsync`. The issue poller calls
+both. The issue poller and the merge observer also read the state of a task for their label repairs, and they move none
+by that. They write label and comment actions of the task through
+`IOutboxStore.EnqueueForTaskAsync`, which writes nothing for a task that is no longer in the state they read, see
+[Intake](intake.md#label-repair). So the owner moves a task out of `awaiting_answer`, `needs_human` and `delivered` with a
+comment that the poller applies, the operator moves a task out of `needs_human` with `cade retry`, the poller closes the
+task of a closed issue, and nothing else moves a task out of `awaiting_decision`. `VerifyingStep` and `ReviewingStep` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStep` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
+
+### What part 3 drives
+
+Part 3 of the MVP uses these transitions. The table in `TaskTransitions` allows all of them. The rows marked as moved
+today have a mover at this commit. `cade retry` calls `RetryAsync`, the issue poller calls `CloseAsync` and
+`ApplyCommandAsync`, and the pipeline calls `TransitionAsync` for the question and the gate, and `DeliverAsync` for the delivery.
+
+| Transition | Moved today |
+|---|---|
+| `running` to `awaiting_answer` | yes, by `TaskPipeline` for the result of `ImplementStep`, which writes the question comment and the label with the move |
+| `awaiting_answer` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with an answer |
+| `gated` to `awaiting_decision` | yes, by `TaskPipeline` for a held workflow change of an issue task, which `PolicyGateStep` writes with the labels and the patch comment |
+| `gated` to `needs_human` | yes, by `TaskPipeline` for a workflow change of a file task and for a policy file that is invalid at the gate |
+| `gated` to `delivering` | yes, by `TaskPipeline` through `ITaskQueue.DeliverAsync`, which also writes the delivery actions and the merge decision |
+| `needs_human` to `queued` | yes, by `cade retry` and by the issue poller through `ApplyCommandAsync` with a retry |
+| `delivered` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with a fix. The next attempt continues the open pull request, see [Task pipeline](task-pipeline.md#continuing-a-pull-request) |
+| `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` or `needs_human` to `closed` | yes, by `CloseAsync`, called by the issue poller |
 
 ### Task kinds
 
-`TaskKind` has four values, `Spec`, `Feature`, `Fix` and `Chore`. The task file names the kind in a `## Kind` section.
+`TaskKind` has four values, `Spec`, `Feature`, `Fix` and `Chore`. The task file names the kind in a `## Kind` or
+`### Kind` section.
 
 ### Task file sections
 
-`TaskSpec.Parse` reads three sections besides the title, `## Goal` and `## Acceptance criteria`. A section runs up to the
-next line that starts with `## `, and its lines are trimmed. A broken rule throws `InvalidInputException` with the
-message `<source> is invalid, <rule>.`
+`TaskSpec.Parse` reads the title and five sections, `Goal`, `Acceptance criteria`, `Kind`, `Parent` and `Depends on`.
+A section starts at a line `## <Name>` or `### <Name>`. The name matches in any letter case and spaces at the end of the
+line are ignored. It ends at the next line that starts with `## ` or `### `, or at the end of the file. Its lines are
+trimmed. A line that starts with `> ` is never a heading, so quoted text cannot open a section. A heading with another
+name only ends the section before it.
 
-| Section | Rule |
+A section whose non-empty lines are all `_No response_` is empty. A `Parent` or `Depends on` section that is empty means
+none. An empty `Goal` or `Acceptance criteria` is a problem.
+
+`TaskSpec.Problems` returns every broken rule in the order of the table below, and `TaskSpec.Parse` throws
+`InvalidInputException` with the message `<source> is invalid, <first problem>.` for a file that has any.
+
+| Rule | Text |
 |---|---|
-| `## Kind` | Required. The first non-empty line is exactly `spec`, `feature`, `fix` or `chore`, otherwise `the kind must be one of spec, feature, fix, chore` |
-| `## Parent` | Optional. The first non-empty line is one task id, otherwise `the parent must be a task id` |
-| `## Depends on` | Optional. Every non-empty line is `- <task id>`, otherwise `each dependency must be a line '- <task id>'` |
+| The first line is `# <Title>` | `the first line must be '# <Title>'` |
+| The title follows `TaskTitle` | the rule of `TaskTitle`, see [Run records](run-records.md#task-file) |
+| `Goal`, `Acceptance criteria` and `Kind` exist | `the task needs a section '<Name>' with the heading '## <Name>' or '### <Name>'` |
+| A known section appears once | `the section '<Name>' appears more than once` |
+| `Goal` and `Acceptance criteria` are not empty | `the section '<Name>' must not be empty` |
+| The first line of `Kind` is exactly `spec`, `feature`, `fix` or `chore` | `the kind must be one of spec, feature, fix, chore` |
+| The first line of `Parent` is a reference | `the parent must be a task id` |
+| Every line of `Depends on` is `- <reference>` | `each dependency must be a line '- <task id>'` |
+| No dependency twice, none on the task itself, none on the parent | `dependency '<id>' is listed twice`, `a task cannot depend on itself`, `the parent cannot be a dependency` |
 
-A dependency may not be listed twice (`dependency '<id>' is listed twice`), may not be the task itself
-(`a task cannot depend on itself`) and may not be the parent (`the parent cannot be a dependency`). `TaskSpec` keeps the
-result in `Kind`, `Parent` and `DependsOn`, and `Body` stays the whole file.
+An issue task is a task whose id `IssueTaskIds.TryRead` accepts, `<project>-issue-<number>`. In an issue task a reference
+may also be `#<number>`, which becomes the task id `<project>-issue-<number>` of the same project. The number has 1 to 9
+digits and no leading zero. `Parent` accepts `#<number>` and `- #<number>`, and the two messages that name references
+become `the parent must be '#<number>', '- #<number>' or a task id` and
+`each dependency must be a line '- #<number>' or '- <task id>'`. A file task refuses `#<number>`.
+
+`TaskSpec` keeps the result in `Kind`, `Parent` and `DependsOn`, and `Body` stays the whole text.
+
+### Issue task ids
+
+`IssueTaskIds` in `src/Cade.Domain/Tasks/IssueTaskIds.cs` builds and reads the id of an issue task. `For` joins a project
+and an issue number with the marker `-issue-` and throws `ArgumentException` when the project is not a valid task id or
+the number is below 1. `TryRead` splits an id at the last marker. It succeeds when the part before it is a valid task id
+and the part after it is a number of 1 to 9 digits without a leading zero.
+`ReservedMessage` gives `Task id '<id>' is reserved for issue tasks.` for an id that `TryRead` accepts and `null` for any other id. `cade enqueue` uses it to refuse such an id in a task file.
 
 ### Names in the database
 
@@ -125,6 +179,8 @@ the `status` and `kind` columns and back, for example `AwaitingDecision` and `aw
 | Class | What it covers |
 |---|---|
 | `TaskStateRulesTests` | the leased states and their order, and that `Delivering` is not leased |
-| `TaskTransitionsTests` | the happy path, the fix loop, the way back to `queued` and `needs_human` from every leased state, a queued task going to `needs_human`, no skip from `running` to `delivering`, no way out of `closed`, the message of `Ensure` and the 30 pairs |
-| `TaskSpecTests` | the kind, parent and dependency rules above, and headings in any letter case or with spaces at their end |
+| `TaskTransitionsTests` | the happy path, the fix loop, the way back to `queued` and `needs_human` from every leased state, a queued task going to `needs_human`, no skip from `running` to `delivering`, no way out of `closed`, the message of `Ensure`, the 31 pairs, and that a delivered task may return to `queued` and may not go to `running` |
+| `TaskSpecTests` | the kind, parent and dependency rules above, headings of both forms in any letter case or with spaces at their end, `_No response_`, a section that appears twice, issue references, the list of all problems, quoted headings and an appended section that ends `Depends on` |
+| `TaskTitleTests` | the rules of the title, including control and format characters |
+| `IssueTaskIdsTests` | building an issue task id, reading it back, the last marker, ids that are not issue ids, the arguments that throw and the refusal message |
 | `NamesTests` | the round trip and the spelling of the name maps, and that the outbox type names equal the idempotency key names |

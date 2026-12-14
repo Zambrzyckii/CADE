@@ -11,7 +11,7 @@ public sealed class SizeLimitRung : ILadderRung
     public RungResult Evaluate(LadderEvidence evidence)
     {
         var limit = evidence.Project.SizeLimit;
-        var counted = evidence.Changes.Files.Where(file => !file.IsCoveredBy(limit.Ignored)).ToArray();
+        var counted = evidence.OwnChanges.Files.Where(file => !file.IsCoveredBy(limit.Ignored)).ToArray();
         var tests = counted.Where(file => evidence.Project.TestFiles.Any(glob => glob.Matches(file.Path))).ToArray();
         var production = counted.Except(tests).ToArray();
         var productionLines = Lines(production);

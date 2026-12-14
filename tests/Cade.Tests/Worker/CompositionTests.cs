@@ -5,6 +5,7 @@ using Cade.Adapters.GitHub;
 using Cade.Adapters.Local;
 using Cade.Adapters.Postgres;
 using Cade.Application;
+using Cade.Application.Intake;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Runs;
@@ -54,6 +55,7 @@ public sealed class CompositionTests
             .AddLogging()
             .AddCadeApplication(configuration)
             .AddCadeQueue(configuration)
+            .AddCadeIntake(configuration)
             .AddClaudeCodeAgent()
             .AddDockerSandbox(configuration)
             .AddFileStorage(configuration)
@@ -81,6 +83,7 @@ public sealed class CompositionTests
         Assert.NotNull(provider.GetRequiredService<IRepositoryLock>());
         Assert.NotNull(provider.GetRequiredService<QueueWorker>());
         Assert.NotNull(provider.GetRequiredService<MergeObserver>());
+        Assert.NotNull(provider.GetRequiredService<IssuePoller>());
     }
 
     [Fact]
@@ -94,6 +97,20 @@ public sealed class CompositionTests
     }
 
     [Fact]
+    public void Intake_loop_is_registered_only_with_repositories()
+    {
+        Assert.DoesNotContain("IntakeService", LoopsRegisteredFor(["worker"]));
+        Assert.DoesNotContain(
+            "IntakeService", LoopsRegisteredFor(["worker"], new Dictionary<string, string?> { ["Cade:Intake:PollSeconds"] = "60" }));
+        Assert.Equal(
+            "IntakeService",
+            LoopsRegisteredFor(["worker"], new Dictionary<string, string?> { ["Cade:Intake:Repositories:0:Repository"] = "a/b" }).Last());
+        Assert.Empty(
+            LoopsRegisteredFor(
+                ["retry", "some-task"], new Dictionary<string, string?> { ["Cade:Intake:Repositories:0:Repository"] = "a/b" }));
+    }
+
+    [Fact]
     public void Git_workspaces_without_file_storage_fail_at_composition()
     {
         var exception = Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddGitWorkspaces());
@@ -101,9 +118,13 @@ public sealed class CompositionTests
         Assert.Contains("AddFileStorage", exception.Message);
     }
 
-    private static List<string?> LoopsRegisteredFor(string[] args)
+    private static List<string?> LoopsRegisteredFor(string[] args, Dictionary<string, string?>? settings = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        if (settings is not null)
+        {
+            builder.Configuration.AddInMemoryCollection(settings);
+        }
 
         builder.AddCommand(args);
 

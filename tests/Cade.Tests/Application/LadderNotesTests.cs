@@ -44,7 +44,7 @@ public sealed class LadderNotesTests
 
         var notes = LadderNotes.For(attempt);
 
-        Assert.Equal(new StepNote("Review", "approved, needs the owner, 2 findings outside the scope"), notes[0]);
+        Assert.Equal(StepNote.Trusted("Review", "approved, needs the owner, 2 non-blocking findings"), notes[0]);
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public sealed class LadderNotesTests
 
         var notes = LadderNotes.For(attempt);
 
-        Assert.Equal(new StepNote("Fix rounds", "2 (t1-20261210080910-fix-1, t1-20261210080910-fix-2)"), notes[^1]);
+        Assert.Equal(StepNote.Trusted("Fix rounds", "2 (t1-20261210080910-fix-1, t1-20261210080910-fix-2)"), notes[^1]);
     }
 
     private static Attempt AttemptWith(VerificationReport report, ReviewVerdict verdict) =>

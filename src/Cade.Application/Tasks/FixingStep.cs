@@ -24,7 +24,7 @@ public sealed class FixingStep(RunService runs, IHandoffStore handoffs, IWorkspa
         var request = new RunRequest(RunKind.Fix, task.Spec, task.Repository, task.BaseBranch)
         {
             Fix = new FixInput(workspace, commit, brief, handoffs.Read(head.Record.Identity.Run)),
-            Sequence = round,
+            Sequence = attempt.Continues is null ? round : round + 1,
         };
 
         RunReport report;

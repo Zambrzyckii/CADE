@@ -13,6 +13,8 @@ internal sealed class VerificationDocument
     public required IntegrityDocument Integrity { get; init; }
 
     public SpecificationDocument? Specification { get; init; }
+
+    public ReviewDocument Review { get; init; } = new();
 }
 
 internal sealed class CheckDocument
@@ -55,4 +57,13 @@ internal sealed class SpecificationDocument
     public required List<string> Driver { get; init; }
 
     public required string PendingFile { get; init; }
+}
+
+internal sealed class ReviewDocument
+{
+    public List<string> ShownInFull { get; init; } = [];
+
+    public List<string> NotShown { get; init; } = [];
+
+    public List<string> PackageLocks { get; init; } = [];
 }

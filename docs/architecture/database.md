@@ -8,7 +8,8 @@ describes the service, the password file, the schema, the migrations and the tes
 migrator, the task queue, the repository lock, the run record store and the run result store use the database. The task queue reads and
 writes `tasks` and `task_dependencies` and writes `outbox_actions`, see [Task queue](task-queue.md). The run record
 store writes `runs`, see [Run records](run-records.md#runs-table), and the run result store adds to `runs.result`, see
-[Result document](#result-document). No code touches `decisions` yet.
+[Result document](#result-document). `DeliverAsync` of the task queue inserts the rows of `decisions` and the merge observer
+sets their verdict, see [Trust ladder](trust-ladder.md#shadow-decisions).
 
 ## How it works
 
@@ -61,8 +62,12 @@ first use.
 
 ### Schema
 
-The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by
-`0002_review_outcome.sql`, which adds `reviewed` to the `check` constraint `runs_outcome_check` of `runs.outcome`.
+The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by three migrations.
+`0002_review_outcome.sql` adds `reviewed` to the `check` constraint `runs_outcome_check` of `runs.outcome`.
+`0003_intake.sql` adds the tables `issues` and `owner_commands`, the columns `tasks.labels` and `tasks.state_since`,
+and the actions of an issue and the type `remove_labels` in `outbox_actions`.
+`0004_retried_at.sql` adds the column `tasks.retried_at`, the time of the last explicit retry, `/retry` of the owner or
+`cade retry` of the operator. A closed pull request is started afresh only when it is later than `tasks.merge_changed_at`. The two sides come from the same clock for the owner's command, which is GitHub's. `merge_changed_at` falls back to the database's `now()` when GitHub reports no merge or close time.
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -73,8 +78,8 @@ One row per task, with its state, its lease and its pull request.
 | Column | Meaning |
 |---|---|
 | `id` | The key |
-| `source` | Where the task came from, `file` or `github_issue`. A later stage writes `github_issue` |
-| `external_id` | The identifier of the task in its source. `(source, external_id)` is unique, so the same task enqueued twice is one row |
+| `source` | Where the task came from, `file` or `github_issue`. `EnqueueAsync` writes `github_issue` for a task made from an issue |
+| `external_id` | The identifier of the task in its source. `(source, external_id)` is unique, so the same task enqueued twice is one row. For an issue it is `<owner>/<name>#<number>` with the repository in lowercase |
 | `slug` | The unique short name, lowercase words joined by single hyphens |
 | `kind` | `spec`, `feature`, `fix` or `chore` |
 | `parent_id` | The task this one belongs to, or null. It never points to the task itself |
@@ -94,15 +99,63 @@ One row per task, with its state, its lease and its pull request.
 | `merge_state` | `open`, `merged` or `closed`, or null before a pull request exists. The outbox sets `open` when it opens the pull request, and the merge observer sets `merged` or `closed` once, see [Task queue](task-queue.md#dependencies-and-merges) |
 | `merged_sha` | The head commit GitHub reports at the merge. The merge observer sets it, and a closed pull request leaves it null |
 | `merge_changed_at` | When the pull request was merged or closed, as GitHub reports it, or `now()` when GitHub reports none. The merge observer sets it |
+| `labels` | The labels of the issue a task came from, a `text[]` that is empty for a file task. `EnqueueAsync` writes it when it creates the task |
+| `state_since` | When `status` last changed, see [State since](#state-since) |
+| `retried_at` | When the task last left `needs_human` by an explicit retry. `RetryAsync` stamps it with the database time and a `/retry` command with `owner_commands.commented_at`, the time of the GitHub comment. Null when it never did. The claim compares it with `merge_changed_at`, which is GitHub's time of the close |
 | `created_at`, `updated_at` | Row times, set by the database |
 
 Three partial indexes select rows. `tasks_claimable` orders queued rows by priority and id, `tasks_leased` covers rows
 with a lease by its end time, and `tasks_open_pull_requests` covers rows with an open pull request.
 
+##### State since
+
+`state_since` is set by the column default when a row is inserted. Every statement that assigns `status` also assigns
+`state_since = now()`. There are twelve of them. In `PostgresTaskQueue` they are the claim, `TransitionAsync` (the statement that
+`DeliverAsync` runs too),
+`RequeueAsync`, `RequeueStoppedAsync`, `ReapAsync`, `RetryAsync`, the update of the dependents in
+`RecordPullRequestStateAsync`, `ParkBlockedTasksAsync`, `CloseAsync` and `ApplyCommandAsync`. In `PostgresOutboxClaim` they are `CompleteAsync`, which
+delivers the task, and `WriteFailureAsync`, which sends it to `needs_human`. `FailAsync` and the store that cannot read
+a payload both reach `WriteFailureAsync`, so one assignment covers both paths. `RenewAsync` and the update of the
+finished task in `RecordPullRequestStateAsync` change no status and keep the value.
+
+There is no trigger. A trigger would set the column whatever statement ran, but the rule of this adapter is that the SQL
+that changes a row stays in a raw string beside the method that runs it, so a reader sees the whole effect there.
+The price is that a new statement that sets `status` must set `state_since` too. `StateSinceTests` drives ten of the
+twelve to catch one that does not, and `IssueTaskQueueTests` checks the time that `CloseAsync` and `ApplyCommandAsync` set.
+
 #### `task_dependencies`
 
 One row says that `task_id` waits for `depends_on_id`. The pair is the key, a task cannot depend on itself, and the
 index `task_dependencies_target` finds the tasks that wait for a given one.
+
+#### `issues`
+
+One row per GitHub issue that CADE has seen, so that an action can belong to an issue before a task exists. `PostgresTaskQueue`
+writes it. `EnqueueAsync` inserts the row of a new issue task, or sets `task_id` on a row that has none, and `RecordIssueAsync`
+inserts a row without a task. Both write the repository in lowercase, because GitHub repository names are case-insensitive,
+and `IssueTasksAsync` compares in lowercase.
+
+| Column | Meaning |
+|---|---|
+| `id` | The key |
+| `repo`, `number` | The repository as `<owner>/<name>` and the issue number. `(repo, number)` is unique and `number` is above 0 |
+| `task_id` | The task made from the issue, or null. It is unique, so a task belongs to at most one issue |
+| `created_at` | Row time, set by the database |
+
+#### `owner_commands`
+
+One row per owner comment that was applied as a command, so that a comment acts at most once. `ApplyCommandAsync` writes it
+in the transaction that applies the command, and the claim reads it to find the latest command of a task.
+
+| Column | Meaning |
+|---|---|
+| `comment_id` | The id of the GitHub comment. It is the key |
+| `task_id`, `attempt` | The task and the attempt the command was applied to |
+| `command` | `answer`, `retry` or `fix` |
+| `argument` | The text of the command |
+| `commented_at`, `applied_at` | When the owner wrote the comment and when CADE applied it |
+
+The index `owner_commands_task` orders the commands of a task by `applied_at`.
 
 #### `runs`
 
@@ -130,16 +183,16 @@ each run.
 
 ##### Result document
 
-`IRunResultStore` in `src/Cade.Application/Ports/IRunResultStore.cs` has two methods, and `PostgresRunResultStore`
-implements both. Each one runs a single `update runs ... where id = @run`. The statement merges new keys into
-`result` with `coalesce(result, '{}'::jsonb) || jsonb_build_object(...)`, so a second write keeps the keys of the
+`IRunResultStore` in `src/Cade.Application/Ports/IRunResultStore.cs` has three methods, and `PostgresRunResultStore`
+implements all of them. The two writers each run a single `update runs ... where id = @run`. The statement merges new keys
+into `result` with `coalesce(result, '{}'::jsonb) || jsonb_build_object(...)`, so a second write keeps the keys of the
 first. When no row has the id, the method throws `InvalidOperationException` with `No run <id> exists.`. The
 timestamps come from the database's `now()`, never from the worker's clock. `VerifyingStep` calls `SaveVerificationAsync` on the head run
 and `ReviewingStep` calls `SaveVerdictAsync` on the review run, each only after `RunService` returned that run.
 
 | Method | Keys it sets in `result` |
 |---|---|
-| `SaveVerificationAsync` | `verification`, the report of the verification ladder, and `verifiedAt` |
+| `SaveVerificationAsync` | `verification`, the report of the verification ladder, and `verifiedAt`. `VerifyingStep` redacts the report before it calls this method, so `summary`, `details` and `fired` hold no loaded secret value and no token of a known format |
 | `SaveVerdictAsync` | `verdict`, the review verdict, `commit`, the commit that was reviewed, and `recordedAt` |
 
 `RunResultCodec` in `src/Cade.Adapters.Postgres/` writes the two documents with `System.Text.Json` and camelCase
@@ -154,6 +207,15 @@ string is written with each NUL character replaced by U+FFFD, because `jsonb` re
 
 The values of `decision` and `recommendation` are the spellings of `decisions.proposal`.
 
+`ReadAttemptAsync(taskId, attempt)` reads the evidence of one attempt for the failure report of the issue poller, see
+[Intake](intake.md#failure-reports). One select returns every run of the task with that attempt in the order of
+`started_at` and then `id`, with `result->'verification'`, `result->'verdict'` and `result->>'question'` of each. The
+method takes the last run that holds each key, so the evidence of a fix run wins over the one of the implement run. It
+returns the ids of all those runs, built with `RunId.Parse`. `RunResultCodec.ReadVerification` and `ReadVerdict` read the
+two documents, and `ReadVerdict` builds the verdict with `ReviewVerdict.Create`. A document that is not valid throws
+`InvalidInputException`. No code writes the key `question` at this commit, so it reads as `null`. A task or an attempt
+without runs gives empty evidence.
+
 #### `outbox_actions`
 
 The actions that leave CADE, such as a push or a pull request. The table is built so that an action can be written in the same transaction as the state change that needs it.
@@ -161,9 +223,10 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | Column | Meaning |
 |---|---|
 | `id` | The key |
-| `task_id`, `attempt` | The task and the attempt that wrote the action |
-| `seq` | The order of the actions of a task. `(task_id, seq)` is unique |
-| `type` | `push_branch`, `open_pull_request`, `add_labels` or `post_comment`. A later stage writes the last two |
+| `task_id`, `attempt` | The task and the attempt that wrote the action. Both are null for the action of an issue |
+| `issue_id` | The `issues` row of an action that has no task, else null |
+| `seq` | The order of the actions of a task or of an issue. `(task_id, seq)` is unique, and so is `(issue_id, seq)` where `issue_id` is set |
+| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels` or `post_comment`. The pipeline writes all five. The issue poller and the merge observer write the label and comment types |
 | `idempotency_key` | Unique, so an action cannot be written twice |
 | `payload` | The arguments of the action as JSON |
 | `status` | `pending`, `done`, `failed` or `skipped` |
@@ -172,6 +235,9 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `last_error` | The message of the last failure, or null |
 | `result` | What the action returned, as JSON |
 | `created_at`, `updated_at` | Row times, set by the database |
+
+The `check` constraint `outbox_actions_owner_check` needs exactly one of `task_id` and `issue_id`, and `attempt` set when
+and only when `task_id` is. The type list is the constraint `outbox_actions_type_check`.
 
 The partial index `outbox_pending` orders pending actions by `available_at` and `id`. `PostgresOutboxStore` claims a pending
 action with `for update skip locked`, see [Outbox](outbox.md#dispatcher).
@@ -185,7 +251,7 @@ The owner's decisions, kept so that CADE's proposal can be compared with what th
 | `id`, `task_id` | The key and the task |
 | `action` | `merge`, `approve_split`, `file_finding` or `set_priority` |
 | `category` | The class of change the decision is about |
-| `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal, `merge_as_is` or `needs_owner`, the review run that made it and when. A later stage fills all three. `proposal` and `proposed_at` are set together |
+| `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal, `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery leaves it while the pull request is open and rewrites it when no pull request is open. `proposal` and `proposed_at` are set together |
 | `verdict`, `decided_at` | The owner's result, `merged_as_is`, `merged_after_changes` or `closed`, and when. Set together. A verdict never comes before its proposal. The merge observer sets both on every `merge` decision of a task without a verdict, when the pull request of the task is merged or closed |
 | `outcome`, `outcome_at`, `outcome_reason` | What happened to the merged change later, `reverted` or `edited_after_merge`. A later stage fills them |
 | `created_at` | Row time, set by the database |
@@ -249,8 +315,8 @@ An enum crosses the database boundary only through the name maps in `src/Cade.Ad
 Dapper's enum mapping. `TaskStateNames`, `TaskKindNames`, `TaskSourceNames` and `OutboxActionTypeNames` turn a value
 into its snake_case text and parse it back, so the text matches the `check` constraints above. `OutboxPayloadCodec`
 writes the `payload` column and reads it back through the `Parse` of each value object, see [Outbox](outbox.md) and
-[Task states](task-states.md). `PostgresTaskQueue` uses the name maps and the codec. `RunResultCodec` only writes, and
-`PostgresRunResultStore` uses it.
+[Task states](task-states.md). `PostgresTaskQueue` uses the name maps and the codec. `RunResultCodec` writes the two result
+documents and reads them back, and `PostgresRunResultStore` uses it.
 
 ## Failure modes
 
@@ -269,13 +335,16 @@ writes the `payload` column and reads it back through the `Parse` of each value 
 |---|---|
 | `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store, the decoration of `IRunRecordStore` and the error without `AddFileStorage`. It needs no database |
 | `NamesTests` | the round trip and the snake_case spelling of the name maps, the pull request status names, the run kind names, the refused pull request outcome and the error for an unknown name. It needs no database |
-| `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document and an unknown payload type. It needs no database |
-| `RunResultCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, and the replacement of a NUL character in every string of both documents. It needs no database |
+| `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly`, an update-only pull request payload, a pull request payload without `updateOnly` and the refusal of a label CADE does not write. It needs no database |
+| `RunResultCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
+| `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |
+| `StateSinceTests` | each of the ten statements sets `state_since`, and the renewal of a lease keeps it |
 | `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a verdict before its proposal |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
-The last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
+`IntakeSchemaTests`, `StateSinceTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
 queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
 needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests. So does `PostgresRunResultStoreTests`, which
 stores a report and a verdict on a `runs` row, checks the database time of `recordedAt`, checks that a verdict keeps an
 earlier verification of the same row, checks that a NUL character in a report is stored as U+FFFD and checks the error for a missing run.
+It also reads the evidence of an attempt back. The test seeds three runs and one run of another attempt, and checks the run ids by start time, the latest report, the latest verdict and the question, and the empty evidence of an attempt without runs or without results.

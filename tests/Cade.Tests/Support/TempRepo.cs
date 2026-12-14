@@ -1,3 +1,4 @@
+using System.Text;
 using LibGit2Sharp;
 
 namespace Cade.Tests.Support;
@@ -36,6 +37,26 @@ public sealed class TempRepo : IDisposable
         File.WriteAllText(fullPath, content);
         Commands.Stage(repo, file);
         return repo.Commit(message, Author, Author).Sha;
+    }
+
+    // Adds a commit on top of the branch tip, or on top of main when the branch does not exist, without touching the work tree.
+    // from starts the branch at another commit instead.
+    public string CommitToBranch(string branch, string file, string content, string message, string? from = null)
+    {
+        using var repo = new Repository(_dir.Path);
+        var parent = repo.Lookup<Commit>(from ?? repo.Branches[branch]?.Tip.Sha ?? repo.Branches["main"].Tip.Sha);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content));
+        var tree = TreeDefinition.From(parent.Tree);
+        tree.Add(file, repo.ObjectDatabase.CreateBlob(stream), Mode.NonExecutableFile);
+        var commit = repo.ObjectDatabase.CreateCommit(Author, Author, message, repo.ObjectDatabase.CreateTree(tree), [parent], false);
+        repo.Refs.Add("refs/heads/" + branch, commit.Id, allowOverwrite: true);
+        return commit.Sha;
+    }
+
+    public string BranchTip(string branch)
+    {
+        using var repo = new Repository(_dir.Path);
+        return repo.Branches[branch].Tip.Sha;
     }
 
     public void CreateBranch(string name)

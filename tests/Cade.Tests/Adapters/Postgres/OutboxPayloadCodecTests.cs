@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Cade.Adapters.Postgres;
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
@@ -43,6 +44,31 @@ public sealed class OutboxPayloadCodecTests
     }
 
     [Fact]
+    public void Update_only_pull_request_payload_round_trips()
+    {
+        var draft = new PullRequestDraft(
+            Repository, Branch, BranchName.Parse("main"), TaskTitle.Parse("Fix the login page"), "body");
+        var payload = new OpenPullRequestPayload(draft, true, 7);
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        Assert.Contains("\"updateOnly\":true", json);
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(OutboxActionType.OpenPullRequest, json));
+    }
+
+    [Fact]
+    public void Pull_request_payload_without_update_only_reads_as_create()
+    {
+        var json = "{\"repository\":\"acme/widgets\",\"head\":\"agent/fix-login-page\",\"base\":\"main\","
+            + "\"title\":\"Fix the login page\",\"body\":\"body\"}";
+
+        var read = Assert.IsType<OpenPullRequestPayload>(OutboxPayloadCodec.Deserialize(OutboxActionType.OpenPullRequest, json));
+
+        Assert.False(read.UpdateOnly);
+        Assert.Null(read.Number);
+    }
+
+    [Fact]
     public void Comment_payload_with_a_pull_request_target_round_trips()
     {
         var payload = new PostCommentPayload(Repository, IssueTarget.PullRequestFor(Branch), "Needs a human.");
@@ -50,6 +76,53 @@ public sealed class OutboxPayloadCodecTests
         var json = OutboxPayloadCodec.Serialize(payload);
 
         Assert.Equal(payload, OutboxPayloadCodec.Deserialize(OutboxActionType.PostComment, json));
+    }
+
+    [Fact]
+    public void Remove_labels_payload_round_trips()
+    {
+        var payload = new RemoveLabelsPayload(
+            Repository, IssueTarget.Issue(12), [AgentLabels.NeedsSpec, AgentLabels.AwaitingOwner]);
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        var read = Assert.IsType<RemoveLabelsPayload>(OutboxPayloadCodec.Deserialize(OutboxActionType.RemoveLabels, json));
+        Assert.Equal(payload.Labels, read.Labels);
+        Assert.Equal(payload.Target, read.Target);
+        Assert.Equal(payload.Repository, read.Repository);
+    }
+
+    [Fact]
+    public void Push_payload_without_fast_forward_reads_as_force()
+    {
+        var json = "{\"repository\":\"acme/widgets\",\"workspace\":\"/w\",\"branch\":\"agent/fix-login-page\","
+            + "\"baseCommit\":\"" + BaseSha + "\",\"commit\":\"" + HeadSha + "\"}";
+
+        var read = Assert.IsType<PushBranchPayload>(OutboxPayloadCodec.Deserialize(OutboxActionType.PushBranch, json));
+
+        Assert.False(read.FastForwardOnly);
+    }
+
+    [Fact]
+    public void Fast_forward_push_payload_round_trips()
+    {
+        var payload = new PushBranchPayload(
+            Repository, WorkspaceLocation.Parse("/data/workspaces/t1"), Branch, CommitId.Parse(BaseSha), CommitId.Parse(HeadSha), true);
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        Assert.Contains("\"fastForwardOnly\":true", json);
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(OutboxActionType.PushBranch, json));
+    }
+
+    [Fact]
+    public void Start_label_is_refused_on_read()
+    {
+        var json = "{\"repository\":\"acme/widgets\",\"target\":{\"issueNumber\":1,\"pullRequestHead\":null},\"labels\":[\"agent\"]}";
+
+        var error = Assert.Throws<InvalidInputException>(() => OutboxPayloadCodec.Deserialize(OutboxActionType.AddLabels, json));
+
+        Assert.Equal("Outbox payload label 'agent' is not one CADE writes.", error.Message);
     }
 
     [Fact]

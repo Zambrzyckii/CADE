@@ -1,4 +1,5 @@
 using Cade.Worker.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -10,7 +11,7 @@ public sealed class WorkerServiceCollectionExtensionsTests
     [Fact]
     public void Loops_are_registered_with_a_sixty_second_shutdown_timeout()
     {
-        var services = new ServiceCollection().AddWorkerLoops();
+        var services = new ServiceCollection().AddWorkerLoops(new ConfigurationBuilder().Build());
         using var provider = services.BuildServiceProvider();
 
         var loops = services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
@@ -18,5 +19,19 @@ public sealed class WorkerServiceCollectionExtensionsTests
 
         Assert.Equal(["QueueWorkerService", "ReaperService", "OutboxService", "MergeObserverService"], loops);
         Assert.Equal(TimeSpan.FromSeconds(60), provider.GetRequiredService<IOptions<HostOptions>>().Value.ShutdownTimeout);
+    }
+
+    [Fact]
+    public void Intake_loop_follows_the_four_loops_when_a_repository_is_configured()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Cade:Intake:Repositories:0:Repository"] = "owner/name" })
+            .Build();
+        var services = new ServiceCollection().AddWorkerLoops(configuration);
+
+        var loops = services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
+            .Select(descriptor => descriptor.ImplementationType?.Name);
+
+        Assert.Equal(["QueueWorkerService", "ReaperService", "OutboxService", "MergeObserverService", "IntakeService"], loops);
     }
 }

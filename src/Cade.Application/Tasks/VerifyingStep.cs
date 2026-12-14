@@ -8,10 +8,12 @@ using Cade.Domain.Workspaces;
 namespace Cade.Application.Tasks;
 
 public sealed class VerifyingStep(
-    IHarness harness, IWorkspaceGit git, VerifierRunner verifiers, VerificationLadder ladder, IRunResultStore results) : ITaskStep
+    IHarness harness, IWorkspaceGit git, VerifierRunner verifiers, VerificationLadder ladder, IRunResultStore results, ISecretStore secrets) : ITaskStep
 {
     public TaskState Handles => TaskState.Verifying;
 
+    // The check output comes from containers that run the project's code, so the report is redacted whole before it is stored
+    // or used. The fallback is one line without '|', which keeps a summary valid for the PR body and a task reason.
     public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
         var head = attempt.Head ?? throw new InvalidOperationException("The attempt has no run to verify.");
@@ -21,6 +23,19 @@ public sealed class VerifyingStep(
 
         var project = harness.ReadVerification(repository);
         var sidecars = harness.ReadSidecars(repository);
+        ChangeSet? agentChanges = null;
+        if (attempt.Continues is { } continued)
+        {
+            if (!git.IsAncestor(workspace, continued.LastPushed, commit))
+            {
+                return TaskStepResult.To(
+                    TaskState.NeedsHuman,
+                    $"the branch no longer holds the last pushed commit {continued.LastPushed.Value}, the run ended at {commit.Value}");
+            }
+
+            agentChanges = git.Compare(workspace, attempt.StartCommit, commit);
+        }
+
         var changes = git.Compare(workspace, attempt.BaseCommit, commit);
         var pending = project.Specification?.PendingFile;
         var pendingAtBase = pending is null ? null : git.ReadFile(workspace, attempt.BaseCommit, pending);
@@ -28,10 +43,13 @@ public sealed class VerifyingStep(
 
         attempt.Verifications++;
         var run = await verifiers.RunAsync(new VerifierRunRequest(task, workspace, commit, project, sidecars, attempt.Verifications), ct);
-        var report = ladder.Evaluate(run.Run, new LadderEvidence(task, project, changes, run.Checks, pendingAtBase, pendingAtHead));
+        var evidence = new LadderEvidence(task, project, changes, run.Checks, pendingAtBase, pendingAtHead) { AgentChanges = agentChanges };
+        var report = ladder.Evaluate(run.Run, evidence)
+            .Redacted(SecretRedaction.For(secrets, SecretRedaction.WithheldReason));
         await results.SaveVerificationAsync(head.Record.Identity.Run, report, ct);
 
         attempt.Changes = changes;
+        attempt.AgentChanges = agentChanges;
         attempt.Verification = report;
         var decision = FixPolicy.AfterVerification(report, attempt.FixRounds, attempt.SizeRoundUsed);
         attempt.FixBrief = decision.Brief;

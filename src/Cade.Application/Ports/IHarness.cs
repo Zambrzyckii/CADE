@@ -1,3 +1,4 @@
+using Cade.Application.Policy;
 using Cade.Application.Prompts;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
@@ -15,6 +16,9 @@ public interface IHarness
 
     PromptTemplate ReadPromptTemplate(RunKind kind);
 
+    // The template of a fix run that continues an open pull request with the owner's request.
+    PromptTemplate ReadContinuationTemplate();
+
     ProjectInstructions ReadProjectInstructions(RepositoryId repository);
 
     string ReadReviewSkill(RepositoryId repository);
@@ -22,4 +26,8 @@ public interface IHarness
     ProjectVerification ReadVerification(RepositoryId repository);
 
     IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository);
+
+    string? ProjectOf(RepositoryId repository);
+
+    ProjectPolicy ReadPolicy(RepositoryId repository);
 }

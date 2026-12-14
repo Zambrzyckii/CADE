@@ -7,6 +7,7 @@ using Cade.Adapters.Local.Harness;
 using Cade.Adapters.Postgres;
 using Cade.Application;
 using Cade.Application.Agents;
+using Cade.Application.Policy;
 using Cade.Application.Secrets;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
@@ -137,7 +138,7 @@ public sealed class SharedValuesTests
     [Fact]
     public void Claushh_verification_files_are_valid()
     {
-        var harness = new GitHarness(new HarnessLayout(Path.Combine(RepositoryRoot.Path, "harness")));
+        var harness = RealHarness();
         var claushh = RepositoryId.Parse("Zambrzyckii/Claushh");
 
         var verification = harness.ReadVerification(claushh);
@@ -146,8 +147,33 @@ public sealed class SharedValuesTests
         Assert.Equal(["backend-build", "backend-tests", "web-tests", "web-build"], verification.Verifiers.Select(check => check.Name));
         Assert.Empty(verification.Architecture);
         Assert.Null(verification.Specification);
+        Assert.Equal(["src/Data/Migrations/**"], verification.Review.ShownInFull.Select(glob => glob.Pattern));
+        Assert.Equal(
+            ["src/Data/Migrations/*.Designer.cs", "src/Data/Migrations/*ModelSnapshot.cs"], verification.Review.NotShown.Select(glob => glob.Pattern));
+        Assert.Equal(["web/package-lock.json"], verification.Review.PackageLocks.Select(glob => glob.Pattern));
         Assert.Equal("postgres", sidecar.Name);
         Assert.Equal("CLAUSHH_TEST_DATABASE", sidecar.ConnectionVariable);
+    }
+
+    [Fact]
+    public void Claushh_is_routed_to_its_project()
+    {
+        var root = Path.Combine(RepositoryRoot.Path, "harness");
+
+        var project = new ProjectRouter(root).ProjectOf(RepositoryId.Parse("Zambrzyckii/Claushh"));
+
+        Assert.Equal("claushh", project);
+    }
+
+    [Fact]
+    public void Claushh_policy_is_valid()
+    {
+        var policy = RealHarness().ReadPolicy(RepositoryId.Parse("Zambrzyckii/Claushh"));
+
+        Assert.Equal(NeverAloneCategory.Configurable, policy.NeverAlone.Select(rule => rule.Category));
+        Assert.All(policy.NeverAlone, rule => Assert.NotEmpty(rule.Paths));
+        Assert.Equal(["docs", "tests"], policy.Routine.Select(category => category.Name));
+        Assert.Equal("code", policy.DefaultCategory);
     }
 
     [Fact]
@@ -158,9 +184,13 @@ public sealed class SharedValuesTests
         var names = command.Environment.Keys.Where(name => name != ClaudeCodeSecretKeys.OAuthToken.Name).ToList();
         Assert.NotEmpty(names);
         using var repo = TempRepo.Create();
-        var harness = new GitHarness(new HarnessLayout(Path.Combine(repo.Path, "harness")));
+        var harnessRoot = Path.Combine(repo.Path, "harness");
+        var harness = new GitHarness(new HarnessLayout(harnessRoot, new ProjectRouter(harnessRoot)));
         var project = RepositoryId.Parse("test/sample");
-        var directory = Directory.CreateDirectory(Path.Combine(repo.Path, "harness", "projects", "sample")).FullName;
+        var directory = Directory.CreateDirectory(Path.Combine(harnessRoot, "projects", "sample")).FullName;
+        File.WriteAllText(
+            Path.Combine(harnessRoot, ProjectRouter.FileName),
+            """{ "projects": [ { "repository": "test/sample", "project": "sample" } ] }""");
 
         void WriteSidecar(string variable) =>
             File.WriteAllText(Path.Combine(directory, "sidecars.json"), JsonSerializer.Serialize(new
@@ -190,7 +220,7 @@ public sealed class SharedValuesTests
     public void Claushh_sidecar_uses_the_shared_postgres_image()
     {
         var shared = ReadSharedValues();
-        var harness = new GitHarness(new HarnessLayout(Path.Combine(RepositoryRoot.Path, "harness")));
+        var harness = RealHarness();
 
         var sidecar = Assert.Single(harness.ReadSidecars(RepositoryId.Parse("Zambrzyckii/Claushh")));
 
@@ -206,6 +236,7 @@ public sealed class SharedValuesTests
         builder.Services
             .AddCadeApplication(builder.Configuration)
             .AddCadeQueue(builder.Configuration)
+            .AddCadeIntake(builder.Configuration)
             .AddClaudeCodeAgent()
             .AddDockerSandbox(builder.Configuration)
             .AddFileStorage(builder.Configuration)
@@ -222,6 +253,12 @@ public sealed class SharedValuesTests
         Assert.True(
             registered.SequenceEqual(expected),
             $"The composed host registers [{string.Join(", ", registered)}], deploy/cade.env has [{string.Join(", ", expected)}]");
+    }
+
+    private static GitHarness RealHarness()
+    {
+        var root = Path.Combine(RepositoryRoot.Path, "harness");
+        return new GitHarness(new HarnessLayout(root, new ProjectRouter(root)));
     }
 
     private static Dictionary<string, string> ReadSharedValues()

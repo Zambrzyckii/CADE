@@ -1,3 +1,4 @@
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Workspaces;
 using LibGit2Sharp;
@@ -42,6 +43,44 @@ internal static class WorkspaceCloner
         }
 
         return new Workspace(WorkspaceLocation.Parse(workspacePath), branch, commit);
+    }
+
+    // Both refusals are decided on the mirror before anything is cloned, so they leave no folder behind. A LastPushed that the
+    // mirror does not know at all is the same refusal as one outside the branch, never a fallback to the base.
+    public static Workspace ClonePullRequest(
+        string mirrorPath, string workspacePath, AgentBranch branch, CommitId lastPushed, CancellationToken ct)
+    {
+        string tip;
+        using (var mirror = new Repository(mirrorPath))
+        {
+            var head = mirror.Branches[branch.Value]?.Tip
+                ?? throw new InvalidInputException($"The branch {branch.Value} does not exist on the remote.");
+            var pushed = mirror.Lookup<Commit>(lastPushed.Value);
+            if (pushed is null || mirror.ObjectDatabase.FindMergeBase(pushed, head)?.Sha != pushed.Sha)
+            {
+                throw new InvalidInputException($"The branch {branch.Value} no longer holds the last pushed commit {lastPushed.Value}.");
+            }
+
+            tip = head.Sha;
+        }
+
+        CloneInto(mirrorPath, workspacePath, branch.Value, ct);
+        try
+        {
+            using var repo = new Repository(workspacePath);
+            repo.Network.Remotes.Remove(OriginName);
+            if (repo.Head.Tip.Sha != tip)
+            {
+                throw new InvalidOperationException($"Branch '{branch.Value}' is not at commit '{tip}' after the clone.");
+            }
+        }
+        catch
+        {
+            Directory.Delete(workspacePath, recursive: true);
+            throw;
+        }
+
+        return new Workspace(WorkspaceLocation.Parse(workspacePath), branch, CommitId.Parse(tip));
     }
 
     private static void CloneInto(string sourcePath, string workspacePath, string sourceBranch, CancellationToken ct)

@@ -24,6 +24,25 @@ internal static class CommitComparer
         return new ChangeSet(files);
     }
 
+    public static CommitId MergeBase(OwnedGitDirectory owned, AgentBranch branch, BranchName baseBranch)
+    {
+        var repo = owned.Repository;
+        var tip = repo.Branches[branch.Value]?.Tip
+            ?? throw new InvalidOperationException($"Branch '{branch.Value}' is missing from the git directory.");
+        var baseTip = repo.Branches[baseBranch.Value]?.Tip
+            ?? throw new InvalidOperationException($"Branch '{baseBranch.Value}' is missing from the git directory.");
+        var found = repo.ObjectDatabase.FindMergeBase(tip, baseTip)
+            ?? throw new InvalidOperationException($"The branch {branch.Value} has no merge base with {baseBranch.Value}.");
+        return CommitId.Parse(found.Sha);
+    }
+
+    public static bool IsAncestor(OwnedGitDirectory owned, CommitId ancestor, CommitId descendant)
+    {
+        var older = CommitDiff.Lookup(owned, ancestor, "Ancestor commit");
+        var newer = CommitDiff.Lookup(owned, descendant, "Descendant commit");
+        return owned.Repository.ObjectDatabase.FindMergeBase(older, newer)?.Sha == older.Sha;
+    }
+
     public static string? ReadFile(OwnedGitDirectory owned, CommitId commitId, string path)
     {
         var commit = CommitDiff.Lookup(owned, commitId);

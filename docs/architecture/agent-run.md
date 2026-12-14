@@ -121,7 +121,7 @@ names are the constants `TaskPrompt.RepositoryPlaceholder`, `BranchPlaceholder`,
 |---|---|
 | `{{repo}}` | `RepositoryId.ToString()`, which is `<owner>/<name>` as given in `--repo` |
 | `{{branch}}` | `AgentBranch.Value`, which `Run` builds with `AgentBranch.For(task.Id)` as `agent/<task id>` |
-| `{{project_instructions}}` | `ProjectInstructions.Text`, the whole text of `harness/projects/<project>/CLAUDE.md`, where `<project>` is the repository name in lower case |
+| `{{project_instructions}}` | `ProjectInstructions.Text`, the whole text of `harness/projects/<project>/CLAUDE.md`, where `<project>` is the project that `harness/projects.json` gives for the repository |
 | `{{task}}` | `TaskSpec.Body`, which is the whole task file including its title line |
 
 `PromptTemplate` does not read files. `RunPreparation` reads the template and the project instructions through
@@ -137,9 +137,10 @@ bug and throws `InvalidOperationException`.
 
 `RunPreparation` passes the handoff text through `SecretSet.Redact` before it fills `{{handoff}}`, in both prompts. The
 handoff is written by the agent in a sandbox that holds the Claude token, and the prompt reaches the container as an
-argument of `claude -p`, which the host can read. The failure and the diff are not redacted there. The failure is
-either the output of checks that ran in verifier containers, whose environment holds no token, or the verdict, which
-`ReviewingStep` redacts. The diff covers the change from the base commit to the head commit, and `ScanCommitStep`
+argument of `claude -p`, which the host can read. It passes the failure of a fix prompt through `SecretSet.Redact` too.
+The failure is either the output of checks that ran in verifier containers, which `VerifyingStep` redacts, or the
+verdict, which `ReviewingStep` redacts, so this second replacement is a guard in depth. `SecretSet.Redact` replaces the loaded secret values and then the token patterns of `SecretPatterns`, see
+[Run records](run-records.md#redaction). The diff is not redacted there. It covers the change from the base commit to the head commit, and `ScanCommitStep`
 scanned each commit of it for the secrets before the ladder ran.
 
 `Render` makes one pass over the template with a generated regular expression. Text inside a value is never scanned
@@ -195,7 +196,7 @@ of these names, so a sidecar cannot replace them.
 | Label | `cade.run-id=<RunId>` |
 | Environment | `CLAUDE_CODE_OAUTH_TOKEN`, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` from the `SandboxCommand`, the connection variable of every sidecar from `OpenRunEnvironment.Variables` and `CADE_PROJECT` with `AgentRunRequest.Project`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
 | Workspace | `AgentRunRequest.Workspace`, mounted at `/workspace`. Without one, nothing is mounted at `/workspace` and the folder stays the empty directory of the image, see [Review runs](#review-runs) |
-| Handoff | `AgentRunRequest.Handoff`, mounted at `/handoff` read-write. `RunAgentStep` creates the folder with `IHandoffStore.Create`, see [Harness](harness.md#the-handoff) |
+| Handoff | `AgentRunRequest.Handoff`, mounted at `/handoff` read-write. `RunAgentStep` creates the folder with `IHandoffStore.Create`, see [Harness](harness.md#the-handoff). The agent writes `handoff.md` there, and an implement run may also write `question.md`, which `ImplementStep` reads after the run, see [Task pipeline](task-pipeline.md#questions) |
 | Harness | `AgentRunRequest.Harness`, mounted at `/harness` read-only |
 | Memory, CPU | `MemoryBytes` and `Cpus` of `SandboxOptions`, passed as `ResourceLimits` |
 | Network | `OpenRunEnvironment.Network`, the run network of the run, with `SandboxRole.Agent` |
@@ -306,13 +307,28 @@ so the prompt takes that text and the fix run never reads the handoff store. `Fi
 | `ScanCommitStep` | Scans the commit for secrets, as for an implement run |
 | `FinishCommittedStep` | Ends the run with `Committed` |
 
+A fix run can also continue an open pull request. `RunRequest.Continue` is a `ContinueInput` with the commit CADE pushed last and
+the brief, which is `FixBrief.ForOwnerRequest` of the owner's `/fix` text. A request may hold `Fix` or `Continue` but never both,
+and `Continue` is allowed only on a `Fix` request. `RunPreparation` throws `InvalidOperationException` for both mistakes before
+any container starts. `ImplementStep` sends this request with sequence 1, so the run id ends in `-fix-1`. A ladder fix round of
+the same attempt then has sequence 2 or 3, see [Task pipeline](task-pipeline.md#continuing-a-pull-request).
+
+| Step | What it does for a continuation |
+|---|---|
+| `RunPreparation` | Renders `continue.md`, read with `IHarness.ReadContinuationTemplate`, with a `ContinuePrompt` whose request value is the brief, redacted with the secrets, and whose question value is `QuestionOffer.Paragraph`. The paragraph is the one that `task.md` holds, so the agent may ask the owner a question in `/handoff/question.md` |
+| `CreateWorkspaceStep` | Passes `PullRequestStart(continue.LastPushed)` in the `WorkspaceRequest`. The store clones the branch of the pull request from the mirror, see [Git delivery](git-delivery.md#continued-pull-requests). It turns an `InvalidInputException` of that start into `WorkspaceRefusal` on the context and ends the run with `OrchestratorError` |
+| the other steps | As for any fix run. The parent of the new commit is the branch tip |
+
+A ladder fix round does not offer the question paragraph, because `FixingStep` has no path from `fixing` to `awaiting_answer`.
+
 The list is registered as `RunStepList(RunKind.Fix, ...)`. The fix run owns a git directory of its own, which fetches the base
 and the head. It never releases or discards the workspace it continues from, so the git directory of the head run
 stays on disk. A fix run that changes nothing ends with `NoChanges`.
 
 A run id carries the kind and a sequence, so the runs of one attempt differ even when the clock stands still. An implement
 run keeps `<task>-<yyyyMMddHHmmss>`. A fix run is `<task>-<yyyyMMddHHmmss>-fix-<n>` and a review run `<task>-<yyyyMMddHHmmss>-review-<n>`, where the time is the start of that run and `n` is
-`RunRequest.Sequence`, which counts the runs of that kind in the attempt from 1. `RunId.For(task, startedAt, kind, sequence)`
+`RunRequest.Sequence`, which counts the runs of that kind in the attempt from 1. On a continuation the first fix run is the
+continuation itself, so a run id that ends in `-fix-1` can be a continuation and the ladder fix rounds of that attempt start at `-fix-2`. `RunId.For(task, startedAt, kind, sequence)`
 builds them, and the verifier runs have `-verify-<n>` from `RunId.ForVerifier`.
 
 ### Review runs
@@ -494,6 +510,8 @@ The runtime takes its scenarios in order, the last one repeating, and answers a 
 | Test | What it proves |
 |---|---|
 | `A_fix_run_commits_on_top_of_the_earlier_commit` | the fix run is `Committed`, has kind `Fix` and the id `<task>-<yyyyMMddHHmmss>-fix-1`, its commit has the earlier commit as its only parent, and the git directory of the head run is still there |
+| `Continuation_renders_the_fix_prompt_with_the_owner_request` | the prompt is the `continue.md` template with the quoted request and the question paragraph, and the secret of the request is redacted in `Continuation_request_holding_a_secret_is_redacted_in_the_prompt` |
+| `Continue_without_a_fix_kind_is_a_bug` and `Fix_and_continue_together_is_a_bug` | `InvalidOperationException` before any container starts |
 | `A_fix_run_prompt_holds_the_failure_and_the_handoff` | the prompt ends with the failure and the handoff text, and the fix run has its own handoff folder |
 | `Fix_and_review_prompts_hold_the_handoff_without_the_token` | a handoff that holds the Claude token reaches the `-p` argument of the fix and the review run as `***` |
 | `A_review_run_returns_the_verdict_without_a_workspace` | the run is `Reviewed` with the verdict `approve`, the sandbox spec has no workspace and no handoff, no sidecar starts, the command holds `--json-schema` and the review model and limits, and no workspace or git directory exists |

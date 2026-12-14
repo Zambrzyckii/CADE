@@ -10,13 +10,17 @@ internal sealed class OwnedGitDirectory : IDisposable
     private const string CloneScheme = "file://";
     private const string SourceName = "source";
     private const string IndexFile = "index";
+    private const string HeadsPrefix = "refs/heads/";
 
     private OwnedGitDirectory(Repository repository) => Repository = repository;
 
     public Repository Repository { get; }
 
+    // The agent branch of a continued workspace is fetched from this git directory, where it is called Branch.
+    public sealed record BranchSource(string GitDirectory, AgentBranch Branch);
+
     public static void Create(
-        StorageLayout layout, Workspace workspace, string mirrorPath, BranchName baseBranch, Workspace? continuedFrom = null)
+        StorageLayout layout, Workspace workspace, string mirrorPath, BranchName baseBranch, BranchSource? agentBranch = null)
     {
         var path = layout.GitDirFor(workspace.Location);
         if (Directory.Exists(path))
@@ -28,12 +32,10 @@ internal sealed class OwnedGitDirectory : IDisposable
         Repository.Init(path, isBare: true);
         using var repo = new Repository(path);
         FetchFrom(repo, mirrorPath, $"+refs/heads/{baseBranch.Value}:refs/heads/{baseBranch.Value}");
-        if (continuedFrom is not null)
+        if (agentBranch is not null)
         {
             FetchFrom(
-                repo,
-                layout.GitDirFor(continuedFrom.Location),
-                $"+refs/heads/{continuedFrom.Branch.Value}:refs/heads/{workspace.Branch.Value}");
+                repo, agentBranch.GitDirectory, $"+refs/heads/{agentBranch.Branch.Value}:refs/heads/{workspace.Branch.Value}");
         }
 
         if (repo.Lookup<Commit>(workspace.BaseCommit.Value) is null)
@@ -61,7 +63,13 @@ internal sealed class OwnedGitDirectory : IDisposable
     {
         repo.Network.Remotes.Add(SourceName, CloneScheme + sourcePath, refspec);
         Commands.Fetch(repo, SourceName, [refspec], null, null);
+        var fetched = repo.Refs.Where(reference => reference.CanonicalName.StartsWith(HeadsPrefix, StringComparison.Ordinal))
+            .ToDictionary(reference => reference.CanonicalName, reference => reference.TargetIdentifier);
         repo.Network.Remotes.Remove(SourceName);
+        foreach (var (name, target) in fetched.Where(entry => repo.Refs[entry.Key] is null))
+        {
+            repo.Refs.Add(name, target);
+        }
     }
 
     public void Dispose() => Repository.Dispose();

@@ -18,5 +18,10 @@
       ".github/**", "Directory.Build.props", "global.json", "tests/**/*.csproj",
       "web/angular.json", "web/package.json", "web/.npmrc", "web/tsconfig*.json", "web/playwright.config.*"
     ]
+  },
+  "review": {
+    "shownInFull": ["src/Data/Migrations/**"],
+    "notShown": ["src/Data/Migrations/*.Designer.cs", "src/Data/Migrations/*ModelSnapshot.cs"],
+    "packageLocks": ["web/package-lock.json"]
   }
 }
