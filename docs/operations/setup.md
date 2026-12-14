@@ -181,6 +181,25 @@ A file that breaks a rule makes the command exit with 3 and print the rule, see
 [Run records](../architecture/run-records.md#task-file). A `feature` task lists its `spec` task under `## Depends on`,
 which is why the example above names `add-health-spec`.
 
+## Add the templates to a project
+
+`harness/templates/` holds an issue form and a pull request template for the repository that CADE works on. Copy both
+files byte for byte into `.github/` of that repository.
+
+| From | To |
+|---|---|
+| `harness/templates/ISSUE_TEMPLATE/cade-task.yml` | `.github/ISSUE_TEMPLATE/cade-task.yml` |
+| `harness/templates/pull_request_template.md` | `.github/pull_request_template.md` |
+
+Commit them on the default branch, because GitHub shows a template only from there. The form applies no label. Add the
+label `agent` to an issue yourself when the issue is ready. After a later change of a template in `harness/templates/`,
+copy the file again. To check a copy, compare it with the original.
+
+```bash
+diff harness/templates/ISSUE_TEMPLATE/cade-task.yml /path/to/project/.github/ISSUE_TEMPLATE/cade-task.yml
+diff harness/templates/pull_request_template.md /path/to/project/.github/pull_request_template.md
+```
+
 ## Run the worker
 
 The worker is one process that runs the queue slots, the reaper, the outbox loop and the merge observer until it is stopped, see

@@ -23,6 +23,8 @@ the CADE repository.
 | `harness/prompts/task.md` | The prompt template of an implement run, shared by all projects. |
 | `harness/prompts/fix.md` | The prompt template of a fix run. |
 | `harness/prompts/review.md` | The prompt template of a review run. |
+| `harness/templates/ISSUE_TEMPLATE/cade-task.yml` | The issue form of a CADE task. See [Templates](#templates). |
+| `harness/templates/pull_request_template.md` | The pull request template of a target repository. See [Templates](#templates). |
 
 The image is built with `harness/` as its build context, which is why the Dockerfile copies `managed/...`
 without a `harness/` prefix.
@@ -151,6 +153,34 @@ its values must agree, see [Agent run](agent-run.md#prompt).
 `task.md` and `fix.md` tell the agent to run `/harness/bin/cade-check` and to write `/handoff/handoff.md` before it
 finishes. `fix.md` also shows the failure and the handoff of the earlier run. When the earlier run wrote no handoff, the
 value is `FixPrompt.NoHandoff`.
+
+### Templates
+
+`harness/templates/` holds the canonical copies of two files that belong to a target repository. No CADE code reads
+them. They are the source that the owner copies, see
+[Add the templates to a project](../operations/setup.md#add-the-templates-to-a-project).
+
+| File | Goes to | Purpose |
+|---|---|---|
+| `harness/templates/ISSUE_TEMPLATE/cade-task.yml` | `.github/ISSUE_TEMPLATE/cade-task.yml` | The issue form. It has the fields Goal, Acceptance criteria, Kind, Area, Out of scope, Parent and Depends on |
+| `harness/templates/pull_request_template.md` | `.github/pull_request_template.md` | The pull request template with the sections `## Task`, `## What changed` and `## Evidence` |
+
+Goal, Acceptance criteria and Kind are required fields. Kind is a dropdown with the four `TaskKind` names in lower case,
+`spec`, `feature`, `fix` and `chore`. A description that contains `#` is in single quotes, because YAML reads an
+unquoted ` #` as the start of a comment and GitHub would show the text cut short.
+
+The form applies no label and sets no title. The label `agent` is the signal that an issue is ready, so the owner adds it
+by hand. A form that added it would start work on every draft, and on a public repository it would put the label on
+issues that strangers open.
+
+GitHub turns each filled field into a markdown section, a line `### <Label>`, a blank line and the value. A field left
+empty becomes `_No response_`. `TaskSpec` reads the sections `## <Name>` and `### <Name>` alike and counts a section
+that holds only `_No response_` as empty, so the body of an issue made from the form is a valid task spec without any
+conversion. The id of such a task is built by `IssueTaskIds`, and `TaskSpec` reads `#<number>` in Parent and Depends on
+against that id. A file task refuses these references.
+
+The form is a YAML document, and the tests read it by matching lines and not with a YAML package. That is why the form
+keeps one key on each line.
 
 ### Review skill and the reviewer's view
 
@@ -327,4 +357,5 @@ All three are `InvalidInputException`, because each one describes a harness that
 | `NeverAloneCategoryTests` | The order of the eight names and the six that take paths |
 | `GitHarnessTests` | The version stamp, the files of a project found through the router, the case rule of the project folder and the message of an unrouted repository |
 | `SharedValuesTests` | The router line and the policy of Claushh are valid |
+| `IssueTemplateTests` | The form fields, the kind options, the required fields, the missing label, the quoted `#` values, a rendered form parsed by `TaskSpec` and the sections of the pull request template |
 | `QueueCommandLineTests` | `cade enqueue` exits with 3 for an unrouted repository, a reserved issue task id and an invalid `policy.json` |
