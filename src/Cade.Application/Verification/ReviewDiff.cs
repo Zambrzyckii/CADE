@@ -33,17 +33,14 @@ public static class ReviewDiff
             lines.Add(LeftOutPrefix + string.Join(", ", skipped.Select(file => file.Path)));
         }
 
-        foreach (var file in files)
+        foreach (var file in files.Where(file => TreatmentOf(file, leftOut, rules) == Treatment.LockSummary))
         {
-            switch (TreatmentOf(file, leftOut, rules))
-            {
-                case Treatment.Shown when file.Patch.Length > 0:
-                    lines.AddRange(file.Patch.TrimEnd('\n').Split('\n'));
-                    break;
-                case Treatment.LockSummary:
-                    lines.AddRange(LockBlock(file.Path, locks.GetValueOrDefault(file.Path)));
-                    break;
-            }
+            lines.AddRange(LockBlock(file.Path, locks.GetValueOrDefault(file.Path)));
+        }
+
+        foreach (var file in files.Where(file => TreatmentOf(file, leftOut, rules) == Treatment.Shown && file.Patch.Length > 0))
+        {
+            lines.AddRange(file.Patch.TrimEnd('\n').Split('\n'));
         }
 
         return WholeLines.Within(lines, MaxBytes, TruncatedMarker);
@@ -78,21 +75,23 @@ public static class ReviewDiff
             return [$"{header} could not be read, {summary?.Problem ?? "no summary was built"}"];
         }
 
-        var ordered = summary.Changes
-            .OrderBy(change => change.Name, StringComparer.Ordinal)
-            .ThenBy(change => change.Kind)
-            .ThenBy(change => change.OldVersion, StringComparer.Ordinal)
-            .ThenBy(change => change.NewVersion, StringComparer.Ordinal)
-            .ToArray();
         var lines = new List<string> { header };
-        lines.AddRange(ordered.Take(MaxLockLines).Select(Describe));
-        if (ordered.Length > MaxLockLines)
+        lines.AddRange(InOrder(summary.Changes.Where(change => change.Kind == PackageLockChangeKind.SourceChanged)).Select(Describe));
+        var others = InOrder(summary.Changes.Where(change => change.Kind != PackageLockChangeKind.SourceChanged)).ToArray();
+        lines.AddRange(others.Take(MaxLockLines).Select(Describe));
+        if (others.Length > MaxLockLines)
         {
-            lines.Add(string.Create(CultureInfo.InvariantCulture, $"and {ordered.Length - MaxLockLines} more"));
+            lines.Add(string.Create(CultureInfo.InvariantCulture, $"and {others.Length - MaxLockLines} more"));
         }
 
         return lines;
     }
+
+    private static IOrderedEnumerable<PackageLockChange> InOrder(IEnumerable<PackageLockChange> changes) => changes
+        .OrderBy(change => change.Name, StringComparer.Ordinal)
+        .ThenBy(change => change.Kind)
+        .ThenBy(change => change.OldVersion, StringComparer.Ordinal)
+        .ThenBy(change => change.NewVersion, StringComparer.Ordinal);
 
     private static string Describe(PackageLockChange change) => change.Kind switch
     {

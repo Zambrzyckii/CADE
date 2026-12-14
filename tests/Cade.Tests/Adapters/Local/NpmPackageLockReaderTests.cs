@@ -159,6 +159,32 @@ public sealed class NpmPackageLockReaderTests
         var change = Assert.Single(_reader.Compare(null, text));
 
         Assert.Equal("a", change.Name);
+        Assert.Equal("2.0.0", change.NewVersion);
+    }
+
+    [Fact]
+    public void Decoy_key_with_the_same_display_name_cannot_hide_a_swapped_source()
+    {
+        var before = Lock(Package("node_modules/x/node_modules/dep", "1.0.0", "https://r/dep.tgz", "sha512-good"));
+        var after = Lock(
+            Package("node_modules/x/node_modules/dep", "1.0.0", "https://r/dep.tgz", "sha512-evil"),
+            Package("x/node_modules/dep", "1.0.0", "https://r/dep.tgz", "sha512-good"));
+
+        var changes = _reader.Compare(before, after);
+
+        Assert.Contains(new PackageLockChange("node_modules/x/node_modules/dep", PackageLockChangeKind.SourceChanged, "1.0.0", "1.0.0"), changes);
+        Assert.Contains(new PackageLockChange("x/node_modules/dep", PackageLockChangeKind.Added, null, "1.0.0"), changes);
+        Assert.Equal(2, changes.Count);
+    }
+
+    [Fact]
+    public void Unambiguous_names_stay_short()
+    {
+        var after = Lock(Package("node_modules/x/node_modules/dep", "1.0.0"));
+
+        var change = Assert.Single(_reader.Compare(null, after));
+
+        Assert.Equal("x/node_modules/dep", change.Name);
     }
 
     public static TheoryData<string, string> Unreadable => new()

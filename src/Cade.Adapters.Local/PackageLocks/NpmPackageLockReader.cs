@@ -19,26 +19,34 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
     {
         var was = Read(before);
         var now = Read(after);
+        var ambiguous = was.Keys.Concat(now.Keys)
+            .Distinct(StringComparer.Ordinal)
+            .GroupBy(key => DisplayNameOf(key)!, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        string NameOf(string key) => DisplayNameOf(key) is { } display && !ambiguous.Contains(display) ? display : key;
+
         var changes = new List<PackageLockChange>();
-        foreach (var (name, entry) in now)
+        foreach (var (key, entry) in now)
         {
-            if (!was.TryGetValue(name, out var old))
+            if (!was.TryGetValue(key, out var old))
             {
-                changes.Add(new PackageLockChange(name, PackageLockChangeKind.Added, null, entry.Version));
+                changes.Add(new PackageLockChange(NameOf(key), PackageLockChangeKind.Added, null, entry.Version));
             }
             else if (old.Version != entry.Version)
             {
-                changes.Add(new PackageLockChange(name, PackageLockChangeKind.VersionChanged, old.Version, entry.Version));
+                changes.Add(new PackageLockChange(NameOf(key), PackageLockChangeKind.VersionChanged, old.Version, entry.Version));
             }
             else if (old.Resolved != entry.Resolved || old.Integrity != entry.Integrity)
             {
-                changes.Add(new PackageLockChange(name, PackageLockChangeKind.SourceChanged, old.Version, entry.Version));
+                changes.Add(new PackageLockChange(NameOf(key), PackageLockChangeKind.SourceChanged, old.Version, entry.Version));
             }
         }
 
         changes.AddRange(was
             .Where(pair => !now.ContainsKey(pair.Key))
-            .Select(pair => new PackageLockChange(pair.Key, PackageLockChangeKind.Removed, pair.Value.Version, null)));
+            .Select(pair => new PackageLockChange(NameOf(pair.Key), PackageLockChangeKind.Removed, pair.Value.Version, null)));
         return changes;
     }
 
@@ -102,7 +110,7 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
 
         foreach (var package in packages.EnumerateObject())
         {
-            var name = NameOf(package.Name);
+            var name = DisplayNameOf(package.Name);
             if (name is null)
             {
                 continue;
@@ -120,11 +128,11 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
                 RequireSafe(packageVersion, "version");
             }
 
-            entries[name] = new Entry(packageVersion, TextOf(package.Value, "resolved"), TextOf(package.Value, "integrity"));
+            entries[package.Name] = new Entry(packageVersion, TextOf(package.Value, "resolved"), TextOf(package.Value, "integrity"));
         }
     }
 
-    private static string? NameOf(string key)
+    private static string? DisplayNameOf(string key)
     {
         if (key.StartsWith(PackagePrefix, StringComparison.Ordinal))
         {

@@ -439,8 +439,9 @@ text has a byte cap, `ReviewDiff.MaxBytes` of 60 000. `ReviewDiff` is pure. `Rev
 the summaries in.
 
 The layout of this text is a contract of the review prompt. It changed when the `review` object was added. A lock file
-that `packageLocks` covers no longer appears on the `Left out` line, and a migration that `shownInFull` covers is shown.
-A project with no `review` object gets the layout it had before.
+that `packageLocks` covers no longer appears on the `Left out` line, a migration that `shownInFull` covers is shown, and
+the package lock blocks come before every patch, so the byte cap can never cut them off behind a long patch. A project
+with no `review` object gets the layout it had before.
 
 1. The files are taken in ordinal path order.
 2. Each file gets the first treatment that fits. A file is covered by a list of patterns when its path matches one and,
@@ -454,13 +455,15 @@ A project with no `review` object gets the layout it had before.
 | 4 | any other file | Its patch is shown |
 
 3. When at least one file is left out, the first line is `Left out of this diff, generated or lock files: ` followed by their
-   paths joined with `, `. The patches and the lock blocks follow in path order, line by line.
+   paths joined with `, `. The package lock blocks follow in path order, and then the patches in path order, line by
+   line.
 4. `WholeLines.Within` keeps whole lines while the UTF-8 size of the kept text, with one byte for each line break, stays
    within `MaxBytes`. At the first line that does not fit, it adds the last line `[diff truncated]` and stops, so a line is
    never cut in the middle. The result has no final line break.
 
 A package lock block starts with the line `Package lock <path>:`. One line follows for each package that differs between
-the lock file at the base commit and at the head commit, sorted by package name.
+the lock file at the base commit and at the head commit. The `changed source of` lines come first, sorted by package
+name. The other lines follow, sorted by package name.
 
 | Line | Meaning |
 |---|---|
@@ -469,7 +472,9 @@ the lock file at the base commit and at the head commit, sorted by package name.
 | `changed <name> <old> to <new>` | The version differs |
 | `changed source of <name> <version>` | The version is the same and `resolved` or `integrity` differs, a typical sign of a swapped package |
 
-At most `ReviewDiff.MaxLockLines`, 200, package lines are shown. The line `and <n> more` follows when there are more.
+The `changed source of` lines are never cut and do not count toward the cap, because a swapped source is the change that
+matters most. At most `ReviewDiff.MaxLockLines`, 200, of the other lines are shown, and the line `and <n> more` follows
+when there are more.
 A package without a `version`, such as a linked workspace, is shown as `unversioned`. A lock file with no difference has
 the header line only. A lock file that could not be read gets the single line
 `Package lock <path>: could not be read, <reason>`, and so does a covered lock file that has no summary.
@@ -482,7 +487,7 @@ file with no packages. It passes both texts to `IPackageLockReader.Compare`. The
 | Rule of `NpmPackageLockReader` | Detail |
 |---|---|
 | Format | `lockfileVersion` 2 or 3. The packages come from the `packages` object |
-| Which entries | The keys that start with `node_modules/` and the keys that hold `/node_modules/`, such as the dependency of a workspace folder. The name of a package is the rest of a key that starts with `node_modules/` and the whole key otherwise, so `@scope/pkg`, a nested `a/node_modules/dep` and `packages/web/node_modules/dep` are told apart. The root key `""` and the other keys, such as a workspace folder itself, are skipped |
+| Which entries | The keys that start with `node_modules/` and the keys that hold `/node_modules/`, such as the dependency of a workspace folder. Each entry is compared under its full lock key, so two keys never hide each other. The name shown is the rest of a key that starts with `node_modules/` and the whole key otherwise, such as `@scope/pkg`, `a/node_modules/dep` and `packages/web/node_modules/dep`. When two keys of the base or head lock file give the same name, for example `node_modules/a/node_modules/dep` and `a/node_modules/dep`, the summary shows the full keys of those entries. The root key `""` and the other keys, such as a workspace folder itself, are skipped |
 | Compared per entry | `version`, then `resolved` and `integrity` |
 | Bounds | At most 16 000 000 characters of text, a JSON depth of 64, and 300 characters for a name or a version |
 | Refused text | The text is not JSON, is not an object, has no `lockfileVersion` of 2 or 3 or no `packages` object, has an entry or a `version`, `resolved` or `integrity` of the wrong type, or has a name or a version that is empty or holds a space, a control character or an invalid character |
@@ -528,8 +533,8 @@ because the agent has started by then, see [Task pipeline](task-pipeline.md#step
 | Class | Covers |
 |---|---|
 | `PathGlobTests` | The matching rules and the rejected patterns |
-| `ReviewDiffTests` | The patches in path order, the left out files that are named and not shown, a renamed file that is left out only when both its paths match, a migration that is shown in full while its generated companions stay out, the package lock block with its order, its 200 line cap, its header-only block and its `could not be read` line, the lock files that `PackageLocksOf` selects, empty rules that keep the old output, and the cut at the byte limit with multi-byte lines |
-| `NpmPackageLockReaderTests` | Added, removed, version changed and source changed packages, nested and scoped names, the skipped root and workspace folder keys, a workspace dependency, a missing side, lockfile version 2, and every refused text with its one-line reason |
+| `ReviewDiffTests` | The patches in path order, the left out files that are named and not shown, a renamed file that is left out only when both its paths match, a migration that is shown in full while its generated companions stay out, the package lock blocks before the patches, with source changes first and outside the 200 line cap, its header-only block and its `could not be read` line, the lock files that `PackageLocksOf` selects, empty rules that keep the old output, and the cut at the byte limit with multi-byte lines |
+| `NpmPackageLockReaderTests` | Added, removed, version changed and source changed packages, nested and scoped names, a decoy key that cannot hide a swapped source, the skipped root and workspace folder keys, a workspace dependency, a missing side, lockfile version 2, and every refused text with its one-line reason |
 | `ProjectFilesTests` | Reading both files, and every rule above through `GitHarness`, including an unknown key and a `null` entry in lists of both files, and the optional `review` object with its lists, its invalid patterns and its `null` entries |
 | `SharedValuesTests` | The Claushh files are valid, with its three `review` lists, its sidecar uses the shared Postgres image and a sidecar variable cannot take the name of an environment variable that `ClaudeCodeCli` sets, the token excluded |
 | `CadeCheckTests` | `cade-check` in a real container, see [Harness](harness.md#cade-check) |

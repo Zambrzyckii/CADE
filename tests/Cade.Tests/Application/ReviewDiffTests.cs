@@ -148,7 +148,7 @@ public sealed class ReviewDiffTests
     }
 
     [Fact]
-    public void Lock_file_is_summarised_in_path_order_and_not_named_as_left_out()
+    public void Lock_block_comes_first_with_source_changes_before_the_rest_and_is_not_named_as_left_out()
     {
         var changes = new ChangeSet(
         [
@@ -167,14 +167,53 @@ public sealed class ReviewDiffTests
         var diff = ReviewDiff.Build(changes, ClaushhIgnored, ClaushhRules, Locks("web/package-lock.json", PackageLockSummary.Of(lockChanges)));
 
         Assert.Equal(
-            "diff a\n+code\n"
-            + "Package lock web/package-lock.json:\n"
-            + "added alpha 3.0.0\n"
+            "Package lock web/package-lock.json:\n"
             + "changed source of beta 2.0.0\n"
+            + "added alpha 3.0.0\n"
             + "removed gamma 4.0.0\n"
             + "changed zed 1.0.0 to 1.1.0\n"
+            + "diff a\n+code\n"
             + "diff z\n+code",
             diff);
+    }
+
+    [Fact]
+    public void Source_changes_are_listed_first_and_never_fall_behind_the_cap()
+    {
+        var changes = new ChangeSet([Change("web/package-lock.json", "diff lock\n")]);
+        var lockChanges = Enumerable.Range(1, 300)
+            .Select(number => new PackageLockChange($"p{number:D3}", PackageLockChangeKind.VersionChanged, "1.0.0", "1.0.1"))
+            .Append(new PackageLockChange("zzz", PackageLockChangeKind.SourceChanged, "2.0.0", "2.0.0"))
+            .Append(new PackageLockChange("zzy", PackageLockChangeKind.SourceChanged, "2.0.0", "2.0.0"))
+            .ToArray();
+
+        var diff = ReviewDiff.Build(changes, ClaushhIgnored, ClaushhRules, Locks("web/package-lock.json", PackageLockSummary.Of(lockChanges)));
+
+        var lines = diff.Split('\n');
+        Assert.Equal("Package lock web/package-lock.json:", lines[0]);
+        Assert.Equal("changed source of zzy 2.0.0", lines[1]);
+        Assert.Equal("changed source of zzz 2.0.0", lines[2]);
+        Assert.Equal("changed p001 1.0.0 to 1.0.1", lines[3]);
+        Assert.Equal("changed p200 1.0.0 to 1.0.1", lines[202]);
+        Assert.Equal("and 100 more", lines[203]);
+        Assert.Equal(204, lines.Length);
+    }
+
+    [Fact]
+    public void Lock_block_comes_before_a_large_migration_and_survives_the_cut()
+    {
+        var migration = string.Concat(Enumerable.Repeat("+migration line of some length\n", 4000));
+        var changes = new ChangeSet(
+        [
+            Change("src/Data/Migrations/Big.cs", "diff migration\n" + migration),
+            Change("web/package-lock.json", "diff lock\n"),
+        ]);
+
+        var diff = ReviewDiff.Build(
+            changes, ClaushhIgnored, ClaushhRules, Locks("web/package-lock.json", PackageLockSummary.Of([Added("fresh", "1.0.0")])));
+
+        Assert.StartsWith("Package lock web/package-lock.json:\nadded fresh 1.0.0\ndiff migration\n", diff, StringComparison.Ordinal);
+        Assert.EndsWith("\n[diff truncated]", diff, StringComparison.Ordinal);
     }
 
     [Fact]
