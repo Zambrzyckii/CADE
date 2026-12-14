@@ -18,10 +18,16 @@ public static class ReviewDiff
         LeftOut,
     }
 
-    public static string Build(ChangeSet changes, IReadOnlyList<PathGlob> leftOut) =>
-        Build(changes, leftOut, ReviewDiffRules.None, new Dictionary<string, PackageLockSummary>());
+    public static string Build(ChangeSet changes, IReadOnlyList<PathGlob> leftOut) => Prepare(changes, leftOut).Text;
 
     public static string Build(
+        ChangeSet changes, IReadOnlyList<PathGlob> leftOut, ReviewDiffRules rules, IReadOnlyDictionary<string, PackageLockSummary> locks) =>
+        Prepare(changes, leftOut, rules, locks).Text;
+
+    public static ReviewDiffText Prepare(ChangeSet changes, IReadOnlyList<PathGlob> leftOut) =>
+        Prepare(changes, leftOut, ReviewDiffRules.None, new Dictionary<string, PackageLockSummary>());
+
+    public static ReviewDiffText Prepare(
         ChangeSet changes, IReadOnlyList<PathGlob> leftOut, ReviewDiffRules rules, IReadOnlyDictionary<string, PackageLockSummary> locks)
     {
         var files = changes.Files.OrderBy(file => file.Path, StringComparer.Ordinal).ToArray();
@@ -43,7 +49,8 @@ public static class ReviewDiff
             lines.AddRange(file.Patch.TrimEnd('\n').Split('\n'));
         }
 
-        return WholeLines.Within(lines, MaxBytes, TruncatedMarker);
+        var (text, cut) = WholeLines.Fit(lines, MaxBytes, TruncatedMarker);
+        return new ReviewDiffText(text, cut);
     }
 
     public static IReadOnlyList<FileChange> PackageLocksOf(ChangeSet changes, IReadOnlyList<PathGlob> leftOut, ReviewDiffRules rules) =>

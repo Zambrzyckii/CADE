@@ -140,6 +140,8 @@ internal sealed class RunScenario : IAsyncDisposable
 
     public RunScenario AgentBreaksThePackageLock() => Script("lock-broken");
 
+    public RunScenario AgentChangesTheLockAndAddsALargeMigration() => Script("lock-and-big-migration");
+
     public RunScenario WithSeedFile(string path, string content)
     {
         _seed.Commit(path, content, "Add seed file");

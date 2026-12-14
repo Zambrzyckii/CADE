@@ -178,6 +178,19 @@ public sealed class NpmPackageLockReaderTests
     }
 
     [Fact]
+    public void Keys_of_each_side_with_one_display_name_are_shown_by_their_full_keys()
+    {
+        var before = Lock(Package("node_modules/a/node_modules/dep", "1.0.0"));
+        var after = Lock(Package("a/node_modules/dep", "1.0.0"));
+
+        var changes = _reader.Compare(before, after);
+
+        Assert.Contains(new PackageLockChange("node_modules/a/node_modules/dep", PackageLockChangeKind.Removed, "1.0.0", null), changes);
+        Assert.Contains(new PackageLockChange("a/node_modules/dep", PackageLockChangeKind.Added, null, "1.0.0"), changes);
+        Assert.Equal(2, changes.Count);
+    }
+
+    [Fact]
     public void Unambiguous_names_stay_short()
     {
         var after = Lock(Package("node_modules/x/node_modules/dep", "1.0.0"));

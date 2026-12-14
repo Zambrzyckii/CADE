@@ -1201,6 +1201,25 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
+    public async Task Cut_review_diff_skips_the_reviewer_and_needs_a_human()
+    {
+        var scenario = RunScenario.InProcess().AgentChangesTheLockAndAddsALargeMigration()
+            .WithVerifiers(SampleRun.VerifiersJsonWithMigrationsAndPackageLock);
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("review-diff-cut");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(
+            "the review diff is over 60000 bytes, CADE did not ask the reviewer", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.DoesNotContain(scenario.Sandbox!.StartedSpecs, spec => spec.Command.Arguments.Contains("--json-schema"));
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'review'"));
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from decisions"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
     public async Task Invalid_policy_at_the_gate_needs_a_human()
     {
         var scenario = RunScenario.InProcess().AgentEditsTheReadme().WithHarnessFile("projects/sample/policy.json", """{ "defaultCategory": "Bad Name" }""");

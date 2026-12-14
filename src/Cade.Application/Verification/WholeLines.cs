@@ -4,8 +4,11 @@ namespace Cade.Application.Verification;
 
 internal static class WholeLines
 {
-    public static string Within(IEnumerable<string> lines, int maxBytes, string marker)
+    public static string Within(IEnumerable<string> lines, int maxBytes, string marker) => Fit(lines, maxBytes, marker).Text;
+
+    public static (string Text, bool Cut) Fit(IEnumerable<string> lines, int maxBytes, string marker)
     {
+        var cut = false;
         var kept = new List<string>();
         var used = 0;
         foreach (var line in lines)
@@ -14,6 +17,7 @@ internal static class WholeLines
             if (used + size > maxBytes)
             {
                 kept.Add(marker);
+                cut = true;
                 break;
             }
 
@@ -21,6 +25,6 @@ internal static class WholeLines
             kept.Add(line);
         }
 
-        return string.Join('\n', kept);
+        return (string.Join('\n', kept), cut);
     }
 }

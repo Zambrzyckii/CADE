@@ -331,4 +331,66 @@ public sealed class ReviewDiffTests
         Assert.Equal(
             "Left out of this diff, generated or lock files: src/Data/Migrations/M.cs, web/package-lock.json\ndiff a\n+code", diff);
     }
+
+    [Fact]
+    public void Diff_that_fits_is_not_cut()
+    {
+        var result = ReviewDiff.Prepare(new ChangeSet([Change("a.txt", "diff a\n+one\n")]), []);
+
+        Assert.False(result.Cut);
+        Assert.Equal("diff a\n+one", result.Text);
+    }
+
+    [Fact]
+    public void Diff_of_exactly_the_byte_limit_is_not_cut_and_one_more_line_is()
+    {
+        var lines = Enumerable.Repeat(new string('x', 99), 599).Append(new string('y', 100)).ToArray();
+        var fits = ReviewDiff.Prepare(new ChangeSet([Change("a.txt", string.Join('\n', lines))]), []);
+        var over = ReviewDiff.Prepare(new ChangeSet([Change("a.txt", string.Join('\n', lines.Append("z")))]), []);
+
+        Assert.Equal(ReviewDiff.MaxBytes, Encoding.UTF8.GetByteCount(fits.Text));
+        Assert.False(fits.Cut);
+        Assert.True(over.Cut);
+        Assert.EndsWith("\n[diff truncated]", over.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Build_gives_the_same_text_as_prepare()
+    {
+        var changes = new ChangeSet([Change("a.txt", string.Concat(Enumerable.Repeat("+line of text\n", 10_000)))]);
+
+        Assert.Equal(ReviewDiff.Prepare(changes, []).Text, ReviewDiff.Build(changes, []));
+    }
+
+    [Fact]
+    public void Long_left_out_line_that_pushes_the_lock_block_past_the_cut_is_reported_as_cut()
+    {
+        var left = Enumerable.Range(0, 1000).Select(number => Change($"src/Data/Migrations/{number:D4}_{new string('n', 60)}.Designer.cs", "diff d\n")).ToArray();
+        var changes = new ChangeSet([.. left, Change("web/package-lock.json", "diff lock\n")]);
+
+        var result = ReviewDiff.Prepare(
+            changes, ClaushhIgnored, ClaushhRules, Locks("web/package-lock.json", PackageLockSummary.Of([new("a", PackageLockChangeKind.SourceChanged, "1.0.0", "1.0.0")])));
+
+        Assert.True(result.Cut);
+    }
+
+    [Fact]
+    public void Second_lock_file_behind_a_long_first_block_is_reported_as_cut()
+    {
+        var rules = new ReviewDiffRules([], [], Globs("web/package-lock.json", "web2/package-lock.json"));
+        var many = Enumerable.Range(1, 3000)
+            .Select(number => new PackageLockChange($"source-changed-package-with-a-long-name-{number:D5}", PackageLockChangeKind.SourceChanged, "1.0.0", "1.0.0"))
+            .ToArray();
+        var summaries = new Dictionary<string, PackageLockSummary>
+        {
+            ["web/package-lock.json"] = PackageLockSummary.Of(many),
+            ["web2/package-lock.json"] = PackageLockSummary.Of([new("late", PackageLockChangeKind.SourceChanged, "1.0.0", "1.0.0")]),
+        };
+        var changes = new ChangeSet([Change("web/package-lock.json", "diff\n"), Change("web2/package-lock.json", "diff\n")]);
+
+        var result = ReviewDiff.Prepare(changes, [], rules, summaries);
+
+        Assert.True(result.Cut);
+        Assert.DoesNotContain("changed source of late", result.Text, StringComparison.Ordinal);
+    }
 }

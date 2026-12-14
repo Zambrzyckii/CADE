@@ -1,3 +1,4 @@
+using System.Globalization;
 using Cade.Application.Ports;
 using Cade.Application.Runs;
 using Cade.Application.Verification;
@@ -22,13 +23,19 @@ public sealed class ReviewingStep(
         var changes = attempt.Changes ?? throw new InvalidOperationException("The attempt has no verified change set to review.");
         var task = attempt.Task;
 
-        var review = ++attempt.Reviews;
         var project = harness.ReadVerification(task.Repository);
-        var ignored = project.SizeLimit.Ignored;
-        var diff = ReviewDiff.Build(changes, ignored, project.Review, ReadPackageLocks(attempt, head, commit, changes, project));
+        var diff = ReviewDiff.Prepare(changes, project.SizeLimit.Ignored, project.Review, ReadPackageLocks(attempt, head, commit, changes, project));
+        if (diff.Cut)
+        {
+            return TaskStepResult.To(
+                TaskState.NeedsHuman,
+                string.Create(CultureInfo.InvariantCulture, $"the review diff is over {ReviewDiff.MaxBytes} bytes, CADE did not ask the reviewer"));
+        }
+
+        var review = ++attempt.Reviews;
         var request = new RunRequest(RunKind.Review, task.Spec, task.Repository, task.BaseBranch)
         {
-            Review = new ReviewInput(commit, diff, handoffs.Read(head.Record.Identity.Run)),
+            Review = new ReviewInput(commit, diff.Text, handoffs.Read(head.Record.Identity.Run)),
             Sequence = review,
         };
 
