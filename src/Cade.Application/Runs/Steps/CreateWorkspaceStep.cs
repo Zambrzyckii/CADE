@@ -1,5 +1,8 @@
 using Cade.Application.Ports;
 using Cade.Application.Workspaces;
+using Cade.Domain.Errors;
+using Cade.Domain.Runs;
+using Cade.Domain.Workspaces;
 
 namespace Cade.Application.Runs.Steps;
 
@@ -8,9 +11,21 @@ public sealed class CreateWorkspaceStep(IWorkspaceStore workspaces, IRepositoryH
     public async Task<StepResult> ExecuteAsync(RunContext context, CancellationToken ct)
     {
         var run = context.Run;
-        var start = context.Request.Fix is { } fix ? new WorkspaceStart(fix.Head, fix.Commit) : null;
-        var workspace = await workspaces.CreateAsync(
-            new WorkspaceRequest(run.Id, run.Repository, host.CloneUrl(run.Repository), run.BaseBranch, run.Branch, start), ct);
+        var request = context.Request;
+        var start = request.Fix is { } fix ? new WorkspaceStart(fix.Head, fix.Commit) : null;
+        var pullRequest = request.Continue is { } continued ? new PullRequestStart(continued.LastPushed) : null;
+        Workspace workspace;
+        try
+        {
+            workspace = await workspaces.CreateAsync(
+                new WorkspaceRequest(run.Id, run.Repository, host.CloneUrl(run.Repository), run.BaseBranch, run.Branch, start, pullRequest), ct);
+        }
+        catch (InvalidInputException refused) when (pullRequest is not null)
+        {
+            context.WorkspaceRefusal = refused.Message;
+            return StepResult.Finish(RunOutcome.OrchestratorError, refused.Message);
+        }
+
         run.AttachWorkspace(workspace);
         return StepResult.Continue;
     }

@@ -1,13 +1,16 @@
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
+using Cade.Application.Queue;
 using Cade.Application.Runs;
+using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks;
 
-public sealed class ImplementStep(RunService runs, IHandoffStore handoffs, IRunResultStore results, ISecretStore secrets) : ITaskStep
+public sealed class ImplementStep(
+    RunService runs, IHandoffStore handoffs, IRunResultStore results, ISecretStore secrets, IWorkspaceGit git) : ITaskStep
 {
     private const string QuestionPurpose = "question";
     private const int MaxFirstLineLength = 200;
@@ -17,9 +20,50 @@ public sealed class ImplementStep(RunService runs, IHandoffStore handoffs, IRunR
     public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
         var task = attempt.Task;
-        var report = attempt.Implement = await runs.RunAsync(
-            new RunRequest(RunKind.Implement, task.Spec, task.Repository, task.BaseBranch), ct);
-        return await AskedAsync(attempt, report, ct) ?? ImplementOutcomes.For(report);
+        if (Refusal(task) is { } refusal)
+        {
+            return refusal;
+        }
+
+        var report = attempt.Implement = await runs.RunAsync(RequestFor(attempt), ct);
+        if (report.WorkspaceRefusal is { } refused)
+        {
+            return TaskStepResult.To(TaskState.NeedsHuman, refused);
+        }
+
+        var result = await AskedAsync(attempt, report, ct) ?? ImplementOutcomes.For(report);
+        if (attempt.Continues is not null && result.Next == TaskState.Verifying)
+        {
+            var workspace = report.Workspace ?? throw new InvalidOperationException("The continuation run kept no workspace.");
+            attempt.PullRequestBase = git.MergeBase(workspace, task.BaseBranch);
+        }
+
+        return result;
+    }
+
+    // The pull request is read when the task is claimed. Only an open one is continued, and a closed one is started afresh
+    // when the owner asked for /retry.
+    private static TaskStepResult? Refusal(QueuedTask task) => task.PullRequest switch
+    {
+        { State: PullRequestStatus.Merged } merged =>
+            TaskStepResult.To(TaskState.NeedsHuman, $"pull request #{merged.Number} was merged before CADE continued it"),
+        { State: PullRequestStatus.Closed, LastCommand: not OwnerCommandKind.Retry } closed =>
+            TaskStepResult.To(TaskState.NeedsHuman, $"pull request #{closed.Number} was closed before CADE continued it"),
+        _ => null,
+    };
+
+    private static RunRequest RequestFor(Attempt attempt)
+    {
+        var task = attempt.Task;
+        if (attempt.Continues is not { } continued)
+        {
+            return new RunRequest(RunKind.Implement, task.Spec, task.Repository, task.BaseBranch);
+        }
+
+        return new RunRequest(RunKind.Fix, task.Spec, task.Repository, task.BaseBranch)
+        {
+            Continue = new ContinueInput(continued.LastPushed, FixBrief.ForOwnerRequest(continued.Request)),
+        };
     }
 
     // Only a run that finished cleanly with a saved record can ask, so a failed or timed out run keeps its failure. The

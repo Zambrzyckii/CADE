@@ -127,4 +127,26 @@ public sealed class SizeLimitRungTests
             Assert.DoesNotContain('\r', summary);
         });
     }
+
+    [Fact]
+    public void Continuation_counts_only_what_the_agent_changed()
+    {
+        var owner = Many("src", 10, 20).ToArray();
+        var agent = Files("src/Agent.cs", 5);
+
+        var result = _rung.Evaluate(Evidence(Project, [.. owner, agent], agentChanges: [agent]));
+
+        Assert.Equal(RungStatus.Passed, result.Status);
+        Assert.Equal("1 production files and 5 lines, 0 test files and 0 lines", result.Summary);
+    }
+
+    [Fact]
+    public void Continuation_fails_when_the_agent_alone_is_over_the_limit()
+    {
+        var agent = Many("src", 7, 10).ToArray();
+
+        var result = _rung.Evaluate(Evidence(Project, [Files("src/Owner.cs", 1), .. agent], agentChanges: agent));
+
+        Assert.Equal(RungStatus.Failed, result.Status);
+    }
 }

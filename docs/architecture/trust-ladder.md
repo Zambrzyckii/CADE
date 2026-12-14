@@ -170,6 +170,18 @@ an earlier delivery failed before the pull request existed. The row is then rewr
 category, proposal, review run and `proposed_at`, so the verdict is never compared with the code of a failed attempt. The database column rules are in
 [Database](database.md#decisions).
 
+A continuation after `/fix` writes no decision and sets no proposal, because a proposal made after the owner's request would
+not be independent of it. The first proposal stays, and the owner's verdict is read from it. The verdict is `merged_as_is`
+only when the merged head equals the last commit CADE pushed and no `fix` command was applied after the proposal. A merge
+after a `/fix` is `merged_after_changes`, whatever the head is, see [Task queue](task-queue.md#dependencies-and-merges).
+A closed pull request is `closed` after a `/fix` as well. The gate still runs on a continuation, so a workflow change added by it is held, and the gate
+labels and the gate comment are written again for the new attempt, without the proposal sentence.
+
+On a continuation the integrity rules and the size limit judge only what the agent changed in this attempt, from the branch
+tip it started at, so the owner's own commits cannot fire `weakened-tests` or fail the size limit. The gate reads the change
+set from the merge base, so a built-in rule such as deleted files also sees the owner's commits, see
+[Task pipeline](task-pipeline.md#continuing-a-pull-request).
+
 ### Autonomy levels
 
 `AutonomyLevel` has `Ask`, `ActAndReport` and `Act`, and `AutonomyAction` has `Merge`. `IAutonomyPolicy.LevelFor` returns
@@ -215,7 +227,7 @@ and the labels are constants in code, so no file can turn them off.
 | `HarnessAutonomyPolicyTests` | `Ask` for each never-alone category, `docs` and `code` |
 | `DeliveryDecisionTests` | the decision with the delivery or not at all, the proposal time, no second decision while the pull request is open, the rewrite of a stale proposal, a delivery without a proposal and the rollback without a verdict |
 | `TaskPipelineTests` | the labels, the comment and the decision of a routine delivery and of a fired rule, a held workflow change of an issue task and of a file task, a renamed workflow, a workflow added by a fix round, the redacted patch, a hold comment that is refused or that needs unreadable secrets, the review run of the proposal and an invalid policy |
-| `MergeStateTests` and `MergeObserverTests` | the `remove_labels` action of a finished pull request, written once and for a merge and a close only |
+| `MergeStateTests` and `MergeObserverTests` | the `remove_labels` action of a finished pull request, written once and for a merge and a close only, and the verdict of a merge after a `/fix` command |
 | `PolicyFilesTests` | the routine category without a condition is refused |
 | `NamesTests` | the round trip and the spelling of `MergeRecommendationNames` |
 

@@ -41,6 +41,15 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
 
     public Func<Task>? BeforeListComments { get; set; }
 
+    // Registers an open pull request for the head and base, as if an earlier delivery had created it, so that publishing a
+    // draft for the same head and base updates it. Later numbers continue after it.
+    public void AddOpenPullRequest(int number, AgentBranch head, BranchName baseBranch, string body = "")
+    {
+        _open[(head.Value, baseBranch.Value)] = new OpenPullRequest(
+            new PullRequestRef(number, new Uri($"https://example.invalid/pr/{number}")), body);
+        _nextNumber = Math.Max(_nextNumber, number + 1);
+    }
+
     public void SetState(int number, PullRequestState state) => _states[number] = state;
 
     public void FailStateReadFor(int number, string message) => _failures[number] = message;

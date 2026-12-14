@@ -12,6 +12,12 @@ public interface IWorkspaceStore
     // Start.Source at its agent branch, origin removed, and must be at Start.Commit. The new git directory fetches the
     // base from the mirror as before, then the agent branch from the source git directory, and must hold Start.Commit.
     // The returned Workspace has BaseCommit Start.Commit, so the next commit's parent is Start.Commit.
+    // With request.PullRequest, the workspace folder is cloned from the mirror at refs/heads/<agent branch>, after the mirror
+    // fetch, origin removed. The new git directory fetches the base and the agent branch from the mirror. The branch tip
+    // must contain PullRequest.LastPushed and becomes the BaseCommit of the returned Workspace, so the next commit's parent
+    // is the tip. InvalidInputException "The branch <branch> does not exist on the remote." when the mirror has no such
+    // branch, and "The branch <branch> no longer holds the last pushed commit <sha>." when the tip does not contain it.
+    // Neither leaves a folder or a git directory behind.
     Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct);
 
     // Creates workspaces/<run> with the files of commit, cloned through file:// from the orchestrator git directory of

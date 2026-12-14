@@ -368,10 +368,18 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             : VerdictMergedAfterChanges;
         await connection.ExecuteAsync(new CommandDefinition(
             """
-            update decisions set verdict = @verdict, decided_at = now()
-            where task_id = @taskId and action = 'merge' and verdict is null
+            update decisions d
+            set decided_at = now(),
+                verdict = case
+                    when @verdict = @mergedAsIs and exists (
+                        select 1 from owner_commands c
+                        where c.task_id = d.task_id and c.command = 'fix' and c.applied_at > coalesce(d.proposed_at, '-infinity'))
+                    then @mergedAfterChanges
+                    else @verdict
+                end
+            where d.task_id = @taskId and d.action = 'merge' and d.verdict is null
             """,
-            new { taskId, verdict },
+            new { taskId, verdict, mergedAsIs = VerdictMergedAsIs, mergedAfterChanges = VerdictMergedAfterChanges },
             transaction,
             cancellationToken: ct));
         await InsertActionsAsync(connection, transaction, taskId, finished.Attempt, actions, ct);

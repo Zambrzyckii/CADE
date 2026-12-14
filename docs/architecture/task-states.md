@@ -117,7 +117,7 @@ today have a mover at this commit. `cade retry` calls `RetryAsync`, the issue po
 | `gated` to `needs_human` | yes, by `TaskPipeline` for a workflow change of a file task and for a policy file that is invalid at the gate |
 | `gated` to `delivering` | yes, by `TaskPipeline` through `ITaskQueue.DeliverAsync`, which also writes the delivery actions and the merge decision |
 | `needs_human` to `queued` | yes, by `cade retry` and by the issue poller through `ApplyCommandAsync` with a retry |
-| `delivered` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with a fix |
+| `delivered` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with a fix. The next attempt continues the open pull request, see [Task pipeline](task-pipeline.md#continuing-a-pull-request) |
 | `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` or `needs_human` to `closed` | yes, by `CloseAsync`, called by the issue poller |
 
 ### Task kinds

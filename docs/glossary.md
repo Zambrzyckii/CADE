@@ -9,12 +9,13 @@
 | Attempt | One claim of a task by a worker. The number only grows, and idempotency keys contain it |
 | CADE | Controlled Agent Development Engine. The self-hosted harness in this repository that runs Claude Code in Docker sandboxes and turns tasks into pull requests |
 | Check | One command of a project's `verifiers.json` or `architecture` list, with a name and a timeout. `cade-check <name>` runs it |
+| Continuation | An attempt that continues the open pull request of a task after the owner's `/fix`. It starts at the tip of the agent branch with the owner's commits, runs a fix run with sequence 1 whose id ends in `-fix-1`, compares against the merge base, pushes fast-forward only and writes no second decision |
 | Controller | The main Claude session that executes a plan and hands tasks to implementer and reviewer subagents |
 | Definition of Ready | The rules a task spec must meet, the same for a task file and an issue task. `TaskSpec.Problems` lists every broken rule and `TaskSpec.Parse` throws the first |
 | Dependency | A task that must be merged before another task may be claimed. The task file lists it in `## Depends on` |
 | Fencing token | The attempt number of a task. Every write by a worker must match it, so a worker whose lease was taken over cannot write |
 | Finding | One observation in a verdict, a text of at most 2000 characters and an optional file path. A verdict holds at most 50 |
-| Fix round | One fix run that follows a failed rung of the ladder. It continues from the head commit of the attempt and adds one commit on top. Its run id ends in `-fix-<n>` |
+| Fix round | One fix run that follows a failed rung of the ladder. It continues from the head commit of the attempt and adds one commit on top. Its run id ends in `-fix-<n>`, and on a continuation the first round is `-fix-2`, because `-fix-1` is the continuation itself |
 | Golden set | Past tasks with known success criteria, replayed to test harness changes |
 | Handoff | A file in which a run records its state for the next run or the reviewer |
 | Harness | Everything around the model that shapes its work. Prompts, skills, hooks, tools, verifiers, sandbox |

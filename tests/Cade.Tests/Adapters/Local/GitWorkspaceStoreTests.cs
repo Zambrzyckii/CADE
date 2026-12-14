@@ -463,7 +463,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         var next = CommitFile(continued, "b.txt", "two");
 
         await new GitWorkspaceGit(_layout).PushBranchAsync(
-            continued, next, new RemoteTarget(RemoteUrl.Parse(remote.Path), null), CancellationToken.None);
+            continued, next, new RemoteTarget(RemoteUrl.Parse(remote.Path), null), false, CancellationToken.None);
 
         using var repo = new Repository(remote.Path);
         Assert.Equal(next.Value, repo.Refs["refs/heads/agent/t1"].TargetIdentifier);
@@ -483,6 +483,90 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         var continued = await Continue(earlier, commit);
 
         Assert.Equal("committed", File.ReadAllText(Path.Combine(continued.Location.Value, "a.txt")));
+    }
+
+    private Task<Workspace> StartAtPullRequest(string lastPushed, RunId? run = null) =>
+        _store.CreateAsync(
+            TestStorage.RequestFor(_source.Path, run, pullRequest: new PullRequestStart(CommitId.Parse(lastPushed))),
+            CancellationToken.None);
+
+    [Fact]
+    public async Task Pull_request_start_begins_at_the_branch_tip()
+    {
+        var pushed = _source.CommitToBranch("agent/t1", "a.txt", "agent work", "Agent work");
+
+        var workspace = await StartAtPullRequest(pushed);
+
+        Assert.Equal(pushed, workspace.BaseCommit.Value);
+        Assert.Equal("agent/t1", workspace.Branch.Value);
+        Assert.Equal("agent work", File.ReadAllText(Path.Combine(workspace.Location.Value, "a.txt")));
+        using var repo = new Repository(workspace.Location.Value);
+        Assert.Equal("agent/t1", repo.Head.FriendlyName);
+        Assert.Equal(pushed, repo.Head.Tip.Sha);
+        Assert.Empty(repo.Network.Remotes);
+        using var gitDirectory = new Repository(_layout.GitDirFor(workspace.Location));
+        Assert.Equal(pushed, gitDirectory.Branches["agent/t1"].Tip.Sha);
+        Assert.NotNull(gitDirectory.Branches["main"]);
+    }
+
+    [Fact]
+    public async Task Owner_commits_on_the_branch_are_kept()
+    {
+        var pushed = _source.CommitToBranch("agent/t1", "a.txt", "agent work", "Agent work");
+        var owner = _source.CommitToBranch("agent/t1", "owner.txt", "owner work", "Owner work");
+
+        var workspace = await StartAtPullRequest(pushed);
+
+        Assert.Equal(owner, workspace.BaseCommit.Value);
+        Assert.Equal("owner work", File.ReadAllText(Path.Combine(workspace.Location.Value, "owner.txt")));
+        Assert.Equal("agent work", File.ReadAllText(Path.Combine(workspace.Location.Value, "a.txt")));
+        var next = CommitFile(workspace, "c.txt", "continued");
+        using var gitDirectory = new Repository(_layout.GitDirFor(workspace.Location));
+        Assert.Equal(owner, Assert.Single(gitDirectory.Lookup<Commit>(next.Value).Parents).Sha);
+        Assert.NotNull(gitDirectory.Lookup<Commit>(pushed));
+    }
+
+    [Fact]
+    public async Task Branch_without_the_last_pushed_commit_is_refused()
+    {
+        var pushed = _source.CommitToBranch("agent/t1", "a.txt", "agent work", "Agent work");
+        await StartAtPullRequest(pushed);
+        _source.CommitToBranch("agent/t1", "c.txt", "rewritten", "Rewritten branch", from: _source.BranchTip("main"));
+
+        var error = await Assert.ThrowsAsync<InvalidInputException>(() => StartAtPullRequest(pushed, NextRun));
+
+        Assert.Equal($"The branch agent/t1 no longer holds the last pushed commit {pushed}.", error.Message);
+        Assert.False(Directory.Exists(_layout.WorkspaceFor(NextRun)));
+        Assert.False(Directory.Exists(_layout.GitDirFor(WorkspaceLocation.Parse(_layout.WorkspaceFor(NextRun)))));
+    }
+
+    [Fact]
+    public async Task Last_pushed_commit_unknown_to_the_mirror_is_refused()
+    {
+        _source.CommitToBranch("agent/t1", "a.txt", "agent work", "Agent work");
+
+        var error = await Assert.ThrowsAsync<InvalidInputException>(() => StartAtPullRequest(new string('a', 40)));
+
+        Assert.Equal($"The branch agent/t1 no longer holds the last pushed commit {new string('a', 40)}.", error.Message);
+        Assert.False(Directory.Exists(_layout.WorkspaceFor(TestStorage.DefaultRun)));
+    }
+
+    [Fact]
+    public async Task Missing_branch_is_refused()
+    {
+        var error = await Assert.ThrowsAsync<InvalidInputException>(() => StartAtPullRequest(new string('a', 40)));
+
+        Assert.Equal("The branch agent/t1 does not exist on the remote.", error.Message);
+        Assert.False(Directory.Exists(_layout.WorkspaceFor(TestStorage.DefaultRun)));
+    }
+
+    [Fact]
+    public async Task Start_and_pull_request_together_is_a_bug()
+    {
+        var earlier = await CreateWorkspace();
+
+        Assert.Throws<ArgumentException>(() => TestStorage.RequestFor(
+            _source.Path, NextRun, new WorkspaceStart(earlier, earlier.BaseCommit), new PullRequestStart(earlier.BaseCommit)));
     }
 
     private sealed class FailingStream(Stream inner, int limit) : Stream

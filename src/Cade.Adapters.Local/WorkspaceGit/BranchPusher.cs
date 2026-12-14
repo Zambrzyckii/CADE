@@ -11,7 +11,8 @@ internal static class BranchPusher
 {
     private const string TargetName = "origin";
 
-    public static void Push(OwnedGitDirectory owned, Workspace workspace, CommitId commit, RemoteTarget target, CancellationToken ct)
+    public static void Push(
+        OwnedGitDirectory owned, Workspace workspace, CommitId commit, RemoteTarget target, bool fastForwardOnly, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var repo = owned.Repository;
@@ -21,7 +22,7 @@ internal static class BranchPusher
             throw new InvalidOperationException($"Branch '{workspace.Branch.Value}' is not at commit '{commit.Value}'.");
         }
 
-        var refspec = $"+{branchRef}:{branchRef}";
+        var refspec = $"{(fastForwardOnly ? "" : "+")}{branchRef}:{branchRef}";
         if (repo.Network.Remotes[TargetName] is not null)
         {
             repo.Network.Remotes.Remove(TargetName);
@@ -40,8 +41,14 @@ internal static class BranchPusher
             repo.Network.Push(remote, refspec, options);
             if (rejections.Count > 0)
             {
-                throw new PushRejectedException($"The remote rejected the push ({string.Join(", ", rejections)}).");
+                throw fastForwardOnly
+                    ? NotFastForward(workspace)
+                    : new PushRejectedException($"The remote rejected the push ({string.Join(", ", rejections)}).");
             }
+        }
+        catch (NonFastForwardException) when (fastForwardOnly)
+        {
+            throw NotFastForward(workspace);
         }
         catch (UserCancelledException) when (ct.IsCancellationRequested)
         {
@@ -53,6 +60,9 @@ internal static class BranchPusher
             repo.Network.Remotes.Remove(TargetName);
         }
     }
+
+    private static PushRejectedException NotFastForward(Workspace workspace) =>
+        new($"The remote refused a push of {workspace.Branch.Value} that is not a fast-forward.");
 
     private static CredentialsHandler? CredentialsFor(RemoteCredentials? credentials) =>
         credentials is null

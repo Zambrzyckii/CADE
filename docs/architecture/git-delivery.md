@@ -69,7 +69,9 @@ mirror lock of `MirrorLockedWorkspaceStore` covers it. `OwnedGitDirectory.Create
 `<DataRoot>/gitdirs/<runId>.git` (`StorageLayout.GitDirFor(location)`) with `Repository.Init(path, isBare: true)`. It adds
 a temporary remote with the URL `"file://" + mirrorPath`, fetches `+refs/heads/<base>:refs/heads/<base>` from it, removes
 the remote again and throws `InvalidOperationException` unless the git directory holds the base commit of the
-workspace. It also throws when the git directory already exists. The git directory lies outside the workspace, so the
+workspace. Removing the remote also drops the branches it fetched, so `OwnedGitDirectory` records every `refs/heads/*` it
+saw before the removal and creates them again afterwards. The git directory therefore keeps the base branch, which
+`IWorkspaceGit.MergeBase` reads. It also throws when the git directory already exists. The git directory lies outside the workspace, so the
 sandbox never mounts it, and its config is written by the orchestrator only.
 
 `StorageLayout.GitDirFor` and `StorageLayout.ArchiveFor` take a `WorkspaceLocation` and throw
@@ -276,6 +278,38 @@ scanner compares the base tree with the tree of the commit through `repo.Diff.Co
 of a renamed file is therefore found. The scan reads only objects of the git directory, so the agent's `.git` plays no
 part in it.
 
+### Continued pull requests
+
+`CreateAsync` with `WorkspaceRequest.PullRequest` makes the workspace of an owner's `/fix` on an open CADE pull request.
+`PullRequestStart` holds the commit CADE pushed last (`LastPushed`). A request with both `Start` and `PullRequest` throws
+`ArgumentException` when it is built, because a workspace has one starting point.
+
+1. The mirror is updated as for any run. It holds `refs/heads/agent/<task>` as GitHub has it now, including commits the
+   owner pushed to the branch after CADE's last push.
+2. `WorkspaceCloner.ClonePullRequest` opens the mirror and decides before it clones anything. When the mirror has no
+   such branch it throws `InvalidInputException` with `The branch <branch> does not exist on the remote.` When the branch
+   tip does not contain `LastPushed`, or the mirror does not know that commit at all, it throws `InvalidInputException`
+   with `The branch <branch> no longer holds the last pushed commit <sha>.` Neither refusal leaves a folder or a git
+   directory behind, and neither falls back to a workspace at the base branch. A tip that contains `LastPushed` means the
+   owner added commits and nobody rewrote the branch.
+3. The mirror is cloned on the agent branch through `"file://" + mirrorPath`, origin is removed, and the tip of the clone
+   must equal the tip that was checked. The clone keeps the owner's commits.
+4. `OwnedGitDirectory.Create` fetches the base branch and then `+refs/heads/<branch>:refs/heads/<branch>`, both from
+   the mirror, so the git directory holds the whole history of the branch.
+
+The returned `Workspace` has the branch tip as its `BaseCommit`, so the next commit has the tip as its only parent. A
+fast-forward push of that commit cannot lose a commit the owner made before the run started. See
+[Push](#push) for the commit the owner makes while the run is going.
+
+`IWorkspaceGit.MergeBase(workspace, baseBranch)` is the commit where the agent branch left the base branch. The ladder
+and the reviewer compare against it, and so does the pull request body, because it is the diff GitHub shows the owner.
+`CommitComparer.MergeBase` reads `refs/heads/<agent branch>` and `refs/heads/<base>` of the orchestrator git directory
+and uses `ObjectDatabase.FindMergeBase`. It throws `InvalidOperationException` with `The branch <branch> has no merge
+base with <base>.` when the histories are unrelated. After the owner merged the base branch into the pull request
+branch, the merge base is the base branch commit that was merged. `IWorkspaceGit.IsAncestor(workspace, ancestor,
+descendant)` answers whether one commit lies in the history of another. The verifying step uses it to check that the
+commit under test still holds `LastPushed`.
+
 ### Change sets
 
 `GitWorkspaceGit.Compare(workspace, from, to)` returns the changes between two commits as a `ChangeSet`, and
@@ -307,10 +341,10 @@ git directory. Otherwise it returns the content decoded as UTF-8.
 
 ### Push
 
-`GitWorkspaceGit.PushBranchAsync(workspace, commit, target, ct)` publishes the agent branch from the orchestrator's git
-directory. `RemoteTarget` holds a `RemoteUrl` and optional `RemoteCredentials`, a user name and a `Secret`. The
+`GitWorkspaceGit.PushBranchAsync(workspace, commit, target, fastForwardOnly, ct)` publishes the agent branch from the
+orchestrator's git directory. `RemoteTarget` holds a `RemoteUrl` and optional `RemoteCredentials`, a user name and a `Secret`. The
 `ToString` of the credentials shows the key name and never the value. `PushBranchHandler` gets the target from
-`IRepositoryHost.PushTarget` and the commit from the payload of the action. `BranchPusher.Push(owned, workspace, commit, target, ct)`
+`IRepositoryHost.PushTarget` and the commit from the payload of the action. `BranchPusher.Push(owned, workspace, commit, target, fastForwardOnly, ct)`
 does the work.
 
 1. `OwnedGitDirectory.OpenBare(workspace)` opens the git directory only. The workspace folder does not have to exist,
@@ -323,7 +357,11 @@ does the work.
    `+refs/heads/<branch>:refs/heads/<branch>` is pushed with the leading `+`, so the push is forced. Forcing is safe
    because the branch belongs to the agent, and a rerun of a task replaces its earlier commit. The credentials handler
    returns the user name and the value of the password. Without credentials there is no handler, which is enough for a
-   local remote.
+   local remote. With `fastForwardOnly` the refspec has no `+`, so the remote refuses to move the branch to a commit that
+   does not contain its current tip. A `NonFastForwardException` of LibGit2Sharp and a rejection reported through
+   `OnPushStatusError` both become `PushRejectedException` with `The remote refused a push of <branch> that is not a
+   fast-forward.` Only a continued pull request pushes this way, because its branch holds the owner's commits and a
+   forced push would delete the ones that arrived after the run started.
 4. libgit2 reports a ref the remote refused only through `PushOptions.OnPushStatusError`, and `Push` itself returns
    normally. The pusher collects each reference with its message and throws `PushRejectedException` naming them
    when any arrived.
@@ -529,6 +567,10 @@ and forces the branch again.
 | `PushBranchAsync` gets a commit that the branch of the git directory does not point at | it throws `InvalidOperationException` and pushes nothing |
 | A workspace location is not a direct child of `<DataRoot>/workspaces/` | `GitDirFor` and `ArchiveFor` throw `UntrustedWorkspaceException`, so a commit, scan, push, `Release` or archive never touches another folder |
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `PushBranchAsync` throws `PushRejectedException` naming the reference and the message |
+| A fast-forward push meets a remote branch that gained a commit after the workspace was made | `PushBranchAsync` throws `PushRejectedException` with `The remote refused a push of <branch> that is not a fast-forward.` and the remote branch is unchanged. `PushBranchHandler` turns it into `OutboxRefusedException`, so the action fails at once and the task goes to `needs_human` |
+| `/fix` runs on a pull request whose branch is gone from the mirror | `CreateAsync` throws `InvalidInputException` `The branch <branch> does not exist on the remote.` and the task goes to `needs_human` with that text |
+| `/fix` runs on a branch that no longer holds the last pushed commit | `CreateAsync` throws `InvalidInputException` `The branch <branch> no longer holds the last pushed commit <sha>.` and the task goes to `needs_human` with that text |
+| The agent branch and the base branch share no history | `MergeBase` throws `InvalidOperationException` and the attempt ends in `needs_human` as an orchestrator error |
 | An open pull request with the head and the base already exists | `PullRequestPublisher` leaves it open and replaces its body when the body differs. No second pull request is created |
 | A branch is not `agent/` followed by a task id | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push. The refspec of the push cannot carry a second ref |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the git directory and sets the remote URL itself |
@@ -598,6 +640,19 @@ the "everything else" category of [Testing](testing.md).
 | `Commit_in_a_continued_workspace_has_the_earlier_commit_as_parent` | the new commit has exactly the earlier commit as its parent |
 | `Push_of_a_continued_workspace_carries_both_commits` | the remote branch is the new commit, its parent is the earlier commit and that one's parent is the base |
 | `Continued_workspace_needs_only_the_earlier_git_directory` | creation succeeds after the earlier workspace folder was discarded |
+| `Pull_request_start_begins_at_the_branch_tip` | the files, `HEAD`, `BaseCommit` and the branch of the git directory are those of the branch tip, there is no remote and the base branch is in the git directory |
+| `Owner_commits_on_the_branch_are_kept` | with the owner's commit on the branch the workspace starts at it, holds both files, and the next commit has it as its parent |
+| `Branch_without_the_last_pushed_commit_is_refused` | a branch moved off the base gives `InvalidInputException` with the commit and leaves no folder and no git directory |
+| `Last_pushed_commit_unknown_to_the_mirror_is_refused` | a commit the mirror does not have gives the same refusal |
+| `Missing_branch_is_refused` | a branch the remote does not have gives `InvalidInputException` and leaves no folder |
+| `Start_and_pull_request_together_is_a_bug` | a request with both starting points throws `ArgumentException` |
+| `Merge_base_is_where_the_branch_left_the_base` | with the base branch moved on, the merge base is the commit the branch left |
+| `Merge_base_follows_a_merge_of_the_base_into_the_branch` | after a merge of the base branch into the branch, the merge base is the merged base commit |
+| `Merge_base_of_unrelated_histories_is_refused` | `InvalidOperationException` with the two branch names |
+| `Ancestor_is_found_on_the_history_of_the_descendant` | a commit is an ancestor of itself and of its child, and not the other way round |
+| `Fast_forward_push_moves_the_branch` | a commit on top of the remote tip is pushed without `+` |
+| `Fast_forward_push_refuses_to_overwrite_a_newer_remote_commit` | the remote branch holds a commit the workspace does not have, the push throws `PushRejectedException` and the remote stays at that commit |
+| `Force_push_still_replaces_the_branch` | without `fastForwardOnly` the same push replaces the remote branch |
 | `Create_makes_an_orchestrator_git_directory_outside_the_workspace` | `<DataRoot>/gitdirs/<runId>.git` is a bare repository that holds the base commit |
 | `Retain_archives_the_workspace_and_removes_the_folder` | the tar is `<DataRoot>/kept/<runId>.tar`, holds `README.md` and `.git/HEAD`, and the folder is gone |
 | `Archive_stores_symlinks_without_following_them` | a link to `/etc/hostname` is a symbolic link entry |

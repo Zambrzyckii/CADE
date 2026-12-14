@@ -23,6 +23,19 @@ public sealed class VerifyingStep(
 
         var project = harness.ReadVerification(repository);
         var sidecars = harness.ReadSidecars(repository);
+        ChangeSet? agentChanges = null;
+        if (attempt.Continues is { } continued)
+        {
+            if (!git.IsAncestor(workspace, continued.LastPushed, commit))
+            {
+                return TaskStepResult.To(
+                    TaskState.NeedsHuman,
+                    $"the branch no longer holds the last pushed commit {continued.LastPushed.Value}, the run ended at {commit.Value}");
+            }
+
+            agentChanges = git.Compare(workspace, attempt.StartCommit, commit);
+        }
+
         var changes = git.Compare(workspace, attempt.BaseCommit, commit);
         var pending = project.Specification?.PendingFile;
         var pendingAtBase = pending is null ? null : git.ReadFile(workspace, attempt.BaseCommit, pending);
@@ -30,7 +43,8 @@ public sealed class VerifyingStep(
 
         attempt.Verifications++;
         var run = await verifiers.RunAsync(new VerifierRunRequest(task, workspace, commit, project, sidecars, attempt.Verifications), ct);
-        var report = ladder.Evaluate(run.Run, new LadderEvidence(task, project, changes, run.Checks, pendingAtBase, pendingAtHead))
+        var evidence = new LadderEvidence(task, project, changes, run.Checks, pendingAtBase, pendingAtHead) { AgentChanges = agentChanges };
+        var report = ladder.Evaluate(run.Run, evidence)
             .Redacted(SecretRedaction.For(secrets, SecretRedaction.WithheldReason));
         await results.SaveVerificationAsync(head.Record.Identity.Run, report, ct);
 

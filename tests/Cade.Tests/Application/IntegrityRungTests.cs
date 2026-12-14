@@ -126,4 +126,26 @@ public sealed class IntegrityRungTests
             result.Fired);
         Assert.Equal("rules fired: " + string.Join(", ", result.Fired), result.Summary);
     }
+
+    [Fact]
+    public void Continuation_judges_only_what_the_agent_changed()
+    {
+        var owner = Change("tests/OldTests.cs", ChangeKind.Deleted);
+        var agent = Change("src/Orders.cs", added: ["x"]);
+
+        var result = _rung.Evaluate(Evidence(Project, [owner, agent], agentChanges: [agent]));
+
+        Assert.Equal(new RungResult("Integrity", RungStatus.Passed, "no rule fired", null, []), result);
+    }
+
+    [Fact]
+    public void Continuation_still_fires_for_what_the_agent_deleted()
+    {
+        var owner = Change("src/Orders.cs", added: ["x"]);
+        var agent = Change("tests/OldTests.cs", ChangeKind.Deleted);
+
+        var result = _rung.Evaluate(Evidence(Project, [owner, agent], agentChanges: [agent]));
+
+        Assert.Equal(["deleted-test-file (tests/OldTests.cs)"], result.Fired);
+    }
 }

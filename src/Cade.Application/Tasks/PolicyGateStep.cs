@@ -7,24 +7,32 @@ using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Verification;
 using Cade.Domain.Errors;
+using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks;
 
-public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, ISecretStore secrets) : ITaskStep
+public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, ISecretStore secrets, ITaskQueue queue) : ITaskStep
 {
     private const string HoldPurpose = "workflow-hold";
 
     public TaskState Handles => TaskState.Gated;
 
-    public Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+    public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
         var changes = attempt.Changes ?? throw Missing("verified change set");
         var report = attempt.Verification ?? throw Missing("verification report");
         var verdict = attempt.Verdict ?? throw Missing("review verdict");
         var reviewRun = attempt.ReviewRun ?? throw Missing("review run");
         var task = attempt.Task;
+
+        if (attempt.Continues is { } continued
+            && await queue.MergeStateOfAsync(task.Id, ct) is { } current and not PullRequestStatus.Open)
+        {
+            var finished = current == PullRequestStatus.Merged ? "merged" : "closed";
+            return TaskStepResult.To(TaskState.NeedsHuman, $"pull request #{continued.Number} was {finished} while CADE worked on it");
+        }
 
         GateResult gate;
         try
@@ -35,22 +43,22 @@ public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, I
         }
         catch (InvalidInputException error)
         {
-            return Task.FromResult(TaskStepResult.To(TaskState.NeedsHuman, $"orchestrator error before the policy gate: {error.Message}"));
+            return TaskStepResult.To(TaskState.NeedsHuman, $"orchestrator error before the policy gate: {error.Message}");
         }
 
         attempt.Gate = gate;
         if (gate.Holds)
         {
-            return Task.FromResult(Held(task, gate));
+            return Held(task, gate);
         }
 
         var level = autonomy.LevelFor(task.Repository, AutonomyAction.Merge, gate.Category);
-        attempt.Proposal = new MergeProposal(gate.Category, verdict.Recommendation, reviewRun);
+        attempt.Proposal = attempt.Continues is null ? new MergeProposal(gate.Category, verdict.Recommendation, reviewRun) : null;
         var fired = gate.Routine
             ? "no rule fired"
             : string.Create(CultureInfo.InvariantCulture, $"{gate.Fired.Count} rules fired");
         attempt.Notes.Add(StepNote.Trusted("Policy gate", $"{gate.Category}, {fired}, level {level}"));
-        return Task.FromResult(TaskStepResult.To(TaskState.Delivering));
+        return TaskStepResult.To(TaskState.Delivering);
     }
 
     private TaskStepResult Held(QueuedTask task, GateResult gate)

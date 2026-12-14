@@ -305,7 +305,7 @@ public sealed class GitWorkspaceGitTests : IDisposable
         using var remote = TempRepo.Create(bare: true);
         var commit = CommitFile("a.txt", "a");
 
-        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), CancellationToken.None);
+        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), false, CancellationToken.None);
 
         Assert.Equal(commit.Value, RemoteBranchSha(remote.Path));
     }
@@ -317,7 +317,7 @@ public sealed class GitWorkspaceGitTests : IDisposable
         CommitFile("a.txt", "a");
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _git.PushBranchAsync(_workspace, _workspace.BaseCommit, Target(remote.Path), CancellationToken.None));
+            () => _git.PushBranchAsync(_workspace, _workspace.BaseCommit, Target(remote.Path), false, CancellationToken.None));
 
         using var remoteRepo = new Repository(remote.Path);
         Assert.Empty(remoteRepo.Refs);
@@ -329,8 +329,8 @@ public sealed class GitWorkspaceGitTests : IDisposable
         using var remote = TempRepo.Create(bare: true);
         var commit = CommitFile("a.txt", "a");
 
-        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), CancellationToken.None);
-        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), CancellationToken.None);
+        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), false, CancellationToken.None);
+        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), false, CancellationToken.None);
 
         Assert.Equal(commit.Value, RemoteBranchSha(remote.Path));
     }
@@ -342,7 +342,7 @@ public sealed class GitWorkspaceGitTests : IDisposable
         var commit = CommitFile("a.txt", "a");
         new GitWorkspaceStore(_layout).Discard(_workspace);
 
-        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), CancellationToken.None);
+        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), false, CancellationToken.None);
 
         Assert.False(Directory.Exists(_workspace.Location.Value));
         Assert.Equal(commit.Value, RemoteBranchSha(remote.Path));
@@ -358,7 +358,7 @@ public sealed class GitWorkspaceGitTests : IDisposable
         File.WriteAllText(lockFile, "");
 
         await Assert.ThrowsAsync<PushRejectedException>(
-            () => _git.PushBranchAsync(_workspace, commit, Target(remote.Path), CancellationToken.None));
+            () => _git.PushBranchAsync(_workspace, commit, Target(remote.Path), false, CancellationToken.None));
     }
 
     [Fact]
@@ -373,7 +373,7 @@ public sealed class GitWorkspaceGitTests : IDisposable
 
         var commit = CommitFile("a.txt", "a");
 
-        await _git.PushBranchAsync(_workspace, commit, Target(real.Path), CancellationToken.None);
+        await _git.PushBranchAsync(_workspace, commit, Target(real.Path), false, CancellationToken.None);
 
         Assert.Equal(commit.Value, RemoteBranchSha(real.Path));
         using var decoyRepo = new Repository(decoy.Path);
@@ -389,7 +389,7 @@ public sealed class GitWorkspaceGitTests : IDisposable
         await cancellation.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => _git.PushBranchAsync(_workspace, commit, Target(remote.Path), cancellation.Token));
+            () => _git.PushBranchAsync(_workspace, commit, Target(remote.Path), false, cancellation.Token));
 
         using var remoteRepo = new Repository(remote.Path);
         Assert.Null(remoteRepo.Branches["agent/t1"]);
@@ -403,6 +403,117 @@ public sealed class GitWorkspaceGitTests : IDisposable
         var outside = new Workspace(WorkspaceLocation.Parse(Path.Combine(_data.Path, "elsewhere", "x")), _workspace.Branch, _workspace.BaseCommit);
 
         await Assert.ThrowsAsync<UntrustedWorkspaceException>(
-            () => _git.PushBranchAsync(outside, commit, Target(remote.Path), CancellationToken.None));
+            () => _git.PushBranchAsync(outside, commit, Target(remote.Path), false, CancellationToken.None));
+    }
+
+    private static Commit AddCommit(Repository repo, string message, params Commit[] parents) =>
+        repo.ObjectDatabase.CreateCommit(Identity, Identity, message, parents[0].Tree, parents, false);
+
+    private string PushOwnerCommitToRemote(string remotePath)
+    {
+        var owner = _source.CommitToBranch("agent/t1", "owner.txt", "owner", "Owner work", from: _workspace.BaseCommit.Value);
+        using var source = new Repository(_source.Path);
+        source.Network.Push(source.Network.Remotes.Add("target", remotePath), "refs/heads/agent/t1:refs/heads/agent/t1");
+        return owner;
+    }
+
+    [Fact]
+    public void Merge_base_is_where_the_branch_left_the_base()
+    {
+        var commit = CommitFile("a.txt", "a");
+        using (var repo = OpenGitDirectory())
+        {
+            var moved = AddCommit(repo, "Main moved on", repo.Lookup<Commit>(_workspace.BaseCommit.Value));
+            repo.Refs.UpdateTarget(repo.Refs["refs/heads/main"], moved.Id);
+        }
+
+        Assert.Equal(_workspace.BaseCommit, _git.MergeBase(_workspace, BranchName.Parse("main")));
+        Assert.NotEqual(commit, _git.MergeBase(_workspace, BranchName.Parse("main")));
+    }
+
+    [Fact]
+    public void Merge_base_follows_a_merge_of_the_base_into_the_branch()
+    {
+        var commit = CommitFile("a.txt", "a");
+        string moved;
+        using (var repo = OpenGitDirectory())
+        {
+            var main = AddCommit(repo, "Main moved on", repo.Lookup<Commit>(_workspace.BaseCommit.Value));
+            repo.Refs.UpdateTarget(repo.Refs["refs/heads/main"], main.Id);
+            var merge = AddCommit(repo, "Merge main", repo.Lookup<Commit>(commit.Value), main);
+            repo.Refs.UpdateTarget(repo.Refs["refs/heads/agent/t1"], merge.Id);
+            moved = main.Sha;
+        }
+
+        Assert.Equal(moved, _git.MergeBase(_workspace, BranchName.Parse("main")).Value);
+    }
+
+    [Fact]
+    public void Merge_base_of_unrelated_histories_is_refused()
+    {
+        CommitFile("a.txt", "a");
+        using (var repo = OpenGitDirectory())
+        {
+            var orphan = repo.ObjectDatabase.CreateCommit(
+                Identity, Identity, "Unrelated", repo.ObjectDatabase.CreateTree(new TreeDefinition()), [], false);
+            repo.Refs.UpdateTarget(repo.Refs["refs/heads/main"], orphan.Id);
+        }
+
+        var error = Assert.Throws<InvalidOperationException>(() => _git.MergeBase(_workspace, BranchName.Parse("main")));
+
+        Assert.Equal("The branch agent/t1 has no merge base with main.", error.Message);
+    }
+
+    [Fact]
+    public void Ancestor_is_found_on_the_history_of_the_descendant()
+    {
+        var commit = CommitFile("a.txt", "a");
+
+        Assert.True(_git.IsAncestor(_workspace, _workspace.BaseCommit, commit));
+        Assert.True(_git.IsAncestor(_workspace, commit, commit));
+        Assert.False(_git.IsAncestor(_workspace, commit, _workspace.BaseCommit));
+    }
+
+    [Fact]
+    public async Task Fast_forward_push_moves_the_branch()
+    {
+        using var remote = TempRepo.Create(bare: true);
+        _source.CreateBranch("agent/t1");
+        using (var source = new Repository(_source.Path))
+        {
+            source.Network.Push(source.Network.Remotes.Add("target", remote.Path), "refs/heads/agent/t1:refs/heads/agent/t1");
+        }
+
+        var commit = CommitFile("c.txt", "c");
+
+        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), true, CancellationToken.None);
+
+        Assert.Equal(commit.Value, RemoteBranchSha(remote.Path));
+    }
+
+    [Fact]
+    public async Task Fast_forward_push_refuses_to_overwrite_a_newer_remote_commit()
+    {
+        using var remote = TempRepo.Create(bare: true);
+        var owner = PushOwnerCommitToRemote(remote.Path);
+        var commit = CommitFile("a.txt", "a");
+
+        var error = await Assert.ThrowsAsync<PushRejectedException>(
+            () => _git.PushBranchAsync(_workspace, commit, Target(remote.Path), true, CancellationToken.None));
+
+        Assert.Equal("The remote refused a push of agent/t1 that is not a fast-forward.", error.Message);
+        Assert.Equal(owner, RemoteBranchSha(remote.Path));
+    }
+
+    [Fact]
+    public async Task Force_push_still_replaces_the_branch()
+    {
+        using var remote = TempRepo.Create(bare: true);
+        PushOwnerCommitToRemote(remote.Path);
+        var commit = CommitFile("a.txt", "a");
+
+        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), false, CancellationToken.None);
+
+        Assert.Equal(commit.Value, RemoteBranchSha(remote.Path));
     }
 }

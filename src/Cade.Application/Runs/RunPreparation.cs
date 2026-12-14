@@ -29,14 +29,24 @@ public sealed class RunPreparation(
 
     private string Render(RunRequest request, ProjectInstructions instructions, SecretSet loaded)
     {
+        if (request.Continue is not null && request.Kind != RunKind.Fix)
+        {
+            throw new InvalidOperationException($"A {request.Kind} run request cannot continue a pull request, only a Fix request can.");
+        }
+
         var template = harness.ReadPromptTemplate(request.Kind);
         var task = new TaskPrompt(request.Repository, AgentBranch.For(request.Task.Id), instructions, request.Task);
         IPromptValues values = request.Kind switch
         {
             RunKind.Implement => task,
-            RunKind.Fix => request.Fix is { } fix
-                ? new FixPrompt(task, loaded.Redact(fix.Failure), Redacted(loaded, fix.Handoff))
-                : throw MissingInput(request.Kind, nameof(RunRequest.Fix)),
+            RunKind.Fix => (request.Fix, request.Continue) switch
+            {
+                ({ } fix, null) => new FixPrompt(task, loaded.Redact(fix.Failure), Redacted(loaded, fix.Handoff)),
+                (null, { } continued) => new FixPrompt(
+                    task, loaded.Redact(continued.Brief) + "\n\n" + QuestionOffer.Paragraph, FixPrompt.NoHandoff),
+                (null, null) => throw MissingInput(request.Kind, nameof(RunRequest.Fix)),
+                _ => throw new InvalidOperationException("A Fix run request carries either Fix or Continue, never both."),
+            },
             RunKind.Review => request.Review is { } review
                 ? new ReviewPrompt(request.Task, harness.ReadReviewSkill(request.Repository), review.Diff, Redacted(loaded, review.Handoff))
                 : throw MissingInput(request.Kind, nameof(RunRequest.Review)),

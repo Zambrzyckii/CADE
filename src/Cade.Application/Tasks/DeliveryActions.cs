@@ -29,7 +29,8 @@ public static class DeliveryActions
         [
             new NewOutboxAction(
                 OutboxActionType.PushBranch,
-                new PushBranchPayload(repository, workspace.Location, workspace.Branch, workspace.BaseCommit, commit)),
+                new PushBranchPayload(
+                    repository, workspace.Location, workspace.Branch, workspace.BaseCommit, commit, attempt.Continues is not null)),
             new NewOutboxAction(
                 OutboxActionType.OpenPullRequest,
                 new OpenPullRequestPayload(

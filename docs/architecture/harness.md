@@ -152,14 +152,17 @@ its values must agree, see [Agent run](agent-run.md#prompt).
 | `review.md` | `Review` | `task`, `review_skill`, `diff`, `handoff` | `ReviewPrompt` |
 
 `task.md` and `fix.md` tell the agent to run `/harness/bin/cade-check` and to write `/handoff/handoff.md` before it
-finishes. `fix.md` also shows the failure and the handoff of the earlier run. When the earlier run wrote no handoff, the
-value is `FixPrompt.NoHandoff`.
+finishes. `fix.md` also shows the failure and the handoff of the earlier run. The `failure` value is a failed check, the reasons of
+the reviewer or, on a continuation, the request of the owner on an open pull request. When the earlier run wrote no
+handoff, the value is `FixPrompt.NoHandoff`.
 
 Only `task.md` offers the question file. Its last paragraph tells the agent to write the question to
 `/handoff/question.md`, leave the workspace unchanged and stop when the task leaves a choice open that only the owner can
-make, and not to ask about anything it can decide itself. It is one paragraph with no placeholder. `fix.md` and
-`review.md` do not mention the file, because a fix run or a review run never waits for an answer, see
-[Task pipeline](task-pipeline.md#questions).
+make, and not to ask about anything it can decide itself. It is one paragraph with no placeholder, and its text is
+`QuestionOffer.Paragraph` in code. A continuation of an open pull request is a fix run that may wait for an answer, so
+`RunPreparation` appends the same paragraph to the `failure` value of a continuation, and a test keeps it equal to the text
+of `task.md`. `fix.md` itself and `review.md` do not mention the file, because a ladder fix round or a review run never
+waits for an answer, see [Task pipeline](task-pipeline.md#questions).
 
 ### Templates
 

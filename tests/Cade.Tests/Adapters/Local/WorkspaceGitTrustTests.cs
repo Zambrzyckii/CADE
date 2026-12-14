@@ -77,7 +77,7 @@ public sealed class WorkspaceGitTrustTests : IDisposable
             "token",
             _git.FindSecret(_workspace, commit, [new SecretNeedle("token", "test-claude-token")])?.Label);
         await _git.PushBranchAsync(
-            _workspace, commit, new RemoteTarget(RemoteUrl.Parse(_remote.Path), null), CancellationToken.None);
+            _workspace, commit, new RemoteTarget(RemoteUrl.Parse(_remote.Path), null), false, CancellationToken.None);
 
         using var remote = new Repository(_remote.Path);
         Assert.Equal(commit.Value, remote.Refs["refs/heads/agent/t1"].TargetIdentifier);

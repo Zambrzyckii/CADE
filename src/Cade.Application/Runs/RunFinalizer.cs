@@ -34,7 +34,7 @@ public sealed class RunFinalizer(
             record = record with { Result = record.Result with { Errors = [.. record.Result.Errors, error] } };
         }
 
-        return new RunReport(outcome, record, location, run.Workspace, run.Commit, retained);
+        return new RunReport(outcome, record, location, run.Workspace, run.Commit, retained) { WorkspaceRefusal = context.WorkspaceRefusal };
     }
 
     private RetainedWorkspace? Settle(Run run, RunOutcome outcome)
