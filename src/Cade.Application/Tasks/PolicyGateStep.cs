@@ -5,7 +5,9 @@ using Cade.Application.Outbox;
 using Cade.Application.Policy;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
+using Cade.Application.Verification;
 using Cade.Domain.Errors;
+using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks;
@@ -73,10 +75,28 @@ public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, I
                     HoldPurpose),
                 new NewOutboxAction(
                     OutboxActionType.PostComment,
-                    new PostCommentPayload(task.Repository, target, WorkflowHoldComment.For(held)),
+                    new PostCommentPayload(task.Repository, target, HoldComment(held)),
                     HoldPurpose),
             ],
         };
+    }
+
+    // The comment is checked as PostCommentHandler will check it, so a patch that holds the CADE marker or a secret never
+    // leaves the task waiting without a comment.
+    private string HoldComment(FileChange[] held)
+    {
+        var comment = WorkflowHoldComment.For(held);
+        SecretSet loaded;
+        try
+        {
+            loaded = secrets.Load();
+        }
+        catch (Exception)
+        {
+            return WorkflowHoldComment.Withheld("the secrets could not be loaded");
+        }
+
+        return CommentRules.Check(comment, loaded) is { } refusal ? WorkflowHoldComment.Withheld(refusal.Reason) : comment;
     }
 
     private static InvalidOperationException Missing(string fact) =>

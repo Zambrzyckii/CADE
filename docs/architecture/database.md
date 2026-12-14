@@ -248,7 +248,7 @@ The owner's decisions, kept so that CADE's proposal can be compared with what th
 | `id`, `task_id` | The key and the task |
 | `action` | `merge`, `approve_split`, `file_finding` or `set_priority` |
 | `category` | The class of change the decision is about |
-| `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal, `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. `proposal` and `proposed_at` are set together |
+| `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal, `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery leaves it while the pull request is open and rewrites it when no pull request is open. `proposal` and `proposed_at` are set together |
 | `verdict`, `decided_at` | The owner's result, `merged_as_is`, `merged_after_changes` or `closed`, and when. Set together. A verdict never comes before its proposal. The merge observer sets both on every `merge` decision of a task without a verdict, when the pull request of the task is merged or closed |
 | `outcome`, `outcome_at`, `outcome_reason` | What happened to the merged change later, `reverted` or `edited_after_merge`. A later stage fills them |
 | `created_at` | Row time, set by the database |

@@ -123,17 +123,50 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
         Assert.True(await Scalar<bool>("select proposed_at < now() - interval '59 minutes' from decisions"));
     }
 
+    private const string OpenDecision =
+        "insert into decisions (task_id, action, category, proposal, proposal_run_id, proposed_at) "
+        + "values (@_taskId, 'merge', 'code', 'needs_owner', 'old-run', now() - interval '1 day')";
+
+    private async Task InsertOldRunAndDecisionAsync()
+    {
+        await Execute(
+            """
+            insert into runs (id, task_id, attempt, kind, base_branch, repo_commit, repo_dirty, harness_tree, harness_dirty,
+                claude_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path, result)
+            values ('old-run', @_taskId, 1, 'review', 'main', 'a1', false, 'h1', false, '2.1.340', 'm', 'i', 'docker', 0,
+                now(), 0, 'reviewed', 'p', '{ "recordedAt": "2026-12-11T09:30:00Z" }'::jsonb)
+            """,
+            new { _taskId });
+        await Execute(OpenDecision, new { _taskId });
+    }
+
     [Fact]
     public async Task Second_delivery_of_a_pull_request_writes_no_second_decision()
     {
-        await Execute(
-            "insert into decisions (task_id, action, category, proposal, proposed_at) values (@_taskId, 'merge', 'code', 'needs_owner', now() - interval '1 day')",
-            new { _taskId });
+        await InsertOldRunAndDecisionAsync();
+        await Execute("update tasks set merge_state = 'open' where id = @_taskId", new { _taskId });
 
         await _queue.DeliverAsync(Lease(), Proposal(), Actions(), Ct);
 
         Assert.Equal(1, await Count("decisions"));
-        Assert.Equal("code", await Scalar<string>("select category from decisions"));
+        Assert.Equal("code,needs_owner,old-run", await Scalar<string>("select category || ',' || proposal || ',' || proposal_run_id from decisions"));
+        Assert.Equal("delivering", await Scalar<string>("select status from tasks"));
+        Assert.Equal(2, await Count("outbox_actions"));
+    }
+
+    [Fact]
+    public async Task Delivery_after_a_failed_one_replaces_the_open_proposal()
+    {
+        await InsertOldRunAndDecisionAsync();
+
+        await _queue.DeliverAsync(Lease(), Proposal(), Actions(), Ct);
+
+        Assert.Equal(1, await Count("decisions"));
+        Assert.Equal(
+            "docs,merge_as_is," + ReviewRun.Value,
+            await Scalar<string>("select category || ',' || proposal || ',' || proposal_run_id from decisions"));
+        Assert.True(await Scalar<bool>("select proposed_at = '2026-12-12T09:30:00Z'::timestamptz from decisions"));
+        Assert.Null(await Scalar<string>("select verdict from decisions"));
         Assert.Equal("delivering", await Scalar<string>("select status from tasks"));
         Assert.Equal(2, await Count("outbox_actions"));
     }

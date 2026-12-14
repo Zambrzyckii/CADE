@@ -333,7 +333,6 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     public async Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(
         long taskId, PullRequestState state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
     {
-
         if (state.Status == PullRequestStatus.Open)
         {
             return [];
@@ -598,38 +597,53 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         }
     }
 
-    // One merge decision per pull request, so a task with a decision that has no verdict yet gets no second row. The
-    // proposal time is the time the review run recorded its verdict, read here and not taken from the delivery.
+    // One merge decision per task. While the pull request is open the first proposal stands, because the owner's verdict
+    // will compare it with that pull request. When the task has an open decision and no open pull request, an earlier
+    // delivery failed before the pull request existed, so the row is rewritten with this attempt's proposal. The proposal
+    // time is the time the review run recorded its verdict, read here and not taken from the delivery.
     private static async Task InsertProposalAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, long taskId, MergeProposal proposal, CancellationToken ct)
     {
-        var open = await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
-            """select exists (select 1 from decisions where task_id = @taskId and action = 'merge' and verdict is null)""",
+        var state = await connection.QuerySingleAsync<ProposalState>(new CommandDefinition(
+            """
+            select exists (select 1 from decisions where task_id = @taskId and action = 'merge' and verdict is null) as HasOpenDecision,
+                   coalesce((select merge_state = 'open' from tasks where id = @taskId), false) as PullRequestOpen
+            """,
             new { taskId },
             transaction,
             cancellationToken: ct));
-        if (open)
+        if (state is { HasOpenDecision: true, PullRequestOpen: true })
         {
             return;
         }
 
-        var inserted = await connection.ExecuteAsync(new CommandDefinition(
-            """
-            insert into decisions (task_id, action, category, proposal, proposal_run_id, proposed_at)
-            select @taskId, 'merge', @category, @recommendation, run.id, (run.result->>'recordedAt')::timestamptz
-            from runs run
-            where run.id = @run and run.result->>'recordedAt' is not null
-            """,
-            new
-            {
-                taskId,
-                category = proposal.Category,
-                recommendation = MergeRecommendationNames.ToDb(proposal.Recommendation),
-                run = proposal.ReviewRun.Value,
-            },
+        var parameters = new
+        {
+            taskId,
+            category = proposal.Category,
+            recommendation = MergeRecommendationNames.ToDb(proposal.Recommendation),
+            run = proposal.ReviewRun.Value,
+        };
+        var written = await connection.ExecuteAsync(new CommandDefinition(
+            state.HasOpenDecision
+                ? """
+                  update decisions d
+                  set category = @category, proposal = @recommendation, proposal_run_id = run.id,
+                      proposed_at = (run.result->>'recordedAt')::timestamptz
+                  from runs run
+                  where d.task_id = @taskId and d.action = 'merge' and d.verdict is null
+                    and run.id = @run and run.result->>'recordedAt' is not null
+                  """
+                : """
+                  insert into decisions (task_id, action, category, proposal, proposal_run_id, proposed_at)
+                  select @taskId, 'merge', @category, @recommendation, run.id, (run.result->>'recordedAt')::timestamptz
+                  from runs run
+                  where run.id = @run and run.result->>'recordedAt' is not null
+                  """,
+            parameters,
             transaction,
             cancellationToken: ct));
-        if (inserted == 0)
+        if (written == 0)
         {
             throw new InvalidOperationException($"Review run {proposal.ReviewRun.Value} has no recorded verdict.");
         }
@@ -798,6 +812,13 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         public int Attempt { get; set; }
 
         public DateTime StateSince { get; set; }
+    }
+
+    private sealed class ProposalState
+    {
+        public bool HasOpenDecision { get; set; }
+
+        public bool PullRequestOpen { get; set; }
     }
 
     private sealed class FinishedRow

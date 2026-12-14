@@ -325,8 +325,10 @@ lease, the `MergeProposal` of the attempt, which is null when the step made none
 2. When the proposal is set, it inserts one `decisions` row with the action `merge`, the category of the proposal, the
    recommendation as `merge_as_is` or `needs_owner` (`MergeRecommendationNames`), the review run as `proposal_run_id` and
    `proposed_at` taken from `result->>'recordedAt'` of that run, read in SQL. A review run without `recordedAt` throws
-   `InvalidOperationException` with `Review run <id> has no recorded verdict.` and the whole transaction rolls back. The
-   insert is skipped when the task already has a merge decision without a verdict, so a pull request has one proposal.
+   `InvalidOperationException` with `Review run <id> has no recorded verdict.` and the whole transaction rolls back. A task
+   has one merge decision. While `merge_state` is `open` and a decision without a verdict exists, nothing is written. When
+   such a decision exists and the pull request is not open, the row is updated with the new category, proposal, review run
+   and `proposed_at`, so a retry after a failed delivery replaces the stale proposal.
 3. It writes the actions with the same insert as `TransitionAsync`.
 
 A lost lease therefore leaves no orphan decision, see [Trust ladder](trust-ladder.md#shadow-decisions). The pipeline passes
@@ -424,7 +426,8 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | A dependency or the parent does not exist | `InvalidInputException`, nothing is inserted |
 | A pull request state is recorded for a task that is no longer `open` | Nothing is written and the result is an empty list, so the first recorded state stands |
 | The review run of a proposal has no `recordedAt` | `DeliverAsync` throws `InvalidOperationException`, the task stays `gated` and nothing is written |
-| The task already has a merge decision without a verdict | `DeliverAsync` delivers and writes no second decision |
+| The task has a merge decision without a verdict and its pull request is open | `DeliverAsync` delivers and writes no second decision |
+| The task has a merge decision without a verdict and no open pull request | `DeliverAsync` rewrites that row with the new proposal |
 | The id of a new task is already used by a task with another source or external id | `InvalidInputException` with `Task <id> already exists for another issue or file.`, and nothing is inserted |
 | A file task has the id of an issue task | `InvalidInputException`, and nothing is inserted |
 | An issue task has no issue number, an id of another form or an external id that is not the repository and the number | `ArgumentException` |
@@ -441,7 +444,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | Class | What it covers |
 |---|---|
 | `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the stopped requeue that raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry and the database accepting every state name |
-| `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another owner, the proposal time that is the verdict time and not the delivery time, no second decision for a pull request, no decision without a proposal, and the rollback for a review run without a verdict |
+| `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another owner, the proposal time that is the verdict time and not the delivery time, no second decision for an open pull request, the rewrite of a stale proposal, no decision without a proposal, and the rollback for a review run without a verdict |
 | `MergeStateTests` | the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one that sends its queued dependents to `needs_human`, a retried dependent and a task enqueued after the close that `ParkBlockedTasksAsync` sends to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, and the state, the attempt and `state_since` that each delivery carries |
 | `IssueTaskQueueTests` | an issue task with its issue row and labels, the lowercase repository, a second enqueue, an issue row recorded earlier, the reserved id of a file task, the refused issue task without a number or with another id, a slug held by another task, the claim of the issue and the labels, the continuation of an open, a merged and a closed pull request and the latest command, the request of a fix and of a retry with and without text, closing from each state and the refusal in the others, an answer, a retry and a fix that queue the task with three more attempts, the same comment applied once, commands for another state or attempt, the actions written with the transition and not written when the command is refused, the list of issue tasks with the failure report of the current attempt and waiting period, and the merge state |
 | `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |

@@ -7,7 +7,7 @@ namespace Cade.Application.Policy;
 public static class PolicyGate
 {
     public const string WorkflowPrefix = ".github/workflows/";
-    public const int MaxPathsShown = 5;
+    public const int MaxPathsShown = ItemList.MaxShown;
 
     // Pure. The never-alone rules read the whole change set. sizeIgnored is only used when a routine category counts lines.
     public static GateResult Evaluate(

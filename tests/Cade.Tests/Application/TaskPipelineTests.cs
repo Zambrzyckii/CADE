@@ -1044,6 +1044,25 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
+    public async Task Hold_comment_that_would_be_refused_shows_no_patch()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("workflow-with-marker"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 14);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        await AssertHeldAsync(fixture, scenario, state, 14);
+        var comment = Assert.IsType<PostCommentPayload>((await fixture.ActionsAsync())[1].Payload).Body;
+        Assert.Equal(
+            "CADE held this change back, because it changes GitHub Actions workflows, which CADE never pushes.\n\n"
+            + "The patch could not be shown, it contains a CADE marker.\n\n"
+            + "Close this issue to drop the task. To make the change, commit it yourself.",
+            comment);
+        Assert.Null(CommentRules.Check(comment, new SecretSet([])));
+    }
+
+    [Fact]
     public async Task Workflow_change_of_a_file_task_needs_a_human()
     {
         var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("workflow"));

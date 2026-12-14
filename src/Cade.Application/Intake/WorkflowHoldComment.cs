@@ -28,6 +28,9 @@ public static class WorkflowHoldComment
         return Build("");
     }
 
+    // Posted in place of the patch when the comment with the patch would be refused. The reason never holds the patch.
+    public static string Withheld(string reason) => $"{Opening}\n\nThe patch could not be shown, {reason}.\n\n{Closing}";
+
     private static string Build(string patch) =>
         $"{Opening}\n\n<details>\n<summary>{Summary}</summary>\n\n{CommentText.Fenced(patch, "diff")}\n\n</details>\n\n{Closing}";
 }

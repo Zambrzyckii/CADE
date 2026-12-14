@@ -142,7 +142,9 @@ because the patch holds the paths. The patch is cut to the room that is left, wi
 The patch is text that the agent wrote and it reaches an issue comment, so `PolicyGateStep` redacts the patch of each held
 change with the secrets of `ISecretStore` and the token patterns before it builds the comment. `WorkflowHoldComment.For`
 itself does not redact. When the secrets cannot be loaded, the patch is replaced by
-`patch withheld because the secrets could not be loaded`.
+`patch withheld because the secrets could not be loaded`. The step then checks the comment with `CommentRules.Check`, as
+`PostCommentHandler` will. A refusal, or secrets that cannot be loaded, gives `WorkflowHoldComment.Withheld(reason)` instead,
+which holds no patch.
 
 ### Shadow decisions
 
@@ -161,8 +163,11 @@ category, the proposal `merge_as_is` or `needs_owner`, and the review run. The e
 | `verdict`, `decided_at` | empty until the pull request is merged or closed. The merge observer then sets them, see [Task queue](task-queue.md#dependencies-and-merges) |
 
 The proposal is written with the delivery or not at all. A lost lease writes no row and no action. A review run without
-`recordedAt` throws and rolls the delivery back. A pull request has one proposal, so a task with a merge decision that
-has no verdict yet gets no second row, and the delivery goes on. The database column rules are in
+`recordedAt` throws and rolls the delivery back. A task has one merge decision. While its pull request is open,
+`tasks.merge_state` is `open`, the first proposal stands and a later delivery writes no second row, because the owner's
+verdict will be compared with that pull request. When the task has a decision without a verdict and no open pull request,
+an earlier delivery failed before the pull request existed. The row is then rewritten in the same transaction with the new
+category, proposal, review run and `proposed_at`, so the verdict is never compared with the code of a failed attempt. The database column rules are in
 [Database](database.md#decisions).
 
 ### Autonomy levels
@@ -197,7 +202,9 @@ and the labels are constants in code, so no file can turn them off.
 | A gate action fails for good, for example a comment that holds a secret or the CADE marker | the task goes to `needs_human`, as any failed delivery action does, see [Outbox](outbox.md#retries-and-failure). The push and the pull request already happened, so the pull request stays open with the task in `needs_human` |
 | The review run has no `recordedAt` | `DeliverAsync` throws `InvalidOperationException` and the task stays `gated`, so the pipeline ends the attempt in `needs_human` with the message |
 | The lease is lost during the delivery | no decision and no action is written, and the pipeline returns `null` |
-| The task already has a merge decision without a verdict | the delivery writes no second decision |
+| The task has a merge decision without a verdict and its pull request is open | the delivery writes no second decision |
+| The task has a merge decision without a verdict and no open pull request | the delivery rewrites that row with its own proposal, and still leaves one row |
+| The comment about a held patch would be refused, for example because the patch holds the CADE marker | the task still waits in `awaiting_decision`, and the comment says `The patch could not be shown, <reason>.` in place of the patch, with the opening and the closing line |
 
 ## Tests
 
@@ -206,8 +213,8 @@ and the labels are constants in code, so no file can turn them off.
 | `PolicyGateTests` | the default category, every condition of a routine category, `maxLines` with ignored and binary files, a never-alone rule that wins over a routine one and that still sees an ignored path, the order of the categories, a held workflow file in any letter case and renamed into or out of the folder, other `.github` files that fire without a hold, a deleted file, fired integrity entries, a spec task and the cut path list |
 | `GateCommentTests` | the paths only inside the fence, a fence longer than a backtick run, the routine comment, the named proposal, the byte limit, the patch only inside the fence of the hold comment and its cut |
 | `HarnessAutonomyPolicyTests` | `Ask` for each never-alone category, `docs` and `code` |
-| `DeliveryDecisionTests` | the decision with the delivery or not at all, the proposal time, one decision for a pull request, a delivery without a proposal and the rollback without a verdict |
-| `TaskPipelineTests` | the labels, the comment and the decision of a routine delivery and of a fired rule, a held workflow change of an issue task and of a file task, a renamed workflow, a workflow added by a fix round, the redacted patch, the review run of the proposal and an invalid policy |
+| `DeliveryDecisionTests` | the decision with the delivery or not at all, the proposal time, no second decision while the pull request is open, the rewrite of a stale proposal, a delivery without a proposal and the rollback without a verdict |
+| `TaskPipelineTests` | the labels, the comment and the decision of a routine delivery and of a fired rule, a held workflow change of an issue task and of a file task, a renamed workflow, a workflow added by a fix round, the redacted patch, a hold comment that is refused, the review run of the proposal and an invalid policy |
 | `MergeStateTests` and `MergeObserverTests` | the `remove_labels` action of a finished pull request, written once and for a merge and a close only |
 | `PolicyFilesTests` | the routine category without a condition is refused |
 | `NamesTests` | the round trip and the spelling of `MergeRecommendationNames` |

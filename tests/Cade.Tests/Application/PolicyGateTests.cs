@@ -192,6 +192,6 @@ public sealed class PolicyGateTests
         var gate = Evaluate([.. Enumerable.Range(1, 7).Select(number => Change($"src/f{number}.cs", ChangeKind.Deleted))]);
 
         Assert.Equal("files deleted: src/f1.cs, src/f2.cs, src/f3.cs, src/f4.cs, src/f5.cs and 2 more", Assert.Single(gate.Fired).Detail);
-        Assert.Equal(5, PolicyGate.MaxPathsShown);
+        Assert.Equal(ItemList.MaxShown, PolicyGate.MaxPathsShown);
     }
 }
