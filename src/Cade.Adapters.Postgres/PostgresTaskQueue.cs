@@ -67,7 +67,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             """
             update tasks
             set status = 'running', attempt = attempt + 1, lease_owner = @owner,
-                lease_expires_at = now() + @duration, status_reason = null, updated_at = now()
+                lease_expires_at = now() + @duration, status_reason = null, state_since = now(), updated_at = now()
             where id = (
                 select t.id from tasks t
                 where t.status = 'queued' and t.available_at <= now()
@@ -117,7 +117,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         var updated = await connection.ExecuteAsync(new CommandDefinition(
             """
             update tasks
-            set status = @to, status_reason = @reason, updated_at = now(),
+            set status = @to, status_reason = @reason, state_since = now(), updated_at = now(),
                 lease_owner = case when @keepLease then lease_owner end,
                 lease_expires_at = case when @keepLease then lease_expires_at end
             where id = @taskId and attempt = @attempt and lease_owner = @owner and status = @from
@@ -174,7 +174,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             set status = case when attempt >= max_attempt then 'needs_human' else 'queued' end,
                 status_reason = case when attempt >= max_attempt then @reason || ', no attempts left' else @reason end,
                 available_at = case when attempt >= max_attempt then available_at else now() + @delay end,
-                lease_owner = null, lease_expires_at = null, updated_at = now()
+                lease_owner = null, lease_expires_at = null, state_since = now(), updated_at = now()
             where id = @taskId and attempt = @attempt and lease_owner = @owner and status = @from
             returning status
             """,
@@ -199,7 +199,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             """
             update tasks
             set status = 'queued', status_reason = @reason, available_at = now(), max_attempt = max_attempt + 1,
-                lease_owner = null, lease_expires_at = null, updated_at = now()
+                lease_owner = null, lease_expires_at = null, state_since = now(), updated_at = now()
             where id = @taskId and attempt = @attempt and lease_owner = @owner and status = @from
             returning status
             """,
@@ -224,7 +224,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             set status = case when attempt >= max_attempt then 'needs_human' else 'queued' end,
                 status_reason = case when attempt >= max_attempt then 'lease expired, no attempts left' else 'lease expired' end,
                 available_at = case when attempt >= max_attempt then available_at else now() end,
-                lease_owner = null, lease_expires_at = null, updated_at = now()
+                lease_owner = null, lease_expires_at = null, state_since = now(), updated_at = now()
             where lease_expires_at < now() and status = any(@leased)
             returning id, status
             """,
@@ -239,7 +239,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         var requeued = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
             """
             update tasks
-            set status = 'queued', status_reason = null, available_at = now(), max_attempt = attempt + @grant, updated_at = now()
+            set status = 'queued', status_reason = null, available_at = now(), max_attempt = attempt + @grant,
+                state_since = now(), updated_at = now()
             where slug = @slug and status = 'needs_human'
             returning status
             """,
@@ -325,7 +326,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             var slugs = await connection.QueryAsync<string>(new CommandDefinition(
                 """
                 update tasks
-                set status = 'needs_human', status_reason = 'dependency ' || @slug || ' was closed without merge', updated_at = now()
+                set status = 'needs_human', status_reason = 'dependency ' || @slug || ' was closed without merge',
+                    state_since = now(), updated_at = now()
                 where status = 'queued' and id in (select task_id from task_dependencies where depends_on_id = @taskId)
                 returning slug
                 """,
@@ -346,7 +348,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         var rows = await connection.QueryAsync<BlockedRow>(new CommandDefinition(
             """
             update tasks t
-            set status = 'needs_human', status_reason = 'dependency ' || b.slug || ' was closed without merge', updated_at = now()
+            set status = 'needs_human', status_reason = 'dependency ' || b.slug || ' was closed without merge',
+                state_since = now(), updated_at = now()
             from (
                 select distinct on (d.task_id) d.task_id, p.slug
                 from task_dependencies d join tasks p on p.id = d.depends_on_id

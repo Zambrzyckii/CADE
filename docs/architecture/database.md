@@ -61,8 +61,10 @@ first use.
 
 ### Schema
 
-The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by
-`0002_review_outcome.sql`, which adds `reviewed` to the `check` constraint `runs_outcome_check` of `runs.outcome`.
+The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by two migrations.
+`0002_review_outcome.sql` adds `reviewed` to the `check` constraint `runs_outcome_check` of `runs.outcome`.
+`0003_intake.sql` adds the tables `issues` and `owner_commands`, the columns `tasks.labels` and `tasks.state_since`,
+and the actions of an issue and the type `remove_labels` in `outbox_actions`.
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -94,15 +96,57 @@ One row per task, with its state, its lease and its pull request.
 | `merge_state` | `open`, `merged` or `closed`, or null before a pull request exists. The outbox sets `open` when it opens the pull request, and the merge observer sets `merged` or `closed` once, see [Task queue](task-queue.md#dependencies-and-merges) |
 | `merged_sha` | The head commit GitHub reports at the merge. The merge observer sets it, and a closed pull request leaves it null |
 | `merge_changed_at` | When the pull request was merged or closed, as GitHub reports it, or `now()` when GitHub reports none. The merge observer sets it |
+| `labels` | The labels of the issue a task came from, a `text[]` that is empty for a file task. Nothing writes it yet |
+| `state_since` | When `status` last changed, see [State since](#state-since) |
 | `created_at`, `updated_at` | Row times, set by the database |
 
 Three partial indexes select rows. `tasks_claimable` orders queued rows by priority and id, `tasks_leased` covers rows
 with a lease by its end time, and `tasks_open_pull_requests` covers rows with an open pull request.
 
+##### State since
+
+`state_since` is set by the column default when a row is inserted. Every statement that assigns `status` also assigns
+`state_since = now()`. There are ten of them. In `PostgresTaskQueue` they are the claim, `TransitionAsync`,
+`RequeueAsync`, `RequeueStoppedAsync`, `ReapAsync`, `RetryAsync`, the update of the dependents in
+`RecordPullRequestStateAsync` and `ParkBlockedTasksAsync`. In `PostgresOutboxClaim` they are `CompleteAsync`, which
+delivers the task, and `WriteFailureAsync`, which sends it to `needs_human`. `FailAsync` and the store that cannot read
+a payload both reach `WriteFailureAsync`, so one assignment covers both paths. `RenewAsync` and the update of the
+finished task in `RecordPullRequestStateAsync` change no status and keep the value.
+
+There is no trigger. A trigger would set the column whatever statement ran, but the rule of this adapter is that the SQL
+that changes a row stays in a raw string beside the method that runs it, so a reader sees the whole effect there.
+The price is that a new statement that sets `status` must set `state_since` too, and `StateSinceTests` drives each of the
+ten to catch one that does not.
+
 #### `task_dependencies`
 
 One row says that `task_id` waits for `depends_on_id`. The pair is the key, a task cannot depend on itself, and the
 index `task_dependencies_target` finds the tasks that wait for a given one.
+
+#### `issues`
+
+One row per GitHub issue that CADE has seen, so that an action can belong to an issue before a task exists.
+
+| Column | Meaning |
+|---|---|
+| `id` | The key |
+| `repo`, `number` | The repository as `<owner>/<name>` and the issue number. `(repo, number)` is unique and `number` is above 0 |
+| `task_id` | The task made from the issue, or null. It is unique, so a task belongs to at most one issue |
+| `created_at` | Row time, set by the database |
+
+#### `owner_commands`
+
+One row per owner comment that was applied as a command, so that a comment acts at most once. A later stage writes it.
+
+| Column | Meaning |
+|---|---|
+| `comment_id` | The id of the GitHub comment. It is the key |
+| `task_id`, `attempt` | The task and the attempt the command was applied to |
+| `command` | `answer`, `retry` or `fix` |
+| `argument` | The text of the command |
+| `commented_at`, `applied_at` | When the owner wrote the comment and when CADE applied it |
+
+The index `owner_commands_task` orders the commands of a task by `applied_at`.
 
 #### `runs`
 
@@ -161,9 +205,10 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | Column | Meaning |
 |---|---|
 | `id` | The key |
-| `task_id`, `attempt` | The task and the attempt that wrote the action |
-| `seq` | The order of the actions of a task. `(task_id, seq)` is unique |
-| `type` | `push_branch`, `open_pull_request`, `add_labels` or `post_comment`. A later stage writes the last two |
+| `task_id`, `attempt` | The task and the attempt that wrote the action. Both are null for the action of an issue |
+| `issue_id` | The `issues` row of an action that has no task, else null |
+| `seq` | The order of the actions of a task or of an issue. `(task_id, seq)` is unique, and so is `(issue_id, seq)` where `issue_id` is set |
+| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels` or `post_comment`. A later stage writes the last three |
 | `idempotency_key` | Unique, so an action cannot be written twice |
 | `payload` | The arguments of the action as JSON |
 | `status` | `pending`, `done`, `failed` or `skipped` |
@@ -172,6 +217,9 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `last_error` | The message of the last failure, or null |
 | `result` | What the action returned, as JSON |
 | `created_at`, `updated_at` | Row times, set by the database |
+
+The `check` constraint `outbox_actions_owner_check` needs exactly one of `task_id` and `issue_id`, and `attempt` set when
+and only when `task_id` is. The type list is the constraint `outbox_actions_type_check`.
 
 The partial index `outbox_pending` orders pending actions by `available_at` and `id`. `PostgresOutboxStore` claims a pending
 action with `for update skip locked`, see [Outbox](outbox.md#dispatcher).
@@ -269,12 +317,14 @@ writes the `payload` column and reads it back through the `Parse` of each value 
 |---|---|
 | `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store, the decoration of `IRunRecordStore` and the error without `AddFileStorage`. It needs no database |
 | `NamesTests` | the round trip and the snake_case spelling of the name maps, the pull request status names, the run kind names, the refused pull request outcome and the error for an unknown name. It needs no database |
-| `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document and an unknown payload type. It needs no database |
+| `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly` and the refusal of a label CADE does not write. It needs no database |
 | `RunResultCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, and the replacement of a NUL character in every string of both documents. It needs no database |
+| `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |
+| `StateSinceTests` | each of the ten statements sets `state_since`, and the renewal of a lease keeps it |
 | `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a verdict before its proposal |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
-The last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
+`IntakeSchemaTests`, `StateSinceTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
 queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
 needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests. So does `PostgresRunResultStoreTests`, which
 stores a report and a verdict on a `runs` row, checks the database time of `recordedAt`, checks that a verdict keeps an

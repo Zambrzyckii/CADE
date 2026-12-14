@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
@@ -18,10 +19,12 @@ internal static class OutboxPayloadCodec
     public static string Serialize(object payload) => payload switch
     {
         PushBranchPayload p => Write(new PushDto(
-            p.Repository.ToString(), p.Workspace.Value, p.Branch.Value, p.BaseCommit.Value, p.Commit.Value)),
+            p.Repository.ToString(), p.Workspace.Value, p.Branch.Value, p.BaseCommit.Value, p.Commit.Value,
+            p.FastForwardOnly)),
         OpenPullRequestPayload p => Write(new PullRequestDto(
             p.Draft.Repository.ToString(), p.Draft.Head.Value, p.Draft.Base.Value, p.Draft.Title.Value, p.Draft.Body)),
         AddLabelsPayload p => Write(new LabelsDto(p.Repository.ToString(), ToDto(p.Target), [.. p.Labels])),
+        RemoveLabelsPayload p => Write(new LabelsDto(p.Repository.ToString(), ToDto(p.Target), [.. p.Labels])),
         PostCommentPayload p => Write(new CommentDto(p.Repository.ToString(), ToDto(p.Target), p.Body)),
         _ => throw new InvalidOperationException($"Outbox payload type {payload.GetType().FullName} is not supported."),
     };
@@ -34,7 +37,8 @@ internal static class OutboxPayloadCodec
                 var push = Read<PushDto>(json);
                 return new PushBranchPayload(
                     RepositoryId.Parse(push.Repository), WorkspaceLocation.Parse(push.Workspace), AgentBranch.Parse(push.Branch),
-                    CommitId.Parse(push.BaseCommit), CommitId.Parse(push.Commit));
+                    CommitId.Parse(push.BaseCommit), CommitId.Parse(push.Commit),
+                    push.FastForwardOnly);
             case OutboxActionType.OpenPullRequest:
                 var pullRequest = Read<PullRequestDto>(json);
                 return new OpenPullRequestPayload(new PullRequestDraft(
@@ -42,7 +46,12 @@ internal static class OutboxPayloadCodec
                     BranchName.Parse(pullRequest.Base), TaskTitle.Parse(pullRequest.Title), pullRequest.Body));
             case OutboxActionType.AddLabels:
                 var labels = Read<LabelsDto>(json);
-                return new AddLabelsPayload(RepositoryId.Parse(labels.Repository), FromDto(labels.Target), labels.Labels);
+                return new AddLabelsPayload(
+                    RepositoryId.Parse(labels.Repository), FromDto(labels.Target), WritableLabels(labels.Labels));
+            case OutboxActionType.RemoveLabels:
+                var removed = Read<LabelsDto>(json);
+                return new RemoveLabelsPayload(
+                    RepositoryId.Parse(removed.Repository), FromDto(removed.Target), WritableLabels(removed.Labels));
             case OutboxActionType.PostComment:
                 var comment = Read<CommentDto>(json);
                 return new PostCommentPayload(RepositoryId.Parse(comment.Repository), FromDto(comment.Target), comment.Body);
@@ -66,6 +75,16 @@ internal static class OutboxPayloadCodec
         }
     }
 
+    private static string[] WritableLabels(string[] labels)
+    {
+        foreach (var label in labels.Where(label => !AgentLabels.Writable.Contains(label)))
+        {
+            throw new InvalidInputException($"Outbox payload label '{label}' is not one CADE writes.");
+        }
+
+        return labels;
+    }
+
     private static TargetDto ToDto(IssueTarget target) => new(target.IssueNumber, target.PullRequestHead?.Value);
 
     private static IssueTarget FromDto(TargetDto target) => (target.IssueNumber, target.PullRequestHead) switch
@@ -75,7 +94,7 @@ internal static class OutboxPayloadCodec
         _ => throw new InvalidInputException("An outbox target must name an issue number or a pull request head, not both."),
     };
 
-    private sealed record PushDto(string Repository, string Workspace, string Branch, string BaseCommit, string Commit);
+    private sealed record PushDto(string Repository, string Workspace, string Branch, string BaseCommit, string Commit, bool FastForwardOnly = false);
 
     private sealed record PullRequestDto(string Repository, string Head, string Base, string Title, string Body);
 

@@ -28,6 +28,18 @@ public sealed class OutboxKeysTests
     }
 
     [Fact]
+    public void Issue_key_names_the_issue_row()
+    {
+        Assert.Equal("issue/7/post_comment/no-project", OutboxKeys.ForIssue(7, OutboxActionType.PostComment, "no-project"));
+    }
+
+    [Fact]
+    public void Issue_key_needs_a_purpose()
+    {
+        Assert.Throws<ArgumentException>(() => OutboxKeys.ForIssue(7, OutboxActionType.AddLabels, ""));
+    }
+
+    [Fact]
     public void Comment_marker_extends_the_cade_marker()
     {
         const string key = "task/42/attempt/1/post_comment";

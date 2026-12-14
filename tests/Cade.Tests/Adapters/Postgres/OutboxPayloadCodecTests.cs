@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Cade.Adapters.Postgres;
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
@@ -50,6 +51,53 @@ public sealed class OutboxPayloadCodecTests
         var json = OutboxPayloadCodec.Serialize(payload);
 
         Assert.Equal(payload, OutboxPayloadCodec.Deserialize(OutboxActionType.PostComment, json));
+    }
+
+    [Fact]
+    public void Remove_labels_payload_round_trips()
+    {
+        var payload = new RemoveLabelsPayload(
+            Repository, IssueTarget.Issue(12), [AgentLabels.NeedsSpec, AgentLabels.AwaitingOwner]);
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        var read = Assert.IsType<RemoveLabelsPayload>(OutboxPayloadCodec.Deserialize(OutboxActionType.RemoveLabels, json));
+        Assert.Equal(payload.Labels, read.Labels);
+        Assert.Equal(payload.Target, read.Target);
+        Assert.Equal(payload.Repository, read.Repository);
+    }
+
+    [Fact]
+    public void Push_payload_without_fast_forward_reads_as_force()
+    {
+        var json = "{\"repository\":\"acme/widgets\",\"workspace\":\"/w\",\"branch\":\"agent/fix-login-page\","
+            + "\"baseCommit\":\"" + BaseSha + "\",\"commit\":\"" + HeadSha + "\"}";
+
+        var read = Assert.IsType<PushBranchPayload>(OutboxPayloadCodec.Deserialize(OutboxActionType.PushBranch, json));
+
+        Assert.False(read.FastForwardOnly);
+    }
+
+    [Fact]
+    public void Fast_forward_push_payload_round_trips()
+    {
+        var payload = new PushBranchPayload(
+            Repository, WorkspaceLocation.Parse("/data/workspaces/t1"), Branch, CommitId.Parse(BaseSha), CommitId.Parse(HeadSha), true);
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        Assert.Contains("\"fastForwardOnly\":true", json);
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(OutboxActionType.PushBranch, json));
+    }
+
+    [Fact]
+    public void Start_label_is_refused_on_read()
+    {
+        var json = "{\"repository\":\"acme/widgets\",\"target\":{\"issueNumber\":1,\"pullRequestHead\":null},\"labels\":[\"agent\"]}";
+
+        var error = Assert.Throws<InvalidInputException>(() => OutboxPayloadCodec.Deserialize(OutboxActionType.AddLabels, json));
+
+        Assert.Equal("Outbox payload label 'agent' is not one CADE writes.", error.Message);
     }
 
     [Fact]

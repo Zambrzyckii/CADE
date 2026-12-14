@@ -261,7 +261,7 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
         Assert.Equal("", result.Error);
         Assert.True(stopper!.SweepLogged);
         await using var connection = await fresh.DataSource.OpenConnectionAsync(Ct);
-        Assert.Equal(["0001_initial.sql", "0002_review_outcome.sql"], (await connection.QueryAsync<string>("select name from schema_migrations")).ToList());
+        Assert.Equal(["0001_initial.sql", "0002_review_outcome.sql", "0003_intake.sql"], (await connection.QueryAsync<string>("select name from schema_migrations")).ToList());
     }
 
     [Fact]

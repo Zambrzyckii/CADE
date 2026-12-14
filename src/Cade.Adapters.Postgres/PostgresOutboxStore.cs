@@ -1,5 +1,6 @@
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
+using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 using Dapper;
 using Npgsql;
@@ -19,11 +20,11 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
             {
                 var row = await connection.QuerySingleOrDefaultAsync<ActionRow>(new CommandDefinition(
                     """
-                    select id, task_id, attempt, seq, type, idempotency_key, payload::text as payload, attempts, max_attempts
+                    select id, task_id, attempt, issue_id, seq, type, idempotency_key, payload::text as payload, attempts, max_attempts
                     from outbox_actions a
                     where a.status = 'pending' and a.available_at <= now()
                       and not exists (select 1 from outbox_actions b
-                                      where b.task_id = a.task_id and b.seq < a.seq and b.status = 'pending')
+                                      where (b.task_id = a.task_id or b.issue_id = a.issue_id) and b.seq < a.seq and b.status = 'pending')
                     order by a.id
                     limit 1
                     for update skip locked
@@ -51,7 +52,8 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
                 }
 
                 var action = new OutboxAction(
-                    row.Id, row.TaskId, row.Attempt, row.Seq, type, row.IdempotencyKey, payload, row.Attempts, row.MaxAttempts);
+                    row.Id, row.TaskId, row.Attempt, row.Seq, type, row.IdempotencyKey, payload, row.Attempts, row.MaxAttempts,
+                    row.IssueId);
                 handedOver = true;
                 return new PostgresOutboxClaim(connection, transaction, action);
             }
@@ -80,13 +82,102 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         return [.. locations.Select(WorkspaceLocation.Parse)];
     }
 
+    public async Task<int> EnqueueForIssueAsync(long issueId, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
+    {
+        var keys = actions
+            .Select(action => OutboxKeys.ForIssue(issueId, action.Type, action.Purpose ?? ""))
+            .ToList();
+        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+
+        await connection.ExecuteAsync(new CommandDefinition(
+            """select id from issues where id = @issueId for update""", new { issueId }, transaction, cancellationToken: ct));
+
+        var inserted = 0;
+        for (var i = 0; i < actions.Count; i++)
+        {
+            inserted += await connection.ExecuteAsync(new CommandDefinition(
+                """
+                insert into outbox_actions (issue_id, seq, type, idempotency_key, payload)
+                select @issueId, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb
+                from outbox_actions where issue_id = @issueId
+                on conflict (idempotency_key) do nothing
+                """,
+                new
+                {
+                    issueId,
+                    type = OutboxActionTypeNames.ToDb(actions[i].Type),
+                    key = keys[i],
+                    payload = OutboxPayloadCodec.Serialize(actions[i].Payload),
+                },
+                transaction,
+                cancellationToken: ct));
+        }
+
+        await transaction.CommitAsync(ct);
+        return inserted;
+    }
+
+    public async Task<int> EnqueueForTaskAsync(
+        long taskId, int attempt, TaskState expected, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
+    {
+        var keys = actions
+            .Select(action => OutboxKeys.For(
+                taskId, attempt, action.Type,
+                action.Purpose ?? throw new ArgumentException("An outbox action written outside a lease needs a purpose.", nameof(actions))))
+            .ToList();
+        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+
+        var current = await connection.QuerySingleOrDefaultAsync<TaskRow>(new CommandDefinition(
+            """select attempt, status from tasks where id = @taskId for update""", new { taskId }, transaction, cancellationToken: ct));
+        if (current is null || current.Attempt != attempt || current.Status != TaskStateNames.ToDb(expected))
+        {
+            return 0;
+        }
+
+        var inserted = 0;
+        for (var i = 0; i < actions.Count; i++)
+        {
+            inserted += await connection.ExecuteAsync(new CommandDefinition(
+                """
+                insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload)
+                select @taskId, @attempt, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb
+                from outbox_actions where task_id = @taskId
+                on conflict (idempotency_key) do nothing
+                """,
+                new
+                {
+                    taskId,
+                    attempt,
+                    type = OutboxActionTypeNames.ToDb(actions[i].Type),
+                    key = keys[i],
+                    payload = OutboxPayloadCodec.Serialize(actions[i].Payload),
+                },
+                transaction,
+                cancellationToken: ct));
+        }
+
+        await transaction.CommitAsync(ct);
+        return inserted;
+    }
+
+    private sealed class TaskRow
+    {
+        public int Attempt { get; set; }
+
+        public string Status { get; set; } = "";
+    }
+
     private sealed class ActionRow
     {
         public long Id { get; set; }
 
-        public long TaskId { get; set; }
+        public long? TaskId { get; set; }
 
-        public int Attempt { get; set; }
+        public int? Attempt { get; set; }
+
+        public long? IssueId { get; set; }
 
         public int Seq { get; set; }
 

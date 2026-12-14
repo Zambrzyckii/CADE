@@ -42,11 +42,11 @@ public sealed class PostgresSchemaMigratorTests : IAsyncLifetime
     {
         var applied = await Migrator().MigrateAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(["0001_initial.sql", "0002_review_outcome.sql"], applied);
+        Assert.Equal(["0001_initial.sql", "0002_review_outcome.sql", "0003_intake.sql"], applied);
         await using var connection = await _database.DataSource.OpenConnectionAsync(TestContext.Current.CancellationToken);
         var tables = (await connection.QueryAsync<string>(
             "select table_name from information_schema.tables where table_schema = 'public' order by table_name")).ToList();
-        Assert.Equal(["decisions", "outbox_actions", "runs", "schema_migrations", "task_dependencies", "tasks"], tables);
+        Assert.Equal(["decisions", "issues", "outbox_actions", "owner_commands", "runs", "schema_migrations", "task_dependencies", "tasks"], tables);
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public sealed class PostgresSchemaMigratorTests : IAsyncLifetime
             Migrator().MigrateAsync(TestContext.Current.CancellationToken),
             Migrator().MigrateAsync(TestContext.Current.CancellationToken));
 
-        Assert.Equal(["0001_initial.sql", "0002_review_outcome.sql"], results.SelectMany(applied => applied).ToList());
+        Assert.Equal(["0001_initial.sql", "0002_review_outcome.sql", "0003_intake.sql"], results.SelectMany(applied => applied).ToList());
     }
 
     [Fact]

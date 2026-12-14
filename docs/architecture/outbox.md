@@ -16,13 +16,14 @@ see [Task pipeline](task-pipeline.md#delivery-actions). `OutboxService` calls th
 
 ### Action types
 
-`OutboxActionType` in `src/Cade.Application/Outbox/OutboxActionType.cs` has four values.
+`OutboxActionType` in `src/Cade.Application/Outbox/OutboxActionType.cs` has five values.
 
 | Type | Key name | What it does |
 |---|---|---|
 | `PushBranch` | `push_branch` | pushes the agent branch at one commit |
 | `OpenPullRequest` | `open_pull_request` | opens the pull request of a task |
 | `AddLabels` | `add_labels` | adds labels to an issue or a pull request |
+| `RemoveLabels` | `remove_labels` | removes labels from an issue or a pull request |
 | `PostComment` | `post_comment` | posts a comment on an issue or a pull request |
 
 `OutboxActionTypeRules.KeyName` gives the key name, which is the spelling in an idempotency key. The database spelling
@@ -35,13 +36,18 @@ optional purpose. The payload is an `object` there, and the type says how to rea
 
 | Record | Fields |
 |---|---|
-| `PushBranchPayload` | `Repository`, `Workspace` (a `WorkspaceLocation`), `Branch`, `BaseCommit`, `Commit` |
+| `PushBranchPayload` | `Repository`, `Workspace` (a `WorkspaceLocation`), `Branch`, `BaseCommit`, `Commit`, `FastForwardOnly` |
 | `OpenPullRequestPayload` | `Draft`, a `PullRequestDraft` with repository, head, base, title and body |
 | `AddLabelsPayload` | `Repository`, `Target`, `Labels` |
+| `RemoveLabelsPayload` | `Repository`, `Target`, `Labels` |
 | `PostCommentPayload` | `Repository`, `Target`, `Body` without the marker |
 
 `IssueTarget` names where a label or a comment goes. `IssueTarget.Issue(number)` names an issue and
 `IssueTarget.PullRequestFor(head)` names the open pull request of an agent branch, which the handler finds by its head.
+
+`FastForwardOnly` is false by default. It is the flag for a push that must not replace commits on the remote branch.
+`OutboxPayloadCodec` reads a push payload that has no `fastForwardOnly` field as false, so a row written before
+`0003_intake.sql` keeps its meaning. Nothing sets the flag yet.
 
 The push payload holds the workspace location and the two commits, not a path to a working tree. The commit is fixed
 when the action is written, so a repeated push sends the same commit, and nothing in the payload changes if the files
@@ -51,8 +57,40 @@ on disk do.
 It writes each payload through a private record of strings and numbers in camelCase, so the JSON holds the text of the
 value objects. It reads the JSON back through `Parse` of each value object, so a payload edited by hand in the database
 cannot bypass their rules, and a branch that does not start with `agent/` throws `InvalidInputException`. `Serialize`
-throws `InvalidOperationException` that names the type for any object that is not one of the four payload records, and
+throws `InvalidOperationException` that names the type for any object that is not one of the five payload records, and
 `Deserialize` throws it for a `null` document or a document with a missing field.
+
+### Labels CADE writes
+
+`AgentLabels` in `src/Cade.Application/Intake/AgentLabels.cs` names five labels. `AgentLabels.Writable` lists four of
+them, `agent:needs-spec`, `agent:routine`, `agent:needs-decision` and `agent:awaiting-owner`. The fifth, `agent`, is the
+label with which the owner starts work, and CADE never adds or removes it. `OutboxPayloadCodec` enforces this on read.
+Every label of an `add_labels` or `remove_labels` payload must be in `Writable`, else it throws `InvalidInputException`
+with `Outbox payload label '<label>' is not one CADE writes.` So a row edited by hand to carry `agent` is failed at the
+claim like any unreadable payload, and the label stays the owner's alone.
+
+### Actions of an issue
+
+An outbox action belongs to exactly one owner, a task or an `issues` row, so CADE can write to an issue before a task
+exists. `OutboxAction` has `long? TaskId`, `int? Attempt` and `long? IssueId`. The table enforces the one owner, see
+[Database](database.md#outbox_actions).
+
+| Method of `IOutboxStore` | What it writes |
+|---|---|
+| `EnqueueForIssueAsync(issueId, actions, ct)` | locks the `issues` row with `select ... for update`, then inserts each action with the next `seq` after the highest of that issue. The key is `OutboxKeys.ForIssue(issueId, type, purpose)`, and `on conflict (idempotency_key) do nothing` makes a repeated write a no-op |
+| `EnqueueForTaskAsync(taskId, attempt, expected, actions, ct)` | the same for a task, outside a lease. It locks the `tasks` row, inserts nothing unless the task is in `expected` at `attempt`, and uses `OutboxKeys.For` |
+
+Both return how many rows they inserted. The second returns 0 when the task has moved on. The lock serializes writers,
+so two writers for one task never take the same `seq`. A write outside a lease has no lease to order it, so the
+row lock does that work. Each action needs a purpose, and a missing or invalid one throws `ArgumentException` before any
+row is written.
+
+`OutboxKeys.ForIssue` builds `issue/<issue id>/<key name>/<purpose>`, for example `issue/7/post_comment/no-project`. The
+purpose is required and follows the rule of `TaskId`.
+
+The claim treats an issue like a task. Its `not exists` clause is `(b.task_id = a.task_id or b.issue_id = a.issue_id)`, so
+the actions of one issue run in `seq` order. `PostgresOutboxClaim.CompleteAsync` changes a task only when the action has
+one. A failed action of an issue is marked `failed` and nothing else changes. It skips no other action and moves no task.
 
 ### Idempotency keys
 
@@ -65,7 +103,9 @@ anything else throws `ArgumentException`. The task id is the number of the task 
 | `PushBranch` | `task/42/attempt/1/push_branch` |
 | `OpenPullRequest` | `task/42/attempt/1/open_pull_request` |
 | `AddLabels` | `task/42/attempt/1/add_labels/gated` |
+| `RemoveLabels` | `task/42/attempt/1/remove_labels/gated` |
 | `PostComment` | `task/42/attempt/2/post_comment/needs-human` |
+| `PostComment` of an issue | `issue/7/post_comment/no-project` |
 
 The attempt is part of the key, so a retried task writes new actions and never collides with those of the earlier
 attempt. A purpose tells apart two actions of one type in one attempt, such as two comments.
@@ -92,18 +132,18 @@ in `src/Cade.Adapters.Postgres/` implement them.
    and never thrown, because the action is already committed.
 
 ```sql
-select id, task_id, attempt, seq, type, idempotency_key, payload::text as payload, attempts, max_attempts
+select id, task_id, attempt, issue_id, seq, type, idempotency_key, payload::text as payload, attempts, max_attempts
 from outbox_actions a
 where a.status = 'pending' and a.available_at <= now()
   and not exists (select 1 from outbox_actions b
-                  where b.task_id = a.task_id and b.seq < a.seq and b.status = 'pending')
+                  where (b.task_id = a.task_id or b.issue_id = a.issue_id) and b.seq < a.seq and b.status = 'pending')
 order by a.id
 limit 1
 for update skip locked;
 ```
 
 `for update skip locked` gives each action to one dispatcher. A second dispatcher skips the locked row and, because that
-row is still pending, also finds no later action of the same task, since the `not exists` clause holds it back. The
+row is still pending, also finds no later action of the same task or issue, since the `not exists` clause holds it back. The
 action needs no lease column. Postgres releases the lock when the connection closes, so an action whose worker died is
 pending again at once with its attempts unchanged. The clause on `seq` keeps the order of the actions of a task, which
 the pull request needs, because it needs the pushed branch.
@@ -133,9 +173,10 @@ sequenceDiagram
 | any | `status` is `done`, `attempts` grows by one, `last_error` is cleared and `result` holds `{}` or, for a pull request, `{"pullRequest":{"number":<n>,"url":"<url>"}}` |
 | `PushBranch` | `tasks.pushed_sha` is the commit of the payload |
 | `OpenPullRequest` | `tasks.pull_request_number`, `tasks.pull_request_url` and `tasks.merge_state` `open`. A handler result without a pull request throws `InvalidOperationException` and rolls the claim back |
-| last pending action of a `delivering` task | `tasks.status` becomes `delivered`, and `CompleteAsync` returns the push payloads of the attempt that are `done` so the dispatcher can release their git directories |
+| last pending action of a `delivering` task | `tasks.status` becomes `delivered`, `tasks.state_since` is set to `now()`, and `CompleteAsync` returns the push payloads of the attempt that are `done` so the dispatcher can release their git directories |
 
-The task is matched by its id and the attempt of the action, so an action of an older attempt changes no column of a task
+An action of an issue records only its own `done` status and result. The task rows above are touched only when the
+action has a task. The task is matched by its id and the attempt of the action, so an action of an older attempt changes no column of a task
 that has moved on. The move to `delivered` also needs the status `delivering`. It is not matched by a lease, because no
 worker holds a lease in `delivering`. `PostgresTaskQueue.TransitionAsync` is not used for these moves.
 
@@ -147,7 +188,7 @@ worker holds a lease in `delivering`. `PostgresTaskQueue.TransitionAsync` is not
 
 `IOutboxHandler` has the `Type` it serves and `ExecuteAsync(action, secrets, ct)`, which must be safe to run again after
 a crash at any point. `AddCadeApplication` registers one handler for each of the two types below, and no handler exists
-for `AddLabels` and `PostComment`.
+for `AddLabels`, `RemoveLabels` and `PostComment`.
 
 | Handler | What it does | Why a second run is safe |
 |---|---|---|
@@ -180,7 +221,8 @@ A handler failure is retried with a backoff. `OutboxRetryPolicy.RetryAfter(attem
 
 Each failure adds one to `attempts` and keeps the error in `last_error`. A `failed` action also ends the task attempt.
 Every `pending` action of the same task and attempt becomes `skipped`, and a task in `delivering` becomes `needs_human`
-with the reason `outbox action <key name> failed: <error>`. A task in another state is not changed.
+with the reason `outbox action <key name> failed: <error>` and a new `state_since`. A task in another state is not
+changed. A `failed` action of an issue ends nothing else.
 
 | Situation | Result |
 |---|---|
@@ -196,8 +238,9 @@ with the reason `outbox action <key name> failed: <error>`. A task in another st
 
 | Class | What it covers |
 |---|---|
-| `OutboxKeysTests` | the key with and without a purpose, the refusal of an invalid purpose, and the marker text |
-| `OutboxPayloadCodecTests` | the round trip of a push, a pull request and a comment payload, a tampered branch, a missing field, a `null` document and an unknown payload type |
+| `OutboxKeysTests` | the key with and without a purpose, the refusal of an invalid purpose, the key of an issue and its required purpose, and the marker text |
+| `OutboxPayloadCodecTests` | the round trip of a push, a pull request, a comment and a remove labels payload, a fast forward push, a push without the flag read as false, a tampered branch, a missing field, a `null` document, an unknown payload type and the refusal of the label `agent` |
+| `OutboxIssueActionsTests` | against `cade-postgres`. Issue actions are written once per key and run in `seq` order, an action without a purpose throws and writes nothing, task actions outside a lease need the expected state and follow the highest `seq`, concurrent writers never share a `seq`, an issue action completes without touching a task, and a failed issue action skips nothing else |
 | `NamesTests` | the round trip and the spelling of the outbox type names |
 | `OutboxDispatcherTests` | against `cade-postgres` with the Postgres trait. A pending action runs once and is marked done, a later action waits for the earlier one, the last action delivers the task and records the pull request and the pushed sha, an action of an older attempt that changes no column of the task, the git directory is released, a failure backs off, the fifth failure fails the task and skips the rest, a missing handler and an unreadable payload fail at once, an error text and the log never hold a token, a crash after the GitHub call does not repeat the side effect, two dispatchers never run the same action, a cancelled dispatch counts no attempt, and the workspaces in use are those of `delivering` and `needs_human` tasks |
 | `OutboxRetryPolicyTests` | the backoff of 10, 20, 40 and 80 seconds and no retry after the fifth failure |
