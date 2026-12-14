@@ -204,8 +204,8 @@ comment becomes `Withheld` with the reason of the refusal. Neither holds a patch
 
 On a continuation the step first reads `ITaskQueue.MergeStateOfAsync`. A pull request that is merged or closed now ends the
 attempt in `needs_human` with `pull request #<n> was merged while CADE worked on it` or `... was closed while CADE worked
-on it`, before anything else is decided. Claushh deletes merged branches, so a push would recreate the branch and the
-publisher would open a second pull request. A window remains. `merge_state` lags GitHub by up to one poll of the merge
+on it`, before anything else is decided. Claushh deletes merged branches, so a push would recreate the branch. The
+publisher refuses to open a second pull request on a continuation, see below. A window remains. `merge_state` lags GitHub by up to one poll of the merge
 observer (`MergePollSeconds`), and the outbox needs up to one dispatch after this read. A pull request that was merged or
 closed in that time still reads as open here. If it was merged, the push has no `+`, but that does not stop it,
 because a push that creates a branch GitHub already deleted is no fast-forward question, so the branch is created again.
@@ -213,7 +213,10 @@ If the owner closed it and the branch still exists, the fast-forward push succee
 `open_pull_request` action of a continuation carries `UpdateOnly`. The publisher finds no open pull request and throws
 `OutboxRefusedException` with `pull request #<n> is no longer open, CADE did not open a new one`, instead of opening a
 second pull request. The action fails at once, as a refused push does, the task goes to `needs_human` with the reason of
-the failed action, and `merge_state` is not set back to `open`. In the last row the step asks `IAutonomyPolicy.LevelFor` for the level of the action `Merge` in the category, sets
+the failed action. `merge_state` is not set back to `open`. A refused action completes nothing, and the completion of an
+`UpdateOnly` action leaves `pull_request_number`, `pull_request_url` and `merge_state` as they are, so a close or merge that
+the observer recorded in the meantime stays. A plain delivery still sets them, so a re-delivery after a close reopens the
+state. In the last row the step asks `IAutonomyPolicy.LevelFor` for the level of the action `Merge` in the category, sets
 `Attempt.Proposal` to the category, the recommendation of the verdict and the review run, except on a continuation where it
 sets no proposal because the pull request already has its decision, and adds the note `Policy gate`
 with `<category>, no rule fired, level <level>` or `<category>, <n> rules fired, level <level>`. The note is built with

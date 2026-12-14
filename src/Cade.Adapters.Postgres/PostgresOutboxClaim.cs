@@ -49,7 +49,7 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
                 cancellationToken: ct));
         }
 
-        if (pullRequest is not null)
+        if (pullRequest is not null && action.Payload is not OpenPullRequestPayload { UpdateOnly: true })
         {
             await connection.ExecuteAsync(new CommandDefinition(
                 """

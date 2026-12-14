@@ -10,6 +10,6 @@ public sealed class OpenPullRequestHandler(PullRequestPublisher publisher) : IOu
     public async Task<OutboxResult> ExecuteAsync(OutboxAction action, SecretSet secrets, CancellationToken ct)
     {
         var payload = (OpenPullRequestPayload)action.Payload;
-        return new OutboxResult(await publisher.PublishAsync(payload.Draft, secrets, ct, payload.UpdateOnly, payload.Number));
+        return new OutboxResult(await publisher.PublishAsync(payload.Draft, secrets, payload.UpdateOnly, payload.Number, ct));
     }
 }

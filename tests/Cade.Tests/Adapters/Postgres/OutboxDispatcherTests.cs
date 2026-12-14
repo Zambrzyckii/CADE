@@ -63,6 +63,14 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         new OpenPullRequestPayload(new PullRequestDraft(
             Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"), "body")));
 
+    private static NewOutboxAction UpdateOnlyPullRequestAction() => new(
+        OutboxActionType.OpenPullRequest,
+        new OpenPullRequestPayload(
+            new PullRequestDraft(
+                Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"), "body"),
+            true,
+            7));
+
     private static FakeHandler Succeeding(OutboxActionType type, OutboxResult? result = null) =>
         new(type, (_, _) => Task.FromResult(result ?? OutboxResult.None));
 
@@ -153,6 +161,32 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
 
         Assert.False(ran);
         Assert.Equal(0, pullRequest.Calls);
+    }
+
+    [Fact]
+    public async Task Update_only_completion_leaves_a_closed_merge_state_closed()
+    {
+        await DeliveringTaskAsync(UpdateOnlyPullRequestAction());
+        await Execute("update tasks set pull_request_number = 7, pull_request_url = 'https://example.invalid/pr/7', merge_state = 'closed'");
+        var dispatcher = DispatcherWith(Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest)));
+
+        await dispatcher.DispatchOnceAsync(Ct);
+
+        Assert.Equal("delivered", await TaskStatus());
+        Assert.Equal("closed", await Scalar<string>("select merge_state from tasks"));
+        Assert.Equal(7, await Scalar<int>("select pull_request_number from tasks"));
+    }
+
+    [Fact]
+    public async Task Plain_completion_after_a_close_sets_the_merge_state_back_to_open()
+    {
+        await DeliveringTaskAsync(PullRequestAction());
+        await Execute("update tasks set merge_state = 'closed'");
+        var dispatcher = DispatcherWith(Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest)));
+
+        await dispatcher.DispatchOnceAsync(Ct);
+
+        Assert.Equal("open", await Scalar<string>("select merge_state from tasks"));
     }
 
     [Fact]

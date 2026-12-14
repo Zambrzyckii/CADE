@@ -7,10 +7,13 @@ namespace Cade.Application.Delivery;
 
 public sealed class PullRequestPublisher(IRepositoryHost host)
 {
+    public Task<PullRequestRef> PublishAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct) =>
+        PublishAsync(draft, secrets, false, null, ct);
+
     // An update-only publish belongs to a continuation. The owner may have closed the pull request meanwhile, and a new one
     // would have no decision behind it.
     public async Task<PullRequestRef> PublishAsync(
-        PullRequestDraft draft, SecretSet secrets, CancellationToken ct, bool updateOnly = false, int? number = null)
+        PullRequestDraft draft, SecretSet secrets, bool updateOnly, int? number, CancellationToken ct)
     {
         var existing = await host.FindOpenPullRequestAsync(draft, secrets, ct);
         if (existing is null)
