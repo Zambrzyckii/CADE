@@ -1,0 +1,18 @@
+using Cade.Application.Ports;
+using Cade.Domain.Secrets;
+
+namespace Cade.Application.Outbox;
+
+public sealed class AddLabelsHandler(IRepositoryHost host, IssueTargetResolver targets) : IOutboxHandler
+{
+    public OutboxActionType Type => OutboxActionType.AddLabels;
+
+    public async Task<OutboxResult> ExecuteAsync(OutboxAction action, SecretSet secrets, CancellationToken ct)
+    {
+        var payload = (AddLabelsPayload)action.Payload;
+        WritableLabels.Require(payload.Labels);
+        var number = await targets.NumberOfAsync(payload.Repository, payload.Target, secrets, ct);
+        await host.AddLabelsAsync(payload.Repository, number, payload.Labels, secrets, ct);
+        return OutboxResult.None;
+    }
+}

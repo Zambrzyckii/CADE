@@ -362,6 +362,41 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Refused_action_fails_without_a_retry()
+    {
+        await DeliveringTaskAsync(PushAction(), PullRequestAction());
+        var refusing = new FakeHandler(
+            OutboxActionType.PushBranch, (_, _) => Task.FromException<OutboxResult>(new OutboxRefusedException("Comment held back, it has 9 bytes.")));
+
+        var ran = await DispatcherWith(refusing).DispatchOnceAsync(Ct);
+
+        Assert.True(ran);
+        Assert.Equal(1, refusing.Calls);
+        Assert.Equal("failed", await ActionStatus(1));
+        Assert.Equal(1, await Scalar<int>("select attempts from outbox_actions where seq = 1"));
+        Assert.Equal("Comment held back, it has 9 bytes.", await Scalar<string>("select last_error from outbox_actions where seq = 1"));
+        Assert.Equal("skipped", await ActionStatus(2));
+        Assert.Equal("needs_human", await TaskStatus());
+    }
+
+    [Fact]
+    public async Task Comment_id_is_stored_in_the_result()
+    {
+        var comment = new NewOutboxAction(
+            OutboxActionType.PostComment,
+            new PostCommentPayload(Repository, IssueTarget.Issue(5), "Hello"));
+        await DeliveringTaskAsync(comment);
+        var host = new FakeRepositoryHost("unused");
+        var handler = new PostCommentHandler(host, new IssueTargetResolver(host));
+
+        await DispatcherWith(handler).DispatchOnceAsync(Ct);
+
+        Assert.Equal("done", await ActionStatus(1));
+        Assert.Equal("1", await Scalar<string>("select result->>'commentId' from outbox_actions"));
+        Assert.Equal("delivered", await TaskStatus());
+    }
+
+    [Fact]
     public async Task Workspaces_in_use_are_those_of_delivering_and_needs_human_tasks()
     {
         await TaskAtAsync("task-a", TaskState.Delivering, PushAction("/data/workspaces/a"));

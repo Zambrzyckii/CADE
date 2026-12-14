@@ -39,6 +39,13 @@ public sealed class OutboxDispatcher(
         {
             throw;
         }
+        catch (OutboxRefusedException refused)
+        {
+            var error = loaded.Redact(refused.Message);
+            Log.OutboxActionRefused(logger, action.IdempotencyKey, error);
+            await claim.FailAsync(error, null, ct);
+            return true;
+        }
         catch (Exception exception)
         {
             var error = loaded.Redact(exception.Message);

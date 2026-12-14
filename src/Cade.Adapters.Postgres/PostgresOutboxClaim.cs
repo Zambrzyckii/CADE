@@ -23,7 +23,7 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
             set status = 'done', attempts = attempts + 1, last_error = null, result = @result::jsonb, updated_at = now()
             where id = @id
             """,
-            new { id = action.Id, result = ResultJson(pullRequest) },
+            new { id = action.Id, result = ResultJson(pullRequest, result.CommentId) },
             transaction,
             cancellationToken: ct));
 
@@ -141,10 +141,21 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
             cancellationToken: ct));
     }
 
-    private static string ResultJson(PullRequestRef? pullRequest) =>
-        pullRequest is null
-            ? "{}"
-            : JsonSerializer.Serialize(new { pullRequest = new { number = pullRequest.Number, url = pullRequest.Url.AbsoluteUri } });
+    private static string ResultJson(PullRequestRef? pullRequest, long? commentId)
+    {
+        var fields = new Dictionary<string, object>();
+        if (pullRequest is not null)
+        {
+            fields["pullRequest"] = new { number = pullRequest.Number, url = pullRequest.Url.AbsoluteUri };
+        }
+
+        if (commentId is { } id)
+        {
+            fields["commentId"] = id;
+        }
+
+        return JsonSerializer.Serialize(fields);
+    }
 
     private async Task<IReadOnlyList<PushBranchPayload>> PushPayloadsAsync(long taskId, int attempt, CancellationToken ct)
     {

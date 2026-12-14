@@ -316,6 +316,19 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   task is `delivered`, because the dispatcher releases it only then, and `IOutboxStore.WorkspacesInUseAsync` lists it for
   the startup sweep of the worker, which must keep it. See [Outbox](../architecture/outbox.md#retries-and-failure).
 
+### An action failed with "Comment held back"
+
+- Symptom: an `outbox_actions` row of type `post_comment` is `failed` after one attempt, and `last_error` reads
+  `Comment held back, it contains <label>.` or `Comment held back, it has <n> bytes.` Nothing was posted. When the action
+  belongs to a task in `delivering`, the task is in `needs_human` with the reason `outbox action post_comment failed: <error>`.
+- Cause: the handler checks every comment body before it posts. A body that holds the value of a loaded secret, or the
+  text `sk-ant-`, is refused, and the label in the message names the secret key or `sk-ant- pattern`, never the value.
+  A body over 60 000 bytes of UTF-8 is refused too. The dispatcher does not retry a refused action, because the same
+  body would be refused again.
+- Fix: find where the text came from with `select payload from outbox_actions where id = <id>`, remove the secret or
+  shorten the text at its source, and let a new action carry it. The refused row stays as history. See
+  [Outbox](../architecture/outbox.md#handlers).
+
 ### A task is in `needs_human` after verification or review
 
 - Symptom: the task is in `needs_human` and `tasks.status_reason` holds one of the reasons below, and no row exists in

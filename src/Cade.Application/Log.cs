@@ -38,6 +38,9 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox action {Key} failed on attempt {Attempt}: {Error}")]
     public static partial void OutboxActionFailed(ILogger logger, string key, int attempt, string error);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox action {Key} refused: {Error}")]
+    public static partial void OutboxActionRefused(ILogger logger, string key, string error);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not delete the git directory of workspace {Location}: {Error}")]
     public static partial void GitDirectoryReleaseFailed(ILogger logger, string location, string error);
 

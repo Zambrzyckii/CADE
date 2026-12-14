@@ -69,6 +69,10 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<PullRequestPublisher>();
         services.AddSingleton<IOutboxHandler, PushBranchHandler>();
         services.AddSingleton<IOutboxHandler, OpenPullRequestHandler>();
+        services.AddSingleton<IssueTargetResolver>();
+        services.AddSingleton<IOutboxHandler, AddLabelsHandler>();
+        services.AddSingleton<IOutboxHandler, RemoveLabelsHandler>();
+        services.AddSingleton<IOutboxHandler, PostCommentHandler>();
         services.AddSingleton<OutboxDispatcher>();
         services.AddSingleton<CreateWorkspaceStep>();
         services.AddSingleton<RunAgentStep>();
