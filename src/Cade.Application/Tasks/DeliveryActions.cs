@@ -21,7 +21,7 @@ public static class DeliveryActions
 
         var (spec, repository) = (attempt.Task.Spec, attempt.Task.Repository);
         var body = PullRequestBody.Build(
-            spec, attempt.Task.Issue, attempt.Changes, record.Identity, record.Provenance, agent,
+            spec, attempt.Task.Issue, attempt.Changes, record.Identity with { BaseCommit = attempt.BaseCommit }, record.Provenance, agent,
             [.. LadderNotes.For(attempt), .. attempt.Notes]);
         var pullRequest = IssueTarget.PullRequestFor(workspace.Branch);
         var (decided, other) = gate.Routine ? (AgentLabels.Routine, AgentLabels.NeedsDecision) : (AgentLabels.NeedsDecision, AgentLabels.Routine);

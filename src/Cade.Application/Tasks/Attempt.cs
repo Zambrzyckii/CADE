@@ -45,6 +45,9 @@ public sealed class Attempt(Claim claim)
 
     public ChangeSet? Changes { get; set; }
 
+    // Set on a continuation: the change from the branch tip at the start of the attempt, without the owner's commits.
+    public ChangeSet? AgentChanges { get; set; }
+
     public VerificationReport? Verification { get; set; }
 
     public ReviewVerdict? Verdict { get; set; }

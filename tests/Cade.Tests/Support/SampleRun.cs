@@ -19,6 +19,8 @@ internal static class SampleRun
 
     public const string FixTemplate = TaskTemplate + " FIX {{failure}} HANDOFF {{handoff}}";
 
+    public const string ContinueTemplate = TaskTemplate + " CONTINUE {{request}} QUESTION {{question}}";
+
     public const string ReviewTemplate = "REVIEW {{review_skill}} TASK {{task}} HANDOFF {{handoff}} DIFF {{diff}}";
 
     public const string ReviewSkill = "Sample review rules.\n";

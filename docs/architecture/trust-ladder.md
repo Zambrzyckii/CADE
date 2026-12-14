@@ -174,8 +174,8 @@ A continuation after `/fix` writes no decision and sets no proposal, because a p
 not be independent of it. The first proposal stays, and the owner's verdict is read from it. The verdict is `merged_as_is`
 only when the merged head equals the last commit CADE pushed and no `fix` command was applied after the proposal. A merge
 after a `/fix` is `merged_after_changes`, whatever the head is, see [Task queue](task-queue.md#dependencies-and-merges).
-A closed pull request is `closed` after a `/fix` as well. The gate still runs on a continuation, so a workflow change added by it is held, and the gate
-labels and the gate comment are written again for the new attempt, without the proposal sentence.
+A closed pull request is `closed` after a `/fix` as well. The gate still runs on a continuation, so a workflow change added by the agent is held. Only the agent's own changes are held, because CADE pushes nothing else, and a workflow file that the owner committed to the branch does not hold the pull request. It still counts for the category, so the pull request gets `workflows-or-ci`. `PolicyGate.Evaluate` takes the agent's changes as an optional last argument for this. The gate labels and the gate comment
+are written again for the new attempt, without the proposal sentence.
 
 On a continuation the integrity rules and the size limit judge only what the agent changed in this attempt, from the branch
 tip it started at, so the owner's own commits cannot fire `weakened-tests` or fail the size limit. The gate reads the change

@@ -81,7 +81,8 @@ it holds the `RunReport` of the implement step, the list of `StepNote` values an
 |---|---|
 | `Fixes` | the reports of the committed fix runs, in order |
 | `Head` | the last of `Fixes`, or the implement report when there is none. It is the run whose commit is verified, reviewed and delivered |
-| `Continues` | the `ContinuedPullRequest` of the task when its pull request is open, otherwise `null`. A pull request that was closed and is started afresh after `/retry` is a plain attempt |
+| `Continues` | the `ContinuedPullRequest` of the task when its pull request is open, otherwise `null`. A pull request that was closed and is started afresh after a retry is a plain attempt |
+| `AgentChanges` | on a continuation, the change from `StartCommit` to the head, set by `VerifyingStep`. The size limit, the integrity rules and the workflow hold read it |
 | `StartCommit` | the base commit of the workspace of the implement run. On a continuation that is the branch tip, with the owner's commits. It throws `InvalidOperationException` when there is no implement workspace |
 | `PullRequestBase` | the merge base of the branch and the base branch, set by `ImplementStep` after a continuation committed |
 | `BaseCommit` | `PullRequestBase` when it is set, otherwise `StartCommit`. Every comparison of the ladder, the reviewer and the pull request body starts here |
@@ -204,8 +205,11 @@ comment becomes `Withheld` with the reason of the refusal. Neither holds a patch
 On a continuation the step first reads `ITaskQueue.MergeStateOfAsync`. A pull request that is merged or closed now ends the
 attempt in `needs_human` with `pull request #<n> was merged while CADE worked on it` or `... was closed while CADE worked
 on it`, before anything else is decided. Claushh deletes merged branches, so a push would recreate the branch and the
-publisher would open a second pull request. A window of up to one dispatch of the outbox remains between this read and the
-push. In the last row the step asks `IAutonomyPolicy.LevelFor` for the level of the action `Merge` in the category, sets
+publisher would open a second pull request. A window remains. `merge_state` lags GitHub by up to one poll of the merge
+observer (`MergePollSeconds`), and the outbox needs up to one dispatch after this read. A pull request that was merged in
+that time still reads as open here. The push has no `+`, but that does not stop it, because a push that creates a branch
+GitHub already deleted is no fast-forward question. The branch is created again and the publisher opens a second pull
+request, since the first one is no longer open. In the last row the step asks `IAutonomyPolicy.LevelFor` for the level of the action `Merge` in the category, sets
 `Attempt.Proposal` to the category, the recommendation of the verdict and the review run, except on a continuation where it
 sets no proposal because the pull request already has its decision, and adds the note `Policy gate`
 with `<category>, no rule fired, level <level>` or `<category>, <n> rules fired, level <level>`. The note is built with
@@ -285,8 +289,13 @@ does any workspace work.
 |---|---|
 | open | the attempt continues from it |
 | merged | `needs_human` with `pull request #<n> was merged before CADE continued it`, and no run |
-| closed without merge, and the last command is `/retry` | a fresh start from the base branch, a plain implement run with a new pull request |
-| closed without merge, any other last command | `needs_human` with `pull request #<n> was closed before CADE continued it`, and no run |
+| closed without merge, and an explicit retry came after the close | a fresh start from the base branch, a plain implement run with a new pull request |
+| closed without merge, and no retry came after the close | `needs_human` with `pull request #<n> was closed before CADE continued it`, and no run |
+
+An explicit retry is the owner's `/retry` or the operator's `cade retry`. Both set `tasks.retried_at` in the statement that
+moves the task out of `needs_human`. The claim reports `RetriedAfterFinish`, which is true when `retried_at` is later than
+`merge_changed_at`, the time the pull request was closed. A later answer or `/fix` does not change it, so an answer to a
+question of the fresh attempt continues that attempt. A retry before the close, or none, leaves the task in `needs_human`.
 
 A continuation runs `RunService` with a `RunKind.Fix` request, sequence 1, that holds a `ContinueInput` with the last pushed
 commit and `FixBrief.ForOwnerRequest` of the owner's text. The run id ends in `-fix-1`. The report is kept as the implement
@@ -305,8 +314,8 @@ The comparisons use two starting points.
 
 | Used by | Compared from |
 |---|---|
-| the review diff, the package lock summary, the pull request body, the specification gate and the policy gate | `Attempt.BaseCommit`, which is the merge base of the branch and the base branch, the diff GitHub shows |
-| the size limit and the integrity rules | `Attempt.StartCommit`, the branch tip at the start of the attempt, through `LadderEvidence.AgentChanges`, so the owner's commits do not count against the agent |
+| the review diff, the package lock summary, the pull request body, the specification gate and the categories of the policy gate | `Attempt.BaseCommit`, which is the merge base of the branch and the base branch, the diff GitHub shows |
+| the size limit, the integrity rules and the workflow hold of the policy gate | `Attempt.StartCommit`, the branch tip at the start of the attempt, through `Attempt.AgentChanges` and `LadderEvidence.AgentChanges`, so the owner's commits do not count against the agent |
 
 `VerifyingStep` also asks `IWorkspaceGit.IsAncestor` whether the head commit holds the last pushed commit. When it does not,
 the attempt ends in `needs_human` with `the branch no longer holds the last pushed commit <sha>, the run ended at <sha>`,
@@ -474,7 +483,9 @@ shuts down or when the keeper finds the lease lost.
 | `Continuation_allows_two_ladder_fix_rounds` | a check that always fails gives the runs `-fix-1`, `-fix-2` and `-fix-3` and then `needs_human` |
 | `Pull_request_merged_during_the_fix_needs_a_human` and `Pull_request_closed_during_the_fix_needs_a_human` | a state that changed after the claim gives `needs_human` with the reason of the gate, no action and no new decision |
 | `Merged_pull_request_before_the_start_needs_a_human_without_an_agent` | no sandbox starts and no run row exists |
-| `Closed_pull_request_before_the_start_needs_a_human` | for the last commands `fix` and `answer`, with no run |
+| `Closed_pull_request_before_the_start_needs_a_human` | a close after a `/fix`, a retry from before the close and an answer without a retry give `needs_human` with no run |
+| `Operator_retry_after_a_closed_pull_request_starts_from_the_base_branch` and `Answer_after_a_fresh_start_continues_the_fresh_attempt` | `cade retry` after a close starts afresh, and an answer after a retry keeps the fresh start |
+| `Owner_workflow_commit_does_not_hold_a_continuation` and `Continuation_that_adds_a_workflow_is_held` | an owner's workflow commit on the branch gives the category `workflows-or-ci` and a delivery, and a workflow change by the agent is held |
 | `Retry_after_a_closed_pull_request_starts_from_the_base_branch` | the run is an implement run from the base branch, the push is not fast-forward only, a new pull request is created and a second `decisions` row follows the closed one |
 | `Missing_branch_of_an_open_pull_request_needs_a_human_without_a_retry` and `Rewritten_branch_of_an_open_pull_request_needs_a_human_naming_the_commit` | the two refusals of the workspace end in `needs_human` with their text, no sandbox starts and no git directory is left |
 | `Other_workspace_failure_of_a_continuation_still_retries` | a failure that is no refusal still requeues the task |

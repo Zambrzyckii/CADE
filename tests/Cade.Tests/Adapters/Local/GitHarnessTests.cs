@@ -127,6 +127,22 @@ public sealed class GitHarnessTests : IDisposable
     }
 
     [Fact]
+    public void Continuation_template_is_read_from_its_own_file()
+    {
+        _repo.Commit("harness/prompts/continue.md", "continue prompt", "Add continue prompt");
+
+        Assert.Equal("continue prompt", Harness.ReadContinuationTemplate().Text);
+    }
+
+    [Fact]
+    public void Missing_continuation_template_names_its_path()
+    {
+        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadContinuationTemplate());
+
+        Assert.Equal($"Harness file '{Path.Combine(HarnessPath, "prompts", "continue.md")}' does not exist.", error.Message);
+    }
+
+    [Fact]
     public void Missing_template_names_its_path()
     {
         var error = Assert.Throws<InvalidInputException>(() => Harness.ReadPromptTemplate(RunKind.Review));

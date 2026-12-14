@@ -149,20 +149,23 @@ its values must agree, see [Agent run](agent-run.md#prompt).
 |---|---|---|---|
 | `task.md` | `Implement` | `repo`, `branch`, `project_instructions`, `task` | `TaskPrompt` |
 | `fix.md` | `Fix` | the four of `task.md`, `failure`, `handoff` | `FixPrompt` |
+| `continue.md` | `Fix`, a continuation of an open pull request | the four of `task.md`, `request`, `question` | `ContinuePrompt` |
 | `review.md` | `Review` | `task`, `review_skill`, `diff`, `handoff` | `ReviewPrompt` |
 
-`task.md` and `fix.md` tell the agent to run `/harness/bin/cade-check` and to write `/handoff/handoff.md` before it
-finishes. `fix.md` also shows the failure and the handoff of the earlier run. The `failure` value is a failed check, the reasons of
-the reviewer or, on a continuation, the request of the owner on an open pull request. When the earlier run wrote no
-handoff, the value is `FixPrompt.NoHandoff`.
+`task.md`, `fix.md` and `continue.md` tell the agent to run `/harness/bin/cade-check` and to write `/handoff/handoff.md` before it
+finishes. `fix.md` also shows the failure and the handoff of the earlier run. The `failure` value is a failed check or the reasons of
+the reviewer, and `fix.md` tells the agent to keep the change as it is. When the earlier run wrote no handoff, the value
+is `FixPrompt.NoHandoff`. `continue.md` is the template of a fix run that continues an open pull request. It shows the
+request of the owner in the `request` value, which `FixBrief.ForOwnerRequest` builds, and says nothing of failed checks or of
+keeping the change small, because the owner may ask for more.
 
 Only `task.md` offers the question file. Its last paragraph tells the agent to write the question to
 `/handoff/question.md`, leave the workspace unchanged and stop when the task leaves a choice open that only the owner can
 make, and not to ask about anything it can decide itself. It is one paragraph with no placeholder, and its text is
 `QuestionOffer.Paragraph` in code. A continuation of an open pull request is a fix run that may wait for an answer, so
-`RunPreparation` appends the same paragraph to the `failure` value of a continuation, and a test keeps it equal to the text
-of `task.md`. `fix.md` itself and `review.md` do not mention the file, because a ladder fix round or a review run never
-waits for an answer, see [Task pipeline](task-pipeline.md#questions).
+`continue.md` has the placeholder `question`, which `ContinuePrompt` fills with the same paragraph, and a test keeps it
+equal to the text of `task.md`. `fix.md` and `review.md` do not mention the file, because a ladder fix round or a review run
+never waits for an answer, see [Task pipeline](task-pipeline.md#questions).
 
 ### Templates
 
@@ -287,6 +290,7 @@ harness only through it.
 | `Location` | The `HarnessLocation`, the host folder of the harness |
 | `ReadVersion()` | The `HarnessVersion` stamp, see below |
 | `ReadPromptTemplate(kind)` | The `PromptTemplate` of the run kind, read from `prompts/task.md`, `prompts/fix.md` or `prompts/review.md` |
+| `ReadContinuationTemplate()` | The `PromptTemplate` of a continuation, read from `prompts/continue.md` |
 | `ReadProjectInstructions(repository)` | The `ProjectInstructions` read from `projects/<project>/CLAUDE.md` |
 | `ReadReviewSkill(repository)` | The text of `projects/<project>/review-skill.md` |
 | `ReadVerification(repository)` | The `ProjectVerification` read from `projects/<project>/verifiers.json` |
@@ -305,6 +309,7 @@ current directory, and from a `ProjectRouter` for the same folder. It is the one
 |---|---|
 | `Root` | The harness folder |
 | `PromptTemplateFile(kind)` | `<root>/prompts/task.md`, `fix.md` or `review.md` |
+| `ContinuationTemplateFile` | `<root>/prompts/continue.md` |
 | `ReviewSkillFile(repository)` | `<root>/projects/<name>/review-skill.md` |
 | `ProjectInstructionsFile(repository)` | `<root>/projects/<name>/CLAUDE.md`, where `<name>` is the project of the router |
 | `VerificationFile(repository)` | `<root>/projects/<name>/verifiers.json` |

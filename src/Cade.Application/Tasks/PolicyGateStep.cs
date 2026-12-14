@@ -39,7 +39,7 @@ public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, I
         {
             gate = PolicyGate.Evaluate(
                 task.Spec, task.Labels, changes, report, harness.ReadPolicy(task.Repository),
-                harness.ReadVerification(task.Repository).SizeLimit.Ignored);
+                harness.ReadVerification(task.Repository).SizeLimit.Ignored, attempt.AgentChanges);
         }
         catch (InvalidInputException error)
         {

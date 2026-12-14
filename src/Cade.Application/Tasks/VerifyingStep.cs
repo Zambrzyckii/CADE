@@ -49,6 +49,7 @@ public sealed class VerifyingStep(
         await results.SaveVerificationAsync(head.Record.Identity.Run, report, ct);
 
         attempt.Changes = changes;
+        attempt.AgentChanges = agentChanges;
         attempt.Verification = report;
         var decision = FixPolicy.AfterVerification(report, attempt.FixRounds, attempt.SizeRoundUsed);
         attempt.FixBrief = decision.Brief;

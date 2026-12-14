@@ -330,10 +330,12 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   pull request finished before the run started or while it ran. The last one says the owner pushed to the branch while the
   run was going, so a fast-forward push would have overwritten his commit.
 - Fix: look at the pull request and the branch on GitHub. For a pull request that is open, restore or fix the branch and
-  write `/retry` on the issue, which continues from the branch as it is then, with the request of the `/retry` when it has text and otherwise the request of the last `/fix`. A pull request that was closed without a merge
-  starts afresh from the base branch after `/retry`, with a new pull request. A merged one needs no action. For a refused
-  push the owner's commit is on the branch, so write `/retry`, which continues from the branch with his commit. The run record of a refused workspace has the outcome
-  `orchestrator_error` and no agent. See [Task pipeline](../architecture/task-pipeline.md#continuing-a-pull-request) and
+  write `/retry` on the issue, or run `cade retry`, which continues from the branch as it is then, with the request of the
+  `/retry` when it has text and otherwise the request of the last `/fix`. A pull request that was closed without a merge
+  starts afresh from the base branch after `/retry` or `cade retry`, with a new pull request. Only a retry that comes after
+  the close counts, so a retry from before it leaves the task in `needs_human` again. A merged one needs no action. For a
+  refused push the owner's commit is on the branch, so write `/retry`, which continues from the branch with his commit. The
+  run record of a refused workspace has the outcome `orchestrator_error` and no agent. See [Task pipeline](../architecture/task-pipeline.md#continuing-a-pull-request) and
   [Git delivery](../architecture/git-delivery.md#continued-pull-requests).
 
 ### An action failed with "Comment held back"
@@ -412,7 +414,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   least 1.`, and a value of the wrong type prints `Failed to convert configuration value ...`. A malformed or unreadable
   `appsettings.json` prints its path. For `cade enqueue`, an invalid task file, a task file that does not exist or cannot
   be read (`Task file '<path>' does not exist.`), an invalid repository name or base branch, and a harness that
-  cannot be read give the same symptom. The harness check means a missing prompt template (`task.md`, `fix.md` or `review.md`),
+  cannot be read give the same symptom. The harness check means a missing prompt template (`task.md`, `fix.md`, `continue.md` or `review.md`),
   `projects.json`, project `CLAUDE.md`, project `review-skill.md`, project `verifiers.json` or project `policy.json`
   (`Harness file '<path>' does not exist.`), a `projects.json`, `policy.json`, `verifiers.json` or `sidecars.json` that
   breaks a rule (`Harness file '<path>' is invalid, <rule>.`), and a repository that `projects.json` does not list

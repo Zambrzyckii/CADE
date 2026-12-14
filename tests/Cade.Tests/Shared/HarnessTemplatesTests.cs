@@ -57,12 +57,39 @@ public sealed class HarnessTemplatesTests
     }
 
     [Fact]
-    public void Task_template_offers_the_question_paragraph_of_a_continuation()
+    public void Continue_template_renders_with_its_values()
+    {
+        var prompt = new ContinuePrompt(TaskPromptFor(), "REQUEST-MARKER");
+
+        var rendered = Harness.ReadContinuationTemplate().Render(prompt);
+
+        Assert.Contains(Task.Body, rendered, StringComparison.Ordinal);
+        Assert.Contains("REQUEST-MARKER", rendered, StringComparison.Ordinal);
+        Assert.DoesNotContain("{{", rendered, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Continue_template_names_the_handoff_file_and_cade_check_and_does_not_say_a_check_failed()
+    {
+        var text = Harness.ReadContinuationTemplate().Text;
+
+        Assert.Contains(SandboxLayout.HandoffFile, text, StringComparison.Ordinal);
+        Assert.Contains("/harness/bin/cade-check", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed the checks", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("do not widen", text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Task_template_and_a_rendered_continuation_offer_the_same_question_paragraph()
     {
         var task = Harness.ReadPromptTemplate(RunKind.Implement).Text;
+        var continuation = Harness.ReadContinuationTemplate().Render(new ContinuePrompt(TaskPromptFor(), "REQUEST-MARKER"));
 
         Assert.Contains(SandboxLayout.QuestionFile, QuestionOffer.Paragraph, StringComparison.Ordinal);
-        Assert.Contains(QuestionOffer.Paragraph, task.ReplaceLineEndings("\n").Split("\n\n").Select(block => block.Trim()));
+        foreach (var text in new[] { task, continuation })
+        {
+            Assert.Contains(QuestionOffer.Paragraph, text.ReplaceLineEndings("\n").Split("\n\n").Select(block => block.Trim()));
+        }
     }
 
     [Fact]

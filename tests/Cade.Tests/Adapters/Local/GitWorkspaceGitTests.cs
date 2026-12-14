@@ -516,4 +516,20 @@ public sealed class GitWorkspaceGitTests : IDisposable
 
         Assert.Equal(commit.Value, RemoteBranchSha(remote.Path));
     }
+
+    [Fact]
+    public async Task Fast_forward_push_keeps_the_remote_message_for_another_rejection()
+    {
+        using var remote = TempRepo.Create(bare: true);
+        var commit = CommitFile("a.txt", "a");
+        var lockFile = Path.Combine(remote.Path, "refs", "heads", "agent", "t1.lock");
+        Directory.CreateDirectory(Path.GetDirectoryName(lockFile)!);
+        File.WriteAllText(lockFile, "");
+
+        var error = await Assert.ThrowsAsync<PushRejectedException>(
+            () => _git.PushBranchAsync(_workspace, commit, Target(remote.Path), true, CancellationToken.None));
+
+        Assert.StartsWith("The remote rejected the push (", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("not a fast-forward", error.Message, StringComparison.Ordinal);
+    }
 }

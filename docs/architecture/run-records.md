@@ -310,7 +310,7 @@ has the header `| Field | Value |` and these rows.
 |---|---|
 | Kind | the kind of the task in lower case, such as `chore` |
 | Run | `identity.Run` |
-| Base commit | `identity.BaseCommit`, or an empty text when it is `null` |
+| Base commit | `identity.BaseCommit`, or an empty text when it is `null`. `DeliveryActions` passes `Attempt.BaseCommit`, so a continuation shows the merge base and not the branch tip its run started at |
 | CADE commit | `provenance.Harness.Repository.Sha`, followed by ` (dirty)` when its state is `Dirty` |
 | Harness tree | `provenance.Harness.Harness.Sha`, followed by ` (dirty)` when its state is `Dirty` |
 | Claude Code | `provenance.Agent.Version` |

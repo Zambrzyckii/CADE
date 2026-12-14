@@ -16,6 +16,8 @@ internal sealed class HarnessLayout(string root, ProjectRouter router)
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown run kind.")
     });
 
+    public string ContinuationTemplateFile => Path.Combine(Root, "prompts", "continue.md");
+
     public string ProjectInstructionsFile(RepositoryId repository) =>
         Path.Combine(Root, "projects", ProjectName(repository), "CLAUDE.md");
 

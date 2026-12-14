@@ -212,8 +212,7 @@ public sealed class RunPreparationTests
         var prepared = await Prepare(scenario, request);
 
         Assert.Equal(
-            $"test/sample agent/{RunScenario.TaskName} Sample.\n {request.Task.Body} FIX {request.Continue!.Brief}\n\n{QuestionOffer.Paragraph} "
-            + $"HANDOFF {FixPrompt.NoHandoff}",
+            $"test/sample agent/{RunScenario.TaskName} Sample.\n {request.Task.Body} CONTINUE {request.Continue!.Brief} QUESTION {QuestionOffer.Paragraph}",
             prepared.Prompt);
         Assert.Contains("> Use a shorter name.\n> Keep the tests.", prepared.Prompt, StringComparison.Ordinal);
     }

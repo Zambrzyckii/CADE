@@ -16,6 +16,9 @@ public interface IHarness
 
     PromptTemplate ReadPromptTemplate(RunKind kind);
 
+    // The template of a fix run that continues an open pull request with the owner's request.
+    PromptTemplate ReadContinuationTemplate();
+
     ProjectInstructions ReadProjectInstructions(RepositoryId repository);
 
     string ReadReviewSkill(RepositoryId repository);

@@ -315,7 +315,7 @@ the same attempt then has sequence 2 or 3, see [Task pipeline](task-pipeline.md#
 
 | Step | What it does for a continuation |
 |---|---|
-| `RunPreparation` | Renders `fix.md` with a `FixPrompt` whose failure value is the brief, redacted with the secrets, followed by a blank line and `QuestionOffer.Paragraph`, and whose handoff value is `FixPrompt.NoHandoff`. The paragraph is the one that `task.md` holds, so the agent may ask the owner a question in `/handoff/question.md` |
+| `RunPreparation` | Renders `continue.md`, read with `IHarness.ReadContinuationTemplate`, with a `ContinuePrompt` whose request value is the brief, redacted with the secrets, and whose question value is `QuestionOffer.Paragraph`. The paragraph is the one that `task.md` holds, so the agent may ask the owner a question in `/handoff/question.md` |
 | `CreateWorkspaceStep` | Passes `PullRequestStart(continue.LastPushed)` in the `WorkspaceRequest`. The store clones the branch of the pull request from the mirror, see [Git delivery](git-delivery.md#continued-pull-requests). It turns an `InvalidInputException` of that start into `WorkspaceRefusal` on the context and ends the run with `OrchestratorError` |
 | the other steps | As for any fix run. The parent of the new commit is the branch tip |
 
@@ -510,7 +510,7 @@ The runtime takes its scenarios in order, the last one repeating, and answers a 
 | Test | What it proves |
 |---|---|
 | `A_fix_run_commits_on_top_of_the_earlier_commit` | the fix run is `Committed`, has kind `Fix` and the id `<task>-<yyyyMMddHHmmss>-fix-1`, its commit has the earlier commit as its only parent, and the git directory of the head run is still there |
-| `Continuation_renders_the_fix_prompt_with_the_owner_request` | the prompt holds the quoted request, the question paragraph and the no handoff text, and the secret of the request is redacted in `Continuation_request_holding_a_secret_is_redacted_in_the_prompt` |
+| `Continuation_renders_the_fix_prompt_with_the_owner_request` | the prompt is the `continue.md` template with the quoted request and the question paragraph, and the secret of the request is redacted in `Continuation_request_holding_a_secret_is_redacted_in_the_prompt` |
 | `Continue_without_a_fix_kind_is_a_bug` and `Fix_and_continue_together_is_a_bug` | `InvalidOperationException` before any container starts |
 | `A_fix_run_prompt_holds_the_failure_and_the_handoff` | the prompt ends with the failure and the handoff text, and the fix run has its own handoff folder |
 | `Fix_and_review_prompts_hold_the_handoff_without_the_token` | a handoff that holds the Claude token reaches the `-p` argument of the fix and the review run as `***` |

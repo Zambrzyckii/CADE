@@ -309,7 +309,7 @@ the form `<project>-issue-<number>`, which is reserved for tasks that come from 
 for issue tasks.` The project is the one that `harness/projects.json` gives for the repository, so
 `Zambrzyckii/Claushh` is `claushh`. The project instructions come from `harness/projects/claushh/CLAUDE.md`. The checks
 come from `harness/projects/claushh/verifiers.json` and the optional services from
-`harness/projects/claushh/sidecars.json` in the same folder, and the policy from `harness/projects/claushh/policy.json`. The prompt templates are `harness/prompts/task.md`, `fix.md` and `review.md`, and the review rules are in `review-skill.md` of the project folder. A task
+`harness/projects/claushh/sidecars.json` in the same folder, and the policy from `harness/projects/claushh/policy.json`. The prompt templates are `harness/prompts/task.md`, `fix.md`, `continue.md` and `review.md`, and the review rules are in `review-skill.md` of the project folder. A task
 that fails one of these checks is never inserted. The
 command then inserts the task with the source `file` and the task id as its external id, and prints one line on stdout.
 

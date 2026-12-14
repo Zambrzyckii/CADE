@@ -194,4 +194,30 @@ public sealed class PolicyGateTests
         Assert.Equal("files deleted: src/f1.cs, src/f2.cs, src/f3.cs, src/f4.cs, src/f5.cs and 2 more", Assert.Single(gate.Fired).Detail);
         Assert.Equal(ItemList.MaxShown, PolicyGate.MaxPathsShown);
     }
+
+    [Fact]
+    public void Workflow_of_the_owner_fires_the_category_but_holds_nothing_when_the_agent_did_not_touch_it()
+    {
+        var owner = Change(".github/workflows/ci.yml", ChangeKind.Added);
+        var agent = Change("src/Rooms/RoomService.cs");
+
+        var gate = PolicyGate.Evaluate(
+            SampleRun.Task(), [], new ChangeSet([owner, agent]), Passed, Claushh, [], new ChangeSet([agent]));
+
+        Assert.Equal(NeverAloneCategory.WorkflowsOrCi, gate.Category);
+        Assert.False(gate.Holds);
+        Assert.Empty(gate.HeldWorkflows);
+    }
+
+    [Fact]
+    public void Workflow_of_the_agent_is_held_on_a_continuation()
+    {
+        var agent = Change(".github/workflows/ci.yml", ChangeKind.Added);
+
+        var gate = PolicyGate.Evaluate(
+            SampleRun.Task(), [], new ChangeSet([Change("src/a.cs"), agent]), Passed, Claushh, [], new ChangeSet([agent]));
+
+        Assert.True(gate.Holds);
+        Assert.Equal([agent.Path], gate.HeldWorkflows.Select(change => change.Path));
+    }
 }

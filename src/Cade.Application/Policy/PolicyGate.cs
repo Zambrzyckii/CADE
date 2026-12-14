@@ -10,13 +10,16 @@ public static class PolicyGate
     public const int MaxPathsShown = ItemList.MaxShown;
 
     // Pure. The never-alone rules read the whole change set. sizeIgnored is only used when a routine category counts lines.
+    // On a continued pull request agentChanges is what the agent changed in this attempt. Only its workflow files are held,
+    // because CADE pushes nothing else, and the owner's own workflow commits still count for the category.
     public static GateResult Evaluate(
         TaskSpec task, IReadOnlyList<string> labels, ChangeSet changes, VerificationReport report, ProjectPolicy policy,
-        IReadOnlyList<PathGlob> sizeIgnored)
+        IReadOnlyList<PathGlob> sizeIgnored, ChangeSet? agentChanges = null)
     {
         var files = changes.Files;
-        var held = files.Where(IsWorkflow).ToArray();
-        var fired = NeverAloneCategory.All.SelectMany(category => RulesOf(category, task, files, held, report, policy)).ToArray();
+        var workflows = files.Where(IsWorkflow).ToArray();
+        var held = (agentChanges ?? changes).Files.Where(IsWorkflow).ToArray();
+        var fired = NeverAloneCategory.All.SelectMany(category => RulesOf(category, task, files, workflows, report, policy)).ToArray();
         var category = fired.Length > 0
             ? fired[0].Category
             : policy.Routine.FirstOrDefault(routine => Holds(routine, task, labels, files, sizeIgnored))?.Name ?? policy.DefaultCategory;

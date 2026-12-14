@@ -138,9 +138,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 (select c.argument from owner_commands c
                  where c.task_id = tasks.id and (c.command = 'fix' or (c.command = 'retry' and c.argument <> ''))
                  order by c.applied_at desc, c.comment_id desc limit 1) as request,
-                (select c.command from owner_commands c
-                 where c.task_id = tasks.id
-                 order by c.applied_at desc, c.comment_id desc limit 1) as last_command
+                (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at) as retried_after_finish
             """,
             new { owner, duration, merged = PullRequestStatusNames.ToDb(PullRequestStatus.Merged) },
             cancellationToken: ct));
@@ -156,7 +154,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 CommitId.Parse(pushed),
                 row.Request ?? "",
                 PullRequestStatusNames.Parse(mergeState),
-                row.LastCommand is null ? null : OwnerCommandKindNames.Parse(row.LastCommand))
+                row.RetriedAfterFinish)
             : null;
         var task = new QueuedTask(row.Id, spec, RepositoryId.Parse(row.Repo), BranchName.Parse(row.BaseBranch))
         {
@@ -290,7 +288,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             """
             update tasks
             set status = 'queued', status_reason = null, available_at = now(), max_attempt = attempt + @grant,
-                state_since = now(), updated_at = now()
+                state_since = now(), retried_at = now(), updated_at = now()
             where slug = @slug and status = 'needs_human'
             returning status
             """,
@@ -540,10 +538,11 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             """
             update tasks
             set spec = spec || @appendix, status = 'queued', state_since = now(), status_reason = null,
-                available_at = now(), max_attempt = attempt + @grant, updated_at = now()
+                available_at = now(), max_attempt = attempt + @grant, updated_at = now(),
+                retried_at = case when @retry then now() else retried_at end
             where id = @taskId
             """,
-            new { taskId = command.TaskId, appendix, grant = RetryGrant },
+            new { taskId = command.TaskId, appendix, grant = RetryGrant, retry = command.Kind == OwnerCommandKind.Retry },
             transaction,
             cancellationToken: ct));
         await InsertActionsAsync(connection, transaction, command.TaskId, command.Attempt, actions, ct);
@@ -768,7 +767,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
         public string? Request { get; set; }
 
-        public string? LastCommand { get; set; }
+        public bool RetriedAfterFinish { get; set; }
     }
 
     private sealed class IssueTaskRow

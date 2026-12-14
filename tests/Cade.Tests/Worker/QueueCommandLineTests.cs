@@ -181,6 +181,7 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
 
     [Theory]
     [InlineData("prompts/fix.md")]
+    [InlineData("prompts/continue.md")]
     [InlineData("prompts/review.md")]
     [InlineData("projects/sample/review-skill.md")]
     public async Task Enqueue_without_a_template_or_review_skill_of_another_run_kind_exits_3(string file)
@@ -261,7 +262,7 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
         Assert.Equal("", result.Error);
         Assert.True(stopper!.SweepLogged);
         await using var connection = await fresh.DataSource.OpenConnectionAsync(Ct);
-        Assert.Equal(["0001_initial.sql", "0002_review_outcome.sql", "0003_intake.sql"], (await connection.QueryAsync<string>("select name from schema_migrations")).ToList());
+        Assert.Equal(["0001_initial.sql", "0002_review_outcome.sql", "0003_intake.sql", "0004_retried_at.sql"], (await connection.QueryAsync<string>("select name from schema_migrations")).ToList());
     }
 
     [Fact]

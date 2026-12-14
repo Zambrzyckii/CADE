@@ -34,7 +34,7 @@ public sealed class RunPreparation(
             throw new InvalidOperationException($"A {request.Kind} run request cannot continue a pull request, only a Fix request can.");
         }
 
-        var template = harness.ReadPromptTemplate(request.Kind);
+        var template = request.Continue is null ? harness.ReadPromptTemplate(request.Kind) : harness.ReadContinuationTemplate();
         var task = new TaskPrompt(request.Repository, AgentBranch.For(request.Task.Id), instructions, request.Task);
         IPromptValues values = request.Kind switch
         {
@@ -42,8 +42,7 @@ public sealed class RunPreparation(
             RunKind.Fix => (request.Fix, request.Continue) switch
             {
                 ({ } fix, null) => new FixPrompt(task, loaded.Redact(fix.Failure), Redacted(loaded, fix.Handoff)),
-                (null, { } continued) => new FixPrompt(
-                    task, loaded.Redact(continued.Brief) + "\n\n" + QuestionOffer.Paragraph, FixPrompt.NoHandoff),
+                (null, { } continued) => new ContinuePrompt(task, loaded.Redact(continued.Brief)),
                 (null, null) => throw MissingInput(request.Kind, nameof(RunRequest.Fix)),
                 _ => throw new InvalidOperationException("A Fix run request carries either Fix or Continue, never both."),
             },

@@ -35,6 +35,8 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
 
     public PromptTemplate ReadPromptTemplate(RunKind kind) => new(ReadFile(layout.PromptTemplateFile(kind)));
 
+    public PromptTemplate ReadContinuationTemplate() => new(ReadFile(layout.ContinuationTemplateFile));
+
     public ProjectInstructions ReadProjectInstructions(RepositoryId repository) =>
         new(ReadFile(layout.ProjectInstructionsFile(repository)));
 

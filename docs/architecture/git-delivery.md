@@ -302,7 +302,10 @@ fast-forward push of that commit cannot lose a commit the owner made before the 
 [Push](#push) for the commit the owner makes while the run is going.
 
 `IWorkspaceGit.MergeBase(workspace, baseBranch)` is the commit where the agent branch left the base branch. The ladder
-and the reviewer compare against it, and so does the pull request body, because it is the diff GitHub shows the owner.
+and the reviewer compare against it, and so does the pull request body, because it is the diff GitHub shows the owner. The
+size limit and the integrity rules are the exception. They count from the branch tip at the start of the attempt
+(`Attempt.StartCommit`), so the owner's commits do not count against the agent. The `Base commit` row of the body shows the
+merge base on a continuation, like `What changed`.
 `CommitComparer.MergeBase` reads `refs/heads/<agent branch>` and `refs/heads/<base>` of the orchestrator git directory
 and uses `ObjectDatabase.FindMergeBase`. It throws `InvalidOperationException` with `The branch <branch> has no merge
 base with <base>.` when the histories are unrelated. After the owner merged the base branch into the pull request
@@ -359,8 +362,9 @@ does the work.
    returns the user name and the value of the password. Without credentials there is no handler, which is enough for a
    local remote. With `fastForwardOnly` the refspec has no `+`, so the remote refuses to move the branch to a commit that
    does not contain its current tip. A `NonFastForwardException` of LibGit2Sharp and a rejection reported through
-   `OnPushStatusError` both become `PushRejectedException` with `The remote refused a push of <branch> that is not a
-   fast-forward.` Only a continued pull request pushes this way, because its branch holds the owner's commits and a
+   `OnPushStatusError` whose text names a fast-forward become `PushRejectedException` with `The remote refused a push of
+   <branch> that is not a fast-forward.` Any other rejection, such as a protected branch or a hook, keeps the remote's own
+   message in `The remote rejected the push (<reference>: <message>).` Only a continued pull request pushes this way, because its branch holds the owner's commits and a
    forced push would delete the ones that arrived after the run started.
 4. libgit2 reports a ref the remote refused only through `PushOptions.OnPushStatusError`, and `Push` itself returns
    normally. The pusher collects each reference with its message and throws `PushRejectedException` naming them
@@ -567,7 +571,7 @@ and forces the branch again.
 | `PushBranchAsync` gets a commit that the branch of the git directory does not point at | it throws `InvalidOperationException` and pushes nothing |
 | A workspace location is not a direct child of `<DataRoot>/workspaces/` | `GitDirFor` and `ArchiveFor` throw `UntrustedWorkspaceException`, so a commit, scan, push, `Release` or archive never touches another folder |
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `PushBranchAsync` throws `PushRejectedException` naming the reference and the message |
-| A fast-forward push meets a remote branch that gained a commit after the workspace was made | `PushBranchAsync` throws `PushRejectedException` with `The remote refused a push of <branch> that is not a fast-forward.` and the remote branch is unchanged. `PushBranchHandler` turns it into `OutboxRefusedException`, so the action fails at once and the task goes to `needs_human` |
+| A fast-forward push meets a remote branch that gained a commit after the workspace was made | `PushBranchAsync` throws `PushRejectedException` with `The remote refused a push of <branch> that is not a fast-forward.` and the remote branch is unchanged. A fast-forward push that the remote refuses for another reason keeps the remote's message. `PushBranchHandler` turns it into `OutboxRefusedException`, so the action fails at once and the task goes to `needs_human` |
 | `/fix` runs on a pull request whose branch is gone from the mirror | `CreateAsync` throws `InvalidInputException` `The branch <branch> does not exist on the remote.` and the task goes to `needs_human` with that text |
 | `/fix` runs on a branch that no longer holds the last pushed commit | `CreateAsync` throws `InvalidInputException` `The branch <branch> no longer holds the last pushed commit <sha>.` and the task goes to `needs_human` with that text |
 | The agent branch and the base branch share no history | `MergeBase` throws `InvalidOperationException` and the attempt ends in `needs_human` as an orchestrator error |
@@ -652,6 +656,7 @@ the "everything else" category of [Testing](testing.md).
 | `Ancestor_is_found_on_the_history_of_the_descendant` | a commit is an ancestor of itself and of its child, and not the other way round |
 | `Fast_forward_push_moves_the_branch` | a commit on top of the remote tip is pushed without `+` |
 | `Fast_forward_push_refuses_to_overwrite_a_newer_remote_commit` | the remote branch holds a commit the workspace does not have, the push throws `PushRejectedException` and the remote stays at that commit |
+| `Fast_forward_push_keeps_the_remote_message_for_another_rejection` | a rejection that is no non-fast-forward gives `The remote rejected the push (...)` and not the fast-forward text |
 | `Force_push_still_replaces_the_branch` | without `fastForwardOnly` the same push replaces the remote branch |
 | `Create_makes_an_orchestrator_git_directory_outside_the_workspace` | `<DataRoot>/gitdirs/<runId>.git` is a bare repository that holds the base commit |
 | `Retain_archives_the_workspace_and_removes_the_folder` | the tar is `<DataRoot>/kept/<runId>.tar`, holds `README.md` and `.git/HEAD`, and the folder is gone |

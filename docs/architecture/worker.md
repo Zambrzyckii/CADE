@@ -225,7 +225,7 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Intake_loop_follows_the_four_loops_when_a_repository_is_configured` | with one entry under `Cade:Intake:Repositories`, `AddWorkerLoops` adds `IntakeService` after the four services |
 | `Worker_loops_are_registered_only_for_the_worker_command` | `AddCommand` registers the four services for `worker` and none for `enqueue` and `retry` |
 | `Intake_loop_is_registered_only_with_repositories` | `AddCommand` registers `IntakeService` for `worker` only when a repository is configured, and registers no loop for `retry` |
-| `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies `0001_initial.sql`, `0002_review_outcome.sql` and `0003_intake.sql`, logs the startup sweep, stops when the test asks it to and exits with 0 |
+| `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies `0001_initial.sql`, `0002_review_outcome.sql`, `0003_intake.sql` and `0004_retried_at.sql`, logs the startup sweep, stops when the test asks it to and exits with 0 |
 | `Failed_startup_sweep_prints_one_line_and_exits_3` | a sweep that throws `InvalidInputException` prints its message as the only stderr line and exits with 3 |
 | `Cancelled_call_that_is_not_a_stop_fails_the_worker` | a `TaskCanceledException` from the sweep exits with 3 and does not read as a stop |
 | `Worker_delivers_an_enqueued_task` | with real loops over a scripted sandbox, the task is delivered. The remote has one commit on `agent/<id>` by the configured author, one draft pull request exists, all five actions are done, the git directory is gone and the run row is `committed`. The test waits up to 30 seconds |

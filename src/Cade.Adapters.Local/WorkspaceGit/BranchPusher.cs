@@ -41,7 +41,7 @@ internal static class BranchPusher
             repo.Network.Push(remote, refspec, options);
             if (rejections.Count > 0)
             {
-                throw fastForwardOnly
+                throw fastForwardOnly && rejections.Any(IsNonFastForward)
                     ? NotFastForward(workspace)
                     : new PushRejectedException($"The remote rejected the push ({string.Join(", ", rejections)}).");
             }
@@ -60,6 +60,10 @@ internal static class BranchPusher
             repo.Network.Remotes.Remove(TargetName);
         }
     }
+
+    private static bool IsNonFastForward(string rejection) =>
+        rejection.Contains("fast-forward", StringComparison.OrdinalIgnoreCase)
+        || rejection.Contains("fastforward", StringComparison.OrdinalIgnoreCase);
 
     private static PushRejectedException NotFastForward(Workspace workspace) =>
         new($"The remote refused a push of {workspace.Branch.Value} that is not a fast-forward.");

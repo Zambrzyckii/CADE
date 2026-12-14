@@ -255,7 +255,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         var claim = await ClaimAsync();
 
         Assert.Equal(
-            new ContinuedPullRequest(7, CommitId.Parse(Sha), "Shorter please", PullRequestStatus.Open, OwnerCommandKind.Fix),
+            new ContinuedPullRequest(7, CommitId.Parse(Sha), "Shorter please", PullRequestStatus.Open, false),
             claim.Task.PullRequest);
     }
 
@@ -269,7 +269,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var claim = await ClaimAsync();
 
-        Assert.Equal(new ContinuedPullRequest(7, CommitId.Parse(Sha), "", expected, null), claim.Task.PullRequest);
+        Assert.Equal(new ContinuedPullRequest(7, CommitId.Parse(Sha), "", expected, false), claim.Task.PullRequest);
     }
 
     [Fact]
@@ -284,8 +284,24 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         Assert.Null(claim.Task.PullRequest);
     }
 
+    [Theory]
+    [InlineData("now() - interval '1 hour'", "now()", true)]
+    [InlineData("now()", "now() - interval '1 hour'", false)]
+    [InlineData("now()", "null", false)]
+    [InlineData("null", "now()", false)]
+    public async Task Claim_tells_whether_a_retry_came_after_the_pull_request_finished(string changedAt, string retriedAt, bool expected)
+    {
+        var id = await AddIssueTask(5);
+        await SetPullRequest(id, 7, "closed");
+        await Execute($"update tasks set merge_changed_at = {changedAt}, retried_at = {retriedAt} where id = @id", new { id });
+
+        var claim = await ClaimAsync();
+
+        Assert.Equal(expected, claim.Task.PullRequest!.RetriedAfterFinish);
+    }
+
     [Fact]
-    public async Task Last_command_is_the_latest_applied_whatever_its_kind()
+    public async Task Request_comes_from_the_latest_fix_whatever_command_followed()
     {
         var id = await AddIssueTask(5);
         await SetPullRequest(id, 7, "open");
@@ -294,8 +310,45 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var claim = await ClaimAsync();
 
-        Assert.Equal(OwnerCommandKind.Answer, claim.Task.PullRequest!.LastCommand);
-        Assert.Equal("Shorter please", claim.Task.PullRequest.Request);
+        Assert.Equal("Shorter please", claim.Task.PullRequest!.Request);
+    }
+
+    [Fact]
+    public async Task Retry_command_records_the_retry_time_and_other_commands_do_not()
+    {
+        var id = await AddIssueTask(5);
+        await SetState(id, "awaiting_answer");
+        await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Answer), "\nAnswer\n", [], Ct);
+        Assert.False(await Scalar<bool>("select retried_at is not null from tasks where id = @id", new { id }));
+
+        await SetState(id, "needs_human");
+        await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Retry, commentId: 101), "\nHint\n", [], Ct);
+
+        Assert.True(await Scalar<bool>("select retried_at is not null and retried_at >= state_since - interval '1 second' from tasks where id = @id", new { id }));
+    }
+
+    [Fact]
+    public async Task Fix_command_does_not_record_a_retry()
+    {
+        var id = await AddIssueTask(5);
+        await SetPullRequest(id, 7, "open");
+        await SetState(id, "delivered");
+
+        await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Fix, text: "Shorter please"), "\nFix\n", [], Ct);
+
+        Assert.False(await Scalar<bool>("select retried_at is not null from tasks where id = @id", new { id }));
+    }
+
+    [Fact]
+    public async Task Operator_retry_records_the_retry_time()
+    {
+        var id = await AddIssueTask(5);
+        await SetState(id, "needs_human");
+
+        var result = await _queue.RetryAsync(TaskId.Parse("sample-issue-5"), Ct);
+
+        Assert.True(result.Requeued);
+        Assert.True(await Scalar<bool>("select retried_at = state_since from tasks where id = @id", new { id }));
     }
 
     [Fact]
@@ -309,7 +362,6 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         var claim = await ClaimAsync();
 
         Assert.Equal("Start again with tests.", claim.Task.PullRequest!.Request);
-        Assert.Equal(OwnerCommandKind.Retry, claim.Task.PullRequest.LastCommand);
     }
 
     [Fact]

@@ -29,6 +29,8 @@ internal sealed class EnqueueCommand(IHarness harness, ISchemaMigrator migrator,
             harness.ReadPromptTemplate(kind);
         }
 
+        harness.ReadContinuationTemplate();
+
         harness.ReadReviewSkill(repository);
 
         await migrator.MigrateAsync(ct);

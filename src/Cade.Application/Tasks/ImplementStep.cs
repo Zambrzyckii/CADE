@@ -42,12 +42,12 @@ public sealed class ImplementStep(
     }
 
     // The pull request is read when the task is claimed. Only an open one is continued, and a closed one is started afresh
-    // when the owner asked for /retry.
+    // when an explicit retry, /retry or cade retry, came after it was closed.
     private static TaskStepResult? Refusal(QueuedTask task) => task.PullRequest switch
     {
         { State: PullRequestStatus.Merged } merged =>
             TaskStepResult.To(TaskState.NeedsHuman, $"pull request #{merged.Number} was merged before CADE continued it"),
-        { State: PullRequestStatus.Closed, LastCommand: not OwnerCommandKind.Retry } closed =>
+        { State: PullRequestStatus.Closed, RetriedAfterFinish: false } closed =>
             TaskStepResult.To(TaskState.NeedsHuman, $"pull request #{closed.Number} was closed before CADE continued it"),
         _ => null,
     };
