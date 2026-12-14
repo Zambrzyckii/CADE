@@ -324,7 +324,7 @@ has the header `| Field | Value |` and these rows.
 Numbers are formatted with `CultureInfo.InvariantCulture`, so the cost of `0.12m` is `0.12` on a machine with a
 Polish culture too. The method takes no `RunResult`, so the caller can build the body before the outcome is known.
 `DeliveryActions.For` passes the identity, the provenance and the telemetry of the agent from the `RunRecord` of the
-implement run, and the notes of the attempt, which are the ladder notes of `LadderNotes.For(attempt)` followed by the note `Policy gate` with `not run in this version`.
+implement run, and the notes of the attempt, which are the ladder notes of `LadderNotes.For(attempt)` followed by the note `Policy gate` that `PolicyGateStep` adds, which holds the category, the number of fired rules and the autonomy level, see [Trust ladder](trust-ladder.md).
 The telemetry comes from the implement run even when fix runs followed, and the push carries the commit of the head run.
 
 Every cell of the table is cleaned. In a cell that CADE wrote, which is a field, a step name or a note built through `StepNote.Trusted`, a `|` becomes `\|`. In every other note, which can hold text

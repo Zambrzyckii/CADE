@@ -47,6 +47,7 @@ public sealed class ReviewingStep(RunService runs, IHarness harness, IHandoffSto
         await results.SaveVerdictAsync(report.Record.Identity.Run, commit, verdict, ct);
 
         attempt.Verdict = verdict;
+        attempt.ReviewRun = report.Record.Identity.Run;
         var decision = FixPolicy.AfterReview(verdict, attempt.FixRounds);
         attempt.FixBrief = decision.Brief;
         return decision.Result;

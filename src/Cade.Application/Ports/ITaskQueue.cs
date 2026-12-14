@@ -1,5 +1,6 @@
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
+using Cade.Application.Policy;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
@@ -53,12 +54,23 @@ public interface ITaskQueue
     // The tasks whose pull request is open, so whose merge_state is open.
     Task<IReadOnlyList<OpenDelivery>> OpenDeliveriesAsync(CancellationToken ct);
 
+    // Moves the task from gated to delivering and writes the actions in one transaction, as TransitionAsync does. When the
+    // proposal is set and the task has no merge decision without a verdict, the same transaction inserts the decision
+    // (task_id, action merge, category, proposal, proposal_run_id), with proposed_at taken from result->>'recordedAt' of the
+    // review run, read in SQL. A review run without recordedAt throws InvalidOperationException "Review run <id> has no
+    // recorded verdict." and nothing is written. Throws LeaseLostException when the lease is no longer held, and then neither
+    // the decision nor an action is written.
+    Task DeliverAsync(Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
+
     // Writes one finished state of a pull request in one transaction. Open changes nothing, and so does a task whose
     // merge_state is no longer open, so a state is recorded once. Merged or Closed sets merge_state, merged_sha (the head
     // when merged) and merge_changed_at. Every merge decision of the task without a verdict gets merged_as_is when the
     // head equals pushed_sha, merged_after_changes when it differs, closed when the pull request closed, and decided_at.
     // Closed also moves every queued task that depends on this one to needs_human. Returns the ids of the moved tasks.
-    Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(long taskId, PullRequestState state, CancellationToken ct);
+    // For Merged and Closed the actions are written in the same transaction with the task's current attempt. For Open, and
+    // for a state that was already recorded, none is written.
+    Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(
+        long taskId, PullRequestState state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 
     // Moves every queued task that has a dependency whose pull request was closed to needs_human, with the reason naming
     // that dependency. It catches a task that was retried or enqueued after the close was recorded. Returns the moved tasks.

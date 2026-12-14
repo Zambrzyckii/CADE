@@ -62,8 +62,12 @@ public sealed class PolicyFilesTests : IDisposable
             "routine category 'dependencies' uses a never-alone name"
         },
         {
-            """{ "routine": [ { "name": "docs" }, { "name": "docs" } ], "defaultCategory": "code" }""",
+            """{ "routine": [ { "name": "docs", "maxLines": 5 }, { "name": "docs", "maxLines": 5 } ], "defaultCategory": "code" }""",
             "routine category 'docs' is listed twice"
+        },
+        {
+            """{ "routine": [ { "name": "docs" } ], "defaultCategory": "code" }""",
+            "routine category 'docs' needs at least one condition"
         },
         {
             """{ "routine": [ { "name": "docs", "kinds": ["bug"] } ], "defaultCategory": "code" }""",

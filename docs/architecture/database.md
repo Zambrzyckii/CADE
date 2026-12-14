@@ -8,7 +8,8 @@ describes the service, the password file, the schema, the migrations and the tes
 migrator, the task queue, the repository lock, the run record store and the run result store use the database. The task queue reads and
 writes `tasks` and `task_dependencies` and writes `outbox_actions`, see [Task queue](task-queue.md). The run record
 store writes `runs`, see [Run records](run-records.md#runs-table), and the run result store adds to `runs.result`, see
-[Result document](#result-document). No code touches `decisions` yet.
+[Result document](#result-document). `DeliverAsync` of the task queue inserts the rows of `decisions` and the merge observer
+sets their verdict, see [Trust ladder](trust-ladder.md#shadow-decisions).
 
 ## How it works
 
@@ -106,7 +107,8 @@ with a lease by its end time, and `tasks_open_pull_requests` covers rows with an
 ##### State since
 
 `state_since` is set by the column default when a row is inserted. Every statement that assigns `status` also assigns
-`state_since = now()`. There are twelve of them. In `PostgresTaskQueue` they are the claim, `TransitionAsync`,
+`state_since = now()`. There are twelve of them. In `PostgresTaskQueue` they are the claim, `TransitionAsync` (the statement that
+`DeliverAsync` runs too),
 `RequeueAsync`, `RequeueStoppedAsync`, `ReapAsync`, `RetryAsync`, the update of the dependents in
 `RecordPullRequestStateAsync`, `ParkBlockedTasksAsync`, `CloseAsync` and `ApplyCommandAsync`. In `PostgresOutboxClaim` they are `CompleteAsync`, which
 delivers the task, and `WriteFailureAsync`, which sends it to `needs_human`. `FailAsync` and the store that cannot read
@@ -221,7 +223,7 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `task_id`, `attempt` | The task and the attempt that wrote the action. Both are null for the action of an issue |
 | `issue_id` | The `issues` row of an action that has no task, else null |
 | `seq` | The order of the actions of a task or of an issue. `(task_id, seq)` is unique, and so is `(issue_id, seq)` where `issue_id` is set |
-| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels` or `post_comment`. A later stage writes the last three |
+| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels` or `post_comment`. The pipeline writes all five. The issue poller and the merge observer write the label and comment types |
 | `idempotency_key` | Unique, so an action cannot be written twice |
 | `payload` | The arguments of the action as JSON |
 | `status` | `pending`, `done`, `failed` or `skipped` |
@@ -246,7 +248,7 @@ The owner's decisions, kept so that CADE's proposal can be compared with what th
 | `id`, `task_id` | The key and the task |
 | `action` | `merge`, `approve_split`, `file_finding` or `set_priority` |
 | `category` | The class of change the decision is about |
-| `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal, `merge_as_is` or `needs_owner`, the review run that made it and when. A later stage fills all three. `proposal` and `proposed_at` are set together |
+| `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal, `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. `proposal` and `proposed_at` are set together |
 | `verdict`, `decided_at` | The owner's result, `merged_as_is`, `merged_after_changes` or `closed`, and when. Set together. A verdict never comes before its proposal. The merge observer sets both on every `merge` decision of a task without a verdict, when the pull request of the task is merged or closed |
 | `outcome`, `outcome_at`, `outcome_reason` | What happened to the merged change later, `reverted` or `edited_after_merge`. A later stage fills them |
 | `created_at` | Row time, set by the database |

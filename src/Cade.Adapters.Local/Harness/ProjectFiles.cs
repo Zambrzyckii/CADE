@@ -212,6 +212,11 @@ internal static class ProjectFiles
                 throw Invalid(path, $"routine category '{name}' has an empty label");
             }
 
+            if (category.OnlyPaths.Count == 0 && kinds.Count == 0 && category.Labels.Count == 0 && category.MaxLines is null)
+            {
+                throw Invalid(path, $"routine category '{name}' needs at least one condition");
+            }
+
             categories.Add(new RoutineCategory(name, Globs(path, category.OnlyPaths), kinds, category.Labels, category.MaxLines));
         }
 

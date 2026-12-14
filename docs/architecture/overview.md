@@ -8,7 +8,7 @@ through the task pipeline and delivers the result as a pull request. This page s
 the process, the three commands, the task file and the exit codes, and then follows one run through `RunService` in
 `src/Cade.Application/Runs/RunService.cs`, which runs one task from a prepared input to a saved record. The command line
 and the composition root are in `src/Cade.Worker`. A run ends after the secret scan with the outcome `Committed`, and the
-push and the pull request are outbox actions that `TaskPipeline` writes, see [Task pipeline](task-pipeline.md). Before delivery, the pipeline verifies the commit, asks a reviewer and starts at most two fix runs, see [Verification ladder](verification-ladder.md#how-the-steps-drive-the-ladder). The
+push and the pull request are outbox actions that `TaskPipeline` writes, see [Task pipeline](task-pipeline.md). Before delivery, the pipeline verifies the commit, asks a reviewer and starts at most two fix runs, see [Verification ladder](verification-ladder.md#how-the-steps-drive-the-ladder). Then the policy gate puts the change in a category, labels the pull request and holds a workflow change, see [Trust ladder](trust-ladder.md). The
 projects of the solution and the rules between them are in [Solution](solution.md).
 
 ## How it works
@@ -198,9 +198,11 @@ tool call count. See [Agent run](agent-run.md).
 **Commit, push and pull request.** The commit runs only after the container is gone. It uses the orchestrator's git
 directory and never opens the agent's `.git`. `IWorkspaceGit.CommitChanges` makes the one commit from the files of the
 workspace and `FindSecret` checks it. The run ends there. When the task reaches `delivering`, `TaskPipeline` writes a
-push action and a pull request action, and `OutboxDispatcher` runs them later. The push publishes `agent/<id>` from the
-commit. `PullRequestPublisher` finds the open pull request of the branch, updates its body when it differs and creates a
-pull request only when there is none. See [Git delivery](git-delivery.md) and [Task pipeline](task-pipeline.md).
+push action, a pull request action and three gate actions, and `OutboxDispatcher` runs them later. The push publishes
+`agent/<id>` from the commit. `PullRequestPublisher` finds the open pull request of the branch, updates its body when it
+differs and creates a pull request only when there is none. The gate actions label the pull request `agent:routine` or
+`agent:needs-decision` and post the gate comment. A change under `.github/workflows/` is never pushed. See
+[Git delivery](git-delivery.md), [Task pipeline](task-pipeline.md) and [Trust ladder](trust-ladder.md).
 
 **Run record.** `RunFinalizer` builds a `RunRecord` of four parts and hands it to `IRunRecordStore.SaveAsync`.
 `FileRunRecordStore` stores it as `record.json` in `<DataRoot>/runs/<runId>/`, next to `transcript.jsonl` and

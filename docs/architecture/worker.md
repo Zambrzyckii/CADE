@@ -106,7 +106,9 @@ handlers allow, see [Outbox](outbox.md).
    adapter reads the pull request with Octokit. It returns `Merged` when GitHub says it is merged, `Closed` when it is
    closed without a merge, and `Open` otherwise. The state also holds the names of the labels of the pull request, which
    the same `PullRequest.Get` returns.
-3. For `Merged` and `Closed` it calls `ITaskQueue.RecordPullRequestStateAsync` and logs one line. For each dependent
+3. For `Merged` and `Closed` it calls `ITaskQueue.RecordPullRequestStateAsync` with one `remove_labels` action for
+   `agent:awaiting-owner` on the pull request, purpose `finished`, so a finished pull request loses the label, and logs
+   one line. For each dependent
    that the close sent to `needs_human` it logs a line too. `Open` does not change the merge state, and the next pass asks
    again. It repairs the label `agent:awaiting-owner` of the open pull request, see below.
 4. It calls `ITaskQueue.ParkBlockedTasksAsync`, also when no delivery is open, and logs a line for every task that
@@ -226,7 +228,7 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies `0001_initial.sql`, `0002_review_outcome.sql` and `0003_intake.sql`, logs the startup sweep, stops when the test asks it to and exits with 0 |
 | `Failed_startup_sweep_prints_one_line_and_exits_3` | a sweep that throws `InvalidInputException` prints its message as the only stderr line and exits with 3 |
 | `Cancelled_call_that_is_not_a_stop_fails_the_worker` | a `TaskCanceledException` from the sweep exits with 3 and does not read as a stop |
-| `Worker_delivers_an_enqueued_task` | with real loops over a scripted sandbox, the task is delivered. The remote has one commit on `agent/<id>` by the configured author, one draft pull request exists, both actions are done, the git directory is gone and the run row is `committed`. The test waits up to 30 seconds |
+| `Worker_delivers_an_enqueued_task` | with real loops over a scripted sandbox, the task is delivered. The remote has one commit on `agent/<id>` by the configured author, one draft pull request exists, all five actions are done, the git directory is gone and the run row is `committed`. The test waits up to 30 seconds |
 | `Stopping_the_worker_returns_a_running_task_to_queued` | stopping the host during a hanging run leaves the task `queued` on attempt 1 and removes every sandbox it started |
 | `Reaper_requeues_a_task_whose_worker_died` | a task claimed by `dead-worker` with an expired lease is reaped, run again and delivered on attempt 2 |
 | `Two_slots_deliver_two_tasks_of_one_repository` | with two slots, two tasks of one repository are both delivered and the remote has both branches |

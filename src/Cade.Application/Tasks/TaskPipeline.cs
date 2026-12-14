@@ -43,8 +43,15 @@ public sealed class TaskPipeline(
                     return await queue.RequeueAsync(attempt.Lease, state, reason!, result.RetryDelay, CancellationToken.None);
                 }
 
-                var actions = result.Next == TaskState.Delivering ? DeliveryActions.For(attempt) : result.Actions;
-                await queue.TransitionAsync(attempt.Lease, state, result.Next, reason, actions, CancellationToken.None);
+                if (result.Next == TaskState.Delivering)
+                {
+                    await queue.DeliverAsync(attempt.Lease, attempt.Proposal, DeliveryActions.For(attempt), CancellationToken.None);
+                }
+                else
+                {
+                    await queue.TransitionAsync(attempt.Lease, state, result.Next, reason, result.Actions, CancellationToken.None);
+                }
+
                 state = result.Next;
             }
 

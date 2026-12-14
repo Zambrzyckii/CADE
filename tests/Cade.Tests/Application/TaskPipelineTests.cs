@@ -35,7 +35,7 @@ public sealed class TaskPipelineTests
         Assert.Null(await fixture.Scalar<string>("select lease_owner from tasks"));
         var runId = PipelineFixture.RunIdOf("pipeline-success");
         var actions = await fixture.ActionsAsync();
-        Assert.Equal([1, 2], actions.Select(action => action.Seq));
+        Assert.Equal([1, 2, 3, 4, 5], actions.Select(action => action.Seq));
         var push = Assert.IsType<PushBranchPayload>(actions[0].Payload);
         using (var gitDirectory = new Repository(fixture.Scenario.GitDirectoryOf(runId)))
         {
@@ -56,7 +56,7 @@ public sealed class TaskPipelineTests
         Assert.Contains("| Runtime | ", draft.Body);
         Assert.Contains("| Verification | `passed: ok` |", draft.Body);
         Assert.Contains("| Review | approved, merge as is |", draft.Body);
-        Assert.Contains("| Policy gate | not run in this version |", draft.Body);
+        Assert.Contains("| Policy gate | change, no rule fired, level Ask |", draft.Body);
         Assert.Equal("implement,review", await fixture.Scalar<string>("select string_agg(kind, ',' order by kind) from runs"));
         Assert.Equal("committed", await fixture.Scalar<string>("select outcome from runs where kind = 'implement'"));
         Assert.Equal(WorkspaceState.Deleted, fixture.Scenario.WorkspaceStateOf(runId));
@@ -906,6 +906,219 @@ public sealed class TaskPipelineTests
         Assert.StartsWith("agent failed", await fixture.Scalar<string>("select status_reason from tasks"));
         Assert.Empty(await fixture.ActionsAsync());
         Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where result ? 'question'"));
+    }
+
+    private static string TextOutsideFences(string body)
+    {
+        var outside = new List<string>();
+        var inside = false;
+        foreach (var line in body.Split('\n'))
+        {
+            if (line.StartsWith("```", StringComparison.Ordinal))
+            {
+                inside = !inside;
+            }
+            else if (!inside)
+            {
+                outside.Add(line);
+            }
+        }
+
+        return string.Join('\n', outside);
+    }
+
+    [Fact]
+    public async Task Routine_delivery_labels_the_pull_request_and_records_the_proposal()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(RunScenario.InProcess().AgentEditsTheReadme());
+        var claim = await fixture.EnqueueAndClaimAsync("gate-routine");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var actions = await fixture.ActionsAsync();
+        Assert.Equal(
+            [
+                OutboxActionType.PushBranch, OutboxActionType.OpenPullRequest, OutboxActionType.AddLabels,
+                OutboxActionType.RemoveLabels, OutboxActionType.PostComment,
+            ],
+            actions.Select(action => action.Type));
+        var add = Assert.IsType<AddLabelsPayload>(actions[2].Payload);
+        Assert.Equal("agent/gate-routine", add.Target.PullRequestHead!.Value);
+        Assert.Equal([AgentLabels.Routine, AgentLabels.AwaitingOwner], add.Labels);
+        var remove = Assert.IsType<RemoveLabelsPayload>(actions[3].Payload);
+        Assert.Equal("agent/gate-routine", remove.Target.PullRequestHead!.Value);
+        Assert.Equal([AgentLabels.NeedsDecision], remove.Labels);
+        var comment = Assert.IsType<PostCommentPayload>(actions[4].Payload);
+        Assert.Equal("agent/gate-routine", comment.Target.PullRequestHead!.Value);
+        Assert.StartsWith("CADE put this pull request in the category change.\n\nNo rule of the policy gate fired.", comment.Body);
+        Assert.Contains("The reviewer proposes to merge it as is.", comment.Body);
+        Assert.Equal(
+            [
+                $"task/{claim.Lease.TaskId}/attempt/1/add_labels/gate",
+                $"task/{claim.Lease.TaskId}/attempt/1/remove_labels/gate",
+                $"task/{claim.Lease.TaskId}/attempt/1/post_comment/gate",
+            ],
+            (await fixture.Strings("select idempotency_key from outbox_actions where seq > 2 order by seq")));
+        Assert.Equal(1, await fixture.Scalar<int>("select count(*)::int from decisions"));
+        Assert.Equal("merge,change,merge_as_is", await fixture.Scalar<string>("select action || ',' || category || ',' || proposal from decisions"));
+        Assert.Equal(
+            await fixture.Scalar<string>("select id from runs where kind = 'review'"),
+            await fixture.Scalar<string>("select proposal_run_id from decisions"));
+        Assert.True(await fixture.Scalar<bool>(
+            "select d.proposed_at = (r.result->>'recordedAt')::timestamptz from decisions d join runs r on r.id = d.proposal_run_id"));
+        var body = Assert.IsType<OpenPullRequestPayload>(actions[1].Payload).Draft.Body;
+        Assert.Contains("| Policy gate | change, no rule fired, level Ask |", body);
+    }
+
+    [Fact]
+    public async Task Fired_rule_labels_the_pull_request_as_needing_a_decision()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("delete-test")));
+        var claim = await fixture.EnqueueAndClaimAsync("gate-fired");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        var actions = await fixture.ActionsAsync();
+        Assert.Equal([AgentLabels.NeedsDecision, AgentLabels.AwaitingOwner], Assert.IsType<AddLabelsPayload>(actions[2].Payload).Labels);
+        Assert.Equal([AgentLabels.Routine], Assert.IsType<RemoveLabelsPayload>(actions[3].Payload).Labels);
+        var comment = Assert.IsType<PostCommentPayload>(actions[4].Payload).Body;
+        Assert.StartsWith("CADE put this pull request in the category deleted-files-or-public-api.", comment);
+        Assert.Contains(
+            "```text\ndeleted-files-or-public-api, files deleted: tests/a.test\n"
+            + "weakened-tests, deleted-test-file (tests/a.test)\nweakened-tests, fewer-assertions (1 removed, 0 added)\n```",
+            comment);
+        Assert.DoesNotContain("tests/a.test", TextOutsideFences(comment));
+        Assert.Equal("deleted-files-or-public-api", await fixture.Scalar<string>("select category from decisions"));
+        var body = Assert.IsType<OpenPullRequestPayload>(actions[1].Payload).Draft.Body;
+        Assert.Contains("| Policy gate | deleted-files-or-public-api, 3 rules fired, level Ask |", body);
+    }
+
+    [Fact]
+    public async Task Workflow_change_is_held_and_never_pushed()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("workflow"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 9);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        await AssertHeldAsync(fixture, scenario, state, 9);
+        var comment = Assert.IsType<PostCommentPayload>((await fixture.ActionsAsync())[1].Payload).Body;
+        Assert.Contains("```diff\n", comment);
+        Assert.Contains("+name: ci", comment);
+        Assert.DoesNotContain(".github/workflows/ci.yml", TextOutsideFences(comment));
+    }
+
+    private static async Task AssertHeldAsync(PipelineFixture fixture, RunScenario scenario, TaskState? state, int issue)
+    {
+        Assert.Equal(TaskState.AwaitingDecision, state);
+        Assert.Equal("awaiting_decision", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal("workflow change held", await fixture.Scalar<string>("select status_reason from tasks"));
+        var actions = await fixture.ActionsAsync();
+        Assert.Equal([OutboxActionType.AddLabels, OutboxActionType.PostComment], actions.Select(action => action.Type));
+        var labels = Assert.IsType<AddLabelsPayload>(actions[0].Payload);
+        Assert.Equal(issue, labels.Target.IssueNumber);
+        Assert.Equal([AgentLabels.NeedsDecision, AgentLabels.AwaitingOwner], labels.Labels);
+        Assert.Equal(issue, Assert.IsType<PostCommentPayload>(actions[1].Payload).Target.IssueNumber);
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from decisions"));
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from outbox_actions where type in ('push_branch', 'open_pull_request')"));
+        Assert.True(scenario.GitDirectoriesAreEmpty);
+    }
+
+    [Fact]
+    public async Task Held_workflow_patch_is_redacted_before_it_is_posted()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("workflow-with-token"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 13);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        await AssertHeldAsync(fixture, scenario, state, 13);
+        var comment = Assert.IsType<PostCommentPayload>((await fixture.ActionsAsync())[1].Payload).Body;
+        Assert.DoesNotContain(ScriptedSandboxRuntime.ForeignToken, comment);
+        Assert.Contains("TOKEN: ***", comment);
+        Assert.DoesNotContain(ScriptedSandboxRuntime.ForeignToken, await fixture.Scalar<string>("select to_jsonb(o)::text from outbox_actions o where type = 'post_comment'"));
+    }
+
+    [Fact]
+    public async Task Workflow_change_of_a_file_task_needs_a_human()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("workflow"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("gate-file-workflow");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal("the change touches workflow files, CADE never pushes them", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from decisions"));
+        Assert.True(scenario.GitDirectoriesAreEmpty);
+    }
+
+    [Fact]
+    public async Task Renamed_workflow_is_held_in_the_pipeline()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("renamed-into-workflows"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 10);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        await AssertHeldAsync(fixture, scenario, state, 10);
+        var comment = Assert.IsType<PostCommentPayload>((await fixture.ActionsAsync())[1].Payload).Body;
+        Assert.DoesNotContain("tests/a.test", TextOutsideFences(comment));
+    }
+
+    [Fact]
+    public async Task Fix_round_adding_a_workflow_is_held()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(
+            new ScriptedSandboxRuntime("success").Then("fix-adds-workflow").Check("ok", new ScriptedCheck(1, "error CS0103"), new ScriptedCheck(0, "ok ok (0 s)")));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await ClaimIssueAsync(fixture, 11);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        await AssertHeldAsync(fixture, scenario, state, 11);
+        Assert.Equal(1, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'fix'"));
+    }
+
+    [Fact]
+    public async Task Reviewing_step_keeps_the_review_run()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Then("review-changes").Then("review-approve");
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("gate-review-run");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        Assert.Equal(2, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'review'"));
+        Assert.Equal(
+            await fixture.Scalar<string>("select id from runs where kind = 'review' order by started_at desc, id desc limit 1"),
+            await fixture.Scalar<string>("select proposal_run_id from decisions"));
+        Assert.EndsWith("-review-2", await fixture.Scalar<string>("select proposal_run_id from decisions"));
+    }
+
+    [Fact]
+    public async Task Invalid_policy_at_the_gate_needs_a_human()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme().WithHarnessFile("projects/sample/policy.json", """{ "defaultCategory": "Bad Name" }""");
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("gate-bad-policy");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.StartsWith(
+            "orchestrator error before the policy gate: ", await fixture.Scalar<string>("select status_reason from tasks"), StringComparison.Ordinal);
+        Assert.Empty(await fixture.ActionsAsync());
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from decisions"));
     }
 
     [Fact]

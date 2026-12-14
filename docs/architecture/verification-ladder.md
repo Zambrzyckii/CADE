@@ -271,6 +271,10 @@ A rule fires at most once, and the entries follow the order of this table. Lines
 `ItemList` in `src/Cade.Application/Verification/` writes the path lists. It shows at most 5 items and then `and <n> more`,
 and it replaces `|` and line breaks in an item with `?`, because the path of a file is chosen by the agent.
 
+`IntegrityRung.RungName` is the name `Integrity`, and the policy gate finds the rung by it. Every `Fired` entry becomes one
+rule of the never-alone category `weakened-tests`, so a pull request with a fired rule needs the owner's decision, see
+[Trust ladder](trust-ladder.md#never-alone-rules).
+
 | Why | Reason |
 |---|---|
 | The rung records and never blocks | A test can be removed or skipped for a good reason, for example when the code it covered is gone. A rule that blocks would send the agent to hide the change. The fired rules go to the run result and the pull request body, and the owner decides |
@@ -402,7 +406,7 @@ flowchart TD
     RV --> RR[Review run, verdict]
     RR --> SV[SaveVerdictAsync on the review run]
     SV --> Q{FixPolicy.AfterReview}
-    Q -->|approve| G[gated, then delivering]
+    Q -->|approve| G[gated, the policy gate, then delivering]
     Q -->|request changes, fewer than 2 rounds| F
     Q -->|request changes, 2 rounds used| H
     RR -. no verdict .-> H
@@ -421,7 +425,7 @@ flowchart TD
 | No verdict | A review run with no valid verdict is a reviewer failure. The task goes to `needs_human` with `review <n> failed (...)` and no fix round is spent |
 | Pending file at the base | An unparseable pending file at the base commit makes `SpecificationGateRung` throw. The step lets the exception end the attempt in `needs_human` without a fix round |
 | Fix brief | `FixBrief.For` lists every failed rung, led by the first, or the reasons of the reviewer, see [Task pipeline](task-pipeline.md#fix-policy) |
-| Delivery | The push carries the commit of the head run. The body shows one row for each rung, the review and the fix rounds, see [Run records](run-records.md#pull-request-body) |
+| Delivery | The push carries the commit of the head run. The body shows one row for each rung, the review, the fix rounds and the policy gate, see [Run records](run-records.md#pull-request-body). The gate reads the same `Changes`, `Verification` and `Verdict`, see [Trust ladder](trust-ladder.md) |
 
 ### The diff the reviewer gets
 

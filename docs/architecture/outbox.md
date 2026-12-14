@@ -8,7 +8,7 @@ state change. `OutboxDispatcher` later runs the action. A crash between the call
 and each handler is written so that a second run changes nothing. This page describes the types the actions are made of,
 the dispatcher, the handlers and the retries. At this commit the task queue stores the actions in the transaction of a
 state change, see [Task queue](task-queue.md#transitions-and-the-outbox), and the dispatcher and the handlers of the
-five action types exist. `TaskPipeline` writes the push and the pull request actions in the transition of a task to `delivering`,
+five action types exist. `TaskPipeline` writes the push, the pull request and the three gate actions in the transition of a task to `delivering`,
 see [Task pipeline](task-pipeline.md#delivery-actions). `OutboxService` calls the dispatcher in a loop, see
 [Worker](worker.md#outbox-loop).
 
@@ -105,8 +105,8 @@ anything else throws `ArgumentException`. The task id is the number of the task 
 |---|---|
 | `PushBranch` | `task/42/attempt/1/push_branch` |
 | `OpenPullRequest` | `task/42/attempt/1/open_pull_request` |
-| `AddLabels` | `task/42/attempt/1/add_labels/gated` |
-| `RemoveLabels` | `task/42/attempt/1/remove_labels/gated` |
+| `AddLabels` | `task/42/attempt/1/add_labels/gate` |
+| `RemoveLabels` | `task/42/attempt/1/remove_labels/gate` |
 | `PostComment` | `task/42/attempt/2/post_comment/needs-human` |
 | `PostComment` of an issue | `issue/7/post_comment/no-project` |
 

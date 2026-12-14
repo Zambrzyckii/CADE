@@ -27,8 +27,6 @@ namespace Cade.Application;
 
 public static class ApplicationServiceCollectionExtensions
 {
-    private const string NotRun = "not run in this version";
-
     public static IServiceCollection AddCadeApplication(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<AgentOptions>()
@@ -106,7 +104,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<ITaskStep, VerifyingStep>();
         services.AddSingleton<ITaskStep, ReviewingStep>();
         services.AddSingleton<ITaskStep, FixingStep>();
-        services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Gated, TaskState.Delivering, StepNote.Trusted("Policy gate", NotRun)));
+        services.AddSingleton<ITaskStep, PolicyGateStep>();
         services.AddSingleton<TaskPipeline>();
 
         return services;

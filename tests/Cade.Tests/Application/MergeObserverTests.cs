@@ -103,6 +103,13 @@ public sealed class MergeObserverTests : IAsyncLifetime
         Assert.Equal("merged", await MergeStateOf("task-a"));
         Assert.Equal("closed", await MergeStateOf("task-b"));
         Assert.Equal("open", await MergeStateOf("task-c"));
+        Assert.Equal(
+            "task-a,1,remove_labels,finished;task-b,2,remove_labels,finished",
+            await Scalar(
+                """
+                select string_agg(t.slug || ',' || (a.payload->'target'->>'issueNumber') || ',' || a.type || ',' || split_part(a.idempotency_key, '/', 6), ';' order by t.slug)
+                from outbox_actions a join tasks t on t.id = a.task_id where a.type = 'remove_labels'
+                """));
     }
 
     [Fact]

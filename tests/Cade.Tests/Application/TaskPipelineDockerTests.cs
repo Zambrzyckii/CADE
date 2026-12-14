@@ -20,7 +20,7 @@ public sealed class TaskPipelineDockerTests
         var state = await fixture.Pipeline.RunAsync(claim, TestContext.Current.CancellationToken);
 
         Assert.Equal(TaskState.Delivering, state);
-        Assert.Equal(2, (await fixture.ActionsAsync()).Count);
+        Assert.Equal(5, (await fixture.ActionsAsync()).Count);
         var run = PipelineFixture.RunIdOf("pipeline-docker");
         Assert.Equal(
             "true", await fixture.Scalar<string>("select result->'verification'->>'passed' from runs where kind = 'implement'"));

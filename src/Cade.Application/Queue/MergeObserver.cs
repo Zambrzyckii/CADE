@@ -10,6 +10,8 @@ namespace Cade.Application.Queue;
 public sealed class MergeObserver(
     ITaskQueue queue, IOutboxStore outbox, IRepositoryHost host, ISecretStore secrets, ILogger<MergeObserver> logger)
 {
+    private const string FinishedPurpose = "finished";
+
     public async Task<int> ObserveOnceAsync(CancellationToken ct)
     {
         var recorded = await ObserveDeliveriesAsync(ct);
@@ -42,7 +44,7 @@ public sealed class MergeObserver(
                     continue;
                 }
 
-                var moved = await queue.RecordPullRequestStateAsync(delivery.TaskId, state, ct);
+                var moved = await queue.RecordPullRequestStateAsync(delivery.TaskId, state, [FinishedActionFor(delivery)], ct);
                 recorded++;
                 Log.PullRequestFinished(logger, delivery.PullRequestNumber, delivery.Task.Value, state.Status);
                 foreach (var dependent in moved)
@@ -62,6 +64,11 @@ public sealed class MergeObserver(
 
         return recorded;
     }
+
+    private static NewOutboxAction FinishedActionFor(OpenDelivery delivery) => new(
+        OutboxActionType.RemoveLabels,
+        new RemoveLabelsPayload(delivery.Repository, IssueTarget.Issue(delivery.PullRequestNumber), [AgentLabels.AwaitingOwner]),
+        FinishedPurpose);
 
     // The labels come from the read above and the state from the delivery list, so the outbox call checks the state again
     // under the row lock and writes nothing for a task that has moved on. The purpose holds the state_since of the state

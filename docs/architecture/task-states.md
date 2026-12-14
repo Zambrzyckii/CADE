@@ -107,13 +107,15 @@ task of a closed issue, and nothing else moves a task out of `awaiting_decision`
 
 Part 3 of the MVP uses these transitions. The table in `TaskTransitions` allows all of them. The rows marked as moved
 today have a mover at this commit. `cade retry` calls `RetryAsync`, the issue poller calls `CloseAsync` and
-`ApplyCommandAsync`, and the pipeline calls `TransitionAsync` for the question. The rows marked no wait for a step of the pipeline that does not write them yet.
+`ApplyCommandAsync`, and the pipeline calls `TransitionAsync` for the question and the gate, and `DeliverAsync` for the delivery.
 
 | Transition | Moved today |
 |---|---|
 | `running` to `awaiting_answer` | yes, by `TaskPipeline` for the result of `ImplementStep`, which writes the question comment and the label with the move |
 | `awaiting_answer` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with an answer |
-| `gated` to `awaiting_decision` | no |
+| `gated` to `awaiting_decision` | yes, by `TaskPipeline` for a held workflow change of an issue task, which `PolicyGateStep` writes with the labels and the patch comment |
+| `gated` to `needs_human` | yes, by `TaskPipeline` for a workflow change of a file task and for a policy file that is invalid at the gate |
+| `gated` to `delivering` | yes, by `TaskPipeline` through `ITaskQueue.DeliverAsync`, which also writes the delivery actions and the merge decision |
 | `needs_human` to `queued` | yes, by `cade retry` and by the issue poller through `ApplyCommandAsync` with a retry |
 | `delivered` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with a fix |
 | `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` or `needs_human` to `closed` | yes, by `CloseAsync`, called by the issue poller |

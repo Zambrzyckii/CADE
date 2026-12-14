@@ -23,13 +23,16 @@
 | Lease | The time until which one worker holds a task. `RenewAsync` extends it, and `ReapAsync` takes back a task whose lease ran out |
 | Merge recommendation | The reviewer's advice in a verdict, `merge_as_is` or `needs_owner` |
 | Mirror | The orchestrator's local bare copy of a target repository, fetched from GitHub. Workspaces are cloned from it |
+| Never-alone category | One of eight fixed categories of change that always need the owner's decision, such as workflow files, dependencies or a spec task. `NeverAloneCategory.All` lists them in the order that decides which one wins. The project policy adds paths to six of them |
 | Orchestrator git directory | The bare repository `<DataRoot>/gitdirs/<runId>.git` that the orchestrator creates for a run outside the workspace. The commit, the secret scan and the push use it, and nothing opens the agent's `.git` |
 | Outcome | How a run ended. Every run that got past preparation has exactly one |
-| Policy gate | Deterministic rules applied to a run's diff before delivery |
+| Policy gate | The deterministic rules that `PolicyGate.Evaluate` applies to the change set of an attempt before delivery. They give a category, label the pull request routine or needing a decision, and hold a change to workflow files |
 | Preparation | The checks and reads a run needs before it exists. A failed preparation leaves nothing behind |
+| Proposal | The merge recommendation of the reviewer, stored as a `decisions` row in the transaction that delivers the pull request. It is written before the owner's verdict and compared with it later |
 | Provenance | The versions of everything that took part in a run. Part of the run record |
 | Reaper | The queue operation that takes back every task whose lease has expired |
 | Repository host | The service that holds the target repository and its pull requests. GitHub today |
+| Routine category | A category of the project policy for a change that is safe to treat as routine, such as documentation only. It applies only when no never-alone rule fired and every condition of the category holds |
 | Run | One end-to-end execution of a task, from the task file to a commit in the orchestrator git directory or to a recorded outcome. The push and the pull request that follow a commit are outbox actions of the task |
 | Review run | A Claude Code session with no workspace that gets the task, the diff and the handoff in its prompt and returns a verdict. It ends with the outcome `Reviewed`, and its run id ends in `-review-<n>` |
 | Run id | The identifier of a run, written `<task-id>-<UTC yyyyMMddHHmmss>`. A verifier run adds `-verify-<n>`, a review run `-review-<n>` and a fix run `-fix-<n>` |
@@ -38,6 +41,7 @@
 | Sandbox | A disposable container (or pod) in which one agent run works |
 | Secret key | The name under which a secret is stored and reported. Never the secret's value |
 | Session | One agent CLI session inside a run, as the agent reports it. A run has at most one session in stage 0 |
+| Shadow mode | The state of the trust ladder at the level `Ask`. CADE records its proposal and acts on none of it, so the owner still merges every pull request himself |
 | Stage 0 | The walking skeleton. One task file goes through a sandbox to a pull request, with no queue and no policy gate |
 | Task file | A Markdown file that describes one task and is the input of stage 0. Its heading becomes the commit title |
 | Task kind | What a task is for, one of `spec`, `feature`, `fix` and `chore`. The task file names it in `## Kind` |

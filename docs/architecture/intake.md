@@ -424,6 +424,20 @@ values appears as `***`. A refusal that still happens at the outbox, for example
 action for good and skips the pending label action, but only a task in `delivering` moves to `needs_human` by that, so
 the task would stay in `awaiting_answer`.
 
+### A held workflow change
+
+The policy gate holds a change under `.github/workflows/` and never pushes it, see
+[Trust ladder](trust-ladder.md#workflow-changes). `PolicyGateStep` writes the labels and the comment with the transition of
+the task to `awaiting_decision`, so the poller takes no part in posting them.
+
+| What the owner sees | Source |
+|---|---|
+| a comment that starts with `CADE held this change back, because it changes GitHub Actions workflows, which CADE never pushes.`, holds the patch inside a fenced block in a collapsed `<details>` block and ends with the instruction to close the issue or make the change himself | `WorkflowHoldComment.For`, written as a `post_comment` with the purpose `workflow-hold` |
+| the labels `agent:needs-decision` and `agent:awaiting-owner` | an `add_labels` with the purpose `workflow-hold`, and the repair of [Label repair](#label-repair) for `agent:awaiting-owner` |
+
+The task waits until the owner closes the issue, which the poller turns into `closed`, see
+[Closed issues](#closed-issues).
+
 The owner replies with a plain comment on the issue. The pass that sees it applies it as an answer, see
 [Owner commands](#owner-commands). The appendix of the spec holds the question from `runs.result`, which
 `SaveQuestionAsync` stored, so the next attempt reads the question and the answer in its task. A task that came from a

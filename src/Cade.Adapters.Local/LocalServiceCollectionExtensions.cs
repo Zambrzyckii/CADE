@@ -60,6 +60,7 @@ public static class LocalServiceCollectionExtensions
             return new HarnessLayout(root, new ProjectRouter(root));
         });
         services.AddSingleton<IHarness, GitHarness>();
+        services.AddSingleton<IAutonomyPolicy, HarnessAutonomyPolicy>();
         services.AddSingleton<ICommitAuthorSource, GitConfigCommitAuthor>();
         return services;
     }

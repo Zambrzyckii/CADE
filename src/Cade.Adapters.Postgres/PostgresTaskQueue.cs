@@ -1,6 +1,7 @@
 using System.Globalization;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
+using Cade.Application.Policy;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Domain.Errors;
@@ -189,29 +190,22 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         await using var connection = await db.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        var updated = await connection.ExecuteAsync(new CommandDefinition(
-            """
-            update tasks
-            set status = @to, status_reason = @reason, state_since = now(), updated_at = now(),
-                lease_owner = case when @keepLease then lease_owner end,
-                lease_expires_at = case when @keepLease then lease_expires_at end
-            where id = @taskId and attempt = @attempt and lease_owner = @owner and status = @from
-            """,
-            new
-            {
-                taskId = lease.TaskId,
-                attempt = lease.Attempt,
-                owner = lease.Owner,
-                from = TaskStateNames.ToDb(from),
-                to = TaskStateNames.ToDb(to),
-                reason,
-                keepLease = to.IsLeased,
-            },
-            transaction,
-            cancellationToken: ct));
-        if (updated == 0)
+        await MoveAsync(connection, transaction, lease, from, to, reason, ct);
+        await InsertActionsAsync(connection, transaction, lease.TaskId, lease.Attempt, actions, ct);
+
+        await transaction.CommitAsync(ct);
+    }
+
+    public async Task DeliverAsync(Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
+    {
+        TaskTransitions.Ensure(TaskState.Gated, TaskState.Delivering);
+        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+
+        await MoveAsync(connection, transaction, lease, TaskState.Gated, TaskState.Delivering, null, ct);
+        if (proposal is not null)
         {
-            throw new LeaseLostException(lease);
+            await InsertProposalAsync(connection, transaction, lease.TaskId, proposal, ct);
         }
 
         await InsertActionsAsync(connection, transaction, lease.TaskId, lease.Attempt, actions, ct);
@@ -336,8 +330,10 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         })];
     }
 
-    public async Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(long taskId, PullRequestState state, CancellationToken ct)
+    public async Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(
+        long taskId, PullRequestState state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
     {
+
         if (state.Status == PullRequestStatus.Open)
         {
             return [];
@@ -351,7 +347,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             update tasks
             set merge_state = @state, merged_sha = @mergedSha, merge_changed_at = coalesce(@changedAt, now()), updated_at = now()
             where id = @taskId and merge_state = @open
-            returning slug, pushed_sha
+            returning slug, pushed_sha, attempt
             """,
             new
             {
@@ -379,6 +375,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             new { taskId, verdict },
             transaction,
             cancellationToken: ct));
+        await InsertActionsAsync(connection, transaction, taskId, finished.Attempt, actions, ct);
 
         IReadOnlyList<TaskId> moved = [];
         if (state.Status == PullRequestStatus.Closed)
@@ -571,6 +568,73 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
+    private static async Task MoveAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, Lease lease, TaskState from, TaskState to, string? reason,
+        CancellationToken ct)
+    {
+        var updated = await connection.ExecuteAsync(new CommandDefinition(
+            """
+            update tasks
+            set status = @to, status_reason = @reason, state_since = now(), updated_at = now(),
+                lease_owner = case when @keepLease then lease_owner end,
+                lease_expires_at = case when @keepLease then lease_expires_at end
+            where id = @taskId and attempt = @attempt and lease_owner = @owner and status = @from
+            """,
+            new
+            {
+                taskId = lease.TaskId,
+                attempt = lease.Attempt,
+                owner = lease.Owner,
+                from = TaskStateNames.ToDb(from),
+                to = TaskStateNames.ToDb(to),
+                reason,
+                keepLease = to.IsLeased,
+            },
+            transaction,
+            cancellationToken: ct));
+        if (updated == 0)
+        {
+            throw new LeaseLostException(lease);
+        }
+    }
+
+    // One merge decision per pull request, so a task with a decision that has no verdict yet gets no second row. The
+    // proposal time is the time the review run recorded its verdict, read here and not taken from the delivery.
+    private static async Task InsertProposalAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, long taskId, MergeProposal proposal, CancellationToken ct)
+    {
+        var open = await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
+            """select exists (select 1 from decisions where task_id = @taskId and action = 'merge' and verdict is null)""",
+            new { taskId },
+            transaction,
+            cancellationToken: ct));
+        if (open)
+        {
+            return;
+        }
+
+        var inserted = await connection.ExecuteAsync(new CommandDefinition(
+            """
+            insert into decisions (task_id, action, category, proposal, proposal_run_id, proposed_at)
+            select @taskId, 'merge', @category, @recommendation, run.id, (run.result->>'recordedAt')::timestamptz
+            from runs run
+            where run.id = @run and run.result->>'recordedAt' is not null
+            """,
+            new
+            {
+                taskId,
+                category = proposal.Category,
+                recommendation = MergeRecommendationNames.ToDb(proposal.Recommendation),
+                run = proposal.ReviewRun.Value,
+            },
+            transaction,
+            cancellationToken: ct));
+        if (inserted == 0)
+        {
+            throw new InvalidOperationException($"Review run {proposal.ReviewRun.Value} has no recorded verdict.");
+        }
+    }
+
     private static async Task InsertActionsAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, long taskId, int attempt,
         IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
@@ -741,6 +805,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         public string Slug { get; set; } = "";
 
         public string? PushedSha { get; set; }
+
+        public int Attempt { get; set; }
     }
 
     private sealed class BlockedRow

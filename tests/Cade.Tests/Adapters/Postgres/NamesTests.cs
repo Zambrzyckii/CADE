@@ -3,6 +3,7 @@ using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
+using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
@@ -92,6 +93,21 @@ public sealed class NamesTests
     public void Outbox_type_names_match_the_key_names()
     {
         Assert.All(Enum.GetValues<OutboxActionType>(), type => Assert.Equal(type.KeyName, OutboxActionTypeNames.ToDb(type)));
+    }
+
+    [Fact]
+    public void Merge_recommendation_names_round_trip()
+    {
+        Assert.All(
+            Enum.GetValues<MergeRecommendation>(),
+            recommendation => Assert.Equal(recommendation, MergeRecommendationNames.Parse(MergeRecommendationNames.ToDb(recommendation))));
+    }
+
+    [Fact]
+    public void Merge_recommendation_names_are_the_proposal_values_of_the_decisions_table()
+    {
+        Assert.Equal("merge_as_is", MergeRecommendationNames.ToDb(MergeRecommendation.MergeAsIs));
+        Assert.Equal("needs_owner", MergeRecommendationNames.ToDb(MergeRecommendation.NeedsOwner));
     }
 
     [Fact]

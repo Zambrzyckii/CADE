@@ -12,6 +12,9 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
     public const string ForeignToken = "ghp_YYYYYYYYYYYYYYYYYYYYYYYYYYYYYY";
     public const string QuestionText = "Which database should the report read from?\nThe task names two.\n";
 
+    public const string WorkflowText = "name: ci\non: push\n";
+
+    private const string WorkflowFile = ".github/workflows/ci.yml";
     private const string DefaultAgentScenario = "success";
     private const string DefaultReviewScenario = "review-approve";
     private const string ReviewPrefix = "review-";
@@ -119,6 +122,22 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
                 break;
             case "binary-pending":
                 File.WriteAllBytes(Path.Combine(WorkspaceOf(spec), "pending.txt"), [1, 0, 2, 0, 3]);
+                break;
+            case "workflow":
+                WriteWorkflow(spec, WorkflowText);
+                WriteHandoff(spec, HandoffText);
+                break;
+            case "workflow-with-token":
+                WriteWorkflow(spec, $"name: ci\nenv:\n  TOKEN: {ForeignToken}\n");
+                WriteHandoff(spec, HandoffText);
+                break;
+            case "renamed-into-workflows":
+                File.Move(Path.Combine(WorkspaceOf(spec), "tests", "a.test"), WorkflowPath(spec));
+                WriteHandoff(spec, HandoffText);
+                break;
+            case "fix-adds-workflow":
+                WriteWorkflow(spec, WorkflowText);
+                WriteHandoff(spec, FixHandoffText);
                 break;
             case "leak":
                 File.WriteAllText(
@@ -283,6 +302,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         {
             "fail" or "failed-question" => 1L,
             "success" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => 0L,
+            "workflow" or "workflow-with-token" or "renamed-into-workflows" or "fix-adds-workflow" => 0L,
             "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker" or "question-token" => 0L,
             "review-approve" or "review-changes" or "review-none" or "review-leak" => 0L,
             _ => 2L,
@@ -292,6 +312,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         scenario switch
         {
             "success" or "nochange" or "leak" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => Lines("success.jsonl"),
+            "workflow" or "workflow-with-token" or "renamed-into-workflows" or "fix-adds-workflow" => Lines("success.jsonl"),
             "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker" or "question-token" => Lines("success.jsonl"),
             "failed-question" => Lines("failure.jsonl"),
             "hang" => Lines("success.jsonl").Take(1),
@@ -324,6 +345,15 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             File.WriteAllText(Path.Combine(spec.Handoff.Value, "handoff.md"), text);
         }
     }
+
+    private static string WorkflowPath(SandboxSpec spec)
+    {
+        var path = Path.Combine(WorkspaceOf(spec), WorkflowFile);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        return path;
+    }
+
+    private static void WriteWorkflow(SandboxSpec spec, string text) => File.WriteAllText(WorkflowPath(spec), text);
 
     private static void WriteQuestion(SandboxSpec spec, string text)
     {

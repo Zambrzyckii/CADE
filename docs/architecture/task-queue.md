@@ -23,13 +23,14 @@ A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval
 | `ClaimAsync` | takes the next claimable task and leases it |
 | `RenewAsync` | extends a lease |
 | `TransitionAsync` | moves a leased task to another state and writes outbox actions |
+| `DeliverAsync` | moves a task from `gated` to `delivering`, writes the delivery actions and the merge decision in one transaction |
 | `RequeueAsync` | returns a leased task to the queue, or to `needs_human` at the attempt limit |
 | `RequeueStoppedAsync` | returns a leased task to the queue after a graceful stop and spends no attempt |
 | `ReapAsync` | takes back every task whose lease expired |
 | `RetryAsync` | moves a `needs_human` task back to `queued` |
 | `StateOfAsync` | reads the state of a task by its id |
 | `OpenDeliveriesAsync` | lists the tasks whose pull request is open |
-| `RecordPullRequestStateAsync` | records that a pull request was merged or closed |
+| `RecordPullRequestStateAsync` | records that a pull request was merged or closed and writes the actions that go with it |
 | `ParkBlockedTasksAsync` | moves every queued task with a closed dependency to `needs_human` |
 | `IssueTasksAsync` | lists the issue tasks of a repository, closed ones included |
 | `RecordIssueAsync` | returns the `issues` row of a repository and an issue number, and inserts it when missing |
@@ -268,8 +269,8 @@ id, the repository, the pull request number and `pushed_sha`, which is the last 
 `Attempt` and `StateSince` of the task, which the merge observer uses to repair the label of the pull request, see
 [Worker](worker.md#merge-observer).
 
-`RecordPullRequestStateAsync` takes the row id and a `PullRequestState`, which holds the status, the head commit that
-GitHub reports and the time of the change. It runs in one transaction.
+`RecordPullRequestStateAsync` takes the row id, a `PullRequestState`, which holds the status, the head commit that
+GitHub reports and the time of the change, and a list of `NewOutboxAction`. It runs in one transaction.
 
 1. A state of `Open` returns an empty list and writes nothing.
 2. It updates the task only where `merge_state` is still `open`. The update sets `merge_state` to `merged` or `closed`,
@@ -285,7 +286,11 @@ GitHub reports and the time of the change. It runs in one transaction.
    | merged, and the head differs from `pushed_sha` | `merged_after_changes` |
    | closed without a merge | `closed` |
 
-4. For a closed pull request, every task in `queued` that depends on this one goes to `needs_human` with the reason
+4. It writes the actions with the task's current attempt, with the same insert as `TransitionAsync`. The merge observer
+   passes one `remove_labels` of `agent:awaiting-owner` on the pull request with the purpose `finished`, so a finished
+   pull request loses the label, and its key is `task/<id>/attempt/<n>/remove_labels/finished`. Because step 2 matches no
+   row for a state that was recorded before, a second recording writes no action either, and an `Open` state writes none.
+5. For a closed pull request, every task in `queued` that depends on this one goes to `needs_human` with the reason
    `dependency <task id> was closed without merge`. The method returns the ids of those tasks.
 
 The verdict compares the head with `pushed_sha` because the owner may push commits to the branch before the merge, and
@@ -308,6 +313,24 @@ Only the direct dependents move. A task that depends on a moved task stays `queu
 `merge_state` of `closed`, and `ClaimAsync` skips it because its dependency is not merged. A dependent that is not `queued`
 is left alone. A pull request that is reopened after its close was recorded is not observed again, because
 `OpenDeliveriesAsync` reads only tasks whose `merge_state` is `open` and a recorded state is never overwritten.
+
+### Delivering
+
+`DeliverAsync` is the write of the pipeline for the move from `gated` to `delivering`. `TaskPipeline` calls it with the
+lease, the `MergeProposal` of the attempt, which is null when the step made none, and the delivery actions of
+`DeliveryActions.For`. One transaction does three things in this order.
+
+1. It runs the update of `TransitionAsync` for `gated` to `delivering`, fenced by the attempt, the lease owner and the
+   state. No row changed means `LeaseLostException`, and nothing else is written.
+2. When the proposal is set, it inserts one `decisions` row with the action `merge`, the category of the proposal, the
+   recommendation as `merge_as_is` or `needs_owner` (`MergeRecommendationNames`), the review run as `proposal_run_id` and
+   `proposed_at` taken from `result->>'recordedAt'` of that run, read in SQL. A review run without `recordedAt` throws
+   `InvalidOperationException` with `Review run <id> has no recorded verdict.` and the whole transaction rolls back. The
+   insert is skipped when the task already has a merge decision without a verdict, so a pull request has one proposal.
+3. It writes the actions with the same insert as `TransitionAsync`.
+
+A lost lease therefore leaves no orphan decision, see [Trust ladder](trust-ladder.md#shadow-decisions). The pipeline passes
+`CancellationToken.None`, like every write after the agent's work is done.
 
 ### Owner commands
 
@@ -400,6 +423,8 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | An outbox payload is not one of the four payload records | `InvalidOperationException` from `OutboxPayloadCodec`, and the state change rolls back with it |
 | A dependency or the parent does not exist | `InvalidInputException`, nothing is inserted |
 | A pull request state is recorded for a task that is no longer `open` | Nothing is written and the result is an empty list, so the first recorded state stands |
+| The review run of a proposal has no `recordedAt` | `DeliverAsync` throws `InvalidOperationException`, the task stays `gated` and nothing is written |
+| The task already has a merge decision without a verdict | `DeliverAsync` delivers and writes no second decision |
 | The id of a new task is already used by a task with another source or external id | `InvalidInputException` with `Task <id> already exists for another issue or file.`, and nothing is inserted |
 | A file task has the id of an issue task | `InvalidInputException`, and nothing is inserted |
 | An issue task has no issue number, an id of another form or an external id that is not the repository and the number | `ArgumentException` |
@@ -416,11 +441,12 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | Class | What it covers |
 |---|---|
 | `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the stopped requeue that raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry and the database accepting every state name |
-| `MergeStateTests` | a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one that sends its queued dependents to `needs_human`, a retried dependent and a task enqueued after the close that `ParkBlockedTasksAsync` sends to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, and the state, the attempt and `state_since` that each delivery carries |
+| `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another owner, the proposal time that is the verdict time and not the delivery time, no second decision for a pull request, no decision without a proposal, and the rollback for a review run without a verdict |
+| `MergeStateTests` | the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one that sends its queued dependents to `needs_human`, a retried dependent and a task enqueued after the close that `ParkBlockedTasksAsync` sends to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, and the state, the attempt and `state_since` that each delivery carries |
 | `IssueTaskQueueTests` | an issue task with its issue row and labels, the lowercase repository, a second enqueue, an issue row recorded earlier, the reserved id of a file task, the refused issue task without a number or with another id, a slug held by another task, the claim of the issue and the labels, the continuation of an open, a merged and a closed pull request and the latest command, the request of a fix and of a retry with and without text, closing from each state and the refusal in the others, an answer, a retry and a fix that queue the task with three more attempts, the same comment applied once, commands for another state or attempt, the actions written with the transition and not written when the command is refused, the list of issue tasks with the failure report of the current attempt and waiting period, and the merge state |
 | `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |
 | `MirrorLockedWorkspaceStoreTests` | `CreateAsync` runs inside the lock, the lock is released when it throws, and `CheckOutAsync`, `Retain`, `Discard`, `Release` and `Sweep` skip the lock |
 | `DecorationExtensionsTests` | a decorator over a type registration and over a factory registration, and the error for a missing registration |
-| `NamesTests` | the round trip and the spelling of `TaskSourceNames`, `PullRequestStatusNames` and `OwnerCommandKindNames` next to the other name maps |
+| `NamesTests` | the round trip and the spelling of `TaskSourceNames`, `PullRequestStatusNames`, `OwnerCommandKindNames` and `MergeRecommendationNames` next to the other name maps |
 
-The first four classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md).
+The first five classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md).

@@ -391,7 +391,7 @@ writes its result as a code span through `CommentText.InlineCode`, after each `|
 break became a space. The pipe is replaced and not escaped, because GitHub splits a row on every unescaped `|` and a
 backslash in the text could pair with an added backslash and leave the pipe live. Only a note built through
 `StepNote.Trusted` is written as plain text, with `|` escaped as `\|`. `LadderNotes.For` builds the review note and the
-fix round note that way, `AddCadeApplication` builds the `Policy gate` note that way, and the rung notes are built with
+fix round note that way, `PolicyGateStep` builds the `Policy gate` note that way, and the rung notes are built with
 the constructor, so they are quoted. The factory, the flag and the setter of `Result` are `internal`, so code outside `Cade.Application` can neither
 call `Trusted` nor carry the flag to new text with a `with` expression.
 
@@ -441,8 +441,26 @@ body, because the force push already updated its branch. `OpenPullRequestHandler
 [Outbox](outbox.md#handlers). The token is the owner's fine-grained token.
 
 `PushBranchHandler` calls `PushBranchAsync` for a push action of the outbox, with the workspace and the commit stored in
-the payload, see [Outbox](outbox.md#handlers). `TaskPipeline` writes the push action and the pull request action in the
-transition of the task to `delivering`, see [Task pipeline](task-pipeline.md#delivery-actions).
+the payload, see [Outbox](outbox.md#handlers). `TaskPipeline` writes the push action, the pull request action and the
+three gate actions in the transition of the task to `delivering`, see [Task pipeline](task-pipeline.md#delivery-actions).
+
+### Delivery labels and the gate comment
+
+The three actions after the pull request carry the verdict of the policy gate, see [Trust ladder](trust-ladder.md). Each
+has the purpose `gate` and targets the pull request through its head branch, so `IssueTargetResolver` finds the number
+once the pull request is open. The dispatcher runs them after the pull request, in `seq` order.
+
+| `seq` | Type | What it does |
+|---|---|---|
+| 3 | `add_labels` | adds `agent:routine` or `agent:needs-decision`, and `agent:awaiting-owner` |
+| 4 | `remove_labels` | removes the other of `agent:routine` and `agent:needs-decision`, so a rerun on the same pull request leaves one of them |
+| 5 | `post_comment` | posts `GateComment.For(gate, proposal)` |
+
+`GateComment` names the category, lists the fired rules and states the reviewer's proposal. Every path, pattern and
+integrity entry stands inside one fenced block, see [Trust ladder](trust-ladder.md#gate-comment). The labels are the
+four that `AgentLabels.Writable` allows. A comment that holds a secret, or one the handler refuses for another reason,
+fails the action at once, and the task ends in `needs_human` with the pull request still open, see
+[Outbox](outbox.md#retries-and-failure).
 
 ### Issues, comments and labels
 

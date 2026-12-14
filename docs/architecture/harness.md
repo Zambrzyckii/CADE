@@ -74,8 +74,8 @@ folder that `cade-check` reads. A new target project needs a line in this file, 
 ### Project policy
 
 `harness/projects/<project>/policy.json` holds the rules that classify a change. At this commit the file is read and
-validated by `IHarness.ReadPolicy`, and `cade enqueue` reads it so that a broken file stops at enqueue. No code evaluates
-the rules yet. A missing file is `Harness file '<path>' does not exist.` `neverAlone` and `routine` may be left out,
+validated by `IHarness.ReadPolicy`, and `cade enqueue` reads it so that a broken file stops at enqueue. `PolicyGateStep`
+reads it again at the gate and `PolicyGate.Evaluate` applies the rules, see [Trust ladder](trust-ladder.md). A missing file is `Harness file '<path>' does not exist.` `neverAlone` and `routine` may be left out,
 `defaultCategory` is required.
 
 | Key | Meaning |
@@ -121,6 +121,7 @@ patterns are `PathGlob` patterns. These are the rules, each reported as `Harness
 | A routine kind is not one of the four | `routine category '<n>' kind '<k>' must be one of spec, feature, fix, chore` |
 | `maxLines` is below 1 | `routine category '<n>' maxLines must be at least 1` |
 | A routine label is empty or only spaces | `routine category '<n>' has an empty label` |
+| A routine category sets none of `onlyPaths`, `kinds`, `labels` and `maxLines` | `routine category '<n>' needs at least one condition` |
 | `defaultCategory` is not lowercase words joined by `-`, or is one of the eight names | `defaultCategory '<d>' must be lowercase words joined by '-' and not a never-alone name` |
 | A pattern is not a valid `PathGlob` | The message of `PathGlob.Parse`, without its final period |
 | A list holds `null` | `<list> must not hold null` |
@@ -311,6 +312,14 @@ The project folder is the one that `projects.json` names for the repository, so 
 `harness/projects/claushh/CLAUDE.md`. The project file is inlined into the prompt as `{{project_instructions}}`, see
 [Agent run](agent-run.md).
 
+### Autonomy levels
+
+`IAutonomyPolicy` in `src/Cade.Application/Ports/IAutonomyPolicy.cs` answers `LevelFor(repository, action, category)`
+with an `AutonomyLevel`. `HarnessAutonomyPolicy` in `src/Cade.Adapters.Local/Harness/` implements it, and `AddGitHarness`
+registers it as a singleton. It answers `Ask` for every repository, action and category, because no category is promoted
+before stage 4. A later stage reads the levels from the harness files in this class. `PolicyGateStep` asks it once for each
+delivery, see [Trust ladder](trust-ladder.md#autonomy-levels).
+
 ### How the pipeline uses the harness
 
 `ImplementStep` of the task pipeline starts `RunService`, and `RunPreparation` reads the project instructions, the
@@ -365,7 +374,8 @@ All three are `InvalidInputException`, because each one describes a harness that
 | Class | Covers |
 |---|---|
 | `ProjectRouterTests` | The lookup, its case rule, an unlisted repository, every rule of `projects.json` and a missing file |
-| `PolicyFilesTests` | A full policy, a policy with empty lists left out, every rule of `policy.json` and a missing file |
+| `PolicyFilesTests` | A full policy, a policy with empty lists left out, every rule of `policy.json`, including the routine category without a condition, and a missing file |
+| `HarnessAutonomyPolicyTests` | One row for each never-alone category and for `docs` and `code`, each answered with `Ask` |
 | `NeverAloneCategoryTests` | The order of the eight names and the six that take paths |
 | `GitHarnessTests` | The version stamp, the files of a project found through the router, the case rule of the project folder and the message of an unrouted repository |
 | `SharedValuesTests` | The router line and the policy of Claushh are valid |
