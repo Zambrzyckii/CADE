@@ -206,10 +206,14 @@ On a continuation the step first reads `ITaskQueue.MergeStateOfAsync`. A pull re
 attempt in `needs_human` with `pull request #<n> was merged while CADE worked on it` or `... was closed while CADE worked
 on it`, before anything else is decided. Claushh deletes merged branches, so a push would recreate the branch and the
 publisher would open a second pull request. A window remains. `merge_state` lags GitHub by up to one poll of the merge
-observer (`MergePollSeconds`), and the outbox needs up to one dispatch after this read. A pull request that was merged in
-that time still reads as open here. The push has no `+`, but that does not stop it, because a push that creates a branch
-GitHub already deleted is no fast-forward question. The branch is created again and the publisher opens a second pull
-request, since the first one is no longer open. In the last row the step asks `IAutonomyPolicy.LevelFor` for the level of the action `Merge` in the category, sets
+observer (`MergePollSeconds`), and the outbox needs up to one dispatch after this read. A pull request that was merged or
+closed in that time still reads as open here. If it was merged, the push has no `+`, but that does not stop it,
+because a push that creates a branch GitHub already deleted is no fast-forward question, so the branch is created again.
+If the owner closed it and the branch still exists, the fast-forward push succeeds. In both cases the
+`open_pull_request` action of a continuation carries `UpdateOnly`. The publisher finds no open pull request and throws
+`OutboxRefusedException` with `pull request #<n> is no longer open, CADE did not open a new one`, instead of opening a
+second pull request. The action fails at once, as a refused push does, the task goes to `needs_human` with the reason of
+the failed action, and `merge_state` is not set back to `open`. In the last row the step asks `IAutonomyPolicy.LevelFor` for the level of the action `Merge` in the category, sets
 `Attempt.Proposal` to the category, the recommendation of the verdict and the review run, except on a continuation where it
 sets no proposal because the pull request already has its decision, and adds the note `Policy gate`
 with `<category>, no rule fired, level <level>` or `<category>, <n> rules fired, level <level>`. The note is built with
@@ -296,7 +300,7 @@ An explicit retry is the owner's `/retry` or the operator's `cade retry`. Both s
 moves the task out of `needs_human`. A `/retry` stamps it with the time of the comment, which is GitHub's clock, and
 `cade retry` stamps it with the database clock. The claim reports `RetriedAfterFinish`, which is true when `retried_at` is
 later than `merge_changed_at`, the time GitHub reports for the close. A `/retry` and a close are therefore compared on one
-clock, whichever the worker saw first. A later answer or `/fix` does not change it, so an answer to a
+clock, regardless of which event the worker saw first. A later answer or `/fix` does not change it, so an answer to a
 question of the fresh attempt continues that attempt. A retry before the close, or none, leaves the task in `needs_human`.
 
 A continuation runs `RunService` with a `RunKind.Fix` request, sequence 1, that holds a `ContinueInput` with the last pushed
@@ -329,7 +333,8 @@ continuation run of a continued one, and a ladder fix round of a continuation st
 rounds, and the reasons keep counting rounds from 1.
 
 `DeliveryActions.For` sets `FastForwardOnly` on the push of a continuation, so the push never replaces a commit that the
-owner pushed while the run was going. The `open_pull_request` action then finds the open pull request by its head and base
+owner pushed while the run was going. It sets `UpdateOnly` and the number of the pull request on the `open_pull_request`
+action in the same case, so that action never creates a pull request. The action finds the open pull request by its head and base
 and replaces its body, see [Pull request body](git-delivery.md#pull-request-body). `PolicyGateStep` sets no proposal, so
 `DeliverAsync` writes no second `decisions` row, and the gate labels and the gate comment are written again with the
 purpose keys of the new attempt. A merge after a `/fix` is recorded as merged after changes, see

@@ -22,7 +22,8 @@ internal static class OutboxPayloadCodec
             p.Repository.ToString(), p.Workspace.Value, p.Branch.Value, p.BaseCommit.Value, p.Commit.Value,
             p.FastForwardOnly)),
         OpenPullRequestPayload p => Write(new PullRequestDto(
-            p.Draft.Repository.ToString(), p.Draft.Head.Value, p.Draft.Base.Value, p.Draft.Title.Value, p.Draft.Body)),
+            p.Draft.Repository.ToString(), p.Draft.Head.Value, p.Draft.Base.Value, p.Draft.Title.Value, p.Draft.Body,
+            p.UpdateOnly, p.Number)),
         AddLabelsPayload p => Write(new LabelsDto(p.Repository.ToString(), ToDto(p.Target), [.. p.Labels])),
         RemoveLabelsPayload p => Write(new LabelsDto(p.Repository.ToString(), ToDto(p.Target), [.. p.Labels])),
         PostCommentPayload p => Write(new CommentDto(p.Repository.ToString(), ToDto(p.Target), p.Body)),
@@ -43,7 +44,8 @@ internal static class OutboxPayloadCodec
                 var pullRequest = Read<PullRequestDto>(json);
                 return new OpenPullRequestPayload(new PullRequestDraft(
                     RepositoryId.Parse(pullRequest.Repository), AgentBranch.Parse(pullRequest.Head),
-                    BranchName.Parse(pullRequest.Base), TaskTitle.Parse(pullRequest.Title), pullRequest.Body));
+                    BranchName.Parse(pullRequest.Base), TaskTitle.Parse(pullRequest.Title), pullRequest.Body),
+                    pullRequest.UpdateOnly, pullRequest.Number);
             case OutboxActionType.AddLabels:
                 var labels = Read<LabelsDto>(json);
                 return new AddLabelsPayload(
@@ -96,7 +98,8 @@ internal static class OutboxPayloadCodec
 
     private sealed record PushDto(string Repository, string Workspace, string Branch, string BaseCommit, string Commit, bool FastForwardOnly = false);
 
-    private sealed record PullRequestDto(string Repository, string Head, string Base, string Title, string Body);
+    private sealed record PullRequestDto(
+        string Repository, string Head, string Base, string Title, string Body, bool UpdateOnly = false, int? Number = null);
 
     private sealed record LabelsDto(string Repository, TargetDto Target, string[] Labels);
 

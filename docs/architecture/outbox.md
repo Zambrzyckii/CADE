@@ -37,7 +37,7 @@ optional purpose. The payload is an `object` there, and the type says how to rea
 | Record | Fields |
 |---|---|
 | `PushBranchPayload` | `Repository`, `Workspace` (a `WorkspaceLocation`), `Branch`, `BaseCommit`, `Commit`, `FastForwardOnly` |
-| `OpenPullRequestPayload` | `Draft`, a `PullRequestDraft` with repository, head, base, title and body |
+| `OpenPullRequestPayload` | `Draft`, a `PullRequestDraft` with repository, head, base, title and body, `UpdateOnly` and `Number` |
 | `AddLabelsPayload` | `Repository`, `Target`, `Labels` |
 | `RemoveLabelsPayload` | `Repository`, `Target`, `Labels` |
 | `PostCommentPayload` | `Repository`, `Target`, `Body` without the marker |
@@ -47,7 +47,12 @@ optional purpose. The payload is an `object` there, and the type says how to rea
 
 `FastForwardOnly` is false by default. It is the flag for a push that must not replace commits on the remote branch.
 `OutboxPayloadCodec` reads a push payload that has no `fastForwardOnly` field as false, so a row written before
-`0003_intake.sql` keeps its meaning. Nothing sets the flag yet.
+`0003_intake.sql` keeps its meaning. `DeliveryActions.For` sets it on the push of a continuation.
+
+`UpdateOnly` is false by default. It is the flag for an `open_pull_request` action that must not create a pull request,
+and `DeliveryActions.For` sets it exactly when it sets `FastForwardOnly` on the push. `Number` is the number of the pull
+request that the continuation works on and is null when `UpdateOnly` is false. `OutboxPayloadCodec` reads a pull request
+payload that has no `updateOnly` or `number` field as false and null, so a stored row keeps its meaning.
 
 The push payload holds the workspace location and the two commits, not a path to a working tree. The commit is fixed
 when the action is written, so a repeated push sends the same commit, and nothing in the payload changes if the files
@@ -196,7 +201,7 @@ a crash at any point. `AddCadeApplication` registers one handler for each of the
 | Handler | What it does | Why a second run is safe |
 |---|---|---|
 | `PushBranchHandler` | calls `IWorkspaceGit.PushBranchAsync` with a `Workspace` built from the payload, the commit of the payload and `IRepositoryHost.PushTarget`. Returns `OutboxResult.None` | the push is a force push of one fixed commit, so pushing it again leaves the branch where it was. With `FastForwardOnly` it never replaces a remote commit, and a `PushRejectedException` of such a push becomes an `OutboxRefusedException` with the same message, because a retry cannot succeed while the remote holds a commit CADE does not have. A force push that is rejected keeps its `PushRejectedException` and is retried. A workspace outside the data root throws `UntrustedWorkspaceException` before anything is pushed |
-| `OpenPullRequestHandler` | calls `PullRequestPublisher.PublishAsync` with the draft of the payload and returns the `PullRequestRef` | the publisher finds the pull request again, see below |
+| `OpenPullRequestHandler` | calls `PullRequestPublisher.PublishAsync` with the draft, `UpdateOnly` and `Number` of the payload and returns the `PullRequestRef` | the publisher finds the pull request again, see below. With `UpdateOnly` and no open pull request, the publisher throws an `OutboxRefusedException` and creates nothing, so the action fails at once without a retry |
 | `AddLabelsHandler` | calls `IRepositoryHost.AddLabelsAsync` with the labels of the payload and returns `OutboxResult.None` | adding a label that is already on the issue changes nothing |
 | `RemoveLabelsHandler` | calls `IRepositoryHost.RemoveLabelAsync` once for each label of the payload and returns `OutboxResult.None` | removing a label that is not on the issue counts as removed |
 | `PostCommentHandler` | checks the body, then posts it with the hidden marker of the idempotency key and returns the comment id in `OutboxResult.CommentId` | the marker is searched first, see below |

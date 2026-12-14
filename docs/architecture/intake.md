@@ -368,8 +368,8 @@ fixed by the comment, so later passes add nothing and each comment is answered o
 | `the task is now <state>` | `ApplyCommandAsync` returned `NotApplicable`, because the task moved on or began another attempt after the pass read it. The state is the name that the database uses, for example `needs_human` |
 | `<word> is not a command CADE knows, it knows /retry and /fix` | `UnknownCommand` |
 | the reason of the `InvalidCommand` | `/fix` without text, or a comment over 8 KiB that starts with `/` or that arrives in `awaiting_answer` |
-| `/retry works on the issue of a task that needs you` | `/retry` on a pull request, or on the issue of a task that waits for an answer |
-| `/fix works on CADE's pull request while it is open` | `/fix` on an issue |
+| `/retry works on the issue of a task that needs you` | `/retry` on a pull request, or on the issue of a task that waits for an answer. The reply comes only where CADE listens for that state, which is the issue of a task in `awaiting_answer` or `needs_human` and the pull request of a `delivered` task whose pull request is open. A `/retry` on any other pull request gets no reply |
+| `/fix works on CADE's pull request while it is open` | `/fix` on an issue. The reply comes only where CADE listens, so a `/fix` on the issue of a task in any other state gets no reply |
 
 The word of an unknown command is the owner's own text. It has no white space, but it can still hold markdown such as
 `/![x](https://host/p.png)`, which would load an image. The poller therefore posts the word through

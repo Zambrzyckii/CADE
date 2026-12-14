@@ -34,7 +34,9 @@ public static class DeliveryActions
             new NewOutboxAction(
                 OutboxActionType.OpenPullRequest,
                 new OpenPullRequestPayload(
-                    new PullRequestDraft(repository, workspace.Branch, attempt.Task.BaseBranch, spec.Title, body))),
+                    new PullRequestDraft(repository, workspace.Branch, attempt.Task.BaseBranch, spec.Title, body),
+                    attempt.Continues is not null,
+                    attempt.Continues?.Number)),
             new NewOutboxAction(
                 OutboxActionType.AddLabels, new AddLabelsPayload(repository, pullRequest, [decided, AgentLabels.AwaitingOwner]), GatePurpose),
             new NewOutboxAction(OutboxActionType.RemoveLabels, new RemoveLabelsPayload(repository, pullRequest, [other]), GatePurpose),

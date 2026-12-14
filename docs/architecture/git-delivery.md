@@ -479,8 +479,10 @@ Each pull request call builds a new Octokit `GitHubClient` with the `cade` produ
 `PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequestPublisher.cs` decides which of the calls to make. It
 finds the open pull request first. It creates one only when there is none, and it updates the body only when the found
 body differs from the body of the draft. A rerun of a task therefore stays on the same pull request and shows the new
-body, because the force push already updated its branch. `OpenPullRequestHandler` calls the publisher, see
-[Outbox](outbox.md#handlers). The token is the owner's fine-grained token.
+body, because the force push already updated its branch. With the `UpdateOnly` flag of a continuation it never creates one.
+When it finds none, it throws `OutboxRefusedException` with `pull request #<n> is no longer open, CADE did not open a new one`,
+or with `the pull request is no longer open, CADE did not open a new one` when the payload carries no number.
+`OpenPullRequestHandler` calls the publisher, see [Outbox](outbox.md#handlers). The token is the owner's fine-grained token.
 
 `PushBranchHandler` calls `PushBranchAsync` for a push action of the outbox, with the workspace and the commit stored in
 the payload, see [Outbox](outbox.md#handlers). `TaskPipeline` writes the push action, the pull request action and the
@@ -576,6 +578,7 @@ and forces the branch again.
 | `/fix` runs on a branch that no longer holds the last pushed commit | `CreateAsync` throws `InvalidInputException` `The branch <branch> no longer holds the last pushed commit <sha>.` and the task goes to `needs_human` with that text |
 | The agent branch and the base branch share no history | `MergeBase` throws `InvalidOperationException` and the attempt ends in `needs_human` as an orchestrator error |
 | An open pull request with the head and the base already exists | `PullRequestPublisher` leaves it open and replaces its body when the body differs. No second pull request is created |
+| The pull request of a continuation was closed after the gate read `merge_state` | `PullRequestPublisher` finds no open pull request, throws `OutboxRefusedException` and creates nothing |
 | A branch is not `agent/` followed by a task id | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push. The refspec of the push cannot carry a second ref |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the git directory and sets the remote URL itself |
 | The token is cancelled during the mirror fetch or the clone | The transfer stops and an `OperationCanceledException` reaches `RunService`, which ends the run with `Cancelled`, see [Cancellation](#cancellation) |
@@ -723,5 +726,8 @@ The calls that create and update a pull request and the one that finds it with a
 | `First_publish_creates_the_pull_request` | with no open pull request the publisher creates one and returns number 1 |
 | `Second_publish_updates_the_body_instead_of_creating` | a second publish with another body creates nothing and replaces the body of the open pull request |
 | `Same_body_is_not_updated_again` | a second publish with the same body updates nothing |
+| `Update_only_without_an_open_pull_request_is_refused_and_creates_nothing` | an update-only publish with no open pull request throws `OutboxRefusedException` that names the number and creates nothing |
+| `Update_only_without_a_known_number_refuses_without_the_number` | the same refusal without a number names no number |
+| `Update_only_with_an_open_pull_request_updates_the_body` | an update-only publish of an open pull request replaces the body |
 
 `PushBranchHandlerTests` in `tests/Cade.Tests/Application/` pushes through the real local adapter, see [Outbox](outbox.md#tests).

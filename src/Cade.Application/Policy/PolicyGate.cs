@@ -6,7 +6,9 @@ namespace Cade.Application.Policy;
 
 public static class PolicyGate
 {
-    public const string WorkflowPrefix = ".github/workflows/";
+    public const string WorkflowPrefix = WorkflowsFolder + "/";
+    private const string WorkflowsFolder = ".github/workflows";
+    private const string GitHubFolder = ".github";
     public const int MaxPathsShown = ItemList.MaxShown;
 
     // Pure. The never-alone rules read the whole change set. sizeIgnored is only used when a routine category counts lines.
@@ -74,7 +76,10 @@ public static class PolicyGate
 
     private static bool IsWorkflow(FileChange change) => IsWorkflowPath(change.Path) || (change.OldPath is not null && IsWorkflowPath(change.OldPath));
 
-    private static bool IsWorkflowPath(string path) => path.StartsWith(WorkflowPrefix, StringComparison.OrdinalIgnoreCase);
+    private static bool IsWorkflowPath(string path) =>
+        path.StartsWith(WorkflowPrefix, StringComparison.OrdinalIgnoreCase)
+        || path.Equals(WorkflowsFolder, StringComparison.OrdinalIgnoreCase)
+        || path.Equals(GitHubFolder, StringComparison.OrdinalIgnoreCase);
 
     private static string PathMatching(FileChange change, Func<string, bool> matches) =>
         matches(change.Path) || change.OldPath is null ? change.Path : change.OldPath;

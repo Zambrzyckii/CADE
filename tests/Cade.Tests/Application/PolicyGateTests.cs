@@ -141,6 +141,42 @@ public sealed class PolicyGateTests
     }
 
     [Fact]
+    public void Symlink_at_the_workflows_folder_is_held()
+    {
+        var gate = Evaluate(Change(".github/workflows", ChangeKind.Added));
+
+        Assert.True(gate.Holds);
+        Assert.Equal(NeverAloneCategory.WorkflowsOrCi, gate.Category);
+        Assert.Equal([".github/workflows"], gate.HeldWorkflows.Select(change => change.Path));
+    }
+
+    [Fact]
+    public void Symlink_at_the_github_folder_is_held()
+    {
+        var gate = Evaluate(Change(".github", ChangeKind.Added));
+
+        Assert.True(gate.Holds);
+        Assert.Equal(NeverAloneCategory.WorkflowsOrCi, gate.Category);
+        Assert.Equal([".github"], gate.HeldWorkflows.Select(change => change.Path));
+    }
+
+    [Fact]
+    public void Workflows_folder_path_ignores_letter_case()
+    {
+        var gate = Evaluate(Change(".GitHub/Workflows", ChangeKind.Added));
+
+        Assert.True(gate.Holds);
+    }
+
+    [Fact]
+    public void Rename_out_of_the_github_folder_is_held()
+    {
+        var gate = Evaluate(Change("docs/github", ChangeKind.Renamed, oldPath: ".github"));
+
+        Assert.True(gate.Holds);
+    }
+
+    [Fact]
     public void Other_github_files_fire_without_a_hold()
     {
         var gate = Evaluate(Change(".github/dependabot.yml"));

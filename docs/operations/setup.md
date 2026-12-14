@@ -416,7 +416,7 @@ To check a transcript for a token before you publish it, run `scripts/scan-trans
 file with the rules of the worker and honours `Cade__Storage__SecretsFile`. It does not check the file mode, so it also
 reads a file with a group or other permission bit, which the worker rejects. Two more inputs are read differently, a
 lone carriage return inside a line and whitespace outside ASCII, see [Configuration](configuration.md#secrets-file). It
-prints `secret found: <KEY>` or `secret found: Anthropic key prefix` and exits with 1, and it prints `clean <file>` and
+prints `secret found: <KEY>` or `secret found: sk-ant- pattern` and exits with 1, and it prints `clean <file>` and
 exits with 0 otherwise. Each of these cases exits with 2 and prints its message on stderr.
 
 | Case | Message |

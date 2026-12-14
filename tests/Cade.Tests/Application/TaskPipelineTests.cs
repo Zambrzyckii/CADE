@@ -1351,6 +1351,7 @@ public sealed class TaskPipelineTests
         var actions = await fixture.ActionsAsync();
         var push = Assert.IsType<PushBranchPayload>(actions[0].Payload);
         Assert.False(push.FastForwardOnly);
+        Assert.False(Assert.IsType<OpenPullRequestPayload>(actions[1].Payload).UpdateOnly);
         using (var remote = new Repository(scenario.Remote.Path))
         {
             Assert.Equal(remote.Branches["main"].Tip.Sha, push.BaseCommit.Value);
@@ -1390,6 +1391,9 @@ public sealed class TaskPipelineTests
         var actions = await fixture.ActionsAsync();
         var push = Assert.IsType<PushBranchPayload>(actions[0].Payload);
         Assert.True(push.FastForwardOnly);
+        var openPullRequest = Assert.IsType<OpenPullRequestPayload>(actions[1].Payload);
+        Assert.True(openPullRequest.UpdateOnly);
+        Assert.Equal(7, openPullRequest.Number);
         Assert.Equal(pushed, push.BaseCommit.Value);
         using (var gitDirectory = new Repository(scenario.GitDirectoryOf(run)))
         {

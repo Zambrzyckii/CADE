@@ -55,9 +55,11 @@ public interface ITaskQueue
     Task<IReadOnlyList<OpenDelivery>> OpenDeliveriesAsync(CancellationToken ct);
 
     // Moves the task from gated to delivering and writes the actions in one transaction, as TransitionAsync does. When the
-    // proposal is set and the task has no merge decision without a verdict, the same transaction inserts the decision
-    // (task_id, action merge, category, proposal, proposal_run_id), with proposed_at taken from result->>'recordedAt' of the
-    // review run, read in SQL. A review run without recordedAt throws InvalidOperationException "Review run <id> has no
+    // proposal is set, the same transaction writes the merge decision (task_id, action merge, category, proposal,
+    // proposal_run_id), with proposed_at taken from result->>'recordedAt' of the review run, read in SQL. A task with no
+    // merge decision without a verdict gets a new one. An open decision is replaced in place when the pull request is no
+    // longer open (merge_state is not open), because the proposal is stale then, and it is left as it is while merge_state is
+    // open. A review run without recordedAt throws InvalidOperationException "Review run <id> has no
     // recorded verdict." and nothing is written. Throws LeaseLostException when the lease is no longer held, and then neither
     // the decision nor an action is written.
     Task DeliverAsync(Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
@@ -66,6 +68,9 @@ public interface ITaskQueue
     // merge_state is no longer open, so a state is recorded once. Merged or Closed sets merge_state, merged_sha (the head
     // when merged) and merge_changed_at. Every merge decision of the task without a verdict gets merged_as_is when the
     // head equals pushed_sha, merged_after_changes when it differs, closed when the pull request closed, and decided_at.
+    // A merged pull request with an equal head is still merged_after_changes when an owner fix command of the task was
+    // applied after proposed_at and commented before the time GitHub reports for the merge (now() when it reports none). A
+    // fix commented after that time does not count.
     // Closed also moves every queued task that depends on this one to needs_human. Returns the ids of the moved tasks.
     // For Merged and Closed the actions are written in the same transaction with the task's current attempt. For Open, and
     // for a state that was already recorded, none is written.

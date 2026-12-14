@@ -37,7 +37,7 @@ and it returns a `GateResult` with three parts.
 |---|---|
 | `Category` | The one category of the pull request |
 | `Fired` | Every rule that fired, as a list of `FiredRule` with a category and a detail |
-| `HeldWorkflows` | The changes whose path or old path starts with `PolicyGate.WorkflowPrefix`, `.github/workflows/`, in any letter case |
+| `HeldWorkflows` | The changes whose path or old path starts with `PolicyGate.WorkflowPrefix`, `.github/workflows/`, or equals `.github/workflows` or `.github`, in any letter case |
 
 `Routine` is true when nothing fired, and `Holds` is true when `HeldWorkflows` is not empty. The gate reads the whole
 `ChangeSet` for the never-alone rules. `sizeIgnored`, which is `SizeLimit.Ignored` of the project, is used only when a
@@ -69,7 +69,7 @@ holds the built-in rule first. The detail of a rule lists at most `PolicyGate.Ma
 
 | Category | Fires when | Detail |
 |---|---|---|
-| `workflows-or-ci` | a path or old path starts with `.github/workflows/` (built in), or matches the paths of the category | `workflow files changed: <paths>` or `paths match <patterns>: <paths>` |
+| `workflows-or-ci` | a path or old path starts with `.github/workflows/` or equals `.github/workflows` or `.github` (built in), or matches the paths of the category | `workflow files changed: <paths>` or `paths match <patterns>: <paths>` |
 | `dependencies` | a path or old path matches the paths of the category | `paths match <patterns>: <paths>` |
 | `migrations` | the same | `paths match <patterns>: <paths>` |
 | `auth-or-secrets` | the same | `paths match <patterns>: <paths>` |
@@ -120,7 +120,8 @@ and the last line are never cut.
 
 ### Workflow changes
 
-A change that adds, renames into or renames out of `.github/workflows/` is never pushed. The check ignores letter case,
+A change that adds, renames into or renames out of `.github/workflows/` is never pushed. The same holds for a change whose path
+or old path is exactly `.github/workflows` or `.github`, such as a symlink that replaces the folder. The check ignores letter case,
 reads the old path of a rename, and runs over the change set of the last verification, so a workflow file that a fix round
 adds is held too. A held change writes no `push_branch` and no `open_pull_request` action.
 
@@ -172,8 +173,8 @@ category, proposal, review run and `proposed_at`, so the verdict is never compar
 
 A continuation after `/fix` writes no decision and sets no proposal, because a proposal made after the owner's request would
 not be independent of it. The first proposal stays, and the owner's verdict is read from it. The verdict is `merged_as_is`
-only when the merged head equals the last commit CADE pushed and no `fix` command was applied after the proposal. A merge
-after a `/fix` is `merged_after_changes`, whatever the head is, see [Task queue](task-queue.md#dependencies-and-merges).
+only when the merged head equals the last commit CADE pushed and no `fix` command was applied after the proposal and written before the merge. A merge
+after a `/fix` that was written before the merge is `merged_after_changes`, whatever the head is, see [Task queue](task-queue.md#dependencies-and-merges).
 A closed pull request is `closed` after a `/fix` as well. The gate still runs on a continuation, so a workflow change added by the agent is held. Only the agent's own changes are held, because CADE pushes nothing else, and a workflow file that the owner committed to the branch does not hold the pull request. It still counts for the category, so the pull request gets `workflows-or-ci`. `PolicyGate.Evaluate` takes the agent's changes as an optional last argument for this. The gate labels and the gate comment
 are written again for the new attempt, without the proposal sentence.
 

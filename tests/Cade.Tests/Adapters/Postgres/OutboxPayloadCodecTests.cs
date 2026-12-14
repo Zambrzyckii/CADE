@@ -44,6 +44,31 @@ public sealed class OutboxPayloadCodecTests
     }
 
     [Fact]
+    public void Update_only_pull_request_payload_round_trips()
+    {
+        var draft = new PullRequestDraft(
+            Repository, Branch, BranchName.Parse("main"), TaskTitle.Parse("Fix the login page"), "body");
+        var payload = new OpenPullRequestPayload(draft, true, 7);
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        Assert.Contains("\"updateOnly\":true", json);
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(OutboxActionType.OpenPullRequest, json));
+    }
+
+    [Fact]
+    public void Pull_request_payload_without_update_only_reads_as_create()
+    {
+        var json = "{\"repository\":\"acme/widgets\",\"head\":\"agent/fix-login-page\",\"base\":\"main\","
+            + "\"title\":\"Fix the login page\",\"body\":\"body\"}";
+
+        var read = Assert.IsType<OpenPullRequestPayload>(OutboxPayloadCodec.Deserialize(OutboxActionType.OpenPullRequest, json));
+
+        Assert.False(read.UpdateOnly);
+        Assert.Null(read.Number);
+    }
+
+    [Fact]
     public void Comment_payload_with_a_pull_request_target_round_trips()
     {
         var payload = new PostCommentPayload(Repository, IssueTarget.PullRequestFor(Branch), "Needs a human.");

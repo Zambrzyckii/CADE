@@ -280,9 +280,9 @@ GitHub reports and the time of the change, and a list of `NewOutboxAction`. It r
 
    | Pull request | Verdict |
    |---|---|
-   | merged, the head equals `pushed_sha` and no `/fix` was applied after the proposal | `merged_as_is` |
+   | merged, the head equals `pushed_sha` and no `fix` command matches the third row | `merged_as_is` |
    | merged, and the head differs from `pushed_sha` | `merged_after_changes` |
-   | merged, and an `owner_commands` row of the task with the command `fix` has `applied_at` after the `proposed_at` of the decision | `merged_after_changes` |
+   | merged, and an `owner_commands` row of the task with the command `fix` has `applied_at` after the `proposed_at` of the decision and `commented_at` before the time of the merge | `merged_after_changes` |
    | closed without a merge | `closed` |
 
 4. It writes the actions with the task's current attempt, with the same insert as `TransitionAsync`. The merge observer
@@ -296,7 +296,9 @@ The verdict compares the head with `pushed_sha` because the owner may push commi
 GitHub refuses an approval from the author of the pull request. A `/fix` is the other sign of changes. After it CADE
 pushes a new commit and `pushed_sha` moves to it, so a merge at the head would read as merged as is although the owner
 asked for changes. The verdict therefore also looks for a `fix` command that the queue applied after the decision was
-proposed, and one that was applied before the proposal does not count. A continuation writes no second decision, so the
+proposed and that was written before the merge. One that was applied before the proposal does not count. The time of the
+merge is the one step 2 writes to `merge_changed_at`, so a `/fix` that the owner writes after the merge, before the
+observer's next poll, is still applied as a command but does not turn a merge as is into a merge after changes. A continuation writes no second decision, so the
 proposal stays the one of the first delivery. The decision is updated in one statement, and `answer` and `retry` commands
 play no part. The factory acts with the owner's token, so review
 states carry no signal. The state of the task itself stays `delivered`. Only `merge_state` changes.
