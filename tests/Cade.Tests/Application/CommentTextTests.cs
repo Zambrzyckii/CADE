@@ -21,6 +21,17 @@ public sealed class CommentTextTests
         Assert.Equal("```text\nhello\n```", CommentText.Fenced("hello"));
     }
 
+    [Theory]
+    [InlineData("/merge", "`/merge`")]
+    [InlineData("/a`b", "``/a`b``")]
+    [InlineData("/a``b`c", "```/a``b`c```")]
+    [InlineData("`/a", "`` `/a ``")]
+    [InlineData("/a`", "`` /a` ``")]
+    public void Inline_code_is_longer_than_any_backtick_run(string text, string expected)
+    {
+        Assert.Equal(expected, CommentText.InlineCode(text));
+    }
+
     [Fact]
     public void Fence_lines_stand_alone()
     {

@@ -233,7 +233,9 @@ that comment as its own post and never post.
 question, check output or a patch. `Fenced(text, info)` puts the text in a fenced block whose fence is one backtick longer
 than the longest run of backticks in the text, and at least three, each fence on its own line. GitHub renders no
 mention, link, image or issue reference inside a code block, so such text cannot notify people or load an image, and
-text that holds backticks cannot close the block early. `Cut(text, maxBytes)` keeps whole lines while their UTF-8 size
+text that holds backticks cannot close the block early. `InlineCode(text)` does the same for one word inside a sentence,
+with a code span whose backtick run is longer than any run in the text, and one space inside the span on both sides when
+the text starts or ends with a backtick. `Cut(text, maxBytes)` keeps whole lines while their UTF-8 size
 plus the final line `[cut at <maxBytes> bytes]` stay within the limit, so the result is never longer than `maxBytes`.
 A line is kept whole or dropped, so no UTF-8 sequence is split. Text that fits is returned unchanged, and when even the
 final line does not fit the result is empty.
@@ -290,5 +292,5 @@ changed. A `failed` action of an issue ends nothing else.
 | `OutboxRetryPolicyTests` | the backoff of 10, 20, 40 and 80 seconds and no retry after the fifth failure |
 | `PushBranchHandlerTests` | the handler pushes the commit of the payload to a bare remote, and refuses a workspace outside the data root without pushing |
 | `IssueActionHandlerTests` | the comment carries the key marker, a comment found by its marker is not posted again and returns the same id, a comment with the marker by another user does not count as posted, a body that holds a CADE marker is held back, a pull request target finds the open pull request, a missing pull request is retried, a token, an `sk-ant-` pattern and an oversized body hold the comment back, labels are added and removed, and the label `agent` is refused by both label handlers |
-| `CommentTextTests` | the fence is longer than any backtick run, short text gets three backticks, the fence lines stand alone, a cut keeps whole lines within the limit, and a cut is never longer than the limit for any limit up to 300 bytes |
+| `CommentTextTests` | the fence is longer than any backtick run, short text gets three backticks, an inline code span is longer than any backtick run and is padded at a backtick, the fence lines stand alone, a cut keeps whole lines within the limit, and a cut is never longer than the limit for any limit up to 300 bytes |
 | `PullRequestPublisherTests` | the first publish creates the pull request, a second publish with another body updates the body instead of creating one, and the same body is not updated again |

@@ -921,7 +921,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.Equal("awaiting_answer", await _fixture.Scalar<string>("select status from tasks"));
         var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
         Assert.Equal(
-            CommandReplies.Ignored("/merge is not a command CADE knows, it knows /retry and /fix"), reply.Body);
+            CommandReplies.Ignored("`/merge` is not a command CADE knows, it knows /retry and /fix"), reply.Body);
     }
 
     [Fact]
@@ -936,6 +936,108 @@ public sealed class IssuePollerTests : IAsyncLifetime
         var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
         Assert.Equal(IssueTarget.Issue(7), reply.Target);
         Assert.Equal(CommandReplies.Ignored("/fix needs a description of the change"), reply.Body);
+    }
+
+    [Fact]
+    public async Task Unknown_command_word_is_posted_as_inline_code()
+    {
+        await WaitingAsync("awaiting_answer");
+        _fixture.Scenario.Host.AddComment(5, Comment(17, "/![x](https://example.invalid/p.png)"));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
+        Assert.StartsWith("CADE ignored this comment, `/![x](https://example.invalid/p.png)` is not a command", reply.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Unknown_command_word_with_backticks_cannot_close_its_code_span()
+    {
+        await WaitingAsync("awaiting_answer");
+        _fixture.Scenario.Host.AddComment(5, Comment(17, "/x`![a](https://host/?d=1)` tail"));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
+        Assert.Equal(
+            "CADE ignored this comment, `` /x`![a](https://host/?d=1)` `` is not a command CADE knows, it knows /retry and /fix",
+            reply.Body);
+    }
+
+    [Fact]
+    public async Task Oversize_plain_comment_gets_no_reply_on_a_failed_task()
+    {
+        await WaitingAsync("needs_human");
+        _fixture.Scenario.Host.AddComment(5, Comment(19, new string('a', CommentCommand.MaxTextBytes + 1)));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Empty(await CommandKeysAsync());
+    }
+
+    [Fact]
+    public async Task Oversize_plain_comment_gets_no_reply_on_the_pull_request()
+    {
+        await DeliveredAsync(pullRequest: 7);
+        _fixture.Scenario.Host.AddComment(7, Comment(19, new string('a', CommentCommand.MaxTextBytes + 1)));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Empty(await CommandKeysAsync());
+    }
+
+    [Fact]
+    public async Task Oversize_answer_gets_one_reply()
+    {
+        await WaitingAsync("awaiting_answer");
+        _fixture.Scenario.Host.AddComment(5, Comment(19, new string('a', CommentCommand.MaxTextBytes + 1)));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
+        Assert.Equal(CommandReplies.Ignored("the comment is over 8 KiB"), reply.Body);
+        Assert.Equal("awaiting_answer", await _fixture.Scalar<string>("select status from tasks"));
+    }
+
+    [Fact]
+    public async Task Oversize_command_gets_one_reply_in_every_listening_state()
+    {
+        await WaitingAsync("needs_human");
+        _fixture.Scenario.Host.AddComment(5, Comment(19, "/retry " + new string('a', CommentCommand.MaxTextBytes)));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
+        Assert.Equal(CommandReplies.Ignored("the comment is over 8 KiB"), reply.Body);
+    }
+
+    [Fact]
+    public async Task Closing_remark_on_a_closed_issue_gets_no_reply()
+    {
+        var host = _fixture.Scenario.Host;
+        await WaitingAsync("awaiting_answer");
+        host.SetIssueState(5, IssueState.Closed);
+        host.AddComment(5, Comment(11, "Closing this, never mind."));
+
+        var report = await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal(new IntakeReport(0, 0, 0, 1), report);
+        Assert.Equal("closed", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(0, host.Calls("ListCommentsAsync"));
+        Assert.Empty(await CommandKeysAsync());
+    }
+
+    [Fact]
+    public async Task Task_whose_issue_lost_the_label_keeps_listening()
+    {
+        var host = _fixture.Scenario.Host;
+        await WaitingAsync("awaiting_answer");
+        host.AddIssue(Issue(5, labels: []));
+        host.AddComment(5, Comment(11, "Use the new API."));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks"));
     }
 
     [Fact]

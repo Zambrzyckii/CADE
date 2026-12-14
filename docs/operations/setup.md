@@ -256,7 +256,8 @@ A few rules to know.
 - A comment counts only when you wrote it after the task entered its waiting state. An older comment, even one you edit
   later, is never an answer or a command.
 - One comment acts once. When you write several commands before CADE reads them, only the oldest one that CADE can apply acts.
-- A command is at most 8 KiB. `/fix` needs a description.
+- `/fix` needs a description. A comment over 8 KiB is refused with a reply when it starts with `/` or when CADE waits
+  for your answer. A long log that you paste as plain talk on a failed task or on a pull request gets no reply.
 - CADE reads conversation comments only. Comments on a line of the diff and the text of a review are never read, so write
   `/fix` in the conversation tab of the pull request.
 - CADE compares the time of your comment with the time that its own server set for the waiting state, so the server must

@@ -114,11 +114,11 @@ public sealed class IssuePoller(
             }
         }
 
-        var closed = await CloseTasksOfClosedIssuesAsync(repository, tasks, listed, loaded, ct);
+        var closedTasks = await CloseTasksOfClosedIssuesAsync(repository, tasks, listed, loaded, ct);
         await ReportFailuresAsync(repository, tasks, loaded, ct);
         await RepairLabelsAsync(repository, tasks, listed, loaded, ct);
-        await ApplyCommentsAsync(repository, tasks, owner, loaded, ct);
-        return new IntakeReport(issues, enqueued, notReady, closed);
+        await ApplyCommentsAsync(repository, tasks.Where(task => !closedTasks.Contains(task.TaskId)).ToList(), owner, loaded, ct);
+        return new IntakeReport(issues, enqueued, notReady, closedTasks.Count);
     }
 
     // One report for each waiting period of a task in needs_human. The key holds the attempt and the state_since, so a
@@ -300,15 +300,20 @@ public sealed class IssuePoller(
                 return false;
             case UnknownCommand unknown:
                 await IgnoreAsync(
-                    repository, task, number, comment, $"{unknown.Word} is not a command CADE knows, it knows /retry and /fix", ct);
+                    repository, task, number, comment, $"{CommentText.InlineCode(unknown.Word)} is not a command CADE knows, it knows /retry and /fix", ct);
                 return false;
-            case InvalidCommand invalid:
+            case InvalidCommand invalid when AnswersOrCommands(task, comment):
                 await IgnoreAsync(repository, task, number, comment, invalid.Reason, ct);
                 return false;
             default:
                 return false;
         }
     }
+
+    // An invalid body is answered only when it started like a command or when the task waits for an answer. A long log
+    // pasted as plain talk on a failed task or a pull request gets nothing, like any plain comment.
+    private static bool AnswersOrCommands(IssueTask task, IssueCommentSnapshot comment) =>
+        task.State == TaskState.AwaitingAnswer || comment.Body.TrimStart().StartsWith('/');
 
     private async Task<bool> ApplyAsync(
         RepositoryId repository, IssueTask task, int number, IssueCommentSnapshot comment, OwnerCommandKind kind,
@@ -333,7 +338,7 @@ public sealed class IssuePoller(
                 Log.OwnerCommandApplied(logger, kind, task.Slug.Value, comment.Id);
                 return true;
             case CommandStatus.NotApplicable:
-                await IgnoreAsync(repository, task, number, comment, $"the task is now {StateName(outcome.State)}", ct);
+                await IgnoreAsync(repository, task, number, comment, $"the task is now {outcome.State.Name}", ct);
                 return false;
             default:
                 return false;
@@ -351,9 +356,6 @@ public sealed class IssuePoller(
 
     private static string CommandPurpose(string prefix, long commentId) =>
         string.Create(CultureInfo.InvariantCulture, $"{prefix}-{commentId}");
-
-    private static string StateName(TaskState state) =>
-        string.Concat(state.ToString().Select((c, i) => i > 0 && char.IsUpper(c) ? $"_{char.ToLowerInvariant(c)}" : char.ToLowerInvariant(c).ToString()));
 
     private async Task GuardedAsync(RepositoryId repository, IssueTask task, SecretSet loaded, Func<Task> step, CancellationToken ct)
     {
@@ -440,11 +442,11 @@ public sealed class IssuePoller(
                 ct)
             : Task.CompletedTask;
 
-    private async Task<int> CloseTasksOfClosedIssuesAsync(
+    private async Task<HashSet<long>> CloseTasksOfClosedIssuesAsync(
         RepositoryId repository, IReadOnlyList<IssueTask> tasks, IReadOnlyList<IssueSnapshot> listed, SecretSet loaded, CancellationToken ct)
     {
         var listedNumbers = listed.Select(issue => issue.Number).ToHashSet();
-        var closed = 0;
+        var closed = new HashSet<long>();
         foreach (var task in tasks.Where(task => task.State != TaskState.Closed && !listedNumbers.Contains(task.Issue)))
         {
             try
@@ -452,7 +454,7 @@ public sealed class IssuePoller(
                 var issue = await host.GetIssueAsync(repository, task.Issue, loaded, ct);
                 if ((issue is null || issue.State == IssueState.Closed) && await queue.CloseAsync(task.TaskId, ct))
                 {
-                    closed++;
+                    closed.Add(task.TaskId);
                     Log.IssueTaskClosed(logger, task.Slug.Value, task.Issue, repository);
                 }
             }

@@ -15,6 +15,15 @@ public static class CommentText
         return $"{fence}{info}\n{text}\n{fence}";
     }
 
+    // A code span whose backtick run is longer than any run inside the text, so the text cannot close it. A text that
+    // starts or ends with a backtick gets one space inside the span on both sides, as CommonMark asks.
+    public static string InlineCode(string text)
+    {
+        var fence = new string('`', LongestBacktickRun(text) + 1);
+        var padding = text.StartsWith('`') || text.EndsWith('`') ? " " : "";
+        return $"{fence}{padding}{text}{padding}{fence}";
+    }
+
     public static string Cut(string text, int maxBytes)
     {
         if (Encoding.UTF8.GetByteCount(text) <= maxBytes)

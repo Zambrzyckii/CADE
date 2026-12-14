@@ -285,7 +285,7 @@ white space.
 
 | Body | Result |
 |---|---|
-| Over 8 KiB in UTF-8, `CommentCommand.MaxTextBytes` | `InvalidCommand` with `the comment is over 8 KiB`. The check comes first, so it holds for plain text too |
+| Over 8 KiB in UTF-8, `CommentCommand.MaxTextBytes` | `InvalidCommand` with `the comment is over 8 KiB`. The check comes first, so it holds for plain text too, and the poller decides below whether it answers |
 | First word `/retry` | `RetryCommand` with the rest of the body, trimmed, which may be empty |
 | First word `/fix` and a rest | `FixCommand` with the rest, trimmed |
 | First word `/fix` and no rest | `InvalidCommand` with `/fix needs a description of the change` |
@@ -303,7 +303,9 @@ The state of the task decides where the poller listens and which command it take
 | `needs_human` | the issue | `/retry` |
 | `delivered` with `merge_state` open and a pull request number | the pull request | `/fix` |
 
-A task in any other state costs no comment request. That includes `awaiting_decision`, a `delivered` task whose pull
+A task that the same pass closed because its issue was closed or gone is skipped, so a closing remark gets no reply. A
+task whose issue only lost the label `agent` keeps listening. A task in any other state costs no comment request. That
+includes `awaiting_decision`, a `delivered` task whose pull
 request was merged or closed, and every leased state. For one task that listens the poller does these steps.
 
 1. It calls `IRepositoryHost.ListCommentsAsync` once with the time `state_since` minus one minute, and keeps the comments
@@ -314,7 +316,9 @@ request was merged or closed, and every leased state. For one task that listens 
    ends the comments of the task for this pass, because the task no longer listens. The queue records the comment id, so
    a comment returns `AlreadyApplied` when it was used before, and the poller does nothing for it.
 4. Any other comment that parses to a command gets one reply, see [Replies](#replies). A plain comment in any state but
-   `awaiting_answer` gets nothing, unless it is over 8 KiB, which parses as invalid.
+   `awaiting_answer` gets nothing. That holds for a plain comment over 8 KiB too, such as a long log pasted on the issue
+   of a failed task or on a pull request. An invalid comment gets its reply only when its trimmed body starts with `/`
+   or the task is in `awaiting_answer`, where a plain comment is an answer.
 
 `ApplyCommandAsync` gets the `OwnerCommand` with the task, the attempt of the pass, the comment id, the kind (`Answer`,
 `Retry` or `Fix`), the text and the creation time of the comment. It also gets the appendix for the spec and two actions
@@ -363,12 +367,17 @@ fixed by the comment, so later passes add nothing and each comment is answered o
 |---|---|
 | `the task is now <state>` | `ApplyCommandAsync` returned `NotApplicable`, because the task moved on or began another attempt after the pass read it. The state is the name that the database uses, for example `needs_human` |
 | `<word> is not a command CADE knows, it knows /retry and /fix` | `UnknownCommand` |
-| the reason of the `InvalidCommand` | `/fix` without text, or a comment over 8 KiB |
+| the reason of the `InvalidCommand` | `/fix` without text, or a comment over 8 KiB that starts with `/` or that arrives in `awaiting_answer` |
 | `/retry works on the issue of a task that needs you` | `/retry` on a pull request, or on the issue of a task that waits for an answer |
 | `/fix works on CADE's pull request while it is open` | `/fix` on an issue |
 
-The word of an unknown command is the owner's own text and stands in the reply unfenced. It has no white space, and the
-owner wrote it.
+The word of an unknown command is the owner's own text. It has no white space, but it can still hold markdown such as
+`/![x](https://host/p.png)`, which would load an image. The poller therefore posts the word through
+`CommentText.InlineCode`, a code span whose backtick run is longer than any run in the word, so the word cannot close the
+span. A word that starts or ends with a backtick gets one space inside the span on both sides, as CommonMark asks.
+GitHub renders no link, image or mention inside a code span. The reply text for an unknown command is a contract of the
+comments CADE posts, and the code span is a change of that contract, for example `CADE ignored this comment, `/merge` is
+not a command CADE knows, it knows /retry and /fix`.
 
 CADE reads conversation comments only, the comments of an issue and the comments in the conversation tab of a pull
 request. It never reads review comments on a line of the diff, and it never reads the body of a review.
@@ -397,7 +406,7 @@ has to write it again. So the server runs with NTP time.
 
 A pass sends one list request for each configured repository, with one request for each page of 100 issues. It sends one
 `GetIssueAsync` for each task that is not closed and whose issue is not in the list, and none when every such task is
-listed. It sends one comment list for each task that listens, which covers the tasks in `awaiting_answer` or `needs_human`
+listed. It sends the comment list of each task that listens, one request for each page of 100 comments, which covers the tasks in `awaiting_answer` or `needs_human`
 and the delivered tasks with an open pull request. A comment or a label that the outbox delivers costs the requests of its
 handler. The merge observer reads each open pull request on its own interval, see
 [Worker](worker.md#merge-observer). The requests per hour are
@@ -509,7 +518,10 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `Retry_command_requeues_with_its_hint`, `Retry_without_a_hint_adds_nothing_to_the_spec` | `/retry` queues a `needs_human` task and appends the hint, or nothing for an empty hint |
 | `Fix_command_on_the_pull_request_requeues_a_delivered_task` | `/fix` on the pull request queues the task, appends the request, and removes the label and replies on the pull request |
 | `Fix_command_on_the_issue_gets_one_reply_and_changes_nothing`, `Retry_on_the_pull_request_gets_one_reply_there`, `Retry_while_waiting_for_an_answer_gets_one_reply` | a command in the wrong place gets one reply with its reason, also after two passes |
-| `Unknown_command_gets_one_reply`, `Invalid_fix_gets_one_reply_on_the_pull_request` | the reply names the word or the invalid reason |
+| `Unknown_command_gets_one_reply`, `Invalid_fix_gets_one_reply_on_the_pull_request` | the reply names the word inside a code span, or the invalid reason |
+| `Unknown_command_word_is_posted_as_inline_code`, `Unknown_command_word_with_backticks_cannot_close_its_code_span` | an image link or a backtick in the word stays inside the code span |
+| `Oversize_plain_comment_gets_no_reply_on_a_failed_task`, `Oversize_plain_comment_gets_no_reply_on_the_pull_request`, `Oversize_answer_gets_one_reply`, `Oversize_command_gets_one_reply_in_every_listening_state` | a body over 8 KiB is answered only when it starts with `/` or the task waits for an answer |
+| `Closing_remark_on_a_closed_issue_gets_no_reply`, `Task_whose_issue_lost_the_label_keeps_listening` | a task closed in the pass is not read, and an unlisted open task is |
 | `Plain_comment_on_a_failed_task_gets_no_reply`, `Plain_comment_on_the_pull_request_gets_no_reply` | plain text outside `awaiting_answer` gets nothing |
 | `Only_the_first_command_of_a_pass_acts`, `Comments_are_taken_oldest_first` | the first comment by creation time acts and the second is neither applied nor answered |
 | `Edited_comment_acts_once` | the same comment id returned again after the task waits once more adds no row and no action |
