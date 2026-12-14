@@ -365,13 +365,14 @@ public sealed class PullRequestBodyTests
     }
 
     [Fact]
-    public void Task_text_that_fits_gets_its_open_fence_closed()
+    public void Task_text_that_fits_is_kept_byte_for_byte()
     {
-        var task = new TaskSpec(TaskId.Parse("open"), TaskTitle.Parse("An open fence task"), "# T\n\n## Goal\n```\ncode\n", TaskKind.Chore, null, []);
+        const string text = "# T\n\n## Goal\n- ```sh\n  make\n  ```\nafter\n";
+        var task = new TaskSpec(TaskId.Parse("list"), TaskTitle.Parse("A list fence task"), text, TaskKind.Chore, null, []);
 
         var body = PullRequestBody.Build(task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), []);
 
-        Assert.Contains("```\ncode\n```\n\n## What changed", body);
+        Assert.Contains("\n\n" + text.Trim() + "\n\n## What changed", body);
         Assert.DoesNotContain("[cut at", body);
     }
 

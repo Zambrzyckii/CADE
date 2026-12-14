@@ -405,12 +405,12 @@ file task text has none either. The method bounds every part in this order.
    the review, the fix rounds and the policy gate, and a row is at most about 2 100 bytes, so the table has a fixed
    maximum of about 40 000 bytes.
 2. The method measures the fixed parts, which are the headings, the table and the room that the list needs for a fence
-   and the line `and <n> more files`. The fence is as long as the longest run of backticks in a path, and a path is one
-   line of at most the length that the file system allows.
+   and the line `and <n> more files`. The method reserves a fence of three backticks around that line. The list itself is
+   sized with the fence that its own lines need, so a list that is cut never takes more room than the reserve.
 3. It cuts the task text to what is left with `CommentText.CutClosingFences`. A cut text ends with `[cut at <n> bytes]`.
    The text is empty when even that line does not fit. A fence that the kept text leaves open is closed on a line of its
-   own with the same character, length and indent, so the text cannot swallow the headings that follow. The same
-   closing applies when the text fits, because an unclosed fence in the task file would swallow them too.
+   own with the same character, length and indent, so the text cannot swallow the headings that follow. A text that
+   fits is kept as it is.
 4. It keeps whole lines of the list while the body stays within the limit, and the last line inside the fence is
    `and <n> more files`.
 

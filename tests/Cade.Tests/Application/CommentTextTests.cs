@@ -144,11 +144,34 @@ public sealed class CommentTextTests
         Assert.Equal(2, lines.Count(line => line == "```"));
     }
 
-    [Fact]
-    public void Text_that_fits_gets_an_open_fence_closed_and_a_closed_one_is_unchanged()
+    [Theory]
+    [InlineData("- ```sh\n  make\n  ```\nafter")]
+    [InlineData("1. ~~~sh\n   make\n   ~~~\nafter")]
+    [InlineData("```\ncode")]
+    public void Text_that_fits_is_returned_unchanged(string text)
     {
-        Assert.Equal("```\ncode\n```", CommentText.CutClosingFences("```\ncode", 100));
-        Assert.Equal("  ~~~~\ncode\n  ~~~~", CommentText.CutClosingFences("  ~~~~\ncode", 100));
-        Assert.Equal("```\ncode\n```", CommentText.CutClosingFences("```\ncode\n```", 100));
+        Assert.Equal(text, CommentText.CutClosingFences(text, 200));
+    }
+
+    [Fact]
+    public void Cut_after_a_closed_list_item_fence_adds_no_fence()
+    {
+        var text = Lines(["- ```sh", "  make", "  ```", .. Enumerable.Repeat("plain text after the fence", 50)]);
+
+        var lines = CommentText.CutClosingFences(text, 200).Split('\n');
+
+        Assert.StartsWith("[cut at", lines[^1], StringComparison.Ordinal);
+        Assert.Equal(1, lines.Count(line => line == "  ```"));
+        Assert.NotEqual("  ```", lines[^2]);
+    }
+
+    [Fact]
+    public void Cut_inside_a_list_item_fence_closes_it_at_its_column()
+    {
+        var text = Lines(["1. ~~~sh", .. Enumerable.Repeat("   make", 50)]);
+
+        var lines = CommentText.CutClosingFences(text, 200).Split('\n');
+
+        Assert.Equal("   ~~~", lines[^2]);
     }
 }
