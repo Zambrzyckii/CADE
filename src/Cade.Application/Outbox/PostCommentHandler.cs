@@ -28,6 +28,11 @@ public sealed class PostCommentHandler(IRepositoryHost host, IssueTargetResolver
                 $"Comment held back, it has {bytes.ToString(CultureInfo.InvariantCulture)} bytes.");
         }
 
+        if (payload.Body.Contains(OutboxMarker.Prefix, StringComparison.Ordinal))
+        {
+            throw new OutboxRefusedException("Comment held back, it contains a CADE marker.");
+        }
+
         var number = await targets.NumberOfAsync(payload.Repository, payload.Target, secrets, ct);
         var marker = OutboxMarker.ForKey(action.IdempotencyKey);
         var existing = await host.FindCommentAsync(payload.Repository, number, marker, secrets, ct);

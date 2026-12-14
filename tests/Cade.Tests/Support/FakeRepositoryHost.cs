@@ -145,7 +145,9 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
         Enter(
             nameof(FindCommentAsync),
             repository,
-            () => CommentsOf(number).FirstOrDefault(comment => comment.Body.Contains(marker, StringComparison.Ordinal))?.Id);
+            () => CommentsOf(number)
+                .FirstOrDefault(comment => comment.Author.Id == TokenUser.Id && comment.Body.Contains(marker, StringComparison.Ordinal))
+                ?.Id);
 
     public Task<long> CreateCommentAsync(RepositoryId repository, int number, string body, SecretSet secrets, CancellationToken ct) =>
         Enter(

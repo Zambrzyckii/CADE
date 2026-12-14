@@ -22,12 +22,19 @@ public static class CommentText
             return text;
         }
 
+        var marker = $"[cut at {maxBytes.ToString(CultureInfo.InvariantCulture)} bytes]";
+        var budget = maxBytes - Encoding.UTF8.GetByteCount(marker) - 1;
+        if (budget < -1)
+        {
+            return "";
+        }
+
         var kept = new List<string>();
         var size = 0;
         foreach (var line in text.Split('\n'))
         {
             size += Encoding.UTF8.GetByteCount(line) + (kept.Count == 0 ? 0 : 1);
-            if (size > maxBytes)
+            if (size > budget)
             {
                 break;
             }
@@ -35,7 +42,7 @@ public static class CommentText
             kept.Add(line);
         }
 
-        kept.Add($"[cut at {maxBytes.ToString(CultureInfo.InvariantCulture)} bytes]");
+        kept.Add(marker);
         return string.Join('\n', kept);
     }
 

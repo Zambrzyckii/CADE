@@ -143,6 +143,7 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
     [Fact]
     public async Task Comment_with_the_marker_is_found()
     {
+        _server.Answer("GET", "/user", 200, """{"id":42,"login":"owner"}""");
         _server.Answer(
             "GET",
             "/repos/test/sample/issues/5/comments",
@@ -160,6 +161,31 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
 
         Assert.Equal(12L, found);
         Assert.Null(missing);
+    }
+
+    [Fact]
+    public async Task Comment_with_the_marker_by_another_user_is_ignored()
+    {
+        _server.Answer("GET", "/user", 200, """{"id":42,"login":"owner"}""");
+        _server.Answer(
+            "GET",
+            "/repos/test/sample/issues/5/comments",
+            200,
+            """
+            [
+              {"id":11,"body":"<!-- cade key=a -->","created_at":"2026-12-12T10:30:00Z","user":{"id":99,"login":"stranger"}},
+              {"id":12,"body":"Text <!-- cade key=a -->","created_at":"2026-12-12T11:00:00Z","user":{"id":42,"login":"owner"}},
+              {"id":13,"body":"<!-- cade key=b -->","created_at":"2026-12-12T11:30:00Z","user":{"id":99,"login":"stranger"}}
+            ]
+            """);
+        var ct = TestContext.Current.CancellationToken;
+
+        var own = await _host.FindCommentAsync(Repository, 5, "<!-- cade key=a -->", Secrets, ct);
+        var strangers = await _host.FindCommentAsync(Repository, 5, "<!-- cade key=b -->", Secrets, ct);
+
+        Assert.Equal(12L, own);
+        Assert.Null(strangers);
+        Assert.Single(_server.Requests, request => request.Path == "/user");
     }
 
     [Fact]

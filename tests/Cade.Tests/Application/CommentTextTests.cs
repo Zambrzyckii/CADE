@@ -1,3 +1,4 @@
+using System.Text;
 using Cade.Application.Intake;
 
 namespace Cade.Tests.Application;
@@ -31,12 +32,25 @@ public sealed class CommentTextTests
     [Fact]
     public void Cut_keeps_whole_lines_within_the_limit()
     {
-        var text = "aaaa\nbbbb\ncccc";
+        var text = "aaaaaaaaaa\nbbbbbbbbbb\ncccccccccc";
 
-        var cut = CommentText.Cut(text, 10);
+        Assert.Equal(text, CommentText.Cut(text, 32));
+        Assert.Equal("aaaaaaaaaa\n[cut at 30 bytes]", CommentText.Cut(text, 30));
+        Assert.Equal("aaaaaaaaaa\nbbbbbbbbbb\n[cut at 40 bytes]", CommentText.Cut(text + "\ndddddddddd", 40));
+        Assert.Equal("[cut at 27 bytes]", CommentText.Cut(text, 27));
+    }
 
-        Assert.Equal("aaaa\nbbbb\n[cut at 10 bytes]", cut);
-        Assert.Equal(text, CommentText.Cut(text, 14));
-        Assert.Equal("[cut at 3 bytes]", CommentText.Cut(text, 3));
+    [Fact]
+    public void Cut_never_returns_more_than_the_limit()
+    {
+        var text = string.Join('\n', Enumerable.Repeat("żółć gęślą jaźń", 20));
+
+        for (var limit = 0; limit <= 300; limit++)
+        {
+            var cut = CommentText.Cut(text, limit);
+
+            Assert.True(Encoding.UTF8.GetByteCount(cut) <= limit, $"limit {limit}");
+            Assert.DoesNotContain('\uFFFD', cut);
+        }
     }
 }

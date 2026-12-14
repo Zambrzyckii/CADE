@@ -410,7 +410,7 @@ Each member builds its client as the pull request members do. Every list reads e
 | `ListOpenIssuesAsync(repository, label, creator, secrets, ct)` | `Issue.GetAllForRepository(owner, name, request, options)` with state `Open`, the label, `Creator` set to the login of `creator`, sorted by creation time ascending | the issues, with `IsPullRequest` true for an item that holds a `pull_request` object, because the issues API also returns pull requests |
 | `GetIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)` | the issue, or `null` when GitHub answers 404 |
 | `ListCommentsAsync(repository, number, since, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, request, options)` with `Since` set | the comments ordered by creation time. `Since` filters on the update time, so an edited old comment comes back and the caller reads the creation time |
-| `FindCommentAsync(repository, number, marker, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, options)` | the id of the first comment whose body contains the marker, or `null` |
+| `FindCommentAsync(repository, number, marker, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, options)` | the id of the first comment of the token's own user whose body contains the marker, or `null`. The user id comes from `User.Current()` once per token and is kept for the lifetime of the adapter, so a comment of another user with the marker never counts |
 | `CreateCommentAsync(repository, number, body, secrets, ct)` | `Issue.Comment.Create(owner, name, number, body)` | the id of the new comment |
 | `AddLabelsAsync(repository, number, labels, secrets, ct)` | `Issue.Labels.AddToIssue(owner, name, number, labels)` | nothing. All names go in one request |
 | `RemoveLabelAsync(repository, number, label, secrets, ct)` | `Issue.Labels.RemoveFromIssue(owner, name, number, label)` | nothing |
@@ -577,6 +577,7 @@ fake token `test-github-token` and the repository `test/sample`.
 | `Closed_issue_reads_as_closed` | the state `closed` gives `IssueState.Closed` |
 | `Comments_are_read_since_the_time` | the query holds `since=2026-12-12T10:00:00Z` and the comments come back ordered by creation time with their ids, authors and times mapped |
 | `Comment_with_the_marker_is_found` | the id of the comment that holds the marker, and `null` for another marker |
+| `Comment_with_the_marker_by_another_user_is_ignored` | a comment of another user with the marker is skipped and the own comment is found, and `GET /user` is requested once for two lookups |
 | `Created_comment_returns_its_id` | the id of the answer is returned and the request body holds the text |
 | `Labels_are_added_in_one_request` | one `POST` with both label names |
 | `Removing_a_label_that_is_not_there_succeeds` | a 404 on the `DELETE` throws nothing |

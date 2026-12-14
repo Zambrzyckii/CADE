@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using Cade.Application.Delivery;
 using Cade.Application.Ports;
@@ -12,6 +13,8 @@ namespace Cade.Adapters.GitHub;
 internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IRepositoryHost
 {
     private const int PageSize = 100;
+
+    private readonly ConcurrentDictionary<string, long> _tokenUserIds = new();
 
     public RemoteUrl CloneUrl(RepositoryId repository) =>
         RemoteUrl.Parse(string.Format(CultureInfo.InvariantCulture, options.Value.CloneUrlTemplate, repository.ToString()));
@@ -128,7 +131,10 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
         var comments = await ClientFor(secrets).Issue.Comment
             .GetAllForIssue(repository.Owner, repository.Name, number, new ApiOptions { PageSize = PageSize })
             .WaitAsync(ct);
-        return comments.FirstOrDefault(comment => comment.Body?.Contains(marker, StringComparison.Ordinal) == true)?.Id;
+        var ownId = await TokenUserIdAsync(secrets, ct);
+        return comments
+            .FirstOrDefault(comment => comment.User?.Id == ownId && comment.Body?.Contains(marker, StringComparison.Ordinal) == true)
+            ?.Id;
     }
 
     public async Task<long> CreateCommentAsync(
@@ -155,6 +161,19 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
         catch (NotFoundException)
         {
         }
+    }
+
+    private async Task<long> TokenUserIdAsync(SecretSet secrets, CancellationToken ct)
+    {
+        var token = secrets.Get(GitHubSecretKeys.Token).Value;
+        if (_tokenUserIds.TryGetValue(token, out var id))
+        {
+            return id;
+        }
+
+        id = (await GetTokenUserAsync(secrets, ct)).Id;
+        _tokenUserIds[token] = id;
+        return id;
     }
 
     private static IssueSnapshot ToSnapshot(Issue issue) =>

@@ -213,19 +213,27 @@ handlers hold the same rule for a payload that did not come through the codec.
 1. A needle of `SecretScanPolicy.NeedlesFor(secrets)` found in the body throws `OutboxRefusedException` `Comment held back, it contains <label>.`
    The label is the secret key name or `sk-ant- pattern`, never a value.
 2. A body over `CommentText.MaxBytes` (60 000 bytes of UTF-8) throws `OutboxRefusedException` `Comment held back, it has <n> bytes.`
-3. It builds the marker with `OutboxMarker.ForKey(action.IdempotencyKey)` and asks `IRepositoryHost.FindCommentAsync`
-   for a comment that holds it. When one exists, its id is the result and nothing is posted.
-4. Otherwise it posts the body, a blank line and the marker with `CreateCommentAsync`, and returns the new id.
+3. A body that already holds `OutboxMarker.Prefix` throws `OutboxRefusedException` `Comment held back, it contains a CADE marker.`
+   Text that CADE did not write could otherwise carry the marker of another action, and that action would find this
+   comment and skip its own post.
+4. It builds the marker with `OutboxMarker.ForKey(action.IdempotencyKey)` and asks `IRepositoryHost.FindCommentAsync`
+   for a comment that holds it. Only a comment written by the account of the token counts. When one exists, its id is
+   the result and nothing is posted.
+5. Otherwise it posts the body, a blank line and the marker with `CreateCommentAsync`, and returns the new id.
 
 A crash after GitHub created the comment and before the action was marked done therefore ends with one comment. The
-repeated action finds the marker and returns the same id.
+repeated action finds the marker and returns the same id. The author check matters on a public repository, because the
+keys are predictable. Without it a stranger could post a comment with a guessed marker, and the action would count
+that comment as its own post and never post.
 
 `CommentText` in `src/Cade.Application/Intake/CommentText.cs` prepares text that CADE did not write, such as the agent's
 question, check output or a patch. `Fenced(text, info)` puts the text in a fenced block whose fence is one backtick longer
 than the longest run of backticks in the text, and at least three, each fence on its own line. GitHub renders no
 mention, link, image or issue reference inside a code block, so such text cannot notify people or load an image, and
 text that holds backticks cannot close the block early. `Cut(text, maxBytes)` keeps whole lines while their UTF-8 size
-stays within the limit and ends with the line `[cut at <maxBytes> bytes]`. Text that fits is returned unchanged.
+plus the final line `[cut at <maxBytes> bytes]` stay within the limit, so the result is never longer than `maxBytes`.
+A line is kept whole or dropped, so no UTF-8 sequence is split. Text that fits is returned unchanged, and when even the
+final line does not fit the result is empty.
 
 `PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequestPublisher.cs` is the one policy for a pull request.
 
@@ -278,6 +286,6 @@ changed. A `failed` action of an issue ends nothing else.
 | `OutboxDispatcherTests` | against `cade-postgres` with the Postgres trait. A pending action runs once and is marked done, a later action waits for the earlier one, the last action delivers the task and records the pull request and the pushed sha, an action of an older attempt that changes no column of the task, the git directory is released, a failure backs off, the fifth failure fails the task and skips the rest, a missing handler and an unreadable payload fail at once, an error text and the log never hold a token, a crash after the GitHub call does not repeat the side effect, two dispatchers never run the same action, a cancelled dispatch counts no attempt, a refused action fails without a retry, a comment id is stored in the result, and the workspaces in use are those of `delivering` and `needs_human` tasks |
 | `OutboxRetryPolicyTests` | the backoff of 10, 20, 40 and 80 seconds and no retry after the fifth failure |
 | `PushBranchHandlerTests` | the handler pushes the commit of the payload to a bare remote, and refuses a workspace outside the data root without pushing |
-| `IssueActionHandlerTests` | the comment carries the key marker, a comment found by its marker is not posted again and returns the same id, a pull request target finds the open pull request, a missing pull request is retried, a token, an `sk-ant-` pattern and an oversized body hold the comment back, labels are added and removed, and the label `agent` is refused by both label handlers |
-| `CommentTextTests` | the fence is longer than any backtick run, short text gets three backticks, the fence lines stand alone, and a cut keeps whole lines within the limit |
+| `IssueActionHandlerTests` | the comment carries the key marker, a comment found by its marker is not posted again and returns the same id, a comment with the marker by another user does not count as posted, a body that holds a CADE marker is held back, a pull request target finds the open pull request, a missing pull request is retried, a token, an `sk-ant-` pattern and an oversized body hold the comment back, labels are added and removed, and the label `agent` is refused by both label handlers |
+| `CommentTextTests` | the fence is longer than any backtick run, short text gets three backticks, the fence lines stand alone, a cut keeps whole lines within the limit, and a cut is never longer than the limit for any limit up to 300 bytes |
 | `PullRequestPublisherTests` | the first publish creates the pull request, a second publish with another body updates the body instead of creating one, and the same body is not updated again |

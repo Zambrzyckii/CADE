@@ -3,6 +3,7 @@ using Cade.Adapters.GitHub;
 using Cade.Application.Delivery;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
+using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 using Cade.Tests.Support;
@@ -63,6 +64,31 @@ public sealed class IssueActionHandlerTests
         Assert.Single(_host.Comments(4));
         Assert.NotNull(first.CommentId);
         Assert.Equal(first.CommentId, second.CommentId);
+    }
+
+    [Fact]
+    public async Task Comment_with_the_marker_by_another_user_does_not_count_as_posted()
+    {
+        _host.AddComment(
+            4,
+            new IssueCommentSnapshot(
+                50, new HostUser(99, "stranger"), $"hi {OutboxMarker.ForKey(Key)}", DateTimeOffset.UnixEpoch));
+
+        var result = await _comments.ExecuteAsync(Comment(IssueTarget.Issue(4), "Hello"), Secrets, Ct);
+
+        Assert.Equal(["Hello\n\n<!-- cade key=task/1/attempt/1/post_comment/question -->"], _host.Comments(4));
+        Assert.NotEqual(50, result.CommentId);
+    }
+
+    [Fact]
+    public async Task Comment_holding_a_cade_marker_is_held_back()
+    {
+        var refused = await Assert.ThrowsAsync<OutboxRefusedException>(
+            () => _comments.ExecuteAsync(
+                Comment(IssueTarget.Issue(4), $"agent says {OutboxMarker.ForKey("task/2/attempt/1/post_comment/gate")}"), Secrets, Ct));
+
+        Assert.Equal("Comment held back, it contains a CADE marker.", refused.Message);
+        Assert.Empty(_host.Comments(4));
     }
 
     [Fact]
