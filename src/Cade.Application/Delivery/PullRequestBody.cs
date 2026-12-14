@@ -14,6 +14,7 @@ public static class PullRequestBody
     private const string NotReported = "not reported";
     private const string NotRecorded = "Not recorded.";
     private const char PipeLookalike = '\u00A6';
+    private const int MaxQuotedNoteBytes = 1_024;
 
     public static string Build(
         TaskSpec task, int? issue, ChangeSet? changes, RunIdentity identity, RunProvenance provenance, AgentTelemetry agent,
@@ -61,7 +62,7 @@ public static class PullRequestBody
         var fixedBytes = Bytes(Assemble("", ""));
         var listMinimum = files is null ? Bytes(NotRecorded) : Bytes(ChangeList(files, 0));
         var textBudget = Math.Max(0, CommentText.MaxBytes - fixedBytes - listMinimum);
-        var shown = CommentText.Cut(text, textBudget);
+        var shown = CommentText.CutClosingFences(text, textBudget);
 
         var listBudget = CommentText.MaxBytes - Bytes(Assemble(shown, ""));
         return Assemble(shown, files is null ? NotRecorded : ChangeList(files, listBudget));
@@ -113,15 +114,44 @@ public static class PullRequestBody
         var counts = file.Binary
             ? "(binary)"
             : string.Create(CultureInfo.InvariantCulture, $"(+{file.AddedLines.Count} -{file.RemovedLines.Count})");
-        return file.OldPath is { } old && file.Kind == ChangeKind.Renamed ? $"{letter} {file.Path} {counts} from {old}" : $"{letter} {file.Path} {counts}";
+        var path = OneLine(file.Path);
+        return file.OldPath is { } old && file.Kind == ChangeKind.Renamed
+            ? $"{letter} {path} {counts} from {OneLine(old)}"
+            : $"{letter} {path} {counts}";
     }
+
+    private static string OneLine(string text) => text.Replace('\r', ' ').Replace('\n', ' ');
 
     private static string Row(string field, string cell) => $"| {Cell(field)} | {cell} |";
 
-    private static string Cell(string text) => text.Replace("|", "\\|").Replace('\r', ' ').Replace('\n', ' ');
+    private static string Cell(string text) => OneLine(text.Replace("|", "\\|"));
 
     private static string QuotedCell(string text) =>
-        CommentText.InlineCode(text.Replace('|', PipeLookalike).Replace('\r', ' ').Replace('\n', ' '));
+        CommentText.InlineCode(Shorten(text.Replace('|', PipeLookalike).Replace('\r', ' ').Replace('\n', ' '), MaxQuotedNoteBytes));
+
+    private static string Shorten(string text, int maxBytes)
+    {
+        if (Bytes(text) <= maxBytes)
+        {
+            return text;
+        }
+
+        var marker = $" [cut at {maxBytes.ToString(CultureInfo.InvariantCulture)} bytes]";
+        var kept = new StringBuilder();
+        var size = Bytes(marker);
+        foreach (var rune in text.EnumerateRunes())
+        {
+            size += rune.Utf8SequenceLength;
+            if (size > maxBytes)
+            {
+                break;
+            }
+
+            kept.Append(rune.ToString());
+        }
+
+        return kept + marker;
+    }
 
     private static string WithState(TreeVersion tree) =>
         tree.Sha + (tree.State == WorkingTreeState.Dirty ? " (dirty)" : "");

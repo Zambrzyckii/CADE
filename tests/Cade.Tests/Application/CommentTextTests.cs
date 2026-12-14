@@ -64,4 +64,49 @@ public sealed class CommentTextTests
             Assert.DoesNotContain('\uFFFD', cut);
         }
     }
+
+    private static string Lines(string[] lines) => string.Join('\n', lines);
+
+    [Fact]
+    public void Cut_closes_a_fence_it_leaves_open()
+    {
+        var text = Lines(["intro", "````", .. Enumerable.Repeat("inside the fence", 50)]);
+
+        var cut = CommentText.CutClosingFences(text, 200);
+
+        var lines = cut.Split('\n');
+        Assert.True(Encoding.UTF8.GetByteCount(cut) <= 200);
+        Assert.Equal("[cut at 200 bytes]", lines[^1]);
+        Assert.Equal("````", lines[^2]);
+        Assert.Equal(2, lines.Count(line => line == "````"));
+    }
+
+    [Fact]
+    public void Cut_closes_a_tilde_fence_with_the_same_length()
+    {
+        var text = Lines(["~~~~~ text", .. Enumerable.Repeat("inside", 50)]);
+
+        var lines = CommentText.CutClosingFences(text, 150).Split('\n');
+
+        Assert.Equal("~~~~~", lines[^2]);
+    }
+
+    [Fact]
+    public void Cut_adds_no_fence_when_the_kept_text_closed_it()
+    {
+        var text = Lines(["```", "code", "```", .. Enumerable.Repeat("plain text after the fence", 50)]);
+
+        var lines = CommentText.CutClosingFences(text, 200).Split('\n');
+
+        Assert.Equal(2, lines.Count(line => line == "```"));
+        Assert.StartsWith("[cut at", lines[^1], StringComparison.Ordinal);
+        Assert.NotEqual("```", lines[^2]);
+    }
+
+    [Fact]
+    public void Cut_keeps_text_that_fits_and_the_marker_when_nothing_does()
+    {
+        Assert.Equal("a\nb", CommentText.CutClosingFences("a\nb", 3));
+        Assert.Equal("[cut at 0 bytes]", CommentText.CutClosingFences("a\nb", 0));
+    }
 }

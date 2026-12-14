@@ -416,6 +416,10 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Rung_summary_with_a_pipe_and_a_newline_stays_in_its_cell` | a pipe, a backslash before a pipe and a line break leave the row with the cell count of the header, and the image syntax inside the code span |
 | `Plain_step_note_renders_quoted` and `Trusted_step_note_renders_plain` | a note built with the constructor is a code span and a note built through `StepNote.Trusted` is plain |
 | `Body_stays_under_the_size_limit_with_thousands_of_files` | 5 000 changed files give a body within 60 000 bytes whose list ends with `and <n> more files`, and the listed lines plus `<n>` make 5 000 |
+| `Huge_rung_summary_is_cut_and_the_body_stays_within_the_limit` | a rung summary of 100 000 bytes and one full of backticks and pipes are cut to 1 024 bytes with a visible marker, the rows keep the cell count and the body stays within 60 000 bytes |
+| `Path_with_a_line_break_stays_on_one_line_inside_the_list_fence` | a path and an old path with a line break and a fence line give one line each in the list |
+| `Task_text_cut_inside_a_fence_gets_the_fence_closed` | a task text cut inside an open four-backtick fence has that fence closed before the cut marker and before `## What changed` |
+| `Step_note_cannot_be_trusted_from_outside_the_assembly` | `StepNote.Trusted` and the setter of `Result` are not public |
 | `Long_task_text_is_cut_to_keep_the_body_within_the_limit` and `Short_task_text_is_not_cut` | a task text over 100 000 bytes is cut with a visible note and the body stays within 60 000 bytes, a short one is kept whole |
 | `Token_value_in_a_new_file_is_found` | a new file with the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
 | `Token_value_in_a_file_name_is_found` | a new file whose name holds the GitHub token gives `CADE_GITHUB_TOKEN` |

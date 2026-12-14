@@ -378,7 +378,7 @@ contract. Earlier bodies started with the task text and a line `---`.
    close another issue when the pull request is merged.
 3. `## What changed`, then one line for each file of the change set inside `CommentText.Fenced`, written as
    `<A, M, D or R> <path> (+<added> -<removed>)`. A rename adds ` from <old path>` and a binary file shows `(binary)`
-   instead of the counts. Without a change set the section says `Not recorded.`.
+   instead of the counts. A carriage return or a line feed in a path becomes a space, so a path is always one line. Without a change set the section says `Not recorded.`.
 4. `## Evidence`, then the table of [Run records](run-records.md#pull-request-body), whose first row is `Kind`.
 
 The closing keyword closes the issue when the pull request is merged into the default branch of the repository, and
@@ -392,16 +392,26 @@ break became a space. The pipe is replaced and not escaped, because GitHub split
 backslash in the text could pair with an added backslash and leave the pipe live. Only a note built through
 `StepNote.Trusted` is written as plain text, with `|` escaped as `\|`. `LadderNotes.For` builds the review note and the
 fix round note that way, `AddCadeApplication` builds the `Policy gate` note that way, and the rung notes are built with
-the constructor, so they are quoted. The flag behind `Trusted` is `internal`, so code outside `Cade.Application` cannot
-set it.
+the constructor, so they are quoted. The factory, the flag and the setter of `Result` are `internal`, so code outside `Cade.Application` can neither
+call `Trusted` nor carry the flag to new text with a `with` expression.
 
-GitHub refuses a body over 65 536 characters, so the body is kept within `CommentText.MaxBytes` (60 000 bytes). The
-list of files has no cap, because ignored paths such as lock files do not count toward the size limit, and a file task
-text has none either. The method first measures the fixed parts, which are the headings, the table and the room that the
-list needs for a fence and the line `and <n> more files`. It cuts the task text to what is left with `CommentText.Cut`,
-so a cut text ends with `[cut at <n> bytes]`. It then keeps whole lines of the list while the body stays within the
-limit, and the last line inside the fence is `and <n> more files`. The size of the notes in the table is not limited
-here. They are one-line summaries.
+GitHub refuses a body over 65 536 characters, so the body is kept within `CommentText.MaxBytes` (60 000 bytes). Three parts
+can grow without a cap of their own. The list of files has none, because ignored paths such as lock files do not count
+toward the size limit, a file task text has none, and a rung summary can hold agent paths. The method bounds them in
+this order.
+
+1. A note that is not trusted is cut to 1 024 bytes before it becomes a code span, and the cut text ends with
+   ` [cut at 1024 bytes]`. The code span adds only its own backtick fences, so each such cell is bounded.
+2. The method measures the fixed parts, which are the headings, the table and the room that the list needs for a fence
+   and the line `and <n> more files`.
+3. It cuts the task text to what is left with `CommentText.CutClosingFences`. A cut text ends with `[cut at <n> bytes]`,
+   also when no line fits, and a fence that the kept text leaves open is closed before that line, so the cut text
+   cannot swallow the headings that follow.
+4. It keeps whole lines of the list while the body stays within the limit, and the last line inside the fence is
+   `and <n> more files`.
+
+The bound holds unless the fixed parts alone are larger than the limit, which the cap on the notes rules out. The
+fields of the table are short values that the run recorded.
 
 Each pull request call builds a new Octokit `GitHubClient` with the `cade` product header, the base address
 `GitHubOptions.ApiBaseUrl` and the token as credentials. Each awaits Octokit through `WaitAsync(ct)`.

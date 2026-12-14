@@ -165,7 +165,7 @@ public sealed class PullRequestBodyTests
     {
         var body = BuildIssue(null, new ChangeSet([Change("a```\n@someone.md")]));
 
-        Assert.Contains("````text\nM a```\n@someone.md (+2 -1)\n````\n", body);
+        Assert.Contains("````text\nM a``` @someone.md (+2 -1)\n````\n", body);
     }
 
     [Fact]
@@ -286,5 +286,67 @@ public sealed class PullRequestBodyTests
 
         Assert.DoesNotContain("[cut at ", body);
         Assert.Contains(Task.Body.TrimEnd(), body);
+    }
+
+    [Fact]
+    public void Huge_rung_summary_is_cut_and_the_body_stays_within_the_limit()
+    {
+        var text = "# Big task\n\n## Goal\n" + string.Join('\n', Enumerable.Repeat(new string('x', 99), 1_000)) + "\n";
+        var task = new TaskSpec(TaskId.Parse("big"), TaskTitle.Parse("A very big task"), text, TaskKind.Chore, null, []);
+        var files = Enumerable.Range(0, 3_000).Select(i => Change($"src/generated/file-{i:D5}.cs")).ToList();
+        var notes = new[]
+        {
+            new StepNote("Verification", new string('x', 100_000)),
+            new StepNote("Integrity", string.Concat(Enumerable.Repeat("`|\n", 40_000))),
+        };
+
+        var body = PullRequestBody.Build(
+            task, null, new ChangeSet(files), SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
+
+        Assert.True(Encoding.UTF8.GetByteCount(body) <= 60_000);
+        var row = EvidenceRow(body, "Verification");
+        Assert.Contains("[cut at 1024 bytes]", row);
+        Assert.True(Encoding.UTF8.GetByteCount(row) < 1_200);
+        Assert.Equal("| Field | Value |".Split('|').Length, EvidenceRow(body, "Integrity").Split('|').Length);
+    }
+
+    [Fact]
+    public void Path_with_a_line_break_stays_on_one_line_inside_the_list_fence()
+    {
+        var changes = new ChangeSet([Change("docs/a\n```\n@someone.md"), Change("b\r\nc.md", ChangeKind.Renamed, "old\n```\nname.md")]);
+
+        var lines = BuildIssue(null, changes).Split('\n').ToList();
+
+        var open = lines.IndexOf("````text");
+        Assert.Equal("M docs/a ``` @someone.md (+2 -1)", lines[open + 1]);
+        Assert.Equal("R b  c.md (+2 -1) from old ``` name.md", lines[open + 2]);
+        Assert.Equal("````", lines[open + 3]);
+    }
+
+    [Fact]
+    public void Task_text_cut_inside_a_fence_gets_the_fence_closed()
+    {
+        var text = "# Big task\n\n## Goal\n````\n" + string.Join('\n', Enumerable.Repeat(new string('x', 99), 1_000)) + "\n";
+        var task = new TaskSpec(TaskId.Parse("big"), TaskTitle.Parse("A very big task"), text, TaskKind.Chore, null, []);
+
+        var body = PullRequestBody.Build(
+            task, null, new ChangeSet([Change("a.txt")]), SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), []);
+
+        var lines = body.Split('\n').ToList();
+        var changed = lines.IndexOf("## What changed");
+        Assert.Equal(string.Empty, lines[changed - 1]);
+        Assert.StartsWith("[cut at ", lines[changed - 2], StringComparison.Ordinal);
+        Assert.Equal("````", lines[changed - 3]);
+        Assert.Equal(2, lines.Take(changed).Count(line => line == "````"));
+        Assert.True(Encoding.UTF8.GetByteCount(body) <= 60_000);
+    }
+
+    [Fact]
+    public void Step_note_cannot_be_trusted_from_outside_the_assembly()
+    {
+        var trusted = typeof(StepNote).GetMethod(
+            "Trusted", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+        Assert.False(trusted!.IsPublic);
+        Assert.False(typeof(StepNote).GetProperty(nameof(StepNote.Result))!.SetMethod!.IsPublic);
     }
 }

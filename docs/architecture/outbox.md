@@ -238,7 +238,10 @@ with a code span whose backtick run is longer than any run in the text, and one 
 the text starts or ends with a backtick. `Cut(text, maxBytes)` keeps whole lines while their UTF-8 size
 plus the final line `[cut at <maxBytes> bytes]` stay within the limit, so the result is never longer than `maxBytes`.
 A line is kept whole or dropped, so no UTF-8 sequence is split. Text that fits is returned unchanged, and when even the
-final line does not fit the result is empty.
+final line does not fit the result is empty. `CutClosingFences(text, maxBytes)` cuts the same way, but it closes a code fence
+that the kept lines leave open with a fence of the same character and length, on a line before the marker, and it reserves
+the room for that line. A fence opens with three or more backticks or tildes after at most three spaces, and the result
+ends with the marker also when no line fits. The pull request body uses it for the task text.
 
 `PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequestPublisher.cs` is the one policy for a pull request.
 
@@ -292,5 +295,5 @@ changed. A `failed` action of an issue ends nothing else.
 | `OutboxRetryPolicyTests` | the backoff of 10, 20, 40 and 80 seconds and no retry after the fifth failure |
 | `PushBranchHandlerTests` | the handler pushes the commit of the payload to a bare remote, and refuses a workspace outside the data root without pushing |
 | `IssueActionHandlerTests` | the comment carries the key marker, a comment found by its marker is not posted again and returns the same id, a comment with the marker by another user does not count as posted, a body that holds a CADE marker is held back, a pull request target finds the open pull request, a missing pull request is retried, a token, an `sk-ant-` pattern and an oversized body hold the comment back, labels are added and removed, and the label `agent` is refused by both label handlers |
-| `CommentTextTests` | the fence is longer than any backtick run, short text gets three backticks, an inline code span is longer than any backtick run and is padded at a backtick, the fence lines stand alone, a cut keeps whole lines within the limit, and a cut is never longer than the limit for any limit up to 300 bytes |
+| `CommentTextTests` | the fence is longer than any backtick run, short text gets three backticks, an inline code span is longer than any backtick run and is padded at a backtick, the fence lines stand alone, a cut keeps whole lines within the limit, a cut is never longer than the limit for any limit up to 300 bytes, and `CutClosingFences` closes an open backtick or tilde fence before the marker, adds no fence when the kept text closed it, keeps text that fits and keeps the marker when nothing fits |
 | `PullRequestPublisherTests` | the first publish creates the pull request, a second publish with another body updates the body instead of creating one, and the same body is not updated again |
