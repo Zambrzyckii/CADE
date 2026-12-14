@@ -405,17 +405,17 @@ file task text has none either. The method bounds every part in this order.
    the review, the fix rounds and the policy gate, and a row is at most about 2 100 bytes, so the table has a fixed
    maximum of about 40 000 bytes.
 2. The method measures the fixed parts, which are the headings, the table and the room that the list needs for a fence
-   and the line `and <n> more files`. The method reserves a fence of three backticks around that line. The list itself is
-   sized with the fence that its own lines need, so a list that is cut never takes more room than the reserve.
-3. It cuts the task text to what is left with `CommentText.CutClosingFences`. A cut text ends with `[cut at <n> bytes]`.
-   The text is empty when even that line does not fit. A fence that the kept text leaves open is closed on a line of its
-   own with the same character, length and indent, so the text cannot swallow the headings that follow. A text that
-   fits is kept as it is.
-4. It keeps whole lines of the list while the body stays within the limit, and the last line inside the fence is
-   `and <n> more files`.
+   of three backticks around the line `and <n> more files`. What is left is the room of the task text.
+3. The task text is shown whole or not at all, and the method never cuts the text of the owner. A file task text, trimmed,
+   that fits the room goes under `## Task` byte for byte, also when it is exactly as long as the room. A longer text is
+   replaced by the line `The task text is <n> bytes, too long to show here. It is in the task file.`, where `<n>` is
+   the size of the trimmed text in UTF-8 bytes, and no part of the text is shown.
+4. The list gets what is left after step 3. It keeps whole lines while the list stays within that budget, and the last
+   line inside the fence is `and <n> more files`. The list is sized with the fence that its own lines need, so a list
+   that is cut never takes more room than the reserve of step 2 plus the lines that fit.
 
-The parts of steps 1 and 2 are bounded and stay below the limit, so the cuts of steps 3 and 4 always have room, and the
-body is within 60 000 bytes for any task text, any change set and any note.
+The parts of steps 1 and 2 are bounded and stay below the limit, and the line of step 3 is short, so step 4 always has
+room, and the body is within 60 000 bytes for any task text, any change set and any note.
 
 Each pull request call builds a new Octokit `GitHubClient` with the `cade` product header, the base address
 `GitHubOptions.ApiBaseUrl` and the token as credentials. Each awaits Octokit through `WaitAsync(ct)`.

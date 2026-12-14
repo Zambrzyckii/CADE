@@ -257,19 +257,22 @@ public sealed class PullRequestBodyTests
     }
 
     [Fact]
-    public void Long_task_text_is_cut_to_keep_the_body_within_the_limit()
+    public void Long_task_text_is_replaced_by_a_line_naming_its_size()
     {
         var text = "# Big task\n\n## Goal\n" + string.Join('\n', Enumerable.Repeat(new string('x', 99), 1_000)) + "\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
-        Assert.True(Encoding.UTF8.GetByteCount(text) > 100_000);
         var task = new TaskSpec(TaskId.Parse("big"), TaskTitle.Parse("A very big task"), text, TaskKind.Chore, null, []);
         var files = Enumerable.Range(0, 3_000).Select(i => Change($"src/generated/file-{i:D5}.cs")).ToList();
 
         var body = PullRequestBody.Build(
             task, null, new ChangeSet(files), SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), [StepNote.Trusted("Fix rounds", "0")]);
 
+        var size = Encoding.UTF8.GetByteCount(text.Trim());
+        Assert.True(size > 100_000);
+        Assert.Contains($"\n\nThe task text is {size} bytes, too long to show here. It is in the task file.\n\n## What changed", body);
+        Assert.DoesNotContain(new string('x', 99), body);
+        Assert.DoesNotContain("## Goal", body);
+        Assert.DoesNotContain("[cut at", body.Split("## What changed")[0]);
         Assert.True(Encoding.UTF8.GetByteCount(body) <= 60_000);
-        Assert.Contains("[cut at ", body);
-        Assert.Contains("## What changed", body);
         Assert.Contains("| Fix rounds | 0 |", body);
         var lines = body.Split('\n').ToList();
         var open = lines.IndexOf("```text");
@@ -277,6 +280,25 @@ public sealed class PullRequestBodyTests
         var listed = lines.Skip(open + 1).Take(close - open - 1).ToList();
         Assert.Matches(@"^and \d+ more files$", listed[^1]);
         Assert.Equal(3_000, listed.Count - 1 + int.Parse(listed[^1].Split(' ')[1], CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void Task_text_exactly_at_the_room_is_shown_and_one_byte_more_is_not()
+    {
+        TaskSpec Spec(string body) => new(TaskId.Parse("room"), TaskTitle.Parse("A room task"), body, TaskKind.Chore, null, []);
+        string Build(string body) => PullRequestBody.Build(
+            Spec(body), null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), [StepNote.Trusted("Fix rounds", "0")]);
+        var room = 60_000 - (Encoding.UTF8.GetByteCount(Build("x")) - 1);
+
+        var fits = Build(new string('a', room));
+        var over = Build(new string('a', room + 1));
+
+        Assert.Equal(60_000, Encoding.UTF8.GetByteCount(fits));
+        Assert.Contains("\n\n" + new string('a', room) + "\n\n## What changed", fits);
+        Assert.DoesNotContain("too long to show here", fits);
+        Assert.DoesNotContain("aaaa", over);
+        Assert.Contains($"The task text is {room + 1} bytes, too long to show here. It is in the task file.", over);
+        Assert.True(Encoding.UTF8.GetByteCount(over) < 60_000);
     }
 
     [Fact]
@@ -324,24 +346,6 @@ public sealed class PullRequestBodyTests
     }
 
     [Fact]
-    public void Task_text_cut_inside_a_fence_gets_the_fence_closed()
-    {
-        var text = "# Big task\n\n## Goal\n````\n" + string.Join('\n', Enumerable.Repeat(new string('x', 99), 1_000)) + "\n";
-        var task = new TaskSpec(TaskId.Parse("big"), TaskTitle.Parse("A very big task"), text, TaskKind.Chore, null, []);
-
-        var body = PullRequestBody.Build(
-            task, null, new ChangeSet([Change("a.txt")]), SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), []);
-
-        var lines = body.Split('\n').ToList();
-        var changed = lines.IndexOf("## What changed");
-        Assert.Equal(string.Empty, lines[changed - 1]);
-        Assert.StartsWith("[cut at ", lines[changed - 2], StringComparison.Ordinal);
-        Assert.Equal("````", lines[changed - 3]);
-        Assert.Equal(2, lines.Take(changed).Count(line => line == "````"));
-        Assert.True(Encoding.UTF8.GetByteCount(body) <= 60_000);
-    }
-
-    [Fact]
     public void Step_note_cannot_be_trusted_from_outside_the_assembly()
     {
         var trusted = typeof(StepNote).GetMethod(
@@ -374,20 +378,5 @@ public sealed class PullRequestBodyTests
 
         Assert.Contains("\n\n" + text.Trim() + "\n\n## What changed", body);
         Assert.DoesNotContain("[cut at", body);
-    }
-
-    [Fact]
-    public void Task_text_cut_inside_an_indented_fence_gets_it_closed_at_the_same_indent()
-    {
-        var text = "# Big task\n\n## Goal\n1. Steps\n   ```sh\n" + string.Join('\n', Enumerable.Repeat("   " + new string('x', 96), 1_000)) + "\n";
-        var task = new TaskSpec(TaskId.Parse("big"), TaskTitle.Parse("A very big task"), text, TaskKind.Chore, null, []);
-
-        var body = PullRequestBody.Build(
-            task, null, new ChangeSet([Change("a.txt")]), SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), []);
-
-        var lines = body.Split('\n').ToList();
-        var changed = lines.IndexOf("## What changed");
-        Assert.StartsWith("[cut at ", lines[changed - 2], StringComparison.Ordinal);
-        Assert.Equal("   ```", lines[changed - 3]);
     }
 }

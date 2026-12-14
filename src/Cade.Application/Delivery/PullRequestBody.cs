@@ -62,7 +62,9 @@ public static class PullRequestBody
         var fixedBytes = Bytes(Assemble("", ""));
         var listMinimum = files is null ? Bytes(NotRecorded) : Bytes(ChangeList(files, 0));
         var textBudget = Math.Max(0, CommentText.MaxBytes - fixedBytes - listMinimum);
-        var shown = CommentText.CutClosingFences(text, textBudget);
+        var shown = Bytes(text) <= textBudget
+            ? text
+            : string.Create(CultureInfo.InvariantCulture, $"The task text is {Bytes(text)} bytes, too long to show here. It is in the task file.");
 
         var listBudget = CommentText.MaxBytes - Bytes(Assemble(shown, ""));
         return Assemble(shown, files is null ? NotRecorded : ChangeList(files, listBudget));
