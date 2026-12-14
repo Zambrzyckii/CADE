@@ -50,7 +50,7 @@ public sealed class TaskPipelineTests
         Assert.Equal("main", draft.Base.Value);
         Assert.Equal(RunScenario.TaskTitle, draft.Title.Value);
         Assert.StartsWith("## Task\n\nKind: chore.\n\n" + RunScenario.ValidTask.TrimEnd(), draft.Body);
-        Assert.Contains("## What changed\n\n```text\n", draft.Body);
+        Assert.Contains("## What changed\n\n```text\nA fake-change.txt (+1 -0)\n```\n", draft.Body);
         Assert.Contains("| Kind | chore |", draft.Body);
         Assert.Contains(runId, draft.Body);
         Assert.Contains("| Runtime | ", draft.Body);
@@ -394,7 +394,7 @@ public sealed class TaskPipelineTests
         Assert.StartsWith("Closes #12\n\n## Task\n", body);
         Assert.Contains("The task is issue #12, with the answers and hints in its comments.", body);
         Assert.DoesNotContain("Change it.", body);
-        Assert.Contains("## What changed\n\n```text\n", body);
+        Assert.Contains("## What changed\n\n```text\nA fake-change.txt (+1 -0)\n```\n", body);
     }
 
     [Fact]

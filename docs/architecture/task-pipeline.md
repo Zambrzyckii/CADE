@@ -167,9 +167,9 @@ has no output, so its summary and exit code are all the fix run can read. For a 
 `LadderNotes.For(attempt)` writes one note for each rung of `Verification`, then `Review` and then `Fix rounds`. The review
 note is `approved, merge as is` or `approved, needs the owner`, followed by `, <n> non-blocking findings` when the
 verdict has findings. Earlier versions wrote `findings outside the scope`, and that text is a contract change. The note `Fix rounds` is `0`, or the count and the run ids, such as
-`1 (<task>-<yyyyMMddHHmmss>-fix-1)`. The rung notes are marked `Quoted`, because their summaries can hold agent paths. `PullRequestBody` writes them as a
-code span, so a `|` becomes `¦` and a line break becomes a space. It escapes `|` as `\|` in the other cells. No note can
-break the table.
+`1 (<task>-<yyyyMMddHHmmss>-fix-1)`. `Review` and `Fix rounds` are built through `StepNote.Trusted`, because CADE writes them. The rung notes are built with
+the constructor, because their summaries can hold agent paths, and `PullRequestBody` writes such a note as a code span, so
+a `|` becomes `¦` and a line break becomes a space. It escapes `|` as `\|` in the other cells. No note can break the table.
 
 ### Outcomes
 
@@ -321,6 +321,7 @@ shuts down or when the keeper finds the lease lost.
 | `Report_maps_to_the_next_state` | the nine rows of the outcome table, each with its next state, reason and delay |
 | `Failed_agent_without_a_result_names_its_exit_code` | `agent failed (exit <code>)` when the agent sent no result line |
 | `Fake_success_reaches_delivering_with_push_and_pull_request_actions` | the task is `delivering` with no lease, `seq` 1 pushes the commit that is at the agent branch of the git directory, `seq` 2 opens a pull request whose body holds the task, the run id, the runtime, the ladder rows and the policy gate note, the implement and review rows exist, the workspace folder is gone and the git directory stays |
+| `Issue_task_delivers_a_body_that_closes_its_issue` | the body of an issue task starts with `Closes #12`, names the issue, holds no text of the issue and lists the changed file between the fence lines |
 | `Passing_ladder_and_approving_review_reach_delivering` | the implement row holds `verification` passed, the review row holds the verdict with its `recordedAt`, and the body holds the rows of the ladder, the review and `Fix rounds` 0 |
 | `Failed_check_goes_through_a_fix_round_and_delivers` | a failing check starts one fix run whose prompt holds the check output, the push carries the fix commit whose parent is the implement commit, the implement git directory is gone and the body names the fix run |
 | `Third_failure_ends_in_needs_human_with_a_failure_report` | a check that always fails gives two fix rounds, three verifier runs (three distinct `-verify-<n>` run ids), the reason `verification failed after 2 fix rounds: Verification: failed: ok (exit 1)`, no outbox row and no git directory |
@@ -368,7 +369,8 @@ shuts down or when the keeper finds the lease lost.
 | `Steps_of_the_run_kind_run_in_order` and `Missing_step_list_throws` | `RunPipeline` runs the list of the run kind and throws `No step list is registered for run kind Fix.` when there is none |
 | `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers the fix list with the same five steps as the implement list and the review list with `RunReviewerStep` only |
 | `Body_names_the_runtime` and `Body_lists_step_notes_after_the_record` | the runtime row and the note rows of the pull request body |
-| `Note_with_a_pipe_cannot_break_the_table` | a `\|` and a line break in a note give one row of the table |
+| `Note_with_a_pipe_cannot_break_the_table` | a `\|` and a line break in a trusted note give one row of the table |
+| `Plain_step_note_renders_quoted` | a note built with the constructor shows its result as a code span, see [Run records](run-records.md#tests) for the other cases of `PullRequestBodyTests` |
 | `FixPolicyTests` | the seven rows of the verification policy, the approval, the request for changes with and without rounds left, and the one line reason |
 | `FixBriefTests` | the failed rungs in order, the reasons of the reviewer, the cut at the limit and the two largest prompts below the argument limit |
 | `LadderNotesTests` | the notes in order, the count of findings and the names of the fix runs |

@@ -61,7 +61,7 @@ public sealed class PullRequestBodyTests
     [Fact]
     public void Body_lists_step_notes_after_the_record()
     {
-        var notes = new[] { new StepNote("Verification", "not run in this version"), new StepNote("Review", "not run in this version") };
+        var notes = new[] { StepNote.Trusted("Verification", "not run in this version"), StepNote.Trusted("Review", "not run in this version") };
 
         var body = PullRequestBody.Build(Task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
 
@@ -74,7 +74,7 @@ public sealed class PullRequestBodyTests
     [Fact]
     public void Note_with_a_pipe_cannot_break_the_table()
     {
-        var notes = new[] { new StepNote("Size limit", "a | b\nc") };
+        var notes = new[] { StepNote.Trusted("Size limit", "a | b\nc") };
 
         var body = PullRequestBody.Build(Task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
 
@@ -197,7 +197,7 @@ public sealed class PullRequestBodyTests
     [Fact]
     public void Rung_summary_in_the_evidence_cannot_mention()
     {
-        var note = new StepNote("Specification gate", $"@someone saw {Image}") { Quoted = true };
+        var note = new StepNote("Specification gate", $"@someone saw {Image}");
 
         var row = EvidenceRow(BuildIssue(null, null, note), "Specification gate");
 
@@ -210,7 +210,7 @@ public sealed class PullRequestBodyTests
         var cells = "| Field | Value |".Split('|').Length;
         foreach (var summary in new[] { $"a|{Image}\n", $"a\\|{Image}\r\nb" })
         {
-            var note = new StepNote("Verification", summary) { Quoted = true };
+            var note = new StepNote("Verification", summary);
 
             var row = EvidenceRow(BuildIssue(null, null, note), "Verification");
 
@@ -238,5 +238,53 @@ public sealed class PullRequestBodyTests
         var omitted = int.Parse(marker.Split(' ')[1], CultureInfo.InvariantCulture);
         Assert.Equal(5_000, listed.Count - 1 + omitted);
         Assert.Contains("| Run | t1-20261210080910 |", body);
+    }
+
+    [Fact]
+    public void Plain_step_note_renders_quoted()
+    {
+        var body = BuildIssue(null, null, new StepNote("Check", $"@someone {Image}"));
+
+        Assert.Equal($"| Check | `@someone {Image}` |", EvidenceRow(body, "Check"));
+    }
+
+    [Fact]
+    public void Trusted_step_note_renders_plain()
+    {
+        var body = BuildIssue(null, null, StepNote.Trusted("Review", "approved, merge as is"));
+
+        Assert.Equal("| Review | approved, merge as is |", EvidenceRow(body, "Review"));
+    }
+
+    [Fact]
+    public void Long_task_text_is_cut_to_keep_the_body_within_the_limit()
+    {
+        var text = "# Big task\n\n## Goal\n" + string.Join('\n', Enumerable.Repeat(new string('x', 99), 1_000)) + "\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
+        Assert.True(Encoding.UTF8.GetByteCount(text) > 100_000);
+        var task = new TaskSpec(TaskId.Parse("big"), TaskTitle.Parse("A very big task"), text, TaskKind.Chore, null, []);
+        var files = Enumerable.Range(0, 3_000).Select(i => Change($"src/generated/file-{i:D5}.cs")).ToList();
+
+        var body = PullRequestBody.Build(
+            task, null, new ChangeSet(files), SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), [StepNote.Trusted("Fix rounds", "0")]);
+
+        Assert.True(Encoding.UTF8.GetByteCount(body) <= 60_000);
+        Assert.Contains("[cut at ", body);
+        Assert.Contains("## What changed", body);
+        Assert.Contains("| Fix rounds | 0 |", body);
+        var lines = body.Split('\n').ToList();
+        var open = lines.IndexOf("```text");
+        var close = lines.IndexOf("```", open + 1);
+        var listed = lines.Skip(open + 1).Take(close - open - 1).ToList();
+        Assert.Matches(@"^and \d+ more files$", listed[^1]);
+        Assert.Equal(3_000, listed.Count - 1 + int.Parse(listed[^1].Split(' ')[1], CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void Short_task_text_is_not_cut()
+    {
+        var body = BuildIssue(null, new ChangeSet([Change("a.txt")]));
+
+        Assert.DoesNotContain("[cut at ", body);
+        Assert.Contains(Task.Body.TrimEnd(), body);
     }
 }

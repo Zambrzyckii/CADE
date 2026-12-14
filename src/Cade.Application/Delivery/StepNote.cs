@@ -1,8 +1,10 @@
 namespace Cade.Application.Delivery;
 
-// Quoted marks a result that holds text CADE did not write, such as a check summary built from agent paths. The pull
-// request body shows it inside a code span.
+// A note shows its result inside a code span unless it was built through Trusted, so a note that holds agent or check
+// text cannot reach the pull request raw by default. Only code in this assembly can set the flag.
 public sealed record StepNote(string Step, string Result)
 {
-    public bool Quoted { get; init; }
+    internal bool IsCadeText { get; init; }
+
+    public static StepNote Trusted(string step, string result) => new(step, result) { IsCadeText = true };
 }

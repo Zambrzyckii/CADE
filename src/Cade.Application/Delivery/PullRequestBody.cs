@@ -35,46 +35,52 @@ public static class PullRequestBody
             ("Cost (USD, estimate)", agent.Finished?.TotalCostUsd?.ToString(CultureInfo.InvariantCulture) ?? NotReported),
         };
 
-        var lines = new List<string>();
+        var head = new List<string>();
         if (issue is { } number)
         {
-            lines.Add(string.Create(CultureInfo.InvariantCulture, $"Closes #{number}"));
-            lines.Add("");
+            head.Add(string.Create(CultureInfo.InvariantCulture, $"Closes #{number}"));
+            head.Add("");
         }
 
-        lines.Add("## Task");
-        lines.Add("");
-        lines.Add($"Kind: {kind}.");
-        lines.Add("");
-        lines.Add(issue is { } reference
+        head.Add("## Task");
+        head.Add("");
+        head.Add($"Kind: {kind}.");
+        head.Add("");
+        var text = issue is { } reference
             ? string.Create(CultureInfo.InvariantCulture, $"The task is issue #{reference}, with the answers and hints in its comments.")
-            : task.Body.Trim());
-        lines.Add("");
-        lines.Add("## What changed");
-        lines.Add("");
+            : task.Body.Trim();
 
         var evidence = new List<string> { "", "## Evidence", "", "| Field | Value |", "|---|---|" };
         evidence.AddRange(rows.Select(r => Row(r.Field, Cell(r.Value))));
-        evidence.AddRange(notes.Select(note => Row(note.Step, note.Quoted ? QuotedCell(note.Result) : Cell(note.Result))));
+        evidence.AddRange(notes.Select(note => Row(note.Step, note.IsCadeText ? Cell(note.Result) : QuotedCell(note.Result))));
 
-        var rest = string.Join('\n', lines) + "\n" + string.Join('\n', evidence) + "\n";
-        var list = changes is null ? NotRecorded : ChangeList(changes, CommentText.MaxBytes - Encoding.UTF8.GetByteCount(rest) - 1);
-        return string.Join('\n', lines) + "\n" + list + "\n" + string.Join('\n', evidence) + "\n";
+        string Assemble(string taskText, string list) =>
+            string.Join('\n', head) + "\n" + taskText + "\n\n## What changed\n\n" + list + "\n" + string.Join('\n', evidence) + "\n";
+
+        var files = changes?.Files.Select(Describe).ToList();
+        var fixedBytes = Bytes(Assemble("", ""));
+        var listMinimum = files is null ? Bytes(NotRecorded) : Bytes(ChangeList(files, 0));
+        var textBudget = Math.Max(0, CommentText.MaxBytes - fixedBytes - listMinimum);
+        var shown = CommentText.Cut(text, textBudget);
+
+        var listBudget = CommentText.MaxBytes - Bytes(Assemble(shown, ""));
+        return Assemble(shown, files is null ? NotRecorded : ChangeList(files, listBudget));
     }
 
-    private static string ChangeList(ChangeSet changes, int budget)
+    private static int Bytes(string text) => Encoding.UTF8.GetByteCount(text);
+
+    private static string ChangeList(List<string> all, int budget)
     {
-        var all = changes.Files.Select(Describe).ToList();
         var everything = string.Join('\n', all);
-        var overhead = Encoding.UTF8.GetByteCount(CommentText.Fenced(everything)) - Encoding.UTF8.GetByteCount(everything);
+        var overhead = Bytes(CommentText.Fenced(everything)) - Bytes(everything);
         var marker = MoreFiles(all.Count);
-        var room = budget - overhead - Encoding.UTF8.GetByteCount(marker) - 1;
+        var room = budget - overhead - Bytes(marker) - 1;
 
         var kept = new List<string>();
         var used = 0;
         foreach (var line in all)
         {
-            var size = Encoding.UTF8.GetByteCount(line) + (kept.Count == 0 ? 0 : 1);
+            var size = Bytes(line) + (kept.Count == 0 ? 0 : 1);
             if (used + size > room)
             {
                 break;

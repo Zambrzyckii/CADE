@@ -319,7 +319,7 @@ has the header `| Field | Value |` and these rows.
 | Runtime | `provenance.Runtime` |
 | Turns | `agent.Finished.NumTurns`, or `not reported` when there is no result line |
 | Cost (USD, estimate) | `agent.Finished.TotalCostUsd`, or `not reported` when there is no result line or it reports no cost |
-| one row for each `StepNote` | the step name and its result, in the order of the notes. A note with `Quoted` set shows the result as a code span |
+| one row for each `StepNote` | the step name and its result, in the order of the notes. A note built through the constructor shows the result as a code span, and `StepNote.Trusted` builds a note that shows it as plain text |
 
 Numbers are formatted with `CultureInfo.InvariantCulture`, so the cost of `0.12m` is `0.12` on a machine with a
 Polish culture too. The method takes no `RunResult`, so the caller can build the body before the outcome is known.
@@ -327,7 +327,7 @@ Polish culture too. The method takes no `RunResult`, so the caller can build the
 implement run, and the notes of the attempt, which are the ladder notes of `LadderNotes.For(attempt)` followed by the note `Policy gate` with `not run in this version`.
 The telemetry comes from the implement run even when fix runs followed, and the push carries the commit of the head run.
 
-Every cell of the table is cleaned. In a cell that CADE wrote, a `|` becomes `\|`. In a rung note, which holds text
+Every cell of the table is cleaned. In a cell that CADE wrote, which is a field, a step name or a note built through `StepNote.Trusted`, a `|` becomes `\|`. In every other note, which can hold text
 that CADE did not write, a `|` becomes `¦` and the result is a code span. In both, a carriage return or a line feed
 becomes a space, so a note cannot break the table.
 
@@ -403,8 +403,20 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `No_errors_write_null` | an empty error list writes `null` |
 | `Missing_agent_writes_nulls_and_zero_tool_calls` | without a base commit and without telemetry, `baseCommit` is an empty string, the session and result fields and the exit code are `null` and `toolCalls` is 0 |
 | `Save_returns_the_record_path` | `SaveAsync` returns `<runs>/<runId>/record.json` and the file exists |
-| `Body_has_task_text_and_run_table` | the body starts with the task and has the table rows, with the cost as `0.12` under the `pl-PL` culture |
+| `Body_has_task_text_and_run_table` | the body starts with `## Task`, holds the task text and has the table rows, with the cost as `0.12` under the `pl-PL` culture |
 | `Missing_cost_shows_not_reported` | a result line without a cost shows `not reported` |
+| `Body_follows_the_pull_request_template` | the `## ` lines of the body equal those of `harness/templates/pull_request_template.md`, in order |
+| `Issue_task_body_closes_the_issue_without_copying_it` | the body starts with `Closes #12`, names the issue and holds neither the goal nor the title of the task |
+| `File_task_body_keeps_the_task_text` | a file task has no `Closes` line and its text is under `## Task` |
+| `Changed_files_are_listed_inside_a_fence` | modified, added, binary, renamed and deleted files give the lines of the list, and a path with `@someone` sits between the fence lines |
+| `Path_with_backticks_cannot_close_the_fence` | a path with three backticks and a line break gets a four-backtick fence |
+| `Missing_change_set_is_not_recorded` | without a change set the section says `Not recorded.` |
+| `Body_names_the_kind` | `Kind: chore.` and the first row `| Kind | chore |`, also under the `tr-TR` culture |
+| `Rung_summary_in_the_evidence_cannot_mention` | a rung summary with `@someone` and an image shows inside a code span |
+| `Rung_summary_with_a_pipe_and_a_newline_stays_in_its_cell` | a pipe, a backslash before a pipe and a line break leave the row with the cell count of the header, and the image syntax inside the code span |
+| `Plain_step_note_renders_quoted` and `Trusted_step_note_renders_plain` | a note built with the constructor is a code span and a note built through `StepNote.Trusted` is plain |
+| `Body_stays_under_the_size_limit_with_thousands_of_files` | 5 000 changed files give a body within 60 000 bytes whose list ends with `and <n> more files`, and the listed lines plus `<n>` make 5 000 |
+| `Long_task_text_is_cut_to_keep_the_body_within_the_limit` and `Short_task_text_is_not_cut` | a task text over 100 000 bytes is cut with a visible note and the body stays within 60 000 bytes, a short one is kept whole |
 | `Token_value_in_a_new_file_is_found` | a new file with the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
 | `Token_value_in_a_file_name_is_found` | a new file whose name holds the GitHub token gives `CADE_GITHUB_TOKEN` |
 | `Token_value_in_a_directory_name_is_found` | a new file in a directory named like the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |

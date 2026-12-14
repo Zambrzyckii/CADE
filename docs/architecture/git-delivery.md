@@ -373,8 +373,9 @@ contract. Earlier bodies started with the task text and a line `---`.
 
 1. For an issue task, the line `Closes #<issue>` and a blank line.
 2. `## Task`, the line `Kind: <kind>.` and then the text. A file task shows its task file, trimmed. An issue task shows
-   the line `The task is issue #<issue>, with the answers and hints in its comments.` and nothing of the issue, because
-   the issue text belongs to its author and the body is public.
+   the line `The task is issue #<issue>, with the answers and hints in its comments.` and nothing of the issue. A copy
+   would put text that CADE did not write into the body raw, and a closing keyword such as `Closes #7` inside it would
+   close another issue when the pull request is merged.
 3. `## What changed`, then one line for each file of the change set inside `CommentText.Fenced`, written as
    `<A, M, D or R> <path> (+<added> -<removed>)`. A rename adds ` from <old path>` and a binary file shows `(binary)`
    instead of the counts. Without a change set the section says `Not recorded.`.
@@ -385,16 +386,22 @@ only then. A pull request against another base branch leaves the issue open.
 
 Text that CADE did not write cannot reach GitHub raw. Paths come from the agent, so they sit in a fence that is longer
 than any run of backticks in the list, and a path cannot mention a user, link or load an image. The rung summaries of
-the ladder can hold such paths too, and a table cell cannot hold a fence. `LadderNotes.For` marks each rung note as
-`Quoted`, and the body writes it as a code span through `CommentText.InlineCode`, after each `|` became `¦` (U+00A6) and
-each line break became a space. The pipe is replaced and not escaped, because GitHub splits a row on every unescaped `|`
-and a backslash in the text could pair with an added backslash and leave the pipe live. The other cells are written by
-CADE, and escape `|` as `\|`.
+the ladder can hold such paths too, and a table cell cannot hold a fence. A `StepNote` is quoted by default. The body
+writes its result as a code span through `CommentText.InlineCode`, after each `|` became `¦` (U+00A6) and each line
+break became a space. The pipe is replaced and not escaped, because GitHub splits a row on every unescaped `|` and a
+backslash in the text could pair with an added backslash and leave the pipe live. Only a note built through
+`StepNote.Trusted` is written as plain text, with `|` escaped as `\|`. `LadderNotes.For` builds the review note and the
+fix round note that way, `AddCadeApplication` builds the `Policy gate` note that way, and the rung notes are built with
+the constructor, so they are quoted. The flag behind `Trusted` is `internal`, so code outside `Cade.Application` cannot
+set it.
 
-GitHub refuses a body over 65 536 characters. The list of files has no cap, because ignored paths such as lock files do
-not count toward the size limit, so the list is cut. The method builds the rest of the body first and keeps whole lines
-of the list while the body stays within `CommentText.MaxBytes` (60 000 bytes). The last line inside the fence is then
-`and <n> more files`.
+GitHub refuses a body over 65 536 characters, so the body is kept within `CommentText.MaxBytes` (60 000 bytes). The
+list of files has no cap, because ignored paths such as lock files do not count toward the size limit, and a file task
+text has none either. The method first measures the fixed parts, which are the headings, the table and the room that the
+list needs for a fence and the line `and <n> more files`. It cuts the task text to what is left with `CommentText.Cut`,
+so a cut text ends with `[cut at <n> bytes]`. It then keeps whole lines of the list while the body stays within the
+limit, and the last line inside the fence is `and <n> more files`. The size of the notes in the table is not limited
+here. They are one-line summaries.
 
 Each pull request call builds a new Octokit `GitHubClient` with the `cade` product header, the base address
 `GitHubOptions.ApiBaseUrl` and the token as credentials. Each awaits Octokit through `WaitAsync(ct)`.

@@ -106,7 +106,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<ITaskStep, VerifyingStep>();
         services.AddSingleton<ITaskStep, ReviewingStep>();
         services.AddSingleton<ITaskStep, FixingStep>();
-        services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Gated, TaskState.Delivering, new StepNote("Policy gate", NotRun)));
+        services.AddSingleton<ITaskStep>(new PassThroughStep(TaskState.Gated, TaskState.Delivering, StepNote.Trusted("Policy gate", NotRun)));
         services.AddSingleton<TaskPipeline>();
 
         return services;
