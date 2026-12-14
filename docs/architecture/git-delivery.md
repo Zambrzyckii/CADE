@@ -368,12 +368,14 @@ The body is built by `PullRequestBody.Build(task, identity, provenance, agent, n
 the implement run, the `AgentTelemetry` of the agent and the notes of the ladder, the review, the fix rounds and the steps that did not run. It takes no `RunResult`, so
 `DeliveryActions` can build it before the pull request exists. The rows of the table are in [Run records](run-records.md#pull-request-body).
 
-Each of the four pull request calls builds a new Octokit `GitHubClient` with the `cade` product header, the base address
+Each pull request call builds a new Octokit `GitHubClient` with the `cade` product header, the base address
 `GitHubOptions.ApiBaseUrl` and the token as credentials. Each awaits Octokit through `WaitAsync(ct)`.
 
 1. `FindOpenPullRequestAsync` lists open pull requests with `PullRequest.GetAllForRepository(owner, name, request)`.
    The request filters on state `Open`, on the head `<owner>:<head>` and on the base branch. It returns the number, the
    `HtmlUrl` and the body of the first one, with a missing body as an empty text, or `null` when the list is empty.
+   `FindOpenPullRequestNumberAsync` builds its request in the same private method, without the base branch, see
+   [Issues, comments and labels](#issues-comments-and-labels).
 2. `CreatePullRequestAsync` calls `PullRequest.Create(owner, name, new NewPullRequest(title, head, base) { Body = body })`
    and returns the number and the `HtmlUrl` of the new pull request.
 3. `UpdatePullRequestBodyAsync` calls `PullRequest.Update(owner, name, number, new PullRequestUpdate { Body = body })`.
@@ -391,6 +393,37 @@ body, because the force push already updated its branch. `OpenPullRequestHandler
 `PushBranchHandler` calls `PushBranchAsync` for a push action of the outbox, with the workspace and the commit stored in
 the payload, see [Outbox](outbox.md#handlers). `TaskPipeline` writes the push action and the pull request action in the
 transition of the task to `delivering`, see [Task pipeline](task-pipeline.md#delivery-actions).
+
+### Issues, comments and labels
+
+Nine more members of `IRepositoryHost` read and write issues. The records are in `src/Cade.Domain/Issues/`.
+`HostUser` is the numeric user id and the login. `IssueSnapshot` is the number, the title, the body, the `IssueState`
+(`Open` or `Closed`), the author, the label names and `IsPullRequest`. `IssueCommentSnapshot` is the comment id, the author,
+the body and the creation time. A missing body is an empty text. No Octokit type crosses the port.
+
+Each member builds its client as the pull request members do. Every list reads every page with `ApiOptions.PageSize`
+100.
+
+| Member | Octokit call | What it returns |
+|---|---|---|
+| `GetTokenUserAsync(secrets, ct)` | `User.Current()` | the `HostUser` that the token acts as |
+| `ListOpenIssuesAsync(repository, label, creator, secrets, ct)` | `Issue.GetAllForRepository(owner, name, request, options)` with state `Open`, the label, `Creator` set to the login of `creator`, sorted by creation time ascending | the issues, with `IsPullRequest` true for an item that holds a `pull_request` object, because the issues API also returns pull requests |
+| `GetIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)` | the issue, or `null` when GitHub answers 404 |
+| `ListCommentsAsync(repository, number, since, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, request, options)` with `Since` set | the comments ordered by creation time. `Since` filters on the update time, so an edited old comment comes back and the caller reads the creation time |
+| `FindCommentAsync(repository, number, marker, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, options)` | the id of the first comment whose body contains the marker, or `null` |
+| `CreateCommentAsync(repository, number, body, secrets, ct)` | `Issue.Comment.Create(owner, name, number, body)` | the id of the new comment |
+| `AddLabelsAsync(repository, number, labels, secrets, ct)` | `Issue.Labels.AddToIssue(owner, name, number, labels)` | nothing. All names go in one request |
+| `RemoveLabelAsync(repository, number, label, secrets, ct)` | `Issue.Labels.RemoveFromIssue(owner, name, number, label)` | nothing |
+| `FindOpenPullRequestNumberAsync(repository, head, secrets, ct)` | `PullRequest.GetAllForRepository(owner, name, request)` with state `Open` and the head `<owner>:<head>` | the number of the first pull request, or `null` |
+
+A 404 is mapped in two places only. `GetIssueAsync` returns `null` for it, and `RemoveLabelAsync` treats it as success,
+because a label that is not on the issue is already removed. Every other `ApiException` escapes, so the caller logs it and
+tries again on its next pass.
+
+The filter on the creator is a request parameter, and the caller still compares the author of each issue. Logins can be
+renamed and taken by another person, so code that decides who owns an issue or a comment compares `HostUser.Id` and never
+the login. Octokit 14 gives an `Issue` no author association and an `IssueComment` no issue number, so the snapshots carry
+neither.
 
 ## Cancellation
 
@@ -520,7 +553,8 @@ the "everything else" category of [Testing](testing.md).
 | `The_scan_finds_the_owned_git_directory` | the IL scan finds `OwnedGitDirectory`, so a scan that sees nothing cannot pass |
 
 `tests/Cade.Tests/Adapters/GitHub/GitHubRepositoryHostTests.cs` needs no network. The three cases of the pull request state
-answer from an `HttpListener` on the loopback address, which the test gives to `GitHubOptions.ApiBaseUrl`.
+answer from a `StubGitHubServer` on the loopback address, whose `BaseAddress` the test gives to `GitHubOptions.ApiBaseUrl`,
+see [Testing](testing.md#support-classes).
 
 | Test | What it proves |
 |---|---|
@@ -531,7 +565,25 @@ answer from an `HttpListener` on the loopback address, which the test gives to `
 | `Pull_request_closed_without_merge_reads_as_closed` | a closed pull request that was not merged gives `Closed` and its close time |
 | `Open_pull_request_reads_as_open_with_no_change_time` | an open pull request gives `Open` and no time |
 
-The three calls that find, create and update a pull request have no automated test, because they talk to GitHub. The choice among them is tested in
+`tests/Cade.Tests/Adapters/GitHub/GitHubIssueApiTests.cs` runs the nine issue members against a `StubGitHubServer` with the
+fake token `test-github-token` and the repository `test/sample`.
+
+| Test | What it proves |
+|---|---|
+| `Token_user_is_read_from_the_user_endpoint` | `GET /user` gives the `HostUser` and the request carries the token |
+| `Open_issue_list_filters_by_label_state_and_creator` | the query holds `labels=agent`, `state=open`, `creator=owner`, `per_page=100`, `sort=created` and `direction=asc` |
+| `Pull_requests_in_the_list_are_marked` | an item with a `pull_request` object has `IsPullRequest`, and a null body reads as an empty text |
+| `Missing_issue_reads_as_null` | a 404 on one issue gives `null` |
+| `Closed_issue_reads_as_closed` | the state `closed` gives `IssueState.Closed` |
+| `Comments_are_read_since_the_time` | the query holds `since=2026-12-12T10:00:00Z` and the comments come back ordered by creation time with their ids, authors and times mapped |
+| `Comment_with_the_marker_is_found` | the id of the comment that holds the marker, and `null` for another marker |
+| `Created_comment_returns_its_id` | the id of the answer is returned and the request body holds the text |
+| `Labels_are_added_in_one_request` | one `POST` with both label names |
+| `Removing_a_label_that_is_not_there_succeeds` | a 404 on the `DELETE` throws nothing |
+| `Open_pull_request_is_found_by_head` | the query holds `head=test:agent/t1` and `state=open`, and the number of the first result comes back |
+| `Other_errors_escape` | a 500 on the list throws an `ApiException` |
+
+The calls that create and update a pull request and the one that finds it with a base branch have no automated test of their own. The choice among them is tested in
 `tests/Cade.Tests/Application/PullRequestPublisherTests.cs` against `FakeRepositoryHost`.
 
 | Test | What it proves |
