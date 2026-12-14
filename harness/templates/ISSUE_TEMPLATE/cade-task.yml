@@ -41,9 +41,9 @@ body:
     id: parent
     attributes:
       label: Parent
-      description: 'The parent issue as #<number>, or empty.'
+      description: 'The parent issue as `#<number>`, or empty.'
   - type: textarea
     id: depends-on
     attributes:
       label: Depends on
-      description: 'One line "- #<number>" per issue that must be merged first. A feature depends on its spec.'
+      description: 'One line `- #<number>` per issue that must be merged first. A feature depends on its spec.'
