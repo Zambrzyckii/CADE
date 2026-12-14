@@ -40,6 +40,20 @@ internal sealed class PostgresRunResultStore(NpgsqlDataSource db) : IRunResultSt
         RequireRow(updated, run);
     }
 
+    public async Task SaveQuestionAsync(RunId run, string question, CancellationToken ct)
+    {
+        await using var connection = await db.OpenConnectionAsync(ct);
+        var updated = await connection.ExecuteAsync(new CommandDefinition(
+            """
+            update runs
+            set result = coalesce(result, '{}'::jsonb) || jsonb_build_object('question', @question, 'askedAt', now())
+            where id = @run
+            """,
+            new { run = run.Value, question = RunResultCodec.Clean(question) },
+            cancellationToken: ct));
+        RequireRow(updated, run);
+    }
+
     public async Task<AttemptEvidence> ReadAttemptAsync(long taskId, int attempt, CancellationToken ct)
     {
         await using var connection = await db.OpenConnectionAsync(ct);

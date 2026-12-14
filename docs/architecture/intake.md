@@ -402,6 +402,30 @@ comment. A server clock ahead of GitHub's dates `state_since` too late, so an an
 state change has a creation time before `state_since`. The poller treats it as older and never applies it, and the owner
 has to write it again. So the server runs with NTP time.
 
+### The agent's question
+
+The agent can stop an implement run with a question, see [Task pipeline](task-pipeline.md#questions). The poller takes no
+part in posting it. `ImplementStep` writes the comment and the label with the transition of the task to
+`awaiting_answer`, so the dispatcher sends them like any other outbox action.
+
+| What the owner sees | Source |
+|---|---|
+| a comment that starts with `The agent stopped to ask a question before it finished the task.`, holds the question inside a fenced block and ends with the instruction to reply on the issue | `QuestionComment.For`, written as a `post_comment` with the purpose `question` |
+| the label `agent:awaiting-owner` | an `add_labels` with the purpose `question`, and the repair of [Label repair](#label-repair) when the owner removes it |
+
+The fence is longer than any run of backticks in the question, so the text of the agent cannot close it, and GitHub shows
+no mention, link, image or issue reference inside it. The comment is checked like every comment that CADE posts, see
+[Outbox](outbox.md). A question that holds a secret never gets here, because `ImplementStep` stops the task in
+`needs_human` first. A question that holds the marker text of CADE is refused by the handler of the comment. The refusal fails the
+action for good and skips the pending label action of the attempt, but only a task in `delivering` moves to `needs_human`
+by that, so this task stays in `awaiting_answer`. The label repair then adds `agent:awaiting-owner`, and the owner sees
+the label and no question. The failure report does not cover that case, because the task is not in `needs_human`.
+
+The owner replies with a plain comment on the issue. The pass that sees it applies it as an answer, see
+[Owner commands](#owner-commands). The appendix of the spec holds the question from `runs.result`, which
+`SaveQuestionAsync` stored, so the next attempt reads the question and the answer in its task. A task that came from a
+file has no issue. It goes to `needs_human` with the first line of the question in its reason and nothing is posted.
+
 ### Request budget
 
 A pass sends one list request for each configured repository, with one request for each page of 100 issues. It sends one
@@ -467,7 +491,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 
 ## Tests
 
-`IssuePollerTests` needs `cade-postgres` and carries the Postgres trait. `ReadinessCommentTests`, `FailureReportTests`,
+`IssuePollerTests` needs `cade-postgres` and carries the Postgres trait. `ReadinessCommentTests`, `QuestionCommentTests`, `FailureReportTests`,
 `CommentCommandTests`, `SpecAppendixTests` and `IntakeOptionsTests` need nothing. `IssuePollerTests` runs the poller on the
 services of `PipelineFixture`, with a `FakeRepositoryHost`. The fake returns every comment of an issue whatever the `since`
 of the request, as a host that filters on update time returns an old comment that was edited, so the poller's own check
@@ -475,6 +499,7 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 
 | Test | What it proves |
 |---|---|
+| `QuestionCommentTests` | the question sits inside the fence of `CommentText.Fenced`, also when it holds a mention, an image, or a run of backticks, and the comment ends with the way to answer |
 | `Ready_issue_becomes_a_task` | the task `sample-issue-5` with the kind `chore`, the external id `test/sample#5`, the label and the report |
 | `Second_pass_creates_no_second_task` | a second pass adds no task |
 | `Issue_by_another_author_gives_no_task` | an author with another id and the owner's login gives no task, no `issues` row and no action |

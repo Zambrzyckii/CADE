@@ -61,7 +61,7 @@ internal static class RunResultCodec
     }
 
     // jsonb cannot hold the escape \u0000, so a NUL from a check or the reviewer would fail the whole save.
-    private static string? Clean(string? text) => text?.Replace("\0", Replacement, StringComparison.Ordinal);
+    internal static string? Clean(string? text) => text?.Replace("\0", Replacement, StringComparison.Ordinal);
 
     private sealed record ReportDto(string? VerifierRun, bool Passed, RungDto[]? Rungs);
 

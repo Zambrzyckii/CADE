@@ -79,6 +79,30 @@ public sealed class PostgresRunResultStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Question_is_stored_with_the_database_time()
+    {
+        await _store.SaveQuestionAsync(Run, "Which branch should the fix target?\0", Ct);
+
+        Assert.Equal(
+            "Which branch should the fix target?\uFFFD", await ScalarAsync<string>("select result->>'question' from runs where id = @id"));
+        Assert.True(await ScalarAsync<bool>(
+            "select abs(extract(epoch from now() - (result->>'askedAt')::timestamptz)) < 5 from runs where id = @id"));
+    }
+
+    [Fact]
+    public async Task Question_keeps_an_earlier_verification_and_a_missing_run_throws()
+    {
+        await _store.SaveVerificationAsync(Run, FailedReport(), Ct);
+        await _store.SaveQuestionAsync(Run, "Why?", Ct);
+        var other = RunId.For(SampleRun.Identity().Task, new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _store.SaveQuestionAsync(other, "Why?", Ct));
+
+        Assert.Equal("failed", await ScalarAsync<string>("select result->'verification'->'rungs'->0->>'status' from runs where id = @id"));
+        Assert.Equal($"No run {other.Value} exists.", error.Message);
+    }
+
+    [Fact]
     public async Task Verdict_keeps_an_earlier_verification_of_the_same_row()
     {
         await _store.SaveVerificationAsync(Run, FailedReport(), Ct);

@@ -154,6 +154,12 @@ its values must agree, see [Agent run](agent-run.md#prompt).
 finishes. `fix.md` also shows the failure and the handoff of the earlier run. When the earlier run wrote no handoff, the
 value is `FixPrompt.NoHandoff`.
 
+Only `task.md` offers the question file. Its last paragraph tells the agent to write the question to
+`/handoff/question.md`, leave the workspace unchanged and stop when the task leaves a choice open that only the owner can
+make, and not to ask about anything it can decide itself. It is one paragraph with no placeholder. `fix.md` and
+`review.md` do not mention the file, because a fix run or a review run never waits for an answer, see
+[Task pipeline](task-pipeline.md#questions).
+
 ### Templates
 
 `harness/templates/` holds the canonical copies of two files that belong to a target repository. No CADE code reads
@@ -248,6 +254,8 @@ questions. A fix run and the reviewer read it through `IHandoffStore`.
 | Mount | `/handoff` read-write, `SandboxLayout.HandoffPath`. The file is `SandboxLayout.HandoffFile` |
 | Read by | `IHandoffStore.Read(run)`, which gives the text or `null` when the run wrote no handoff |
 | Size cap | 32 KiB (`FileHandoffStore.MaxBytes`). A longer file is cut and ends with `[handoff truncated at 32 KiB]` |
+| Question file | `/handoff/question.md`, `SandboxLayout.QuestionFile`, in the same folder. `IHandoffStore.ReadQuestion(run)` gives the trimmed text or `null` |
+| Question cap | 4 KiB (`FileHandoffStore.MaxQuestionBytes`). A longer file is cut and ends with `[question cut at 4 KiB]` |
 
 The folder is writable by the agent, so its content is data and never an instruction to the orchestrator. `Read` is
 called only after the sandbox of the run is removed, which `SandboxSession` does before it returns. That is what makes
@@ -260,6 +268,10 @@ returns `null` for it before it opens anything, with the same warning. A named p
 good. An empty file reads as `null` too, so it counts as no handoff, but it logs the same warning, while a missing file logs nothing. A file that cannot be opened, for example
 because the agent removed its read permission, reads as `null` and logs a warning with the error. `CanSeek` is a last check
 on the opened stream.
+
+`ReadQuestion` and `Read` share one private reader, so every rule above holds for `question.md` too. They differ in the
+file name, the cap and the note. `ReadQuestion` also trims the text and returns `null` when nothing but white space is
+left, which logs no warning.
 
 ### The harness port
 
@@ -357,5 +369,6 @@ All three are `InvalidInputException`, because each one describes a harness that
 | `NeverAloneCategoryTests` | The order of the eight names and the six that take paths |
 | `GitHarnessTests` | The version stamp, the files of a project found through the router, the case rule of the project folder and the message of an unrouted repository |
 | `SharedValuesTests` | The router line and the policy of Claushh are valid |
+| `HarnessTemplatesTests` | The templates render with their values, the task and fix templates name the handoff file and `cade-check`, only the task template names the question file and holds its paragraph, and the review template offers no workspace |
 | `IssueTemplateTests` | The form fields, the kind options, the required fields, the missing label, the quoted `#` values, a rendered form parsed by `TaskSpec` and the sections of the pull request template |
 | `QueueCommandLineTests` | `cade enqueue` exits with 3 for an unrouted repository, a reserved issue task id and an invalid `policy.json` |

@@ -23,7 +23,9 @@ flowchart TD
     W -->|request_changes, rounds left| F
     W -->|approve| G[gated, PassThroughStep]
     G -->|DeliveryActions.For| D[delivering, push and pull request actions written]
+    R -->|question of an issue task| A[awaiting_answer, comment and label written]
     R -. NoChanges, AgentFailed, TimedOut, SecretDetected, error after the agent .-> H[needs_human]
+    R -. question of a file task, question with a secret .-> H
     V -. no rounds left, size rung failed again after the size round, error .-> H
     W -. no rounds left, no verdict, error .-> H
     F -. fix run did not commit, error .-> H
@@ -46,7 +48,12 @@ which `TaskState.IsLeased` tests.
 3. When the result equals `TaskStepResult.Cancelled` and the token is cancelled, it calls `ITaskQueue.RequeueStoppedAsync`.
    Any other result with the next state `queued` calls `ITaskQueue.RequeueAsync`. Both return the state the queue reports.
 4. Otherwise it calls `ITaskQueue.TransitionAsync` from the state to the next state. The transition to `delivering`
-   carries the actions of `DeliveryActions.For`, every other transition carries none.
+   carries the actions of `DeliveryActions.For`. Every other transition carries `TaskStepResult.Actions`, which is empty
+   unless the step wrote some, see [Questions](#questions).
+
+A result that holds actions and has the next state `queued` or `delivering` throws `InvalidOperationException` before any
+write, because `RequeueAsync` takes no actions and the delivery actions come from `DeliveryActions.For` only. The
+exception goes to the handler of the pipeline, so the task ends in `needs_human` with `orchestrator error: <message>`.
 
 It returns the state it left the task in, or `null` when the lease was lost. Claiming the task and keeping its lease
 alive belong to the caller, not to the pipeline. `QueueWorker` claims, starts a `LeaseKeeper` and passes the token of
@@ -58,7 +65,7 @@ the keeper, see [Worker](worker.md#slots-and-leases).
 
 | State | Step | What it does | Next state |
 |---|---|---|---|
-| `running` | `ImplementStep` | runs `RunService` with a `RunKind.Implement` request for the task and keeps the `RunReport` on the attempt | by `ImplementOutcomes.For`, see below |
+| `running` | `ImplementStep` | runs `RunService` with a `RunKind.Implement` request for the task, keeps the `RunReport` on the attempt and reads the question file of the run | `awaiting_answer` or `needs_human` for a question, see [Questions](#questions), otherwise by `ImplementOutcomes.For`, see below |
 | `verifying` | `VerifyingStep` | compares the base commit with the head commit, runs the project checks in a verifier run, evaluates the ladder and stores the report | by `FixPolicy.AfterVerification` |
 | `reviewing` | `ReviewingStep` | runs a review run over the diff and the handoff and stores the verdict | by `FixPolicy.AfterReview` |
 | `fixing` | `FixingStep` | runs a fix run that continues from the head commit with the fix brief | `verifying`, `needs_human` when the run did not commit, or `queued` after a cancel |
@@ -78,7 +85,8 @@ it holds the `RunReport` of the implement step, the list of `StepNote` values an
 | `Changes`, `Verification`, `Verdict` | the `ChangeSet` of the last verification, its `VerificationReport` and the last `ReviewVerdict` |
 
 `AgentStarted` is true when the record of the implement report has an agent result. `TaskStepResult.To(next, reason)`
-moves on, and `TaskStepResult.Retry(reason, delay)` asks for the task to be queued again. `TaskStepResult.Cancelled` is
+moves on, and `TaskStepResult.Retry(reason, delay)` asks for the task to be queued again. A result can also carry
+`Actions`, a list of `NewOutboxAction` that the pipeline writes in the same transaction as the transition. `TaskStepResult.Cancelled` is
 the retry with the reason `attempt cancelled` and no delay. The pipeline turns it into a stop that spends no attempt when its
 token is cancelled, see [Cancellation and lost leases](#cancellation-and-lost-leases).
 
@@ -170,8 +178,8 @@ matches wins. The errors of the run were redacted by `RunFinalizer` before they 
 | Report | Next state | Reason |
 |---|---|---|
 | any outcome, with `RecordLocation` `null` | `needs_human` | the last error of the run, which is `could not save the run record: <message>` |
-| `Committed` | `verifying` | none |
-| `NoChanges` | `needs_human` | `agent made no changes` |
+| `Committed` | `verifying` | none, unless the run left a question, see [Questions](#questions) |
+| `NoChanges` | `needs_human` | `agent made no changes`, unless the run left a question, see [Questions](#questions) |
 | `AgentFailed` | `needs_human` | `agent failed (<subtype>)`, or `agent failed (exit <code>)` when the agent sent no result line |
 | `TimedOut` | `needs_human` | `agent timed out` |
 | `SecretDetected` | `needs_human` | the first error of the run, `secret found in commit: <label>` |
@@ -187,6 +195,38 @@ is the exception, it spends no attempt.
 An attempt counts as started when the record has an agent result. `RunAgentStep` records the agent only after the
 sandbox returned, so an exception while the sandbox runs leaves no agent result. Such a run is retried as an error
 before the agent, although the container may have run.
+
+### Questions
+
+The agent may stop to ask the owner a question. The implement prompt tells it to write `/handoff/question.md`, which is
+`SandboxLayout.QuestionFile`, leave the workspace unchanged and stop, see [Harness](harness.md#the-handoff).
+`ImplementStep` reads the file with `IHandoffStore.ReadQuestion` after `RunService` returned, so the sandbox of the run is
+gone. The step looks for a question only when the report has a record location and the outcome is `Committed` or
+`NoChanges`. A run that failed, timed out, found a secret in its commit or ended in an error keeps its own reason, even
+when it left a question file. The question is trimmed and cut at 4 KiB, see [Harness](harness.md#the-handoff).
+
+| Situation | Next state | Reason | Written with the transition |
+|---|---|---|---|
+| the question holds a value of `ISecretStore.Load` or the `sk-ant-` pattern | `needs_human` | `the agent's question held a secret (<label>), it was not posted` | nothing, and the question is not stored |
+| an issue task | `awaiting_answer` | `agent asked a question` | `post_comment` and then `add_labels`, both with the purpose `question` |
+| a file task | `needs_human` | `agent asked a question: <first line>`, at most 200 characters of the first line | nothing |
+
+For an issue task `ImplementStep` first calls `IRunResultStore.SaveQuestionAsync`, which sets `result.question` and
+`result.askedAt` of the implement run. The comment is `QuestionComment.For(question)`, which puts the question inside
+`CommentText.Fenced`, so a mention, a link or an image in the text of the agent renders as code. The label is
+`AgentLabels.AwaitingOwner`. Both actions target the issue of the task, and the queue gives them the keys
+`task/<id>/attempt/<n>/post_comment/question` and `task/<id>/attempt/<n>/add_labels/question`. The comment and the label
+are written in the transaction that moves the task, so a lost lease writes neither.
+
+A file task has no issue to ask on, so a human reads the first line in the reason of the task and the whole question in
+`runs.result`. The secret check is the same scan that `PostCommentHandler` runs on every comment, so a question with a
+secret stops here and is refused again at the outbox. When `ISecretStore.Load` throws, the exception reaches the handler
+of the pipeline, the task ends in `needs_human` and nothing is posted.
+
+The task waits in `awaiting_answer` until the owner replies on the issue. The reply requeues the task with the question
+and the answer added to its spec, see [Intake](intake.md#the-agents-question). The orchestrator git directory of a run
+that committed and then asked is released like any other end that is not `delivering`, and the commit is never pushed.
+`NoChanges` with a question is the normal case, because the prompt asks the agent to leave the workspace unchanged.
 
 ### Delivery actions
 
@@ -214,7 +254,7 @@ because the push action reads it.
 | in `delivering` after fix rounds | deleted by each run's finalizer | the head's kept for the push, every earlier one released by `FixingStep` |
 | with `NoChanges` | deleted by the finalizer | released by the finalizer |
 | any other run outcome | archived by the finalizer | released by the finalizer |
-| after `Committed`, but not in `delivering` (lease lost, step error) | deleted by the finalizer | released by the pipeline |
+| after `Committed`, but not in `delivering` (lease lost, step error, a question) | deleted by the finalizer | released by the pipeline |
 | in `needs_human` after verification or review | deleted by each run's finalizer, checkouts discarded by the verifier run | the head's released by the pipeline |
 | with a failed fix run | the fix workspace archived by its finalizer | the fix's released by its finalizer, the head's by the pipeline |
 | with a fix run that committed but whose record could not be saved | the fix workspace deleted by its finalizer | the fix's released by `FixingStep`, the head's by the pipeline |
@@ -259,6 +299,8 @@ shuts down or when the keeper finds the lease lost.
 | `RunFinalizer` cannot save the run record | the report has no record location and the task goes to `needs_human` with `could not save the run record: <message>`. The git directory is released, and no action is written |
 | The preparation of the implement run throws, for example `InvalidInputException` for a missing harness file | the task is requeued after 60 seconds with the redacted message, and no sandbox starts and no run directory exists |
 | The preparation of a fix run or a review run throws `InvalidInputException` | `FixingStep` and `ReviewingStep` end the attempt in `needs_human` with `orchestrator error before fix round <n>: <message>` or `orchestrator error before review <n>: <message>`, because the agent has started |
+| The agent writes a question that holds a secret | `needs_human` with `the agent's question held a secret (<label>), it was not posted`. No comment, no label and no stored question |
+| A step result for `queued` or `delivering` carries actions | `InvalidOperationException`, handled like any other step error. Nothing is written for the result |
 | The task has a leased state with no registered step | `InvalidOperationException`, handled like any other step error |
 | The lease is lost during a step or a write | `RunAsync` returns `null` and writes nothing |
 
@@ -289,6 +331,13 @@ shuts down or when the keeper finds the lease lost.
 | `Stop_thrown_by_a_step_spends_no_attempt` | a step that cancels the token and throws `OperationCanceledException` queues the task with `max_attempt` 4 through the handler of the pipeline |
 | `Missing_verdict_ends_in_needs_human_without_a_fix_round` | a review run with no verdict gives `review 1 failed` and no fix run row |
 | `Verifier_infrastructure_error_ends_in_needs_human` | a runtime that throws when a check starts gives `orchestrator error` and no outbox row |
+| `Question_from_an_issue_task_waits_for_the_answer` | an issue task whose agent left a question is `awaiting_answer` with the reason `agent asked a question`, two outbox rows (the fenced question comment, then the label) with their keys, the question and `askedAt` in `runs.result`, no `push_branch` row and no git directory |
+| `Question_with_changes_still_waits_and_drops_the_commit` | a run that committed and asked is `awaiting_answer`, writes no push, starts no verifier or review run, leaves no git directory and no branch on the remote |
+| `Question_from_a_file_task_needs_a_human` | the reason is `agent asked a question: ` and the first line, no action is written and the question is in `runs.result` |
+| `Long_first_line_of_a_question_is_cut_in_the_reason_of_a_file_task` | the first line of the reason is cut at 200 characters |
+| `Question_with_a_secret_is_not_posted` | a question holding the Claude token gives `needs_human`, the reason names `CLAUDE_CODE_OAUTH_TOKEN`, no action exists, no question is stored and the token is in no column of the task or the run |
+| `Failed_run_with_a_question_keeps_its_failure` | a failed agent that left a question gives the reason `agent failed ...`, no action and no stored question |
+| `Actions_on_a_requeue_are_refused` and `Actions_on_a_delivery_result_are_refused` | a step result for `queued` or `delivering` with actions ends in `needs_human` with `orchestrator error: ...` and no outbox row |
 | `Agent_without_changes_ends_in_needs_human` | `agent made no changes`, no action, and no folder, git directory or archive |
 | `Failed_agent_ends_in_needs_human_with_an_archived_workspace` | the reason starts with `agent failed`, the workspace is archived, the git directory is gone and the run row is `agent_failed` |
 | `Hanging_agent_times_out_into_needs_human` | `agent timed out` and an archived workspace |

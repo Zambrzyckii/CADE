@@ -9,6 +9,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 {
     public const string HandoffText = "## What I changed\nThe fake agent added fake-change.txt.\n";
     public const string FixHandoffText = "## What I changed\nThe fake agent appended to fix-change.txt.\n";
+    public const string QuestionText = "Which database should the report read from?\nThe task names two.\n";
 
     private const string DefaultAgentScenario = "success";
     private const string DefaultReviewScenario = "review-approve";
@@ -121,6 +122,19 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             case "leak":
                 File.WriteAllText(
                     Path.Combine(WorkspaceOf(spec), "leak.txt"), spec.Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"] + "\n");
+                break;
+            case "question" or "failed-question":
+                WriteQuestion(spec, QuestionText);
+                break;
+            case "question-with-change":
+                File.WriteAllText(Path.Combine(WorkspaceOf(spec), "fake-change.txt"), "changed by the fake agent\n");
+                WriteQuestion(spec, QuestionText);
+                break;
+            case "question-long":
+                WriteQuestion(spec, new string('q', 300) + "\nsecond line\n");
+                break;
+            case "question-secret":
+                WriteQuestion(spec, $"Is {spec.Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"]} the right token?\n");
                 break;
         }
 
@@ -260,8 +274,9 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
     private static long ExitCodeOf(string scenario) =>
         scenario switch
         {
-            "fail" => 1L,
+            "fail" or "failed-question" => 1L,
             "success" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => 0L,
+            "question" or "question-with-change" or "question-secret" or "question-long" => 0L,
             "review-approve" or "review-changes" or "review-none" or "review-leak" => 0L,
             _ => 2L,
         };
@@ -270,6 +285,8 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         scenario switch
         {
             "success" or "nochange" or "leak" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => Lines("success.jsonl"),
+            "question" or "question-with-change" or "question-secret" or "question-long" => Lines("success.jsonl"),
+            "failed-question" => Lines("failure.jsonl"),
             "hang" => Lines("success.jsonl").Take(1),
             "fail" => Lines("failure.jsonl"),
             "review-approve" or "review-changes" or "review-none" => Lines(scenario + ".jsonl"),
@@ -298,6 +315,14 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         if (spec.Handoff is not null)
         {
             File.WriteAllText(Path.Combine(spec.Handoff.Value, "handoff.md"), text);
+        }
+    }
+
+    private static void WriteQuestion(SandboxSpec spec, string text)
+    {
+        if (spec.Handoff is not null)
+        {
+            File.WriteAllText(Path.Combine(spec.Handoff.Value, "question.md"), text);
         }
     }
 

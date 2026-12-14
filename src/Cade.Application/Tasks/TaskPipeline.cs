@@ -31,13 +31,19 @@ public sealed class TaskPipeline(
                     return await queue.RequeueStoppedAsync(attempt.Lease, state, result.Reason!, CancellationToken.None);
                 }
 
+                if (result.Actions.Count > 0 && result.Next is TaskState.Queued or TaskState.Delivering)
+                {
+                    throw new InvalidOperationException(
+                        $"A step result for {result.Next} must carry no actions, found {result.Actions.Count}.");
+                }
+
                 var reason = result.Reason is null ? null : SecretRedaction.For(secrets, SecretRedaction.WithheldReason)(result.Reason);
                 if (result.Next == TaskState.Queued)
                 {
                     return await queue.RequeueAsync(attempt.Lease, state, reason!, result.RetryDelay, CancellationToken.None);
                 }
 
-                var actions = result.Next == TaskState.Delivering ? DeliveryActions.For(attempt) : [];
+                var actions = result.Next == TaskState.Delivering ? DeliveryActions.For(attempt) : result.Actions;
                 await queue.TransitionAsync(attempt.Lease, state, result.Next, reason, actions, CancellationToken.None);
                 state = result.Next;
             }

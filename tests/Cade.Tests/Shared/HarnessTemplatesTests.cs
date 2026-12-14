@@ -57,6 +57,22 @@ public sealed class HarnessTemplatesTests
     }
 
     [Fact]
+    public void Only_the_task_template_offers_the_question_file()
+    {
+        const string paragraph =
+            "If the task leaves a choice open that only the owner can make, write the question to /handoff/question.md, " +
+            "leave the workspace unchanged and stop. CADE posts the question and starts the task again with the owner's answer. " +
+            "Do not ask about anything you can decide from the task, the code or the project instructions.";
+
+        var task = Harness.ReadPromptTemplate(RunKind.Implement).Text;
+
+        Assert.Contains(SandboxLayout.QuestionFile, task, StringComparison.Ordinal);
+        Assert.Contains(paragraph, task.ReplaceLineEndings("\n").Split("\n\n").Select(block => block.Trim()));
+        Assert.DoesNotContain(SandboxLayout.QuestionFile, Harness.ReadPromptTemplate(RunKind.Fix).Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(SandboxLayout.QuestionFile, Harness.ReadPromptTemplate(RunKind.Review).Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Review_template_offers_no_workspace()
     {
         Assert.DoesNotContain("/workspace", Harness.ReadPromptTemplate(RunKind.Review).Text, StringComparison.Ordinal);

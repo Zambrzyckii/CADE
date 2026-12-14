@@ -10,4 +10,9 @@ public interface IHandoffStore
     // Call only after the sandbox of the run is removed. Read checks the entry and then opens it, which is safe
     // only while no process can write to the folder.
     string? Read(RunId run);
+
+    // question.md in the run's handoff folder, trimmed, or null when it is missing, empty or not a regular file. A link
+    // is never followed and logs a warning, as Read does. At most 4 KiB, then "\n[question cut at 4 KiB]". The same
+    // rule holds as for Read, call it only after the sandbox of the run is removed.
+    string? ReadQuestion(RunId run);
 }
