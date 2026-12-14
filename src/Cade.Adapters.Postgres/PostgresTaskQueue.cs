@@ -539,10 +539,17 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             update tasks
             set spec = spec || @appendix, status = 'queued', state_since = now(), status_reason = null,
                 available_at = now(), max_attempt = attempt + @grant, updated_at = now(),
-                retried_at = case when @retry then now() else retried_at end
+                retried_at = case when @retry then @commentedAt else retried_at end
             where id = @taskId
             """,
-            new { taskId = command.TaskId, appendix, grant = RetryGrant, retry = command.Kind == OwnerCommandKind.Retry },
+            new
+            {
+                taskId = command.TaskId,
+                appendix,
+                grant = RetryGrant,
+                retry = command.Kind == OwnerCommandKind.Retry,
+                commentedAt = command.CommentedAt.ToUniversalTime(),
+            },
             transaction,
             cancellationToken: ct));
         await InsertActionsAsync(connection, transaction, command.TaskId, command.Attempt, actions, ct);

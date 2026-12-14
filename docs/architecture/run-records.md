@@ -310,7 +310,7 @@ has the header `| Field | Value |` and these rows.
 |---|---|
 | Kind | the kind of the task in lower case, such as `chore` |
 | Run | `identity.Run` |
-| Base commit | `identity.BaseCommit`, or an empty text when it is `null`. `DeliveryActions` passes `Attempt.BaseCommit`, so a continuation shows the merge base and not the branch tip its run started at |
+| Base commit | `identity.BaseCommit`, or an empty text when it is `null`. `DeliveryActions` passes `Attempt.BaseCommit`. For a plain task, also after ladder fix rounds, that is the base commit of the implement run, the same value as `identity.BaseCommit`. For a continuation it is the merge base of the branch and the base branch, not the branch tip the continuation run started at |
 | CADE commit | `provenance.Harness.Repository.Sha`, followed by ` (dirty)` when its state is `Dirty` |
 | Harness tree | `provenance.Harness.Harness.Sha`, followed by ` (dirty)` when its state is `Dirty` |
 | Claude Code | `provenance.Agent.Version` |

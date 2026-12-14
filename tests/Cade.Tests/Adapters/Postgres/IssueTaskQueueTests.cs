@@ -59,8 +59,9 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
     }
 
     private static OwnerCommand Command(
-        long taskId, OwnerCommandKind kind, long commentId = 100, int attempt = 1, string text = "Use the second option.") =>
-        new(taskId, attempt, commentId, kind, text, new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.FromHours(1)));
+        long taskId, OwnerCommandKind kind, long commentId = 100, int attempt = 1, string text = "Use the second option.",
+        DateTimeOffset? commentedAt = null) =>
+        new(taskId, attempt, commentId, kind, text, commentedAt ?? new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.FromHours(1)));
 
     private Task SetState(long id, string status, int attempt = 1) => Execute(
         "update tasks set status = @status, attempt = @attempt, max_attempt = 3, state_since = now() - interval '1 hour' where id = @id",
@@ -324,7 +325,27 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         await SetState(id, "needs_human");
         await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Retry, commentId: 101), "\nHint\n", [], Ct);
 
-        Assert.True(await Scalar<bool>("select retried_at is not null and retried_at >= state_since - interval '1 second' from tasks where id = @id", new { id }));
+        Assert.Equal(
+            new DateTime(2026, 12, 14, 9, 0, 0, DateTimeKind.Utc),
+            await Scalar<DateTime>("select retried_at from tasks where id = @id", new { id }));
+    }
+
+    [Theory]
+    [InlineData(10, true)]
+    [InlineData(-10, false)]
+    public async Task Retry_is_compared_with_the_close_by_the_time_of_the_comment(int minutesAfterClose, bool startsAfresh)
+    {
+        var closedAt = new DateTimeOffset(2026, 12, 14, 8, 0, 0, TimeSpan.Zero);
+        var id = await AddIssueTask(5);
+        await SetPullRequest(id, 7, "open");
+        await SetState(id, "needs_human");
+        await _queue.ApplyCommandAsync(
+            Command(id, OwnerCommandKind.Retry, commentedAt: closedAt.AddMinutes(minutesAfterClose)), "\nHint\n", [], Ct);
+        await _queue.RecordPullRequestStateAsync(id, new PullRequestState(PullRequestStatus.Closed, CommitId.Parse(Sha), closedAt), [], Ct);
+
+        var claim = await ClaimAsync();
+
+        Assert.Equal(startsAfresh, claim.Task.PullRequest!.RetriedAfterFinish);
     }
 
     [Fact]

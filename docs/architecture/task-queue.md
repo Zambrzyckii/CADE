@@ -156,7 +156,7 @@ these members.
 | `LastPushed` | `pushed_sha`, the last commit CADE pushed |
 | `Request` | the text of the latest applied `fix` command, or of a later applied `retry` command whose text is not empty, else an empty string. An `answer` never counts |
 | `State` | `merge_state` |
-| `RetriedAfterFinish` | true when `retried_at` is later than `merge_changed_at`, so an explicit retry came after the pull request was merged or closed. `/retry` and `cade retry` set `retried_at`, an answer or a fix does not |
+| `RetriedAfterFinish` | true when `retried_at` is later than `merge_changed_at`, so an explicit retry came after the pull request was merged or closed. `cade retry` sets `retried_at` to the database time and `/retry` to the time of its comment, an answer or a fix does not |
 
 The queue only returns the data. The caller decides what an open, a merged or a closed pull request means. Commands are
 ordered by `applied_at` and then by the comment id, so the order is the same when two rows share a time. `ImplementStep` reads the state and `RetriedAfterFinish`, see [Task pipeline](task-pipeline.md#continuing-a-pull-request).
@@ -250,7 +250,7 @@ lock, then finds the lease cleared and skips the row. The reaper writes no outbo
 ### Retry
 
 `RetryAsync` takes a task id and acts only on a task in `needs_human`. It sets the state to `queued`, clears
-`status_reason`, sets `available_at` to now, sets `retried_at` to now and sets `max_attempt` to `attempt` plus 3. `attempt` stays where it is, so
+`status_reason`, sets `available_at` to now, sets `retried_at` to now (the database time) and sets `max_attempt` to `attempt` plus 3. `attempt` stays where it is, so
 idempotency keys of the new attempts never collide with the old ones, and the task still gets three fresh attempts. The
 `RetryResult` says whether the task was requeued and what state it is in, and the state is null when no task has the
 id. A task in any other state is left unchanged. The command `cade retry` calls it and turns the result into its three
@@ -368,7 +368,7 @@ flowchart TD
    back, so the comment is not recorded and the owner may write it again. The call returns `NotApplicable` with the state.
 4. It calls `TaskTransitions.Ensure` for the state and `queued`. Then one update appends the text to `spec`, sets
    `status` to `queued`, sets `state_since` to `now()`, clears `status_reason`, sets `available_at` to `now()`, sets
-   `retried_at` to `now()` for a retry only and sets `max_attempt` to `attempt` plus 3. That is the rule of `RetryAsync`, and both use the constant `RetryGrant`, so every
+   `retried_at` to the time of the comment for a retry only and sets `max_attempt` to `attempt` plus 3. That is the rule of `RetryAsync`, and both use the constant `RetryGrant`, so every
    command grants three fresh attempts. `attempt` stays where it is.
 5. It writes the actions with the same insert as `TransitionAsync`. The key is `OutboxKeys.For` of the task, the attempt,
    the type and the purpose, and the `seq` is the next one of the task.

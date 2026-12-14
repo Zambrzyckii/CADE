@@ -532,4 +532,25 @@ public sealed class GitWorkspaceGitTests : IDisposable
         Assert.StartsWith("The remote rejected the push (", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("not a fast-forward", error.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task Branch_name_with_fast_forward_in_it_does_not_mislabel_another_rejection()
+    {
+        using var remote = TempRepo.Create(bare: true);
+        var run = RunId.For(TaskId.Parse("fast-forward-fix"), new DateTimeOffset(2026, 12, 10, 8, 9, 12, TimeSpan.Zero));
+        var request = new Cade.Application.Workspaces.WorkspaceRequest(
+            run, RepositoryId.Parse("acme/widgets"), RemoteUrl.Parse(_source.Path), BranchName.Parse("main"),
+            AgentBranch.Parse("agent/fast-forward-fix"));
+        var workspace = await new GitWorkspaceStore(_layout).CreateAsync(request, CancellationToken.None);
+        File.WriteAllText(Path.Combine(workspace.Location.Value, "a.txt"), "a");
+        var commit = _git.CommitChanges(workspace, Title, Author, When)!;
+        var lockFile = Path.Combine(remote.Path, "refs", "heads", "agent", "fast-forward-fix.lock");
+        Directory.CreateDirectory(Path.GetDirectoryName(lockFile)!);
+        File.WriteAllText(lockFile, "");
+
+        var error = await Assert.ThrowsAsync<PushRejectedException>(
+            () => _git.PushBranchAsync(workspace, commit, Target(remote.Path), true, CancellationToken.None));
+
+        Assert.StartsWith("The remote rejected the push (", error.Message, StringComparison.Ordinal);
+    }
 }

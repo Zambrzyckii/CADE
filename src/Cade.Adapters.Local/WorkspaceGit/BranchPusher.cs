@@ -30,18 +30,24 @@ internal static class BranchPusher
 
         var remote = repo.Network.Remotes.Add(TargetName, target.Url.Value);
         var rejections = new List<string>();
+        var messages = new List<string>();
         var options = new PushOptions
         {
             CredentialsProvider = CredentialsFor(target.Credentials),
             OnPushTransferProgress = (_, _, _) => !ct.IsCancellationRequested,
-            OnPushStatusError = error => rejections.Add($"{error.Reference}: {error.Message}")
+            OnPushStatusError = error =>
+            {
+                rejections.Add($"{error.Reference}: {error.Message}");
+                // The message can name the ref, and a branch name may itself contain "fast-forward".
+                messages.Add(error.Message.Replace(workspace.Branch.Value, "", StringComparison.Ordinal));
+            }
         };
         try
         {
             repo.Network.Push(remote, refspec, options);
             if (rejections.Count > 0)
             {
-                throw fastForwardOnly && rejections.Any(IsNonFastForward)
+                throw fastForwardOnly && messages.Any(IsNonFastForward)
                     ? NotFastForward(workspace)
                     : new PushRejectedException($"The remote rejected the push ({string.Join(", ", rejections)}).");
             }

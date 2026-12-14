@@ -333,7 +333,9 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   write `/retry` on the issue, or run `cade retry`, which continues from the branch as it is then, with the request of the
   `/retry` when it has text and otherwise the request of the last `/fix`. A pull request that was closed without a merge
   starts afresh from the base branch after `/retry` or `cade retry`, with a new pull request. Only a retry that comes after
-  the close counts, so a retry from before it leaves the task in `needs_human` again. A merged one needs no action. For a
+  the close counts, so a retry from before it leaves the task in `needs_human` again. A `/retry` counts by the time of its
+  comment and the close by the time GitHub gives, so the order does not depend on when the worker saw either. `cade retry`
+  counts by the time of the command. A merged one needs no action. For a
   refused push the owner's commit is on the branch, so write `/retry`, which continues from the branch with his commit. The
   run record of a refused workspace has the outcome `orchestrator_error` and no agent. See [Task pipeline](../architecture/task-pipeline.md#continuing-a-pull-request) and
   [Git delivery](../architecture/git-delivery.md#continued-pull-requests).

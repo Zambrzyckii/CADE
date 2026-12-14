@@ -67,7 +67,7 @@ The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`,
 `0003_intake.sql` adds the tables `issues` and `owner_commands`, the columns `tasks.labels` and `tasks.state_since`,
 and the actions of an issue and the type `remove_labels` in `outbox_actions`.
 `0004_retried_at.sql` adds the column `tasks.retried_at`, the time of the last explicit retry, `/retry` of the owner or
-`cade retry` of the operator. A closed pull request is started afresh only when it is later than `tasks.merge_changed_at`.
+`cade retry` of the operator. A closed pull request is started afresh only when it is later than `tasks.merge_changed_at`. The two sides come from the same clock for the owner's command, which is GitHub's.
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -101,7 +101,7 @@ One row per task, with its state, its lease and its pull request.
 | `merge_changed_at` | When the pull request was merged or closed, as GitHub reports it, or `now()` when GitHub reports none. The merge observer sets it |
 | `labels` | The labels of the issue a task came from, a `text[]` that is empty for a file task. `EnqueueAsync` writes it when it creates the task |
 | `state_since` | When `status` last changed, see [State since](#state-since) |
-| `retried_at` | When the task last left `needs_human` by an explicit retry, `RetryAsync` or a `/retry` command. Null when it never did. The claim compares it with `merge_changed_at` |
+| `retried_at` | When the task last left `needs_human` by an explicit retry. `RetryAsync` stamps it with the database time and a `/retry` command with `owner_commands.commented_at`, the time of the GitHub comment. Null when it never did. The claim compares it with `merge_changed_at`, which is GitHub's time of the close |
 | `created_at`, `updated_at` | Row times, set by the database |
 
 Three partial indexes select rows. `tasks_claimable` orders queued rows by priority and id, `tasks_leased` covers rows

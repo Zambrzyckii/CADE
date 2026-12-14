@@ -293,8 +293,10 @@ does any workspace work.
 | closed without merge, and no retry came after the close | `needs_human` with `pull request #<n> was closed before CADE continued it`, and no run |
 
 An explicit retry is the owner's `/retry` or the operator's `cade retry`. Both set `tasks.retried_at` in the statement that
-moves the task out of `needs_human`. The claim reports `RetriedAfterFinish`, which is true when `retried_at` is later than
-`merge_changed_at`, the time the pull request was closed. A later answer or `/fix` does not change it, so an answer to a
+moves the task out of `needs_human`. A `/retry` stamps it with the time of the comment, which is GitHub's clock, and
+`cade retry` stamps it with the database clock. The claim reports `RetriedAfterFinish`, which is true when `retried_at` is
+later than `merge_changed_at`, the time GitHub reports for the close. A `/retry` and a close are therefore compared on one
+clock, whichever the worker saw first. A later answer or `/fix` does not change it, so an answer to a
 question of the fresh attempt continues that attempt. A retry before the close, or none, leaves the task in `needs_human`.
 
 A continuation runs `RunService` with a `RunKind.Fix` request, sequence 1, that holds a `ContinueInput` with the last pushed

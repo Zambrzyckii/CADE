@@ -362,7 +362,7 @@ does the work.
    returns the user name and the value of the password. Without credentials there is no handler, which is enough for a
    local remote. With `fastForwardOnly` the refspec has no `+`, so the remote refuses to move the branch to a commit that
    does not contain its current tip. A `NonFastForwardException` of LibGit2Sharp and a rejection reported through
-   `OnPushStatusError` whose text names a fast-forward become `PushRejectedException` with `The remote refused a push of
+   `OnPushStatusError` whose message, with the branch name taken out, names a fast-forward become `PushRejectedException` with `The remote refused a push of
    <branch> that is not a fast-forward.` Any other rejection, such as a protected branch or a hook, keeps the remote's own
    message in `The remote rejected the push (<reference>: <message>).` Only a continued pull request pushes this way, because its branch holds the owner's commits and a
    forced push would delete the ones that arrived after the run started.

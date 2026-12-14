@@ -436,6 +436,10 @@ public sealed class TaskPipelineTests
         Assert.Contains("error CS0103", fixSpec.Command.Arguments[fixSpec.Command.Arguments.ToList().IndexOf("-p") + 1]);
         var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
         Assert.Contains($"| Fix rounds | 1 ({fixRun}) |", body);
+        using (var remote = new Repository(scenario.Remote.Path))
+        {
+            Assert.Matches($@"\| Base commit \| `?{remote.Branches["main"].Tip.Sha}`? \|", body);
+        }
     }
 
     [Fact]
