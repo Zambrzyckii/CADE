@@ -35,7 +35,7 @@ public sealed class RunPreparation(
         {
             RunKind.Implement => task,
             RunKind.Fix => request.Fix is { } fix
-                ? new FixPrompt(task, fix.Failure, Redacted(loaded, fix.Handoff))
+                ? new FixPrompt(task, loaded.Redact(fix.Failure), Redacted(loaded, fix.Handoff))
                 : throw MissingInput(request.Kind, nameof(RunRequest.Fix)),
             RunKind.Review => request.Review is { } review
                 ? new ReviewPrompt(request.Task, harness.ReadReviewSkill(request.Repository), review.Diff, Redacted(loaded, review.Handoff))

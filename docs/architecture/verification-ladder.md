@@ -198,7 +198,7 @@ sequenceDiagram
 | Checkout | `IWorkspaceStore.CheckOutAsync` clones the commit from the orchestrator git directory of the head workspace, see [Git delivery](git-delivery.md). The agent's own folder is never read, so a file that the agent left uncommitted is not there |
 | Environment | `RunEnvironment.OpenAsync` creates the run network and starts the sidecars. One environment serves every check of the run |
 | Containers | One container per check, named `cade-run-<run id>-check-<name>` (`SandboxName.ForCheck`), with the role `Verifier`, the checkout at `/workspace`, the harness at `/harness`, the limits of `Cade:Sandbox` and the run network. The command is `/harness/bin/cade-check <name>` and there is no handoff |
-| Environment variables | The variables of the sidecars, such as `CLAUSHH_TEST_DATABASE`, and `CADE_PROJECT`, plus the proxy variables that `DockerContainerFactory` adds to every container (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower case forms). `VerifierRunner` never puts the token into the command environment, so a verifier container holds none. The empty `SecretSet` only turns the redaction off. A sidecar variable named `CADE_PROJECT` makes the run throw `InvalidOperationException` |
+| Environment variables | The variables of the sidecars, such as `CLAUSHH_TEST_DATABASE`, and `CADE_PROJECT`, plus the proxy variables that `DockerContainerFactory` adds to every container (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower case forms). `VerifierRunner` never puts the token into the command environment, so a verifier container holds none. The empty `SecretSet` that the session gets holds no value, so only the token patterns apply to the log message of a failed removal. A sidecar variable named `CADE_PROJECT` makes the run throw `InvalidOperationException` |
 | Order | Every check of `verifiers`, then every check of `architecture`. A failed check does not stop the next one |
 | Timeout | `timeoutSeconds` of the check plus `VerifierRunner.ContainerGrace` of 60 s. `cade-check` stops the check first, so the container timeout is only the last resort |
 | Status | Exit code 0 is `Passed`, a container that ran past its timeout is `TimedOut` and any other exit is `Failed`, also for a container that was killed and has an exit code |
@@ -392,7 +392,8 @@ flowchart TD
     V --> C[Compare base commit and head commit]
     C --> VR[Verifier run, checks in containers]
     VR --> L[VerificationLadder.Evaluate]
-    L --> S[SaveVerificationAsync on the head run]
+    L --> RD[Redact the report]
+    RD --> S[SaveVerificationAsync on the head run]
     S --> P{FixPolicy.AfterVerification}
     P -->|passed| RV[ReviewingStep]
     P -->|failed, rounds left| F[FixingStep]
@@ -412,7 +413,8 @@ flowchart TD
 | Part | Rule |
 |---|---|
 | Evidence | The `ChangeSet` is `IWorkspaceGit.Compare(head workspace, Attempt.BaseCommit, head commit)`. The pending scenarios file is read with `IWorkspaceGit.ReadFile` at both commits when `verifiers.json` has a `specification`. The checks are the `CheckResult` list of the verifier run |
-| Where the report goes | `IRunResultStore.SaveVerificationAsync` writes it into `runs.result` of the head run, the implement run or the last fix run, under `verification`. The verifier run has no row of its own |
+| Redaction | `VerifyingStep` redacts the report with `VerificationReport.Redacted` right after the ladder returns it, before anything uses it. The summary, the details and every fired entry go through `SecretSet.Redact`, which replaces the known secret values and the token patterns of `SecretPatterns` with `***`, see [Run records](run-records.md#redaction). The names, statuses and the verifier run id stay. When the secrets cannot be loaded, `SecretRedaction.For` replaces each of those texts with `reason withheld because the secrets could not be loaded`, which is one line without `|` |
+| Where the report goes | `IRunResultStore.SaveVerificationAsync` writes the redacted report it into `runs.result` of the head run, the implement run or the last fix run, under `verification`. The verifier run has no row of its own |
 | Where the verdict goes | `IRunResultStore.SaveVerdictAsync` writes it into `runs.result` of the review run, with the commit and the database time |
 | Rounds | `FixPolicy.MaxRounds` is 2 for the whole attempt. A failed rung and a request for changes draw from the same two rounds |
 | Size limit | A failed `Size limit` rung gets one fix round that asks for a smaller change. When the change is over the limit again, the task goes to `needs_human` with a suggestion to split it. This happens even with a round left |
@@ -457,6 +459,7 @@ because the agent has started by then, see [Task pipeline](task-pipeline.md#step
 | Failure of a step | Result |
 |---|---|
 | A verifier run throws, for example a check container cannot start | the attempt ends in `needs_human` with `orchestrator error: <message>`, and no fix round is spent |
+| The secrets cannot be loaded when the report is redacted | every summary, detail and fired entry of the stored report is `reason withheld because the secrets could not be loaded`, so the fix prompt, the task reason and the pull request notes carry no check output |
 | The change fails a rung twice after two fix rounds | `needs_human` with `verification failed after 2 fix rounds: <rung>: <summary>` |
 | The change is over the size limit after the size round | `needs_human` with `change is over the size limit after a fix round, split the task: <summary>` |
 | The reviewer asks for changes after two fix rounds | `needs_human` with `reviewer requested changes after 2 fix rounds: <first reason>` |
@@ -484,7 +487,8 @@ because the agent has started by then, see [Task pipeline](task-pipeline.md#step
 | `FixPolicyTests`, `FixBriefTests` and `LadderNotesTests` | The rows of the fix policy, the brief of a report and of a verdict with its cut at 24 KiB, the two largest prompts below the argument limit, and the notes of the pull request body |
 | `TaskPipelineTests` | The steps end to end on `ScriptedSandboxRuntime`, from a passing ladder to a third failure, a size failure, recorded integrity rules, a missing verdict and a verifier infrastructure error, see [Task pipeline](task-pipeline.md#tests) |
 | `VerificationLadderTests` | The registration order, that every rung runs after a failure, the failures of a report, and the rungs that `AddCadeApplication` registers |
+| `VerificationReportTests` | `Redacted` rewrites the summary, the details and each fired entry, keeps a `null` detail and keeps names and statuses |
 | `ItemListTests` | The cut at 5 items with the count of the rest, and the replaced characters |
 | `RunIdTests` and `SandboxNameTests` | `Verifier_run_id_carries_its_sequence` and `Check_name_extends_the_run_name` |
-| `RunPreparationTests` | An invalid `verifiers.json` fails before the run exists, and so does a broken template |
+| `RunPreparationTests` | An invalid `verifiers.json` fails before the run exists, so does a broken template, and a fix failure that holds a secret value or a token reaches the prompt as `***` |
 | `QueueCommandLineTests` | `cade enqueue` with an invalid `verifiers.json` exits with 3 |

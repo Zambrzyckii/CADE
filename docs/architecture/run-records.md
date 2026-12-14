@@ -183,11 +183,22 @@ The entry `could not archive the workspace: <message>` replaces the earlier entr
 directory: <message>`, and `could not delete the git directory: <message>` is new. Both change the text of the `error`
 field of `record.json` and of the column `error` of `runs`, so a reader that matches on the old text must change.
 
-`RunFinalizer` is the one place that redacts. It passes every entry of the list through `SecretSet.Redact` before it
-builds the `RunResult`. `SecretSet.Redact` replaces every loaded secret value with `***`. It replaces longer values
-first, so a value that contains another is masked whole. The list of the record never holds a secret value, whichever
+#### Redaction
+
+`RunFinalizer` is the one place that redacts the errors of a run. It passes every entry of the list through
+`SecretSet.Redact` before it builds the `RunResult`. `SecretSet.Redact` first replaces every loaded secret value with
+`***`. It replaces longer values first, so a value that contains another is masked whole. It then replaces every token
+that matches `SecretPatterns` with `***`. The patterns are `sk-ant-` followed by at least 20 characters of letters,
+digits, `_` or `-`, `ghp_`, `gho_`, `ghu_`, `ghs_` or `ghr_` followed by at least 30 letters or digits, and `github_pat_`
+followed by at least 22 letters, digits or `_`. A token of a known format is masked also when its value was never
+loaded, and a bare prefix or a shorter run stays as it is. The list of the record never holds a secret value, whichever
 step or exception the text came from. `RunService` logs the text of an exception only after the same replacement, and
 it never hands the exception object to the logger.
+
+The report of the verification ladder is redacted in `VerifyingStep`, not here. `runs.result.verification` holds the
+summary, the details and the fired entries after the same replacement, see
+[Verification ladder](verification-ladder.md#how-the-steps-drive-the-ladder). The notes of the pull request are built from the same
+redacted report on the attempt, and the failure report of an issue reads the stored one, so neither carries a secret value.
 
 `RunResult.Error` in `src/Cade.Domain/Runs/RunResult.cs` joins the list into one string. `RunRecordDocument` writes it as
 the `Error` field and `PostgresRunRecordStore` stores it in the column `error`, so the file and the table never join

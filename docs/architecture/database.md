@@ -187,7 +187,7 @@ and `ReviewingStep` calls `SaveVerdictAsync` on the review run, each only after 
 
 | Method | Keys it sets in `result` |
 |---|---|
-| `SaveVerificationAsync` | `verification`, the report of the verification ladder, and `verifiedAt` |
+| `SaveVerificationAsync` | `verification`, the report of the verification ladder, and `verifiedAt`. `VerifyingStep` redacts the report before it calls this method, so `summary`, `details` and `fired` hold no loaded secret value and no token of a known format |
 | `SaveVerdictAsync` | `verdict`, the review verdict, `commit`, the commit that was reviewed, and `recordedAt` |
 
 `RunResultCodec` in `src/Cade.Adapters.Postgres/` writes the two documents with `System.Text.Json` and camelCase

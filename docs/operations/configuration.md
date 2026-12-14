@@ -186,7 +186,7 @@ and `AddClaudeCodeAgent` and `AddGitHubDelivery` register the two keys below. Th
 letters, digits and `_`, and starts with a letter. A `Secret` never has an empty value.
 
 The `ToString()` of a `Secret` returns `<KEY>(***)` and the one of a `SecretSet` returns `SecretSet(***)`, so a value
-does not reach a log through string formatting. `SecretSet.Redact` replaces every value in a text with `***`.
+does not reach a log through string formatting. `SecretSet.Redact` replaces every value in a text with `***`, and then every token of a known format, which is `sk-ant-`, `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` and `github_pat_` followed by enough characters, see [Run records](../architecture/run-records.md#redaction).
 
 | Key | Held by | Holds |
 |---|---|---|

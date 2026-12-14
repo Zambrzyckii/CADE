@@ -27,6 +27,24 @@ public sealed class SecretSetTests
     }
 
     [Fact]
+    public void Redact_replaces_a_known_value_and_a_token_pattern_in_one_text()
+    {
+        var token = "ghp_" + new string('Z', 30);
+
+        var redacted = Both().Redact($"a claude-value b {token} c");
+
+        Assert.Equal("a *** b *** c", redacted);
+    }
+
+    [Fact]
+    public void Redact_applies_the_patterns_without_any_known_value()
+    {
+        var token = "sk-ant-" + new string('q', 24);
+
+        Assert.Equal("x ***", new SecretSet([]).Redact($"x {token}"));
+    }
+
+    [Fact]
     public void Get_returns_the_registered_secret()
     {
         Assert.Equal("github-value", Both().Get(GitHub).Value);

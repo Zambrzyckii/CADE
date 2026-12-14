@@ -611,6 +611,59 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
+    public async Task Check_output_with_secrets_is_redacted_before_it_is_stored_and_used()
+    {
+        var token = "ghp_" + new string('Z', 30);
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Check("ok", new ScriptedCheck(1, $"error with {RunScenario.GitHubToken}", $"and {token}"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-redact");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        var stored = await fixture.Scalar<string>("select string_agg(result->'verification'->'rungs'->0->>'details', ' ') from runs");
+        Assert.Contains("error with ***", stored);
+        Assert.Contains("and ***", stored);
+        Assert.DoesNotContain(RunScenario.GitHubToken, stored);
+        Assert.DoesNotContain(token, stored);
+        var fixSpecs = scenario.Sandbox.StartedSpecs.Where(spec => spec.Name.Value.Contains("-fix-", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(fixSpecs);
+        foreach (var fixSpec in fixSpecs)
+        {
+            var prompt = fixSpec.Command.Arguments[fixSpec.Command.Arguments.ToList().IndexOf("-p") + 1];
+            Assert.Contains("error with ***", prompt);
+            Assert.DoesNotContain(RunScenario.GitHubToken, prompt);
+            Assert.DoesNotContain(token, prompt);
+        }
+    }
+
+    [Fact]
+    public async Task Verification_report_is_replaced_when_the_secrets_cannot_be_loaded_for_it()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        scenario.Sandbox!.Then("fix-success").Check("ok", new ScriptedCheck(1, "error CS0103"));
+        await using var fixture = await PipelineFixture.CreateAsync(
+            scenario,
+            services =>
+            {
+                services.RemoveAll<ISecretStore>();
+                services.AddSingleton<ISecretStore>(new UnreadableAfterVerifierSecretStore(scenario.Sandbox));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("ladder-withheld");
+
+        await fixture.Pipeline.RunAsync(claim, Ct);
+
+        var rung = "result->'verification'->'rungs'->0";
+        Assert.Equal(
+            "reason withheld because the secrets could not be loaded",
+            await fixture.Scalar<string>($"select {rung}->>'summary' from runs where kind = 'implement'"));
+        Assert.Equal(
+            "reason withheld because the secrets could not be loaded",
+            await fixture.Scalar<string>($"select {rung}->>'details' from runs where kind = 'implement'"));
+    }
+
+    [Fact]
     public async Task Stop_thrown_by_a_step_spends_no_attempt()
     {
         using var stop = new CancellationTokenSource();
@@ -731,6 +784,17 @@ public sealed class TaskPipelineTests
             await stop.CancelAsync();
             throw new OperationCanceledException(stop.Token);
         }
+    }
+
+    private sealed class UnreadableAfterVerifierSecretStore(ScriptedSandboxRuntime sandbox) : ISecretStore
+    {
+        public SecretSet Load() => sandbox.VerifierSpecs.Count > 0
+            ? throw new IOException("secrets file is gone")
+            : new SecretSet(
+                [
+                    new Secret(SecretKey.Parse("CLAUDE_CODE_OAUTH_TOKEN"), RunScenario.ClaudeToken),
+                    new Secret(SecretKey.Parse("CADE_GITHUB_TOKEN"), RunScenario.GitHubToken)
+                ]);
     }
 
     private sealed class UnreadableSecretStore : ISecretStore

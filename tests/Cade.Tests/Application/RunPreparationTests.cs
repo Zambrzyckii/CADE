@@ -82,6 +82,19 @@ public sealed class RunPreparationTests
     }
 
     [Fact]
+    public async Task Fix_failure_holding_a_secret_is_redacted_in_the_prompt()
+    {
+        await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
+        var token = "ghp_" + new string('Z', 30);
+
+        var prepared = await Prepare(scenario, FixRequest($"build failed with {RunScenario.GitHubToken} and {token}", null));
+
+        Assert.Contains("FIX build failed with *** and *** HANDOFF", prepared.Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(RunScenario.GitHubToken, prepared.Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(token, prepared.Prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Fix_request_without_a_handoff_says_so()
     {
         await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
