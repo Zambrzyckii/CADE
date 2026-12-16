@@ -16,7 +16,7 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
 
     public Task Drained => _drained.Task;
 
-    public Task<Claim?> ClaimAsync(string owner, TimeSpan duration, CancellationToken ct)
+    public Task<Claim?> ClaimAsync(string holder, TimeSpan duration, CancellationToken ct)
     {
         if (Interlocked.Increment(ref _claims) == 1)
         {

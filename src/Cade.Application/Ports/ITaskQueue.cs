@@ -26,7 +26,7 @@ public interface ITaskQueue
     // dependency is merged. Returns null when there is none. QueuedTask carries the issue number and the labels of an
     // issue task. It carries PullRequest whenever the task has a pull request number, pushed_sha and merge_state, with the merge
     // state and the command of the latest owner command, null when there is none.
-    Task<Claim?> ClaimAsync(string owner, TimeSpan duration, CancellationToken ct);
+    Task<Claim?> ClaimAsync(string holder, TimeSpan duration, CancellationToken ct);
 
     // Extends the lease. Throws LeaseLostException when the lease is no longer held, whatever leased state the task is in.
     Task RenewAsync(Lease lease, TimeSpan duration, CancellationToken ct);

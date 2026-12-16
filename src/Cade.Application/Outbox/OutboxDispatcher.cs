@@ -23,7 +23,7 @@ public sealed class OutboxDispatcher(
         if (!_handlers.TryGetValue(action.Type, out var handler))
         {
             var error = $"no handler for {action.Type.KeyName}";
-            Log.OutboxActionFailed(logger, action.IdempotencyKey, action.Attempts + 1, error);
+            Log.OutboxActionFailed(logger, action.IdempotencyKey, action.Tries + 1, error);
             await claim.FailAsync(error, null, ct);
             return true;
         }
@@ -49,8 +49,8 @@ public sealed class OutboxDispatcher(
         catch (Exception exception)
         {
             var error = loaded.Redact(exception.Message);
-            Log.OutboxActionFailed(logger, action.IdempotencyKey, action.Attempts + 1, error);
-            await claim.FailAsync(error, OutboxRetryPolicy.RetryAfter(action.Attempts, action.MaxAttempts), ct);
+            Log.OutboxActionFailed(logger, action.IdempotencyKey, action.Tries + 1, error);
+            await claim.FailAsync(error, OutboxRetryPolicy.RetryAfter(action.Tries, action.MaxTries), ct);
             return true;
         }
 

@@ -119,7 +119,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         return new EnqueueResult(id.Value, true, TaskState.Queued);
     }
 
-    public async Task<Claim?> ClaimAsync(string owner, TimeSpan duration, CancellationToken ct)
+    public async Task<Claim?> ClaimAsync(string holder, TimeSpan duration, CancellationToken ct)
     {
         await using var connection = await db.OpenConnectionAsync(ct);
         var row = await connection.QuerySingleOrDefaultAsync<ClaimRow>(new CommandDefinition(
@@ -143,7 +143,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                  order by c.applied_at desc, c.comment_id desc limit 1) as request,
                 (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at) as retried_after_finish
             """,
-            new { owner, duration, merged = PullRequestStateNames.ToDb(PullRequestState.Merged) },
+            new { owner = holder, duration, merged = PullRequestStateNames.ToDb(PullRequestState.Merged) },
             cancellationToken: ct));
         if (row is null)
         {
@@ -165,7 +165,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             Labels = row.Labels,
             PullRequest = continued,
         };
-        return new Claim(task, new Lease(row.Id, row.Attempt, owner));
+        return new Claim(task, new Lease(row.Id, row.Attempt, holder));
     }
 
     public async Task RenewAsync(Lease lease, TimeSpan duration, CancellationToken ct)
@@ -176,7 +176,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             update tasks set lease_expires_at = now() + @duration, updated_at = now()
             where id = @taskId and attempt = @attempt and lease_owner = @owner and status = any(@leased)
             """,
-            new { taskId = lease.TaskId, attempt = lease.Attempt, owner = lease.Owner, duration, leased = LeasedNames },
+            new { taskId = lease.TaskId, attempt = lease.Attempt, owner = lease.Holder, duration, leased = LeasedNames },
             cancellationToken: ct));
         if (updated == 0)
         {
@@ -233,7 +233,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             {
                 taskId = lease.TaskId,
                 attempt = lease.Attempt,
-                owner = lease.Owner,
+                owner = lease.Holder,
                 from = TaskStateNames.ToDb(from),
                 reason,
                 delay,
@@ -258,7 +258,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             {
                 taskId = lease.TaskId,
                 attempt = lease.Attempt,
-                owner = lease.Owner,
+                owner = lease.Holder,
                 from = TaskStateNames.ToDb(from),
                 reason,
             },
@@ -608,7 +608,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             {
                 taskId = lease.TaskId,
                 attempt = lease.Attempt,
-                owner = lease.Owner,
+                owner = lease.Holder,
                 from = TaskStateNames.ToDb(from),
                 to = TaskStateNames.ToDb(to),
                 reason,
