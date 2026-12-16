@@ -7,7 +7,7 @@ with the outcome of the run and the versions of everything that took part, so a 
 task, the image, the model and the harness. The same facts also go into one row of the `runs` table. The record types
 are in `src/Cade.Domain/Runs/`, the port is `src/Cade.Application/Ports/IRunRecordStore.cs`, the pull request body is
 in `src/Cade.Application/Delivery/`, the file store is in `src/Cade.Adapters.Local/Runs/` and the table store is
-`src/Cade.Adapters.Postgres/PostgresRunRecordStore.cs`. The `Run` entity in `src/Cade.Domain/Runs/Run.cs` collects the
+`src/Cade.Adapters.Postgres/Runs/PostgresRunRecordStore.cs`. The `Run` entity in `src/Cade.Domain/Runs/Run.cs` collects the
 facts of a run, `RunFinalizer` in `src/Cade.Application/Runs/` builds the record from them,
 `src/Cade.Worker/Commands/` reads the task file, and `src/Cade.Application/Ports/IHarness.cs` and
 `src/Cade.Adapters.Local/Harness/GitHarness.cs` give the harness version.
