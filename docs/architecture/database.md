@@ -311,7 +311,7 @@ change both.
 
 ### Names and payloads
 
-An enum crosses the database boundary only through the name maps in `src/Cade.Adapters.Postgres/Names/`, never through
+An enum crosses the database boundary only through the name maps in `src/Cade.Adapters.Postgres/Queue/`, `Outbox/`, `Runs/` and `Delivery/`, never through
 Dapper's enum mapping. `TaskStateNames`, `TaskKindNames`, `TaskSourceNames` and `OutboxActionTypeNames` turn a value
 into its snake_case text and parse it back, so the text matches the `check` constraints above. `OutboxPayloadCodec`
 writes the `payload` column and reads it back through the `Parse` of each value object, see [Outbox](outbox.md) and

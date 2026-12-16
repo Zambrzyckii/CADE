@@ -1,6 +1,6 @@
 using Cade.Application.Outbox;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Outbox;
 
 internal static class OutboxActionTypeNames
 {

@@ -1,3 +1,4 @@
+using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Domain.Tasks;
@@ -5,7 +6,7 @@ using Cade.Domain.Workspaces;
 using Dapper;
 using Npgsql;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Outbox;
 
 internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
 {

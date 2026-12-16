@@ -6,7 +6,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Outbox;
 
 internal static class OutboxPayloadCodec
 {

@@ -1,6 +1,6 @@
 using Cade.Application.Intake;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Queue;
 
 internal static class OwnerCommandKindNames
 {

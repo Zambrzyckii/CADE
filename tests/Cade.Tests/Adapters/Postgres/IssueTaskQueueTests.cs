@@ -1,4 +1,4 @@
-using Cade.Adapters.Postgres;
+using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;

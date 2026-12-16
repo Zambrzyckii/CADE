@@ -242,7 +242,7 @@ decoration over the store that `AddFileStorage` registered. `AddPostgres` throws
 The other columns come from the record. `base_commit` is `null` when the record has no base commit, where `record.json`
 has an empty string. The base commit of a fix run is the head commit that it continued from, not the base commit of the attempt. `duration_ms` is the whole milliseconds of the duration, `error` is `RunResult.Error` and
 `record_path` is the location of the inner store. `RunKindNames` and `RunOutcomeNames` in
-`src/Cade.Adapters.Postgres/Names/` write the kind and the outcome as the lowercase database names. A run that ended
+`src/Cade.Adapters.Postgres/Runs/` write the kind and the outcome as the lowercase database names. A run that ended
 in `Committed` is stored as `committed`, and the outcome `Reviewed` is stored as `reviewed`. The migration
 `0002_review_outcome.sql` added that name to the `check` constraint of the column. `PostgresRunResultStore` fills the
 column `result` of the row, see [Database](database.md#result-document).

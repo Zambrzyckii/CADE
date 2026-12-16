@@ -1,4 +1,4 @@
-using Cade.Adapters.Postgres;
+using Cade.Adapters.Postgres.Runs;
 using Cade.Application.Verification;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;

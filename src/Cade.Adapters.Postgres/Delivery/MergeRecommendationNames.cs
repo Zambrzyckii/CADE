@@ -1,6 +1,6 @@
 using Cade.Domain.Reviews;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Delivery;
 
 internal static class MergeRecommendationNames
 {

@@ -5,7 +5,7 @@ using Cade.Domain.Repositories;
 using Dapper;
 using Npgsql;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Outbox;
 
 internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTransaction transaction, OutboxAction action) : IOutboxClaim
 {

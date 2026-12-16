@@ -1,5 +1,6 @@
 using Cade.Adapters.Local.Runs;
-using Cade.Adapters.Postgres;
+using Cade.Adapters.Postgres.Queue;
+using Cade.Adapters.Postgres.Runs;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;

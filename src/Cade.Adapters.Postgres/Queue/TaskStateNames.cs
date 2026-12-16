@@ -1,6 +1,6 @@
 using Cade.Domain.Tasks;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Queue;
 
 internal static class TaskStateNames
 {

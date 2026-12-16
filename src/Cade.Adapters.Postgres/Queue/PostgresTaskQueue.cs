@@ -1,4 +1,6 @@
 using System.Globalization;
+using Cade.Adapters.Postgres.Delivery;
+using Cade.Adapters.Postgres.Outbox;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Policy;
@@ -10,7 +12,7 @@ using Cade.Domain.Tasks;
 using Dapper;
 using Npgsql;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Queue;
 
 internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 {

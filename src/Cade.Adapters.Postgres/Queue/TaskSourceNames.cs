@@ -1,6 +1,6 @@
 using Cade.Application.Queue;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Queue;
 
 internal static class TaskSourceNames
 {

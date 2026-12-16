@@ -4,7 +4,7 @@ using Cade.Domain.Runs;
 using Dapper;
 using Npgsql;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Runs;
 
 internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSource db) : IRunRecordStore
 {

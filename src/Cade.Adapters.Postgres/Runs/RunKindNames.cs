@@ -1,6 +1,6 @@
 using Cade.Domain.Runs;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Runs;
 
 internal static class RunKindNames
 {
