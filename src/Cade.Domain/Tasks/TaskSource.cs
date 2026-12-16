@@ -1,4 +1,4 @@
-namespace Cade.Application.Queue;
+namespace Cade.Domain.Tasks;
 
 public enum TaskSource
 {

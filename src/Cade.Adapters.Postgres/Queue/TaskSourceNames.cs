@@ -1,4 +1,4 @@
-using Cade.Application.Queue;
+using Cade.Domain.Tasks;
 
 namespace Cade.Adapters.Postgres.Queue;
 
