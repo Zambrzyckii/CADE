@@ -14,7 +14,9 @@ with its rules. The run record is also there, with its four parts `RunIdentity`,
 `RunResult`, and so is the `Run` entity that collects the facts of one run. `Cade.Application` holds the ports
 `IAgentCli`, `IRunOutput`, `IRunOutputStore`, `IRunRecordStore`, `IRunResultStore`, `ISandboxRuntime`, `ISecretStore`, `IWorkspaceStore`,
 `IWorkspaceGit`, `IPackageLockReader`, `IHarness`, `ICommitAuthorSource`, `IRepositoryHost`, `ISchemaMigrator`, `ITaskQueue` and
-`IRepositoryLock`. It also holds the queue records and `LeaseLostException` in `Queue/`, the agent runner, the sandbox
+`IRepositoryLock`. `Cade.Application` keeps every interface that an adapter project implements in its `Ports/` folder,
+and it keeps an internal seam such as `IOutboxHandler`, `IRunStep`, `ITaskStep` or `ILadderRung` in the folder of its
+feature. It also holds the queue records and `LeaseLostException` in `Queue/`, the agent runner, the sandbox
 session and spec, the delivery types with the secret scan policy and the pull request body, and the prompt template. It
 also holds the run flow, which is `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`,
 the types they pass around (`RunRequest`, `PreparedRun`, `RunContext`, `RunReport` and `StepResult`), the five steps
@@ -35,7 +37,9 @@ registered service in a decorator, and `AddMirrorLock` uses it to wrap `IWorkspa
 | `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost`, its `GitHubOptions`, and the secret key of the GitHub token |
 | `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator`, `PostgresTaskQueue` behind `ITaskQueue`, `PostgresOutboxStore` and `PostgresOutboxClaim` behind `IOutboxStore` and `IOutboxClaim`, `PostgresRepositoryLock` behind `IRepositoryLock`, `PostgresRunResultStore` behind `IRunResultStore`, the data source factory, `PostgresOptions`, the secret key of the database password, the migrations, the name maps for task states, task kinds, task sources and outbox types, `OutboxPayloadCodec` and `RunResultCodec`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
 
-`Cade.Worker` is the composition root. `Program.cs` creates the host and calls the module extensions. The folder
+`Cade.Worker` is the composition root. `Program.cs` creates the host and calls the module extensions. The order of
+those calls is meaningful, and `AddGitWorkspaces` and `AddPostgres` each throw `InvalidOperationException` when
+`AddFileStorage` has not run before them. The folder
 `CommandLine` holds the argument grammar, the exit codes and the command output. The folder `Commands` holds `TaskFile`
 and the three commands `worker`, `enqueue` and `retry`. The folder `Hosting` holds the host lifecycle, the hosted
 services of the worker loops and `WorkerFailure`, see [Worker](worker.md). The Worker holds no
