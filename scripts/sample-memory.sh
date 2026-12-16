@@ -10,11 +10,12 @@ set -uo pipefail
 # shellcheck source=scripts/lib/docker.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/docker.sh"
 
-readonly wait_seconds=120
-readonly bytes_per_mib=1048576
+readonly WAIT_SECONDS=120
+readonly BYTES_PER_MIB=1048576
 # This path exists only with cgroup v2 and Docker's systemd cgroup driver.
 readonly CGROUP_ROOT=/sys/fs/cgroup/system.slice
 
+# Written by find_sandbox when exactly one sandbox container matches.
 SANDBOX_ID=""
 SANDBOX_NAME=""
 
@@ -60,8 +61,8 @@ main() {
   # Truncating first fails at once on an unwritable path, instead of after a whole run.
   { : >"$output"; } 2>/dev/null || die "cannot write $output"
 
-  wait_until "$wait_seconds" 1 find_sandbox "$wanted" ||
-    die "no sandbox container appeared within $wait_seconds seconds"
+  wait_until "$WAIT_SECONDS" 1 find_sandbox "$wanted" ||
+    die "no sandbox container appeared within $WAIT_SECONDS seconds"
 
   local cgroup="$CGROUP_ROOT/docker-$SANDBOX_ID.scope"
   local peak="" oom="" value seen=0
@@ -79,7 +80,7 @@ main() {
     die "could not read memory.peak and memory.events of $cgroup"
   fi
 
-  echo "peak_bytes=$peak peak_mib=$((peak / bytes_per_mib)) oom_kill=$oom container=$SANDBOX_NAME" >"$output" ||
+  echo "peak_bytes=$peak peak_mib=$((peak / BYTES_PER_MIB)) oom_kill=$oom container=$SANDBOX_NAME" >"$output" ||
     die "cannot write $output"
 }
 

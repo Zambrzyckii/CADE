@@ -11,6 +11,7 @@ set -uo pipefail
 # shellcheck source=scripts/lib/docker.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/docker.sh"
 
+# Written by main, read by probe and probe_with_stdin.
 IMAGE=""
 
 # shellcheck disable=SC2329 # passed by name to the check helpers, which shellcheck cannot follow
