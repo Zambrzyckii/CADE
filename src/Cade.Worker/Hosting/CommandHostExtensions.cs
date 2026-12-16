@@ -113,7 +113,7 @@ internal static class CommandHostExtensions
             output.Error.WriteLine(exception.Message);
             if (exception is not CadeException)
             {
-                Log.CommandFailed(host.Services.GetRequiredService<ILogger<WorkerCommand>>(), exception);
+                Commands.Log.CommandFailed(host.Services.GetRequiredService<ILogger<WorkerCommand>>(), exception);
             }
 
             return (int)ExitCode.Error;

@@ -72,7 +72,7 @@ public sealed class OutboxDispatcher(
         }
         catch (Exception exception)
         {
-            Log.GitDirectoryReleaseFailed(logger, workspace.Location.Value, exception.Message);
+            Tasks.Log.GitDirectoryReleaseFailed(logger, workspace.Location.Value, exception.Message);
         }
     }
 }

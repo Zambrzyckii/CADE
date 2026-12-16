@@ -20,7 +20,8 @@ using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Options;
-using ApplicationLog = Cade.Application.Log;
+using QueueLog = Cade.Application.Queue.Log;
+using RunsLog = Cade.Application.Runs.Log;
 
 namespace Cade.Tests.Worker;
 
@@ -281,9 +282,9 @@ public sealed class CommandLineTests : IDisposable
                 await stopping.CancelAsync();
                 await slot;
                 var runLogger = host.Services.GetRequiredService<ILogger<RunService>>();
-                using (ApplicationLog.RunScope(runLogger, "scope-task-1", "scope-task"))
+                using (RunsLog.RunScope(runLogger, "scope-task-1", "scope-task"))
                 {
-                    ApplicationLog.AttemptEnded(runLogger, "the run scope");
+                    QueueLog.AttemptEnded(runLogger, "the run scope");
                 }
             }
         }
