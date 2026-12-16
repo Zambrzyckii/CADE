@@ -412,13 +412,18 @@ config would run on your machine, where the secrets file is readable. Inspect th
 the extracted folder when you are done. The worker itself never opens that `.git`, because it commits, scans and
 pushes through its own git directory.
 
-To check a transcript for a token before you publish it, run `scripts/scan-transcript.sh <file>`. It reads the secrets
-file with the rules of the worker and honours `Cade__Storage__SecretsFile`. It does not check the file mode, so it also
-reads a file with a group or other permission bit, which the worker rejects. Two more inputs are read differently, a
-lone carriage return inside a line and whitespace outside ASCII, see [Configuration](configuration.md#secrets-file). It
-prints `secret found: <KEY>` or `secret found: sk-ant- pattern` and exits with 1, and it prints `clean <file>` and
-exits with 0 otherwise. Each of these cases exits with 2 and prints its message on stderr, where every message starts
-with `scan-transcript.sh:`.
+To check a transcript for a token before you publish it, run `scripts/scan-transcript.sh <file>`. It looks for the
+values of the secrets file and for three token patterns. The first is the bare prefix `sk-ant-`, which the worker's
+commit and comment scans flag too, see [Secret scan](../architecture/run-records.md#secret-scan). The other two are the
+GitHub token shapes of the [redaction](../architecture/run-records.md#redaction), `ghp_`, `gho_`, `ghu_`, `ghs_` or
+`ghr_` followed by at least 30 letters or digits, and `github_pat_` followed by at least 22 letters, digits or `_`. It
+reads the secrets file with the rules of the worker and honours `Cade__Storage__SecretsFile`. It does not check the
+file mode, so it also reads a file with a group or other permission bit, which the worker rejects. Two more inputs are
+read differently, a lone carriage return inside a line and whitespace outside ASCII, see
+[Configuration](configuration.md#secrets-file). It prints `secret found: <KEY>`, `secret found: sk-ant- pattern`,
+`secret found: ghp_ and friends pattern` or `secret found: github_pat_ pattern` and exits with 1, and it prints
+`clean <file>` and exits with 0 otherwise. Each of these cases exits with 2 and prints its message on stderr, where
+every message starts with `scan-transcript.sh:`.
 
 | Case | Message |
 |---|---|
