@@ -18,6 +18,7 @@ internal static class RetiredConfigurationKeys
         ("Cade:SecretsFile", "Cade:Storage:SecretsFile"),
         ("Cade:HarnessPath", "Cade:Harness:Path"),
         ("Cade:CloneUrlTemplate", "Cade:GitHub:CloneUrlTemplate"),
+        ("Cade:Queue:ReaperSeconds", "Cade:Queue:ReaperPollSeconds"),
     ];
 
     private static readonly (string Key, string Reason)[] Removed =

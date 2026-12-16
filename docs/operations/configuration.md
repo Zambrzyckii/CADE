@@ -36,7 +36,7 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Queue:Concurrency` | `2` | The number of queue slots, so the number of tasks that run at once |
 | `Cade:Queue:LeaseSeconds` | `60` | How long a claim or a renewal holds a task |
 | `Cade:Queue:RenewSeconds` | `20` | How often a lease is renewed. It must be below `LeaseSeconds` |
-| `Cade:Queue:ReaperSeconds` | `30` | How often the reaper takes back tasks whose lease expired |
+| `Cade:Queue:ReaperPollSeconds` | `30` | How often the reaper takes back tasks whose lease expired |
 | `Cade:Queue:PollSeconds` | `2` | How long an idle slot and the outbox loop wait before they look again |
 | `Cade:Queue:MergePollSeconds` | `60` | How often the merge observer reads the pull requests of delivered tasks |
 | `Cade:Intake:PollSeconds` | `60` | How often the intake loop reads the owner's issues. It must be at least 30 |
@@ -112,7 +112,7 @@ start.
 | `Cade:Harness:Path` | not empty |
 | `Cade:GitHub:CloneUrlTemplate` | contains `{0}` |
 | `Cade:GitHub:ApiBaseUrl` | an absolute `https` URL |
-| `Cade:Queue:Concurrency`, `LeaseSeconds`, `RenewSeconds`, `ReaperSeconds`, `PollSeconds`, `MergePollSeconds` | at least 1, and `RenewSeconds` below `LeaseSeconds` |
+| `Cade:Queue:Concurrency`, `LeaseSeconds`, `RenewSeconds`, `ReaperPollSeconds`, `PollSeconds`, `MergePollSeconds` | at least 1, and `RenewSeconds` below `LeaseSeconds` |
 | `Cade:Intake:PollSeconds` | at least 30 |
 | `Cade:Intake:Repositories` | each `Repository` is `<owner>/<name>`, each `BaseBranch` has no whitespace or control character, and no repository is listed twice, whatever the letter case |
 | `Cade:Postgres:ConnectionString` | not empty, a valid Npgsql connection string, and without a password |
@@ -141,6 +141,7 @@ come after the lines of renamed keys.
 | `Cade:DataRoot`, `Cade:SecretsFile` | the same names under `Cade:Storage` |
 | `Cade:HarnessPath` | `Cade:Harness:Path` |
 | `Cade:CloneUrlTemplate` | `Cade:GitHub:CloneUrlTemplate` |
+| `Cade:Queue:ReaperSeconds` | `Cade:Queue:ReaperPollSeconds` |
 
 | Removed | Reason |
 |---|---|

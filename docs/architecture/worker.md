@@ -85,7 +85,7 @@ before it claims again, so one failing task does not stop the worker or spin it.
 
 ### Reaper
 
-`ReaperService` calls `Reaper.ReapOnceAsync` every `ReaperSeconds`. The call runs `ITaskQueue.ReapAsync`, logs one
+`ReaperService` calls `Reaper.ReapOnceAsync` every `ReaperPollSeconds`. The call runs `ITaskQueue.ReapAsync`, logs one
 line for each task it took back with the state it is in now and returns the count, see
 [Task queue](task-queue.md#reaper). Every worker runs a reaper, and the queue statement lets only one of them take a
 task. A failure is logged and the next call waits `PollSeconds`.
@@ -157,7 +157,7 @@ does four things and returns a `StartupReport` with the four counts.
 
 | Step | What it does |
 |---|---|
-| Sandboxes | `ISandboxRuntime.RemoveAllAsync` removes every sandbox the runtime created, running or not. `DockerSandboxRuntime` lists the containers whose label is `cade.role=sandbox`, `cade.role=verifier` or `cade.role=sidecar`, including stopped ones, and force removes each together with its volumes. It touches nothing else, so a container without one of those labels stays |
+| Sandboxes | `ISandboxRuntime.RemoveAllAsync` removes every sandbox the runtime created, running or not. `DockerSandboxRuntime` lists the containers whose label is `cade.role=agent`, `cade.role=verifier`, `cade.role=sidecar` or the retired `cade.role=sandbox`, including stopped ones, and force removes each together with its volumes. It touches nothing else, so a container without one of those labels stays |
 | Run networks | `ISandboxRuntime.RemoveAllNetworksAsync` runs right after the sandboxes are gone, because Docker deletes a network only when no container is attached. `DockerSandboxRuntime` lists the networks whose label is `cade.role=run-network`, detaches the proxy and deletes each |
 | Workspaces | `IWorkspaceStore.Sweep` archives every folder under `<DataRoot>/workspaces` as `<DataRoot>/kept/<folder>.tar` and deletes it |
 | Git directories | The same `Sweep` call deletes every directory under `<DataRoot>/gitdirs` except those named by `IOutboxStore.WorkspacesInUseAsync`, which are the workspaces of `push_branch` actions of tasks in `delivering` or `needs_human` |
@@ -182,7 +182,7 @@ wait for the sweep. None starts a sandbox or reads a git directory outside the k
 | `Concurrency` | 2 | The number of slots, so the number of tasks that run at once |
 | `LeaseSeconds` | 60 | How long a claim or a renewal holds a task |
 | `RenewSeconds` | 20 | How often a keeper renews. It must be below `LeaseSeconds` |
-| `ReaperSeconds` | 30 | How often the reaper runs |
+| `ReaperPollSeconds` | 30 | How often the reaper runs |
 | `PollSeconds` | 2 | How long an idle slot and the outbox loop wait, and how long the reaper waits after a failure |
 | `MergePollSeconds` | 60 | How often the merge observer runs |
 

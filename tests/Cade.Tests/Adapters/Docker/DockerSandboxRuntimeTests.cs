@@ -128,7 +128,7 @@ public sealed class DockerSandboxRuntimeTests : IAsyncLifetime
             Assert.Equal("/" + spec.Name.Value, inspect.Name);
             Assert.NotNull(inspect.Config);
             Assert.Equal(spec.Run.Value, inspect.Config.Labels["cade.run-id"]);
-            Assert.Equal("sandbox", inspect.Config.Labels["cade.role"]);
+            Assert.Equal("agent", inspect.Config.Labels["cade.role"]);
         }
         finally
         {

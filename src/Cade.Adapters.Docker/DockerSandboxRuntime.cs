@@ -217,7 +217,8 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
     [
         RoleFilter(DockerContainerFactory.AgentRoleValue),
         RoleFilter(DockerContainerFactory.VerifierRoleValue),
-        RoleFilter(DockerContainerFactory.SidecarRoleValue)
+        RoleFilter(DockerContainerFactory.SidecarRoleValue),
+        RoleFilter(DockerContainerFactory.RetiredAgentRoleValue)
     ];
 
     private static Dictionary<string, IDictionary<string, bool>> RoleFilter(string role) =>

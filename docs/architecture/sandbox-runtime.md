@@ -99,7 +99,7 @@ are all the settings it makes.
 | CPU | `ResourceLimits.Cpus` converted to `NanoCPUs` (`Cpus` times one billion) |
 | Init process | on, so a Docker init process runs as PID 1 and reaps child processes |
 | Environment | each entry of `SandboxCommand.Environment` as `KEY=VALUE`, then the six proxy variables |
-| Labels | `cade.run-id=<RunId>` and `cade.role`, which is `sandbox` for `SandboxRole.Agent` and `verifier` for `SandboxRole.Verifier` |
+| Labels | `cade.run-id=<RunId>` and `cade.role`, which is `agent` for `SandboxRole.Agent` and `verifier` for `SandboxRole.Verifier` |
 | TTY | off, so the daemon keeps stdout and stderr apart |
 
 The six proxy variables come from `ProxyEnvironment.For(DockerSandboxOptions.ProxyUrl)`. `HTTPS_PROXY`, `HTTP_PROXY`,
@@ -121,7 +121,7 @@ created and rethrows the original exception, so the name is free again. `RemoveA
 container.
 
 `RemoveAllAsync` lists the containers once for each filter of `DockerSandboxRuntime.ContainerFilters()`, which are the
-label filters `cade.role=sandbox`, `cade.role=verifier` and `cade.role=sidecar`, with stopped ones included. It removes
+label filters `cade.role=agent`, `cade.role=verifier` and `cade.role=sidecar`, with stopped ones included. For one release the sweep also removes containers with the retired `cade.role=sandbox` of an older worker. It removes
 each match as described above and counts it, and a container that vanished in between is skipped. It never lists or removes a container without the label, a network, a volume or an
 image. It exists for the case where a worker was killed and left its sandbox running. Any other exception reaches the
 caller.
@@ -312,7 +312,7 @@ container settings are checked on the create request.
 | `Omits_the_harness_bind_without_a_harness` | without a harness there is only the workspace bind |
 | `Handoff_is_mounted_writable_at_its_path` | the third bind is `<handoff>:/handoff:rw` |
 | `Spec_without_a_handoff_mounts_none` | without a handoff no bind targets `/handoff` |
-| `Sets_the_role_and_run_labels` | the name is `cade-run-<RunId>` and the labels are `cade.role=sandbox` and `cade.run-id=<RunId>` |
+| `Sets_the_role_and_run_labels` | the name is `cade-run-<RunId>` and the labels are `cade.role=agent` and `cade.run-id=<RunId>` |
 | `Verifier_container_is_labelled_as_a_verifier` | a spec with `SandboxRole.Verifier` gets the label `cade.role=verifier` |
 | `Sandbox_without_a_workspace_mounts_no_workspace` | a spec with no workspace gives only the harness bind |
 | `Container_joins_the_run_network_of_its_spec` | `NetworkMode` is the name of `SandboxSpec.Network` |
@@ -326,7 +326,7 @@ container settings are checked on the create request.
 
 | Test | What it proves |
 |---|---|
-| `Remove_all_filters_on_every_container_role` | `RemoveAllAsync` uses three filters, each with the one label `cade.role=sandbox`, `cade.role=verifier` or `cade.role=sidecar` and nothing else |
+| `Remove_all_filters_on_every_container_role` | `RemoveAllAsync` uses four filters, each with the one label `cade.role=agent`, `cade.role=verifier`, `cade.role=sidecar` or the retired `cade.role=sandbox` and nothing else |
 
 `tests/Cade.Tests/Adapters/Docker/DockerSidecarFactoryTests.cs` needs no Docker and carries no trait.
 
@@ -376,7 +376,7 @@ in `SandboxNameTests.cs` pins the name `cade-run-<RunId>-sidecar-<name>` and `Ch
 | `Runs_command_and_streams_stdout_and_stderr_lines` | stdout and stderr lines arrive on the right channel, in order, and the exit code is 0 |
 | `Runs_with_given_limits_and_never_as_root` | the sandbox image reports the host's uid, and the container has the requested memory and CPU limits |
 | `Mounts_workspace_writable_and_harness_read_only` | a file written to `/workspace` appears on the host, and a write to `/harness` fails |
-| `Applies_labels_and_name` | the container has the given name, the `cade.run-id` label and `cade.role=sandbox` |
+| `Applies_labels_and_name` | the container has the given name, the `cade.run-id` label and `cade.role=agent` |
 | `Remove_stops_a_running_container_and_can_repeat` | a running container is removed and a second `RemoveAsync` does not throw |
 | `Remove_deletes_the_anonymous_volume_of_the_container` | a container from `postgres:17.11` gets an anonymous volume from the image, and `RemoveAsync` deletes that volume |
 | `Failed_start_removes_the_created_container` | with a run network that does not exist, `StartAsync` throws a `DockerApiException` and no container with that name is left |

@@ -10,7 +10,7 @@ public sealed class QueueOptions
 
     public int RenewSeconds { get; set; } = 20;
 
-    public int ReaperSeconds { get; set; } = 30;
+    public int ReaperPollSeconds { get; set; } = 30;
 
     public int PollSeconds { get; set; } = 2;
 

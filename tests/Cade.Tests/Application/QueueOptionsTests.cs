@@ -30,7 +30,7 @@ public sealed class QueueOptionsTests
         provider.GetRequiredService<IStartupValidator>().Validate();
 
         var options = provider.GetRequiredService<IOptions<QueueOptions>>().Value;
-        Assert.Equal((2, 60, 20, 30, 2, 60), (options.Concurrency, options.LeaseSeconds, options.RenewSeconds, options.ReaperSeconds, options.PollSeconds, options.MergePollSeconds));
+        Assert.Equal((2, 60, 20, 30, 2, 60), (options.Concurrency, options.LeaseSeconds, options.RenewSeconds, options.ReaperPollSeconds, options.PollSeconds, options.MergePollSeconds));
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public sealed class QueueOptionsTests
     [Theory]
     [InlineData("LeaseSeconds")]
     [InlineData("RenewSeconds")]
-    [InlineData("ReaperSeconds")]
+    [InlineData("ReaperPollSeconds")]
     [InlineData("PollSeconds")]
     [InlineData("MergePollSeconds")]
     public void Every_other_value_must_be_at_least_one(string key)

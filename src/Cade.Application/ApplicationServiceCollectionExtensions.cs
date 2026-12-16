@@ -118,7 +118,7 @@ public static class ApplicationServiceCollectionExtensions
             .Validate(options => options.Concurrency >= 1, AtLeastOne(nameof(QueueOptions.Concurrency)))
             .Validate(options => options.LeaseSeconds >= 1, AtLeastOne(nameof(QueueOptions.LeaseSeconds)))
             .Validate(options => options.RenewSeconds >= 1, AtLeastOne(nameof(QueueOptions.RenewSeconds)))
-            .Validate(options => options.ReaperSeconds >= 1, AtLeastOne(nameof(QueueOptions.ReaperSeconds)))
+            .Validate(options => options.ReaperPollSeconds >= 1, AtLeastOne(nameof(QueueOptions.ReaperPollSeconds)))
             .Validate(options => options.PollSeconds >= 1, AtLeastOne(nameof(QueueOptions.PollSeconds)))
             .Validate(options => options.MergePollSeconds >= 1, AtLeastOne(nameof(QueueOptions.MergePollSeconds)))
             .Validate(

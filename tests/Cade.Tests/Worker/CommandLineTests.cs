@@ -146,6 +146,20 @@ public sealed class CommandLineTests : IDisposable
     }
 
     [Fact]
+    public async Task Retired_reaper_key_exits_3_and_names_the_poll_key()
+    {
+        _fixture.Set("Cade:Queue:ReaperSeconds", 30);
+
+        var result = await _fixture.RunAsync(_fixture.ValidArguments);
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Equal(
+            "configuration key 'Cade:Queue:ReaperSeconds' was renamed to 'Cade:Queue:ReaperPollSeconds', set Cade__Queue__ReaperPollSeconds instead."
+            + Environment.NewLine,
+            result.Error);
+    }
+
+    [Fact]
     public async Task Retired_network_key_is_reported()
     {
         _fixture.Set("Cade:Docker:Network", "cade-sandbox");

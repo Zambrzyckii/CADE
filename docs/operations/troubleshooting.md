@@ -285,16 +285,16 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 ### What the startup sweep cleans up after a crash
 
-- Symptom: after `kill -9` or a power loss, a container labelled `cade.role=sandbox` still runs, a folder is left in
+- Symptom: after `kill -9` or a power loss, a container labelled `cade.role=agent` still runs, a folder is left in
   `<DataRoot>/workspaces/`, and a task is in `running` with a lease that has not expired yet. The next `cade worker` logs
   `Startup sweep removed <n> sandboxes and <n> run networks, archived <n> workspaces and removed <n> git directories`.
 - Cause: a worker that is killed cannot hand its tasks back or remove its sandbox. The reaper of a later worker takes the
   task back when the lease runs out, which takes 60 seconds by default. The sweep runs before any slot claims a task and assumes that
   no other worker runs on the host.
-- Fix: none is needed. The sweep removes every container with the label `cade.role=sandbox`, `cade.role=verifier` or
+- Fix: none is needed. The sweep removes every container with the label `cade.role=agent`, `cade.role=verifier` or
   `cade.role=sidecar`, removes every network with the label `cade.role=run-network`, archives every folder in
   `<DataRoot>/workspaces/` to `<DataRoot>/kept/<folder>.tar`, and deletes every git directory under `<DataRoot>/gitdirs/`
-  except those that a `push_branch` action of a `delivering` or `needs_human` task still needs. It touches no container
+  except those that a `push_branch` action of a `delivering` or `needs_human` task still needs. For one release the sweep also removes containers with the retired `cade.role=sandbox` of an older worker. It touches no container
   without the label. A workspace folder or git directory that cannot be archived or deleted is a warning that names it, and
   the sweep goes on. A sandbox that cannot be removed fails the sweep, and so does a Docker daemon that is down. The worker
   then prints the message of the error, logs its stack trace and exits with 3, and a `CadeException` prints only its message.

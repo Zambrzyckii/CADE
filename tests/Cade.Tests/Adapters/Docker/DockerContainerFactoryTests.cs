@@ -66,7 +66,7 @@ public sealed class DockerContainerFactoryTests
 
         Assert.Equal("cade-run-" + Run.Value, parameters.Name);
         Assert.NotNull(parameters.Labels);
-        Assert.Equal("sandbox", parameters.Labels["cade.role"]);
+        Assert.Equal("agent", parameters.Labels["cade.role"]);
         Assert.Equal(Run.Value, parameters.Labels["cade.run-id"]);
         Assert.Equal(2, parameters.Labels.Count);
     }

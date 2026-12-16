@@ -439,7 +439,7 @@ It never prints a value.
 
 To measure the memory of a sandbox, start `scripts/sample-memory.sh <output-file> [container-name]` before the run.
 It empties the output file first and exits 1 at once when the file cannot be written. It then waits up to 120
-seconds for a container labelled `cade.role=sandbox` and reads `memory.peak` and the `oom_kill` count of its
+seconds for a container labelled `cade.role=agent` and reads `memory.peak` and the `oom_kill` count of its
 cgroup every second until the container is gone. When more than one sandbox container is running and no name is given,
 the script exits 1 and names them. The container name selects one of them. A wrong number of arguments prints the usage line and
 exits 2. The script writes one line,
