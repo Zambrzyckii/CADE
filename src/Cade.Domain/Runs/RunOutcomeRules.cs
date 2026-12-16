@@ -6,7 +6,7 @@ public static class RunOutcomeRules
     {
         public bool IsSuccess => outcome is RunOutcome.Committed or RunOutcome.NoChanges or RunOutcome.Reviewed;
 
-        public bool KeepsWorkspace => !outcome.IsSuccess;
+        public bool ArchivesWorkspace => !outcome.IsSuccess;
 
         public bool KeepsGitDirectory => outcome is RunOutcome.Committed;
     }

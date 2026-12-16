@@ -42,7 +42,7 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
                 layout.GitDirFor(source.Location), layout.WorkspaceFor(run), source.Branch, source.Branch, commit, ct);
         });
 
-    public RetainedWorkspace Retain(Workspace workspace) => WorkspaceArchive.Retain(layout, workspace.Location);
+    public ArchiveResult Archive(Workspace workspace) => WorkspaceArchiver.Archive(layout, workspace.Location);
 
     public void Discard(Workspace workspace)
     {
@@ -65,14 +65,14 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
             {
                 try
                 {
-                    var retained = WorkspaceArchive.Retain(layout, WorkspaceLocation.Parse(folder));
-                    if (retained.Archive is not null)
+                    var archiveResult = WorkspaceArchiver.Archive(layout, WorkspaceLocation.Parse(folder));
+                    if (archiveResult.Archive is not null)
                     {
                         archived++;
                     }
                     else
                     {
-                        failures.Add($"{folder}: {retained.Failure}");
+                        failures.Add($"{folder}: {archiveResult.Failure}");
                     }
                 }
                 catch (Exception exception)

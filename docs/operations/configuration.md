@@ -162,7 +162,7 @@ project resolves the harness path.
 | `Mirrors` | `<DataRoot>/mirrors` |
 | `Workspaces` | `<DataRoot>/workspaces` |
 | `GitDirs` | `<DataRoot>/gitdirs`, one bare repository `<runId>.git` per run, owned by the orchestrator |
-| `Kept` | `<DataRoot>/kept`, one archive `<runId>.tar` per workspace that a run kept |
+| `Archives` | `<DataRoot>/kept`, one archive `<runId>.tar` per workspace that a run kept |
 | `Runs` | `<DataRoot>/runs` |
 
 `StorageLayout.EnsureDataRoot` creates `DataRoot` with mode 0700 before the worker writes under it, and it sets an

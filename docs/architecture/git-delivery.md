@@ -84,11 +84,11 @@ was created without the workspace store still gets mode 0700.
 
 `Discard(workspace)` removes the directory with everything in it, and does nothing when the directory is gone. It leaves
 the git directory, which the push still needs. When it throws, `RunFinalizer` keeps the outcome, adds `could not delete
-the workspace: <message>` to the errors and calls `Retain` on that workspace, so the leftover directory is archived
+the workspace: <message>` to the errors and calls `Archive` on that workspace, so the leftover directory is archived
 like any other workspace that is kept.
 
 `Release(workspace)` deletes the git directory of the workspace and does nothing when it is gone. `RunFinalizer` calls it
-for every outcome that has a workspace except `Committed`, after `Discard` or `Retain`. A committed run keeps its git
+for every outcome that has a workspace except `Committed`, after `Discard` or `Archive`. A committed run keeps its git
 directory for the push action. `OutboxDispatcher` releases it once the task is delivered, and `TaskPipeline` releases it
 when a committed attempt does not reach `delivering`, see [Task pipeline](task-pipeline.md#cleanup). When the finalizer's
 call throws, the outcome stays and the run adds `could not delete the git directory: <message>` to its errors.
@@ -137,14 +137,14 @@ git directory of `Source` stays until `Release` is called on `Source`.
 
 ### Archived workspaces
 
-`Retain(workspace)` is for a workspace that is kept for the owner. It writes the whole folder to
+`Archive(workspace)` is for a workspace that is kept for the owner. It writes the whole folder to
 `<DataRoot>/kept/<runId>.tar` (`StorageLayout.ArchiveFor`) and deletes the folder. `RunFinalizer` calls it for every
 workspace it keeps, that is after `TimedOut`, `AgentFailed`, `OrchestratorError`, `SecretDetected` and `Cancelled`, and
 for a workspace whose delete failed. A tar file runs no code, so the owner can list it with `tar -tf` without a git
 command ever reading the agent's `.git`. The archive holds the agent's `.git` as plain files, so extracting it and running
 git in the extracted folder would run whatever the agent wrote into `.git/config`. Never do that.
 
-`WorkspaceArchive.Retain` does the work and returns a `RetainedWorkspace`. Exactly one of its `Archive` and `Failure` is
+`WorkspaceArchiver.Archive` does the work and returns an `ArchiveResult`. Exactly one of its `Archive` and `Failure` is
 set.
 
 1. The folder must exist, otherwise `Failure` says so.
@@ -584,8 +584,8 @@ and forces the branch again.
 | The token is cancelled during the mirror fetch or the clone | The transfer stops and an `OperationCanceledException` reaches `RunService`, which ends the run with `Cancelled`, see [Cancellation](#cancellation) |
 | The token is cancelled during the push | The transfer stops, the dispatcher rethrows and the action stays `pending` with no attempt counted, see [Outbox](outbox.md#retries-and-failure) |
 | A run keeps its workspace | the folder is archived to `<DataRoot>/kept/<runId>.tar` and deleted. Listing the tar is safe. Extracting it and running git in the result would run whatever the agent wrote into `.git/config`, so never do that |
-| The delete of a finished run's workspace fails | the outcome stays, `error` of `record.json` starts with `could not delete the workspace: <message>`, and `Retain` archives the leftover workspace |
-| The archive fails | `Retain` returns the message in `Failure`, the folder stays where it was, the outcome is unchanged and `error` of `record.json` names `could not archive the workspace: <message>` (after an earlier message, if there is one) |
+| The delete of a finished run's workspace fails | the outcome stays, `error` of `record.json` starts with `could not delete the workspace: <message>`, and `Archive` archives the leftover workspace |
+| The archive fails | `Archive` returns the message in `Failure`, the folder stays where it was, the outcome is unchanged and `error` of `record.json` names `could not archive the workspace: <message>` (after an earlier message, if there is one) |
 | The delete of the git directory fails | the outcome is unchanged and `error` of `record.json` names `could not delete the git directory: <message>` |
 | The data root is wider than mode 0700 | `StorageLayout.EnsureDataRoot` sets it to 0700 before the stores write under it |
 
@@ -676,7 +676,7 @@ the "everything else" category of [Testing](testing.md).
 | `Sweep_of_an_empty_data_root_reports_nothing` | the report is zero, zero and no failures |
 | `Git_directory_of_a_location_outside_the_workspaces_is_refused` | `UntrustedWorkspaceException` from `Release` and `GitDirFor` |
 | `Discard_deletes_the_workspace_directory` | `Discard` removes the directory |
-| `Git_directories_and_archives_live_under_the_data_root` | `GitDirs`, `Kept` and `GitDirFor` of `StorageLayout` |
+| `Git_directories_and_archives_live_under_the_data_root` | `GitDirs`, `Archives` and `GitDirFor` of `StorageLayout` |
 | `Git_directory_of_a_location_that_is_not_a_workspace_folder_is_refused` | a sibling, a nested folder, a `..` path and the workspaces folder itself are refused |
 | `Data_root_is_created_with_mode_700`, `Existing_wider_data_root_is_set_to_700`, `Narrower_data_root_is_left_alone` | `EnsureDataRoot` and the modes |
 | `Branches_whose_name_is_not_a_task_id_are_rejected` | `agent/x:refs/heads/main`, `agent/../main` and `agent/Upper` are refused by `AgentBranch.Parse` |

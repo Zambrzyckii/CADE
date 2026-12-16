@@ -20,7 +20,7 @@ public sealed class MirrorLockedWorkspaceStore(IWorkspaceStore inner, IRepositor
     public Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct) =>
         inner.CheckOutAsync(source, commit, run, ct);
 
-    public RetainedWorkspace Retain(Workspace workspace) => inner.Retain(workspace);
+    public ArchiveResult Archive(Workspace workspace) => inner.Archive(workspace);
 
     public void Discard(Workspace workspace) => inner.Discard(workspace);
 

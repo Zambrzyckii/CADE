@@ -5,15 +5,15 @@ using Cade.Domain.Workspaces;
 
 namespace Cade.Adapters.Local.Workspaces;
 
-internal static class WorkspaceArchive
+internal static class WorkspaceArchiver
 {
     private const string PartialSuffix = ".partial";
     private const UnixFileMode OwnerAccess = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
-    public static RetainedWorkspace Retain(StorageLayout layout, WorkspaceLocation workspace) =>
-        Retain(layout, workspace, stream => stream);
+    public static ArchiveResult Archive(StorageLayout layout, WorkspaceLocation workspace) =>
+        Archive(layout, workspace, stream => stream);
 
-    internal static RetainedWorkspace Retain(StorageLayout layout, WorkspaceLocation workspace, Func<Stream, Stream> wrap)
+    internal static ArchiveResult Archive(StorageLayout layout, WorkspaceLocation workspace, Func<Stream, Stream> wrap)
     {
         try
         {
@@ -25,15 +25,15 @@ internal static class WorkspaceArchive
             }
 
             layout.EnsureDataRoot();
-            Directory.CreateDirectory(layout.Kept);
+            Directory.CreateDirectory(layout.Archives);
             AllowOwnerAccess(new DirectoryInfo(folder));
             WriteAtomically(folder, archive, wrap);
             Directory.Delete(folder, recursive: true);
-            return new RetainedWorkspace(workspace, archive, null);
+            return new ArchiveResult(workspace, archive, null);
         }
         catch (Exception exception)
         {
-            return new RetainedWorkspace(workspace, null, exception.Message);
+            return new ArchiveResult(workspace, null, exception.Message);
         }
     }
 

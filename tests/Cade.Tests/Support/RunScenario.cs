@@ -243,7 +243,7 @@ internal sealed class RunScenario : IAsyncDisposable
             return WorkspaceState.StillOnDisk;
         }
 
-        return File.Exists(Path.Combine(_layout.Kept, run + ".tar")) ? WorkspaceState.Archived : WorkspaceState.Deleted;
+        return File.Exists(Path.Combine(_layout.Archives, run + ".tar")) ? WorkspaceState.Archived : WorkspaceState.Deleted;
     }
 
     public Task<ScenarioResult> RunTaskAsync(CancellationToken ct = default) => RunAsync(TaskRequest(RunKind.Implement), ct);
@@ -252,7 +252,7 @@ internal sealed class RunScenario : IAsyncDisposable
         TaskRequest(RunKind.Fix) with
         {
             Fix = new FixInput(
-                head.Report.Workspace ?? throw new InvalidOperationException("The run kept no workspace."),
+                head.Report.Workspace ?? throw new InvalidOperationException("The run left no workspace."),
                 head.Report.Commit ?? throw new InvalidOperationException("The run made no commit."),
                 failure,
                 handoff),
@@ -421,10 +421,10 @@ internal sealed class RunScenario : IAsyncDisposable
         public Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct) =>
             inner.CheckOutAsync(source, commit, run, ct);
 
-        public RetainedWorkspace Retain(Workspace workspace) =>
+        public ArchiveResult Archive(Workspace workspace) =>
             archiveFailure is null
-                ? inner.Retain(workspace)
-                : new RetainedWorkspace(workspace.Location, null, archiveFailure);
+                ? inner.Archive(workspace)
+                : new ArchiveResult(workspace.Location, null, archiveFailure);
 
         public void Discard(Workspace workspace)
         {

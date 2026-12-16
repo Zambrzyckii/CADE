@@ -34,7 +34,7 @@ public sealed class ImplementStep(
         var result = await AskedAsync(attempt, report, ct) ?? ImplementOutcomes.For(report);
         if (attempt.Continues is not null && result.Next == TaskState.Verifying)
         {
-            var workspace = report.Workspace ?? throw new InvalidOperationException("The continuation run kept no workspace.");
+            var workspace = report.Workspace ?? throw new InvalidOperationException("The continuation run left no workspace.");
             attempt.PullRequestBase = git.MergeBase(workspace, task.BaseBranch);
         }
 

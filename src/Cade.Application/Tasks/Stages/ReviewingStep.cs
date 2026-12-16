@@ -79,7 +79,7 @@ public sealed class ReviewingStep(
             return summaries;
         }
 
-        var workspace = head.Workspace ?? throw new InvalidOperationException("The head run kept no workspace to read the lock files from.");
+        var workspace = head.Workspace ?? throw new InvalidOperationException("The head run left no workspace to read the lock files from.");
         foreach (var file in files)
         {
             try

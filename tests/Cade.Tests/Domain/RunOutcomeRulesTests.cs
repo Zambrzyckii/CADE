@@ -16,7 +16,7 @@ public sealed class RunOutcomeRulesTests
     public void Success_and_retention_are_opposite(RunOutcome outcome, bool success)
     {
         Assert.Equal(success, outcome.IsSuccess);
-        Assert.Equal(!success, outcome.KeepsWorkspace);
+        Assert.Equal(!success, outcome.ArchivesWorkspace);
     }
 
     [Theory]

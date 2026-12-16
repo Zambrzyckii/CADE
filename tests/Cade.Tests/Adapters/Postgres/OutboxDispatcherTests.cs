@@ -476,7 +476,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         public Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct) =>
             throw new NotSupportedException();
 
-        public RetainedWorkspace Retain(Workspace workspace) => throw new NotSupportedException();
+        public ArchiveResult Archive(Workspace workspace) => throw new NotSupportedException();
 
         public void Discard(Workspace workspace) => throw new NotSupportedException();
 

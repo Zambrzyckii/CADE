@@ -19,7 +19,7 @@ public sealed class VerifyingStep(
     public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
         var head = attempt.LatestRun ?? throw new InvalidOperationException("The attempt has no run to verify.");
-        var workspace = head.Workspace ?? throw new InvalidOperationException("The head run kept no workspace to verify.");
+        var workspace = head.Workspace ?? throw new InvalidOperationException("The head run left no workspace to verify.");
         var commit = head.Commit ?? throw new InvalidOperationException("The head run made no commit to verify.");
         var (task, repository) = (attempt.Task.Spec, attempt.Task.Repository);
 

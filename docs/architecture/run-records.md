@@ -211,8 +211,8 @@ So `["first.", "second"]` is written as `first. Also second`.
 
 `RunFinalizer.FinishAsync` is fixed code that runs after the pipeline on every path. It does these things in order.
 
-1. When the run has a workspace, it keeps or deletes it by `RunOutcome.KeepsWorkspace`. It calls
-   `IWorkspaceStore.Retain`, which archives the folder to `<DataRoot>/kept/<runId>.tar`, and logs the archive, or it
+1. When the run has a workspace, it archives or deletes it by `RunOutcome.ArchivesWorkspace`. It calls
+   `IWorkspaceStore.Archive`, which archives the folder to `<DataRoot>/kept/<runId>.tar`, and logs the archive, or it
    calls `IWorkspaceStore.Discard`. A delete that throws is caught and added to the errors, and the workspace is then
    archived like a kept one. An archive that fails is added to the errors and leaves the folder in place. The outcome
    survives both. Then it calls `IWorkspaceStore.Release` to delete the git directory of the run, unless the outcome
@@ -223,7 +223,7 @@ So `["first.", "second"]` is written as `first. Also second`.
    secrets replaced. The finalizer adds `could not save the run record: <message>`, redacted, to the errors of the
    record in the report and leaves the record location `null`.
 4. It returns a `RunReport` with the outcome, the `RunRecord`, the path of the record or `null`, the `Workspace`, the
-   `CommitId` of the run and the `RetainedWorkspace`. The retained workspace is `null` when the workspace was deleted
+   `CommitId` of the run and the `ArchiveResult`. The archive result is `null` when the workspace was deleted
    or never existed. A workspace whose delete failed is archived, so the report carries it. `TaskPipeline` reads the
    workspace and the commit from the report to write the delivery actions.
 
@@ -264,8 +264,8 @@ of its own. It is derived from `claude_version` and `model` of each `runs` row.
 | `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. `RunReviewerStep` writes it |
 
 `RunOutcomeRules` in `src/Cade.Domain/Runs/RunOutcomeRules.cs` adds three extension members. `IsSuccess` is true for
-`Committed`, `NoChanges` and `Reviewed`, `KeepsWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
-`Committed` only. `RunFinalizer` uses `KeepsWorkspace` to decide which workspaces to archive, and it also archives a
+`Committed`, `NoChanges` and `Reviewed`, `ArchivesWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
+`Committed` only. `RunFinalizer` uses `ArchivesWorkspace` to decide which workspaces to archive, and it also archives a
 workspace whose delete failed. It uses `KeepsGitDirectory` to decide whether to delete the git directory.
 
 ### Files of a run
@@ -393,7 +393,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Parse_reads_a_run_id_back` | an implement, a review and a verifier run id come back unchanged from `RunId.Parse` |
 | `Parse_refuses_text_that_is_not_a_run_id` | an empty text, a capital letter, a space and a backtick throw `InvalidInputException` |
 | `Verifier_run_id_carries_its_sequence` | sequence 2 gives `t1-20261212120000-verify-2` and sequence 0 throws `ArgumentOutOfRangeException` |
-| `Success_and_retention_are_opposite` | for each of the eight outcomes, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `KeepsWorkspace` is its opposite |
+| `Success_and_retention_are_opposite` | for each of the eight outcomes, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `ArchivesWorkspace` is its opposite |
 | `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other seven outcomes |
 | `Record_is_written_with_the_documented_field_names` | `record.json` has the 25 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |
 | `Record_names_its_kind` | `record.json` has `"kind": "Implement"` right after `runId` |

@@ -187,7 +187,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Symptom: none yet, and the point is to keep it that way. A failed run keeps its workspace, and the agent wrote the
   `.git/config` there. A `git status`, a git-aware shell prompt or an IDE opened in an extracted copy would run its
   `core.fsmonitor`, `core.pager` or a hook as you, where the secrets file is readable.
-- Fix: `RunFinalizer` calls `IWorkspaceStore.Retain` for every kept workspace. It writes the folder to
+- Fix: `RunFinalizer` calls `IWorkspaceStore.Archive` for every kept workspace. It writes the folder to
   `<DataRoot>/kept/<runId>.tar` without following links and deletes the folder, so nothing sits on disk where a tool could
   discover it. The rule is never to run git or open a git-aware tool in an extracted archive, and to delete the
   extracted copy after you looked at it. If the archive fails, the outcome stays, the folder stays, the message is added

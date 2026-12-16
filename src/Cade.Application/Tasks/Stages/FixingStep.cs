@@ -15,7 +15,7 @@ public sealed class FixingStep(RunService runs, IHandoffStore handoffs, IWorkspa
     public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
         var head = attempt.LatestRun ?? throw new InvalidOperationException("The attempt has no run to fix.");
-        var workspace = head.Workspace ?? throw new InvalidOperationException("The head run kept no workspace to continue from.");
+        var workspace = head.Workspace ?? throw new InvalidOperationException("The head run left no workspace to continue from.");
         var commit = head.Commit ?? throw new InvalidOperationException("The head run made no commit to continue from.");
         var brief = attempt.FixBrief ?? throw new InvalidOperationException("The fixing step needs a fix brief.");
         var task = attempt.Task;

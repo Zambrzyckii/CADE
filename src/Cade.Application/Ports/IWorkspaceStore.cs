@@ -27,7 +27,7 @@ public interface IWorkspaceStore
     Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct);
 
     // Archives the folder into the kept folder and deletes it. Never throws for a failed archive, it reports it.
-    RetainedWorkspace Retain(Workspace workspace);
+    ArchiveResult Archive(Workspace workspace);
 
     // Deletes the folder only. The git directory stays for delivery.
     void Discard(Workspace workspace);
