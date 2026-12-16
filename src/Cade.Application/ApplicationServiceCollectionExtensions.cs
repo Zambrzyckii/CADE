@@ -56,7 +56,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<RunEnvironment>();
         services.AddSingleton<AgentRunner>();
         services.AddSingleton<VerifierRunner>();
-        services.AddSingleton<ILadderRung, ProjectVerifiersRung>();
+        services.AddSingleton<ILadderRung, ChecksRung>();
         services.AddSingleton<ILadderRung, IntegrityRung>();
         services.AddSingleton<ILadderRung, SizeLimitRung>();
         services.AddSingleton<ILadderRung, SpecificationGateRung>();
@@ -101,11 +101,11 @@ public static class ApplicationServiceCollectionExtensions
             ]));
         services.AddSingleton(provider => new RunStepList(RunKind.Review, [provider.GetRequiredService<RunReviewerStep>()]));
 
-        services.AddSingleton<ITaskStep, ImplementStep>();
-        services.AddSingleton<ITaskStep, VerifyingStep>();
-        services.AddSingleton<ITaskStep, ReviewingStep>();
-        services.AddSingleton<ITaskStep, FixingStep>();
-        services.AddSingleton<ITaskStep, PolicyGateStep>();
+        services.AddSingleton<ITaskStage, RunningStage>();
+        services.AddSingleton<ITaskStage, VerifyingStage>();
+        services.AddSingleton<ITaskStage, ReviewingStage>();
+        services.AddSingleton<ITaskStage, FixingStage>();
+        services.AddSingleton<ITaskStage, GatedStage>();
         services.AddSingleton<TaskPipeline>();
 
         return services;
@@ -118,7 +118,7 @@ public static class ApplicationServiceCollectionExtensions
             .Validate(options => options.Concurrency >= 1, AtLeastOne(nameof(QueueOptions.Concurrency)))
             .Validate(options => options.LeaseSeconds >= 1, AtLeastOne(nameof(QueueOptions.LeaseSeconds)))
             .Validate(options => options.RenewSeconds >= 1, AtLeastOne(nameof(QueueOptions.RenewSeconds)))
-            .Validate(options => options.ReaperSeconds >= 1, AtLeastOne(nameof(QueueOptions.ReaperSeconds)))
+            .Validate(options => options.ReaperPollSeconds >= 1, AtLeastOne(nameof(QueueOptions.ReaperPollSeconds)))
             .Validate(options => options.PollSeconds >= 1, AtLeastOne(nameof(QueueOptions.PollSeconds)))
             .Validate(options => options.MergePollSeconds >= 1, AtLeastOne(nameof(QueueOptions.MergePollSeconds)))
             .Validate(

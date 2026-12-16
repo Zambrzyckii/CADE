@@ -10,7 +10,7 @@ namespace Cade.Tests.Application;
 
 public sealed class SizeLimitRungTests
 {
-    private static readonly ProjectVerification Project = SampleRun.Verification() with
+    private static readonly VerificationRules Project = SampleRun.Verification() with
     {
         SizeLimit = new SizeLimit(
             6, 200, 6, 400, [PathGlob.Parse("web/package-lock.json"), PathGlob.Parse("src/Data/Migrations/**")])

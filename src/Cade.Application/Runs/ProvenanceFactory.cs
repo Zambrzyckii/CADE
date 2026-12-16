@@ -10,7 +10,7 @@ public sealed class ProvenanceFactory(
     IAgentCli cli, ISandboxRuntime runtime, IOptions<AgentOptions> agent, IOptions<ReviewOptions> review)
 {
     public RunProvenance For(PreparedRun prepared, AgentTelemetry? telemetry, RunKind kind) => new(
-        prepared.Harness,
+        prepared.HarnessVersion,
         prepared.Image.Id,
         runtime.Name,
         new AgentVersion(

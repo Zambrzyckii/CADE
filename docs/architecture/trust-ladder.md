@@ -3,21 +3,21 @@
 ## Purpose
 
 The policy gate sits between the review and the delivery of a task. It puts the change of the attempt in a category with
-rules that need no model, labels the pull request as routine or as needing the owner's decision, and holds back every
-change to GitHub Actions workflows. It also records the reviewer's merge proposal before the owner's verdict. CADE acts on
+rules that need no model, labels the pull request as routine or as needing the owner's decision, and holds every
+change to GitHub Actions workflows. It also records the reviewer's merge proposal before the owner's decision. CADE acts on
 none of it yet, because every category stays at the autonomy level `Ask`. The owner merges each pull request himself, and
 the recorded proposals are the data that would show whether a higher level could work.
 
-The gate is `PolicyGate.Evaluate` in `src/Cade.Application/Policy/PolicyGate.cs` and the step that calls it is
-`PolicyGateStep` in `src/Cade.Application/Tasks/Stages/PolicyGateStep.cs`. The step handles the state `gated`, see
-[Task pipeline](task-pipeline.md#the-gated-step). The rules of one project are in
+The gate is `PolicyGate.Evaluate` in `src/Cade.Application/Policy/PolicyGate.cs` and the stage that calls it is
+`GatedStage` in `src/Cade.Application/Tasks/Stages/GatedStage.cs`. The stage handles the state `gated`, see
+[Task pipeline](task-pipeline.md#the-gated-stage). The rules of one project are in
 `harness/projects/<project>/policy.json`, see [Harness](harness.md#project-policy).
 
 ## How it works
 
 ```mermaid
 flowchart TD
-    A[PolicyGateStep, state gated] --> B[ReadPolicy and ReadVerification]
+    A[GatedStage, state gated] --> B[ReadPolicy and ReadVerification]
     B -->|InvalidInputException| N[needs_human]
     B --> C[PolicyGate.Evaluate]
     C --> D{change under .github/workflows/}
@@ -39,7 +39,7 @@ and it returns a `GateResult` with three parts.
 | `Fired` | Every rule that fired, as a list of `FiredRule` with a category and a detail |
 | `HeldWorkflows` | The changes whose path or old path starts with `PolicyGate.WorkflowPrefix`, `.github/workflows/`, or equals `.github/workflows` or `.github`, in any letter case |
 
-`Routine` is true when nothing fired, and `Holds` is true when `HeldWorkflows` is not empty. The gate reads the whole
+`IsRoutine` is true when nothing fired, and `HoldsWorkflows` is true when `HeldWorkflows` is not empty. The gate reads the whole
 `ChangeSet` for the never-alone rules. `sizeIgnored`, which is `SizeLimit.Ignored` of the project, is used only when a
 routine category counts lines, so a migration or a lock file that the size rung ignores still fires a never-alone rule.
 
@@ -78,7 +78,7 @@ holds the built-in rule first. The detail of a rule lists at most `PolicyGate.Ma
 | `specification` | the task is of the kind `spec` (built in) | `the task is a spec` |
 | `harness` | a path or old path matches the paths of the category | `paths match <patterns>: <paths>` |
 
-The built-in rules hold whatever `policy.json` says, so a project cannot widen the factory's own autonomy by leaving a
+The built-in rules hold whatever `policy.json` says, so a project cannot widen CADE's own autonomy by leaving a
 category out. The rung is found by `IntegrityRung.RungName`, see [Verification ladder](verification-ladder.md#integrity-rules).
 A renamed file matches when either of its paths does, and the detail names the path that matched.
 
@@ -92,7 +92,7 @@ A renamed file matches when either of its paths does, and the detail names the p
 | `remove_labels` | the other one of `agent:routine` and `agent:needs-decision`, so a pull request that was labelled before never carries both |
 | `post_comment` | the gate comment, see below |
 
-All three target the pull request through its head branch. The labels are in `AgentLabels.Writable`, and the factory
+All three target the pull request through its head branch. The labels are in `AgentLabels.Writable`, and CADE
 never adds or removes `agent`. A finished pull request loses `agent:awaiting-owner`. The merge observer passes a
 `remove_labels` action with the purpose `finished` to `RecordPullRequestStateAsync` when it records a merge or a close, see
 [Task queue](task-queue.md#dependencies-and-merges). The two gate labels are not repaired afterwards, because only the gate
@@ -112,7 +112,7 @@ result of the attempt knows which one applies, see [Intake](intake.md#label-repa
 The paths, the policy patterns and the integrity entries come from the agent or from the project, so they stand only
 inside the fence, where GitHub renders no mention, link, image or issue reference. The category names are CADE's own and
 may stand outside it. The verification text in the integrity entries was redacted when the report was made, see
-[Verification ladder](verification-ladder.md#how-the-steps-drive-the-ladder), and the comment does not redact it again.
+[Verification ladder](verification-ladder.md#how-the-stages-drive-the-ladder), and the comment does not redact it again.
 
 The comment is at most `CommentText.MaxBytes`. The fired rules are cut by lines to the room that is left. When a long run
 of backticks makes the fence longer and the comment still does not fit, the room is halved again until it does. The first
@@ -127,7 +127,7 @@ adds is held too. A held change writes no `push_branch` and no `open_pull_reques
 
 | Task | Result |
 |---|---|
-| issue task | `awaiting_decision` with the reason `workflow change held`. The step writes `add_labels` of `agent:needs-decision` and `agent:awaiting-owner` on the issue, then `post_comment`, both with the purpose `workflow-hold`. The labels come first, so a held-back comment cannot skip them |
+| issue task | `awaiting_decision` with the reason `workflow change held`. The stage writes `add_labels` of `agent:needs-decision` and `agent:awaiting-owner` on the issue, then `post_comment`, both with the purpose `workflow-hold`. The labels come first, so a refused comment cannot skip them |
 | file task | `needs_human` with the reason `the change touches workflow files, CADE never pushes them`, because a file task has no issue to comment on |
 
 The task waits in `awaiting_decision` and not in `needs_human`, because a `/retry` on `needs_human` would write the same
@@ -140,18 +140,18 @@ It holds the patches of every held change in one block inside `CommentText.Fence
 line is `Close this issue to drop the task. To make the change, commit it yourself.` No path stands outside the fence,
 because the patch holds the paths. The patch is cut to the room that is left, with the same halving as the gate comment.
 
-The patch is text that the agent wrote and it reaches an issue comment, so `PolicyGateStep` redacts the patch of each held
+The patch is text that the agent wrote and it reaches an issue comment, so `GatedStage` redacts the patch of each held
 change with the secrets of `ISecretStore` and the token patterns before it builds the comment. `WorkflowHoldComment.For`
-itself does not redact. The step loads the secrets once, redacts the patches with them and checks the comment with
-`CommentRules.Check`, as `PostCommentHandler` will. A refusal gives `WorkflowHoldComment.Withheld(<reason of the refusal>)`
+itself does not redact. The stage loads the secrets once, redacts the patches with them and checks the comment with
+`CommentChecks.Check`, as `PostCommentHandler` will. A refusal gives `WorkflowHoldComment.Withheld(<reason of the refusal>)`
 instead, and secrets that cannot be loaded give `WorkflowHoldComment.Withheld("the secrets could not be loaded")`. A withheld
 comment holds no patch, and no label of a secret check contains a needle of `SecretScanPolicy`, so the handler accepts it.
 
 ### Shadow decisions
 
-At the level `Ask` CADE only records what it would have proposed. `PolicyGateStep` sets `Attempt.Proposal` to a
+At the level `Ask` CADE only records what it would have proposed. `GatedStage` sets `Attempt.Proposal` to a
 `MergeProposal` with the category, the `MergeRecommendation` of the reviewer's verdict and the id of the review run.
-`ReviewingStep` keeps that run id on the attempt, so after a fix round the proposal names the last review.
+`ReviewingStage` keeps that run id on the attempt, so after a fix round the proposal names the last review.
 
 `ITaskQueue.DeliverAsync` writes the proposal in the transaction that moves the task from `gated` to `delivering` and
 writes the delivery actions, see [Task queue](task-queue.md#delivering). The `decisions` row has the action `merge`, the
@@ -172,7 +172,7 @@ category, proposal, review run and `proposed_at`, so the verdict is never compar
 [Database](database.md#decisions).
 
 A continuation after `/fix` writes no decision and sets no proposal, because a proposal made after the owner's request would
-not be independent of it. The first proposal stays, and the owner's verdict is read from it. The verdict is `merged_as_is`
+not be independent of it. The first proposal stays, and the owner's decision is read from it. The verdict is `merged_as_is`
 only when the merged head equals the last commit CADE pushed and no `fix` command was applied after the proposal and written before the merge. A merge
 after a `/fix` that was written before the merge is `merged_after_changes`, whatever the head is, see [Task queue](task-queue.md#dependencies-and-merges).
 A closed pull request is `closed` after a `/fix` as well. The gate still runs on a continuation, so a workflow change added by the agent is held. Only the agent's own changes are held, because CADE pushes nothing else, and a workflow file that the owner committed to the branch does not hold the pull request. It still counts for the category, so the pull request gets `workflows-or-ci`. `PolicyGate.Evaluate` takes the agent's changes as an optional last argument for this. The gate labels and the gate comment
@@ -187,7 +187,7 @@ set from the merge base, so a built-in rule such as deleted files also sees the 
 
 `AutonomyLevel` has `Ask`, `ActAndReport` and `Act`, and `AutonomyAction` has `Merge`. `IAutonomyPolicy.LevelFor` returns
 the level of an action in a category. `HarnessAutonomyPolicy` always returns `Ask`, see
-[Harness](harness.md#autonomy-levels). `PolicyGateStep` asks for the level of `Merge` in the category and writes it into
+[Harness](harness.md#autonomy-levels). `GatedStage` asks for the level of `Merge` in the category and writes it into
 the `Policy gate` note of the pull request body, which reads `<category>, no rule fired, level Ask` or
 `<category>, <n> rules fired, level Ask`. At `Ask` a category changes no action, so a never-alone category and a routine one
 end the same way, with a labelled pull request that the owner merges. Never-alone categories are recorded like any other

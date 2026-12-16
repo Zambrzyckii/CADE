@@ -9,7 +9,7 @@ commit plus the `.git` of the fresh clone, see [Checkouts](#checkouts) and [Cont
 orchestrator turns the files of the workspace into one commit in its own git directory and scans that commit. The run
 ends there. The push of the agent branch from that git directory and the pull request are outbox actions that the task
 pipeline writes, see [Task pipeline](task-pipeline.md). Nothing ever opens the `.git` that the agent
-can write. The mirror, the clone, the git directory and the archive of a workspace that is kept are in
+can write. The mirror, the clone, the git directory and the archive of a workspace are in
 `src/Cade.Adapters.Local/Workspaces/` behind the port `IWorkspaceStore`. The commit, the secret scan and the push are
 in `src/Cade.Adapters.Local/WorkspaceGit/` behind the port `IWorkspaceGit`. Reading the files and the changes of a commit is there too. The clone URL, the push target and the pull
 request are in `src/Cade.Adapters.GitHub/` behind the port `IRepositoryHost`.
@@ -22,7 +22,7 @@ flowchart LR
     M -->|file:// clone| W[Workspace]
     M -->|file:// fetch of the base branch| D[Orchestrator git directory]
     W -->|mounted at /workspace| S[Sandbox]
-    W -->|files only| O[GitWorkspaceGit]
+    W -->|files only| O[LibGit2WorkspaceGit]
     D --> O
     O -->|CommitChanges| C[One commit in the git directory]
     D -->|force push| R[Remote agent branch]
@@ -32,7 +32,7 @@ flowchart LR
 ### Mirror
 
 The sandbox never reaches GitHub, so the worker first keeps a local copy of the repository and
-clones every workspace from it. `RepositoryMirror.EnsureUpToDate(cloneUrl, repository, ct)` does this and returns the
+clones every workspace from it. `RepositoryMirror.Fetch(cloneUrl, repository, ct)` does this and returns the
 path of the mirror, `<DataRoot>/mirrors/<owner>/<name>.git`. `StorageLayout.MirrorFor(repository)` builds that path.
 
 - When the mirror does not exist, it is created with `Repository.Init(path, isBare: true)` and gets the remote
@@ -82,13 +82,13 @@ to exist, because the push runs from the outbox after the folder is gone. `GitWo
 or others hold any permission bit. The run output store and the run record store call it too, so a data root that
 was created without the workspace store still gets mode 0700.
 
-`Discard(workspace)` removes the directory with everything in it, and does nothing when the directory is gone. It leaves
+`DeleteWorkspace(workspace)` removes the directory with everything in it, and does nothing when the directory is gone. It leaves
 the git directory, which the push still needs. When it throws, `RunFinalizer` keeps the outcome, adds `could not delete
-the workspace: <message>` to the errors and calls `Retain` on that workspace, so the leftover directory is archived
-like any other workspace that is kept.
+the workspace: <message>` to the errors and calls `Archive` on that workspace, so the leftover directory is archived
+like any other archived workspace.
 
-`Release(workspace)` deletes the git directory of the workspace and does nothing when it is gone. `RunFinalizer` calls it
-for every outcome that has a workspace except `Committed`, after `Discard` or `Retain`. A committed run keeps its git
+`DeleteGitDirectory(workspace)` deletes the git directory of the workspace and does nothing when it is gone. `RunFinalizer` calls it
+for every outcome that has a workspace except `Committed`, after `DeleteWorkspace` or `Archive`. A committed run keeps its git
 directory for the push action. `OutboxDispatcher` releases it once the task is delivered, and `TaskPipeline` releases it
 when a committed attempt does not reach `delivering`, see [Task pipeline](task-pipeline.md#cleanup). When the finalizer's
 call throws, the outcome stays and the run adds `could not delete the git directory: <message>` to its errors.
@@ -109,7 +109,7 @@ already. Whatever the agent left in that folder and did not commit therefore can
    `InvalidOperationException`, so a commit that is not the tip of the branch is refused and leaves nothing behind.
 
 The result is a `Workspace` with the branch of `source` and `commit` as its `BaseCommit`. The checkout gets no git
-directory of its own, so `Release` on it does nothing and `Discard` deletes the folder and leaves the git directory of
+directory of its own, so `DeleteGitDirectory` on it does nothing and `DeleteWorkspace` deletes the folder and leaves the git directory of
 `source` alone. The clone does not call `OwnedGitDirectory` and does not touch the mirror, so
 `MirrorLockedWorkspaceStore` passes `CheckOutAsync` through without the repository lock.
 
@@ -133,18 +133,18 @@ uses this to add its own commit on top of the commit that was verified.
 The returned `Workspace` has `Start.Commit` as its `BaseCommit`. `CommitChanges` therefore folds the files of the
 workspace into a commit whose only parent is `Start.Commit`, whose parent chain reaches the base, and `PushBranchAsync`
 pushes all of it. Only the git directory of `Source` has to exist. Its workspace folder may be discarded first. The
-git directory of `Source` stays until `Release` is called on `Source`.
+git directory of `Source` stays until `DeleteGitDirectory` is called on `Source`.
 
 ### Archived workspaces
 
-`Retain(workspace)` is for a workspace that is kept for the owner. It writes the whole folder to
+`Archive(workspace)` is for a workspace that a run archives for the owner. It writes the whole folder to
 `<DataRoot>/kept/<runId>.tar` (`StorageLayout.ArchiveFor`) and deletes the folder. `RunFinalizer` calls it for every
-workspace it keeps, that is after `TimedOut`, `AgentFailed`, `OrchestratorError`, `SecretDetected` and `Cancelled`, and
+workspace it archives, that is after `TimedOut`, `AgentFailed`, `OrchestratorError`, `SecretDetected` and `Cancelled`, and
 for a workspace whose delete failed. A tar file runs no code, so the owner can list it with `tar -tf` without a git
 command ever reading the agent's `.git`. The archive holds the agent's `.git` as plain files, so extracting it and running
 git in the extracted folder would run whatever the agent wrote into `.git/config`. Never do that.
 
-`WorkspaceArchive.Retain` does the work and returns a `RetainedWorkspace`. Exactly one of its `Archive` and `Failure` is
+`WorkspaceArchiver.Archive` does the work and returns an `ArchiveResult`. Exactly one of its `Archive` and `Failure` is
 set.
 
 1. The folder must exist, otherwise `Failure` says so.
@@ -161,7 +161,7 @@ set.
 
 Two outputs changed with the archive. The record error `could not hide the workspace git directory: <message>` is gone
 and `could not archive the workspace: <message>` replaces it, and nothing prints the stderr warning that
-named a kept workspace with a `.git` entry any more. The error `could not delete the git directory: <message>` is new.
+named an archived workspace with a `.git` entry any more. The error `could not delete the git directory: <message>` is new.
 
 Any exception in these steps, except an entry that the tar writer refused before writing a byte, is caught and returned
 as `Failure`. The folder then stays where it was, and
@@ -203,7 +203,7 @@ library.
 2. The port hands out no repository. Every member of `IWorkspaceGit` takes the domain `Workspace` and returns a domain
    or application value.
 3. Inside the adapter, `WorkspaceCommitter`, `CommitSecretScanner`, `CommitComparer` and `BranchPusher` take an `OwnedGitDirectory` and
-   never a path or a `Repository`. Only `GitWorkspaceGit` calls `OpenWithWorkspace` and `OpenBare`, and each of its five
+   never a path or a `Repository`. Only `LibGit2WorkspaceGit` calls `OpenWithWorkspace` and `OpenBare`, and each of its five
    members opens its own and disposes it. `GitWorkspaceStore.CreateAsync` calls `Create` once per run.
 
 What remains is a rule. Nothing opens the agent's `.git`, and only `OwnedGitDirectory` constructs a `Repository` on an
@@ -228,7 +228,7 @@ scan to find `OwnedGitDirectory`, so a scan that sees nothing cannot pass.
 
 ### Commit
 
-`GitWorkspaceGit.CommitChanges(workspace, message, author, when)` turns the files of the workspace into one commit in the
+`LibGit2WorkspaceGit.CommitChanges(workspace, message, author, when)` turns the files of the workspace into one commit in the
 orchestrator's git directory and returns its `CommitId`. It runs after the sandbox container is removed
 (`SandboxSession` removes it in a `finally` block). `CommitChangesStep` calls `CommitChanges`, `ScanCommitStep` calls
 `FindSecret` with the needles from `SecretScanPolicy.NeedlesFor`, and `PushBranchHandler` calls `PushBranchAsync` with
@@ -271,7 +271,7 @@ of a run carries the owner's name.
 
 ### Secret scan
 
-`GitWorkspaceGit.FindSecret(workspace, commit, needles)` opens the git directory with `OwnedGitDirectory.OpenBare` and
+`LibGit2WorkspaceGit.FindSecret(workspace, commit, needles)` opens the git directory with `OwnedGitDirectory.OpenBare` and
 passes it to `CommitSecretScanner.Find`. The steps and the needles are in [Run records](run-records.md#secret-scan). The
 scanner compares the base tree with the tree of the commit through `repo.Diff.Compare<TreeChanges>`. It passes
 `SimilarityOptions.Renames` explicitly, because rename detection must not depend on any config. A token in the old path
@@ -310,12 +310,12 @@ merge base on a continuation, like `What changed`.
 and uses `ObjectDatabase.FindMergeBase`. It throws `InvalidOperationException` with `The branch <branch> has no merge
 base with <base>.` when the histories are unrelated. After the owner merged the base branch into the pull request
 branch, the merge base is the base branch commit that was merged. `IWorkspaceGit.IsAncestor(workspace, ancestor,
-descendant)` answers whether one commit lies in the history of another. The verifying step uses it to check that the
+descendant)` answers whether one commit lies in the history of another. The verifying stage uses it to check that the
 commit under test still holds `LastPushed`.
 
 ### Change sets
 
-`GitWorkspaceGit.Compare(workspace, from, to)` returns the changes between two commits as a `ChangeSet`, and
+`LibGit2WorkspaceGit.Compare(workspace, from, to)` returns the changes between two commits as a `ChangeSet`, and
 `ReadFile(workspace, commit, path)` returns one file of a commit. Both open the git directory with
 `OwnedGitDirectory.OpenBare` and hand it to `CommitComparer`, so only objects of the git directory are read. The agent's
 `.git` plays no part. The commits are not tied to `workspace.BaseCommit`, so a caller can compare any two commits that the
@@ -332,7 +332,7 @@ two trees with `SimilarityOptions.Renames` passed explicitly, so rename detectio
    same name.
 3. `Patch` is the unified diff of that one file, as libgit2 wrote it and uncut. `AddedLines` and `RemovedLines` are the
    lines that start with `+` and `-` after the first `@@` line, without that character and without the line break.
-   A binary file has `Binary` set, empty lists and a patch without hunks.
+   A binary file has `IsBinary` set, empty lists and a patch without hunks.
 4. `ChangeSet.Files` is in ordinal path order.
 
 `CommitComparer.ReadFile` looks up the commit and reads the entry at `path`. It returns `null` when there is no entry or
@@ -344,14 +344,14 @@ git directory. Otherwise it returns the content decoded as UTF-8.
 
 ### Push
 
-`GitWorkspaceGit.PushBranchAsync(workspace, commit, target, fastForwardOnly, ct)` publishes the agent branch from the
+`LibGit2WorkspaceGit.PushBranchAsync(workspace, commit, target, fastForwardOnly, ct)` publishes the agent branch from the
 orchestrator's git directory. `RemoteTarget` holds a `RemoteUrl` and optional `RemoteCredentials`, a user name and a `Secret`. The
 `ToString` of the credentials shows the key name and never the value. `PushBranchHandler` gets the target from
 `IRepositoryHost.PushTarget` and the commit from the payload of the action. `BranchPusher.Push(owned, workspace, commit, target, fastForwardOnly, ct)`
 does the work.
 
 1. `OwnedGitDirectory.OpenBare(workspace)` opens the git directory only. The workspace folder does not have to exist,
-   which lets the push run later, after `Discard`.
+   which lets the push run later, after `DeleteWorkspace`.
 2. `refs/heads/<branch>` in the git directory must point at `commit`. Otherwise the method throws
    `InvalidOperationException` and nothing leaves the host. The branch is an `AgentBranch`, so the type guarantees that
    it is `agent/` followed by a valid task id, and a refspec cannot be injected through it.
@@ -395,14 +395,14 @@ the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/
 |---|---|
 | `CloneUrl(repository)` | formats `GitHubOptions.CloneUrlTemplate` with `CultureInfo.InvariantCulture`, where `{0}` is `<owner>/<name>`, and returns a `RemoteUrl`. `CreateWorkspaceStep` puts it in the `WorkspaceRequest`, so the mirror fetches from it |
 | `PushTarget(repository, secrets)` | returns a `RemoteTarget` with the clone URL and a `RemoteCredentials`. The user name is the repository owner and the password is `secrets.Get(GitHubSecretKeys.Token)` |
-| `FindOpenPullRequestAsync(draft, secrets, ct)` | returns the open pull request with the head and the base of the draft as an `OpenPullRequest`, or `null` |
+| `FindOpenPullRequestAsync(draft, secrets, ct)` | returns the open pull request with the head and the base of the draft as an `ExistingPullRequest`, or `null` |
 | `CreatePullRequestAsync(draft, secrets, ct)` | creates the pull request and returns its `PullRequestRef` |
 | `UpdatePullRequestBodyAsync(repository, number, body, secrets, ct)` | replaces the body of the pull request |
-| `GetPullRequestStateAsync(repository, number, secrets, ct)` | reads the pull request by its number and returns a `PullRequestState`, see below |
+| `PullRequestSnapshotAsync(repository, number, secrets, ct)` | reads the pull request by its number and returns a `PullRequestSnapshot`, see below |
 
 `PullRequestDraft` in `src/Cade.Domain/Repositories/` carries the `RepositoryId`, the head `AgentBranch`, the base
 `BranchName`, the `TaskTitle` and the body. `PullRequestRef` is the number and the URL of a pull request, and
-`OpenPullRequest` is a `PullRequestRef` with the body that GitHub holds. The host reads the token from the `SecretSet`
+`ExistingPullRequest` is a `PullRequestRef` with the body that GitHub holds. The host reads the token from the `SecretSet`
 at each call. The text of a `RemoteTarget` shows the secret as `CADE_GITHUB_TOKEN(***)`.
 
 ### Pull request body
@@ -428,12 +428,12 @@ only then. A pull request against another base branch leaves the issue open.
 
 Text that CADE did not write cannot reach GitHub raw. Paths come from the agent, so they sit in a fence that is longer
 than any run of backticks in the list, and a path cannot mention a user, link or load an image. The rung summaries of
-the ladder can hold such paths too, and a table cell cannot hold a fence. A `StepNote` is quoted by default. The body
+the ladder can hold such paths too, and a table cell cannot hold a fence. A `StageNote` is quoted by default. The body
 writes its result as a code span through `CommentText.InlineCode`, after each `|` became `¦` (U+00A6) and each line
 break became a space. The pipe is replaced and not escaped, because GitHub splits a row on every unescaped `|` and a
 backslash in the text could pair with an added backslash and leave the pipe live. Only a note built through
-`StepNote.Trusted` is written as plain text, with `|` escaped as `\|`. `LadderNotes.For` builds the review note and the
-fix round note that way, `PolicyGateStep` builds the `Policy gate` note that way, and the rung notes are built with
+`StageNote.Trusted` is written as plain text, with `|` escaped as `\|`. `LadderNotes.For` builds the review note and the
+fix round note that way, `GatedStage` builds the `Policy gate` note that way, and the rung notes are built with
 the constructor, so they are quoted. The factory, the flag and the setter of `Result` are `internal`, so code outside `Cade.Application` can neither
 call `Trusted` nor carry the flag to new text with a `with` expression.
 
@@ -470,9 +470,9 @@ Each pull request call builds a new Octokit `GitHubClient` with the `cade` produ
 2. `CreatePullRequestAsync` calls `PullRequest.Create(owner, name, new NewPullRequest(title, head, base) { Body = body })`
    and returns the number and the `HtmlUrl` of the new pull request.
 3. `UpdatePullRequestBodyAsync` calls `PullRequest.Update(owner, name, number, new PullRequestUpdate { Body = body })`.
-4. `GetPullRequestStateAsync` calls `PullRequest.Get(owner, name, number)`. It returns `PullRequestStatus.Merged` with
+4. `PullRequestSnapshotAsync` calls `PullRequest.Get(owner, name, number)`. It returns `PullRequestState.Merged` with
    `MergedAt` when GitHub reports the pull request as merged, `Closed` with `ClosedAt` when its state is closed without
-   a merge, and `Open` with no time otherwise. The head is the commit id of `Head.Sha`. `PullRequestState.Labels` holds the
+   a merge, and `Open` with no time otherwise. The head is the commit id of `Head.Sha`. `PullRequestSnapshot.Labels` holds the
    names of `PullRequest.Labels`, the empty list when GitHub sends none. The merge observer calls it, see
    [Worker](worker.md#merge-observer).
 
@@ -518,9 +518,9 @@ Each member builds its client as the pull request members do. Every list reads e
 
 | Member | Octokit call | What it returns |
 |---|---|---|
-| `GetTokenUserAsync(secrets, ct)` | `User.Current()` | the `HostUser` that the token acts as |
+| `TokenUserAsync(secrets, ct)` | `User.Current()` | the `HostUser` that the token acts as |
 | `ListOpenIssuesAsync(repository, label, creator, secrets, ct)` | `Issue.GetAllForRepository(owner, name, request, options)` with state `Open`, the label, `Creator` set to the login of `creator`, sorted by creation time ascending | the issues, with `IsPullRequest` true for an item that holds a `pull_request` object, because the issues API also returns pull requests |
-| `GetIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)` | the issue, or `null` when GitHub answers 404 or 410 |
+| `FindIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)` | the issue, or `null` when GitHub answers 404 or 410 |
 | `ListCommentsAsync(repository, number, since, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, request, options)` with `Since` set | the comments ordered by creation time. `Since` filters on the update time, so an edited old comment comes back and the caller reads the creation time |
 | `FindCommentAsync(repository, number, marker, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, options)` | the id of the first comment of the token's own user whose body contains the marker, or `null`. The user id comes from `User.Current()` once per token, or again when two first lookups run at the same time, and is kept for the lifetime of the adapter, so a comment of another user with the marker never counts |
 | `CreateCommentAsync(repository, number, body, secrets, ct)` | `Issue.Comment.Create(owner, name, number, body)` | the id of the new comment |
@@ -528,7 +528,7 @@ Each member builds its client as the pull request members do. Every list reads e
 | `RemoveLabelAsync(repository, number, label, secrets, ct)` | `Issue.Labels.RemoveFromIssue(owner, name, number, label)` | nothing |
 | `FindOpenPullRequestNumberAsync(repository, head, secrets, ct)` | `PullRequest.GetAllForRepository(owner, name, request)` with state `Open` and the head `<owner>:<head>` | the number of the first pull request, or `null` |
 
-A 404 is mapped in two places only, and `GetIssueAsync` also maps a 410, which GitHub answers for a deleted issue and for which Octokit has no exception type of its own. `GetIssueAsync` returns `null` for both, and `RemoveLabelAsync` treats a 404 as success,
+A 404 is mapped in two places only, and `FindIssueAsync` also maps a 410, which GitHub answers for a deleted issue and for which Octokit has no exception type of its own. `FindIssueAsync` returns `null` for both, and `RemoveLabelAsync` treats a 404 as success,
 because a label that is not on the issue is already removed. Every other `ApiException` escapes, so the caller logs it and
 tries again on its next pass.
 
@@ -571,7 +571,7 @@ and forces the branch again.
 | The base commit holds a gitlink or a path with a `.git` segment | `CommitChanges` throws `InvalidOperationException` before it writes the tree |
 | `user.name` or `user.email` is not set | `GitConfigCommitAuthor.Read` throws `InvalidInputException` when `RunPreparation` reads the author, so the attempt fails before any container, run id or record exists and the task is queued again |
 | `PushBranchAsync` gets a commit that the branch of the git directory does not point at | it throws `InvalidOperationException` and pushes nothing |
-| A workspace location is not a direct child of `<DataRoot>/workspaces/` | `GitDirFor` and `ArchiveFor` throw `UntrustedWorkspaceException`, so a commit, scan, push, `Release` or archive never touches another folder |
+| A workspace location is not a direct child of `<DataRoot>/workspaces/` | `GitDirFor` and `ArchiveFor` throw `UntrustedWorkspaceException`, so a commit, scan, push, `DeleteGitDirectory` or archive never touches another folder |
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `PushBranchAsync` throws `PushRejectedException` naming the reference and the message |
 | A fast-forward push meets a remote branch that gained a commit after the workspace was made | `PushBranchAsync` throws `PushRejectedException` with `The remote refused a push of <branch> that is not a fast-forward.` and the remote branch is unchanged. A fast-forward push that the remote refuses for another reason keeps the remote's message. `PushBranchHandler` turns it into `OutboxRefusedException`, so the action fails at once and the task goes to `needs_human` |
 | `/fix` runs on a pull request whose branch is gone from the mirror | `CreateAsync` throws `InvalidInputException` `The branch <branch> does not exist on the remote.` and the task goes to `needs_human` with that text |
@@ -583,9 +583,9 @@ and forces the branch again.
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the git directory and sets the remote URL itself |
 | The token is cancelled during the mirror fetch or the clone | The transfer stops and an `OperationCanceledException` reaches `RunService`, which ends the run with `Cancelled`, see [Cancellation](#cancellation) |
 | The token is cancelled during the push | The transfer stops, the dispatcher rethrows and the action stays `pending` with no attempt counted, see [Outbox](outbox.md#retries-and-failure) |
-| A run keeps its workspace | the folder is archived to `<DataRoot>/kept/<runId>.tar` and deleted. Listing the tar is safe. Extracting it and running git in the result would run whatever the agent wrote into `.git/config`, so never do that |
-| The delete of a finished run's workspace fails | the outcome stays, `error` of `record.json` starts with `could not delete the workspace: <message>`, and `Retain` archives the leftover workspace |
-| The archive fails | `Retain` returns the message in `Failure`, the folder stays where it was, the outcome is unchanged and `error` of `record.json` names `could not archive the workspace: <message>` (after an earlier message, if there is one) |
+| A run archives its workspace | the folder is archived to `<DataRoot>/kept/<runId>.tar` and deleted. Listing the tar is safe. Extracting it and running git in the result would run whatever the agent wrote into `.git/config`, so never do that |
+| The delete of a finished run's workspace fails | the outcome stays, `error` of `record.json` starts with `could not delete the workspace: <message>`, and `Archive` archives the leftover workspace |
+| The archive fails | `Archive` returns the message in `Failure`, the folder stays where it was, the outcome is unchanged and `error` of `record.json` names `could not archive the workspace: <message>` (after an earlier message, if there is one) |
 | The delete of the git directory fails | the outcome is unchanged and `error` of `record.json` names `could not delete the git directory: <message>` |
 | The data root is wider than mode 0700 | `StorageLayout.EnsureDataRoot` sets it to 0700 before the stores write under it |
 
@@ -624,7 +624,7 @@ the "everything else" category of [Testing](testing.md).
 | `FindSecret_finds_a_token_in_the_old_path_of_a_renamed_file` | a token in the old path of a renamed file is found without any config |
 | `Compare_lists_every_kind_of_change` | an added, a modified, a deleted and a renamed file give four entries in path order, and the rename has its old path |
 | `Lines_are_the_added_and_removed_lines` | `one`, `two` to `one`, `three` gives the added line `three` and the removed line `two` |
-| `Binary_file_has_no_lines` | a file with a NUL byte has `Binary` set and empty line lists |
+| `Binary_file_has_no_lines` | a file with a NUL byte has `IsBinary` set and empty line lists |
 | `Compare_spans_several_commits` | two commits after the base give the files of both |
 | `Each_file_carries_its_own_patch` | the patch of one file holds its own added line and no line of another file |
 | `Agent_config_does_not_change_the_comparison` | `diff.renames` set to false in the agent's `.git/config` still gives a rename |
@@ -634,7 +634,7 @@ the "everything else" category of [Testing](testing.md).
 | `Push_sends_the_expected_commit` | the remote branch equals the commit |
 | `Push_refuses_a_branch_that_is_not_at_the_expected_commit` | a push of another commit throws `InvalidOperationException` and the remote stays empty |
 | `Push_twice_from_the_same_git_directory_succeeds` | a second push of the same commit leaves the remote branch at that commit |
-| `Push_works_after_the_workspace_folder_is_deleted` | after `Discard`, the push still publishes the commit |
+| `Push_works_after_the_workspace_folder_is_deleted` | after `DeleteWorkspace`, the push still publishes the commit |
 | `Rejected_push_throws` | a `refs/heads/agent/t1.lock` file in the remote makes the push throw `PushRejectedException` |
 | `Agent_git_config_does_not_redirect_the_push` | an `insteadOf` entry in the agent's config does not move the push to the decoy repository |
 | `Cancelled_token_pushes_nothing` | a push with a cancelled token throws `OperationCanceledException` and the remote has no agent branch |
@@ -674,9 +674,9 @@ the "everything else" category of [Testing](testing.md).
 | `Archive_leaves_out_a_unix_socket_and_still_removes_the_folder` | a bound Unix socket is not in the tar, `Failure` is `null` and the folder is gone |
 | `Archive_that_fails_in_the_middle_of_an_entry_reports_a_failure_and_keeps_the_folder` | a write error after some bytes of a large file gives a `Failure`, leaves the folder and leaves no `.tar` |
 | `Sweep_of_an_empty_data_root_reports_nothing` | the report is zero, zero and no failures |
-| `Git_directory_of_a_location_outside_the_workspaces_is_refused` | `UntrustedWorkspaceException` from `Release` and `GitDirFor` |
-| `Discard_deletes_the_workspace_directory` | `Discard` removes the directory |
-| `Git_directories_and_archives_live_under_the_data_root` | `GitDirs`, `Kept` and `GitDirFor` of `StorageLayout` |
+| `Git_directory_of_a_location_outside_the_workspaces_is_refused` | `UntrustedWorkspaceException` from `DeleteGitDirectory` and `GitDirFor` |
+| `Discard_deletes_the_workspace_directory` | `DeleteWorkspace` removes the directory |
+| `Git_directories_and_archives_live_under_the_data_root` | `GitDirs`, `Archives` and `GitDirFor` of `StorageLayout` |
 | `Git_directory_of_a_location_that_is_not_a_workspace_folder_is_refused` | a sibling, a nested folder, a `..` path and the workspaces folder itself are refused |
 | `Data_root_is_created_with_mode_700`, `Existing_wider_data_root_is_set_to_700`, `Narrower_data_root_is_left_alone` | `EnsureDataRoot` and the modes |
 | `Branches_whose_name_is_not_a_task_id_are_rejected` | `agent/x:refs/heads/main`, `agent/../main` and `agent/Upper` are refused by `AgentBranch.Parse` |
@@ -714,7 +714,7 @@ fake token `test-github-token` and the repository `test/sample`.
 | `Labels_are_added_in_one_request` | one `POST` with both label names |
 | `Removing_a_label_that_is_not_there_succeeds` | a 404 on the `DELETE` throws nothing |
 | `Open_pull_request_is_found_by_head` | the query holds `head=test:agent/t1`, `state=open` and `per_page=100`, and the number of the first result comes back |
-| `Pull_request_state_carries_its_labels` | `GET /repos/test/sample/pulls/9` with two labels gives both names in `PullRequestState.Labels` |
+| `Pull_request_state_carries_its_labels` | `GET /repos/test/sample/pulls/9` with two labels gives both names in `PullRequestSnapshot.Labels` |
 | `Pull_request_state_without_labels_has_none` | a pull request answer without a `labels` key gives an empty list |
 | `Other_errors_escape` | a 500 on the list throws an `ApiException` |
 

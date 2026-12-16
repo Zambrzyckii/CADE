@@ -23,7 +23,7 @@ public interface IHarness
 
     string ReadReviewSkill(RepositoryId repository);
 
-    ProjectVerification ReadVerification(RepositoryId repository);
+    VerificationRules ReadVerification(RepositoryId repository);
 
     IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository);
 

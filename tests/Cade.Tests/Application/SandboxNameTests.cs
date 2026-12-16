@@ -15,7 +15,7 @@ public sealed class SandboxNameTests
 
         Assert.Equal("cade-run-t1-20261210080910", name.Value);
         Assert.Equal("cade-run-t1-20261210080910", name.ToString());
-        Assert.StartsWith(SandboxName.Prefix, name.Value, StringComparison.Ordinal);
+        Assert.StartsWith(RunResources.Prefix, name.Value, StringComparison.Ordinal);
     }
 
     [Fact]

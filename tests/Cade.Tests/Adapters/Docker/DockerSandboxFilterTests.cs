@@ -10,7 +10,7 @@ public sealed class DockerSandboxFilterTests
         var filters = DockerSandboxRuntime.ContainerFilters();
 
         Assert.Equal(
-            [["cade.role=sandbox"], ["cade.role=verifier"], ["cade.role=sidecar"]],
+            [["cade.role=agent"], ["cade.role=verifier"], ["cade.role=sidecar"], ["cade.role=sandbox"]],
             filters.Select(filter =>
             {
                 var label = Assert.Single(filter);

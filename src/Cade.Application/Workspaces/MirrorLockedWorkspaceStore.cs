@@ -20,11 +20,11 @@ public sealed class MirrorLockedWorkspaceStore(IWorkspaceStore inner, IRepositor
     public Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct) =>
         inner.CheckOutAsync(source, commit, run, ct);
 
-    public RetainedWorkspace Retain(Workspace workspace) => inner.Retain(workspace);
+    public ArchiveResult Archive(Workspace workspace) => inner.Archive(workspace);
 
-    public void Discard(Workspace workspace) => inner.Discard(workspace);
+    public void DeleteWorkspace(Workspace workspace) => inner.DeleteWorkspace(workspace);
 
-    public void Release(Workspace workspace) => inner.Release(workspace);
+    public void DeleteGitDirectory(Workspace workspace) => inner.DeleteGitDirectory(workspace);
 
     public SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep) => inner.Sweep(keep);
 }

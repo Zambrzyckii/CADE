@@ -9,7 +9,7 @@ public sealed class RunReviewerStep(AgentRunner agents, IOptions<ReviewOptions> 
 {
     public const string NoVerdict = "the reviewer returned no verdict";
 
-    public async Task<StepResult> ExecuteAsync(RunContext context, CancellationToken ct)
+    public async Task<StepResult> RunAsync(RunContext context, CancellationToken ct)
     {
         var (run, prepared) = (context.Run, context.Prepared);
         var agent = await agents.RunAsync(
@@ -17,15 +17,15 @@ public sealed class RunReviewerStep(AgentRunner agents, IOptions<ReviewOptions> 
                 run.Id,
                 prepared.Prompt,
                 null,
-                prepared.HarnessLocation,
+                prepared.Harness,
                 prepared.Secrets,
                 prepared.Image.Reference,
                 review.Value.ToProfile(),
-                prepared.Verification.Project,
+                prepared.VerificationRules.Project,
                 [],
                 null),
             ct);
-        run.RecordAgent(agent);
+        run.RecordTelemetry(agent);
 
         if (agent.Termination == Termination.TimedOut)
         {

@@ -15,13 +15,13 @@ public sealed class RunEnvironment(ISandboxRuntime runtime, ILogger<RunEnvironme
 
     internal TimeSpan ReadyTimeout { get; init; } = SidecarReadyTimeout;
 
-    public async Task<OpenRunEnvironment> OpenAsync(RunId run, IReadOnlyList<SidecarDefinition> sidecars, CancellationToken ct)
+    public async Task<ActiveRunEnvironment> OpenAsync(RunId run, IReadOnlyList<SidecarDefinition> sidecars, CancellationToken ct)
     {
         var network = RunNetworkName.For(run);
         var started = new List<SandboxName>();
         var variables = new Dictionary<string, string>();
         await runtime.CreateNetworkAsync(network, ct);
-        var environment = new OpenRunEnvironment(runtime, logger, network, started, variables);
+        var environment = new ActiveRunEnvironment(runtime, logger, network, started, variables);
         try
         {
             foreach (var sidecar in sidecars)

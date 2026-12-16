@@ -44,9 +44,9 @@ public sealed class PolicyGateTests
         var gate = Evaluate(Change("src/Rooms/RoomService.cs"));
 
         Assert.Equal("code", gate.Category);
-        Assert.True(gate.Routine);
+        Assert.True(gate.IsRoutine);
         Assert.Empty(gate.Fired);
-        Assert.False(gate.Holds);
+        Assert.False(gate.HoldsWorkflows);
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class PolicyGateTests
         var gate = Evaluate(Change("docs/x.md"), Change("src/Auth/Login.cs"));
 
         Assert.Equal(NeverAloneCategory.AuthOrSecrets, gate.Category);
-        Assert.False(gate.Routine);
+        Assert.False(gate.IsRoutine);
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class PolicyGateTests
     {
         var gate = Evaluate(Change(".github/workflows/ci.yml", ChangeKind.Added), Change("src/a.cs"));
 
-        Assert.True(gate.Holds);
+        Assert.True(gate.HoldsWorkflows);
         Assert.Equal(NeverAloneCategory.WorkflowsOrCi, gate.Category);
         Assert.Equal([".github/workflows/ci.yml"], gate.HeldWorkflows.Select(change => change.Path));
         Assert.Equal("workflow files changed: .github/workflows/ci.yml", gate.Fired[0].Detail);
@@ -138,7 +138,7 @@ public sealed class PolicyGateTests
     {
         var gate = Evaluate(Change(".GitHub/Workflows/x.yml", ChangeKind.Added));
 
-        Assert.True(gate.Holds);
+        Assert.True(gate.HoldsWorkflows);
         Assert.Equal(NeverAloneCategory.WorkflowsOrCi, gate.Category);
     }
 
@@ -147,7 +147,7 @@ public sealed class PolicyGateTests
     {
         var gate = Evaluate(Change(".github/workflows", ChangeKind.Added));
 
-        Assert.True(gate.Holds);
+        Assert.True(gate.HoldsWorkflows);
         Assert.Equal(NeverAloneCategory.WorkflowsOrCi, gate.Category);
         Assert.Equal([".github/workflows"], gate.HeldWorkflows.Select(change => change.Path));
     }
@@ -157,7 +157,7 @@ public sealed class PolicyGateTests
     {
         var gate = Evaluate(Change(".github", ChangeKind.Added));
 
-        Assert.True(gate.Holds);
+        Assert.True(gate.HoldsWorkflows);
         Assert.Equal(NeverAloneCategory.WorkflowsOrCi, gate.Category);
         Assert.Equal([".github"], gate.HeldWorkflows.Select(change => change.Path));
     }
@@ -167,7 +167,7 @@ public sealed class PolicyGateTests
     {
         var gate = Evaluate(Change(".GitHub/Workflows", ChangeKind.Added));
 
-        Assert.True(gate.Holds);
+        Assert.True(gate.HoldsWorkflows);
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed class PolicyGateTests
     {
         var gate = Evaluate(Change("docs/github", ChangeKind.Renamed, oldPath: ".github"));
 
-        Assert.True(gate.Holds);
+        Assert.True(gate.HoldsWorkflows);
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed class PolicyGateTests
     {
         var gate = Evaluate(Change(".github/dependabot.yml"));
 
-        Assert.False(gate.Holds);
+        Assert.False(gate.HoldsWorkflows);
         Assert.Equal(NeverAloneCategory.WorkflowsOrCi, gate.Category);
         Assert.Equal("paths match .github/**: .github/dependabot.yml", Assert.Single(gate.Fired).Detail);
     }
@@ -243,7 +243,7 @@ public sealed class PolicyGateTests
             SampleRun.Task(), [], new ChangeSet([owner, agent]), Passed, Claushh, [], new ChangeSet([agent]));
 
         Assert.Equal(NeverAloneCategory.WorkflowsOrCi, gate.Category);
-        Assert.False(gate.Holds);
+        Assert.False(gate.HoldsWorkflows);
         Assert.Empty(gate.HeldWorkflows);
     }
 
@@ -255,7 +255,7 @@ public sealed class PolicyGateTests
         var gate = PolicyGate.Evaluate(
             SampleRun.Task(), [], new ChangeSet([Change("src/a.cs"), agent]), Passed, Claushh, [], new ChangeSet([agent]));
 
-        Assert.True(gate.Holds);
+        Assert.True(gate.HoldsWorkflows);
         Assert.Equal([agent.Path], gate.HeldWorkflows.Select(change => change.Path));
     }
 }

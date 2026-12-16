@@ -87,7 +87,7 @@ public sealed class IssueActionHandlerTests
             () => _comments.ExecuteAsync(
                 Comment(IssueTarget.Issue(4), $"agent says {OutboxMarker.ForKey("task/2/attempt/1/post_comment/gate")}"), Secrets, Ct));
 
-        Assert.Equal("Comment held back, it contains a CADE marker.", refused.Message);
+        Assert.Equal("Comment refused, it contains a CADE marker.", refused.Message);
         Assert.Empty(_host.Comments(4));
     }
 
@@ -132,7 +132,7 @@ public sealed class IssueActionHandlerTests
         var refused = await Assert.ThrowsAsync<OutboxRefusedException>(
             () => _comments.ExecuteAsync(Comment(IssueTarget.Issue(4), "key sk-ant-abc"), Secrets, Ct));
 
-        Assert.Equal($"Comment held back, it contains {SecretScanPolicy.AnthropicKeyLabel}.", refused.Message);
+        Assert.Equal($"Comment refused, it contains {SecretScanPolicy.AnthropicKeyLabel}.", refused.Message);
         Assert.Empty(_host.Comments(4));
     }
 
@@ -144,7 +144,7 @@ public sealed class IssueActionHandlerTests
         var refused = await Assert.ThrowsAsync<OutboxRefusedException>(
             () => _comments.ExecuteAsync(Comment(IssueTarget.Issue(4), body), Secrets, Ct));
 
-        Assert.Equal($"Comment held back, it has {CommentText.MaxBytes + 1} bytes.", refused.Message);
+        Assert.Equal($"Comment refused, it has {CommentText.MaxBytes + 1} bytes.", refused.Message);
         Assert.Empty(_host.Comments(4));
     }
 
@@ -173,7 +173,7 @@ public sealed class IssueActionHandlerTests
         var removed = await Assert.ThrowsAsync<OutboxRefusedException>(
             () => _remove.ExecuteAsync(Labels(OutboxActionType.RemoveLabels, IssueTarget.Issue(4), AgentLabels.Start), Secrets, Ct));
 
-        Assert.Equal("The factory never adds or removes the label 'agent'.", added.Message);
+        Assert.Equal("CADE never adds or removes the label 'agent'.", added.Message);
         Assert.Equal(added.Message, removed.Message);
         Assert.Equal([AgentLabels.Routine], _host.LabelsOf(4));
     }

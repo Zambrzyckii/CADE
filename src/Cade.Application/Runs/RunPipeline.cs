@@ -16,7 +16,7 @@ public sealed class RunPipeline(IEnumerable<RunStepList> lists, ILogger<RunPipel
             ct.ThrowIfCancellationRequested();
             var name = step.GetType().Name;
             Log.StepStarted(logger, name);
-            var result = await step.ExecuteAsync(context, ct);
+            var result = await step.RunAsync(context, ct);
             if (logger.IsEnabled(LogLevel.Information))
             {
                 var finished = result.Outcome?.ToString() ?? "continue";

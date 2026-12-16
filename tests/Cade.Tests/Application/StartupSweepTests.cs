@@ -98,7 +98,7 @@ public sealed class StartupSweepTests : IAsyncLifetime
         var report = await SweepWith(new SpyRuntime()).RunAsync(Ct);
 
         Assert.Equal(1, report.WorkspacesArchived);
-        Assert.True(File.Exists(Path.Combine(_layout.Kept, "r1.tar")));
+        Assert.True(File.Exists(Path.Combine(_layout.Archives, "r1.tar")));
         Assert.False(Directory.Exists(Workspace("r1")));
     }
 

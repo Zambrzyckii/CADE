@@ -20,8 +20,8 @@ public sealed class VerifierRunner(
 
     public async Task<VerifierRun> RunAsync(VerifierRunRequest request, CancellationToken ct)
     {
-        var run = RunId.ForVerifier(request.Task.Id, clock.GetUtcNow(), request.Sequence);
-        var checkout = await workspaces.CheckOutAsync(request.Head, request.Commit, run, ct);
+        var run = RunId.ForVerifier(request.Spec.Id, clock.GetUtcNow(), request.Sequence);
+        var checkout = await workspaces.CheckOutAsync(request.Source, request.Commit, run, ct);
         try
         {
             await using var environment = await environments.OpenAsync(run, request.Sidecars, ct);
@@ -46,8 +46,8 @@ public sealed class VerifierRunner(
         }
     }
 
-    private static IEnumerable<(CheckCommand Check, CheckRung Rung)> ChecksOf(ProjectVerification project) =>
-        project.Verifiers.Select(check => (check, CheckRung.Verifiers))
+    private static IEnumerable<(CheckCommand Check, CheckRung Rung)> ChecksOf(VerificationRules project) =>
+        project.Checks.Select(check => (check, CheckRung.Checks))
             .Concat(project.Architecture.Select(check => (check, CheckRung.Architecture)));
 
     private async Task<CheckResult> RunCheckAsync(
@@ -88,7 +88,7 @@ public sealed class VerifierRunner(
     {
         try
         {
-            workspaces.Discard(checkout);
+            workspaces.DeleteWorkspace(checkout);
         }
         catch (Exception exception)
         {

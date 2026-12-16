@@ -146,6 +146,20 @@ public sealed class CommandLineTests : IDisposable
     }
 
     [Fact]
+    public async Task Retired_reaper_key_exits_3_and_names_the_poll_key()
+    {
+        _fixture.Set("Cade:Queue:ReaperSeconds", 30);
+
+        var result = await _fixture.RunAsync(_fixture.ValidArguments);
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Equal(
+            "configuration key 'Cade:Queue:ReaperSeconds' was renamed to 'Cade:Queue:ReaperPollSeconds', set Cade__Queue__ReaperPollSeconds instead."
+            + Environment.NewLine,
+            result.Error);
+    }
+
+    [Fact]
     public async Task Retired_network_key_is_reported()
     {
         _fixture.Set("Cade:Docker:Network", "cade-sandbox");
@@ -273,7 +287,7 @@ public sealed class CommandLineTests : IDisposable
                 services =>
                 {
                     services.RemoveAll<ITaskQueue>().AddSingleton<ITaskQueue>(queue);
-                    services.RemoveAll<ITaskStep>().AddSingleton<ITaskStep>(new EndingStep());
+                    services.RemoveAll<ITaskStage>().AddSingleton<ITaskStage>(new EndingStep());
                 }))
             {
                 using var stopping = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -298,12 +312,12 @@ public sealed class CommandLineTests : IDisposable
         Assert.Equal("=> Run scope-task-1 task scope-task", lines[lines.IndexOf("Attempt ended in the run scope") - 1]);
     }
 
-    private sealed class EndingStep : ITaskStep
+    private sealed class EndingStep : ITaskStage
     {
-        public TaskState Handles => TaskState.Running;
+        public TaskState State => TaskState.Running;
 
-        public Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct) =>
-            Task.FromResult(TaskStepResult.To(TaskState.NeedsHuman, "scope test"));
+        public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct) =>
+            Task.FromResult(StageResult.To(TaskState.NeedsHuman, "scope test"));
     }
 
     [Fact]

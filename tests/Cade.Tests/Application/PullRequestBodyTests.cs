@@ -61,7 +61,7 @@ public sealed class PullRequestBodyTests
     [Fact]
     public void Body_lists_step_notes_after_the_record()
     {
-        var notes = new[] { StepNote.Trusted("Verification", "not run in this version"), StepNote.Trusted("Review", "not run in this version") };
+        var notes = new[] { StageNote.Trusted("Verification", "not run in this version"), StageNote.Trusted("Review", "not run in this version") };
 
         var body = PullRequestBody.Build(Task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
 
@@ -74,7 +74,7 @@ public sealed class PullRequestBodyTests
     [Fact]
     public void Note_with_a_pipe_cannot_break_the_table()
     {
-        var notes = new[] { StepNote.Trusted("Size limit", "a | b\nc") };
+        var notes = new[] { StageNote.Trusted("Size limit", "a | b\nc") };
 
         var body = PullRequestBody.Build(Task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
 
@@ -87,7 +87,7 @@ public sealed class PullRequestBodyTests
     private static readonly TaskSpec IssueTask = TaskSpec.Parse(
         TaskId.Parse("sample-issue-12"), "# Fix the login page\n\n## Goal\nDo it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "issue");
 
-    private static string BuildIssue(int? issue, ChangeSet? changes, params StepNote[] notes) =>
+    private static string BuildIssue(int? issue, ChangeSet? changes, params StageNote[] notes) =>
         PullRequestBody.Build(issue is null ? Task : IssueTask, issue, changes, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
 
     private static FileChange Change(string path, ChangeKind kind = ChangeKind.Modified, string? oldPath = null, bool binary = false) =>
@@ -197,7 +197,7 @@ public sealed class PullRequestBodyTests
     [Fact]
     public void Rung_summary_in_the_evidence_cannot_mention()
     {
-        var note = new StepNote("Specification gate", $"@someone saw {Image}");
+        var note = new StageNote("Specification gate", $"@someone saw {Image}");
 
         var row = EvidenceRow(BuildIssue(null, null, note), "Specification gate");
 
@@ -210,7 +210,7 @@ public sealed class PullRequestBodyTests
         var cells = "| Field | Value |".Split('|').Length;
         foreach (var summary in new[] { $"a|{Image}\n", $"a\\|{Image}\r\nb" })
         {
-            var note = new StepNote("Verification", summary);
+            var note = new StageNote("Verification", summary);
 
             var row = EvidenceRow(BuildIssue(null, null, note), "Verification");
 
@@ -243,7 +243,7 @@ public sealed class PullRequestBodyTests
     [Fact]
     public void Plain_step_note_renders_quoted()
     {
-        var body = BuildIssue(null, null, new StepNote("Check", $"@someone {Image}"));
+        var body = BuildIssue(null, null, new StageNote("Check", $"@someone {Image}"));
 
         Assert.Equal($"| Check | `@someone {Image}` |", EvidenceRow(body, "Check"));
     }
@@ -251,7 +251,7 @@ public sealed class PullRequestBodyTests
     [Fact]
     public void Trusted_step_note_renders_plain()
     {
-        var body = BuildIssue(null, null, StepNote.Trusted("Review", "approved, merge as is"));
+        var body = BuildIssue(null, null, StageNote.Trusted("Review", "approved, merge as is"));
 
         Assert.Equal("| Review | approved, merge as is |", EvidenceRow(body, "Review"));
     }
@@ -264,7 +264,7 @@ public sealed class PullRequestBodyTests
         var files = Enumerable.Range(0, 3_000).Select(i => Change($"src/generated/file-{i:D5}.cs")).ToList();
 
         var body = PullRequestBody.Build(
-            task, null, new ChangeSet(files), SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), [StepNote.Trusted("Fix rounds", "0")]);
+            task, null, new ChangeSet(files), SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), [StageNote.Trusted("Fix rounds", "0")]);
 
         var size = Encoding.UTF8.GetByteCount(text.Trim());
         Assert.True(size > 100_000);
@@ -287,7 +287,7 @@ public sealed class PullRequestBodyTests
     {
         TaskSpec Spec(string body) => new(TaskId.Parse("room"), TaskTitle.Parse("A room task"), body, TaskKind.Chore, null, []);
         string Build(string body) => PullRequestBody.Build(
-            Spec(body), null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), [StepNote.Trusted("Fix rounds", "0")]);
+            Spec(body), null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), [StageNote.Trusted("Fix rounds", "0")]);
         var room = 60_000 - (Encoding.UTF8.GetByteCount(Build("x")) - 1);
 
         var fits = Build(new string('a', room));
@@ -318,8 +318,8 @@ public sealed class PullRequestBodyTests
         var files = Enumerable.Range(0, 3_000).Select(i => Change($"src/generated/file-{i:D5}.cs")).ToList();
         var notes = new[]
         {
-            new StepNote("Verification", new string('x', 100_000)),
-            new StepNote("Integrity", string.Concat(Enumerable.Repeat("`|\n", 40_000))),
+            new StageNote("Verification", new string('x', 100_000)),
+            new StageNote("Integrity", string.Concat(Enumerable.Repeat("`|\n", 40_000))),
         };
 
         var body = PullRequestBody.Build(
@@ -348,17 +348,17 @@ public sealed class PullRequestBodyTests
     [Fact]
     public void Step_note_cannot_be_trusted_from_outside_the_assembly()
     {
-        var trusted = typeof(StepNote).GetMethod(
+        var trusted = typeof(StageNote).GetMethod(
             "Trusted", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
         Assert.False(trusted!.IsPublic);
-        Assert.False(typeof(StepNote).GetProperty(nameof(StepNote.Result))!.SetMethod!.IsPublic);
+        Assert.False(typeof(StageNote).GetProperty(nameof(StageNote.Result))!.SetMethod!.IsPublic);
     }
 
     [Fact]
     public void Every_table_cell_is_cut_to_a_bounded_size()
     {
         var provenance = SampleRun.Provenance() with { Model = new string('m', 100_000) };
-        var notes = new[] { StepNote.Trusted(new string('s', 5_000), new string('r', 100_000)) };
+        var notes = new[] { StageNote.Trusted(new string('s', 5_000), new string('r', 100_000)) };
 
         var body = PullRequestBody.Build(Task, null, null, SampleRun.Identity(), provenance, SampleRun.Agent(), notes);
 

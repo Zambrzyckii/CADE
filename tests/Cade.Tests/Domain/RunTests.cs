@@ -26,7 +26,7 @@ public sealed class RunTests
         Action record = fact switch
         {
             "workspace" => () => run.AttachWorkspace(SampleRun.Workspace()),
-            "agent" => () => run.RecordAgent(SampleRun.Agent()),
+            "agent" => () => run.RecordTelemetry(SampleRun.Agent()),
             "commit" => () => run.RecordCommit(CommitId.Parse(SampleRun.BaseCommit)),
             _ => throw new ArgumentOutOfRangeException(nameof(fact)),
         };
@@ -66,7 +66,7 @@ public sealed class RunTests
 
         Assert.Equal(CommitId.Parse(SampleRun.BaseCommit), run.Identity.BaseCommit);
         Assert.Equal(run.Id, run.Identity.Run);
-        Assert.Equal(run.Task.Id, run.Identity.Task);
+        Assert.Equal(run.Spec.Id, run.Identity.Task);
         Assert.Equal(run.Repository, run.Identity.Repository);
         Assert.Equal(run.BaseBranch, run.Identity.BaseBranch);
     }

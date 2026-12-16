@@ -8,9 +8,9 @@ using Microsoft.Extensions.Logging;
 namespace Cade.Application.Tasks;
 
 public sealed class TaskPipeline(
-    ITaskQueue queue, IEnumerable<ITaskStep> steps, IWorkspaceStore workspaces, ISecretStore secrets, ILogger<TaskPipeline> logger)
+    ITaskQueue queue, IEnumerable<ITaskStage> stages, IWorkspaceStore workspaces, ISecretStore secrets, ILogger<TaskPipeline> logger)
 {
-    private readonly Dictionary<TaskState, ITaskStep> _steps = steps.ToDictionary(step => step.Handles);
+    private readonly Dictionary<TaskState, ITaskStage> _stages = stages.ToDictionary(step => step.State);
 
     // Runs the attempt until the task leaves the leased states. Returns the state the task was left in, or null when the
     // lease was lost. Every write to the queue uses CancellationToken.None, because a cancelled attempt must still be
@@ -24,10 +24,10 @@ public sealed class TaskPipeline(
         {
             while (state.IsLeased)
             {
-                var step = _steps.GetValueOrDefault(state)
-                    ?? throw new InvalidOperationException($"No task step is registered for state {state}.");
+                var step = _stages.GetValueOrDefault(state)
+                    ?? throw new InvalidOperationException($"No task stage is registered for state {state}.");
                 var result = await step.RunAsync(attempt, ct);
-                if (result == TaskStepResult.Cancelled && ct.IsCancellationRequested)
+                if (result == StageResult.Cancelled && ct.IsCancellationRequested)
                 {
                     return await queue.RequeueStoppedAsync(attempt.Lease, state, result.Reason!, CancellationToken.None);
                 }
@@ -35,7 +35,7 @@ public sealed class TaskPipeline(
                 if (result.Actions.Count > 0 && result.Next is TaskState.Queued or TaskState.Delivering)
                 {
                     throw new InvalidOperationException(
-                        $"A step result for {result.Next} must carry no actions, found {result.Actions.Count}.");
+                        $"A stage result for {result.Next} must carry no actions, found {result.Actions.Count}.");
                 }
 
                 var reason = result.Reason is null ? null : SecretRedaction.For(secrets, SecretRedaction.WithheldReason)(result.Reason);
@@ -67,7 +67,7 @@ public sealed class TaskPipeline(
         {
             return await HandBackAsync(
                 attempt, state, () => queue.RequeueStoppedAsync(
-                    attempt.Lease, state, TaskStepResult.Cancelled.Reason!, CancellationToken.None));
+                    attempt.Lease, state, StageResult.Cancelled.Reason!, CancellationToken.None));
         }
         catch (Exception exception)
         {
@@ -76,7 +76,7 @@ public sealed class TaskPipeline(
             return await HandBackAsync(attempt, state, () => attempt.AgentStarted
                 ? NeedsHumanAsync(attempt, state, $"orchestrator error: {text}")
                 : queue.RequeueAsync(
-                    attempt.Lease, state, $"orchestrator error before the agent: {text}", ImplementOutcomes.ErrorRetryDelay,
+                    attempt.Lease, state, $"orchestrator error before the agent: {text}", ImplementTransitions.ErrorRetryDelay,
                     CancellationToken.None));
         }
         finally
@@ -106,14 +106,14 @@ public sealed class TaskPipeline(
 
     private void ReleaseUnlessDelivering(Attempt attempt, TaskState state)
     {
-        if (state == TaskState.Delivering || attempt.Head is not { Outcome: RunOutcome.Committed, Workspace: { } workspace })
+        if (state == TaskState.Delivering || attempt.LatestRun is not { Outcome: RunOutcome.Committed, Workspace: { } workspace })
         {
             return;
         }
 
         try
         {
-            workspaces.Release(workspace);
+            workspaces.DeleteGitDirectory(workspace);
         }
         catch (Exception exception)
         {

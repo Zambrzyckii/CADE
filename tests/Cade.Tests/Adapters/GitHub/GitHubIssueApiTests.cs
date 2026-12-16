@@ -36,7 +36,7 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
     {
         _server.Answer("GET", "/user", 200, """{"id":42,"login":"owner"}""");
 
-        var user = await _host.GetTokenUserAsync(Secrets, TestContext.Current.CancellationToken);
+        var user = await _host.TokenUserAsync(Secrets, TestContext.Current.CancellationToken);
 
         Assert.Equal(Owner, user);
         var request = Assert.Single(_server.Requests);
@@ -91,7 +91,7 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
     [Fact]
     public async Task Missing_issue_reads_as_null()
     {
-        var issue = await _host.GetIssueAsync(Repository, 5, Secrets, TestContext.Current.CancellationToken);
+        var issue = await _host.FindIssueAsync(Repository, 5, Secrets, TestContext.Current.CancellationToken);
 
         Assert.Null(issue);
         Assert.Equal("/repos/test/sample/issues/5", Assert.Single(_server.Requests).Path);
@@ -102,7 +102,7 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
     {
         _server.Answer("GET", "/repos/test/sample/issues/5", 410, """{"message":"This issue was deleted"}""");
 
-        var issue = await _host.GetIssueAsync(Repository, 5, Secrets, TestContext.Current.CancellationToken);
+        var issue = await _host.FindIssueAsync(Repository, 5, Secrets, TestContext.Current.CancellationToken);
 
         Assert.Null(issue);
         Assert.Equal("/repos/test/sample/issues/5", Assert.Single(_server.Requests).Path);
@@ -117,7 +117,7 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
             200,
             """{"number":5,"title":"Done","body":"Text","state":"closed","user":{"id":42,"login":"owner"},"labels":[]}""");
 
-        var issue = await _host.GetIssueAsync(Repository, 5, Secrets, TestContext.Current.CancellationToken);
+        var issue = await _host.FindIssueAsync(Repository, 5, Secrets, TestContext.Current.CancellationToken);
 
         Assert.NotNull(issue);
         Assert.Equal(5, issue.Number);
@@ -281,9 +281,9 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
              "labels":[{"name":"agent:routine"},{"name":"agent:awaiting-owner"}]}
             """);
 
-        var state = await _host.GetPullRequestStateAsync(Repository, 9, Secrets, TestContext.Current.CancellationToken);
+        var state = await _host.PullRequestSnapshotAsync(Repository, 9, Secrets, TestContext.Current.CancellationToken);
 
-        Assert.Equal(PullRequestStatus.Open, state.Status);
+        Assert.Equal(PullRequestState.Open, state.State);
         Assert.Equal(["agent:routine", "agent:awaiting-owner"], state.Labels);
     }
 
@@ -296,7 +296,7 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
             200,
             """{"number":9,"state":"open","merged":false,"head":{"sha":"0123456789abcdef0123456789abcdef01234567"}}""");
 
-        var state = await _host.GetPullRequestStateAsync(Repository, 9, Secrets, TestContext.Current.CancellationToken);
+        var state = await _host.PullRequestSnapshotAsync(Repository, 9, Secrets, TestContext.Current.CancellationToken);
 
         Assert.Empty(state.Labels);
     }

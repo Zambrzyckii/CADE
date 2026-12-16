@@ -26,7 +26,7 @@ internal static class CommandHostExtensions
             configurationError = AddConfigurationSources(builder);
         }
 
-        builder.Services.AddSingleton(new CommandLineInput(arguments, configurationError));
+        builder.Services.AddSingleton(new ParsedCommandLine(arguments, configurationError));
         builder.Services.AddSingleton(new CommandOutput(Console.Out, Console.Error));
         builder.Services.AddSingleton<WorkerCommand>();
         builder.Services.AddSingleton<EnqueueCommand>();
@@ -46,7 +46,7 @@ internal static class CommandHostExtensions
     public static async Task<int> RunCommandAsync(this IHost host)
     {
         var output = host.Services.GetRequiredService<CommandOutput>();
-        var input = host.Services.GetRequiredService<CommandLineInput>();
+        var input = host.Services.GetRequiredService<ParsedCommandLine>();
         if (input.Arguments is not { } arguments)
         {
             output.Error.WriteLine(CommandArguments.Usage);

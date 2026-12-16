@@ -12,17 +12,17 @@ public interface IRepositoryHost
     RemoteTarget PushTarget(RepositoryId repository, SecretSet secrets);
 
     // Looks the pull request up by the head and the base of the draft.
-    Task<OpenPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct);
+    Task<ExistingPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct);
 
     Task<PullRequestRef> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct);
 
     Task UpdatePullRequestBodyAsync(RepositoryId repository, int number, string body, SecretSet secrets, CancellationToken ct);
 
     // Merged when GitHub says the pull request is merged, Closed when it is closed without a merge, else Open.
-    Task<PullRequestState> GetPullRequestStateAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct);
+    Task<PullRequestSnapshot> PullRequestSnapshotAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct);
 
     // The account the token acts as.
-    Task<HostUser> GetTokenUserAsync(SecretSet secrets, CancellationToken ct);
+    Task<HostUser> TokenUserAsync(SecretSet secrets, CancellationToken ct);
 
     // The open issues with the label that the creator opened, every page, oldest first. Pull requests come back too,
     // marked by IsPullRequest.
@@ -30,7 +30,7 @@ public interface IRepositoryHost
         RepositoryId repository, string label, HostUser creator, SecretSet secrets, CancellationToken ct);
 
     // Null when the host answers 404.
-    Task<IssueSnapshot?> GetIssueAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct);
+    Task<IssueSnapshot?> FindIssueAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct);
 
     // The comments updated since the time, every page, ordered by creation time.
     Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(

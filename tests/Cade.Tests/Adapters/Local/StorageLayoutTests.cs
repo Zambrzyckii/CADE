@@ -85,7 +85,7 @@ public sealed class StorageLayoutTests
         var paths = Resolve(new StorageOptions { DataRoot = "/data" }, new() { ["HOME"] = "/h" });
 
         Assert.Equal("/data/gitdirs", paths.GitDirs);
-        Assert.Equal("/data/kept", paths.Kept);
+        Assert.Equal("/data/kept", paths.Archives);
         var workspace = WorkspaceLocation.Parse("/data/workspaces/t1-20261210080910");
         Assert.Equal("/data/gitdirs/t1-20261210080910.git", paths.GitDirFor(workspace));
     }

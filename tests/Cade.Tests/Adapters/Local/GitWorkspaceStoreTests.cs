@@ -47,7 +47,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     private CommitId CommitFile(Workspace workspace, string file, string content)
     {
         File.WriteAllText(Path.Combine(workspace.Location.Value, file), content);
-        return new GitWorkspaceGit(_layout).CommitChanges(workspace, TaskTitle.Parse("Do the task"), Author, When)!;
+        return new LibGit2WorkspaceGit(_layout).CommitChanges(workspace, TaskTitle.Parse("Do the task"), Author, When)!;
     }
 
     private Task<Workspace> Continue(Workspace source, CommitId commit) =>
@@ -156,12 +156,12 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     {
         var ws = await CreateWorkspace();
 
-        var retained = _store.Retain(ws);
+        var archiveResult = _store.Archive(ws);
 
         var archive = Path.Combine(_data.Path, "kept", $"{TestStorage.DefaultRun.Value}.tar");
-        Assert.Equal(archive, retained.Archive);
-        Assert.Null(retained.Failure);
-        Assert.Equal(ws.Location, retained.Workspace);
+        Assert.Equal(archive, archiveResult.Archive);
+        Assert.Null(archiveResult.Failure);
+        Assert.Equal(ws.Location, archiveResult.Workspace);
         Assert.False(Directory.Exists(ws.Location.Value));
         var names = ReadArchive(archive).Select(entry => entry.Name).ToList();
         Assert.Contains("README.md", names);
@@ -174,9 +174,9 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         var ws = await CreateWorkspace();
         File.CreateSymbolicLink(Path.Combine(ws.Location.Value, "l"), "/etc/hostname");
 
-        var retained = _store.Retain(ws);
+        var archiveResult = _store.Archive(ws);
 
-        var link = Assert.Single(ReadArchive(retained.Archive!), entry => entry.Name == "l");
+        var link = Assert.Single(ReadArchive(archiveResult.Archive!), entry => entry.Name == "l");
         Assert.Equal(TarEntryType.SymbolicLink, link.EntryType);
         Assert.Equal("/etc/hostname", link.LinkName);
     }
@@ -193,11 +193,11 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         File.SetUnixFileMode(Path.Combine(ws.Location.Value, "private.txt"), UnixFileMode.None);
         File.SetUnixFileMode(locked, UnixFileMode.None);
 
-        var retained = _store.Retain(ws);
+        var archiveResult = _store.Archive(ws);
 
-        Assert.Null(retained.Failure);
+        Assert.Null(archiveResult.Failure);
         Assert.False(Directory.Exists(ws.Location.Value));
-        var names = ReadArchive(retained.Archive!).Select(entry => entry.Name).ToList();
+        var names = ReadArchive(archiveResult.Archive!).Select(entry => entry.Name).ToList();
         Assert.Contains("locked/inner.txt", names);
         Assert.Contains("private.txt", names);
     }
@@ -209,11 +209,11 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         socket.Bind(new UnixDomainSocketEndPoint(Path.Combine(ws.Location.Value, "s.sock")));
 
-        var retained = _store.Retain(ws);
+        var archiveResult = _store.Archive(ws);
 
-        Assert.Null(retained.Failure);
+        Assert.Null(archiveResult.Failure);
         Assert.False(Directory.Exists(ws.Location.Value));
-        var names = ReadArchive(retained.Archive!).Select(entry => entry.Name).ToList();
+        var names = ReadArchive(archiveResult.Archive!).Select(entry => entry.Name).ToList();
         Assert.Contains("README.md", names);
         Assert.DoesNotContain("s.sock", names);
     }
@@ -224,12 +224,12 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         var ws = await CreateWorkspace();
         File.WriteAllBytes(Path.Combine(ws.Location.Value, "big.bin"), new byte[1024 * 1024]);
 
-        var retained = WorkspaceArchive.Retain(_layout, ws.Location, stream => new FailingStream(stream, 64 * 1024));
+        var archiveResult = WorkspaceArchiver.Archive(_layout, ws.Location, stream => new FailingStream(stream, 64 * 1024));
 
-        Assert.Null(retained.Archive);
-        Assert.Contains("No space left on device", retained.Failure);
+        Assert.Null(archiveResult.Archive);
+        Assert.Contains("No space left on device", archiveResult.Failure);
         Assert.True(Directory.Exists(ws.Location.Value));
-        Assert.False(File.Exists(Path.Combine(_layout.Kept, $"{TestStorage.DefaultRun.Value}.tar")));
+        Assert.False(File.Exists(Path.Combine(_layout.Archives, $"{TestStorage.DefaultRun.Value}.tar")));
     }
 
     [Fact]
@@ -240,10 +240,10 @@ public sealed class GitWorkspaceStoreTests : IDisposable
             AgentBranch.Parse("agent/t1"),
             CommitId.Parse(new string('a', 40)));
 
-        var retained = _store.Retain(missing);
+        var archiveResult = _store.Archive(missing);
 
-        Assert.Null(retained.Archive);
-        Assert.NotNull(retained.Failure);
+        Assert.Null(archiveResult.Archive);
+        Assert.NotNull(archiveResult.Failure);
     }
 
     [Fact]
@@ -251,8 +251,8 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     {
         var ws = await CreateWorkspace();
 
-        _store.Release(ws);
-        _store.Release(ws);
+        _store.DeleteGitDirectory(ws);
+        _store.DeleteGitDirectory(ws);
 
         Assert.False(Directory.Exists(_layout.GitDirFor(ws.Location)));
         Assert.True(Directory.Exists(ws.Location.Value));
@@ -263,7 +263,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     {
         var ws = await CreateWorkspace();
 
-        _store.Discard(ws);
+        _store.DeleteWorkspace(ws);
 
         Assert.False(Directory.Exists(ws.Location.Value));
         Assert.True(Directory.Exists(_layout.GitDirFor(ws.Location)));
@@ -290,8 +290,8 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         Assert.Equal(2, report.WorkspacesArchived);
         Assert.Equal(2, report.GitDirectoriesRemoved);
         Assert.Empty(report.Failures);
-        Assert.True(File.Exists(Path.Combine(_layout.Kept, "r1.tar")));
-        Assert.True(File.Exists(Path.Combine(_layout.Kept, "r2.tar")));
+        Assert.True(File.Exists(Path.Combine(_layout.Archives, "r1.tar")));
+        Assert.True(File.Exists(Path.Combine(_layout.Archives, "r2.tar")));
         Assert.Empty(Directory.GetDirectories(_layout.Workspaces));
         Assert.Equal([Path.Combine(_layout.GitDirs, "r2.git")], Directory.GetDirectories(_layout.GitDirs));
     }
@@ -305,12 +305,12 @@ public sealed class GitWorkspaceStoreTests : IDisposable
             File.WriteAllText(Path.Combine(_layout.Workspaces, name, "file.txt"), name);
         }
 
-        Directory.CreateDirectory(Path.Combine(_layout.Kept, "bad.tar.partial"));
+        Directory.CreateDirectory(Path.Combine(_layout.Archives, "bad.tar.partial"));
 
         var report = _store.Sweep([]);
 
         Assert.Equal(1, report.WorkspacesArchived);
-        Assert.True(File.Exists(Path.Combine(_layout.Kept, "good.tar")));
+        Assert.True(File.Exists(Path.Combine(_layout.Archives, "good.tar")));
         Assert.True(Directory.Exists(Path.Combine(_layout.Workspaces, "bad")));
         Assert.False(Directory.Exists(Path.Combine(_layout.Workspaces, "good")));
         var failure = Assert.Single(report.Failures);
@@ -358,7 +358,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
             AgentBranch.Parse("agent/t1"),
             CommitId.Parse(new string('a', 40)));
 
-        Assert.Throws<UntrustedWorkspaceException>(() => _store.Release(outside));
+        Assert.Throws<UntrustedWorkspaceException>(() => _store.DeleteGitDirectory(outside));
         Assert.Throws<UntrustedWorkspaceException>(() => _layout.GitDirFor(outside.Location));
     }
 
@@ -367,7 +367,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     {
         var ws = await CreateWorkspace();
 
-        _store.Discard(ws);
+        _store.DeleteWorkspace(ws);
 
         Assert.False(Directory.Exists(ws.Location.Value));
     }
@@ -410,7 +410,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         var commit = CommitFile(ws, "a.txt", "committed");
         var checkout = await _store.CheckOutAsync(ws, commit, NextRun, CancellationToken.None);
 
-        _store.Discard(checkout);
+        _store.DeleteWorkspace(checkout);
 
         Assert.False(Directory.Exists(checkout.Location.Value));
         Assert.True(Directory.Exists(_layout.GitDirFor(ws.Location)));
@@ -462,7 +462,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         var continued = await Continue(earlier, commit);
         var next = CommitFile(continued, "b.txt", "two");
 
-        await new GitWorkspaceGit(_layout).PushBranchAsync(
+        await new LibGit2WorkspaceGit(_layout).PushBranchAsync(
             continued, next, new RemoteTarget(RemoteUrl.Parse(remote.Path), null), false, CancellationToken.None);
 
         using var repo = new Repository(remote.Path);
@@ -478,7 +478,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     {
         var earlier = await CreateWorkspace();
         var commit = CommitFile(earlier, "a.txt", "committed");
-        _store.Discard(earlier);
+        _store.DeleteWorkspace(earlier);
 
         var continued = await Continue(earlier, commit);
 

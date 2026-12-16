@@ -9,7 +9,7 @@ namespace Cade.Tests.Application;
 
 public sealed class IntegrityRungTests
 {
-    private static readonly ProjectVerification Project = SampleRun.Verification() with
+    private static readonly VerificationRules Project = SampleRun.Verification() with
     {
         Integrity = new IntegrityRules(
             ["[Fact", "[Theory"], ["Skip =", "[Ignore]"], ["Assert."], [PathGlob.Parse("jest.config.js"), PathGlob.Parse("web/.npmrc"), PathGlob.Parse("old-config/**")])

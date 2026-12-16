@@ -50,10 +50,10 @@ public sealed class SecretScanPolicyTests
 
         foreach (var body in bodies)
         {
-            var refusal = CommentRules.Check(body, Secrets);
+            var refusal = CommentChecks.Check(body, Secrets);
 
             Assert.NotNull(refusal);
-            Assert.Null(CommentRules.Check(WorkflowHoldComment.Withheld(refusal.Reason), Secrets));
+            Assert.Null(CommentChecks.Check(WorkflowHoldComment.Withheld(refusal.Reason), Secrets));
         }
     }
 }

@@ -46,7 +46,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static PullRequestState Merged() => new(PullRequestStatus.Merged, CommitId.Parse(PushedSha), Changed);
+    private static PullRequestSnapshot Merged() => new(PullRequestState.Merged, CommitId.Parse(PushedSha), Changed);
 
     private async Task DeliveredAsync(string slug, int pullRequest)
     {
@@ -97,7 +97,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
         await DeliveredAsync("task-b", 2);
         await DeliveredAsync("task-c", 3);
         _host.SetState(1, Merged());
-        _host.SetState(2, new PullRequestState(PullRequestStatus.Closed, CommitId.Parse(PushedSha), Changed));
+        _host.SetState(2, new PullRequestSnapshot(PullRequestState.Closed, CommitId.Parse(PushedSha), Changed));
 
         var recorded = await _observer.ObserveOnceAsync(Ct);
 
@@ -137,7 +137,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
     public async Task Pass_without_open_deliveries_still_parks_tasks_blocked_by_a_closed_dependency()
     {
         await DeliveredAsync("task-a", 1);
-        _host.SetState(1, new PullRequestState(PullRequestStatus.Closed, CommitId.Parse(PushedSha), Changed));
+        _host.SetState(1, new PullRequestSnapshot(PullRequestState.Closed, CommitId.Parse(PushedSha), Changed));
         await _observer.ObserveOnceAsync(Ct);
         await QueuedAsync("task-b", "task-a");
 
@@ -157,7 +157,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
     {
         await DeliveredAsync("task-a", 1);
         await QueuedAsync("task-b", "task-a");
-        _host.SetState(1, new PullRequestState(PullRequestStatus.Closed, CommitId.Parse(PushedSha), Changed));
+        _host.SetState(1, new PullRequestSnapshot(PullRequestState.Closed, CommitId.Parse(PushedSha), Changed));
         await _observer.ObserveOnceAsync(Ct);
         await _queue.RetryAsync(TaskId.Parse("task-b"), Ct);
         Assert.Equal("queued", await Scalar("select status from tasks where slug = 'task-b'"));
@@ -167,8 +167,8 @@ public sealed class MergeObserverTests : IAsyncLifetime
         Assert.Equal("needs_human", await Scalar("select status from tasks where slug = 'task-b'"));
     }
 
-    private static PullRequestState OpenWith(params string[] labels) =>
-        new(PullRequestStatus.Open, CommitId.Parse(PushedSha), null) { Labels = labels };
+    private static PullRequestSnapshot OpenWith(params string[] labels) =>
+        new(PullRequestState.Open, CommitId.Parse(PushedSha), null) { Labels = labels };
 
     private async Task<IReadOnlyList<(string Type, string Key)>> ActionsAsync()
     {
@@ -275,6 +275,6 @@ public sealed class MergeObserverTests : IAsyncLifetime
 
     private sealed class SecretStore(SecretSet secrets) : ISecretStore
     {
-        public SecretSet Load() => secrets;
+        public SecretSet Read() => secrets;
     }
 }

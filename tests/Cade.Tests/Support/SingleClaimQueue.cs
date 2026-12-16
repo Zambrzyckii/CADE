@@ -16,7 +16,7 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
 
     public Task Drained => _drained.Task;
 
-    public Task<Claim?> ClaimAsync(string owner, TimeSpan duration, CancellationToken ct)
+    public Task<Claim?> ClaimAsync(string holder, TimeSpan duration, CancellationToken ct)
     {
         if (Interlocked.Increment(ref _claims) == 1)
         {
@@ -53,7 +53,7 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
     public Task<IReadOnlyList<OpenDelivery>> OpenDeliveriesAsync(CancellationToken ct) => throw new NotSupportedException();
 
     public Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(
-        long taskId, PullRequestState state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
+        long taskId, PullRequestSnapshot state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
         throw new NotSupportedException();
 
     public Task<IReadOnlyList<BlockedTask>> ParkBlockedTasksAsync(CancellationToken ct) => throw new NotSupportedException();
@@ -69,5 +69,5 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
         OwnerCommand command, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
         throw new NotSupportedException();
 
-    public Task<PullRequestStatus?> MergeStateOfAsync(long taskId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<PullRequestState?> MergeStateOfAsync(long taskId, CancellationToken ct) => throw new NotSupportedException();
 }

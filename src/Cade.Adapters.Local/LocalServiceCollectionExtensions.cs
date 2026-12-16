@@ -28,8 +28,8 @@ public static class LocalServiceCollectionExtensions
         services.AddSingleton(provider => new RunDirectoryLayout(provider.GetRequiredService<StorageLayout>().Runs));
         services.AddSingleton<ISecretStore>(provider => new SecretsFileStore(
             provider.GetRequiredService<StorageLayout>().SecretsFile, provider.GetServices<RequiredSecret>()));
-        services.AddKeyedSingleton<ISecretStore>(SecretStores.Database, (provider, _) => new SecretsFileStore(
-            provider.GetRequiredService<StorageLayout>().PostgresEnvFile, provider.GetKeyedServices<RequiredSecret>(SecretStores.Database)));
+        services.AddKeyedSingleton<ISecretStore>(SecretStores.Postgres, (provider, _) => new SecretsFileStore(
+            provider.GetRequiredService<StorageLayout>().PostgresEnvFile, provider.GetKeyedServices<RequiredSecret>(SecretStores.Postgres)));
         services.AddSingleton<IRunOutputStore, FileRunOutputStore>();
         services.AddSingleton<IRunRecordStore, FileRunRecordStore>();
         services.AddSingleton<IHandoffStore, FileHandoffStore>();
@@ -44,7 +44,7 @@ public static class LocalServiceCollectionExtensions
         }
 
         services.AddSingleton<IWorkspaceStore, GitWorkspaceStore>();
-        services.AddSingleton<IWorkspaceGit, GitWorkspaceGit>();
+        services.AddSingleton<IWorkspaceGit, LibGit2WorkspaceGit>();
         services.AddSingleton<IPackageLockReader, NpmPackageLockReader>();
         return services;
     }

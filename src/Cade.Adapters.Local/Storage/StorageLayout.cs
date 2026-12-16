@@ -22,7 +22,7 @@ internal sealed class StorageLayout
         Workspaces = Path.Combine(dataRoot, "workspaces");
         Runs = Path.Combine(dataRoot, "runs");
         GitDirs = Path.Combine(dataRoot, GitDirsFolder);
-        Kept = Path.Combine(dataRoot, KeptFolder);
+        Archives = Path.Combine(dataRoot, KeptFolder);
     }
 
     public string DataRoot { get; }
@@ -39,13 +39,13 @@ internal sealed class StorageLayout
 
     public string GitDirs { get; }
 
-    public string Kept { get; }
+    public string Archives { get; }
 
     public string WorkspaceFor(RunId run) => Path.Combine(Workspaces, run.Value);
 
     public string GitDirFor(WorkspaceLocation workspace) => Path.Combine(GitDirs, FolderNameOf(workspace) + ".git");
 
-    public string ArchiveFor(WorkspaceLocation workspace) => Path.Combine(Kept, FolderNameOf(workspace) + ".tar");
+    public string ArchiveFor(WorkspaceLocation workspace) => Path.Combine(Archives, FolderNameOf(workspace) + ".tar");
 
     public string MirrorFor(RepositoryId repository) => Path.Combine(Mirrors, repository.Owner, repository.Name + ".git");
 

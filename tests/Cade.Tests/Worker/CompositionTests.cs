@@ -91,7 +91,7 @@ public sealed class CompositionTests
     public void Worker_loops_are_registered_only_for_the_worker_command()
     {
         Assert.Equal(
-            ["QueueWorkerService", "ReaperService", "OutboxService", "MergeObserverService"],
+            ["QueueWorkerService", "ReaperService", "OutboxDispatcherService", "MergeObserverService"],
             LoopsRegisteredFor(["worker"]));
         Assert.Empty(LoopsRegisteredFor(["enqueue", "--repo", "a/b", "--task", "t.md", "--base", "main"]));
         Assert.Empty(LoopsRegisteredFor(["retry", "some-task"]));
@@ -100,11 +100,11 @@ public sealed class CompositionTests
     [Fact]
     public void Intake_loop_is_registered_only_with_repositories()
     {
-        Assert.DoesNotContain("IntakeService", LoopsRegisteredFor(["worker"]));
+        Assert.DoesNotContain("IssuePollerService", LoopsRegisteredFor(["worker"]));
         Assert.DoesNotContain(
-            "IntakeService", LoopsRegisteredFor(["worker"], new Dictionary<string, string?> { ["Cade:Intake:PollSeconds"] = "60" }));
+            "IssuePollerService", LoopsRegisteredFor(["worker"], new Dictionary<string, string?> { ["Cade:Intake:PollSeconds"] = "60" }));
         Assert.Equal(
-            "IntakeService",
+            "IssuePollerService",
             LoopsRegisteredFor(["worker"], new Dictionary<string, string?> { ["Cade:Intake:Repositories:0:Repository"] = "a/b" }).Last());
         Assert.Empty(
             LoopsRegisteredFor(

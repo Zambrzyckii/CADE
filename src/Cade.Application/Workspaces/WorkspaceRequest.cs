@@ -5,7 +5,7 @@ using Cade.Domain.Runs;
 namespace Cade.Application.Workspaces;
 
 public sealed record WorkspaceRequest(
-    RunId Run, RepositoryId Repository, RemoteUrl Remote, BranchName Base, AgentBranch Branch, WorkspaceStart? Start = null,
+    RunId Run, RepositoryId Repository, RemoteUrl CloneUrl, BranchName BaseBranch, AgentBranch Branch, WorkspaceStart? Start = null,
     PullRequestStart? PullRequest = null)
 {
     public PullRequestStart? PullRequest { get; init; } = Start is not null && PullRequest is not null

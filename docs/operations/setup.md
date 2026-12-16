@@ -270,7 +270,7 @@ spec written again to try once more.
 
 ## Run the worker
 
-The worker is one process that runs the queue slots, the reaper, the outbox loop and the merge observer until it is stopped, and the intake loop when a repository is configured, see
+The worker is one process that runs the queue slots, the reaper, the outbox dispatcher and the merge observer until it is stopped, and the issue poller when a repository is configured, see
 [Worker](../architecture/worker.md). It needs the pieces from the sections above. That means a passing
 `scripts/preflight.sh`, the image `cade/sandbox:2.1.340` (`scripts/build-sandbox-image.sh`), the running proxy and
 database, the secrets file and the database password file. Start it from the repository root, because `Cade:Harness:Path`
@@ -439,7 +439,7 @@ It never prints a value.
 
 To measure the memory of a sandbox, start `scripts/sample-memory.sh <output-file> [container-name]` before the run.
 It empties the output file first and exits 1 at once when the file cannot be written. It then waits up to 120
-seconds for a container labelled `cade.role=sandbox` and reads `memory.peak` and the `oom_kill` count of its
+seconds for a container labelled `cade.role=agent` and reads `memory.peak` and the `oom_kill` count of its
 cgroup every second until the container is gone. When more than one sandbox container is running and no name is given,
 the script exits 1 and names them. The container name selects one of them. A wrong number of arguments prints the usage line and
 exits 2. The script writes one line,

@@ -13,7 +13,7 @@ public sealed class Run
     {
         Id = id;
         Kind = kind;
-        Task = task;
+        Spec = task;
         Repository = repository;
         BaseBranch = baseBranch;
         Branch = AgentBranch.For(task.Id);
@@ -24,7 +24,7 @@ public sealed class Run
 
     public RunKind Kind { get; }
 
-    public TaskSpec Task { get; }
+    public TaskSpec Spec { get; }
 
     public RepositoryId Repository { get; }
 
@@ -36,7 +36,7 @@ public sealed class Run
 
     public Workspace? Workspace { get; private set; }
 
-    public AgentTelemetry? Agent { get; private set; }
+    public AgentTelemetry? Telemetry { get; private set; }
 
     public CommitId? Commit { get; private set; }
 
@@ -44,7 +44,7 @@ public sealed class Run
 
     public IReadOnlyList<string> Errors => _errors;
 
-    public RunIdentity Identity => new(Id, Task.Id, Repository, BaseBranch, Workspace?.BaseCommit, Kind);
+    public RunIdentity Identity => new(Id, Spec.Id, Repository, BaseBranch, Workspace?.BaseCommit, Kind);
 
     public static Run Start(
         RunKind kind, TaskSpec task, RepositoryId repository, BranchName baseBranch, DateTimeOffset startedAt, int sequence = 1) =>
@@ -52,7 +52,7 @@ public sealed class Run
 
     public void AttachWorkspace(Workspace workspace) => Workspace = Once(Workspace, workspace, "workspace");
 
-    public void RecordAgent(AgentTelemetry agent) => Agent = Once(Agent, agent, "agent result");
+    public void RecordTelemetry(AgentTelemetry agent) => Telemetry = Once(Telemetry, agent, "agent result");
 
     public void RecordCommit(CommitId commit) => Commit = Once(Commit, commit, "commit");
 

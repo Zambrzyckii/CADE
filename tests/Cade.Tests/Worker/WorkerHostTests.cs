@@ -27,7 +27,7 @@ public sealed class WorkerHostTests
                         ["Cade:Queue:Concurrency"] = concurrency.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         ["Cade:Queue:LeaseSeconds"] = "6",
                         ["Cade:Queue:RenewSeconds"] = "2",
-                        ["Cade:Queue:ReaperSeconds"] = "1",
+                        ["Cade:Queue:ReaperPollSeconds"] = "1",
                         ["Cade:Queue:PollSeconds"] = "1",
                     })
                     .Build();

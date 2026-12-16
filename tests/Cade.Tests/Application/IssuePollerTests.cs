@@ -361,7 +361,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
         await poller.PollOnceAsync(Ct);
         await poller.PollOnceAsync(Ct);
 
-        Assert.Equal(1, _fixture.Scenario.Host.Calls("GetTokenUserAsync"));
+        Assert.Equal(1, _fixture.Scenario.Host.Calls("TokenUserAsync"));
     }
 
     private const string Since = "2026-12-14 10:00:00+00";
@@ -451,7 +451,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
 
         var comment = Assert.IsType<PostCommentPayload>(
             (await _fixture.ActionsAsync()).Single(action => action.Type == OutboxActionType.PostComment).Payload);
-        Assert.Contains("### Checks that failed\nVerification\n```text\nfailed: tests (exit 1)\nboom\n```", comment.Body);
+        Assert.Contains("### Checks that failed\nChecks\n```text\nfailed: tests (exit 1)\nboom\n```", comment.Body);
         Assert.Contains("`sample-issue-5-20261214090000`", comment.Body);
     }
 
@@ -968,7 +968,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
     public async Task Oversize_plain_comment_gets_no_reply_on_a_failed_task()
     {
         await WaitingAsync("needs_human");
-        _fixture.Scenario.Host.AddComment(5, Comment(19, new string('a', CommentCommand.MaxTextBytes + 1)));
+        _fixture.Scenario.Host.AddComment(5, Comment(19, new string('a', OwnerComment.MaxTextBytes + 1)));
 
         await PollerFor(Sample).PollOnceAsync(Ct);
 
@@ -979,7 +979,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
     public async Task Oversize_plain_comment_gets_no_reply_on_the_pull_request()
     {
         await DeliveredAsync(pullRequest: 7);
-        _fixture.Scenario.Host.AddComment(7, Comment(19, new string('a', CommentCommand.MaxTextBytes + 1)));
+        _fixture.Scenario.Host.AddComment(7, Comment(19, new string('a', OwnerComment.MaxTextBytes + 1)));
 
         await PollerFor(Sample).PollOnceAsync(Ct);
 
@@ -990,7 +990,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
     public async Task Oversize_answer_gets_one_reply()
     {
         await WaitingAsync("awaiting_answer");
-        _fixture.Scenario.Host.AddComment(5, Comment(19, new string('a', CommentCommand.MaxTextBytes + 1)));
+        _fixture.Scenario.Host.AddComment(5, Comment(19, new string('a', OwnerComment.MaxTextBytes + 1)));
 
         await PollerFor(Sample).PollOnceAsync(Ct);
 
@@ -1003,7 +1003,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
     public async Task Oversize_command_gets_one_reply_in_every_listening_state()
     {
         await WaitingAsync("needs_human");
-        _fixture.Scenario.Host.AddComment(5, Comment(19, "/retry " + new string('a', CommentCommand.MaxTextBytes)));
+        _fixture.Scenario.Host.AddComment(5, Comment(19, "/retry " + new string('a', OwnerComment.MaxTextBytes)));
 
         await PollerFor(Sample).PollOnceAsync(Ct);
 

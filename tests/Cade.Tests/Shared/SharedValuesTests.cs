@@ -141,7 +141,7 @@ public sealed class SharedValuesTests
         var verification = harness.ReadVerification(claushh);
         var sidecar = Assert.Single(harness.ReadSidecars(claushh));
 
-        Assert.Equal(["backend-build", "backend-tests", "web-tests", "web-build"], verification.Verifiers.Select(check => check.Name));
+        Assert.Equal(["backend-build", "backend-tests", "web-tests", "web-build"], verification.Checks.Select(check => check.Name));
         Assert.Empty(verification.Architecture);
         Assert.Null(verification.Specification);
         Assert.Equal(["src/Data/Migrations/**"], verification.Review.ShownInFull.Select(glob => glob.Pattern));

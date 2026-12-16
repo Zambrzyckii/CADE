@@ -12,11 +12,11 @@ public static class DeliveryActions
     public static IReadOnlyList<NewOutboxAction> For(Attempt attempt)
     {
         var implement = attempt.Implement ?? throw Missing("run report");
-        var head = attempt.Head ?? throw Missing("run report");
+        var head = attempt.LatestRun ?? throw Missing("run report");
         var workspace = head.Workspace ?? throw Missing("workspace");
         var commit = head.Commit ?? throw Missing("commit");
         var record = implement.Record;
-        var agent = record.Agent ?? throw Missing("agent result");
+        var agent = record.Telemetry ?? throw Missing("agent result");
         var gate = attempt.Gate ?? throw Missing("gate result");
 
         var (spec, repository) = (attempt.Task.Spec, attempt.Task.Repository);
@@ -24,7 +24,7 @@ public static class DeliveryActions
             spec, attempt.Task.Issue, attempt.Changes, record.Identity with { BaseCommit = attempt.BaseCommit }, record.Provenance, agent,
             [.. LadderNotes.For(attempt), .. attempt.Notes]);
         var pullRequest = IssueTarget.PullRequestFor(workspace.Branch);
-        var (decided, other) = gate.Routine ? (AgentLabels.Routine, AgentLabels.NeedsDecision) : (AgentLabels.NeedsDecision, AgentLabels.Routine);
+        var (decided, other) = gate.IsRoutine ? (AgentLabels.Routine, AgentLabels.NeedsDecision) : (AgentLabels.NeedsDecision, AgentLabels.Routine);
         return
         [
             new NewOutboxAction(
@@ -48,5 +48,5 @@ public static class DeliveryActions
     }
 
     private static InvalidOperationException Missing(string fact) =>
-        new($"The attempt has no {fact} to deliver. The implement step must record it.");
+        new($"The attempt has no {fact} to deliver. The running stage must record it.");
 }

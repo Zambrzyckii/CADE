@@ -14,11 +14,11 @@ public static class WorkerServiceCollectionExtensions
         services.AddSingleton<WorkerFailure>();
         services.AddHostedService<QueueWorkerService>();
         services.AddHostedService<ReaperService>();
-        services.AddHostedService<OutboxService>();
+        services.AddHostedService<OutboxDispatcherService>();
         services.AddHostedService<MergeObserverService>();
         if (configuration.GetSection(IntakeOptions.SectionName).GetSection(nameof(IntakeOptions.Repositories)).GetChildren().Any())
         {
-            services.AddHostedService<IntakeService>();
+            services.AddHostedService<IssuePollerService>();
         }
 
         services.Configure<HostOptions>(options => options.ShutdownTimeout = ShutdownTimeout);

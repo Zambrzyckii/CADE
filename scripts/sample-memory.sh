@@ -25,7 +25,7 @@ SANDBOX_NAME=""
 find_sandbox() {
   local wanted=$1 listing id name
   local ids=() names=()
-  listing=$(docker ps --no-trunc --filter "label=$ROLE_LABEL=sandbox" --format '{{.ID}} {{.Names}}') ||
+  listing=$(docker ps --no-trunc --filter "label=$ROLE_LABEL=agent" --format '{{.ID}} {{.Names}}') ||
     die "docker ps failed"
   while read -r id name; do
     [ -n "$id" ] || continue

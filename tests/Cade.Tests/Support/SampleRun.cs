@@ -90,7 +90,7 @@ internal static class SampleRun
         new(Identity(), Provenance(), Agent(), Result(outcome, errors));
 
     public static RunReport Report(RunOutcome outcome, AgentTelemetry? agent, bool recordSaved = true, params string[] errors) =>
-        new(outcome, Record(outcome, errors) with { Agent = agent }, recordSaved ? "/tmp/cade-sample/record.json" : null, null, null, null);
+        new(outcome, Record(outcome, errors) with { Telemetry = agent }, recordSaved ? "/tmp/cade-sample/record.json" : null, null, null, null);
 
     public static TaskSpec Task() => TaskSpec.Parse(
         TaskId.Parse("t1"), "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "sample");
@@ -107,14 +107,14 @@ internal static class SampleRun
     public static PreparedRun Prepared(string image = TestImages.Sandbox) => new(
         new SecretSet([]),
         "Sample prompt.",
-        Provenance().Harness,
+        Provenance().HarnessVersion,
         new HarnessLocation("/tmp/cade-sample-harness"),
         new SandboxImage(ImageReference.Parse(image), "sha256:abc"),
         new CommitAuthor("Owner", "owner@example.invalid"),
         Verification(),
         []);
 
-    public static ProjectVerification Verification() => new(
+    public static VerificationRules Verification() => new(
         "widgets",
         [new CheckCommand("ok", "true", 60)],
         [],

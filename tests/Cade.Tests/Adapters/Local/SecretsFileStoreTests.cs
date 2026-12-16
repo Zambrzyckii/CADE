@@ -38,7 +38,7 @@ public sealed class SecretsFileStoreTests : IDisposable
             CADE_GITHUB_TOKEN=github=value
             """);
 
-        var secrets = StoreFor(path).Load();
+        var secrets = StoreFor(path).Read();
 
         const string step = "skips empty lines, comment lines and lines without =, splits the line at the first =";
         var claude = secrets.Get(ClaudeCodeSecretKeys.OAuthToken).Value;
@@ -52,7 +52,7 @@ public sealed class SecretsFileStoreTests : IDisposable
     {
         var path = Write("CLAUDE_CODE_OAUTH_TOKEN=a\nCADE_GITHUB_TOKEN=b\n", UnixFileMode.None);
 
-        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Load());
+        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Read());
 
         Assert.StartsWith($"Secrets file '{path}' cannot be read: ", ex.Message);
         Assert.DoesNotContain("..", ex.Message);
@@ -63,7 +63,7 @@ public sealed class SecretsFileStoreTests : IDisposable
     {
         var path = Path.Combine(_dir.Path, "absent.env");
 
-        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Load());
+        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Read());
 
         Assert.Contains(path, ex.Message);
     }
@@ -75,7 +75,7 @@ public sealed class SecretsFileStoreTests : IDisposable
             "CLAUDE_CODE_OAUTH_TOKEN=a\nCADE_GITHUB_TOKEN=b\n",
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
 
-        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Load());
+        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Read());
 
         Assert.Contains("chmod 600", ex.Message);
         Assert.Contains(path, ex.Message);
@@ -86,7 +86,7 @@ public sealed class SecretsFileStoreTests : IDisposable
     {
         var path = Write("CLAUDE_CODE_OAUTH_TOKEN=tok-abc\n");
 
-        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Load());
+        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Read());
 
         const string step = "returns 1 when the key is missing or its value is empty";
         Assert.True(ex.Message.Contains("CADE_GITHUB_TOKEN"), Mirrors(step, "the key name in the message", ex.Message));
@@ -98,7 +98,7 @@ public sealed class SecretsFileStoreTests : IDisposable
     {
         var path = Write("CLAUDE_CODE_OAUTH_TOKEN=a\nCADE_GITHUB_TOKEN=b\nOTHER_KEY=c\n");
 
-        var secrets = StoreFor(path).Load();
+        var secrets = StoreFor(path).Read();
 
         Assert.Equal([ClaudeCodeSecretKeys.OAuthToken, GitHubSecretKeys.Token], secrets.All.Select(secret => secret.Key));
     }
@@ -108,7 +108,7 @@ public sealed class SecretsFileStoreTests : IDisposable
     {
         var path = Write("CLAUDE_CODE_OAUTH_TOKEN = \"v\"\nCADE_GITHUB_TOKEN=  w  \n");
 
-        var secrets = StoreFor(path).Load();
+        var secrets = StoreFor(path).Read();
 
         const string step = "trims both sides and removes one pair of surrounding double quotes";
         var claude = secrets.Get(ClaudeCodeSecretKeys.OAuthToken).Value;
@@ -122,7 +122,7 @@ public sealed class SecretsFileStoreTests : IDisposable
     {
         var path = Write("CLAUDE_CODE_OAUTH_TOKEN=claude-value\nCADE_GITHUB_TOKEN=github-value\nCADE_GITHUB_TOKEN\n");
 
-        var secrets = StoreFor(path).Load();
+        var secrets = StoreFor(path).Read();
 
         const string step = "skips lines without =";
         var claude = secrets.Get(ClaudeCodeSecretKeys.OAuthToken).Value;
@@ -136,7 +136,7 @@ public sealed class SecretsFileStoreTests : IDisposable
     {
         var path = Write("CLAUDE_CODE_OAUTH_TOKEN=claude-value\nCADE_GITHUB_TOKEN=\n");
 
-        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Load());
+        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Read());
 
         const string step = "counts an empty value as missing";
         Assert.True(ex.Message.Contains("CADE_GITHUB_TOKEN"), Mirrors(step, "the key name in the message", ex.Message));
@@ -150,7 +150,7 @@ public sealed class SecretsFileStoreTests : IDisposable
             "CLAUDE_CODE_OAUTH_TOKEN=a\nCADE_GITHUB_TOKEN=b\n",
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
-        var secrets = StoreFor(path).Load();
+        var secrets = StoreFor(path).Read();
 
         Assert.Equal(2, secrets.All.Count);
     }
@@ -160,7 +160,7 @@ public sealed class SecretsFileStoreTests : IDisposable
     {
         var path = Write("CLAUDE_CODE_OAUTH_TOKEN=a\nCADE_GITHUB_TOKEN=b\nCADE_GITHUB_TOKEN=c\n");
 
-        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Load());
+        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Read());
 
         Assert.Equal($"Secrets file '{path}' sets CADE_GITHUB_TOKEN more than once.", ex.Message);
     }
@@ -170,7 +170,7 @@ public sealed class SecretsFileStoreTests : IDisposable
     {
         var path = Write("A_KEY=1\n# note\nA_KEY=2\nCLAUDE_CODE_OAUTH_TOKEN=a\nCADE_GITHUB_TOKEN=b\n");
 
-        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Load());
+        var ex = Assert.Throws<InvalidInputException>(() => StoreFor(path).Read());
 
         Assert.Equal($"Secrets file '{path}' sets the same key on lines 1 and 3.", ex.Message);
         Assert.DoesNotContain("A_KEY", ex.Message);

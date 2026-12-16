@@ -65,15 +65,15 @@ the run id, and a line break there would end up in a git refspec and in a path.
 `IHarness.ReadVersion()` returns a `HarnessVersion`. It holds two `TreeVersion` values, each with a `Sha` and a
 `WorkingTreeState` of `Clean` or `Dirty`. `GitHarness` implements the port. It finds the git repository that contains
 the harness folder with `Repository.Discover`. `RunPreparation` reads the value, `ProvenanceFactory` puts it into
-`RunProvenance.Harness`, and `FileRunRecordStore` writes it into four fields of `record.json`, where `Dirty` becomes
+`RunProvenance.HarnessVersion`, and `FileRunRecordStore` writes it into four fields of `record.json`, where `Dirty` becomes
 `true`.
 
 | Record field | Value |
 |---|---|
-| `RepoCommit` | `Repository.Sha`, the sha of `HEAD` |
-| `RepoDirty` | `Repository.State`, whether the repository has uncommitted changes. Untracked files count |
-| `HarnessTree` | `Harness.Sha`, the sha of the tree of the harness folder at `HEAD`, the same value as `git rev-parse HEAD:harness` |
-| `HarnessDirty` | `Harness.State`, whether there are uncommitted changes under the harness folder only |
+| `RepoCommit` | `RepositoryTree.Sha`, the sha of `HEAD` |
+| `RepoDirty` | `RepositoryTree.State`, whether the repository has uncommitted changes. Untracked files count |
+| `HarnessTree` | `HarnessTree.Sha`, the sha of the tree of the harness folder at `HEAD`, the same value as `git rev-parse HEAD:harness` |
+| `HarnessDirty` | `HarnessTree.State`, whether there are uncommitted changes under the harness folder only |
 
 `GitHarness.ReadVersion` throws `InvalidInputException` when the folder is not inside a repository, when the
 repository has no commit, or when the folder is not committed at `HEAD`. The texts are in
@@ -93,11 +93,11 @@ marked, and its tree hash does not describe what actually ran.
 |---|---|---|
 | `Identity` | `RunIdentity` | the `RunId`, the `TaskId`, the `RepositoryId`, the base `BranchName`, the base `CommitId`, which is `null` when the failure came before the workspace existed, and the `RunKind` |
 | `Provenance` | `RunProvenance` | the `HarnessVersion`, the image id, the runtime name, the `AgentVersion` and the model |
-| `Agent` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
+| `Telemetry` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
 | `Result` | `RunResult` | the `RunOutcome`, the list of error messages, the start time and the duration |
 
 `RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review` or `Fix`. `RunRequest.Kind` carries it into
-`RunService`, which passes it to `Run.Start`, and `Run.Identity` returns it. `ImplementStep` passes
+`RunService`, which passes it to `Run.Start`, and `Run.Identity` returns it. `RunningStage` passes
 `RunKind.Implement`. A fix run continues from the head commit of an attempt and a review run has no workspace, see
 [Agent run](agent-run.md#fix-runs). `RunPipeline` runs the step list registered for the kind,
 see [Task pipeline](task-pipeline.md#run-step-lists).
@@ -140,11 +140,11 @@ Four changes of `record.json` need a reader of the file to change.
 | `Repo` | `Identity.Repository` | The target repository as `<owner>/<name>` |
 | `BaseBranch` | `Identity.BaseBranch` | The branch the workspace was cloned from |
 | `BaseCommit` | `Identity.BaseCommit` | The commit of that branch the run started from, or an empty string when there is none |
-| `RepoCommit` | `Provenance.Harness.Repository.Sha` | The commit of the CADE repository |
-| `RepoDirty` | `Provenance.Harness.Repository.State` | Whether the CADE repository had uncommitted changes |
-| `HarnessTree` | `Provenance.Harness.Harness.Sha` | The tree hash of `harness/` |
-| `HarnessDirty` | `Provenance.Harness.Harness.State` | Whether `harness/` had uncommitted changes |
-| `ClaudeVersion` | `Provenance.Agent.Version` | The Claude Code version |
+| `RepoCommit` | `Provenance.HarnessVersion.RepositoryTree.Sha` | The commit of the CADE repository |
+| `RepoDirty` | `Provenance.HarnessVersion.RepositoryTree.State` | Whether the CADE repository had uncommitted changes |
+| `HarnessTree` | `Provenance.HarnessVersion.HarnessTree.Sha` | The tree hash of `harness/` |
+| `HarnessDirty` | `Provenance.HarnessVersion.HarnessTree.State` | Whether `harness/` had uncommitted changes |
+| `ClaudeVersion` | `Provenance.AgentVersion.Version` | The Claude Code version |
 | `Model` | `Provenance.Model` | The model name |
 | `ImageId` | `Provenance.ImageId` | The id of the sandbox image |
 | `Runtime` | `Provenance.Runtime` | The sandbox runtime that ran the agent |
@@ -153,8 +153,8 @@ Four changes of `record.json` need a reader of the file to change.
 | `IsError` | `Agent.Finished` | The `is_error` of the result line, or `null` |
 | `NumTurns` | `Agent.Finished` | The number of turns the result line reports, or `null` |
 | `TotalCostUsd` | `Agent.Finished` | The cost the result line reports, or `null`. It is an estimate |
-| `ToolCalls` | `Agent` | The number of tool calls counted in the transcript, or 0 when the agent never started |
-| `ExitCode` | `Agent` | The exit code of the container, or `null` when it was not read, for example after a timeout |
+| `ToolCalls` | `Telemetry` | The number of tool calls counted in the transcript, or 0 when the agent never started |
+| `ExitCode` | `Telemetry` | The exit code of the container, or `null` when it was not read, for example after a timeout |
 | `StartedAt` | `Result.StartedAt` | When the run started |
 | `Duration` | `Result.Duration` | How long the run took, written as a `TimeSpan` string |
 | `Outcome` | `Result.Outcome` | One of the outcomes below |
@@ -172,9 +172,9 @@ only in the report.
 |---|---|
 | the message of an exception | `RunService`, when the pipeline throws anything but a cancel. It adds the raw message and finishes the run with `OrchestratorError` |
 | `secret found in commit: <label>` | `ScanCommitStep`, when it finishes the run with `SecretDetected` |
-| `could not archive the workspace: <message>` | `RunFinalizer`, for a workspace that is kept and could not be written to its archive. The folder stays on disk. It comes after the entries that are already there |
-| `could not delete the workspace: <message>` | `RunFinalizer`, for a workspace that could not be removed. The outcome stays as it was, and the workspace is archived as a kept one, so an archive failure can follow this entry |
-| `could not delete the git directory: <message>` | `RunFinalizer`, when `IWorkspaceStore.Release` throws. The outcome stays as it was |
+| `could not archive the workspace: <message>` | `RunFinalizer`, for a workspace to be archived that could not be written to its archive. The folder stays on disk. It comes after the entries that are already there |
+| `could not delete the workspace: <message>` | `RunFinalizer`, for a workspace that could not be removed. The outcome stays as it was, and the workspace is archived, so an archive failure can follow this entry |
+| `could not delete the git directory: <message>` | `RunFinalizer`, when `IWorkspaceStore.DeleteGitDirectory` throws. The outcome stays as it was |
 | `could not save the run record: <message>` | `RunFinalizer`, when `IRunRecordStore.SaveAsync` throws. Nothing was saved to hold it, so the entry is only in the record of the returned `RunReport` |
 
 A cancelled run adds no entry, so its `Error` is `null` unless the finalizer adds one of the failures above.
@@ -195,9 +195,9 @@ loaded, and a bare prefix or a shorter run stays as it is. The list of the recor
 step or exception the text came from. `RunService` logs the text of an exception only after the same replacement, and
 it never hands the exception object to the logger.
 
-The report of the verification ladder is redacted in `VerifyingStep`, not here. `runs.result.verification` holds the
+The report of the verification ladder is redacted in `VerifyingStage`, not here. `runs.result.verification` holds the
 summary, the details and the fired entries after the same replacement, see
-[Verification ladder](verification-ladder.md#how-the-steps-drive-the-ladder). The notes of the pull request are built from the same
+[Verification ladder](verification-ladder.md#how-the-stages-drive-the-ladder). The notes of the pull request are built from the same
 redacted report on the attempt, and the failure report of an issue reads the stored one, so neither carries a secret value.
 
 `RunResult.Error` in `src/Cade.Domain/Runs/RunResult.cs` joins the list into one string. `RunRecordDocument` writes it as
@@ -211,11 +211,11 @@ So `["first.", "second"]` is written as `first. Also second`.
 
 `RunFinalizer.FinishAsync` is fixed code that runs after the pipeline on every path. It does these things in order.
 
-1. When the run has a workspace, it keeps or deletes it by `RunOutcome.KeepsWorkspace`. It calls
-   `IWorkspaceStore.Retain`, which archives the folder to `<DataRoot>/kept/<runId>.tar`, and logs the archive, or it
-   calls `IWorkspaceStore.Discard`. A delete that throws is caught and added to the errors, and the workspace is then
-   archived like a kept one. An archive that fails is added to the errors and leaves the folder in place. The outcome
-   survives both. Then it calls `IWorkspaceStore.Release` to delete the git directory of the run, unless the outcome
+1. When the run has a workspace, it archives or deletes it by `RunOutcome.ArchivesWorkspace`. It calls
+   `IWorkspaceStore.Archive`, which archives the folder to `<DataRoot>/kept/<runId>.tar`, and logs the archive, or it
+   calls `IWorkspaceStore.DeleteWorkspace`. A delete that throws is caught and added to the errors, and the workspace is then
+   archived instead. An archive that fails is added to the errors and leaves the folder in place. The outcome
+   survives both. Then it calls `IWorkspaceStore.DeleteGitDirectory` to delete the git directory of the run, unless the outcome
    `KeepsGitDirectory`. Only `Committed` does, because the push action of the task reads that git directory. A failure
    there is added to the errors too.
 2. It builds the `RunProvenance` with `ProvenanceFactory` and the `RunResult` with the redacted errors.
@@ -223,7 +223,7 @@ So `["first.", "second"]` is written as `first. Also second`.
    secrets replaced. The finalizer adds `could not save the run record: <message>`, redacted, to the errors of the
    record in the report and leaves the record location `null`.
 4. It returns a `RunReport` with the outcome, the `RunRecord`, the path of the record or `null`, the `Workspace`, the
-   `CommitId` of the run and the `RetainedWorkspace`. The retained workspace is `null` when the workspace was deleted
+   `CommitId` of the run and the `ArchiveResult`. The archive result is `null` when the workspace was deleted
    or never existed. A workspace whose delete failed is archived, so the report carries it. `TaskPipeline` reads the
    workspace and the commit from the report to write the delivery actions.
 
@@ -244,7 +244,7 @@ has an empty string. The base commit of a fix run is the head commit that it con
 `record_path` is the location of the inner store. `RunKindNames` and `RunOutcomeNames` in
 `src/Cade.Adapters.Postgres/Runs/` write the kind and the outcome as the lowercase database names. A run that ended
 in `Committed` is stored as `committed`, and the outcome `Reviewed` is stored as `reviewed`. The migration
-`0002_review_outcome.sql` added that name to the `check` constraint of the column. `PostgresRunResultStore` fills the
+`0002_review_outcome.sql` added that name to the `check` constraint of the column. `PostgresRunEvidenceStore` fills the
 column `result` of the row, see [Database](database.md#result-document).
 
 The table is the source of truth for queries and the files stay for the operator. The agent fingerprint has no column
@@ -263,9 +263,9 @@ of its own. It is derived from `claude_version` and `model` of each `runs` row.
 | `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
 | `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. `RunReviewerStep` writes it |
 
-`RunOutcomeRules` in `src/Cade.Domain/Runs/RunOutcomeRules.cs` adds three extension members. `IsSuccess` is true for
-`Committed`, `NoChanges` and `Reviewed`, `KeepsWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
-`Committed` only. `RunFinalizer` uses `KeepsWorkspace` to decide which workspaces to archive, and it also archives a
+`RunOutcomes` in `src/Cade.Domain/Runs/RunOutcomes.cs` adds three extension members. `IsSuccess` is true for
+`Committed`, `NoChanges` and `Reviewed`, `ArchivesWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
+`Committed` only. `RunFinalizer` uses `ArchivesWorkspace` to decide which workspaces to archive, and it also archives a
 workspace whose delete failed. It uses `KeepsGitDirectory` to decide whether to delete the git directory.
 
 ### Files of a run
@@ -311,23 +311,23 @@ has the header `| Field | Value |` and these rows.
 | Kind | the kind of the task in lower case, such as `chore` |
 | Run | `identity.Run` |
 | Base commit | `identity.BaseCommit`, or an empty text when it is `null`. `DeliveryActions` passes `Attempt.BaseCommit`. For a plain task, also after ladder fix rounds, that is the base commit of the implement run, the same value as `identity.BaseCommit`. For a continuation it is the merge base of the branch and the base branch, not the branch tip the continuation run started at |
-| CADE commit | `provenance.Harness.Repository.Sha`, followed by ` (dirty)` when its state is `Dirty` |
-| Harness tree | `provenance.Harness.Harness.Sha`, followed by ` (dirty)` when its state is `Dirty` |
-| Claude Code | `provenance.Agent.Version` |
+| CADE commit | `provenance.HarnessVersion.RepositoryTree.Sha`, followed by ` (dirty)` when its state is `Dirty` |
+| Harness tree | `provenance.HarnessVersion.HarnessTree.Sha`, followed by ` (dirty)` when its state is `Dirty` |
+| `provenance.AgentVersion.CliName` | `provenance.AgentVersion.Version` |
 | Model | `provenance.Model` |
 | Image | `provenance.ImageId` |
 | Runtime | `provenance.Runtime` |
 | Turns | `agent.Finished.NumTurns`, or `not reported` when there is no result line |
 | Cost (USD, estimate) | `agent.Finished.TotalCostUsd`, or `not reported` when there is no result line or it reports no cost |
-| one row for each `StepNote` | the step name and its result, in the order of the notes. A note built through the constructor shows the result as a code span, and `StepNote.Trusted` builds a note that shows it as plain text |
+| one row for each `StageNote` | the stage name and its result, in the order of the notes. A note built through the constructor shows the result as a code span, and `StageNote.Trusted` builds a note that shows it as plain text |
 
 Numbers are formatted with `CultureInfo.InvariantCulture`, so the cost of `0.12m` is `0.12` on a machine with a
 Polish culture too. The method takes no `RunResult`, so the caller can build the body before the outcome is known.
 `DeliveryActions.For` passes the identity, the provenance and the telemetry of the agent from the `RunRecord` of the
-implement run, and the notes of the attempt, which are the ladder notes of `LadderNotes.For(attempt)` followed by the note `Policy gate` that `PolicyGateStep` adds, which holds the category, the number of fired rules and the autonomy level, see [Trust ladder](trust-ladder.md).
+implement run, and the notes of the attempt, which are the ladder notes of `LadderNotes.For(attempt)` followed by the note `Policy gate` that `GatedStage` adds, which holds the category, the number of fired rules and the autonomy level, see [Trust ladder](trust-ladder.md).
 The telemetry comes from the implement run even when fix runs followed, and the push carries the commit of the head run.
 
-Every cell of the table is cleaned. In a cell that CADE wrote, which is a field, a step name or a note built through `StepNote.Trusted`, a `|` becomes `\|`. In every other note, which can hold text
+Every cell of the table is cleaned. In a cell that CADE wrote, which is a field, a stage name or a note built through `StageNote.Trusted`, a `|` becomes `\|`. In every other note, which can hold text
 that CADE did not write, a `|` becomes `¦` and the result is a code span. In both, a carriage return or a line feed
 becomes a space, so a note cannot break the table.
 
@@ -339,7 +339,7 @@ pushed to a public repository. `ScanCommitStep` builds the needles with `SecretS
 gives one `SecretNeedle` for each loaded secret, in the order of `SecretSet.All`, with the key name as label, and then
 the text `sk-ant-` with the label `Anthropic key prefix`.
 
-1. `GitWorkspaceGit` opens the orchestrator's git directory of the run with `OwnedGitDirectory.OpenBare` and hands it to
+1. `LibGit2WorkspaceGit` opens the orchestrator's git directory of the run with `OwnedGitDirectory.OpenBare` and hands it to
    `CommitSecretScanner`. The agent's `.git` is never read.
 2. It compares the tree of `workspace.BaseCommit` with the tree of the commit, with rename detection forced on, and takes
    every added, modified or renamed file. Binary files are included.
@@ -383,9 +383,9 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Missing_heading_is_named` | a task without `## Goal` or without `## Acceptance criteria` is refused with the heading in the message |
 | `Missing_kind_is_rejected` | a task without `## Kind` is refused with the heading in the message |
 | `Message_starts_with_the_source` | the message of `TaskSpec.Parse` begins with the source it was given |
-| `Harness_tree_matches_the_folder_tree_at_HEAD` | `Harness.Sha` equals `git rev-parse HEAD:harness`, `Repository.Sha` equals `HEAD` and both states are `Clean` |
-| `Harness_tree_is_unchanged_by_commits_outside_the_harness` | a commit outside `harness/` changes `Repository.Sha` and not `Harness.Sha` |
-| `Dirty_flags_follow_uncommitted_changes` | an untracked file outside the harness makes only `Repository.State` `Dirty`, a change inside makes both `Dirty` |
+| `Harness_tree_matches_the_folder_tree_at_HEAD` | `HarnessTree.Sha` equals `git rev-parse HEAD:harness`, `RepositoryTree.Sha` equals `HEAD` and both states are `Clean` |
+| `Harness_tree_is_unchanged_by_commits_outside_the_harness` | a commit outside `harness/` changes `RepositoryTree.Sha` and not `HarnessTree.Sha` |
+| `Dirty_flags_follow_uncommitted_changes` | an untracked file outside the harness makes only `RepositoryTree.State` `Dirty`, a change inside makes both `Dirty` |
 | `Run_id_is_task_id_and_utc_timestamp` | the time `2026-12-10T10:09:10+02:00` gives `t1-20261210080910`, so the time is converted to UTC |
 | `Implement_run_id_keeps_its_format` | an implement run id has no suffix and sequence 2 throws `ArgumentOutOfRangeException` |
 | `Review_and_fix_run_ids_carry_kind_and_sequence` | the ids end in `-review-1` and `-fix-2`, and a sequence below 1 throws |
@@ -393,7 +393,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Parse_reads_a_run_id_back` | an implement, a review and a verifier run id come back unchanged from `RunId.Parse` |
 | `Parse_refuses_text_that_is_not_a_run_id` | an empty text, a capital letter, a space and a backtick throw `InvalidInputException` |
 | `Verifier_run_id_carries_its_sequence` | sequence 2 gives `t1-20261212120000-verify-2` and sequence 0 throws `ArgumentOutOfRangeException` |
-| `Success_and_retention_are_opposite` | for each of the eight outcomes, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `KeepsWorkspace` is its opposite |
+| `Success_and_retention_are_opposite` | for each of the eight outcomes, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `ArchivesWorkspace` is its opposite |
 | `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other seven outcomes |
 | `Record_is_written_with_the_documented_field_names` | `record.json` has the 25 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |
 | `Record_names_its_kind` | `record.json` has `"kind": "Implement"` right after `runId` |
@@ -414,14 +414,14 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Body_names_the_kind` | `Kind: chore.` and the first row `| Kind | chore |`, also under the `tr-TR` culture |
 | `Rung_summary_in_the_evidence_cannot_mention` | a rung summary with `@someone` and an image shows inside a code span |
 | `Rung_summary_with_a_pipe_and_a_newline_stays_in_its_cell` | a pipe, a backslash before a pipe and a line break leave the row with the cell count of the header, and the image syntax inside the code span |
-| `Plain_step_note_renders_quoted` and `Trusted_step_note_renders_plain` | a note built with the constructor is a code span and a note built through `StepNote.Trusted` is plain |
+| `Plain_step_note_renders_quoted` and `Trusted_step_note_renders_plain` | a note built with the constructor is a code span and a note built through `StageNote.Trusted` is plain |
 | `Body_stays_under_the_size_limit_with_thousands_of_files` | 5 000 changed files give a body within 60 000 bytes whose list ends with `and <n> more files`, and the listed lines plus `<n>` make 5 000 |
 | `Huge_rung_summary_is_cut_and_the_body_stays_within_the_limit` | a rung summary of 100 000 bytes and one full of backticks and pipes are cut to 1 024 bytes with a visible marker, the rows keep the cell count and the body stays within 60 000 bytes |
 | `Path_with_a_line_break_stays_on_one_line_inside_the_list_fence` | a path and an old path with a line break and a fence line give one line each in the list |
-| `Every_table_cell_is_cut_to_a_bounded_size` | a model name of 100 000 bytes, a trusted note of 100 000 bytes and a step name of 5 000 bytes give rows under 2 200 bytes that end with the cut marker |
+| `Every_table_cell_is_cut_to_a_bounded_size` | a model name of 100 000 bytes, a trusted note of 100 000 bytes and a stage name of 5 000 bytes give rows under 2 200 bytes that end with the cut marker |
 | `Task_text_that_fits_is_kept_byte_for_byte` | a task text with a fence opened on a list line is in the body unchanged |
 | `Task_text_exactly_at_the_room_is_shown_and_one_byte_more_is_not` | a text that makes the body exactly 60 000 bytes is shown, and one byte more gives the line with its size and no part of the text |
-| `Step_note_cannot_be_trusted_from_outside_the_assembly` | `StepNote.Trusted` and the setter of `Result` are not public |
+| `Step_note_cannot_be_trusted_from_outside_the_assembly` | `StageNote.Trusted` and the setter of `Result` are not public |
 | `Long_task_text_is_replaced_by_a_line_naming_its_size` and `Short_task_text_is_not_cut` | a task text over 100 000 bytes with 3 000 files gives the line with the size, no part of the text and a body within 60 000 bytes, a short text is kept whole |
 | `Token_value_in_a_new_file_is_found` | a new file with the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
 | `Token_value_in_a_file_name_is_found` | a new file whose name holds the GitHub token gives `CADE_GITHUB_TOKEN` |

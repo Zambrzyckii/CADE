@@ -18,7 +18,7 @@ public sealed class IssuePoller(
     IHarness harness,
     ITaskQueue queue,
     IOutboxStore outbox,
-    IRunResultStore results,
+    IRunEvidenceStore results,
     ISecretStore secrets,
     ILogger<IssuePoller> logger)
 {
@@ -42,7 +42,7 @@ public sealed class IssuePoller(
             return total;
         }
 
-        var loaded = secrets.Load();
+        var loaded = secrets.Read();
         var owner = await OwnerAsync(loaded, ct);
         foreach (var configured in repositories)
         {
@@ -70,7 +70,7 @@ public sealed class IssuePoller(
             return _owner;
         }
 
-        var user = await host.GetTokenUserAsync(loaded, ct);
+        var user = await host.TokenUserAsync(loaded, ct);
         Log.IntakeActsFor(logger, user.Login, user.Id);
         return _owner = user;
     }
@@ -95,7 +95,7 @@ public sealed class IssuePoller(
 
             try
             {
-                if (await IngestAsync(repository, baseBranch, issue, ct))
+                if (await EnqueueIssueAsync(repository, baseBranch, issue, ct))
                 {
                     enqueued++;
                 }
@@ -135,7 +135,7 @@ public sealed class IssuePoller(
                 async () =>
                 {
                     var evidence = await ReadEvidenceAsync(repository, task, loaded, ct);
-                    var purpose = FailureReport.PurposeFor(task.StateSince);
+                    var purpose = FailureComment.PurposeFor(task.StateSince);
                     var target = IssueTarget.Issue(task.Issue);
                     await outbox.EnqueueForTaskAsync(
                         task.TaskId,
@@ -144,7 +144,7 @@ public sealed class IssuePoller(
                         [
                             new NewOutboxAction(
                                 OutboxActionType.PostComment,
-                                new PostCommentPayload(repository, target, FailureReport.For(task.StatusReason, evidence)),
+                                new PostCommentPayload(repository, target, FailureComment.For(task.StateReason, evidence)),
                                 purpose),
                             new NewOutboxAction(
                                 OutboxActionType.AddLabels, new AddLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]), purpose),
@@ -156,7 +156,7 @@ public sealed class IssuePoller(
     }
 
     // A stored document that no longer passes the domain checks must not keep the owner without a report, so the report
-    // falls back to the status reason alone. Any other failure, such as a lost connection, fails the step and is retried.
+    // falls back to the state reason alone. Any other failure, such as a lost connection, fails the step and is retried.
     private async Task<AttemptEvidence> ReadEvidenceAsync(RepositoryId repository, IssueTask task, SecretSet loaded, CancellationToken ct)
     {
         try
@@ -266,7 +266,7 @@ public sealed class IssuePoller(
     private static int? ListeningNumber(IssueTask task) => task.State switch
     {
         TaskState.AwaitingAnswer or TaskState.NeedsHuman => task.Issue,
-        TaskState.Delivered when task.MergeState == PullRequestStatus.Open => task.PullRequestNumber,
+        TaskState.Delivered when task.MergeState == PullRequestState.Open => task.PullRequestNumber,
         _ => null,
     };
 
@@ -274,7 +274,7 @@ public sealed class IssuePoller(
     private async Task<bool> HandleCommentAsync(
         RepositoryId repository, IssueTask task, int number, IssueCommentSnapshot comment, SecretSet loaded, CancellationToken ct)
     {
-        switch (CommentCommand.Parse(comment.Body))
+        switch (OwnerComment.Parse(comment.Body))
         {
             case PlainComment { Text.Length: > 0 } plain when task.State == TaskState.AwaitingAnswer:
                 var evidence = await ReadEvidenceAsync(repository, task, loaded, ct);
@@ -284,25 +284,25 @@ public sealed class IssuePoller(
                     CommandReplies.AnswerTaken, ct);
             case PlainComment:
                 return false;
-            case RetryCommand retry when task.State == TaskState.NeedsHuman:
+            case RetryComment retry when task.State == TaskState.NeedsHuman:
                 return await ApplyAsync(
                     repository, task, number, comment, OwnerCommandKind.Retry, retry.Hint,
                     SpecAppendix.ForRetry(retry.Hint, comment.Id), CommandReplies.RetryTaken, ct);
-            case RetryCommand:
+            case RetryComment:
                 await IgnoreAsync(repository, task, number, comment, RetryWrongPlace, ct);
                 return false;
-            case FixCommand fix when task.State == TaskState.Delivered:
+            case FixComment fix when task.State == TaskState.Delivered:
                 return await ApplyAsync(
                     repository, task, number, comment, OwnerCommandKind.Fix, fix.Request,
                     SpecAppendix.ForFix(fix.Request, comment.Id), CommandReplies.FixTaken, ct);
-            case FixCommand:
+            case FixComment:
                 await IgnoreAsync(repository, task, number, comment, FixWrongPlace, ct);
                 return false;
-            case UnknownCommand unknown:
+            case UnknownComment unknown:
                 await IgnoreAsync(
                     repository, task, number, comment, $"{CommentText.InlineCode(unknown.Word)} is not a command CADE knows, it knows /retry and /fix", ct);
                 return false;
-            case InvalidCommand invalid when AnswersOrCommands(task, comment):
+            case InvalidComment invalid when AnswersOrCommands(task, comment):
                 await IgnoreAsync(repository, task, number, comment, invalid.Reason, ct);
                 return false;
             default:
@@ -373,7 +373,7 @@ public sealed class IssuePoller(
         }
     }
 
-    private async Task<bool> IngestAsync(RepositoryId repository, BranchName baseBranch, IssueSnapshot issue, CancellationToken ct)
+    private async Task<bool> EnqueueIssueAsync(RepositoryId repository, BranchName baseBranch, IssueSnapshot issue, CancellationToken ct)
     {
         var row = await queue.RecordIssueAsync(repository, issue.Number, ct);
         var project = harness.ProjectOf(repository);
@@ -451,7 +451,7 @@ public sealed class IssuePoller(
         {
             try
             {
-                var issue = await host.GetIssueAsync(repository, task.Issue, loaded, ct);
+                var issue = await host.FindIssueAsync(repository, task.Issue, loaded, ct);
                 if ((issue is null || issue.State == IssueState.Closed) && await queue.CloseAsync(task.TaskId, ct))
                 {
                     closed.Add(task.TaskId);

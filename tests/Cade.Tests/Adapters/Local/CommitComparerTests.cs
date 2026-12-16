@@ -21,7 +21,7 @@ public sealed class CommitComparerTests : IDisposable
     private readonly TempRepo _source = TempRepo.Create();
     private readonly TempDir _data = new();
     private readonly StorageLayout _layout;
-    private readonly GitWorkspaceGit _git;
+    private readonly LibGit2WorkspaceGit _git;
     private readonly Workspace _workspace;
 
     public CommitComparerTests()
@@ -29,7 +29,7 @@ public sealed class CommitComparerTests : IDisposable
         _source.Commit("b.txt", "to be deleted", "Add b");
         _source.Commit("c.txt", "one\ntwo\nthree\nfour\nfive\nsix\n", "Add c");
         _layout = TestStorage.Under(_data.Path);
-        _git = new GitWorkspaceGit(_layout);
+        _git = new LibGit2WorkspaceGit(_layout);
         _workspace = TestStorage.CreateWorkspace(_data.Path, _source.Path);
     }
 
@@ -77,7 +77,7 @@ public sealed class CommitComparerTests : IDisposable
 
         Assert.Equal(["three"], change.AddedLines);
         Assert.Equal(["two"], change.RemovedLines);
-        Assert.False(change.Binary);
+        Assert.False(change.IsBinary);
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed class CommitComparerTests : IDisposable
 
         var change = CompareFromBase(Commit()).Files.Single();
 
-        Assert.True(change.Binary);
+        Assert.True(change.IsBinary);
         Assert.Empty(change.AddedLines);
         Assert.Empty(change.RemovedLines);
     }

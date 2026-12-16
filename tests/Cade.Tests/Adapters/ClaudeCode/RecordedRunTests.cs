@@ -35,7 +35,7 @@ public sealed class RecordedRunTests
         var telemetry = accumulator.ToTelemetry(0, Termination.Exited);
         Assert.True(telemetry.FinishedCleanly);
         var verdict = Assert.IsType<ReviewVerdict>(telemetry.Verdict);
-        Assert.Equal(ReviewDecision.Approve, verdict.Decision);
+        Assert.Equal(ReviewApproval.Approve, verdict.Approval);
         Assert.Equal(["fixture"], verdict.Reasons);
         Assert.Equal(MergeRecommendation.MergeAsIs, verdict.Recommendation);
         Assert.Empty(verdict.Findings);

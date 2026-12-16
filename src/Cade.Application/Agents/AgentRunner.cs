@@ -31,7 +31,7 @@ public sealed class AgentRunner(
     }
 
     private static Dictionary<string, string> WithRunVariables(
-        IReadOnlyDictionary<string, string> command, OpenRunEnvironment environment, string project)
+        IReadOnlyDictionary<string, string> command, ActiveRunEnvironment environment, string project)
     {
         var merged = new Dictionary<string, string>(command);
         var added = environment.Variables.Append(new KeyValuePair<string, string>(SandboxLayout.ProjectVariable, project));

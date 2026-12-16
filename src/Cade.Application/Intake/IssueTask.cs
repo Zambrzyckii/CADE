@@ -11,7 +11,7 @@ public sealed record IssueTask(
     TaskState State,
     int Attempt,
     DateTimeOffset StateSince,
-    string? StatusReason,
+    string? StateReason,
     int? PullRequestNumber,
-    PullRequestStatus? MergeState,
+    PullRequestState? MergeState,
     bool FailureReported);

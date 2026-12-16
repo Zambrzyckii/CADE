@@ -64,8 +64,8 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
             new NewTask(TaskSource.File, slug, SpecOf(slug, kind, parent, dependsOn ?? []), Repository, BranchName.Parse("main"), priority),
             Ct);
 
-    private async Task<Claim> ClaimAsync(string owner = "w1") =>
-        await _queue.ClaimAsync(owner, LeaseDuration, Ct) ?? throw new InvalidOperationException("Nothing was claimed.");
+    private async Task<Claim> ClaimAsync(string holder = "w1") =>
+        await _queue.ClaimAsync(holder, LeaseDuration, Ct) ?? throw new InvalidOperationException("Nothing was claimed.");
 
     private async Task<T?> Scalar<T>(string sql, object? parameters = null)
     {
@@ -291,7 +291,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
     {
         await Add("sample");
         var claim = await ClaimAsync("w1");
-        var stranger = claim.Lease with { Owner = "w2" };
+        var stranger = claim.Lease with { Holder = "w2" };
 
         await Assert.ThrowsAsync<LeaseLostException>(
             () => _queue.TransitionAsync(stranger, TaskState.Running, TaskState.Verifying, null, [PushAction()], Ct));
@@ -437,7 +437,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
     {
         await Add("sample");
         var claim = await ClaimAsync("w1");
-        var stranger = claim.Lease with { Owner = "w2" };
+        var stranger = claim.Lease with { Holder = "w2" };
 
         await Assert.ThrowsAsync<LeaseLostException>(
             () => _queue.RequeueStoppedAsync(stranger, TaskState.Running, "attempt cancelled", Ct));

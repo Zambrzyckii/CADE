@@ -44,10 +44,10 @@ public sealed class GitHarnessTests : IDisposable
     {
         var version = Harness.ReadVersion();
 
-        Assert.Equal(RevParse("HEAD:harness"), version.Harness.Sha);
-        Assert.Equal(RevParse("HEAD"), version.Repository.Sha);
-        Assert.Equal(WorkingTreeState.Clean, version.Repository.State);
-        Assert.Equal(WorkingTreeState.Clean, version.Harness.State);
+        Assert.Equal(RevParse("HEAD:harness"), version.HarnessTree.Sha);
+        Assert.Equal(RevParse("HEAD"), version.RepositoryTree.Sha);
+        Assert.Equal(WorkingTreeState.Clean, version.RepositoryTree.State);
+        Assert.Equal(WorkingTreeState.Clean, version.HarnessTree.State);
     }
 
     [Fact]
@@ -58,8 +58,8 @@ public sealed class GitHarnessTests : IDisposable
         _repo.Commit("src/app.txt", "code", "Add code");
         var after = Harness.ReadVersion();
 
-        Assert.Equal(before.Harness.Sha, after.Harness.Sha);
-        Assert.NotEqual(before.Repository.Sha, after.Repository.Sha);
+        Assert.Equal(before.HarnessTree.Sha, after.HarnessTree.Sha);
+        Assert.NotEqual(before.RepositoryTree.Sha, after.RepositoryTree.Sha);
     }
 
     [Fact]
@@ -71,10 +71,10 @@ public sealed class GitHarnessTests : IDisposable
         File.WriteAllText(Path.Combine(HarnessPath, "prompts", "task.md"), "changed");
         var inside = Harness.ReadVersion();
 
-        Assert.Equal(WorkingTreeState.Dirty, outside.Repository.State);
-        Assert.Equal(WorkingTreeState.Clean, outside.Harness.State);
-        Assert.Equal(WorkingTreeState.Dirty, inside.Repository.State);
-        Assert.Equal(WorkingTreeState.Dirty, inside.Harness.State);
+        Assert.Equal(WorkingTreeState.Dirty, outside.RepositoryTree.State);
+        Assert.Equal(WorkingTreeState.Clean, outside.HarnessTree.State);
+        Assert.Equal(WorkingTreeState.Dirty, inside.RepositoryTree.State);
+        Assert.Equal(WorkingTreeState.Dirty, inside.HarnessTree.State);
     }
 
     [Fact]

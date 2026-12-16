@@ -47,7 +47,7 @@ public sealed class SizeLimitRung : ILadderRung
     }
 
     private static int Lines(IEnumerable<FileChange> files) =>
-        files.Where(file => !file.Binary).Sum(file => file.AddedLines.Count + file.RemovedLines.Count);
+        files.Where(file => !file.IsBinary).Sum(file => file.AddedLines.Count + file.RemovedLines.Count);
 
     private static void AddIfOver(List<string> exceeded, int value, int limit, string what)
     {

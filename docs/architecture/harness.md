@@ -69,13 +69,13 @@ harness/projects.json.` This replaces the missing `CLAUDE.md` error that an unli
 | Two entries name the same project | `project '<p>' is listed twice` |
 | The `projects` list holds `null` | `projects must not hold null` |
 
-The router also decides `CADE_PROJECT`. `ProjectVerification.Project` is the project that the router gives, and it is the
+The router also decides `CADE_PROJECT`. `VerificationRules.Project` is the project that the router gives, and it is the
 folder that `cade-check` reads. A new target project needs a line in this file, see [Setup](../operations/setup.md#enqueue-a-task).
 
 ### Project policy
 
 `harness/projects/<project>/policy.json` holds the rules that classify a change. At this commit the file is read and
-validated by `IHarness.ReadPolicy`, and `cade enqueue` reads it so that a broken file stops at enqueue. `PolicyGateStep`
+validated by `IHarness.ReadPolicy`, and `cade enqueue` reads it so that a broken file stops at enqueue. `GatedStage`
 reads it again at the gate and `PolicyGate.Evaluate` applies the rules, see [Trust ladder](trust-ladder.md). A missing file is `Harness file '<path>' does not exist.` `neverAlone` and `routine` may be left out,
 `defaultCategory` is required.
 
@@ -157,7 +157,7 @@ its values must agree, see [Agent run](agent-run.md#prompt).
 finishes. `fix.md` also shows the failure and the handoff of the earlier run. The `failure` value is a failed check or the reasons of
 the reviewer, and `fix.md` tells the agent to keep the change as it is. When the earlier run wrote no handoff, the value
 is `FixPrompt.NoHandoff`. `continue.md` is the template of a fix run that continues an open pull request. It shows the
-request of the owner in the `request` value, which `FixBrief.ForOwnerRequest` builds, and says nothing of failed checks or of
+request of the owner in the `request` value, which `FixBriefs.ForOwnerRequest` builds, and says nothing of failed checks or of
 keeping the change small, because the owner may ask for more.
 
 Only `task.md` offers the question file. Its last paragraph tells the agent to write the question to
@@ -302,7 +302,7 @@ harness only through it.
 | `ReadContinuationTemplate()` | The `PromptTemplate` of a continuation, read from `prompts/continue.md` |
 | `ReadProjectInstructions(repository)` | The `ProjectInstructions` read from `projects/<project>/CLAUDE.md` |
 | `ReadReviewSkill(repository)` | The text of `projects/<project>/review-skill.md` |
-| `ReadVerification(repository)` | The `ProjectVerification` read from `projects/<project>/verifiers.json` |
+| `ReadVerification(repository)` | The `VerificationRules` read from `projects/<project>/verifiers.json` |
 | `ReadSidecars(repository)` | The `SidecarDefinition` list read from `projects/<project>/sidecars.json`, empty when the file does not exist |
 | `ProjectOf(repository)` | The project that `projects.json` gives for the repository, compared ignoring letter case, or `null` |
 | `ReadPolicy(repository)` | The `ProjectPolicy` read from `projects/<project>/policy.json` |
@@ -334,12 +334,12 @@ The project folder is the one that `projects.json` names for the repository, so 
 `IAutonomyPolicy` in `src/Cade.Application/Ports/IAutonomyPolicy.cs` answers `LevelFor(repository, action, category)`
 with an `AutonomyLevel`. `HarnessAutonomyPolicy` in `src/Cade.Adapters.Local/Harness/` implements it, and `AddGitHarness`
 registers it as a singleton. It answers `Ask` for every repository, action and category, because no category is promoted
-before stage 4. A later stage reads the levels from the harness files in this class. `PolicyGateStep` asks it once for each
+before stage 4. A later milestone reads the levels from the harness files in this class. `GatedStage` asks it once for each
 delivery, see [Trust ladder](trust-ladder.md#autonomy-levels).
 
 ### How the pipeline uses the harness
 
-`ImplementStep` of the task pipeline starts `RunService`, and `RunPreparation` reads the project instructions, the
+`RunningStage` of the task pipeline starts `RunService`, and `RunPreparation` reads the project instructions, the
 verification file, the sidecar file, the template of the run kind, the review skill of a review run and the version
 through `IHarness` before the run id exists. It renders the prompt, and the `PreparedRun` carries the prompt, the
 verification and the sidecars. The project instructions, the verification file and the template must
@@ -350,7 +350,7 @@ argument of `claude -p`, and Linux refuses a single argument over 128 KiB. A mis
 throws `InvalidInputException` with `Harness file '<path>' is invalid, <rule>.`, see
 [Verification ladder](verification-ladder.md#project-files). The pipeline
 requeues the task after 60 seconds with `orchestrator error before the agent: <message>`, see
-[Task pipeline](task-pipeline.md#steps). Fixing the file lets the next attempt run. `cade enqueue` reads the same files before it inserts a task. It also reads `policy.json`, the three templates and the
+[Task pipeline](task-pipeline.md#stages). Fixing the file lets the next attempt run. `cade enqueue` reads the same files before it inserts a task. It also reads `policy.json`, the three templates and the
 review skill, so a missing or broken file is found there, and the command exits with 3. A repository without a project
 fails there with the message of the router, and a task id of the form `<project>-issue-<number>` is refused before any
 harness file is read. It does not render a template, so a template with an

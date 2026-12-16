@@ -78,7 +78,7 @@ public sealed class RunPreparationTests
         var prepared = await Prepare(scenario, request);
 
         Assert.Equal(
-            $"test/sample agent/{RunScenario.TaskName} Sample.\n {request.Task.Body} FIX backend-tests failed HANDOFF I changed the readme.",
+            $"test/sample agent/{RunScenario.TaskName} Sample.\n {request.Spec.Body} FIX backend-tests failed HANDOFF I changed the readme.",
             prepared.Prompt);
     }
 
@@ -114,7 +114,7 @@ public sealed class RunPreparationTests
         var prepared = await Prepare(scenario, request);
 
         Assert.Equal(
-            $"REVIEW {SampleRun.ReviewSkill} TASK {request.Task.Body} HANDOFF I changed the readme. DIFF +added line",
+            $"REVIEW {SampleRun.ReviewSkill} TASK {request.Spec.Body} HANDOFF I changed the readme. DIFF +added line",
             prepared.Prompt);
     }
 
@@ -126,7 +126,7 @@ public sealed class RunPreparationTests
 
         var prepared = await Prepare(scenario, request);
 
-        Assert.Equal($"test/sample agent/{RunScenario.TaskName} Sample.\n {request.Task.Body}", prepared.Prompt);
+        Assert.Equal($"test/sample agent/{RunScenario.TaskName} Sample.\n {request.Spec.Body}", prepared.Prompt);
     }
 
     [Fact]
@@ -201,7 +201,7 @@ public sealed class RunPreparationTests
     }
 
     private static RunRequest ContinueRequest(string request) =>
-        Request(RunKind.Fix) with { Continue = new ContinueInput(Commit(), FixBrief.ForOwnerRequest(request)) };
+        Request(RunKind.Fix) with { Continue = new ContinueInput(Commit(), FixBriefs.ForOwnerRequest(request)) };
 
     [Fact]
     public async Task Continuation_renders_the_fix_prompt_with_the_owner_request()
@@ -212,7 +212,7 @@ public sealed class RunPreparationTests
         var prepared = await Prepare(scenario, request);
 
         Assert.Equal(
-            $"test/sample agent/{RunScenario.TaskName} Sample.\n {request.Task.Body} CONTINUE {request.Continue!.Brief} QUESTION {QuestionOffer.Paragraph}",
+            $"test/sample agent/{RunScenario.TaskName} Sample.\n {request.Spec.Body} CONTINUE {request.Continue!.Brief} QUESTION {QuestionOffer.Paragraph}",
             prepared.Prompt);
         Assert.Contains("> Use a shorter name.\n> Keep the tests.", prepared.Prompt, StringComparison.Ordinal);
     }

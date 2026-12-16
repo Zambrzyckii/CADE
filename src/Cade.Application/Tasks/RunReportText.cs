@@ -10,12 +10,12 @@ internal static class RunReportText
 
     public static string AgentFailure(RunRecord record)
     {
-        if (record.Agent?.Finished is { Subtype.Length: > 0 } finished)
+        if (record.Telemetry?.Finished is { Subtype.Length: > 0 } finished)
         {
             return finished.Subtype;
         }
 
-        return record.Agent?.ExitCode is { } code
+        return record.Telemetry?.ExitCode is { } code
             ? string.Create(CultureInfo.InvariantCulture, $"exit {code}")
             : "no result";
     }

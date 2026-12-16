@@ -8,29 +8,29 @@ public sealed record ReviewVerdict
     public const int MaxItems = 50;
 
     private ReviewVerdict(
-        ReviewDecision decision,
+        ReviewApproval approval,
         IReadOnlyList<string> reasons,
         MergeRecommendation recommendation,
         IReadOnlyList<ReviewFinding> findings)
     {
-        Decision = decision;
+        Approval = approval;
         Reasons = reasons;
         Recommendation = recommendation;
         Findings = findings;
     }
 
-    public ReviewDecision Decision { get; }
+    public ReviewApproval Approval { get; }
     public IReadOnlyList<string> Reasons { get; }
     public MergeRecommendation Recommendation { get; }
     public IReadOnlyList<ReviewFinding> Findings { get; }
 
     public static ReviewVerdict Create(
-        ReviewDecision decision,
+        ReviewApproval approval,
         IReadOnlyList<string> reasons,
         MergeRecommendation recommendation,
         IReadOnlyList<ReviewFinding> findings)
     {
-        if (decision == ReviewDecision.RequestChanges && reasons.Count == 0)
+        if (approval == ReviewApproval.RequestChanges && reasons.Count == 0)
         {
             throw new InvalidInputException("A request for changes needs at least one reason.");
         }
@@ -54,7 +54,7 @@ public sealed record ReviewVerdict
             }
         }
 
-        return new ReviewVerdict(decision, [.. reasons], recommendation, [.. findings]);
+        return new ReviewVerdict(approval, [.. reasons], recommendation, [.. findings]);
     }
 
     private static void RequireText(string text, string what)

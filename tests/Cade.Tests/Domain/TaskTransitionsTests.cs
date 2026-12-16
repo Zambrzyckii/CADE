@@ -4,7 +4,7 @@ namespace Cade.Tests.Domain;
 
 public sealed class TaskTransitionsTests
 {
-    public static TheoryData<TaskState> LeasedStates() => new(TaskStateRules.Leased);
+    public static TheoryData<TaskState> LeasedStates() => new(TaskStates.Leased);
 
     [Fact]
     public void Happy_path_is_allowed()

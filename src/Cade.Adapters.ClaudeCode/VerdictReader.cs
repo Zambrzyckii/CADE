@@ -28,16 +28,16 @@ internal static class VerdictReader
         }
     }
 
-    private static bool TryReadDecision(JsonElement output, out ReviewDecision decision)
+    private static bool TryReadDecision(JsonElement output, out ReviewApproval decision)
     {
         decision = default;
         switch (StreamJsonParser.GetString(output, "decision"))
         {
             case "approve":
-                decision = ReviewDecision.Approve;
+                decision = ReviewApproval.Approve;
                 return true;
             case "request_changes":
-                decision = ReviewDecision.RequestChanges;
+                decision = ReviewApproval.RequestChanges;
                 return true;
             default:
                 return false;

@@ -18,7 +18,7 @@ public static class PullRequestBody
 
     public static string Build(
         TaskSpec task, int? issue, ChangeSet? changes, RunIdentity identity, RunProvenance provenance, AgentTelemetry agent,
-        IReadOnlyList<StepNote> notes)
+        IReadOnlyList<StageNote> notes)
     {
         var kind = task.Kind.ToString().ToLowerInvariant();
         var rows = new (string Field, string Value)[]
@@ -26,9 +26,9 @@ public static class PullRequestBody
             ("Kind", kind),
             ("Run", identity.Run.Value),
             ("Base commit", identity.BaseCommit?.Value ?? ""),
-            ("CADE commit", WithState(provenance.Harness.Repository)),
-            ("Harness tree", WithState(provenance.Harness.Harness)),
-            ("Claude Code", provenance.Agent.Version),
+            ("CADE commit", WithState(provenance.HarnessVersion.RepositoryTree)),
+            ("Harness tree", WithState(provenance.HarnessVersion.HarnessTree)),
+            (provenance.AgentVersion.CliName, provenance.AgentVersion.Version),
             ("Model", provenance.Model),
             ("Image", provenance.ImageId),
             ("Runtime", provenance.Runtime),
@@ -53,7 +53,7 @@ public static class PullRequestBody
 
         var evidence = new List<string> { "", "## Evidence", "", "| Field | Value |", "|---|---|" };
         evidence.AddRange(rows.Select(r => Row(r.Field, Cell(r.Value))));
-        evidence.AddRange(notes.Select(note => Row(note.Step, note.IsCadeText ? Cell(note.Result) : QuotedCell(note.Result))));
+        evidence.AddRange(notes.Select(note => Row(note.Stage, note.IsCadeText ? Cell(note.Result) : QuotedCell(note.Result))));
 
         string Assemble(string taskText, string list) =>
             string.Join('\n', head) + "\n" + taskText + "\n\n## What changed\n\n" + list + "\n" + string.Join('\n', evidence) + "\n";
@@ -113,7 +113,7 @@ public static class PullRequestBody
             _ => 'M',
         };
 
-        var counts = file.Binary
+        var counts = file.IsBinary
             ? "(binary)"
             : string.Create(CultureInfo.InvariantCulture, $"(+{file.AddedLines.Count} -{file.RemovedLines.Count})");
         var path = OneLine(file.Path);

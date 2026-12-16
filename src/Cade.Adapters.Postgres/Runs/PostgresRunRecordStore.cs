@@ -11,7 +11,7 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
     public async Task<string> SaveAsync(RunRecord record, CancellationToken ct)
     {
         var location = await inner.SaveAsync(record, ct);
-        var (identity, provenance, agent, result) = (record.Identity, record.Provenance, record.Agent, record.Result);
+        var (identity, provenance, agent, result) = (record.Identity, record.Provenance, record.Telemetry, record.Result);
 
         await using var connection = await db.OpenConnectionAsync(ct);
         var inserted = await connection.ExecuteAsync(new CommandDefinition(
@@ -33,11 +33,11 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
                 kind = RunKindNames.ToDb(identity.Kind),
                 baseBranch = identity.BaseBranch.Value,
                 baseCommit = identity.BaseCommit?.Value,
-                repoCommit = provenance.Harness.Repository.Sha,
-                repoDirty = provenance.Harness.Repository.State == WorkingTreeState.Dirty,
-                harnessTree = provenance.Harness.Harness.Sha,
-                harnessDirty = provenance.Harness.Harness.State == WorkingTreeState.Dirty,
-                claudeVersion = provenance.Agent.Version,
+                repoCommit = provenance.HarnessVersion.RepositoryTree.Sha,
+                repoDirty = provenance.HarnessVersion.RepositoryTree.State == WorkingTreeState.Dirty,
+                harnessTree = provenance.HarnessVersion.HarnessTree.Sha,
+                harnessDirty = provenance.HarnessVersion.HarnessTree.State == WorkingTreeState.Dirty,
+                claudeVersion = provenance.AgentVersion.Version,
                 model = provenance.Model,
                 imageId = provenance.ImageId,
                 runtime = provenance.Runtime,

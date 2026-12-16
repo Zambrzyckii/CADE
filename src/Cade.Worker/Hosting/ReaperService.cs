@@ -12,7 +12,7 @@ internal sealed class ReaperService(Reaper reaper, IOptions<QueueOptions> option
         var settings = options.Value;
         while (!stoppingToken.IsCancellationRequested)
         {
-            var wait = TimeSpan.FromSeconds(settings.ReaperSeconds);
+            var wait = TimeSpan.FromSeconds(settings.ReaperPollSeconds);
             try
             {
                 await reaper.ReapOnceAsync(stoppingToken);

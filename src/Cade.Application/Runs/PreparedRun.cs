@@ -9,9 +9,9 @@ namespace Cade.Application.Runs;
 public sealed record PreparedRun(
     SecretSet Secrets,
     string Prompt,
-    HarnessVersion Harness,
-    HarnessLocation HarnessLocation,
+    HarnessVersion HarnessVersion,
+    HarnessLocation Harness,
     SandboxImage Image,
     CommitAuthor Author,
-    ProjectVerification Verification,
+    VerificationRules VerificationRules,
     IReadOnlyList<SidecarDefinition> Sidecars);

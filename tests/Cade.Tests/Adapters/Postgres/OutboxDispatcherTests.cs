@@ -319,7 +319,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         var crashed = false;
         var handler = new FakeHandler(OutboxActionType.OpenPullRequest, async (action, ct) =>
         {
-            var result = await real.ExecuteAsync(action, Secrets.Load(), ct);
+            var result = await real.ExecuteAsync(action, Secrets.Read(), ct);
             if (!crashed)
             {
                 crashed = true;
@@ -401,7 +401,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         await DeliveringTaskAsync(PushAction(), PullRequestAction());
         var refusing = new FakeHandler(
-            OutboxActionType.PushBranch, (_, _) => Task.FromException<OutboxResult>(new OutboxRefusedException("Comment held back, it has 9 bytes.")));
+            OutboxActionType.PushBranch, (_, _) => Task.FromException<OutboxResult>(new OutboxRefusedException("Comment refused, it has 9 bytes.")));
 
         var ran = await DispatcherWith(refusing).DispatchOnceAsync(Ct);
 
@@ -409,7 +409,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         Assert.Equal(1, refusing.Calls);
         Assert.Equal("failed", await ActionStatus(1));
         Assert.Equal(1, await Scalar<int>("select attempts from outbox_actions where seq = 1"));
-        Assert.Equal("Comment held back, it has 9 bytes.", await Scalar<string>("select last_error from outbox_actions where seq = 1"));
+        Assert.Equal("Comment refused, it has 9 bytes.", await Scalar<string>("select last_error from outbox_actions where seq = 1"));
         Assert.Equal("skipped", await ActionStatus(2));
         Assert.Equal("needs_human", await TaskStatus());
     }
@@ -445,7 +445,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
 
     private sealed class SecretStore(SecretSet secrets) : ISecretStore
     {
-        public SecretSet Load() => secrets;
+        public SecretSet Read() => secrets;
     }
 
     private sealed class FakeHandler(OutboxActionType type, Func<OutboxAction, CancellationToken, Task<OutboxResult>> run) : IOutboxHandler
@@ -469,16 +469,16 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
 
         public IReadOnlyList<Workspace> Released => _released;
 
-        public void Release(Workspace workspace) => _released.Add(workspace);
+        public void DeleteGitDirectory(Workspace workspace) => _released.Add(workspace);
 
         public Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct) =>
             throw new NotSupportedException();
 
-        public RetainedWorkspace Retain(Workspace workspace) => throw new NotSupportedException();
+        public ArchiveResult Archive(Workspace workspace) => throw new NotSupportedException();
 
-        public void Discard(Workspace workspace) => throw new NotSupportedException();
+        public void DeleteWorkspace(Workspace workspace) => throw new NotSupportedException();
 
         public SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep) => throw new NotSupportedException();
     }

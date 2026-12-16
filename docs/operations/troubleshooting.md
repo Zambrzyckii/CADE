@@ -184,10 +184,10 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 ### Git in an archived workspace runs the agent's configuration
 
-- Symptom: none yet, and the point is to keep it that way. A failed run keeps its workspace, and the agent wrote the
+- Symptom: none yet, and the point is to keep it that way. A failed run archives its workspace, and the agent wrote the
   `.git/config` there. A `git status`, a git-aware shell prompt or an IDE opened in an extracted copy would run its
   `core.fsmonitor`, `core.pager` or a hook as you, where the secrets file is readable.
-- Fix: `RunFinalizer` calls `IWorkspaceStore.Retain` for every kept workspace. It writes the folder to
+- Fix: `RunFinalizer` calls `IWorkspaceStore.Archive` for every workspace it does not delete. It writes the folder to
   `<DataRoot>/kept/<runId>.tar` without following links and deletes the folder, so nothing sits on disk where a tool could
   discover it. The rule is never to run git or open a git-aware tool in an extracted archive, and to delete the
   extracted copy after you looked at it. If the archive fails, the outcome stays, the folder stays, the message is added
@@ -275,26 +275,26 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   There is no row in `runs`, and `record.json` exists unless the write of the file itself failed.
 - Cause: the failed write of the record after the run (`IRunRecordStore.SaveAsync`). `PostgresRunRecordStore` writes
   `record.json` first and the `runs` row second. A container may have run.
-  `RunFinalizer` caught the exception, and `ImplementOutcomes` sends a report without a record location to `needs_human`.
+  `RunFinalizer` caught the exception, and `ImplementTransitions` sends a report without a record location to `needs_human`.
 - Fix: check that the data root is writable and that the database is up. A `Committed` run has no workspace, because
   `RunFinalizer` deletes it before `IRunRecordStore.SaveAsync` runs, unless the delete failed, and the pipeline releases
   its git directory. `transcript.jsonl` and `stderr.log` were written during the run, so `<DataRoot>/runs/<runId>/` may still
-  hold them. Only a run that kept its workspace (`AgentFailed`, `TimedOut`, `OrchestratorError`, `SecretDetected` or
+  hold them. Only a run that archived its workspace (`AgentFailed`, `TimedOut`, `OrchestratorError`, `SecretDetected` or
   `Cancelled`, or a run whose delete failed) has an archive in `<DataRoot>/kept/<runId>.tar`. Then run `cade retry` for the
   task. The states are in [Task states](../architecture/task-states.md).
 
 ### What the startup sweep cleans up after a crash
 
-- Symptom: after `kill -9` or a power loss, a container labelled `cade.role=sandbox` still runs, a folder is left in
+- Symptom: after `kill -9` or a power loss, a container labelled `cade.role=agent` still runs, a folder is left in
   `<DataRoot>/workspaces/`, and a task is in `running` with a lease that has not expired yet. The next `cade worker` logs
   `Startup sweep removed <n> sandboxes and <n> run networks, archived <n> workspaces and removed <n> git directories`.
 - Cause: a worker that is killed cannot hand its tasks back or remove its sandbox. The reaper of a later worker takes the
   task back when the lease runs out, which takes 60 seconds by default. The sweep runs before any slot claims a task and assumes that
   no other worker runs on the host.
-- Fix: none is needed. The sweep removes every container with the label `cade.role=sandbox`, `cade.role=verifier` or
+- Fix: none is needed. The sweep removes every container with the label `cade.role=agent`, `cade.role=verifier` or
   `cade.role=sidecar`, removes every network with the label `cade.role=run-network`, archives every folder in
   `<DataRoot>/workspaces/` to `<DataRoot>/kept/<folder>.tar`, and deletes every git directory under `<DataRoot>/gitdirs/`
-  except those that a `push_branch` action of a `delivering` or `needs_human` task still needs. It touches no container
+  except those that a `push_branch` action of a `delivering` or `needs_human` task still needs. For one release the sweep also removes containers with the retired `cade.role=sandbox` of an older worker. It touches no container
   without the label. A workspace folder or git directory that cannot be archived or deleted is a warning that names it, and
   the sweep goes on. A sandbox that cannot be removed fails the sweep, and so does a Docker daemon that is down. The worker
   then prints the message of the error, logs its stack trace and exits with 3, and a `CadeException` prints only its message.
@@ -341,11 +341,11 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   run record of a refused workspace has the outcome `orchestrator_error` and no agent. See [Task pipeline](../architecture/task-pipeline.md#continuing-a-pull-request) and
   [Git delivery](../architecture/git-delivery.md#continued-pull-requests).
 
-### An action failed with "Comment held back"
+### An action failed with "Comment refused"
 
 - Symptom: an `outbox_actions` row of type `post_comment` is `failed` after one attempt, and `last_error` reads
-  `Comment held back, it contains <label>.`, `Comment held back, it contains a CADE marker.` or
-  `Comment held back, it has <n> bytes.` Nothing was posted. When the action
+  `Comment refused, it contains <label>.`, `Comment refused, it contains a CADE marker.` or
+  `Comment refused, it has <n> bytes.` Nothing was posted. When the action
   belongs to a task in `delivering`, the task is in `needs_human` with the reason `outbox action post_comment failed: <error>`.
 - Cause: the handler checks every comment body before it posts. A body that holds the value of a loaded secret, or the
   text `sk-ant-`, is refused, and the label in the message names the secret key or `Anthropic key prefix`, never the value.
@@ -379,14 +379,14 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Fix: remove the cause and run `cade retry <task>`, see [Setup](setup.md#retry-a-task). The retry starts a new attempt
   with a new implement run, and the two fix rounds start again. The ladder is in
-  [Verification ladder](../architecture/verification-ladder.md#how-the-steps-drive-the-ladder).
+  [Verification ladder](../architecture/verification-ladder.md#how-the-stages-drive-the-ladder).
 
 ### An issue holds a failure report
 
 - Symptom: the issue of a task in `needs_human` has a comment that starts with `CADE stopped working on this task and needs
   you.` and the label `agent:awaiting-owner`.
 - Cause: the issue poller writes one report for each waiting period of a task in `needs_human`, see
-  [Intake](../architecture/intake.md#failure-reports). The comment holds, in this order, the status reason of the task in a
+  [Intake](../architecture/intake.md#failure-reports). The comment holds, in this order, the state reason of the task in a
   fenced block, for each failed check the name of the rung and a fenced block with its summary and details, the reasons of the
   reviewer when the last verdict requested changes, the ids of the runs of the attempt in inline code, and the line that
   names the reply. A task that was parked because a task it depends on was closed has no run, so its report holds the
@@ -396,14 +396,15 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   started_at` gives the verifier run, and `<DataRoot>/runs/<verifier run id>/transcript.jsonl` holds the output of every
   check. The agent's own output is in `<DataRoot>/runs/<run id>/` for each run id of the comment, see
   [Run records](../architecture/run-records.md#files-of-a-run).
-- Fix: remove the cause and run `cade retry <task>`, see [Setup](setup.md#retry-a-task). The report names the reply
-  `/retry`, but no loop of the worker reads the owner's comments at this commit, so the command line is the way.
+- Fix: remove the cause and reply `/retry` on the issue. The issue poller applies the reply on its next pass when the
+  repository is listed in `Cade:Intake:Repositories`. `cade retry <task>` does the same from the command line, see
+  [Setup](setup.md#retry-a-task).
 - No report appears: look in the worker log for `Intake of issue <number> of <repository> failed`. A stored result document
   that no longer passes the domain checks, such as a verdict that requests changes without a reason, is logged and the
   report is written from the reason alone, so a report without evidence is the sign of it. Another failure, such as a lost
   connection, keeps the report back and the poller tries again at every pass. A report that was written but not posted failed in the outbox, see
   [A task is in `needs_human` after a failed outbox action](#a-task-is-in-needs_human-after-a-failed-outbox-action) and
-  [An action failed with "Comment held back"](#an-action-failed-with-comment-held-back).
+  [An action failed with "Comment refused"](#an-action-failed-with-comment-refused).
 
 ## Configuration and tests
 
@@ -462,7 +463,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: `File.GetUnixFileMode` and `File.SetUnixFileMode` raise CA1416 (not supported on Windows), and
   `TreatWarningsAsErrors` in `Directory.Build.props` makes the build fail.
-- Fix: `SecretsFileStore.Load` checks `OperatingSystem.IsWindows()` before it reads the mode
+- Fix: `SecretsFileStore.Read` checks `OperatingSystem.IsWindows()` before it reads the mode
   (`src/Cade.Adapters.Local/Secrets/SecretsFileStore.cs`). The test classes that use Unix modes carry
   `[SupportedOSPlatform("linux")]` (`tests/Cade.Tests/Adapters/Local/SecretsFileStoreTests.cs`).
 
@@ -483,7 +484,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Cause: the script accepted only mode `600` or `400` and matched keys with a `grep` pattern that wanted `KEY=` at
   the start of the line, while `SecretsFileStore` rejects only group or other bits and `SecretsFileParser` trims and unquotes.
 - Fix: `scripts/lib/secrets.sh` holds `read_secret`, `repeated_secret_key` and `is_private_file`, which follow
-  `SecretsFileParser.Parse` and `SecretsFileStore.Load`. `scripts/preflight.sh` uses all three, and
+  `SecretsFileParser.Parse` and `SecretsFileStore.Read`. `scripts/preflight.sh` uses all three, and
   `scripts/scan-transcript.sh` uses `read_secret` and `repeated_secret_key`.
   The same file now gives `ok` from the preflight and a normal load in the worker.
 

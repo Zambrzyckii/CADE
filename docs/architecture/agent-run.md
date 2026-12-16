@@ -82,7 +82,7 @@ then adds `--json-schema` and the constant `ReviewVerdictSchema.Json` right afte
 
 | Field | Values |
 |---|---|
-| `decision` | `approve` or `request_changes`, mapped to `ReviewDecision` |
+| `decision` | `approve` or `request_changes`, mapped to `ReviewApproval` |
 | `reasons` | a list of strings |
 | `recommendation` | `merge_as_is` or `needs_owner`, mapped to `MergeRecommendation` |
 | `findings` | a list of objects with a `text` and an optional `path`, each a `ReviewFinding` |
@@ -138,8 +138,8 @@ bug and throws `InvalidOperationException`.
 `RunPreparation` passes the handoff text through `SecretSet.Redact` before it fills `{{handoff}}`, in both prompts. The
 handoff is written by the agent in a sandbox that holds the Claude token, and the prompt reaches the container as an
 argument of `claude -p`, which the host can read. It passes the failure of a fix prompt through `SecretSet.Redact` too.
-The failure is either the output of checks that ran in verifier containers, which `VerifyingStep` redacts, or the
-verdict, which `ReviewingStep` redacts, so this second replacement is a guard in depth. `SecretSet.Redact` replaces the loaded secret values and then the token patterns of `SecretPatterns`, see
+The failure is either the output of checks that ran in verifier containers, which `VerifyingStage` redacts, or the
+verdict, which `ReviewingStage` redacts, so this second replacement is a guard in depth. `SecretSet.Redact` replaces the loaded secret values and then the token patterns of `SecretPatterns`, see
 [Run records](run-records.md#redaction). The diff is not redacted there. It covers the change from the base commit to the head commit, and `ScanCommitStep`
 scanned each commit of it for the secrets before the ladder ran.
 
@@ -160,7 +160,7 @@ the sandbox only through these types.
 | Part | Owns |
 |---|---|
 | `AgentRunner` | Opens the run environment, builds the `SandboxSpec`, opens the run output, and sends every output line to the output and every stdout line to the parser |
-| `RunEnvironment` | Creates the run network, `cade-run-<RunId>`, starts the sidecars of the project on it and returns an `OpenRunEnvironment` that removes the sidecars and then the network on dispose |
+| `RunEnvironment` | Creates the run network, `cade-run-<RunId>`, starts the sidecars of the project on it and returns an `ActiveRunEnvironment` that removes the sidecars and then the network on dispose |
 | `SandboxSession` | Starts the container, streams its output, waits for the exit, applies the timeout and always removes the container |
 | `AgentEventAccumulator` | Folds the parsed events into the fields of `AgentTelemetry` |
 | `IAgentCli` | The command line and the parser of one agent CLI |
@@ -194,12 +194,12 @@ of these names, so a sidecar cannot replace them.
 |---|---|
 | Container name | `cade-run-<RunId>` |
 | Label | `cade.run-id=<RunId>` |
-| Environment | `CLAUDE_CODE_OAUTH_TOKEN`, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` from the `SandboxCommand`, the connection variable of every sidecar from `OpenRunEnvironment.Variables` and `CADE_PROJECT` with `AgentRunRequest.Project`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
+| Environment | `CLAUDE_CODE_OAUTH_TOKEN`, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` from the `SandboxCommand`, the connection variable of every sidecar from `ActiveRunEnvironment.Variables` and `CADE_PROJECT` with `AgentRunRequest.Project`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
 | Workspace | `AgentRunRequest.Workspace`, mounted at `/workspace`. Without one, nothing is mounted at `/workspace` and the folder stays the empty directory of the image, see [Review runs](#review-runs) |
-| Handoff | `AgentRunRequest.Handoff`, mounted at `/handoff` read-write. `RunAgentStep` creates the folder with `IHandoffStore.Create`, see [Harness](harness.md#the-handoff). The agent writes `handoff.md` there, and an implement run may also write `question.md`, which `ImplementStep` reads after the run, see [Task pipeline](task-pipeline.md#questions) |
+| Handoff | `AgentRunRequest.Handoff`, mounted at `/handoff` read-write. `RunAgentStep` creates the folder with `IHandoffStore.Create`, see [Harness](harness.md#the-handoff). The agent writes `handoff.md` there, and an implement run may also write `question.md`, which `RunningStage` reads after the run, see [Task pipeline](task-pipeline.md#questions) |
 | Harness | `AgentRunRequest.Harness`, mounted at `/harness` read-only |
 | Memory, CPU | `MemoryBytes` and `Cpus` of `SandboxOptions`, passed as `ResourceLimits` |
-| Network | `OpenRunEnvironment.Network`, the run network of the run, with `SandboxRole.Agent` |
+| Network | `ActiveRunEnvironment.Network`, the run network of the run, with `SandboxRole.Agent` |
 
 The sandbox image adds `DISABLE_UPDATES` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` to the environment
 ([Sandbox image](sandbox-image.md)).
@@ -296,21 +296,21 @@ handlers when it is disposed, so a late signal never breaks the process.
 
 A fix run continues an attempt from its head commit. `RunRequest.Fix` is a `FixInput` with the `Workspace` of the head run, the
 head `CommitId`, the failure text and the handoff text of the earlier run. The caller has already read the handoff,
-so the prompt takes that text and the fix run never reads the handoff store. `FixingStep` and `ReviewingStep` are the callers, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing).
+so the prompt takes that text and the fix run never reads the handoff store. `FixingStage` and `ReviewingStage` are the callers, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing).
 
 | Step | What it does for a fix run |
 |---|---|
 | `RunPreparation` | Renders `fix.md` with a `FixPrompt`, which adds `{{failure}}` and `{{handoff}}` to the task values |
-| `CreateWorkspaceStep` | Passes `WorkspaceStart(fix.Head, fix.Commit)` in the `WorkspaceRequest`. The store clones the new workspace from the orchestrator git directory of the head run, at its agent branch, and checks that it is at the head commit |
+| `CreateWorkspaceStep` | Passes `WorkspaceStart(fix.Source, fix.Commit)` in the `WorkspaceRequest`. The store clones the new workspace from the orchestrator git directory of the head run, at its agent branch, and checks that it is at the head commit |
 | `RunAgentStep` | Runs the agent with the agent profile, a new handoff folder and the sidecars of the project, as for an implement run |
 | `CommitChangesStep` | Commits what the agent changed. The parent of the new commit is the head commit, because the workspace starts there |
 | `ScanCommitStep` | Scans the commit for secrets, as for an implement run |
 | `FinishCommittedStep` | Ends the run with `Committed` |
 
 A fix run can also continue an open pull request. `RunRequest.Continue` is a `ContinueInput` with the commit CADE pushed last and
-the brief, which is `FixBrief.ForOwnerRequest` of the owner's `/fix` text. A request may hold `Fix` or `Continue` but never both,
+the brief, which is `FixBriefs.ForOwnerRequest` of the owner's `/fix` text. A request may hold `Fix` or `Continue` but never both,
 and `Continue` is allowed only on a `Fix` request. `RunPreparation` throws `InvalidOperationException` for both mistakes before
-any container starts. `ImplementStep` sends this request with sequence 1, so the run id ends in `-fix-1`. A ladder fix round of
+any container starts. `RunningStage` sends this request with sequence 1, so the run id ends in `-fix-1`. A ladder fix round of
 the same attempt then has sequence 2 or 3, see [Task pipeline](task-pipeline.md#continuing-a-pull-request).
 
 | Step | What it does for a continuation |
@@ -319,7 +319,7 @@ the same attempt then has sequence 2 or 3, see [Task pipeline](task-pipeline.md#
 | `CreateWorkspaceStep` | Passes `PullRequestStart(continue.LastPushed)` in the `WorkspaceRequest`. The store clones the branch of the pull request from the mirror, see [Git delivery](git-delivery.md#continued-pull-requests). It turns an `InvalidInputException` of that start into `WorkspaceRefusal` on the context and ends the run with `OrchestratorError` |
 | the other steps | As for any fix run. The parent of the new commit is the branch tip |
 
-A ladder fix round does not offer the question paragraph, because `FixingStep` has no path from `fixing` to `awaiting_answer`.
+A ladder fix round does not offer the question paragraph, because `FixingStage` has no path from `fixing` to `awaiting_answer`.
 
 The list is registered as `RunStepList(RunKind.Fix, ...)`. The fix run owns a git directory of its own, which fetches the base
 and the head. It never releases or discards the workspace it continues from, so the git directory of the head run
@@ -356,7 +356,7 @@ review run when the session reported none, so a review run that fails before the
 
 ### Outcomes of follow-up runs
 
-`FollowUpOutcomes.FailureOf(report, label)` turns the report of a fix or review run into the next state of the task. The
+`FollowUpTransitions.FailureOf(report, label)` turns the report of a fix or review run into the next state of the task. The
 label is `fix round <n>` or `review <n>`. It returns `null` for `Committed` and `Reviewed`. No row retries, because the
 attempt's agent has already started. A cancel is the only row that queues the task again.
 
@@ -409,13 +409,13 @@ The runner starts the image of `AgentRunRequest.Image` and does not read `Sandbo
 `WorkspaceLocation`, or `null` for a run without a workspace), `Harness` (a `HarnessLocation`), `Secrets` (a
 `SecretSet`), `Image` (an `ImageReference`), `Profile` (an `AgentProfile`), `Project` (the project name, which becomes
 `CADE_PROJECT`), `Sidecars` (the `SidecarDefinition` list of the project) and `Handoff` (a `HandoffLocation`, or `null`).
-`RunAgentStep` takes the project from the `PreparedRun`, from its `Verification`, and the sidecars from its `Sidecars`.
+`RunAgentStep` takes the project from the `PreparedRun`, from its `VerificationRules`, and the sidecars from its `Sidecars`.
 It takes the profile from `AgentOptions.ToProfile` and creates the handoff folder. `RunReviewerStep` takes the profile
 from `ReviewOptions.ToProfile` and passes no workspace, no handoff and no sidecar.
 
 `RunAgentStep` calls the `AgentRunner` that `AddCadeApplication` registers. `AddCadeApplication` binds `AgentOptions` to
 `Cade:Agent`, `ReviewOptions` to `Cade:Review` and `SandboxOptions` to `Cade:Sandbox`, and validates all three when the host starts. The runs root of the output store is `StorageLayout.Runs`, the harness is the
-`HarnessLocation` of the `PreparedRun` and the secrets are the set that `ISecretStore.Load` returned.
+`Harness` of the `PreparedRun` and the secrets are the set that `ISecretStore.Read` returned.
 
 ## Failure modes
 
@@ -429,7 +429,7 @@ from `ReviewOptions.ToProfile` and passes no workspace, no handoff and no sideca
 | The image is missing | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
 | The run network cannot be created, for example because the proxy container does not exist | `RunAsync` throws before anything starts. The exception reaches the caller, and the run network is not left behind. |
 | A sidecar is not ready, or its image is missing | `RunAsync` throws before the sandbox starts. The sidecars that were started and the run network are removed first, see [Sandbox runtime](sandbox-runtime.md#sidecars). |
-| A review run returns no verdict | The run ends with `AgentFailed` and the error `the reviewer returned no verdict`. `FollowUpOutcomes.FailureOf` maps that to `needs_human`, because a fix run would have nothing to fix. |
+| A review run returns no verdict | The run ends with `AgentFailed` and the error `the reviewer returned no verdict`. `FollowUpTransitions.FailureOf` maps that to `needs_human`, because a fix run would have nothing to fix. |
 | The removal of the run network fails | It is logged as a warning that names the network and is not thrown. The next startup sweep removes the network. |
 
 ## Tests
@@ -491,7 +491,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Verdict_reaches_the_telemetry` | a `VerdictReturned` gives `AgentTelemetry.Verdict`, and a run without one gives `null` |
 | `Later_verdict_replaces_an_earlier_one` | across two calls of `AddRange` the last verdict is kept |
 
-`tests/Cade.Tests/Domain/RunIdTests.cs` and `tests/Cade.Tests/Application/FollowUpOutcomesTests.cs` need no Docker.
+`tests/Cade.Tests/Domain/RunIdTests.cs` and `tests/Cade.Tests/Application/FollowUpTransitionsTests.cs` need no Docker.
 
 | Test | What it proves |
 |---|---|
@@ -499,7 +499,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Review_and_fix_run_ids_carry_kind_and_sequence` | the ids end in `-review-1` and `-fix-2`, and a sequence below 1 throws |
 | `Runs_of_one_attempt_differ_under_a_fixed_clock` | an implement, two verifier, two review and two fix runs at one instant give seven distinct ids |
 | `Report_maps_to_the_next_state` | the nine rows of the table above, `Committed` and `Reviewed` giving no failure |
-| `Cancelled_run_returns_the_shared_cancelled_result` | the cancel row returns `TaskStepResult.Cancelled` itself |
+| `Cancelled_run_returns_the_shared_cancelled_result` | the cancel row returns `StageResult.Cancelled` itself |
 | `Failed_review_names_its_first_error` | a review without a verdict gives `review 1 failed (the reviewer returned no verdict)` |
 | `Failed_run_without_an_error_or_a_result_names_its_exit_code` | without an error and a result line the reason ends in `exit 137` |
 

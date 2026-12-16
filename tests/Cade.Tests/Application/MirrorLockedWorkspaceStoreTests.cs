@@ -57,12 +57,12 @@ public sealed class MirrorLockedWorkspaceStoreTests
         var events = new List<string>();
         var store = new MirrorLockedWorkspaceStore(new RecordingStore(events), new RecordingLock(events));
 
-        var retained = store.Retain(Sample);
-        store.Discard(Sample);
-        store.Release(Sample);
+        var archiveResult = store.Archive(Sample);
+        store.DeleteWorkspace(Sample);
+        store.DeleteGitDirectory(Sample);
         var report = store.Sweep([Sample.Location]);
 
-        Assert.Equal(Sample.Location, retained.Workspace);
+        Assert.Equal(Sample.Location, archiveResult.Workspace);
         Assert.Same(Swept, report);
         Assert.Equal(["retain", "discard", "release git directory", "sweep"], events);
     }
@@ -93,15 +93,15 @@ public sealed class MirrorLockedWorkspaceStoreTests
             return Task.FromResult(Sample);
         }
 
-        public RetainedWorkspace Retain(Workspace workspace)
+        public ArchiveResult Archive(Workspace workspace)
         {
             events.Add("retain");
-            return new RetainedWorkspace(workspace.Location, "/kept/sample.tar", null);
+            return new ArchiveResult(workspace.Location, "/kept/sample.tar", null);
         }
 
-        public void Discard(Workspace workspace) => events.Add("discard");
+        public void DeleteWorkspace(Workspace workspace) => events.Add("discard");
 
-        public void Release(Workspace workspace) => events.Add("release git directory");
+        public void DeleteGitDirectory(Workspace workspace) => events.Add("release git directory");
 
         public SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep)
         {

@@ -1,6 +1,8 @@
 namespace Cade.Domain.Repositories;
 
-public sealed record PullRequestState(PullRequestStatus Status, CommitId Head, DateTimeOffset? ChangedAt)
+public enum PullRequestState
 {
-    public IReadOnlyList<string> Labels { get; init; } = [];
+    Open,
+    Merged,
+    Closed,
 }

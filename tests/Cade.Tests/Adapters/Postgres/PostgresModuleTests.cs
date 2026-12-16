@@ -97,9 +97,9 @@ public sealed class PostgresModuleTests : IDisposable
     {
         var postgresEnv = WritePrivate("postgres.env", "OTHER=1\n");
         using var provider = Compose(ValidConnectionString, postgresEnvFile: postgresEnv);
-        var store = provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Database);
+        var store = provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Postgres);
 
-        var error = Assert.Throws<InvalidInputException>(() => store.Load());
+        var error = Assert.Throws<InvalidInputException>(() => store.Read());
 
         Assert.Contains("POSTGRES_PASSWORD", error.Message, StringComparison.Ordinal);
         Assert.Contains(postgresEnv, error.Message, StringComparison.Ordinal);
@@ -112,8 +112,8 @@ public sealed class PostgresModuleTests : IDisposable
         var postgresEnv = WritePrivate("postgres.env", "POSTGRES_PASSWORD=test-db-password\n");
         using var provider = Compose(ValidConnectionString, secrets, postgresEnv);
 
-        var runSecrets = provider.GetRequiredService<ISecretStore>().Load();
-        var databaseSecrets = provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Database).Load();
+        var runSecrets = provider.GetRequiredService<ISecretStore>().Read();
+        var databaseSecrets = provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Postgres).Read();
 
         Assert.DoesNotContain(runSecrets.All, secret => secret.Key == PostgresSecretKeys.Password);
         Assert.DoesNotContain(databaseSecrets.All, secret => secret.Key == ClaudeCodeSecretKeys.OAuthToken);

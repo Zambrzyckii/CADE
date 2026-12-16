@@ -13,9 +13,9 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
 
     private readonly List<PullRequestDraft> _created = [];
     private readonly List<string> _createTokens = [];
-    private readonly List<OpenPullRequest> _updated = [];
-    private readonly Dictionary<(string Head, string Base), OpenPullRequest> _open = [];
-    private readonly Dictionary<int, PullRequestState> _states = [];
+    private readonly List<ExistingPullRequest> _updated = [];
+    private readonly Dictionary<(string Head, string Base), ExistingPullRequest> _open = [];
+    private readonly Dictionary<int, PullRequestSnapshot> _states = [];
     private readonly Dictionary<int, string> _failures = [];
     private readonly Dictionary<int, string> _issueReadFailures = [];
     private readonly Dictionary<int, IssueSnapshot> _issues = [];
@@ -31,7 +31,7 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
 
     public IReadOnlyList<string> CreateTokens => _createTokens;
 
-    public IReadOnlyList<OpenPullRequest> Updated => _updated;
+    public IReadOnlyList<ExistingPullRequest> Updated => _updated;
 
     public HostUser TokenUser { get; set; } = new(1, "owner");
 
@@ -45,18 +45,18 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     // draft for the same head and base updates it. Later numbers continue after it.
     public void AddOpenPullRequest(int number, AgentBranch head, BranchName baseBranch, string body = "")
     {
-        _open[(head.Value, baseBranch.Value)] = new OpenPullRequest(
+        _open[(head.Value, baseBranch.Value)] = new ExistingPullRequest(
             new PullRequestRef(number, new Uri($"https://example.invalid/pr/{number}")), body);
         _nextNumber = Math.Max(_nextNumber, number + 1);
     }
 
-    public void SetState(int number, PullRequestState state) => _states[number] = state;
+    public void SetState(int number, PullRequestSnapshot state) => _states[number] = state;
 
     public void FailStateReadFor(int number, string message) => _failures[number] = message;
 
     public void FailIssueRead(int number, string message) => _issueReadFailures[number] = message;
 
-    // Makes the named member of this class throw InvalidOperationException for the repository. GetTokenUserAsync has no
+    // Makes the named member of this class throw InvalidOperationException for the repository. TokenUserAsync has no
     // repository, so it takes null.
     public void Fail(string member, RepositoryId? repository, string message) => _memberFailures[(member, repository?.ToString())] = message;
 
@@ -88,7 +88,7 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     public string? BodyOf(AgentBranch head) =>
         _open.FirstOrDefault(entry => entry.Key.Head == head.Value).Value?.Body;
 
-    public Task<OpenPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
+    public Task<ExistingPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
     {
         return Task.FromResult(_open.GetValueOrDefault((draft.Head.Value, draft.Base.Value)));
     }
@@ -99,7 +99,7 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
         _createTokens.Add(secrets.Get(GitHubSecretKeys.Token).Value);
         var number = _nextNumber++;
         var reference = new PullRequestRef(number, new Uri($"https://example.invalid/pr/{number}"));
-        _open[(draft.Head.Value, draft.Base.Value)] = new OpenPullRequest(reference, draft.Body);
+        _open[(draft.Head.Value, draft.Base.Value)] = new ExistingPullRequest(reference, draft.Body);
         return Task.FromResult(reference);
     }
 
@@ -112,23 +112,23 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
             _open[key] = _open[key] with { Body = body };
         }
 
-        _updated.Add(new OpenPullRequest(new PullRequestRef(number, new Uri($"https://example.invalid/pr/{number}")), body));
+        _updated.Add(new ExistingPullRequest(new PullRequestRef(number, new Uri($"https://example.invalid/pr/{number}")), body));
         return Task.CompletedTask;
     }
 
-    public Task<PullRequestState> GetPullRequestStateAsync(
+    public Task<PullRequestSnapshot> PullRequestSnapshotAsync(
         RepositoryId repository, int number, SecretSet secrets, CancellationToken ct)
     {
         if (_failures.TryGetValue(number, out var message))
         {
-            return Task.FromException<PullRequestState>(new InvalidOperationException(message));
+            return Task.FromException<PullRequestSnapshot>(new InvalidOperationException(message));
         }
 
-        return Task.FromResult(_states.GetValueOrDefault(number) ?? new PullRequestState(PullRequestStatus.Open, OpenHead, null));
+        return Task.FromResult(_states.GetValueOrDefault(number) ?? new PullRequestSnapshot(PullRequestState.Open, OpenHead, null));
     }
 
-    public Task<HostUser> GetTokenUserAsync(SecretSet secrets, CancellationToken ct) =>
-        Enter(nameof(GetTokenUserAsync), null, () => TokenUser);
+    public Task<HostUser> TokenUserAsync(SecretSet secrets, CancellationToken ct) =>
+        Enter(nameof(TokenUserAsync), null, () => TokenUser);
 
     public Task<IReadOnlyList<IssueSnapshot>> ListOpenIssuesAsync(
         RepositoryId repository, string label, HostUser creator, SecretSet secrets, CancellationToken ct) =>
@@ -143,9 +143,9 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
                 .Select(WithLabels)
                 .ToList());
 
-    public Task<IssueSnapshot?> GetIssueAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct) =>
+    public Task<IssueSnapshot?> FindIssueAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct) =>
         Enter(
-            nameof(GetIssueAsync),
+            nameof(FindIssueAsync),
             repository,
             () => _issueReadFailures.TryGetValue(number, out var failure)
                 ? throw new InvalidOperationException(failure)
@@ -221,7 +221,7 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
             () => _open
                 .Where(entry => entry.Key.Head == head.Value)
                 .Select(entry => entry.Value.Ref.Number)
-                .Where(number => _states.GetValueOrDefault(number)?.Status is null or PullRequestStatus.Open)
+                .Where(number => _states.GetValueOrDefault(number)?.State is null or PullRequestState.Open)
                 .Select(number => (int?)number)
                 .FirstOrDefault());
 

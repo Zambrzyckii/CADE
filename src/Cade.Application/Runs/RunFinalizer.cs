@@ -12,13 +12,13 @@ public sealed class RunFinalizer(
     {
         var run = context.Run;
         var outcome = run.Outcome ?? throw new InvalidOperationException("A run cannot be finalized before it has an outcome.");
-        var retained = Settle(run, outcome);
+        var archiveResult = Settle(run, outcome);
 
         var secrets = context.Prepared.Secrets;
         var record = new RunRecord(
             run.Identity,
-            provenance.For(context.Prepared, run.Agent, run.Kind),
-            run.Agent,
+            provenance.For(context.Prepared, run.Telemetry, run.Kind),
+            run.Telemetry,
             new RunResult(outcome, [.. run.Errors.Select(secrets.Redact)], run.StartedAt, duration));
 
         // A cancelled run must still leave its record. A save failure must not hide the run from the pipeline.
@@ -34,22 +34,22 @@ public sealed class RunFinalizer(
             record = record with { Result = record.Result with { Errors = [.. record.Result.Errors, error] } };
         }
 
-        return new RunReport(outcome, record, location, run.Workspace, run.Commit, retained) { WorkspaceRefusal = context.WorkspaceRefusal };
+        return new RunReport(outcome, record, location, run.Workspace, run.Commit, archiveResult) { WorkspaceRefusal = context.WorkspaceRefusal };
     }
 
-    private RetainedWorkspace? Settle(Run run, RunOutcome outcome)
+    private ArchiveResult? Settle(Run run, RunOutcome outcome)
     {
         if (run.Workspace is not { } workspace)
         {
             return null;
         }
 
-        RetainedWorkspace? retained = null;
-        if (outcome.KeepsWorkspace || !TryDiscard(run, workspace))
+        ArchiveResult? archiveResult = null;
+        if (outcome.ArchivesWorkspace || !TryDiscard(run, workspace))
         {
-            retained = workspaces.Retain(workspace);
-            Log.WorkspaceRetained(logger, retained.Workspace.Value, retained.Archive);
-            if (retained.Failure is { } failure)
+            archiveResult = workspaces.Archive(workspace);
+            Log.WorkspaceArchived(logger, archiveResult.Workspace.Value, archiveResult.Archive);
+            if (archiveResult.Failure is { } failure)
             {
                 run.AddError($"could not archive the workspace: {failure}");
             }
@@ -60,14 +60,14 @@ public sealed class RunFinalizer(
             TryRelease(run, workspace);
         }
 
-        return retained;
+        return archiveResult;
     }
 
     private bool TryDiscard(Run run, Workspace workspace)
     {
         try
         {
-            workspaces.Discard(workspace);
+            workspaces.DeleteWorkspace(workspace);
             return true;
         }
         catch (Exception exception)
@@ -81,7 +81,7 @@ public sealed class RunFinalizer(
     {
         try
         {
-            workspaces.Release(workspace);
+            workspaces.DeleteGitDirectory(workspace);
         }
         catch (Exception exception)
         {

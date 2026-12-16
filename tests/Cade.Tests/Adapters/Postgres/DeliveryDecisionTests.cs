@@ -47,7 +47,7 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private Lease Lease(string owner = Worker) => new(_taskId, 1, owner);
+    private Lease Lease(string holder = Worker) => new(_taskId, 1, holder);
 
     private static MergeProposal Proposal() => new("docs", MergeRecommendation.MergeAsIs, ReviewRun);
 

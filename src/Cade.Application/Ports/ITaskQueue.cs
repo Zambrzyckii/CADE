@@ -26,7 +26,7 @@ public interface ITaskQueue
     // dependency is merged. Returns null when there is none. QueuedTask carries the issue number and the labels of an
     // issue task. It carries PullRequest whenever the task has a pull request number, pushed_sha and merge_state, with the merge
     // state and the command of the latest owner command, null when there is none.
-    Task<Claim?> ClaimAsync(string owner, TimeSpan duration, CancellationToken ct);
+    Task<Claim?> ClaimAsync(string holder, TimeSpan duration, CancellationToken ct);
 
     // Extends the lease. Throws LeaseLostException when the lease is no longer held, whatever leased state the task is in.
     Task RenewAsync(Lease lease, TimeSpan duration, CancellationToken ct);
@@ -76,7 +76,7 @@ public interface ITaskQueue
     // For Merged and Closed the actions are written in the same transaction with the task's current attempt. For Open, and
     // for a state that was already recorded, none is written.
     Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(
-        long taskId, PullRequestState state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
+        long taskId, PullRequestSnapshot state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 
     // Moves every queued task that has a dependency whose pull request was closed to needs_human, with the reason naming
     // that dependency. It catches a task that was retried or enqueued after the close was recorded. Returns the moved tasks.
@@ -102,5 +102,5 @@ public interface ITaskQueue
         OwnerCommand command, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 
     // The merge state of the task, or null when it has no pull request.
-    Task<PullRequestStatus?> MergeStateOfAsync(long taskId, CancellationToken ct);
+    Task<PullRequestState?> MergeStateOfAsync(long taskId, CancellationToken ct);
 }

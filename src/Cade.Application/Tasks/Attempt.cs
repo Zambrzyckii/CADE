@@ -20,12 +20,12 @@ public sealed class Attempt(Claim claim)
 
     public List<RunReport> Fixes { get; } = [];
 
-    public RunReport? Head => Fixes.Count > 0 ? Fixes[^1] : Implement;
+    public RunReport? LatestRun => Fixes.Count > 0 ? Fixes[^1] : Implement;
 
     // Set only while the pull request is open. A pull request that was closed and is started afresh after /retry is a plain attempt.
-    public ContinuedPullRequest? Continues => Task.PullRequest is { State: PullRequestStatus.Open } open ? open : null;
+    public ContinuedPullRequest? Continues => Task.PullRequest is { State: PullRequestState.Open } open ? open : null;
 
-    // The merge base of the branch and the base branch, set by the implement step of a continuation.
+    // The merge base of the branch and the base branch, set by the running stage of a continuation.
     public CommitId? PullRequestBase { get; set; }
 
     // The commit the first workspace of the attempt started at. On a continuation that is the branch tip, with the owner's commits.
@@ -59,7 +59,7 @@ public sealed class Attempt(Claim claim)
 
     public MergeProposal? Proposal { get; set; }
 
-    public List<StepNote> Notes { get; } = [];
+    public List<StageNote> Notes { get; } = [];
 
-    public bool AgentStarted => Implement?.Record.Agent is not null;
+    public bool AgentStarted => Implement?.Record.Telemetry is not null;
 }

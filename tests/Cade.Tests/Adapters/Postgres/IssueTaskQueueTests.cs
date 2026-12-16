@@ -68,7 +68,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         new { id, status, attempt });
 
     private async Task<string> ReportPurpose(long id) =>
-        FailureReport.PurposeFor(DateTimeOffset.FromUnixTimeSeconds(
+        FailureComment.PurposeFor(DateTimeOffset.FromUnixTimeSeconds(
             await Scalar<long>("select floor(extract(epoch from state_since))::bigint from tasks where id = @id", new { id })));
 
     private Task SetPullRequest(long id, int number, string mergeState) => Execute(
@@ -256,14 +256,14 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         var claim = await ClaimAsync();
 
         Assert.Equal(
-            new ContinuedPullRequest(7, CommitId.Parse(Sha), "Shorter please", PullRequestStatus.Open, false),
+            new ContinuedPullRequest(7, CommitId.Parse(Sha), "Shorter please", PullRequestState.Open, false),
             claim.Task.PullRequest);
     }
 
     [Theory]
-    [InlineData("merged", PullRequestStatus.Merged)]
-    [InlineData("closed", PullRequestStatus.Closed)]
-    public async Task Claim_returns_a_finished_pull_request_with_its_state(string mergeState, PullRequestStatus expected)
+    [InlineData("merged", PullRequestState.Merged)]
+    [InlineData("closed", PullRequestState.Closed)]
+    public async Task Claim_returns_a_finished_pull_request_with_its_state(string mergeState, PullRequestState expected)
     {
         var id = await AddIssueTask(5);
         await SetPullRequest(id, 7, mergeState);
@@ -341,7 +341,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         await SetState(id, "needs_human");
         await _queue.ApplyCommandAsync(
             Command(id, OwnerCommandKind.Retry, commentedAt: closedAt.AddMinutes(minutesAfterClose)), "\nHint\n", [], Ct);
-        await _queue.RecordPullRequestStateAsync(id, new PullRequestState(PullRequestStatus.Closed, CommitId.Parse(Sha), closedAt), [], Ct);
+        await _queue.RecordPullRequestStateAsync(id, new PullRequestSnapshot(PullRequestState.Closed, CommitId.Parse(Sha), closedAt), [], Ct);
 
         var claim = await ClaimAsync();
 
@@ -628,7 +628,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         Assert.Equal([TaskState.Closed, TaskState.NeedsHuman], tasks.Select(t => t.State));
         Assert.Equal([false, true], tasks.Select(t => t.FailureReported));
         Assert.Equal(["sample-issue-5", "sample-issue-6"], tasks.Select(t => t.Slug.Value));
-        Assert.Equal("checks failed", tasks[1].StatusReason);
+        Assert.Equal("checks failed", tasks[1].StateReason);
         Assert.Equal(2, tasks[1].Attempt);
         Assert.Equal(second, tasks[1].TaskId);
         Assert.Equal(await Scalar<long>("select id from issues where number = 6"), tasks[1].IssueRow);
@@ -673,7 +673,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         var task = (await _queue.IssueTasksAsync(Repository, Ct)).Single();
 
         Assert.Equal(7, task.PullRequestNumber);
-        Assert.Equal(PullRequestStatus.Merged, task.MergeState);
+        Assert.Equal(PullRequestState.Merged, task.MergeState);
     }
 
     [Fact]
@@ -718,6 +718,6 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         await SetPullRequest(id, 7, "open");
 
-        Assert.Equal(PullRequestStatus.Open, await _queue.MergeStateOfAsync(id, Ct));
+        Assert.Equal(PullRequestState.Open, await _queue.MergeStateOfAsync(id, Ct));
     }
 }

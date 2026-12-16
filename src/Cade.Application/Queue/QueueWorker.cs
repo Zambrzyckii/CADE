@@ -13,7 +13,7 @@ public sealed class QueueWorker(ITaskQueue queue, TaskPipeline pipeline, IOption
     public async Task RunSlotAsync(int slot, CancellationToken stopping)
     {
         var settings = options.Value;
-        var owner = string.Create(CultureInfo.InvariantCulture, $"{Environment.MachineName}:{Environment.ProcessId}:{slot}");
+        var holder = string.Create(CultureInfo.InvariantCulture, $"{Environment.MachineName}:{Environment.ProcessId}:{slot}");
         var lease = TimeSpan.FromSeconds(settings.LeaseSeconds);
         var renew = TimeSpan.FromSeconds(settings.RenewSeconds);
         var poll = TimeSpan.FromSeconds(settings.PollSeconds);
@@ -22,7 +22,7 @@ public sealed class QueueWorker(ITaskQueue queue, TaskPipeline pipeline, IOption
             var idle = true;
             try
             {
-                if (await queue.ClaimAsync(owner, lease, stopping) is { } claim)
+                if (await queue.ClaimAsync(holder, lease, stopping) is { } claim)
                 {
                     await RunAttemptAsync(claim, lease, renew, stopping);
                     idle = false;
