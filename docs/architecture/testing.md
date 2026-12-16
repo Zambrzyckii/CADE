@@ -217,7 +217,7 @@ token and make no outbound calls. Each container joins the run network of its ru
 The `Dockerfile` starts `FROM ${SANDBOX_IMAGE}`, and the build script passes `SANDBOX_IMAGE` as a build argument, so
 the fake agent runs in the same environment as the real one. It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the three scenario
 files in `/opt/fake-claude/`. The script that builds the image checks first that `cade/sandbox:2.1.340` exists and
-exits with `run scripts/build-sandbox-image.sh first` when it does not. It builds with `--pull=false`, because the
+exits with `build-test-images.sh: run scripts/build-sandbox-image.sh first` when it does not. It builds with `--pull=false`, because the
 `cade` namespace on Docker Hub belongs to someone else and a missing local image must never be pulled.
 
 `fake-claude.sh` first looks for `--json-schema` among its arguments. A run that asks for a verdict is a review run, which

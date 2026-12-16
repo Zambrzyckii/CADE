@@ -65,7 +65,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   so a `docker run` or a `FROM` of a missing local `cade/sandbox` image could pull a stranger's image.
 - Fix: scripts pass `--pull=never` to `docker run` (`scripts/verify-sandbox-image.sh`) and `--pull=false` to
   `docker build` (`scripts/build-test-images.sh`). `scripts/build-test-images.sh` first checks that
-  `cade/sandbox:2.1.340` exists locally and otherwise prints `run scripts/build-sandbox-image.sh first` and exits 1.
+  `cade/sandbox:2.1.340` exists locally and otherwise prints `build-test-images.sh: run scripts/build-sandbox-image.sh first`
+  and exits 1.
   A bare `docker run cade/sandbox:2.1.340` typed by hand has no such protection.
 
 ### The fake Claude image overwrites the real binary
@@ -84,8 +85,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   bridge gateway address, although the network is `internal`.
 - Fix: every run network sets `com.docker.network.bridge.gateway_mode_ipv4: isolated` (`DockerRunNetworks.CreateParameters`
   in the worker), so the bridge has no IPv4 address. The probe network of `scripts/check-egress.sh` is created with the
-  same options by `create_run_network` in `scripts/lib/docker.sh`. The sixth line of the script, `blocked host bridge`,
-  asks the host for the IPv4 addresses of the probe network's bridge. If it prints `allowed host bridge`, compare the
+  same options by `create_run_network` in `scripts/lib/docker.sh`. The sixth line of the script, `ok host bridge blocked`,
+  asks the host for the IPv4 addresses of the probe network's bridge. If it prints `FAIL host bridge: allowed, expected blocked`, compare the
   options of `create_run_network` with `DockerRunNetworks.CreateParameters`. See
   [Egress proxy](../architecture/egress-proxy.md).
 
@@ -98,8 +99,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 ### A probe without the proxy proves nothing
 
-- Symptom: `blocked https://example.com (no proxy)` fails at name resolution, so it says nothing about routes.
-- Fix: `scripts/check-egress.sh` has a second probe, `blocked https://1.1.1.1 (no proxy)`, a literal IP address that
+- Symptom: the probe behind `ok https://example.com (no proxy) blocked` fails at name resolution, so it says nothing about routes.
+- Fix: `scripts/check-egress.sh` has a second probe, `ok https://1.1.1.1 (no proxy) blocked`, a literal IP address that
   needs no DNS. The expected output is seven lines, with the database row at the end.
 
 ### `squid -k parse` exits with 127

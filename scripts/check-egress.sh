@@ -9,6 +9,8 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 # shellcheck source=scripts/lib/docker.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/docker.sh"
+# shellcheck source=scripts/lib/checks.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/checks.sh"
 
 # Same value as NoProxy in src/Cade.Adapters.Docker/ProxyEnvironment.cs.
 readonly NO_PROXY_HOSTS="localhost,127.0.0.1"
@@ -143,7 +145,7 @@ main() {
     "database||blocked"
   )
 
-  local row kind target expected label result verdict detail line failed=0
+  local row kind target expected label result verdict detail
   IFS='|' read -r _ target _ <<<"${rows[0]}"
   wait_until 30 2 probe_exit_code "$target" yes || echo "the proxy did not answer within 30 seconds" >&2
 
@@ -171,15 +173,14 @@ main() {
         ;;
     esac
     read -r verdict detail <<<"$result"
-    line="$verdict $label"
-    [ -n "$detail" ] && line+=": $detail"
-    echo "$line"
-    if [ "$verdict" != "$expected" ]; then
-      echo "FAIL $line" >&2
-      failed=1
+    if [ "$verdict" = "$expected" ]; then
+      check_pass "$label $verdict"
+    else
+      [ -n "$detail" ] && verdict+=" ($detail)"
+      check_fail "$label" "$verdict, expected $expected"
     fi
   done
-  return "$failed"
+  finish_checks
 }
 
 main "$@"

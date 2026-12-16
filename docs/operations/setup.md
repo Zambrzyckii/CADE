@@ -103,25 +103,25 @@ scripts/check-egress.sh
 The first start pulls `ubuntu/squid:7.2-26.04_stable` and `postgres:17.11`. `--wait` returns when both services are
 healthy and exits non-zero when one is not. Both services restart on their own after a reboot or a crash, unless you
 stopped them. The check pulls `curlimages/curl:8.24.0` when it is
-missing locally, and prints `cannot pull curlimages/curl:8.24.0` on stderr and exits 1 when that fails. The check
+missing locally, and prints `check-egress.sh: cannot pull curlimages/curl:8.24.0` on stderr and exits 1 when that fails. The check
 waits for the proxy to answer, for about 30 seconds and up to about 40 when a probe is still running at the
 deadline. It then prints one line per probe and exits 1 unless the output is this.
 
 ```
-allowed https://api.anthropic.com
-allowed https://registry.npmjs.org
-blocked https://example.com
-blocked https://example.com (no proxy)
-blocked https://1.1.1.1 (no proxy)
-blocked host bridge
-blocked cade-postgres from the sandbox
+ok https://api.anthropic.com allowed
+ok https://registry.npmjs.org allowed
+ok https://example.com blocked
+ok https://example.com (no proxy) blocked
+ok https://1.1.1.1 (no proxy) blocked
+ok host bridge blocked
+ok cade-postgres from the sandbox blocked
 ```
 
-The last line is `error cade-postgres from the sandbox` followed by the reason when the database is not running,
-because a missing container must never read as blocked.
+The last line is `FAIL cade-postgres from the sandbox: error (<reason>), expected blocked` when the database is not
+running, because a missing container must never read as blocked.
 
 The check creates its own probe network, `cade-run-egress-check-<pid>`, attaches `cade-proxy` to it and removes it when
-it ends. It prints `cannot create <network>, is cade-proxy running?` and exits 1 when the proxy container does not exist.
+it ends. It prints `check-egress.sh: cannot create <network>, is cade-proxy running?` and exits 1 when the proxy container does not exist.
 
 Leave both services running, because later steps attach `cade-proxy` to the network of each run. Stop
 them with `docker compose -f deploy/compose.yaml stop`. Do not use `down -v`, which deletes the access log volume and
@@ -417,7 +417,8 @@ file with the rules of the worker and honours `Cade__Storage__SecretsFile`. It d
 reads a file with a group or other permission bit, which the worker rejects. Two more inputs are read differently, a
 lone carriage return inside a line and whitespace outside ASCII, see [Configuration](configuration.md#secrets-file). It
 prints `secret found: <KEY>` or `secret found: sk-ant- pattern` and exits with 1, and it prints `clean <file>` and
-exits with 0 otherwise. Each of these cases exits with 2 and prints its message on stderr.
+exits with 0 otherwise. Each of these cases exits with 2 and prints its message on stderr, where every message starts
+with `scan-transcript.sh:`.
 
 | Case | Message |
 |---|---|
@@ -442,4 +443,4 @@ that the memory limit was hit. With `Init = true` the kernel usually kills the l
 not the whole container, so the exit code 137 is not a reliable signal. The script reads the cgroup v2 files under
 `/sys/fs/cgroup/system.slice/docker-<container id>.scope/`, which is the layout of the systemd cgroup driver.
 The script assumes that driver, so with another one it exits 1 with
-`the cgroup of container <name> was not found under /sys/fs/cgroup/system.slice, which assumes the systemd cgroup driver`.
+`sample-memory.sh: the cgroup of container <name> was not found under /sys/fs/cgroup/system.slice, which assumes the systemd cgroup driver`.

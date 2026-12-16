@@ -8,12 +8,12 @@ repo_root() (
 )
 
 die() {
-  echo "$*" >&2
+  echo "${0##*/}: $*" >&2
   exit 1
 }
 
 usage() {
-  echo "$1" >&2
+  echo "${0##*/}: $1" >&2
   exit 2
 }
 

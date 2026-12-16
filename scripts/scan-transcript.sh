@@ -14,51 +14,38 @@ set -uo pipefail
 transcript_matches() {
   local file=$1
   shift
-  grep -a -F -q "$@" "$file"
+  grep -a -F -q "$@" "$file" 2>/dev/null
   case $? in
     0) return 0 ;;
     1) return 1 ;;
-    *)
-      echo "cannot read $file" >&2
-      exit 2
-      ;;
+    *) usage "cannot read $file" ;;
   esac
 }
 
 main() {
   require_argument_count 1 1 "usage: scripts/scan-transcript.sh <file>" "$@"
   local file=$1
-  if [ ! -f "$file" ]; then
-    echo "file $file does not exist" >&2
-    exit 2
-  fi
+  [ -f "$file" ] || usage "file $file does not exist"
   load_shared_values
 
   local secrets_file key value repeated first repeat repeated_key
   local -a registered
   secrets_file=$(cade_secrets_file) || exit 1
-  if [ ! -f "$secrets_file" ]; then
-    echo "secrets file $secrets_file does not exist" >&2
-    exit 2
-  fi
+  [ -f "$secrets_file" ] || usage "secrets file $secrets_file does not exist"
 
   read -r -a registered <<<"$CADE_SECRET_KEYS"
   if repeated=$(repeated_secret_key "$secrets_file" "${registered[@]}"); then
     read -r first repeat repeated_key <<<"$repeated"
     if [ -n "$repeated_key" ]; then
-      echo "secrets file $secrets_file sets $repeated_key more than once" >&2
+      usage "secrets file $secrets_file sets $repeated_key more than once"
     else
-      echo "secrets file $secrets_file sets the same key on lines $first and $repeat" >&2
+      usage "secrets file $secrets_file sets the same key on lines $first and $repeat"
     fi
-    exit 2
   fi
 
   for key in $CADE_SECRET_KEYS; do
     # an empty pattern line in grep -f matches every line
-    if ! value=$(read_secret "$secrets_file" "$key"); then
-      echo "secrets file $secrets_file has no value for $key" >&2
-      exit 2
-    fi
+    value=$(read_secret "$secrets_file" "$key") || usage "secrets file $secrets_file has no value for $key"
     # the value goes through a file descriptor so it never appears in /proc/*/cmdline
     if transcript_matches "$file" -f <(printf '%s\n' "$value"); then
       echo "secret found: $key"
