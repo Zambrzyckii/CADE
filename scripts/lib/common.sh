@@ -25,21 +25,43 @@ require_argument_count() {
   fi
 }
 
+# "20" yes, "" and "20G" no.
+is_natural_number() {
+  case $1 in
+    '' | *[!0-9]*) return 1 ;;
+  esac
+}
+
+# "" and "   " yes, "KEY=value" no.
+is_blank_line() {
+  [ -z "${1//[[:space:]]/}" ]
+}
+
+# "KEY=value" and "KEY=" yes, "KEY" no.
+has_equals_sign() {
+  [[ $1 == *=* ]]
+}
+
+# '"value"' and '""' yes, 'value' and '"' no.
+is_double_quoted() {
+  [[ $1 == \"*\" ]]
+}
+
 # Exports every key of deploy/cade.env, so the file itself is the key list.
 # Same rules as ReadSharedValues in tests/Cade.Tests/Shared/SharedValuesTests.cs.
 load_shared_values() {
   local line key value number=0
   while IFS= read -r line || [ -n "$line" ]; do
     number=$((number + 1))
-    if [ -z "${line//[[:space:]]/}" ]; then
+    if is_blank_line "$line"; then
       continue
     fi
-    if [[ $line != *=* ]]; then
+    if ! has_equals_sign "$line"; then
       die "deploy/cade.env line $number has no ="
     fi
     key=${line%%=*}
     value=${line#*=}
-    if [[ $value == \"*\" ]]; then
+    if is_double_quoted "$value"; then
       value=${value:1:-1}
     fi
     [ -n "$value" ] || die "deploy/cade.env has no value for $key"

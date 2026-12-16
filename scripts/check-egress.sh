@@ -18,6 +18,12 @@ readonly DATABASE_NETWORK="cade-db"
 readonly DATABASE_PORT=5432
 readonly DATABASE_TIMEOUT_SECONDS=3
 readonly PROBE_NETWORK="cade-run-egress-check-$$"
+# The curl exit codes that mean the network refused the probe.
+# 6   CURLE_COULDNT_RESOLVE_HOST, the host name did not resolve
+# 7   CURLE_COULDNT_CONNECT, the connection failed
+# 28  CURLE_OPERATION_TIMEDOUT, the request timed out
+# 56  CURLE_RECV_ERROR, how curl reports the 403 the proxy gives a CONNECT to a host off the list
+readonly -a CURL_BLOCKED_EXITS=(6 7 28 56)
 
 # The six variables the worker sets in a sandbox, so a proxied probe takes the same route as the agent.
 PROXY_ENV=()
@@ -42,20 +48,27 @@ probe_exit_code() {
   run_curl_probe "${docker_args[@]}" -- -s -o /dev/null --max-time "$CURL_TIMEOUT_SECONDS" "$url" >/dev/null 2>&1
 }
 
+# "56" yes, "125" no, because docker exits 125 when the container never started, which says nothing about the network.
+curl_says_blocked() {
+  local code=$1 blocked
+  for blocked in "${CURL_BLOCKED_EXITS[@]}"; do
+    [ "$code" = "$blocked" ] && return 0
+  done
+  return 1
+}
+
 probe_line() {
   local url=$1 use_proxy=$2 label=$1 code
   [ "$use_proxy" = no ] && label="$url (no proxy)"
   probe_exit_code "$url" "$use_proxy"
   code=$?
-  case $code in
-    0) echo "allowed $label" ;;
-    # 6 the host name did not resolve, 7 the connection failed, which includes the 403 the proxy
-    # gives a CONNECT to a host off the list, 28 the request timed out, 56 the connection was reset
-    # while receiving. Any other code, such as 125 from docker when the container never started,
-    # says nothing about the network, so it must not read as blocked.
-    6 | 7 | 28 | 56) echo "blocked $label" ;;
-    *) echo "error $label: probe exited $code" ;;
-  esac
+  if [ "$code" -eq 0 ]; then
+    echo "allowed $label"
+  elif curl_says_blocked "$code"; then
+    echo "blocked $label"
+  else
+    echo "error $label: probe exited $code"
+  fi
 }
 
 bridge_line() {
@@ -71,6 +84,16 @@ bridge_line() {
   fi
 }
 
+# "0.002" and "1" yes, "" and "1e-3" no.
+is_decimal() {
+  [[ $1 =~ ^[0-9]+(\.[0-9]+)?$ ]]
+}
+
+# "0.000" and "0" yes, "0.001" no.
+is_zero() {
+  [[ $1 =~ ^0+(\.0+)?$ ]]
+}
+
 # A connection that succeeds and then idles also ends curl in exit 28, so only time_connect tells a blocked
 # route from an open one. A zero time_connect with exit 7 or 28 is blocked. Anything unclear, such as a
 # missing container, is an error and never reads as blocked.
@@ -84,9 +107,9 @@ database_line() {
   time_connect=$(run_curl_probe --network "$PROBE_NETWORK" -- -s -o /dev/null --max-time "$DATABASE_TIMEOUT_SECONDS" \
     -w '%{time_connect}' "telnet://$address:$DATABASE_PORT" 2>/dev/null)
   code=$?
-  if [[ ! $time_connect =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+  if ! is_decimal "$time_connect"; then
     echo "error $label: probe exited $code"
-  elif [[ ! $time_connect =~ ^0+(\.0+)?$ ]]; then
+  elif ! is_zero "$time_connect"; then
     echo "allowed $label"
   elif [ "$code" -eq 7 ] || [ "$code" -eq 28 ]; then
     echo "blocked $label"

@@ -43,6 +43,11 @@ trim() {
   printf '%s' "$text"
 }
 
+# "# comment" and "" yes, "KEY=value" no. Expects a trimmed line.
+is_skipped_line() {
+  [ -z "$1" ] || [ "${1:0:1}" = '#' ] || [[ $1 != *=* ]]
+}
+
 # _secret_pairs <file>
 # Prints each assignment of the file as its line number, a NUL, the key, a NUL, the value and a NUL, in file order.
 # Every line counts, as File.ReadLines yields them, so the numbers match SecretsFileEntry.Line.
@@ -61,7 +66,7 @@ _secret_pairs() {
     # Same rule as SecretsFileParser.Parse, which trims each line before it looks at it.
     line=$(trim "$line")
     # Same rule as SecretsFileParser.Parse, which skips empty lines, comment lines and lines without =.
-    if [ -z "$line" ] || [ "${line:0:1}" = '#' ] || [[ $line != *=* ]]; then
+    if is_skipped_line "$line"; then
       continue
     fi
     # Same rule as SecretsFileParser.Parse, which splits the line at the first = and trims both sides.

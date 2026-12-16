@@ -441,3 +441,5 @@ exits 2. The script writes one line,
 that the memory limit was hit. With `Init = true` the kernel usually kills the largest process of the container and
 not the whole container, so the exit code 137 is not a reliable signal. The script reads the cgroup v2 files under
 `/sys/fs/cgroup/system.slice/docker-<container id>.scope/`, which is the layout of the systemd cgroup driver.
+The script assumes that driver, so with another one it exits 1 with
+`the cgroup of container <name> was not found under /sys/fs/cgroup/system.slice, which assumes the systemd cgroup driver`.

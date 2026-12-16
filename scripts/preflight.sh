@@ -11,6 +11,8 @@ set -uo pipefail
 # shellcheck source=scripts/lib/secrets.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/secrets.sh"
 
+readonly MIN_FREE_BYTES=20000000000
+
 # df needs a path that exists
 existing_ancestor() {
   local path=$1
@@ -20,14 +22,16 @@ existing_ancestor() {
   printf '%s' "$path"
 }
 
+# "10.0.101 [/usr/lib/dotnet/sdk]" yes, "8.0.100 [/usr/lib/dotnet/sdk]" no.
+is_dotnet_10_sdk_line() {
+  [[ $1 == 10.* ]]
+}
+
 check_dotnet_sdk() {
   local sdks line found=0
   sdks=$(dotnet --list-sdks 2>/dev/null)
   while IFS= read -r line; do
-    # an SDK with major version 10
-    case $line in
-      10.*) found=1 ;;
-    esac
+    is_dotnet_10_sdk_line "$line" && found=1
   done <<< "$sdks"
   if [ "$found" -eq 1 ]; then
     check_pass "dotnet 10 sdk"
@@ -48,18 +52,16 @@ check_git_identity() {
 }
 
 check_disk() {
-  local min_free_bytes=20000000000
   local probe free_bytes enough=0
   probe=$(existing_ancestor "$(cade_data_root)")
   free_bytes=$(df --output=avail -B1 "$probe" 2>/dev/null | tail -n 1 | tr -d ' ')
-  case $free_bytes in
-    '' | *[!0-9]*) ;;
-    *) [ "$free_bytes" -ge "$min_free_bytes" ] && enough=1 ;;
-  esac
+  if is_natural_number "$free_bytes" && [ "$free_bytes" -ge "$MIN_FREE_BYTES" ]; then
+    enough=1
+  fi
   if [ "$enough" -eq 1 ]; then
     check_pass "disk"
   else
-    check_fail "disk" "less than $((min_free_bytes / 1000000000)) GB free on the filesystem of $probe"
+    check_fail "disk" "less than $((MIN_FREE_BYTES / 1000000000)) GB free on the filesystem of $probe"
   fi
 }
 

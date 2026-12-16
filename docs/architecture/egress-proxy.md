@@ -162,7 +162,7 @@ The verdict comes from the exit code of the container.
 | Exit code | Line |
 |---|---|
 | 0 | `allowed` |
-| 6, 7, 28 or 56 | `blocked`, for a host name that did not resolve, a failed connection (which includes the 403 the proxy gives a host off the list), a timeout and a reset connection |
+| 6, 7, 28 or 56 | `blocked`, for a host name that did not resolve, a failed connection, a timeout and a failed receive, which is how curl reports the 403 the proxy gives a CONNECT to a host off the list |
 | any other, such as 125 when `docker run` fails | `error <url>: probe exited <code>`, with ` (no proxy)` after the URL for a probe without the proxy |
 
 An `error` line is never `blocked`, so a missing network, a missing image or a stopped Docker daemon cannot pass as a

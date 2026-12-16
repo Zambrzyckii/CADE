@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Samples the peak memory and the OOM kill count of one sandbox container until it exits.
 # Start it in the background before a run. It writes one line to the output file at the end.
+# It assumes cgroup v2 and Docker's systemd cgroup driver, which puts the cgroup of a container under CGROUP_ROOT.
 # Exit codes: 0 the line was written, 1 no sample or the output file is not writable, 2 wrong arguments.
 set -uo pipefail
 
@@ -11,6 +12,8 @@ set -uo pipefail
 
 readonly wait_seconds=120
 readonly bytes_per_mib=1048576
+# This path exists only with cgroup v2 and Docker's systemd cgroup driver.
+readonly CGROUP_ROOT=/sys/fs/cgroup/system.slice
 
 SANDBOX_ID=""
 SANDBOX_NAME=""
@@ -60,14 +63,18 @@ main() {
   wait_until "$wait_seconds" 1 find_sandbox "$wanted" ||
     die "no sandbox container appeared within $wait_seconds seconds"
 
-  local cgroup="/sys/fs/cgroup/system.slice/docker-$SANDBOX_ID.scope"
-  local peak="" oom="" value
+  local cgroup="$CGROUP_ROOT/docker-$SANDBOX_ID.scope"
+  local peak="" oom="" value seen=0
   while [ -d "$cgroup" ]; do
+    seen=1
     value=$(cat "$cgroup/memory.peak" 2>/dev/null) && [ -n "$value" ] && peak=$value
     value=$(read_oom_kill "$cgroup/memory.events") && [ -n "$value" ] && oom=$value
     sleep 1
   done
 
+  if [ "$seen" -eq 0 ]; then
+    die "the cgroup of container $SANDBOX_NAME was not found under $CGROUP_ROOT, which assumes the systemd cgroup driver"
+  fi
   if [ -z "$peak" ] || [ -z "$oom" ]; then
     die "could not read memory.peak and memory.events of $cgroup"
   fi
