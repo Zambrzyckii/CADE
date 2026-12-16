@@ -38,7 +38,8 @@ Each target project has two files in its harness folder, see [Harness](harness.m
 `IHarness.ReadVerification` returns a `ProjectVerification` and `IHarness.ReadSidecars` returns a list of
 `SidecarDefinition`. `GitHarness` in `src/Cade.Adapters.Local/Harness/` implements both. It finds the paths through
 `HarnessLayout` and gives the text to `ProjectFiles`, which deserializes it, validates it and maps it to the records.
-JSON is parsed only in that adapter, and the records live in `Cade.Application/Verification/`.
+JSON is parsed only in that adapter, and the records live in `Cade.Application/Verification/` and its `Changes/`,
+`Checks/`, `Diff/` and `Ladder/` subfolders.
 
 Two callers read the files. `EnqueueCommand` reads them after the project instructions, so a broken file is reported by
 `cade enqueue` with exit 3 and no task is inserted. `RunPreparation` reads them in the same order and puts them into the

@@ -229,7 +229,7 @@ So `["first.", "second"]` is written as `first. Also second`.
 
 ### Runs table
 
-`PostgresRunRecordStore` in `src/Cade.Adapters.Postgres/` decorates `IRunRecordStore`, and `AddPostgres` registers the
+`PostgresRunRecordStore` in `src/Cade.Adapters.Postgres/Runs/` decorates `IRunRecordStore`, and `AddPostgres` registers the
 decoration over the store that `AddFileStorage` registered. `AddPostgres` throws `InvalidOperationException` with
 `AddPostgres needs AddFileStorage first.` when no `IRunRecordStore` is registered. The columns are described in
 [Database](database.md#runs).

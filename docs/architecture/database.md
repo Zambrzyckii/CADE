@@ -195,7 +195,7 @@ and `ReviewingStep` calls `SaveVerdictAsync` on the review run, each only after 
 | `SaveVerificationAsync` | `verification`, the report of the verification ladder, and `verifiedAt`. `VerifyingStep` redacts the report before it calls this method, so `summary`, `details` and `fired` hold no loaded secret value and no token of a known format |
 | `SaveVerdictAsync` | `verdict`, the review verdict, `commit`, the commit that was reviewed, and `recordedAt` |
 
-`RunResultCodec` in `src/Cade.Adapters.Postgres/` writes the two documents with `System.Text.Json` and camelCase
+`RunResultCodec` in `src/Cade.Adapters.Postgres/Runs/` writes the two documents with `System.Text.Json` and camelCase
 property names. An enumeration is written in lowercase snake_case, and a missing value is written as `null`. Every
 string is written with each NUL character replaced by U+FFFD, because `jsonb` rejects the escape `\u0000` with SQL state
 `22P05`. Check output and the text of a reviewer can hold such a character, and it would otherwise fail the whole save.

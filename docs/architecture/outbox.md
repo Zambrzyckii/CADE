@@ -58,7 +58,7 @@ The push payload holds the workspace location and the two commits, not a path to
 when the action is written, so a repeated push sends the same commit, and nothing in the payload changes if the files
 on disk do.
 
-`OutboxPayloadCodec` in `src/Cade.Adapters.Postgres/` turns a payload into the JSON of the `payload` column and back.
+`OutboxPayloadCodec` in `src/Cade.Adapters.Postgres/Outbox/` turns a payload into the JSON of the `payload` column and back.
 It writes each payload through a private record of strings and numbers in camelCase, so the JSON holds the text of the
 value objects. It reads the JSON back through `Parse` of each value object, so a payload edited by hand in the database
 cannot bypass their rules, and a branch that does not start with `agent/` throws `InvalidInputException`. `Serialize`
@@ -127,7 +127,7 @@ calls for a comment accept no idempotency key.
 `OutboxDispatcher` in `src/Cade.Application/Outbox/OutboxDispatcher.cs` handles one action per call of
 `DispatchOnceAsync(ct)` and returns `false` when no action is eligible. It reads the actions through the port
 `IOutboxStore` and `IOutboxClaim` in `src/Cade.Application/Ports/`, and `PostgresOutboxStore` and `PostgresOutboxClaim`
-in `src/Cade.Adapters.Postgres/` implement them.
+in `src/Cade.Adapters.Postgres/Outbox/` implement them.
 
 1. `IOutboxStore.ClaimNextAsync` begins a transaction and locks one action row with the statement below.
 2. The dispatcher finds the handler of the action type in the handlers that `AddCadeApplication` registered. Without

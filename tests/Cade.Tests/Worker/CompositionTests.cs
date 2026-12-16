@@ -10,7 +10,6 @@ using Cade.Application.Intake;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Runs;
-using Cade.Worker.CommandLine;
 using Cade.Worker.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
