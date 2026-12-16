@@ -9,7 +9,7 @@ are in `src/Cade.Domain/Runs/`, the port is `src/Cade.Application/Ports/IRunReco
 in `src/Cade.Application/Delivery/`, the file store is in `src/Cade.Adapters.Local/Runs/` and the table store is
 `src/Cade.Adapters.Postgres/PostgresRunRecordStore.cs`. The `Run` entity in `src/Cade.Domain/Runs/Run.cs` collects the
 facts of a run, `RunFinalizer` in `src/Cade.Application/Runs/` builds the record from them,
-`src/Cade.Worker/CommandLine/` reads the task file, and `src/Cade.Application/Ports/IHarness.cs` and
+`src/Cade.Worker/Commands/` reads the task file, and `src/Cade.Application/Ports/IHarness.cs` and
 `src/Cade.Adapters.Local/Harness/GitHarness.cs` give the harness version.
 
 ## How it works
@@ -40,7 +40,7 @@ for anything else. It does not check that the text has the shape of an id that t
 
 ### Task file
 
-`TaskFile.Read(path)` in `src/Cade.Worker/CommandLine/TaskFile.cs` reads a task and returns a `TaskSpec` with `Id`,
+`TaskFile.Read(path)` in `src/Cade.Worker/Commands/TaskFile.cs` reads a task and returns a `TaskSpec` with `Id`,
 `Title`, `Body`, `Kind`, `Parent` and `DependsOn`. The file name gives the id, and `TaskSpec.Parse` in `src/Cade.Domain/Tasks/TaskSpec.cs` checks the
 text. A broken rule throws `InvalidInputException` with the message `Task file '<path>' is invalid, <rule>.`
 

@@ -1,7 +1,8 @@
+using Cade.Worker.CommandLine;
 using Cade.Worker.Hosting;
 using Microsoft.Extensions.Hosting;
 
-namespace Cade.Worker.CommandLine;
+namespace Cade.Worker.Commands;
 
 internal sealed class WorkerCommand(IHostApplicationLifetime lifetime, WorkerFailure failure)
 {

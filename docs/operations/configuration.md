@@ -60,7 +60,7 @@ process environment variables follow, so a `Cade__...` variable wins over the fi
 `appsettings.<environment>.json`, user secrets, `DOTNET_` variables or command-line arguments as settings.
 
 `Host.CreateEmptyApplicationBuilder` in `src/Cade.Worker/Program.cs` creates a host without defaults, and
-`AddCommand` in `src/Cade.Worker/CommandLine/CommandHostExtensions.cs` adds the two sources. It adds them only
+`AddCommand` in `src/Cade.Worker/Hosting/CommandHostExtensions.cs` adds the two sources. It adds them only
 when the command line is valid, so a usage error never turns into a configuration error. A malformed
 or unreadable `appsettings.json` makes the command exit with code 3 and print the message of the file provider.
 
@@ -127,7 +127,7 @@ before the host starts. For every retired key that is set, even to an empty valu
 environment variable, it prints
 `configuration key 'Cade:<old>' was renamed to 'Cade:<new>', set Cade__<new with __> instead.` and then exits with code 3.
 It reports every retired key that is set, one line each in the order of the table below, so one run shows all of them.
-`RetiredConfigurationKeys` in `src/Cade.Worker/CommandLine/RetiredConfigurationKeys.cs` holds the table.
+`RetiredConfigurationKeys` in `src/Cade.Worker/Hosting/RetiredConfigurationKeys.cs` holds the table.
 A removed key has no new name. For it the command prints
 `configuration key 'Cade:<old>' is no longer used, <reason>. Remove Cade__<old with __>.` and the lines of removed keys
 come after the lines of renamed keys.

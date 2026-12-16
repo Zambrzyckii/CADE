@@ -5,8 +5,9 @@ using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
+using Cade.Worker.CommandLine;
 
-namespace Cade.Worker.CommandLine;
+namespace Cade.Worker.Commands;
 
 internal sealed class EnqueueCommand(IHarness harness, ISchemaMigrator migrator, ITaskQueue queue, CommandOutput output)
 {

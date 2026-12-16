@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Cade.Worker.CommandLine;
+namespace Cade.Worker.Hosting;
 
 internal sealed class ShutdownSignals : IDisposable
 {

@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Configuration;
 
-namespace Cade.Worker.CommandLine;
+namespace Cade.Worker.Hosting;
 
 internal static class RetiredConfigurationKeys
 {

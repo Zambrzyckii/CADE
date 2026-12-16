@@ -1,6 +1,6 @@
 using System.Runtime.Versioning;
 using Cade.Domain.Errors;
-using Cade.Worker.CommandLine;
+using Cade.Worker.Commands;
 
 namespace Cade.Tests.Worker;
 

@@ -35,9 +35,10 @@ registered service in a decorator, and `AddMirrorLock` uses it to wrap `IWorkspa
 | `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost`, its `GitHubOptions`, and the secret key of the GitHub token |
 | `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator`, `PostgresTaskQueue` behind `ITaskQueue`, `PostgresOutboxStore` and `PostgresOutboxClaim` behind `IOutboxStore` and `IOutboxClaim`, `PostgresRepositoryLock` behind `IRepositoryLock`, `PostgresRunResultStore` behind `IRunResultStore`, the data source factory, `PostgresOptions`, the secret key of the database password, the migrations, the name maps for task states, task kinds, task sources and outbox types, `OutboxPayloadCodec` and `RunResultCodec`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
 
-`Cade.Worker` is the composition root. `Program.cs` creates the host and calls the module extensions, and the folder
-`CommandLine` holds the three commands `worker`, `enqueue` and `retry`, their arguments, their exit codes and `TaskFile`, and
-the folder `Hosting` holds the hosted services of the worker loops and `WorkerFailure`, see [Worker](worker.md). The Worker holds no
+`Cade.Worker` is the composition root. `Program.cs` creates the host and calls the module extensions. The folder
+`CommandLine` holds the argument grammar, the exit codes and the command output. The folder `Commands` holds `TaskFile`
+and the three commands `worker`, `enqueue` and `retry`. The folder `Hosting` holds the host lifecycle, the hosted
+services of the worker loops and `WorkerFailure`, see [Worker](worker.md). The Worker holds no
 adapter logic and reaches the adapters only through their extension methods.
 
 ### Module extensions

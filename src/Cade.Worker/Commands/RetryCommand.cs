@@ -1,7 +1,8 @@
 using Cade.Application.Ports;
 using Cade.Domain.Tasks;
+using Cade.Worker.CommandLine;
 
-namespace Cade.Worker.CommandLine;
+namespace Cade.Worker.Commands;
 
 internal sealed class RetryCommand(ISchemaMigrator migrator, ITaskQueue queue, CommandOutput output)
 {

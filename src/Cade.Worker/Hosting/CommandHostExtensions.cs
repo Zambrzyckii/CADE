@@ -1,6 +1,7 @@
 using Cade.Application.Ports;
 using Cade.Domain.Errors;
-using Cade.Worker.Hosting;
+using Cade.Worker.CommandLine;
+using Cade.Worker.Commands;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -8,7 +9,7 @@ using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace Cade.Worker.CommandLine;
+namespace Cade.Worker.Hosting;
 
 internal static class CommandHostExtensions
 {

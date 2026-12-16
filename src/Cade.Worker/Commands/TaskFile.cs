@@ -1,7 +1,7 @@
 using Cade.Domain.Errors;
 using Cade.Domain.Tasks;
 
-namespace Cade.Worker.CommandLine;
+namespace Cade.Worker.Commands;
 
 public static class TaskFile
 {
