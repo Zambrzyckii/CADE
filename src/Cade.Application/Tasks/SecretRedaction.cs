@@ -4,7 +4,7 @@ namespace Cade.Application.Tasks;
 
 internal static class SecretRedaction
 {
-    public const string WithheldReason = "reason withheld because the secrets could not be loaded";
+    public const string WithheldReason = "reason redacted because the secrets could not be loaded";
 
     // Loads the secrets once. When they cannot be loaded, every text is replaced by the fallback, so no unredacted text
     // reaches the database.

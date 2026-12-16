@@ -10,7 +10,7 @@ internal static class WritableLabels
         {
             if (!AgentLabels.Writable.Contains(label))
             {
-                throw new OutboxRefusedException($"The factory never adds or removes the label '{label}'.");
+                throw new OutboxRefusedException($"CADE never adds or removes the label '{label}'.");
             }
         }
     }

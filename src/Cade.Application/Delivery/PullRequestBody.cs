@@ -28,7 +28,7 @@ public static class PullRequestBody
             ("Base commit", identity.BaseCommit?.Value ?? ""),
             ("CADE commit", WithState(provenance.HarnessVersion.RepositoryTree)),
             ("Harness tree", WithState(provenance.HarnessVersion.HarnessTree)),
-            ("Claude Code", provenance.AgentVersion.Version),
+            (provenance.AgentVersion.CliName, provenance.AgentVersion.Version),
             ("Model", provenance.Model),
             ("Image", provenance.ImageId),
             ("Runtime", provenance.Runtime),

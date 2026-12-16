@@ -33,5 +33,5 @@ public static class CommentChecks
 
 public sealed record CommentRefusal(string Reason, SecretNeedle? Secret)
 {
-    public string Message => $"Comment held back, {Reason}.";
+    public string Message => $"Comment refused, {Reason}.";
 }

@@ -341,11 +341,11 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   run record of a refused workspace has the outcome `orchestrator_error` and no agent. See [Task pipeline](../architecture/task-pipeline.md#continuing-a-pull-request) and
   [Git delivery](../architecture/git-delivery.md#continued-pull-requests).
 
-### An action failed with "Comment held back"
+### An action failed with "Comment refused"
 
 - Symptom: an `outbox_actions` row of type `post_comment` is `failed` after one attempt, and `last_error` reads
-  `Comment held back, it contains <label>.`, `Comment held back, it contains a CADE marker.` or
-  `Comment held back, it has <n> bytes.` Nothing was posted. When the action
+  `Comment refused, it contains <label>.`, `Comment refused, it contains a CADE marker.` or
+  `Comment refused, it has <n> bytes.` Nothing was posted. When the action
   belongs to a task in `delivering`, the task is in `needs_human` with the reason `outbox action post_comment failed: <error>`.
 - Cause: the handler checks every comment body before it posts. A body that holds the value of a loaded secret, or the
   text `sk-ant-`, is refused, and the label in the message names the secret key or `Anthropic key prefix`, never the value.
@@ -403,7 +403,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   report is written from the reason alone, so a report without evidence is the sign of it. Another failure, such as a lost
   connection, keeps the report back and the poller tries again at every pass. A report that was written but not posted failed in the outbox, see
   [A task is in `needs_human` after a failed outbox action](#a-task-is-in-needs_human-after-a-failed-outbox-action) and
-  [An action failed with "Comment held back"](#an-action-failed-with-comment-held-back).
+  [An action failed with "Comment refused"](#an-action-failed-with-comment-refused).
 
 ## Configuration and tests
 

@@ -686,10 +686,10 @@ public sealed class TaskPipelineTests
 
         var rung = "result->'verification'->'rungs'->0";
         Assert.Equal(
-            "reason withheld because the secrets could not be loaded",
+            "reason redacted because the secrets could not be loaded",
             await fixture.Scalar<string>($"select {rung}->>'summary' from runs where kind = 'implement'"));
         Assert.Equal(
-            "reason withheld because the secrets could not be loaded",
+            "reason redacted because the secrets could not be loaded",
             await fixture.Scalar<string>($"select {rung}->>'details' from runs where kind = 'implement'"));
     }
 
@@ -733,7 +733,7 @@ public sealed class TaskPipelineTests
 
         Assert.Equal(TaskState.NeedsHuman, state);
         Assert.Equal(
-            "reason withheld because the secrets could not be loaded", await fixture.Scalar<string>("select status_reason from tasks"));
+            "reason redacted because the secrets could not be loaded", await fixture.Scalar<string>("select status_reason from tasks"));
     }
 
     [Fact]
@@ -859,7 +859,7 @@ public sealed class TaskPipelineTests
 
         Assert.Equal(TaskState.NeedsHuman, state);
         Assert.Equal(
-            "the agent's question held a secret (CLAUDE_CODE_OAUTH_TOKEN), it was not posted",
+            "the agent's question was refused, it held a secret (CLAUDE_CODE_OAUTH_TOKEN)",
             await fixture.Scalar<string>("select status_reason from tasks"));
         Assert.Empty(await fixture.ActionsAsync());
         Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where result ? 'question'"));
@@ -879,7 +879,7 @@ public sealed class TaskPipelineTests
 
         Assert.Equal(TaskState.NeedsHuman, state);
         Assert.Equal(
-            "the agent's question could not be posted, it contains a CADE marker", await fixture.Scalar<string>("select status_reason from tasks"));
+            "the agent's question was refused, it contains a CADE marker", await fixture.Scalar<string>("select status_reason from tasks"));
         Assert.Empty(await fixture.ActionsAsync());
         Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where result ? 'question'"));
     }

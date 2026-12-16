@@ -418,7 +418,7 @@ no mention, link, image or issue reference inside it. The comment is checked lik
 [Outbox](outbox.md). `RunningStage` runs the same `CommentChecks.Check` as `PostCommentHandler` on the comment text
 before it lets the task wait. A question that would be refused there, because it holds a secret, the marker text of CADE
 or too many bytes, never reaches `awaiting_answer`. The task goes to `needs_human` with a reason that says the question
-could not be posted and why, and never holds the question text, so the failure report reaches the owner. A question that
+was refused and why, and never holds the question text, so the failure report reaches the owner. A question that
 passes is stored and posted with `SecretSet.Redact` applied, so a token of a known shape that is not one of CADE's own
 values appears as `***`. A refusal that still happens at the outbox, for example after the secrets file changed, fails the
 action for good and skips the pending label action, but only a task in `delivering` moves to `needs_human` by that, so

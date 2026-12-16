@@ -313,7 +313,7 @@ has the header `| Field | Value |` and these rows.
 | Base commit | `identity.BaseCommit`, or an empty text when it is `null`. `DeliveryActions` passes `Attempt.BaseCommit`. For a plain task, also after ladder fix rounds, that is the base commit of the implement run, the same value as `identity.BaseCommit`. For a continuation it is the merge base of the branch and the base branch, not the branch tip the continuation run started at |
 | CADE commit | `provenance.HarnessVersion.RepositoryTree.Sha`, followed by ` (dirty)` when its state is `Dirty` |
 | Harness tree | `provenance.HarnessVersion.HarnessTree.Sha`, followed by ` (dirty)` when its state is `Dirty` |
-| Claude Code | `provenance.AgentVersion.Version` |
+| `provenance.AgentVersion.CliName` | `provenance.AgentVersion.Version` |
 | Model | `provenance.Model` |
 | Image | `provenance.ImageId` |
 | Runtime | `provenance.Runtime` |

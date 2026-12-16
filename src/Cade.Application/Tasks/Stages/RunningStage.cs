@@ -83,8 +83,8 @@ public sealed class RunningStage(
             return StageResult.To(
                 TaskState.NeedsHuman,
                 refusal.Secret is { } held
-                    ? $"the agent's question held a secret ({held.Label}), it was not posted"
-                    : $"the agent's question could not be posted, {refusal.Reason}");
+                    ? $"the agent's question was refused, it held a secret ({held.Label})"
+                    : $"the agent's question was refused, {refusal.Reason}");
         }
 
         question = loaded.Redact(question);
