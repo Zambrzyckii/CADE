@@ -103,12 +103,9 @@ public sealed class SharedValuesTests
     public void Tmux_is_pinned_with_its_checksum()
     {
         var shared = ReadSharedValues();
-        var script = File.ReadAllText(Path.Combine(RepositoryRoot.Path, "scripts", "lib", "common.sh"));
 
         Assert.Matches("^[0-9]+\\.[0-9]+[a-z]?$", shared["TMUX_VERSION"]);
         Assert.Matches("^[0-9a-f]{64}$", shared["TMUX_SHA256"]);
-        Assert.True(script.Contains(" TMUX_VERSION ", StringComparison.Ordinal), "scripts/lib/common.sh has no TMUX_VERSION in its key list");
-        Assert.True(script.Contains(" TMUX_SHA256 ", StringComparison.Ordinal), "scripts/lib/common.sh has no TMUX_SHA256 in its key list");
     }
 
     [Fact]

@@ -50,7 +50,7 @@ read_oom_kill() {
 }
 
 main() {
-  require_no_extra_args 1 2 "usage: scripts/sample-memory.sh <output-file> [container-name]" "$@"
+  require_argument_count 1 2 "usage: scripts/sample-memory.sh <output-file> [container-name]" "$@"
   load_shared_values
   local output=$1 wanted=${2:-}
 

@@ -80,9 +80,11 @@ exits with code 2 and a usage line on stderr when given one. It needs a running 
 ### Shared values
 
 `deploy/cade.env` is the one source of the version pins, the image names and the network names. It holds `KEY=value`
-lines only. The scripts read it through `load_shared_values` in `scripts/lib/common.sh`, which sources the file and
-stops with an error that names any key left empty. The build script tags the image
-`$SANDBOX_IMAGE_NAME:$CLAUDE_CODE_VERSION` and passes these build arguments to `docker build`.
+lines only. The scripts read it through `load_shared_values` in `scripts/lib/common.sh`, which reads the file line by
+line and exports every key it holds, so the file itself is the list of keys. It skips lines of only whitespace, splits
+each line at the first `=` and strips one pair of double quotes around the value. It stops with an error that names
+the key when a value is empty, and with one that names the line number when a line has no `=`. The build script tags
+the image `$SANDBOX_IMAGE_NAME:$CLAUDE_CODE_VERSION` and passes these build arguments to `docker build`.
 
 | Build argument | Value |
 |---|---|

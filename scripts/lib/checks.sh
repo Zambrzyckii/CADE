@@ -54,6 +54,17 @@ check_exit_with_input() {
   report_exit_code "$name" "$expected"
 }
 
+check_command_succeeds() {
+  local name=$1 failure_text=$2
+  shift 2
+  capture_command "$@"
+  if [ "$CHECK_CODE" -eq 0 ]; then
+    check_pass "$name"
+  else
+    check_fail "$name" "$failure_text"
+  fi
+}
+
 check_equals() {
   local name=$1 expected=$2
   shift 2

@@ -148,7 +148,8 @@ label `cade.role=run-network` and the proxy attached. The `SharedValuesTests` ca
 `curlimages/curl:8.24.0` container on that network with `--rm` and the label `cade.role=probe`. Rows 1 to 5 and row 7 are probes, one container each, plus one more
 container for each attempt of the wait loop, which is one when the proxy already answers. Row 6 asks the host about the
 bridge, and row 7 tries to reach the database. The script prints one line per row and exits 1 when any line differs
-from its expected verdict.
+from its expected verdict. It takes no arguments and exits with code 2 and a usage line on stderr when given one,
+before it reads the shared values or runs any Docker command.
 
 A proxied probe sets the six variables the worker sets in a sandbox, `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy` and
 `http_proxy` to the proxy URL, and `NO_PROXY` and `no_proxy` to `localhost,127.0.0.1`. A probe without the proxy

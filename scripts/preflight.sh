@@ -74,19 +74,20 @@ check_private_file() {
   fi
 }
 
-# check_repeated_key <label> <file> <key>...
-# Returns 0 after it printed a failure, because a key of the file is set on more than one line, and 1 otherwise.
-check_repeated_key() {
+# report_repeated_key <label> <file> <key>...
+# Returns 0 when no key of the file is set on more than one line, and 1 after it printed that failure.
+report_repeated_key() {
   local label=$1 file=$2
   shift 2
   local repeated first repeat repeated_key
-  repeated=$(repeated_secret_key "$file" "$@") || return 1
+  repeated=$(repeated_secret_key "$file" "$@") || return 0
   read -r first repeat repeated_key <<<"$repeated"
   if [ -n "$repeated_key" ]; then
     check_fail "$label" "$repeated_key is set more than once"
   else
     check_fail "$label" "lines $first and $repeat set the same key"
   fi
+  return 1
 }
 
 check_secrets_keys() {
@@ -98,9 +99,7 @@ check_secrets_keys() {
     return
   fi
   read -r -a registered <<<"$CADE_SECRET_KEYS"
-  if check_repeated_key "secrets keys" "$secrets_file" "${registered[@]}"; then
-    return
-  fi
+  report_repeated_key "secrets keys" "$secrets_file" "${registered[@]}" || return
   for key in $CADE_SECRET_KEYS; do
     read_secret "$secrets_file" "$key" >/dev/null || missing="${missing:+$missing, }$key"
   done
@@ -117,9 +116,7 @@ check_postgres_env_key() {
     check_fail "postgres env key" "$postgres_env_file does not exist"
     return
   fi
-  if check_repeated_key "postgres env key" "$postgres_env_file" POSTGRES_PASSWORD; then
-    return
-  fi
+  report_repeated_key "postgres env key" "$postgres_env_file" POSTGRES_PASSWORD || return
   if read_secret "$postgres_env_file" POSTGRES_PASSWORD >/dev/null; then
     check_pass "postgres env key"
   else
@@ -128,33 +125,17 @@ check_postgres_env_key() {
 }
 
 main() {
-  require_no_extra_args 0 0 "usage: scripts/preflight.sh" "$@"
+  require_argument_count 0 0 "usage: scripts/preflight.sh" "$@"
   load_shared_values
   local secrets_file postgres_env_file
   secrets_file=$(cade_secrets_file) || exit 1
   postgres_env_file=$(cade_postgres_env_file) || exit 1
 
-  if docker info >/dev/null 2>&1; then
-    check_pass "docker"
-  else
-    check_fail "docker" "docker info failed, is the daemon running?"
-  fi
-
-  if docker compose version >/dev/null 2>&1; then
-    check_pass "docker compose"
-  else
-    check_fail "docker compose" "the compose plugin is missing"
-  fi
-
+  check_command_succeeds "docker" "docker info failed, is the daemon running?" docker info
+  check_command_succeeds "docker compose" "the compose plugin is missing" docker compose version
   check_dotnet_sdk
   check_git_identity
-
-  if gh auth status >/dev/null 2>&1; then
-    check_pass "gh auth"
-  else
-    check_fail "gh auth" "gh is not logged in"
-  fi
-
+  check_command_succeeds "gh auth" "gh is not logged in" gh auth status
   check_disk
   check_private_file "secrets file" "$secrets_file"
   check_secrets_keys "$secrets_file"

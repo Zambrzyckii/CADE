@@ -17,7 +17,7 @@ usage() {
   exit 2
 }
 
-require_no_extra_args() {
+require_argument_count() {
   local min=$1 max=$2 usage_line=$3
   shift 3
   if [ "$#" -lt "$min" ] || [ "$#" -gt "$max" ]; then
@@ -25,12 +25,24 @@ require_no_extra_args() {
   fi
 }
 
+# Exports every key of deploy/cade.env, so the file itself is the key list.
+# Same rules as ReadSharedValues in tests/Cade.Tests/Shared/SharedValuesTests.cs.
 load_shared_values() {
-  local key
-  # shellcheck source=deploy/cade.env
-  . "$(repo_root)/deploy/cade.env"
-  for key in CLAUDE_CODE_VERSION NODE_VERSION NODE_SHA256 TMUX_VERSION TMUX_SHA256 SANDBOX_IMAGE_NAME FAKE_CLAUDE_IMAGE \
-    ALPINE_IMAGE CURL_IMAGE PROXY_URL PROXY_CONTAINER ROLE_LABEL RUN_NETWORK_ROLE CADE_SECRET_KEYS; do
-    [ -n "${!key:-}" ] || die "deploy/cade.env has no value for $key"
-  done
+  local line key value number=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    number=$((number + 1))
+    if [ -z "${line//[[:space:]]/}" ]; then
+      continue
+    fi
+    if [[ $line != *=* ]]; then
+      die "deploy/cade.env line $number has no ="
+    fi
+    key=${line%%=*}
+    value=${line#*=}
+    if [[ $value == \"*\" ]]; then
+      value=${value:1:-1}
+    fi
+    [ -n "$value" ] || die "deploy/cade.env has no value for $key"
+    export "$key=$value"
+  done <"$(repo_root)/deploy/cade.env"
 }

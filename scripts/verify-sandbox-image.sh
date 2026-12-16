@@ -24,7 +24,7 @@ probe_with_stdin() {
 }
 
 main() {
-  require_no_extra_args 0 1 "usage: scripts/verify-sandbox-image.sh [image]" "$@"
+  require_argument_count 0 1 "usage: scripts/verify-sandbox-image.sh [image]" "$@"
   load_shared_values
   IMAGE=${1:-$SANDBOX_IMAGE_NAME:$CLAUDE_CODE_VERSION}
 

@@ -26,7 +26,7 @@ transcript_matches() {
 }
 
 main() {
-  require_no_extra_args 1 1 "usage: scripts/scan-transcript.sh <file>" "$@"
+  require_argument_count 1 1 "usage: scripts/scan-transcript.sh <file>" "$@"
   local file=$1
   if [ ! -f "$file" ]; then
     echo "file $file does not exist" >&2
