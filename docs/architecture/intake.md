@@ -192,15 +192,15 @@ the list of this pass, because the report is about the task. For each such task 
    review verdict and the latest question that any of those runs stored in `runs.result`. A task that never ran, for
    example one that went to `needs_human` because a task it depends on was closed, has attempt 0 and no runs, and its
    evidence is empty.
-2. It builds the comment with `FailureReport.For(statusReason, evidence)`.
+2. It builds the comment with `FailureComment.For(statusReason, evidence)`.
 3. It writes two actions of the task with `IOutboxStore.EnqueueForTaskAsync`, `post_comment` with the report on the issue
    and `add_labels` with `agent:awaiting-owner`. The call expects the state `needs_human` and the attempt it read, so it
    writes nothing for a task that has moved on.
 
-`FailureReport.PurposeFor` gives the purpose of both actions. It is `failure-report-` and the Unix seconds of the
+`FailureComment.PurposeFor` gives the purpose of both actions. It is `failure-report-` and the Unix seconds of the
 `state_since` of the task, so `failure-report-<epoch>`. The key of an action holds the task, the attempt, the
 type and the purpose, so one report is written for each waiting period. `IssueTasksAsync` builds the same key to set
-`FailureReported`, from the same `FailureReport.PurposeFor`, so the two sides cannot drift. The attempt alone would not be
+`FailureReported`, from the same `FailureComment.PurposeFor`, so the two sides cannot drift. The attempt alone would not be
 enough, because it rises only when a worker claims the task. A task that a closed dependency parked, that `cade retry`
 queued again and that the merge observer parked again has the same attempt both times, and only `state_since` tells the
 two periods apart.
@@ -221,8 +221,8 @@ agent and a model, so it is untrusted. A summary can hold paths and scenario lin
 `ItemList.OneLine` strips only `|` and line breaks, so it could hold `@user` or an image link. Only the name of the rung,
 which CADE owns, stands outside a fence. Each of them goes inside a block that `CommentText.Fenced` makes, whose fence is longer than any run of
 backticks in the text, so the text cannot close the block or start a mention outside it. Each of them is also cut to
-`FailureReport.MaxDetailBytes`, which is 8 KiB, with `CommentText.Cut`. A summary and its details are cut together. When
-all parts together still exceed `CommentText.MaxBytes`, `FailureReport.For` halves that limit and builds the text again,
+`FailureComment.MaxDetailBytes`, which is 8 KiB, with `CommentText.Cut`. A summary and its details are cut together. When
+all parts together still exceed `CommentText.MaxBytes`, `FailureComment.For` halves that limit and builds the text again,
 down to 64 bytes. When the text still does not fit, for example with thousands of failed rungs, it leaves the evidence out
 and cuts the reason to what the opening and the closing line leave. So the opening and the closing line are never cut, and
 the comment always stays under the limit that the comment handler enforces, see [Outbox](outbox.md#handlers). The handler
@@ -508,7 +508,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 
 ## Tests
 
-`IssuePollerTests` needs `cade-postgres` and carries the Postgres trait. `ReadinessCommentTests`, `QuestionCommentTests`, `FailureReportTests`,
+`IssuePollerTests` needs `cade-postgres` and carries the Postgres trait. `ReadinessCommentTests`, `QuestionCommentTests`, `FailureCommentTests`,
 `CommentCommandTests`, `SpecAppendixTests` and `IntakeOptionsTests` need nothing. `IssuePollerTests` runs the poller on the
 services of `PipelineFixture`, with a `FakeRepositoryHost`. The fake returns every comment of an issue whatever the `since`
 of the request, as a host that filters on update time returns an old comment that was edited, so the poller's own check

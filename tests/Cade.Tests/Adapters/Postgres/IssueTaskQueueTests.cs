@@ -68,7 +68,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         new { id, status, attempt });
 
     private async Task<string> ReportPurpose(long id) =>
-        FailureReport.PurposeFor(DateTimeOffset.FromUnixTimeSeconds(
+        FailureComment.PurposeFor(DateTimeOffset.FromUnixTimeSeconds(
             await Scalar<long>("select floor(extract(epoch from state_since))::bigint from tasks where id = @id", new { id })));
 
     private Task SetPullRequest(long id, int number, string mergeState) => Execute(

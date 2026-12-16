@@ -98,7 +98,7 @@ public sealed class RunScenarioDockerTests
             scenario.ReviewRequest(CommitId.Parse(new string('a', 40)), "the diff", null), TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.Reviewed, run.Outcome);
-        Assert.Equal(ReviewDecision.Approve, run.Report.Record.Agent?.Verdict?.Decision);
+        Assert.Equal(ReviewApproval.Approve, run.Report.Record.Agent?.Verdict?.Approval);
         Assert.Equal(WorkspaceState.Deleted, run.Workspace);
         await Assert.ThrowsAsync<DockerContainerNotFoundException>(
             () => docker.Containers.InspectContainerAsync("cade-run-" + run.Record.RunId, TestContext.Current.CancellationToken));

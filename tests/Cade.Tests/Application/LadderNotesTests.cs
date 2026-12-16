@@ -69,7 +69,7 @@ public sealed class LadderNotesTests
         };
 
     private static ReviewVerdict Verdict(MergeRecommendation recommendation, IReadOnlyList<ReviewFinding> findings) =>
-        ReviewVerdict.Create(ReviewDecision.Approve, [], recommendation, findings);
+        ReviewVerdict.Create(ReviewApproval.Approve, [], recommendation, findings);
 
     private static RunReport Report(int sequence)
     {

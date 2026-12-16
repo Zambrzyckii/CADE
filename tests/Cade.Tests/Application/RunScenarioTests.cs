@@ -377,7 +377,7 @@ public sealed class RunScenarioTests
         Assert.Equal(RunOutcome.Reviewed, review.Outcome);
         Assert.Equal(RunKind.Review, review.Record.Kind);
         Assert.Equal("update-readme-file-20261210080910-review-1", review.Record.RunId);
-        Assert.Equal(ReviewDecision.Approve, review.Report.Record.Agent?.Verdict?.Decision);
+        Assert.Equal(ReviewApproval.Approve, review.Report.Record.Agent?.Verdict?.Approval);
         var spec = Assert.Single(scenario.Sandbox.StartedSpecs);
         Assert.Null(spec.Workspace);
         Assert.Null(spec.Handoff);
@@ -417,7 +417,7 @@ public sealed class RunScenarioTests
             scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", null), TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.Reviewed, review.Outcome);
-        Assert.Equal(ReviewDecision.RequestChanges, review.Report.Record.Agent?.Verdict?.Decision);
+        Assert.Equal(ReviewApproval.RequestChanges, review.Report.Record.Agent?.Verdict?.Approval);
     }
 
     private sealed class StartFailsRuntime(Exception failure) : ISandboxRuntime

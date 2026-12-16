@@ -93,7 +93,7 @@ both cases. The issue poller calls it for every owner issue that has no task, be
 It includes closed tasks. The repository is compared in lowercase. Each entry holds the task id, the slug, the id of the
 `issues` row, the issue number, the state, the attempt, `state_since`, the status reason, the pull request number and the
 merge state. `FailureReported` is true when an outbox row exists with the key of a comment with the purpose
-`FailureReport.PurposeFor(StateSince)` for the task and its current attempt, which `OutboxKeys.For` builds. The purpose
+`FailureComment.PurposeFor(StateSince)` for the task and its current attempt, which `OutboxKeys.For` builds. The purpose
 is `failure-report-` and the Unix seconds of `state_since`, so a report of an earlier waiting period at the same attempt
 does not count. The issue poller writes the report with the same purpose, see [Intake](intake.md#failure-reports). The
 method reads those keys with one query for the whole list. The issue poller reads it at the start of the pass for each

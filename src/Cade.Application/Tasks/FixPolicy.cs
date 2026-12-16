@@ -11,11 +11,11 @@ public static class FixPolicy
 
     private const int MaxReasonLength = 200;
 
-    public static FixDecision AfterVerification(VerificationReport report, int fixRounds, bool sizeRoundUsed)
+    public static FixPolicyResult AfterVerification(VerificationReport report, int fixRounds, bool sizeRoundUsed)
     {
         if (report.Passed)
         {
-            return new FixDecision(TaskStepResult.To(TaskState.Reviewing), null, false);
+            return new FixPolicyResult(TaskStepResult.To(TaskState.Reviewing), null, false);
         }
 
         var first = report.Failures[0];
@@ -28,22 +28,22 @@ public static class FixPolicy
 
         return fixRounds >= MaxRounds
             ? Stop($"verification failed after {MaxRounds} fix rounds: {first.Rung}: {first.Summary}")
-            : new FixDecision(TaskStepResult.To(TaskState.Fixing), FixBrief.For(report), sizeFailed);
+            : new FixPolicyResult(TaskStepResult.To(TaskState.Fixing), FixBrief.For(report), sizeFailed);
     }
 
-    public static FixDecision AfterReview(ReviewVerdict verdict, int fixRounds)
+    public static FixPolicyResult AfterReview(ReviewVerdict verdict, int fixRounds)
     {
-        if (verdict.Decision == ReviewDecision.Approve)
+        if (verdict.Approval == ReviewApproval.Approve)
         {
-            return new FixDecision(TaskStepResult.To(TaskState.Gated), null, false);
+            return new FixPolicyResult(TaskStepResult.To(TaskState.Gated), null, false);
         }
 
         return fixRounds >= MaxRounds
             ? Stop($"reviewer requested changes after {MaxRounds} fix rounds: {OneLine(verdict.Reasons[0])}")
-            : new FixDecision(TaskStepResult.To(TaskState.Fixing), FixBrief.For(verdict), false);
+            : new FixPolicyResult(TaskStepResult.To(TaskState.Fixing), FixBrief.For(verdict), false);
     }
 
-    private static FixDecision Stop(string reason) => new(TaskStepResult.To(TaskState.NeedsHuman, reason), null, false);
+    private static FixPolicyResult Stop(string reason) => new(TaskStepResult.To(TaskState.NeedsHuman, reason), null, false);
 
     private static string OneLine(string text)
     {

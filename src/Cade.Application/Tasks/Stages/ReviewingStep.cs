@@ -51,7 +51,7 @@ public sealed class ReviewingStep(
             return TaskStepResult.To(TaskState.NeedsHuman, $"orchestrator error before review {review}: {error.Message}");
         }
 
-        if (FollowUpOutcomes.FailureOf(report, $"review {review}") is { } failure)
+        if (FollowUpTransitions.FailureOf(report, $"review {review}") is { } failure)
         {
             return failure;
         }
@@ -105,7 +105,7 @@ public sealed class ReviewingStep(
     {
         var redact = SecretRedaction.For(secrets, SecretRedaction.WithheldReason);
         return ReviewVerdict.Create(
-            verdict.Decision,
+            verdict.Approval,
             [.. verdict.Reasons.Select(redact)],
             verdict.Recommendation,
             [.. verdict.Findings.Select(finding => new ReviewFinding(redact(finding.Text), finding.Path is null ? null : redact(finding.Path)))]);

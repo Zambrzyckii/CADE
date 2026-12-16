@@ -76,7 +76,7 @@ public sealed class TaskPipeline(
             return await HandBackAsync(attempt, state, () => attempt.AgentStarted
                 ? NeedsHumanAsync(attempt, state, $"orchestrator error: {text}")
                 : queue.RequeueAsync(
-                    attempt.Lease, state, $"orchestrator error before the agent: {text}", ImplementOutcomes.ErrorRetryDelay,
+                    attempt.Lease, state, $"orchestrator error before the agent: {text}", ImplementTransitions.ErrorRetryDelay,
                     CancellationToken.None));
         }
         finally

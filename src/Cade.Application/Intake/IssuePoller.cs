@@ -135,7 +135,7 @@ public sealed class IssuePoller(
                 async () =>
                 {
                     var evidence = await ReadEvidenceAsync(repository, task, loaded, ct);
-                    var purpose = FailureReport.PurposeFor(task.StateSince);
+                    var purpose = FailureComment.PurposeFor(task.StateSince);
                     var target = IssueTarget.Issue(task.Issue);
                     await outbox.EnqueueForTaskAsync(
                         task.TaskId,
@@ -144,7 +144,7 @@ public sealed class IssuePoller(
                         [
                             new NewOutboxAction(
                                 OutboxActionType.PostComment,
-                                new PostCommentPayload(repository, target, FailureReport.For(task.StateReason, evidence)),
+                                new PostCommentPayload(repository, target, FailureComment.For(task.StateReason, evidence)),
                                 purpose),
                             new NewOutboxAction(
                                 OutboxActionType.AddLabels, new AddLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]), purpose),

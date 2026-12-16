@@ -6,7 +6,7 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Application;
 
-public sealed class ImplementOutcomesTests
+public sealed class ImplementTransitionsTests
 {
     private const string SaveFailure = "could not save the run record: disk full";
 
@@ -33,7 +33,7 @@ public sealed class ImplementOutcomesTests
     {
         var report = ReportOf(outcome, agentRan, recordSaved);
 
-        var result = ImplementOutcomes.For(report);
+        var result = ImplementTransitions.For(report);
 
         Assert.Equal(next, result.Next);
         Assert.Equal(reason, result.Reason);
@@ -45,7 +45,7 @@ public sealed class ImplementOutcomesTests
     {
         var agent = SampleRun.Agent() with { Finished = null, ExitCode = 137 };
 
-        var result = ImplementOutcomes.For(SampleRun.Report(RunOutcome.AgentFailed, agent));
+        var result = ImplementTransitions.For(SampleRun.Report(RunOutcome.AgentFailed, agent));
 
         Assert.Equal("agent failed (exit 137)", result.Reason);
     }

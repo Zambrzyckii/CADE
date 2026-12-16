@@ -29,7 +29,7 @@
 | Outcome | How a run ended. Every run that got past preparation has exactly one |
 | Policy gate | The deterministic rules that `PolicyGate.Evaluate` applies to the change set of an attempt before delivery. They give a category, label the pull request routine or needing a decision, and hold a change to workflow files |
 | Preparation | The checks and reads a run needs before it exists. A failed preparation leaves nothing behind |
-| Proposal | The merge recommendation of the reviewer, stored as a `decisions` row in the transaction that delivers the pull request. It is written before the owner's verdict and compared with it later |
+| Proposal | The merge recommendation of the reviewer, stored as a `decisions` row in the transaction that delivers the pull request. It is written before the owner's decision and compared with it later |
 | Provenance | The versions of everything that took part in a run. Part of the run record |
 | Reaper | The queue operation that takes back every task whose lease has expired |
 | Repository host | The service that holds the target repository and its pull requests. GitHub today |

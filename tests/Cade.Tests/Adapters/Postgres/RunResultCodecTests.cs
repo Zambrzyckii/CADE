@@ -18,7 +18,7 @@ public sealed class RunResultCodecTests
     public void Verdict_values_use_the_decision_spellings()
     {
         var verdict = ReviewVerdict.Create(
-            ReviewDecision.RequestChanges,
+            ReviewApproval.RequestChanges,
             ["Add the missing test for the empty list"],
             MergeRecommendation.NeedsOwner,
             [new ReviewFinding("The log line repeats the path", "src/A.cs"), new ReviewFinding("No path here", null)]);
@@ -33,7 +33,7 @@ public sealed class RunResultCodecTests
         Assert.Equal("src/A.cs", findings[0].GetProperty("path").GetString());
         Assert.Equal(JsonValueKind.Null, findings[1].GetProperty("path").ValueKind);
 
-        var approved = ReviewVerdict.Create(ReviewDecision.Approve, [], MergeRecommendation.MergeAsIs, []);
+        var approved = ReviewVerdict.Create(ReviewApproval.Approve, [], MergeRecommendation.MergeAsIs, []);
         using var approvedJson = JsonDocument.Parse(RunResultCodec.Serialize(approved));
         Assert.Equal("approve", approvedJson.RootElement.GetProperty("decision").GetString());
         Assert.Equal("merge_as_is", approvedJson.RootElement.GetProperty("recommendation").GetString());
@@ -95,7 +95,7 @@ public sealed class RunResultCodecTests
     public void Verdict_replaces_a_NUL_character_in_every_string()
     {
         var verdict = ReviewVerdict.Create(
-            ReviewDecision.RequestChanges, ["rea\0son"], MergeRecommendation.NeedsOwner, [new ReviewFinding("te\0xt", "src/\0A.cs")]);
+            ReviewApproval.RequestChanges, ["rea\0son"], MergeRecommendation.NeedsOwner, [new ReviewFinding("te\0xt", "src/\0A.cs")]);
 
         var text = RunResultCodec.Serialize(verdict);
 
@@ -147,14 +147,14 @@ public sealed class RunResultCodecTests
     public void Verdict_round_trips_through_its_factory()
     {
         var verdict = ReviewVerdict.Create(
-            ReviewDecision.RequestChanges,
+            ReviewApproval.RequestChanges,
             ["Add the missing test"],
             MergeRecommendation.NeedsOwner,
             [new ReviewFinding("The log line repeats the path", "src/A.cs"), new ReviewFinding("No path here", null)]);
 
         var read = RunResultCodec.ReadVerdict(RunResultCodec.Serialize(verdict));
 
-        Assert.Equal(verdict.Decision, read.Decision);
+        Assert.Equal(verdict.Approval, read.Approval);
         Assert.Equal(verdict.Reasons, read.Reasons);
         Assert.Equal(verdict.Recommendation, read.Recommendation);
         Assert.Equal(verdict.Findings, read.Findings);
@@ -173,7 +173,7 @@ public sealed class RunResultCodecTests
     {
         var read = RunResultCodec.ReadVerdict("""{"decision":"approve","reasons":[],"recommendation":"merge_as_is"}""");
 
-        Assert.Equal(ReviewDecision.Approve, read.Decision);
+        Assert.Equal(ReviewApproval.Approve, read.Approval);
         Assert.Empty(read.Findings);
     }
 

@@ -82,7 +82,7 @@ then adds `--json-schema` and the constant `ReviewVerdictSchema.Json` right afte
 
 | Field | Values |
 |---|---|
-| `decision` | `approve` or `request_changes`, mapped to `ReviewDecision` |
+| `decision` | `approve` or `request_changes`, mapped to `ReviewApproval` |
 | `reasons` | a list of strings |
 | `recommendation` | `merge_as_is` or `needs_owner`, mapped to `MergeRecommendation` |
 | `findings` | a list of objects with a `text` and an optional `path`, each a `ReviewFinding` |
@@ -356,7 +356,7 @@ review run when the session reported none, so a review run that fails before the
 
 ### Outcomes of follow-up runs
 
-`FollowUpOutcomes.FailureOf(report, label)` turns the report of a fix or review run into the next state of the task. The
+`FollowUpTransitions.FailureOf(report, label)` turns the report of a fix or review run into the next state of the task. The
 label is `fix round <n>` or `review <n>`. It returns `null` for `Committed` and `Reviewed`. No row retries, because the
 attempt's agent has already started. A cancel is the only row that queues the task again.
 
@@ -429,7 +429,7 @@ from `ReviewOptions.ToProfile` and passes no workspace, no handoff and no sideca
 | The image is missing | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
 | The run network cannot be created, for example because the proxy container does not exist | `RunAsync` throws before anything starts. The exception reaches the caller, and the run network is not left behind. |
 | A sidecar is not ready, or its image is missing | `RunAsync` throws before the sandbox starts. The sidecars that were started and the run network are removed first, see [Sandbox runtime](sandbox-runtime.md#sidecars). |
-| A review run returns no verdict | The run ends with `AgentFailed` and the error `the reviewer returned no verdict`. `FollowUpOutcomes.FailureOf` maps that to `needs_human`, because a fix run would have nothing to fix. |
+| A review run returns no verdict | The run ends with `AgentFailed` and the error `the reviewer returned no verdict`. `FollowUpTransitions.FailureOf` maps that to `needs_human`, because a fix run would have nothing to fix. |
 | The removal of the run network fails | It is logged as a warning that names the network and is not thrown. The next startup sweep removes the network. |
 
 ## Tests
@@ -491,7 +491,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Verdict_reaches_the_telemetry` | a `VerdictReturned` gives `AgentTelemetry.Verdict`, and a run without one gives `null` |
 | `Later_verdict_replaces_an_earlier_one` | across two calls of `AddRange` the last verdict is kept |
 
-`tests/Cade.Tests/Domain/RunIdTests.cs` and `tests/Cade.Tests/Application/FollowUpOutcomesTests.cs` need no Docker.
+`tests/Cade.Tests/Domain/RunIdTests.cs` and `tests/Cade.Tests/Application/FollowUpTransitionsTests.cs` need no Docker.
 
 | Test | What it proves |
 |---|---|

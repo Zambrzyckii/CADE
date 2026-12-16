@@ -31,7 +31,7 @@ public sealed class ImplementStep(
             return TaskStepResult.To(TaskState.NeedsHuman, refused);
         }
 
-        var result = await AskedAsync(attempt, report, ct) ?? ImplementOutcomes.For(report);
+        var result = await AskedAsync(attempt, report, ct) ?? ImplementTransitions.For(report);
         if (attempt.Continues is not null && result.Next == TaskState.Verifying)
         {
             var workspace = report.Workspace ?? throw new InvalidOperationException("The continuation run left no workspace.");

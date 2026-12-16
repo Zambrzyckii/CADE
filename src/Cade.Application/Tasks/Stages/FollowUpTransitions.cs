@@ -4,7 +4,7 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks.Stages;
 
-public static class FollowUpOutcomes
+public static class FollowUpTransitions
 {
     public static TaskStepResult? FailureOf(RunReport report, string label)
     {

@@ -4,7 +4,7 @@ using Cade.Domain.Reviews;
 
 namespace Cade.Application.Intake;
 
-public static class FailureReport
+public static class FailureComment
 {
     public const int MaxDetailBytes = 8 * 1024;
 
@@ -60,7 +60,7 @@ public static class FailureReport
             parts.Add(checks.ToString());
         }
 
-        if (evidence.Verdict is { Decision: ReviewDecision.RequestChanges } verdict)
+        if (evidence.Verdict is { Approval: ReviewApproval.RequestChanges } verdict)
         {
             var reasons = string.Join('\n', verdict.Reasons.Select(item => $"- {item}"));
             parts.Add("### Reviewer\n" + CommentText.Fenced(CommentText.Cut(reasons, limit)));

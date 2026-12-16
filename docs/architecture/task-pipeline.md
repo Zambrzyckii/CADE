@@ -68,7 +68,7 @@ the keeper, see [Worker](worker.md#slots-and-leases).
 
 | State | Step | What it does | Next state |
 |---|---|---|---|
-| `running` | `ImplementStep` | runs `RunService` with a `RunKind.Implement` request for the task, or with a fix request that continues the open pull request, see [Continuing a pull request](#continuing-a-pull-request). It keeps the `RunReport` on the attempt and reads the question file of the run | `awaiting_answer` or `needs_human` for a question, see [Questions](#questions), otherwise by `ImplementOutcomes.For`, see below |
+| `running` | `ImplementStep` | runs `RunService` with a `RunKind.Implement` request for the task, or with a fix request that continues the open pull request, see [Continuing a pull request](#continuing-a-pull-request). It keeps the `RunReport` on the attempt and reads the question file of the run | `awaiting_answer` or `needs_human` for a question, see [Questions](#questions), otherwise by `ImplementTransitions.For`, see below |
 | `verifying` | `VerifyingStep` | compares the base commit with the head commit, runs the project checks in a verifier run, evaluates the ladder and stores the report. On a continuation it first checks that the head holds the last pushed commit | by `FixPolicy.AfterVerification`, or `needs_human` when the head does not hold it |
 | `reviewing` | `ReviewingStep` | runs a review run over the diff and the handoff and stores the verdict | by `FixPolicy.AfterReview` |
 | `fixing` | `FixingStep` | runs a fix run that continues from the head commit with the fix brief | `verifying`, `needs_human` when the run did not commit, or `queued` after a cancel |
@@ -142,7 +142,7 @@ only after `RunService` returned for the run that wrote it, see [Harness](harnes
 | `ReviewingStep` | builds `ReviewDiff.Prepare` from `Changes`, the ignored globs of the size limit and the `review` rules of `verifiers.json`, with a summary of each covered package lock file that it reads with `IWorkspaceGit.ReadFile` at the base and the head commit and compares with `IPackageLockReader`, ends the attempt in `needs_human` without a review when the diff had to be cut, counts the review, reads the handoff of the head run, runs `RunService` with a review request, redacts the verdict with `ISecretStore` (reasons, finding texts and paths), stores it with `IRunResultStore.SaveVerdictAsync`, keeps it on the attempt and applies `FixPolicy.AfterReview` |
 | `FixingStep` | counts the fix round, reads the handoff of the head run, runs `RunService` with a fix request that holds the head workspace, the head commit and the brief, adds the committed report to `Fixes`, releases the git directory of the superseded head and clears the brief. The run sequence is the round, or the round plus one on a continuation, see [Continuing a pull request](#continuing-a-pull-request) |
 
-`FollowUpOutcomes.FailureOf(report, label)` wins in the review and fix steps. The label is `review <n>` or `fix round <n>`.
+`FollowUpTransitions.FailureOf(report, label)` wins in the review and fix steps. The label is `review <n>` or `fix round <n>`.
 A run that did not commit, or a review run with no verdict, therefore ends the attempt in `needs_human` or requeues it
 after a cancel, and spends no further fix round. An `InvalidInputException` from the preparation of the run, for example a
 prompt over the byte limit, gives `needs_human` with `orchestrator error before review <n>: <message>` or
@@ -153,7 +153,7 @@ which is `needs_human` with `orchestrator error: <message>` because the agent ha
 
 `FixPolicy` in `src/Cade.Application/Tasks/FixPolicy.cs` holds the rule. `FixPolicy.MaxRounds` is 2, and one fix round
 count serves both reasons, so a failed rung and a reviewer request share the two rounds. `AfterVerification` returns a
-`FixDecision` with the `TaskStepResult`, the brief and whether the round answers the size limit. The first matching row
+`FixPolicyResult` with the `TaskStepResult`, the brief and whether the round answers the size limit. The first matching row
 wins.
 
 | Report | Next state | Reason |
@@ -224,7 +224,7 @@ with `<category>, no rule fired, level <level>` or `<category>, <n> rules fired,
 
 ### Outcomes
 
-`ImplementOutcomes.For(report)` maps the `RunReport` of the implement step onto a `TaskStepResult`. The first row that
+`ImplementTransitions.For(report)` maps the `RunReport` of the implement step onto a `TaskStepResult`. The first row that
 matches wins. The errors of the run were redacted by `RunFinalizer` before they reached the report.
 
 | Report | Next state | Reason |
@@ -308,7 +308,7 @@ question of the fresh attempt continues that attempt. A retry before the close, 
 
 A continuation runs `RunService` with a `RunKind.Fix` request, sequence 1, that holds a `ContinueInput` with the last pushed
 commit and `FixBrief.ForOwnerRequest` of the owner's text. The run id ends in `-fix-1`. The report is kept as the implement
-report of the attempt, so the question path, `ImplementOutcomes` and the delivery read it as they read any implement run.
+report of the attempt, so the question path, `ImplementTransitions` and the delivery read it as they read any implement run.
 When the run committed and the step moves on to `verifying`, `ImplementStep` sets `Attempt.PullRequestBase` to
 `IWorkspaceGit.MergeBase` of the workspace and the base branch.
 

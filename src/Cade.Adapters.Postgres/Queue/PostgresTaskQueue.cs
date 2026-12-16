@@ -18,9 +18,9 @@ namespace Cade.Adapters.Postgres.Queue;
 internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 {
     private const int RetryGrant = 3;
-    private const string VerdictMergedAsIs = "merged_as_is";
-    private const string VerdictMergedAfterChanges = "merged_after_changes";
-    private const string VerdictClosed = "closed";
+    private const string DecisionMergedAsIs = "merged_as_is";
+    private const string DecisionMergedAfterChanges = "merged_after_changes";
+    private const string DecisionClosed = "closed";
     private const string SlugConstraint = "tasks_slug_key";
 
     private static readonly string[] LeasedNames = [.. TaskStateRules.Leased.Select(TaskStateNames.ToDb)];
@@ -364,9 +364,9 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             return [];
         }
 
-        var verdict = state.State == PullRequestState.Closed ? VerdictClosed
-            : finished.PushedSha == state.HeadCommit.Value ? VerdictMergedAsIs
-            : VerdictMergedAfterChanges;
+        var verdict = state.State == PullRequestState.Closed ? DecisionClosed
+            : finished.PushedSha == state.HeadCommit.Value ? DecisionMergedAsIs
+            : DecisionMergedAfterChanges;
         await connection.ExecuteAsync(new CommandDefinition(
             """
             update decisions d
@@ -385,8 +385,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             {
                 taskId,
                 verdict,
-                mergedAsIs = VerdictMergedAsIs,
-                mergedAfterChanges = VerdictMergedAfterChanges,
+                mergedAsIs = DecisionMergedAsIs,
+                mergedAfterChanges = DecisionMergedAfterChanges,
                 changedAt = state.ChangedAt?.ToUniversalTime(),
             },
             transaction,
@@ -582,7 +582,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     private static DateTimeOffset ToUtc(DateTime stateSince) => new(DateTime.SpecifyKind(stateSince, DateTimeKind.Utc));
 
     private static string FailureReportKey(long taskId, int attempt, DateTimeOffset stateSince) =>
-        OutboxKeys.For(taskId, attempt, OutboxActionType.PostComment, FailureReport.PurposeFor(stateSince));
+        OutboxKeys.For(taskId, attempt, OutboxActionType.PostComment, FailureComment.PurposeFor(stateSince));
 
     private static bool Fits(OwnerCommandKind kind, TaskState state, string? mergeState) => kind switch
     {
@@ -622,7 +622,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         }
     }
 
-    // A task keeps one merge decision without a verdict. While the pull request is open the first proposal stands, because the owner's verdict
+    // A task keeps one merge decision without a verdict. While the pull request is open the first proposal stands, because the owner's decision
     // will compare it with that pull request. When the task has an open decision and no open pull request, an earlier
     // delivery failed before the pull request existed, so the row is rewritten with this attempt's proposal. The proposal
     // time is the time the review run recorded its verdict, read here and not taken from the delivery.

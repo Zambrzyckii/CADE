@@ -41,7 +41,7 @@ public sealed class FixPolicyTests
     [Fact]
     public void Approval_goes_to_the_gate()
     {
-        var decision = FixPolicy.AfterReview(Verdict(ReviewDecision.Approve), 2);
+        var decision = FixPolicy.AfterReview(Verdict(ReviewApproval.Approve), 2);
 
         Assert.Equal(TaskState.Gated, decision.Result.Next);
         Assert.Null(decision.Brief);
@@ -50,7 +50,7 @@ public sealed class FixPolicyTests
     [Fact]
     public void Request_for_changes_goes_to_fixing_while_rounds_remain()
     {
-        var decision = FixPolicy.AfterReview(Verdict(ReviewDecision.RequestChanges, "Add the missing test"), 1);
+        var decision = FixPolicy.AfterReview(Verdict(ReviewApproval.RequestChanges, "Add the missing test"), 1);
 
         Assert.Equal(TaskState.Fixing, decision.Result.Next);
         Assert.Equal("## Review\n\nThe reviewer asked for these changes.\n\n- Add the missing test", decision.Brief);
@@ -60,7 +60,7 @@ public sealed class FixPolicyTests
     [Fact]
     public void Request_for_changes_after_two_rounds_needs_the_owner()
     {
-        var decision = FixPolicy.AfterReview(Verdict(ReviewDecision.RequestChanges, "Add the missing test", "Rename it"), 2);
+        var decision = FixPolicy.AfterReview(Verdict(ReviewApproval.RequestChanges, "Add the missing test", "Rename it"), 2);
 
         Assert.Equal(TaskState.NeedsHuman, decision.Result.Next);
         Assert.Equal("reviewer requested changes after 2 fix rounds: Add the missing test", decision.Result.Reason);
@@ -72,7 +72,7 @@ public sealed class FixPolicyTests
     {
         var long_ = "first line\r\nsecond line " + new string('x', 400);
 
-        var decision = FixPolicy.AfterReview(Verdict(ReviewDecision.RequestChanges, long_), FixPolicy.MaxRounds);
+        var decision = FixPolicy.AfterReview(Verdict(ReviewApproval.RequestChanges, long_), FixPolicy.MaxRounds);
 
         const string prefix = "reviewer requested changes after 2 fix rounds: ";
         var reason = decision.Result.Reason!;
@@ -106,6 +106,6 @@ public sealed class FixPolicyTests
         return new VerificationReport(null, rungs);
     }
 
-    private static ReviewVerdict Verdict(ReviewDecision decision, params string[] reasons) =>
-        ReviewVerdict.Create(decision, reasons, MergeRecommendation.NeedsOwner, []);
+    private static ReviewVerdict Verdict(ReviewApproval approval, params string[] reasons) =>
+        ReviewVerdict.Create(approval, reasons, MergeRecommendation.NeedsOwner, []);
 }

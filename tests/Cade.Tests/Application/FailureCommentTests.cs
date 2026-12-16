@@ -8,7 +8,7 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Application;
 
-public sealed class FailureReportTests
+public sealed class FailureCommentTests
 {
     private const string Opening = "CADE stopped working on this task and needs you.";
     private const string Closing = "Reply /retry and a hint to start a new attempt with the hint added to the task, or close the issue to stop.";
@@ -23,7 +23,7 @@ public sealed class FailureReportTests
     [Fact]
     public void Reason_is_fenced()
     {
-        var text = FailureReport.For("@someone broke it", Empty());
+        var text = FailureComment.For("@someone broke it", Empty());
 
         Assert.StartsWith(Opening + "\n\n```text\n@someone broke it\n```", text, StringComparison.Ordinal);
     }
@@ -31,7 +31,7 @@ public sealed class FailureReportTests
     [Fact]
     public void Missing_reason_is_named()
     {
-        Assert.Contains("no reason was recorded", FailureReport.For(null, Empty()), StringComparison.Ordinal);
+        Assert.Contains("no reason was recorded", FailureComment.For(null, Empty()), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -45,7 +45,7 @@ public sealed class FailureReportTests
                 new RungResult("SizeLimit", RungStatus.Failed, "too many files", "9 files changed", []),
             ]);
 
-        var text = FailureReport.For("checks failed", new AttemptEvidence([], report, null, null));
+        var text = FailureComment.For("checks failed", new AttemptEvidence([], report, null, null));
 
         Assert.Contains("### Checks that failed\n", text, StringComparison.Ordinal);
         Assert.Contains("Verification\n```text\nfailed: tests (exit 1)\n### tests\nboom\n```", text, StringComparison.Ordinal);
@@ -59,7 +59,7 @@ public sealed class FailureReportTests
         const string summary = "missing scenario for @user and ![x](http://example.invalid/a.png) and [y](http://example.invalid)";
         var report = new VerificationReport(null, [new RungResult("Specification", RungStatus.Failed, summary, null, [])]);
 
-        var text = FailureReport.For("stopped", new AttemptEvidence([], report, null, null));
+        var text = FailureComment.For("stopped", new AttemptEvidence([], report, null, null));
 
         Assert.Contains($"### Checks that failed\nSpecification\n```text\n{summary}\n```", text, StringComparison.Ordinal);
         var outside = string.Join('\n', text.Split('\n').Where((_, index) => !InsideFence(text, index)));
@@ -72,7 +72,7 @@ public sealed class FailureReportTests
     {
         var report = new VerificationReport(null, [new RungResult("Specification", RungStatus.Failed, "a ```` b @user", "details", [])]);
 
-        var text = FailureReport.For("stopped", new AttemptEvidence([], report, null, null));
+        var text = FailureComment.For("stopped", new AttemptEvidence([], report, null, null));
 
         Assert.Contains("Specification\n`````text\na ```` b @user\ndetails\n`````", text, StringComparison.Ordinal);
     }
@@ -82,7 +82,7 @@ public sealed class FailureReportTests
     {
         var report = new VerificationReport(null, [new RungResult("Verification", RungStatus.Passed, "passed", null, [])]);
 
-        var text = FailureReport.For("stopped", new AttemptEvidence([], report, null, null));
+        var text = FailureComment.For("stopped", new AttemptEvidence([], report, null, null));
 
         Assert.DoesNotContain("### Checks that failed", text, StringComparison.Ordinal);
     }
@@ -91,9 +91,9 @@ public sealed class FailureReportTests
     public void Reviewer_reasons_are_listed_when_changes_were_requested()
     {
         var verdict = ReviewVerdict.Create(
-            ReviewDecision.RequestChanges, ["Add the missing test", "Rename the helper"], MergeRecommendation.NeedsOwner, []);
+            ReviewApproval.RequestChanges, ["Add the missing test", "Rename the helper"], MergeRecommendation.NeedsOwner, []);
 
-        var text = FailureReport.For("review kept asking", new AttemptEvidence([], null, verdict, null));
+        var text = FailureComment.For("review kept asking", new AttemptEvidence([], null, verdict, null));
 
         Assert.Contains("### Reviewer\n```text\n- Add the missing test\n- Rename the helper\n```", text, StringComparison.Ordinal);
     }
@@ -101,9 +101,9 @@ public sealed class FailureReportTests
     [Fact]
     public void Approving_verdict_adds_no_reviewer_section()
     {
-        var verdict = ReviewVerdict.Create(ReviewDecision.Approve, [], MergeRecommendation.MergeAsIs, []);
+        var verdict = ReviewVerdict.Create(ReviewApproval.Approve, [], MergeRecommendation.MergeAsIs, []);
 
-        var text = FailureReport.For("stopped", new AttemptEvidence([], null, verdict, null));
+        var text = FailureComment.For("stopped", new AttemptEvidence([], null, verdict, null));
 
         Assert.DoesNotContain("### Reviewer", text, StringComparison.Ordinal);
     }
@@ -113,7 +113,7 @@ public sealed class FailureReportTests
     {
         var second = RunId.For(TaskId.Parse("sample-issue-5"), new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero), RunKind.Fix, 1);
 
-        var text = FailureReport.For("stopped", new AttemptEvidence([Run, second], null, null, null));
+        var text = FailureComment.For("stopped", new AttemptEvidence([Run, second], null, null, null));
 
         Assert.Contains($"Runs of this attempt\n- `{Run.Value}`\n- `{second.Value}`", text, StringComparison.Ordinal);
     }
@@ -121,7 +121,7 @@ public sealed class FailureReportTests
     [Fact]
     public void Report_without_runs_still_names_the_reason()
     {
-        var text = FailureReport.For("dependency sample-issue-3 was closed without merge", Empty());
+        var text = FailureComment.For("dependency sample-issue-3 was closed without merge", Empty());
 
         Assert.Equal(
             $"{Opening}\n\n```text\ndependency sample-issue-3 was closed without merge\n```\n\n{Closing}",
@@ -131,7 +131,7 @@ public sealed class FailureReportTests
     [Fact]
     public void Report_ends_with_the_retry_line()
     {
-        Assert.EndsWith("\n\n" + Closing, FailureReport.For("stopped", new AttemptEvidence([Run], Failed(), null, null)), StringComparison.Ordinal);
+        Assert.EndsWith("\n\n" + Closing, FailureComment.For("stopped", new AttemptEvidence([Run], Failed(), null, null)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public sealed class FailureReportTests
                 new RungResult("Last", RungStatus.Failed, "failed eight", huge, []),
             ]);
 
-        var text = FailureReport.For(huge, new AttemptEvidence([Run], report, null, null));
+        var text = FailureComment.For(huge, new AttemptEvidence([Run], report, null, null));
 
         Assert.True(Encoding.UTF8.GetByteCount(text) <= CommentText.MaxBytes);
         Assert.Contains("[cut at ", text, StringComparison.Ordinal);
@@ -165,7 +165,7 @@ public sealed class FailureReportTests
         var runs = Enumerable.Range(0, 3000).Select(i => RunId.Parse($"sample-issue-5-20261214{i:000000}")).ToList();
         var huge = new string('x', 100_000);
 
-        var text = FailureReport.For(huge, new AttemptEvidence(runs, new VerificationReport(null, rungs), null, null));
+        var text = FailureComment.For(huge, new AttemptEvidence(runs, new VerificationReport(null, rungs), null, null));
 
         Assert.True(Encoding.UTF8.GetByteCount(text) <= CommentText.MaxBytes);
         Assert.StartsWith(Opening, text, StringComparison.Ordinal);
@@ -175,7 +175,7 @@ public sealed class FailureReportTests
     [Fact]
     public void Closing_line_survives_a_reason_made_of_backticks()
     {
-        var text = FailureReport.For(new string('`', 100_000), new AttemptEvidence([], null, null, null));
+        var text = FailureComment.For(new string('`', 100_000), new AttemptEvidence([], null, null, null));
 
         Assert.True(Encoding.UTF8.GetByteCount(text) <= CommentText.MaxBytes);
         Assert.EndsWith("\n\n" + Closing, text, StringComparison.Ordinal);
@@ -186,11 +186,11 @@ public sealed class FailureReportTests
     {
         var huge = string.Join('\n', Enumerable.Repeat(new string('x', 200), 400));
 
-        var text = FailureReport.For("stopped", new AttemptEvidence([], Failed(huge), null, null));
+        var text = FailureComment.For("stopped", new AttemptEvidence([], Failed(huge), null, null));
 
         var detail = text.Split("```text\n")[2].Split("\n```")[0];
-        Assert.True(Encoding.UTF8.GetByteCount(detail) <= FailureReport.MaxDetailBytes);
-        Assert.EndsWith($"[cut at {FailureReport.MaxDetailBytes} bytes]", detail, StringComparison.Ordinal);
+        Assert.True(Encoding.UTF8.GetByteCount(detail) <= FailureComment.MaxDetailBytes);
+        Assert.EndsWith($"[cut at {FailureComment.MaxDetailBytes} bytes]", detail, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -198,8 +198,8 @@ public sealed class FailureReportTests
     {
         var since = new DateTimeOffset(2026, 12, 14, 10, 0, 0, 900, TimeSpan.FromHours(1));
 
-        Assert.Equal($"failure-report-{since.ToUnixTimeSeconds()}", FailureReport.PurposeFor(since));
-        Assert.True(TaskId.TryParse(FailureReport.PurposeFor(since), out _));
+        Assert.Equal($"failure-report-{since.ToUnixTimeSeconds()}", FailureComment.PurposeFor(since));
+        Assert.True(TaskId.TryParse(FailureComment.PurposeFor(since), out _));
     }
 
     private static bool InsideFence(string text, int lineIndex)

@@ -28,7 +28,7 @@ public sealed class AgentEventAccumulatorTests
     [Fact]
     public void Verdict_reaches_the_telemetry()
     {
-        var verdict = ReviewVerdict.Create(ReviewDecision.Approve, [], MergeRecommendation.MergeAsIs, []);
+        var verdict = ReviewVerdict.Create(ReviewApproval.Approve, [], MergeRecommendation.MergeAsIs, []);
         var accumulator = new AgentEventAccumulator();
 
         accumulator.AddRange([new VerdictReturned(verdict)]);
@@ -39,8 +39,8 @@ public sealed class AgentEventAccumulatorTests
     [Fact]
     public void Later_verdict_replaces_an_earlier_one()
     {
-        var first = ReviewVerdict.Create(ReviewDecision.Approve, [], MergeRecommendation.MergeAsIs, []);
-        var last = ReviewVerdict.Create(ReviewDecision.RequestChanges, ["Fix it"], MergeRecommendation.NeedsOwner, []);
+        var first = ReviewVerdict.Create(ReviewApproval.Approve, [], MergeRecommendation.MergeAsIs, []);
+        var last = ReviewVerdict.Create(ReviewApproval.RequestChanges, ["Fix it"], MergeRecommendation.NeedsOwner, []);
         var accumulator = new AgentEventAccumulator();
 
         accumulator.AddRange([new VerdictReturned(first)]);

@@ -41,7 +41,7 @@ public sealed class FixBriefTests
     public void Brief_lists_every_reason_of_the_reviewer()
     {
         var verdict = ReviewVerdict.Create(
-            ReviewDecision.RequestChanges, ["Add the missing test for the empty list", "Rename Foo"], MergeRecommendation.NeedsOwner, []);
+            ReviewApproval.RequestChanges, ["Add the missing test for the empty list", "Rename Foo"], MergeRecommendation.NeedsOwner, []);
 
         var brief = FixBrief.For(verdict);
 
@@ -86,7 +86,7 @@ public sealed class FixBriefTests
         var report = new VerificationReport(
             null, [new RungResult("Verification", RungStatus.Failed, "failed: ok (exit 1)", string.Join('\n', lines), [])]);
         var reasons = Enumerable.Range(0, ReviewVerdict.MaxItems).Select(i => new string((char)('a' + (i % 26)), ReviewVerdict.MaxTextLength));
-        var verdict = ReviewVerdict.Create(ReviewDecision.RequestChanges, [.. reasons], MergeRecommendation.NeedsOwner, []);
+        var verdict = ReviewVerdict.Create(ReviewApproval.RequestChanges, [.. reasons], MergeRecommendation.NeedsOwner, []);
 
         var briefs = new[] { FixBrief.For(report), FixBrief.For(verdict) };
 

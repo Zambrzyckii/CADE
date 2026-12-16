@@ -155,7 +155,7 @@ public sealed class ClaudeCodeCliTests
         Assert.Equal(2, events.Count);
         Assert.IsType<SessionFinished>(events[0]);
         var verdict = Assert.IsType<VerdictReturned>(events[1]).Verdict;
-        Assert.Equal(ReviewDecision.RequestChanges, verdict.Decision);
+        Assert.Equal(ReviewApproval.RequestChanges, verdict.Approval);
         Assert.Equal(["Missing guard"], verdict.Reasons);
         Assert.Equal(MergeRecommendation.NeedsOwner, verdict.Recommendation);
         Assert.Equal(["Null is not handled", "Naming"], verdict.Findings.Select(f => f.Text));

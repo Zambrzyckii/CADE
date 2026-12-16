@@ -51,7 +51,7 @@ public sealed class PostgresRunResultStoreTests : IAsyncLifetime
         [new RungResult("Verification", RungStatus.Failed, "failed: tests (exit 1)", "### tests\nboom", [])]);
 
     private static ReviewVerdict Verdict(MergeRecommendation recommendation = MergeRecommendation.MergeAsIs) =>
-        ReviewVerdict.Create(ReviewDecision.Approve, [], recommendation, []);
+        ReviewVerdict.Create(ReviewApproval.Approve, [], recommendation, []);
 
     private async Task<T> ScalarAsync<T>(string sql)
     {

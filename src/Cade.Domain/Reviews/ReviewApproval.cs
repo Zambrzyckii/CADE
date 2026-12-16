@@ -1,6 +1,6 @@
 namespace Cade.Domain.Reviews;
 
-public enum ReviewDecision
+public enum ReviewApproval
 {
     Approve,
     RequestChanges

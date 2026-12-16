@@ -10,7 +10,7 @@ public static class LadderNotes
     {
         var notes = new List<StepNote>();
         notes.AddRange((attempt.Verification?.Rungs ?? []).Select(rung => new StepNote(rung.Rung, rung.Summary)));
-        if (attempt.Verdict is { Decision: ReviewDecision.Approve } verdict)
+        if (attempt.Verdict is { Approval: ReviewApproval.Approve } verdict)
         {
             var text = verdict.Recommendation == MergeRecommendation.MergeAsIs ? "approved, merge as is" : "approved, needs the owner";
             notes.Add(StepNote.Trusted(

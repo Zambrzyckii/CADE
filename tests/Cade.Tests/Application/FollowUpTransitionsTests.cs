@@ -6,7 +6,7 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Application;
 
-public sealed class FollowUpOutcomesTests
+public sealed class FollowUpTransitionsTests
 {
     private const string SaveFailure = "could not save the run record: disk full";
     private const string Label = "fix round 1";
@@ -28,7 +28,7 @@ public sealed class FollowUpOutcomesTests
     [MemberData(nameof(Rows))]
     public void Report_maps_to_the_next_state(RunOutcome outcome, bool recordSaved, TaskState? next, string? reason, int delaySeconds)
     {
-        var result = FollowUpOutcomes.FailureOf(ReportOf(outcome, recordSaved), Label);
+        var result = FollowUpTransitions.FailureOf(ReportOf(outcome, recordSaved), Label);
 
         if (next is null)
         {
@@ -45,7 +45,7 @@ public sealed class FollowUpOutcomesTests
     [Fact]
     public void Cancelled_run_returns_the_shared_cancelled_result()
     {
-        var result = FollowUpOutcomes.FailureOf(ReportOf(RunOutcome.Cancelled, recordSaved: true), "review 2");
+        var result = FollowUpTransitions.FailureOf(ReportOf(RunOutcome.Cancelled, recordSaved: true), "review 2");
 
         Assert.Same(TaskStepResult.Cancelled, result);
     }
@@ -55,7 +55,7 @@ public sealed class FollowUpOutcomesTests
     {
         var report = SampleRun.Report(RunOutcome.AgentFailed, SampleRun.Agent(), true, "the reviewer returned no verdict");
 
-        var result = FollowUpOutcomes.FailureOf(report, "review 1");
+        var result = FollowUpTransitions.FailureOf(report, "review 1");
 
         Assert.Equal("review 1 failed (the reviewer returned no verdict)", result?.Reason);
     }
@@ -65,7 +65,7 @@ public sealed class FollowUpOutcomesTests
     {
         var agent = SampleRun.Agent() with { Finished = null, ExitCode = 137 };
 
-        var result = FollowUpOutcomes.FailureOf(SampleRun.Report(RunOutcome.AgentFailed, agent), Label);
+        var result = FollowUpTransitions.FailureOf(SampleRun.Report(RunOutcome.AgentFailed, agent), Label);
 
         Assert.Equal("fix round 1 failed (exit 137)", result?.Reason);
     }

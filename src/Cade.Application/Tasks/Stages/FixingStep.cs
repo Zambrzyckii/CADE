@@ -37,7 +37,7 @@ public sealed class FixingStep(RunService runs, IHandoffStore handoffs, IWorkspa
             return TaskStepResult.To(TaskState.NeedsHuman, $"orchestrator error before fix round {round}: {error.Message}");
         }
 
-        if (FollowUpOutcomes.FailureOf(report, $"fix round {round}") is { } failure)
+        if (FollowUpTransitions.FailureOf(report, $"fix round {round}") is { } failure)
         {
             if (report is { Outcome: RunOutcome.Committed, Workspace: { } fixWorkspace })
             {

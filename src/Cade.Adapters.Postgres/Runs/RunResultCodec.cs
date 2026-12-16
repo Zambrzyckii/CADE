@@ -27,7 +27,7 @@ internal static class RunResultCodec
 
     public static string Serialize(ReviewVerdict verdict) => JsonSerializer.Serialize(
         new VerdictDto(
-            verdict.Decision, [.. verdict.Reasons.Select(Clean)], verdict.Recommendation,
+            verdict.Approval, [.. verdict.Reasons.Select(Clean)], verdict.Recommendation,
             [.. verdict.Findings.Select(finding => new FindingDto(Clean(finding.Text), Clean(finding.Path)))]),
         Options);
 
@@ -69,7 +69,7 @@ internal static class RunResultCodec
 
     private sealed record RungDto(string? Rung, RungStatus Status, string? Summary, string? Details, string?[]? Fired);
 
-    private sealed record VerdictDto(ReviewDecision Decision, string?[]? Reasons, MergeRecommendation Recommendation, FindingDto[]? Findings);
+    private sealed record VerdictDto(ReviewApproval Decision, string?[]? Reasons, MergeRecommendation Recommendation, FindingDto[]? Findings);
 
     private sealed record FindingDto(string? Text, string? Path);
 }

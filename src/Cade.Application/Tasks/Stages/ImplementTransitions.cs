@@ -4,7 +4,7 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks.Stages;
 
-public static class ImplementOutcomes
+public static class ImplementTransitions
 {
     public static readonly TimeSpan ErrorRetryDelay = TimeSpan.FromSeconds(60);
 
