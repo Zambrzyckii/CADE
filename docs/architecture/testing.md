@@ -350,6 +350,8 @@ the same slug would start the same container name in Docker.
 |---|---|
 | `actions/checkout` | the source |
 | `shellcheck -x` over `scripts/`, `scripts/lib/`, the push hook and `fake-claude.sh` | lints every shell script, and any finding fails the job |
+| `node --check` on `cade-check` and `read-command.js` | a syntax error in either fails before an image is built |
+| `jq empty` on the five JSON files | a broken JSON file fails before an image is built |
 | `actions/setup-dotnet` for `10.0.x` | the SDK |
 | `scripts/build-sandbox-image.sh` | builds `cade/sandbox:2.1.340` |
 | `scripts/verify-sandbox-image.sh` | runs the checks on the image, such as the managed settings and the push hook |
