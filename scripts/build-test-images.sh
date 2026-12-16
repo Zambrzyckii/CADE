@@ -6,9 +6,11 @@ set -euo pipefail
 
 # shellcheck source=scripts/lib/common.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=scripts/lib/shared-values.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/shared-values.sh"
 
 main() {
-  require_no_extra_args 0 0 "usage: scripts/build-test-images.sh" "$@"
+  require_argument_count 0 0 "usage: scripts/build-test-images.sh" "$@"
   load_shared_values
   local root sandbox_image
   root=$(repo_root)

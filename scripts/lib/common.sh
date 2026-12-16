@@ -8,16 +8,20 @@ repo_root() (
 )
 
 die() {
-  echo "$*" >&2
+  echo "${0##*/}: $*" >&2
   exit 1
 }
 
 usage() {
-  echo "$1" >&2
+  echo "${0##*/}: $1" >&2
   exit 2
 }
 
-require_no_extra_args() {
+warn() {
+  echo "${0##*/}: $*" >&2
+}
+
+require_argument_count() {
   local min=$1 max=$2 usage_line=$3
   shift 3
   if [ "$#" -lt "$min" ] || [ "$#" -gt "$max" ]; then
@@ -25,12 +29,22 @@ require_no_extra_args() {
   fi
 }
 
-load_shared_values() {
-  local key
-  # shellcheck source=deploy/cade.env
-  . "$(repo_root)/deploy/cade.env"
-  for key in CLAUDE_CODE_VERSION NODE_VERSION NODE_SHA256 TMUX_VERSION TMUX_SHA256 SANDBOX_IMAGE_NAME FAKE_CLAUDE_IMAGE \
-    ALPINE_IMAGE CURL_IMAGE PROXY_URL PROXY_CONTAINER ROLE_LABEL RUN_NETWORK_ROLE CADE_SECRET_KEYS; do
-    [ -n "${!key:-}" ] || die "deploy/cade.env has no value for $key"
+# "20" yes, "" and "20G" no.
+is_natural_number() {
+  case $1 in
+    '' | *[!0-9]*) return 1 ;;
+  esac
+}
+
+# wait_until <seconds> <step-seconds> <command...>
+# Runs the command at once and then every step until it succeeds. Returns 1 when it still fails
+# after the deadline.
+wait_until() {
+  local seconds=$1 step=$2
+  shift 2
+  local deadline=$((SECONDS + seconds))
+  until "$@"; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep "$step"
   done
 }

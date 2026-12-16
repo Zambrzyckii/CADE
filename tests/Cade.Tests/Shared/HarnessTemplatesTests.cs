@@ -106,11 +106,15 @@ public sealed class HarnessTemplatesTests
     }
 
     [Fact]
-    public void Claushh_instructions_no_longer_forbid_the_tests()
+    public void Claushh_instructions_name_the_checks()
     {
         var text = Harness.ReadProjectInstructions(Claushh).Text;
 
-        Assert.Contains("cade-check", text, StringComparison.Ordinal);
+        foreach (var expected in new[] { "backend-build", "backend-tests", "web-tests", "web-build", "CLAUSHH_TEST_DATABASE" })
+        {
+            Assert.Contains(expected, text, StringComparison.Ordinal);
+        }
+
         Assert.DoesNotContain("Do not run `dotnet test`", text, StringComparison.Ordinal);
     }
 }

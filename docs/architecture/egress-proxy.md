@@ -116,7 +116,7 @@ restarted with `docker compose -f deploy/compose.yaml restart cade-proxy` after 
 - The proxy needs a few seconds after `docker compose up` before it answers. `scripts/check-egress.sh` repeats
   its first probe every 2 seconds. It checks the 30 second deadline only between probes, and one probe may take up
   to 10 seconds, so the wait can reach about 40 seconds. At the deadline it prints
-  `the proxy did not answer within 30 seconds` on stderr and still runs every row of the table.
+  `check-egress.sh: the proxy did not answer within 30 seconds` on stderr and still runs every row of the table.
 - The bridge of a run network has no IPv4 address, but it has an IPv6 link-local address (`fe80::`), which the kernel
   assigns on its own. `scripts/check-egress.sh` asks the host only for IPv4 addresses. A sandbox container cannot use
   that address while IPv6 is disabled on its `eth0`. On this PC the command `docker run --rm --pull=never --label
@@ -128,8 +128,9 @@ restarted with `docker compose -f deploy/compose.yaml restart cade-proxy` after 
   address if a sandbox ever got an IPv6 address on this bridge.
 - A sandbox started without the proxy variables cannot reach any host, including the allowed ones.
 - `scripts/check-egress.sh` creates its probe network before the first probe. When the network cannot be created, or
-  `cade-proxy` cannot join it, the script removes the network again, prints `cannot create <network>, is cade-proxy
-  running?` on stderr and exits 1 without probing. An `EXIT` trap removes the probe network when the script ends.
+  `cade-proxy` cannot join it, the script removes the network again, prints
+  `check-egress.sh: cannot create <network>, is cade-proxy running?` on stderr and exits 1 without probing. An `EXIT`
+  trap removes the probe network when the script ends.
 - The proxy filters by destination host name and does not inspect the traffic. Inside an allowed host the
   agent can send anything. That is the residual risk of the container boundary, because the Claude token is readable in
   the sandbox and the Anthropic API stays reachable.
@@ -148,36 +149,41 @@ label `cade.role=run-network` and the proxy attached. The `SharedValuesTests` ca
 `curlimages/curl:8.24.0` container on that network with `--rm` and the label `cade.role=probe`. Rows 1 to 5 and row 7 are probes, one container each, plus one more
 container for each attempt of the wait loop, which is one when the proxy already answers. Row 6 asks the host about the
 bridge, and row 7 tries to reach the database. The script prints one line per row and exits 1 when any line differs
-from its expected verdict.
+from its expected verdict. It takes no arguments and exits with code 2 and a usage line on stderr when given one,
+before it reads the shared values or runs any Docker command.
 
 A proxied probe sets the six variables the worker sets in a sandbox, `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy` and
 `http_proxy` to the proxy URL, and `NO_PROXY` and `no_proxy` to `localhost,127.0.0.1`. A probe without the proxy
 sets none of them. The probes start the image with `--pull=never`, so before the first probe the script inspects
-the image and pulls it when it is missing. When the pull fails it prints `cannot pull <image>` on stderr and exits 1
+the image and pulls it when it is missing. When the pull fails it prints `check-egress.sh: cannot pull <image>` on stderr and exits 1
 without probing.
 
 The verdict comes from the exit code of the container.
 
-| Exit code | Line |
+| Exit code | Verdict |
 |---|---|
 | 0 | `allowed` |
-| 6, 7, 28 or 56 | `blocked`, for a host name that did not resolve, a failed connection (which includes the 403 the proxy gives a host off the list), a timeout and a reset connection |
-| any other, such as 125 when `docker run` fails | `error <url>: probe exited <code>`, with ` (no proxy)` after the URL for a probe without the proxy |
+| 6, 7, 28 or 56 | `blocked`, for a host name that did not resolve, a failed connection, a timeout and a failed receive, which is how curl reports the 403 the proxy gives a CONNECT to a host off the list |
+| any other, such as 125 when `docker run` fails | `error`, with the detail `probe exited <code>` |
 
-An `error` line is never `blocked`, so a missing network, a missing image or a stopped Docker daemon cannot pass as a
-working proxy. Every line that differs from its expected verdict is also printed as `FAIL <line>` on stderr.
+An `error` verdict is never `blocked`, so a missing network, a missing image or a stopped Docker daemon cannot pass as a
+working proxy. Each row reports on stdout through `scripts/lib/checks.sh`. A verdict that matches the expected one prints
+`ok <label> <verdict>`, and any other verdict prints one line `FAIL <label>: <verdict>, expected <expected>`. An `error`
+verdict carries its detail in parentheses, as in `FAIL https://1.1.1.1 (no proxy): error (probe exited 125), expected blocked`.
+The label is the URL, the URL followed by ` (no proxy)` for a probe without the proxy, `host bridge` or
+`cade-postgres from the sandbox`.
 
 The check passes when the output is exactly these seven lines.
 
 | Line | What it proves |
 |---|---|
-| `allowed https://api.anthropic.com` | an allowlisted host works through the proxy |
-| `allowed https://registry.npmjs.org` | a second allowlisted host works through the proxy |
-| `blocked https://example.com` | a host that is not on the list is refused by the proxy |
-| `blocked https://example.com (no proxy)` | a sandbox that ignores the proxy cannot resolve a host name, so the request fails at name resolution |
-| `blocked https://1.1.1.1 (no proxy)` | a sandbox that ignores the proxy and uses a literal IP address still has no route out |
-| `blocked host bridge` | `ip -4 -o addr show dev br-<first 12 characters of the probe network id>` succeeds on the host and prints nothing, so the bridge has no IPv4 address and no host service is reachable from the network over IPv4. Any IPv4 address on the bridge, or a missing bridge, prints `allowed host bridge`. The command runs on the machine that runs the script, which must be the Docker host |
-| `blocked cade-postgres from the sandbox` | a sandbox container has no route to the database container, which sits on `cade-db` and never on a run network. See below |
+| `ok https://api.anthropic.com allowed` | an allowlisted host works through the proxy |
+| `ok https://registry.npmjs.org allowed` | a second allowlisted host works through the proxy |
+| `ok https://example.com blocked` | a host that is not on the list is refused by the proxy |
+| `ok https://example.com (no proxy) blocked` | a sandbox that ignores the proxy cannot resolve a host name, so the request fails at name resolution |
+| `ok https://1.1.1.1 (no proxy) blocked` | a sandbox that ignores the proxy and uses a literal IP address still has no route out |
+| `ok host bridge blocked` | `ip -4 -o addr show dev br-<first 12 characters of the probe network id>` succeeds on the host and prints nothing, so the bridge has no IPv4 address and no host service is reachable from the network over IPv4. Any IPv4 address on the bridge, or a missing bridge, prints `FAIL host bridge: allowed, expected blocked`. The command runs on the machine that runs the script, which must be the Docker host |
+| `ok cade-postgres from the sandbox blocked` | a sandbox container has no route to the database container, which sits on `cade-db` and never on a run network. See below |
 
 ### The database row
 
@@ -189,8 +195,8 @@ open the TCP connection, so it is above zero only when a connection was made.
 
 | Result of the probe | Line |
 |---|---|
-| `time_connect` above zero | `allowed cade-postgres from the sandbox` |
-| `time_connect` is zero and curl exited 7 or 28 | `blocked cade-postgres from the sandbox` |
-| anything else, including an empty address because `cade-postgres` is not running | `error cade-postgres from the sandbox` followed by the reason |
+| `time_connect` above zero | `FAIL cade-postgres from the sandbox: allowed, expected blocked` |
+| `time_connect` is zero and curl exited 7 or 28 | `ok cade-postgres from the sandbox blocked` |
+| anything else, including an empty address because `cade-postgres` is not running | `FAIL cade-postgres from the sandbox: error (<reason>), expected blocked`, where the reason is `cade-postgres has no address on cade-db` or `probe exited <code>` |
 
-An `error` line is never `blocked`, so a stopped database cannot pass as an isolated one.
+An `error` verdict is never `blocked`, so a stopped database cannot pass as an isolated one.

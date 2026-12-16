@@ -2,13 +2,17 @@
 # Creates a probe run network like the ones the worker creates, and checks that it reaches only the allowlisted
 # hosts, that its bridge has no host IPv4 address and that it cannot reach the database container.
 # Called by hand and by CI after docker compose -f deploy/compose.yaml up -d --wait.
-# Exit codes: 0 every line matched, 1 a line differed, the shared values failed or the probe network could not be created.
+# Exit codes: 0 every line matched, 1 a line differed, the shared values failed, the curl image could not be pulled or the probe network could not be created, 2 wrong arguments.
 set -uo pipefail
 
 # shellcheck source=scripts/lib/common.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=scripts/lib/shared-values.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/shared-values.sh"
 # shellcheck source=scripts/lib/docker.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/docker.sh"
+# shellcheck source=scripts/lib/checks.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/checks.sh"
 
 # Same value as NoProxy in src/Cade.Adapters.Docker/ProxyEnvironment.cs.
 readonly NO_PROXY_HOSTS="localhost,127.0.0.1"
@@ -18,8 +22,18 @@ readonly DATABASE_NETWORK="cade-db"
 readonly DATABASE_PORT=5432
 readonly DATABASE_TIMEOUT_SECONDS=3
 readonly PROBE_NETWORK="cade-run-egress-check-$$"
+# The curl exit codes that mean the network refused the probe.
+# 6   CURLE_COULDNT_RESOLVE_HOST, the host name did not resolve
+# 7   CURLE_COULDNT_CONNECT, the connection failed
+# 28  CURLE_OPERATION_TIMEDOUT, the request timed out
+# 56  CURLE_RECV_ERROR, how curl reports the 403 the proxy gives a CONNECT to a host off the list
+readonly -a CURL_BLOCKED_EXITS=(6 7 28 56)
+# 7   CURLE_COULDNT_CONNECT, the connection to the database port failed
+# 28  CURLE_OPERATION_TIMEDOUT, the database port did not answer within DATABASE_TIMEOUT_SECONDS
+readonly -a CURL_UNREACHABLE_EXITS=(7 28)
 
 # The six variables the worker sets in a sandbox, so a proxied probe takes the same route as the agent.
+# Written by main, read by probe_exit_code.
 PROXY_ENV=()
 
 # run_curl_probe <docker-args...> -- <curl-args...>
@@ -42,20 +56,28 @@ probe_exit_code() {
   run_curl_probe "${docker_args[@]}" -- -s -o /dev/null --max-time "$CURL_TIMEOUT_SECONDS" "$url" >/dev/null 2>&1
 }
 
+# "56" yes, "125" no, because docker exits 125 when the container never started, which says nothing about the network.
+curl_says_blocked() {
+  local code=$1 blocked
+  for blocked in "${CURL_BLOCKED_EXITS[@]}"; do
+    [ "$code" = "$blocked" ] && return 0
+  done
+  return 1
+}
+
+# The three line functions print the verdict word, and an error verdict carries its detail after the word.
+# probe_line <url> <yes|no>
 probe_line() {
-  local url=$1 use_proxy=$2 label=$1 code
-  [ "$use_proxy" = no ] && label="$url (no proxy)"
+  local url=$1 use_proxy=$2 code
   probe_exit_code "$url" "$use_proxy"
   code=$?
-  case $code in
-    0) echo "allowed $label" ;;
-    # 6 the host name did not resolve, 7 the connection failed, which includes the 403 the proxy
-    # gives a CONNECT to a host off the list, 28 the request timed out, 56 the connection was reset
-    # while receiving. Any other code, such as 125 from docker when the container never started,
-    # says nothing about the network, so it must not read as blocked.
-    6 | 7 | 28 | 56) echo "blocked $label" ;;
-    *) echo "error $label: probe exited $code" ;;
-  esac
+  if [ "$code" -eq 0 ]; then
+    echo "allowed"
+  elif curl_says_blocked "$code"; then
+    echo "blocked"
+  else
+    echo "error probe exited $code"
+  fi
 }
 
 bridge_line() {
@@ -65,37 +87,57 @@ bridge_line() {
   # When ip fails, for example because the bridge does not exist, the check cannot show that host
   # ports are out of reach, so the line says allowed.
   if addresses=$(ip -4 -o addr show dev "br-${id:0:12}" 2>/dev/null) && [ -z "$addresses" ]; then
-    echo "blocked host bridge"
+    echo "blocked"
   else
-    echo "allowed host bridge"
+    echo "allowed"
   fi
+}
+
+# "0.002" and "1" yes, "" and "1e-3" no.
+is_decimal() {
+  [[ $1 =~ ^[0-9]+(\.[0-9]+)?$ ]]
+}
+
+# "0.000" and "0" yes, "0.001" no.
+is_zero() {
+  [[ $1 =~ ^0+(\.0+)?$ ]]
+}
+
+# "28" yes, "56" no.
+curl_says_unreachable() {
+  local code=$1 unreachable
+  for unreachable in "${CURL_UNREACHABLE_EXITS[@]}"; do
+    [ "$code" = "$unreachable" ] && return 0
+  done
+  return 1
 }
 
 # A connection that succeeds and then idles also ends curl in exit 28, so only time_connect tells a blocked
 # route from an open one. A zero time_connect with exit 7 or 28 is blocked. Anything unclear, such as a
 # missing container, is an error and never reads as blocked.
 database_line() {
-  local label="$DATABASE_CONTAINER from the sandbox" address time_connect code
+  local address time_connect code
   address=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$DATABASE_NETWORK\").IPAddress}}" "$DATABASE_CONTAINER" 2>/dev/null)
   if [ -z "$address" ]; then
-    echo "error $label: $DATABASE_CONTAINER has no address on $DATABASE_NETWORK"
+    echo "error $DATABASE_CONTAINER has no address on $DATABASE_NETWORK"
     return
   fi
   time_connect=$(run_curl_probe --network "$PROBE_NETWORK" -- -s -o /dev/null --max-time "$DATABASE_TIMEOUT_SECONDS" \
     -w '%{time_connect}' "telnet://$address:$DATABASE_PORT" 2>/dev/null)
   code=$?
-  if [[ ! $time_connect =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-    echo "error $label: probe exited $code"
-  elif [[ ! $time_connect =~ ^0+(\.0+)?$ ]]; then
-    echo "allowed $label"
-  elif [ "$code" -eq 7 ] || [ "$code" -eq 28 ]; then
-    echo "blocked $label"
+  if ! is_decimal "$time_connect"; then
+    echo "error probe exited $code"
+  elif ! is_zero "$time_connect"; then
+    echo "allowed"
+  elif curl_says_unreachable "$code"; then
+    echo "blocked"
   else
-    echo "error $label: probe exited $code"
+    echo "error probe exited $code"
   fi
 }
 
 main() {
+  require_argument_count 0 0 "usage: scripts/check-egress.sh" "$@"
   load_shared_values
   ensure_curl_image
   trap 'remove_run_network "$PROBE_NETWORK"' EXIT
@@ -106,38 +148,54 @@ main() {
     -e "NO_PROXY=$NO_PROXY_HOSTS" -e "no_proxy=$NO_PROXY_HOSTS"
   )
 
-  # url|proxy|expected verdict. The proxy column is yes, no, host for the row that reads the bridge,
-  # or database for the row that probes the database container.
+  # kind|target|expected verdict. proxied probes the target URL through the proxy and direct probes it without.
+  # bridge reads the probe network's bridge and database probes the database container, both with an empty target.
   local rows=(
-    "https://api.anthropic.com|yes|allowed"
-    "https://registry.npmjs.org|yes|allowed"
-    "https://example.com|yes|blocked"
-    "https://example.com|no|blocked"
-    "https://1.1.1.1|no|blocked"
-    "host bridge|host|blocked"
-    "database|database|blocked"
+    "proxied|https://api.anthropic.com|allowed"
+    "proxied|https://registry.npmjs.org|allowed"
+    "proxied|https://example.com|blocked"
+    "direct|https://example.com|blocked"
+    "direct|https://1.1.1.1|blocked"
+    "bridge||blocked"
+    "database||blocked"
   )
 
-  local row url use_proxy expected line failed=0
-  IFS='|' read -r url use_proxy _ <<<"${rows[0]}"
-  wait_until 30 2 probe_exit_code "$url" "$use_proxy" || echo "the proxy did not answer within 30 seconds" >&2
+  local row kind target expected label result verdict detail
+  IFS='|' read -r _ target _ <<<"${rows[0]}"
+  wait_until 30 2 probe_exit_code "$target" yes || warn "the proxy did not answer within 30 seconds"
 
   for row in "${rows[@]}"; do
-    IFS='|' read -r url use_proxy expected <<<"$row"
-    if [ "$use_proxy" = host ]; then
-      line=$(bridge_line)
-    elif [ "$use_proxy" = database ]; then
-      line=$(database_line)
+    IFS='|' read -r kind target expected <<<"$row"
+    case $kind in
+      proxied)
+        label=$target
+        result=$(probe_line "$target" yes)
+        ;;
+      direct)
+        label="$target (no proxy)"
+        result=$(probe_line "$target" no)
+        ;;
+      bridge)
+        label="host bridge"
+        result=$(bridge_line)
+        ;;
+      database)
+        label="$DATABASE_CONTAINER from the sandbox"
+        result=$(database_line)
+        ;;
+      *)
+        die "unknown egress row kind: $kind"
+        ;;
+    esac
+    read -r verdict detail <<<"$result"
+    if [ "$verdict" = "$expected" ]; then
+      check_pass "$label $verdict"
     else
-      line=$(probe_line "$url" "$use_proxy")
-    fi
-    echo "$line"
-    if [ "${line%% *}" != "$expected" ]; then
-      echo "FAIL $line" >&2
-      failed=1
+      [ -n "$detail" ] && verdict+=" ($detail)"
+      check_fail "$label" "$verdict, expected $expected"
     fi
   done
-  return "$failed"
+  finish_checks
 }
 
 main "$@"

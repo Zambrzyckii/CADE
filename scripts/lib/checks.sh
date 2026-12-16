@@ -2,6 +2,7 @@
 # Check helpers that print one line per check. Source this file, never execute it.
 # The sourcing script uses "set -uo pipefail" without -e and ends with finish_checks.
 
+# Written by check_fail (CHECKS_FAILED) and the capture functions (CHECK_OUTPUT, CHECK_CODE).
 CHECKS_FAILED=0
 CHECK_OUTPUT=""
 CHECK_CODE=0
@@ -52,6 +53,17 @@ check_exit_with_input() {
   shift 3
   capture_command_with_input "$input" "$@"
   report_exit_code "$name" "$expected"
+}
+
+check_command_succeeds() {
+  local name=$1 failure_text=$2
+  shift 2
+  capture_command "$@"
+  if [ "$CHECK_CODE" -eq 0 ]; then
+    check_pass "$name"
+  else
+    check_fail "$name" "$failure_text"
+  fi
 }
 
 check_equals() {

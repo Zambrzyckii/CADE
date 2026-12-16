@@ -1,5 +1,18 @@
 #!/usr/bin/env node
 'use strict';
+// Runs the checks of a project from its verifiers.json inside the sandbox and prints a short result per check.
+// Called by the agent as harness/prompts/task.md, fix.md and continue.md tell it, with no argument for every check or
+// one check name for that check alone, and by the worker's VerifierRunner with one check name.
+// Input: CADE_PROJECT names the project folder under /harness/projects, set by the worker from
+// SandboxLayout.ProjectVariable. The checks are the verifiers and then the architecture entries of verifiers.json.
+// Each runs with bash in /workspace and its whole output goes to /tmp/cade-check/<name>.log.
+// Exit codes: 0 every check passed, 1 a check failed or timed out, 2 nothing ran, with the reason on stderr, and 128
+// plus the signal number after SIGTERM, SIGINT or SIGHUP. Exit 2 follows a wrong argument, a missing CADE_PROJECT,
+// a verifiers.json that cannot be read, holds no verifier or breaks the worker's check rules, or a log folder it cannot
+// create.
+// Output lines: ok <name> (<seconds> s), or FAIL <name> (exit <code>, <seconds> s) or
+// FAIL <name> (timed out after <timeoutSeconds> s) followed by the excerpt lines and full output: <log file>.
+// With more than one check, cade-check: <p> passed, <f> failed ends the output.
 
 const fs = require('fs');
 const os = require('os');
@@ -14,6 +27,11 @@ const EXCERPT_LINES = 30;
 const EXCERPT_LINE_LENGTH = 300;
 const MAX_PENDING_CHARS = 65536;
 const KILL_GRACE_MS = 5000;
+const MAX_CHECK_NAME_LENGTH = 40;
+const MAX_TIMEOUT_SECONDS = 7200;
+// A check name by the rule of TaskId.IsValid. "unit-tests" and "e2e" yes, "Bad Name", "-tests" and "unit--tests" no.
+const CHECK_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+// A line the failure excerpt keeps. "error CS1002: ; expected" and "Assert.True() Failure" yes, "building" no.
 const MATCH = /error|fail|exception|assert/i;
 const FORWARDED_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
 
@@ -22,6 +40,28 @@ let running = null;
 function stop(reason) {
   process.stderr.write(`cade-check: ${reason}\n`);
   process.exit(2);
+}
+
+// The worker's four rules for a check. ProjectFiles.Checks in src/Cade.Adapters.Local/Harness is the source of truth.
+// They are applied before any check runs, because the name becomes the path of the check's log file.
+function validateChecks(checks) {
+  const names = new Set();
+  for (const check of checks) {
+    if (!CHECK_NAME.test(check.name) || check.name.length > MAX_CHECK_NAME_LENGTH) {
+      stop(`invalid check name '${check.name}'`);
+    }
+    if (names.has(check.name)) {
+      stop(`check name '${check.name}' is used twice`);
+    }
+    names.add(check.name);
+    if (check.run.trim() === '') {
+      stop(`check '${check.name}' needs a run command`);
+    }
+    const timeout = check.timeoutSeconds;
+    if (!Number.isInteger(timeout) || timeout < 1 || timeout > MAX_TIMEOUT_SECONDS) {
+      stop(`invalid timeout for check '${check.name}'`);
+    }
+  }
 }
 
 function loadChecks() {
@@ -50,13 +90,17 @@ function loadChecks() {
     }
     for (const check of list) {
       const valid = check && typeof check.name === 'string' && typeof check.run === 'string'
-        && Number.isFinite(check.timeoutSeconds) && check.timeoutSeconds > 0;
+        && typeof check.timeoutSeconds === 'number';
       if (!valid) {
         stop(`${file} holds a check without a name, a run command or a timeoutSeconds`);
       }
       checks.push(check);
     }
   }
+  if (document.verifiers.length === 0) {
+    stop('verifiers.json holds no checks');
+  }
+  validateChecks(checks);
   return checks;
 }
 

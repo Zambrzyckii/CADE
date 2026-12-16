@@ -12,7 +12,7 @@ the CADE repository.
 | `harness/image/Dockerfile` | The sandbox image. See [Sandbox image](sandbox-image.md). |
 | `harness/managed/managed-settings.json` | Permission rules and hooks baked into the image. See [Managed settings](managed-settings.md). |
 | `harness/managed/hooks/block-push.sh` | The hook that blocks `git push`. |
-| `harness/managed/hooks/read-command.js` | The Node program that reads the command out of the hook input for `block-push.sh`. |
+| `harness/managed/hooks/read-command.js` | The Node program that reads the command out of the hook input as shell words and decides for `block-push.sh` whether it runs `git push`. |
 | `harness/bin/cade-check` | The script that runs the checks of a project, see [cade-check](#cade-check). |
 | `harness/projects.json` | The router from a repository to its project folder. See [Router](#router). |
 | `harness/projects/<project>/CLAUDE.md` | The rules for one target project. At this commit there is `claushh`. |
@@ -22,6 +22,7 @@ the CADE repository.
 | `harness/projects/<project>/policy.json` | The never-alone paths, the routine categories and the default category of the project. See [Project policy](#project-policy). |
 | `harness/prompts/task.md` | The prompt template of an implement run, shared by all projects. |
 | `harness/prompts/fix.md` | The prompt template of a fix run. |
+| `harness/prompts/continue.md` | The prompt template of a fix run that continues an open pull request. |
 | `harness/prompts/review.md` | The prompt template of a review run. |
 | `harness/templates/ISSUE_TEMPLATE/cade-task.yml` | The issue form of a CADE task. See [Templates](#templates). |
 | `harness/templates/pull_request_template.md` | The pull request template of a target repository. See [Templates](#templates). |
@@ -32,8 +33,8 @@ without a `harness/` prefix.
 ### Project instructions for Claushh
 
 `harness/projects/claushh/CLAUDE.md` tells the agent where the API, tests and frontend are, how to build them,
-to run `/harness/bin/cade-check <name>` for the check its change affects and `/harness/bin/cade-check` once before it
-finishes, not to start containers, to leave every change uncommitted and to change only what the task asks for.
+which four checks there are and which variable names the test database, not to start containers, to leave every change
+uncommitted and to change only what the task asks for.
 
 The file used to forbid `dotnet test`, because the API tests start PostgreSQL through Testcontainers and the sandbox has
 no Docker. A run now gets the `postgres` sidecar of `harness/projects/claushh/sidecars.json` on its own network, and the
@@ -214,7 +215,10 @@ let the agent write the reviewer's instructions. The prompt also calls the hando
 `SandboxLayout.CheckCommand`, `/harness/bin/cade-check`. The agent runs it in its sandbox.
 
 It reads `/harness/projects/${CADE_PROJECT}/verifiers.json`. The checks are the `verifiers` entries and then the
-`architecture` entries, none when the key is absent. Each check runs `bash -c <run>` in `/workspace`.
+`architecture` entries, none when the key is absent. Each check runs `bash -c <run>` in `/workspace`. Before any check
+runs, the script validates the list by the worker's rules from `ProjectFiles.Checks`, see
+[Verification ladder](verification-ladder.md#project-files), and refuses an empty `verifiers` list, whatever
+`architecture` holds.
 
 | Call | Result |
 |---|---|
@@ -223,6 +227,11 @@ It reads `/harness/projects/${CADE_PROJECT}/verifiers.json`. The checks are the 
 | An unknown name | `cade-check: no check named '<name>'. Known checks: <names joined by ", ">.` on stderr, exit 2. |
 | More than one argument | `usage: cade-check [check name]` on stderr, exit 2. |
 | `CADE_PROJECT` unset, the file unreadable or not JSON | `cade-check: <reason>` on stderr, exit 2. |
+| An empty `verifiers` list, whatever `architecture` holds | `cade-check: verifiers.json holds no checks` on stderr, exit 2, also with a name. |
+| A check name that is not lowercase words joined by `-`, or has more than 40 characters | `cade-check: invalid check name '<name>'` on stderr, exit 2. |
+| A name that occurs twice in `verifiers` and `architecture` together | `cade-check: check name '<name>' is used twice` on stderr, exit 2. |
+| A check whose `run` is blank | `cade-check: check '<name>' needs a run command` on stderr, exit 2. |
+| A `timeoutSeconds` that is not an integer from 1 to 7200 | `cade-check: invalid timeout for check '<name>'` on stderr, exit 2. |
 
 The exit code is 0 when every selected check passed and 1 otherwise. Every selected check runs, also after a failure.
 

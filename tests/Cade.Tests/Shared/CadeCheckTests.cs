@@ -215,6 +215,34 @@ public sealed class CadeCheckTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Empty_check_list_has_its_own_message()
+    {
+        WriteVerifiers([]);
+
+        var all = await RunAsync();
+        var named = await RunAsync("pass");
+
+        Assert.Equal(2, all.Exit.ExitCode);
+        Assert.Empty(all.StdOut);
+        Assert.Equal(["cade-check: verifiers.json holds no checks"], all.StdErr);
+        Assert.Equal(2, named.Exit.ExitCode);
+        Assert.Empty(named.StdOut);
+        Assert.Equal(["cade-check: verifiers.json holds no checks"], named.StdErr);
+    }
+
+    [Fact]
+    public async Task Invalid_check_name_is_refused()
+    {
+        WriteVerifiers(Check("pass", "true"), Check("Bad Name", "true"));
+
+        var result = await RunAsync();
+
+        Assert.Equal(2, result.Exit.ExitCode);
+        Assert.Empty(result.StdOut);
+        Assert.Equal(["cade-check: invalid check name 'Bad Name'"], result.StdErr);
+    }
+
+    [Fact]
     public async Task More_than_one_argument_prints_the_usage()
     {
         WriteVerifiers(Check("pass", "true"));
