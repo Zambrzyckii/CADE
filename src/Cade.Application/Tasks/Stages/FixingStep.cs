@@ -6,7 +6,7 @@ using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 using Microsoft.Extensions.Logging;
 
-namespace Cade.Application.Tasks;
+namespace Cade.Application.Tasks.Stages;
 
 public sealed class FixingStep(RunService runs, IHandoffStore handoffs, IWorkspaceStore workspaces, ILogger<FixingStep> logger) : ITaskStep
 {

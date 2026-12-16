@@ -11,7 +11,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 
-namespace Cade.Application.Tasks;
+namespace Cade.Application.Tasks.Stages;
 
 public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, ISecretStore secrets, ITaskQueue queue) : ITaskStep
 {

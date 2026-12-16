@@ -10,7 +10,7 @@ using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
-namespace Cade.Application.Tasks;
+namespace Cade.Application.Tasks.Stages;
 
 public sealed class ReviewingStep(
     RunService runs, IHarness harness, IHandoffStore handoffs, IRunResultStore results, ISecretStore secrets, IWorkspaceGit git,

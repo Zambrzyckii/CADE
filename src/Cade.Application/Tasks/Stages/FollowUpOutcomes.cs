@@ -2,7 +2,7 @@ using Cade.Application.Runs;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
-namespace Cade.Application.Tasks;
+namespace Cade.Application.Tasks.Stages;
 
 public static class FollowUpOutcomes
 {

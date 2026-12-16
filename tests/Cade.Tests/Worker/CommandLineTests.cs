@@ -4,6 +4,7 @@ using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Runs;
 using Cade.Application.Tasks;
+using Cade.Application.Tasks.Stages;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Worker.CommandLine;

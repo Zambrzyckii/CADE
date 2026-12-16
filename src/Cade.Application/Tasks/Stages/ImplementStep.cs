@@ -7,7 +7,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
-namespace Cade.Application.Tasks;
+namespace Cade.Application.Tasks.Stages;
 
 public sealed class ImplementStep(
     RunService runs, IHandoffStore handoffs, IRunResultStore results, ISecretStore secrets, IWorkspaceGit git) : ITaskStep

@@ -1,6 +1,6 @@
 using Cade.Domain.Tasks;
 
-namespace Cade.Application.Tasks;
+namespace Cade.Application.Tasks.Stages;
 
 public interface ITaskStep
 {

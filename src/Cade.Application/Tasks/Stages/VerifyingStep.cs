@@ -7,7 +7,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 
-namespace Cade.Application.Tasks;
+namespace Cade.Application.Tasks.Stages;
 
 public sealed class VerifyingStep(
     IHarness harness, IWorkspaceGit git, VerifierRunner verifiers, VerificationLadder ladder, IRunResultStore results, ISecretStore secrets) : ITaskStep

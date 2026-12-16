@@ -184,7 +184,7 @@ a `|` becomes `¦` and a line break becomes a space. It escapes `|` as `\|` in t
 
 ### The gated step
 
-`PolicyGateStep` in `src/Cade.Application/Tasks/PolicyGateStep.cs` handles `gated`. It needs `Changes`, `Verification`,
+`PolicyGateStep` in `src/Cade.Application/Tasks/Stages/PolicyGateStep.cs` handles `gated`. It needs `Changes`, `Verification`,
 `Verdict` and `ReviewRun` on the attempt and throws `InvalidOperationException` when one is missing. It reads
 `IHarness.ReadPolicy` and the ignored globs of `IHarness.ReadVerification`, and it evaluates `PolicyGate.Evaluate`. The rules
 and the labels are on [Trust ladder](trust-ladder.md).
