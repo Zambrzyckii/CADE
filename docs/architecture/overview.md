@@ -87,11 +87,11 @@ first.
 ### A run
 
 A run has a preparation phase and an execution phase. The line between them is the moment the run id exists. The
-`running` step of the task pipeline, `ImplementStep`, starts it for each claimed attempt.
+`running` step of the task pipeline, `RunningStage`, starts it for each claimed attempt.
 
 ```mermaid
 flowchart TD
-    C[ImplementStep] -->|TaskSpec, RepositoryId, BranchName| S[RunService]
+    C[RunningStage] -->|TaskSpec, RepositoryId, BranchName| S[RunService]
     S --> P[RunPreparation]
     P -->|secrets, rendered prompt, harness version, image| S
     P -. exception, nothing created .-> X[the pipeline queues the task again]
@@ -112,11 +112,11 @@ flowchart TD
     F2 --> C
 ```
 
-`ImplementStep` passes the task, the repository and the base branch of the claimed task to `RunService`, and
+`RunningStage` passes the task, the repository and the base branch of the claimed task to `RunService`, and
 `RunPreparation` checks the rest. Nothing is created before all of them pass. The numbers in the list below are the order
 of the code.
 
-1. `ImplementStep` builds the `RunRequest` from the claimed task. `cade enqueue` read the task file with `TaskFile.Read`
+1. `RunningStage` builds the `RunRequest` from the claimed task. `cade enqueue` read the task file with `TaskFile.Read`
    and parsed the repository and the base branch when the task was queued, so a run reads no task file.
 2. `RunPreparation.PrepareAsync` loads the secrets file, loads `harness/projects/<project>/CLAUDE.md`,
    `verifiers.json` and `sidecars.json` of the same folder, the prompt template of the run kind and, for a review, `review-skill.md`, renders the prompt, reads the harness version, reads the commit author through `ICommitAuthorSource` and

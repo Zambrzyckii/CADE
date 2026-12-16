@@ -18,7 +18,7 @@ public static class PullRequestBody
 
     public static string Build(
         TaskSpec task, int? issue, ChangeSet? changes, RunIdentity identity, RunProvenance provenance, AgentTelemetry agent,
-        IReadOnlyList<StepNote> notes)
+        IReadOnlyList<StageNote> notes)
     {
         var kind = task.Kind.ToString().ToLowerInvariant();
         var rows = new (string Field, string Value)[]
@@ -53,7 +53,7 @@ public static class PullRequestBody
 
         var evidence = new List<string> { "", "## Evidence", "", "| Field | Value |", "|---|---|" };
         evidence.AddRange(rows.Select(r => Row(r.Field, Cell(r.Value))));
-        evidence.AddRange(notes.Select(note => Row(note.Step, note.IsCadeText ? Cell(note.Result) : QuotedCell(note.Result))));
+        evidence.AddRange(notes.Select(note => Row(note.Stage, note.IsCadeText ? Cell(note.Result) : QuotedCell(note.Result))));
 
         string Assemble(string taskText, string list) =>
             string.Join('\n', head) + "\n" + taskText + "\n\n## What changed\n\n" + list + "\n" + string.Join('\n', evidence) + "\n";

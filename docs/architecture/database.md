@@ -187,12 +187,12 @@ each run.
 implements all of them. The two writers each run a single `update runs ... where id = @run`. The statement merges new keys
 into `result` with `coalesce(result, '{}'::jsonb) || jsonb_build_object(...)`, so a second write keeps the keys of the
 first. When no row has the id, the method throws `InvalidOperationException` with `No run <id> exists.`. The
-timestamps come from the database's `now()`, never from the worker's clock. `VerifyingStep` calls `SaveVerificationAsync` on the head run
-and `ReviewingStep` calls `SaveVerdictAsync` on the review run, each only after `RunService` returned that run.
+timestamps come from the database's `now()`, never from the worker's clock. `VerifyingStage` calls `SaveVerificationAsync` on the head run
+and `ReviewingStage` calls `SaveVerdictAsync` on the review run, each only after `RunService` returned that run.
 
 | Method | Keys it sets in `result` |
 |---|---|
-| `SaveVerificationAsync` | `verification`, the report of the verification ladder, and `verifiedAt`. `VerifyingStep` redacts the report before it calls this method, so `summary`, `details` and `fired` hold no loaded secret value and no token of a known format |
+| `SaveVerificationAsync` | `verification`, the report of the verification ladder, and `verifiedAt`. `VerifyingStage` redacts the report before it calls this method, so `summary`, `details` and `fired` hold no loaded secret value and no token of a known format |
 | `SaveVerdictAsync` | `verdict`, the review verdict, `commit`, the commit that was reviewed, and `recordedAt` |
 
 `RunResultCodec` in `src/Cade.Adapters.Postgres/Runs/` writes the two documents with `System.Text.Json` and camelCase

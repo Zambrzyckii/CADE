@@ -138,8 +138,8 @@ bug and throws `InvalidOperationException`.
 `RunPreparation` passes the handoff text through `SecretSet.Redact` before it fills `{{handoff}}`, in both prompts. The
 handoff is written by the agent in a sandbox that holds the Claude token, and the prompt reaches the container as an
 argument of `claude -p`, which the host can read. It passes the failure of a fix prompt through `SecretSet.Redact` too.
-The failure is either the output of checks that ran in verifier containers, which `VerifyingStep` redacts, or the
-verdict, which `ReviewingStep` redacts, so this second replacement is a guard in depth. `SecretSet.Redact` replaces the loaded secret values and then the token patterns of `SecretPatterns`, see
+The failure is either the output of checks that ran in verifier containers, which `VerifyingStage` redacts, or the
+verdict, which `ReviewingStage` redacts, so this second replacement is a guard in depth. `SecretSet.Redact` replaces the loaded secret values and then the token patterns of `SecretPatterns`, see
 [Run records](run-records.md#redaction). The diff is not redacted there. It covers the change from the base commit to the head commit, and `ScanCommitStep`
 scanned each commit of it for the secrets before the ladder ran.
 
@@ -196,7 +196,7 @@ of these names, so a sidecar cannot replace them.
 | Label | `cade.run-id=<RunId>` |
 | Environment | `CLAUDE_CODE_OAUTH_TOKEN`, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` from the `SandboxCommand`, the connection variable of every sidecar from `OpenRunEnvironment.Variables` and `CADE_PROJECT` with `AgentRunRequest.Project`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
 | Workspace | `AgentRunRequest.Workspace`, mounted at `/workspace`. Without one, nothing is mounted at `/workspace` and the folder stays the empty directory of the image, see [Review runs](#review-runs) |
-| Handoff | `AgentRunRequest.Handoff`, mounted at `/handoff` read-write. `RunAgentStep` creates the folder with `IHandoffStore.Create`, see [Harness](harness.md#the-handoff). The agent writes `handoff.md` there, and an implement run may also write `question.md`, which `ImplementStep` reads after the run, see [Task pipeline](task-pipeline.md#questions) |
+| Handoff | `AgentRunRequest.Handoff`, mounted at `/handoff` read-write. `RunAgentStep` creates the folder with `IHandoffStore.Create`, see [Harness](harness.md#the-handoff). The agent writes `handoff.md` there, and an implement run may also write `question.md`, which `RunningStage` reads after the run, see [Task pipeline](task-pipeline.md#questions) |
 | Harness | `AgentRunRequest.Harness`, mounted at `/harness` read-only |
 | Memory, CPU | `MemoryBytes` and `Cpus` of `SandboxOptions`, passed as `ResourceLimits` |
 | Network | `OpenRunEnvironment.Network`, the run network of the run, with `SandboxRole.Agent` |
@@ -296,7 +296,7 @@ handlers when it is disposed, so a late signal never breaks the process.
 
 A fix run continues an attempt from its head commit. `RunRequest.Fix` is a `FixInput` with the `Workspace` of the head run, the
 head `CommitId`, the failure text and the handoff text of the earlier run. The caller has already read the handoff,
-so the prompt takes that text and the fix run never reads the handoff store. `FixingStep` and `ReviewingStep` are the callers, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing).
+so the prompt takes that text and the fix run never reads the handoff store. `FixingStage` and `ReviewingStage` are the callers, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing).
 
 | Step | What it does for a fix run |
 |---|---|
@@ -310,7 +310,7 @@ so the prompt takes that text and the fix run never reads the handoff store. `Fi
 A fix run can also continue an open pull request. `RunRequest.Continue` is a `ContinueInput` with the commit CADE pushed last and
 the brief, which is `FixBrief.ForOwnerRequest` of the owner's `/fix` text. A request may hold `Fix` or `Continue` but never both,
 and `Continue` is allowed only on a `Fix` request. `RunPreparation` throws `InvalidOperationException` for both mistakes before
-any container starts. `ImplementStep` sends this request with sequence 1, so the run id ends in `-fix-1`. A ladder fix round of
+any container starts. `RunningStage` sends this request with sequence 1, so the run id ends in `-fix-1`. A ladder fix round of
 the same attempt then has sequence 2 or 3, see [Task pipeline](task-pipeline.md#continuing-a-pull-request).
 
 | Step | What it does for a continuation |
@@ -319,7 +319,7 @@ the same attempt then has sequence 2 or 3, see [Task pipeline](task-pipeline.md#
 | `CreateWorkspaceStep` | Passes `PullRequestStart(continue.LastPushed)` in the `WorkspaceRequest`. The store clones the branch of the pull request from the mirror, see [Git delivery](git-delivery.md#continued-pull-requests). It turns an `InvalidInputException` of that start into `WorkspaceRefusal` on the context and ends the run with `OrchestratorError` |
 | the other steps | As for any fix run. The parent of the new commit is the branch tip |
 
-A ladder fix round does not offer the question paragraph, because `FixingStep` has no path from `fixing` to `awaiting_answer`.
+A ladder fix round does not offer the question paragraph, because `FixingStage` has no path from `fixing` to `awaiting_answer`.
 
 The list is registered as `RunStepList(RunKind.Fix, ...)`. The fix run owns a git directory of its own, which fetches the base
 and the head. It never releases or discards the workspace it continues from, so the git directory of the head run
@@ -499,7 +499,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Review_and_fix_run_ids_carry_kind_and_sequence` | the ids end in `-review-1` and `-fix-2`, and a sequence below 1 throws |
 | `Runs_of_one_attempt_differ_under_a_fixed_clock` | an implement, two verifier, two review and two fix runs at one instant give seven distinct ids |
 | `Report_maps_to_the_next_state` | the nine rows of the table above, `Committed` and `Reviewed` giving no failure |
-| `Cancelled_run_returns_the_shared_cancelled_result` | the cancel row returns `TaskStepResult.Cancelled` itself |
+| `Cancelled_run_returns_the_shared_cancelled_result` | the cancel row returns `StageResult.Cancelled` itself |
 | `Failed_review_names_its_first_error` | a review without a verdict gives `review 1 failed (the reviewer returned no verdict)` |
 | `Failed_run_without_an_error_or_a_result_names_its_exit_code` | without an error and a result line the reason ends in `exit 137` |
 

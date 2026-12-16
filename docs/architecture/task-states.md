@@ -87,7 +87,7 @@ Each state is left by the parts that the table names, see [Worker](worker.md).
 | State | Moved out by |
 |---|---|
 | `queued` | a queue slot of the worker, whose claim moves the task to `running`, and the merge observer, which on every pass moves a task to `needs_human` when a task it depends on has a pull request closed without merge. That includes a task that `cade retry` queued again or that was enqueued after the close |
-| `running`, `verifying`, `reviewing`, `fixing`, `gated` | `TaskPipeline` in the slot that holds the lease. It moves the task along the path to `delivering`, to `needs_human` or back to `queued`. `ImplementStep` moves a `running` issue task to `awaiting_answer` when the agent asks a question |
+| `running`, `verifying`, `reviewing`, `fixing`, `gated` | `TaskPipeline` in the slot that holds the lease. It moves the task along the path to `delivering`, to `needs_human` or back to `queued`. `RunningStage` moves a `running` issue task to `awaiting_answer` when the agent asks a question |
 | any leased state | the reaper, when the lease has expired. It moves the task to `queued`, or to `needs_human` at the attempt limit |
 | `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action that fails for good moves it to `needs_human` |
 | `needs_human` | the command `cade retry`, which moves the task back to `queued` through `ITaskQueue.RetryAsync` |
@@ -101,7 +101,7 @@ by that. They write label and comment actions of the task through
 `IOutboxStore.EnqueueForTaskAsync`, which writes nothing for a task that is no longer in the state they read, see
 [Intake](intake.md#label-repair). So the owner moves a task out of `awaiting_answer`, `needs_human` and `delivered` with a
 comment that the poller applies, the operator moves a task out of `needs_human` with `cade retry`, the poller closes the
-task of a closed issue, and nothing else moves a task out of `awaiting_decision`. `VerifyingStep` and `ReviewingStep` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStep` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
+task of a closed issue, and nothing else moves a task out of `awaiting_decision`. `VerifyingStage` and `ReviewingStage` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStage` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
 
 ### What part 3 drives
 
@@ -111,9 +111,9 @@ today have a mover at this commit. `cade retry` calls `RetryAsync`, the issue po
 
 | Transition | Moved today |
 |---|---|
-| `running` to `awaiting_answer` | yes, by `TaskPipeline` for the result of `ImplementStep`, which writes the question comment and the label with the move |
+| `running` to `awaiting_answer` | yes, by `TaskPipeline` for the result of `RunningStage`, which writes the question comment and the label with the move |
 | `awaiting_answer` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with an answer |
-| `gated` to `awaiting_decision` | yes, by `TaskPipeline` for a held workflow change of an issue task, which `PolicyGateStep` writes with the labels and the patch comment |
+| `gated` to `awaiting_decision` | yes, by `TaskPipeline` for a held workflow change of an issue task, which `GatedStage` writes with the labels and the patch comment |
 | `gated` to `needs_human` | yes, by `TaskPipeline` for a workflow change of a file task and for a policy file that is invalid at the gate |
 | `gated` to `delivering` | yes, by `TaskPipeline` through `ITaskQueue.DeliverAsync`, which also writes the delivery actions and the merge decision |
 | `needs_human` to `queued` | yes, by `cade retry` and by the issue poller through `ApplyCommandAsync` with a retry |

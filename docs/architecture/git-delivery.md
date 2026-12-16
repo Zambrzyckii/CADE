@@ -310,7 +310,7 @@ merge base on a continuation, like `What changed`.
 and uses `ObjectDatabase.FindMergeBase`. It throws `InvalidOperationException` with `The branch <branch> has no merge
 base with <base>.` when the histories are unrelated. After the owner merged the base branch into the pull request
 branch, the merge base is the base branch commit that was merged. `IWorkspaceGit.IsAncestor(workspace, ancestor,
-descendant)` answers whether one commit lies in the history of another. The verifying step uses it to check that the
+descendant)` answers whether one commit lies in the history of another. The verifying stage uses it to check that the
 commit under test still holds `LastPushed`.
 
 ### Change sets
@@ -428,12 +428,12 @@ only then. A pull request against another base branch leaves the issue open.
 
 Text that CADE did not write cannot reach GitHub raw. Paths come from the agent, so they sit in a fence that is longer
 than any run of backticks in the list, and a path cannot mention a user, link or load an image. The rung summaries of
-the ladder can hold such paths too, and a table cell cannot hold a fence. A `StepNote` is quoted by default. The body
+the ladder can hold such paths too, and a table cell cannot hold a fence. A `StageNote` is quoted by default. The body
 writes its result as a code span through `CommentText.InlineCode`, after each `|` became `¦` (U+00A6) and each line
 break became a space. The pipe is replaced and not escaped, because GitHub splits a row on every unescaped `|` and a
 backslash in the text could pair with an added backslash and leave the pipe live. Only a note built through
-`StepNote.Trusted` is written as plain text, with `|` escaped as `\|`. `LadderNotes.For` builds the review note and the
-fix round note that way, `PolicyGateStep` builds the `Policy gate` note that way, and the rung notes are built with
+`StageNote.Trusted` is written as plain text, with `|` escaped as `\|`. `LadderNotes.For` builds the review note and the
+fix round note that way, `GatedStage` builds the `Policy gate` note that way, and the rung notes are built with
 the constructor, so they are quoted. The factory, the flag and the setter of `Result` are `internal`, so code outside `Cade.Application` can neither
 call `Trusted` nor carry the flag to new text with a `with` expression.
 

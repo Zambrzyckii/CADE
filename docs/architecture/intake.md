@@ -405,7 +405,7 @@ has to write it again. So the server runs with NTP time.
 ### The agent's question
 
 The agent can stop an implement run with a question, see [Task pipeline](task-pipeline.md#questions). The poller takes no
-part in posting it. `ImplementStep` writes the comment and the label with the transition of the task to
+part in posting it. `RunningStage` writes the comment and the label with the transition of the task to
 `awaiting_answer`, so the dispatcher sends them like any other outbox action.
 
 | What the owner sees | Source |
@@ -415,7 +415,7 @@ part in posting it. `ImplementStep` writes the comment and the label with the tr
 
 The fence is longer than any run of backticks in the question, so the text of the agent cannot close it, and GitHub shows
 no mention, link, image or issue reference inside it. The comment is checked like every comment that CADE posts, see
-[Outbox](outbox.md). `ImplementStep` runs the same `CommentChecks.Check` as `PostCommentHandler` on the comment text
+[Outbox](outbox.md). `RunningStage` runs the same `CommentChecks.Check` as `PostCommentHandler` on the comment text
 before it lets the task wait. A question that would be refused there, because it holds a secret, the marker text of CADE
 or too many bytes, never reaches `awaiting_answer`. The task goes to `needs_human` with a reason that says the question
 could not be posted and why, and never holds the question text, so the failure report reaches the owner. A question that
@@ -427,7 +427,7 @@ the task would stay in `awaiting_answer`.
 ### A held workflow change
 
 The policy gate holds a change under `.github/workflows/` and never pushes it, see
-[Trust ladder](trust-ladder.md#workflow-changes). `PolicyGateStep` writes the labels and the comment with the transition of
+[Trust ladder](trust-ladder.md#workflow-changes). `GatedStage` writes the labels and the comment with the transition of
 the task to `awaiting_decision`, so the poller takes no part in posting them.
 
 | What the owner sees | Source |

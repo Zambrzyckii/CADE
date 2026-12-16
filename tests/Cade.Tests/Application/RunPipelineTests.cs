@@ -123,7 +123,7 @@ public sealed class RunPipelineTests
 
     private sealed class CancellingStep(string name, List<string> calls, CancellationTokenSource cancellation) : IRunStep
     {
-        public async Task<StepResult> ExecuteAsync(RunContext context, CancellationToken ct)
+        public async Task<StepResult> RunAsync(RunContext context, CancellationToken ct)
         {
             calls.Add(name);
             await cancellation.CancelAsync();
@@ -133,7 +133,7 @@ public sealed class RunPipelineTests
 
     private sealed class RecordingStep(string name, List<string> calls, StepResult result) : IRunStep
     {
-        public Task<StepResult> ExecuteAsync(RunContext context, CancellationToken ct)
+        public Task<StepResult> RunAsync(RunContext context, CancellationToken ct)
         {
             calls.Add(name);
             return Task.FromResult(result);

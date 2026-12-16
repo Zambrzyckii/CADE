@@ -9,15 +9,15 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks.Stages;
 
-public sealed class ImplementStep(
-    RunService runs, IHandoffStore handoffs, IRunResultStore results, ISecretStore secrets, IWorkspaceGit git) : ITaskStep
+public sealed class RunningStage(
+    RunService runs, IHandoffStore handoffs, IRunResultStore results, ISecretStore secrets, IWorkspaceGit git) : ITaskStage
 {
     private const string QuestionPurpose = "question";
     private const int MaxFirstLineLength = 200;
 
-    public TaskState Handles => TaskState.Running;
+    public TaskState State => TaskState.Running;
 
-    public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+    public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
         var task = attempt.Task;
         if (Refusal(task) is { } refusal)
@@ -28,7 +28,7 @@ public sealed class ImplementStep(
         var report = attempt.Implement = await runs.RunAsync(RequestFor(attempt), ct);
         if (report.WorkspaceRefusal is { } refused)
         {
-            return TaskStepResult.To(TaskState.NeedsHuman, refused);
+            return StageResult.To(TaskState.NeedsHuman, refused);
         }
 
         var result = await AskedAsync(attempt, report, ct) ?? ImplementTransitions.For(report);
@@ -43,12 +43,12 @@ public sealed class ImplementStep(
 
     // The pull request is read when the task is claimed. Only an open one is continued, and a closed one is started afresh
     // when an explicit retry, /retry or cade retry, came after it was closed.
-    private static TaskStepResult? Refusal(QueuedTask task) => task.PullRequest switch
+    private static StageResult? Refusal(QueuedTask task) => task.PullRequest switch
     {
         { State: PullRequestState.Merged } merged =>
-            TaskStepResult.To(TaskState.NeedsHuman, $"pull request #{merged.Number} was merged before CADE continued it"),
+            StageResult.To(TaskState.NeedsHuman, $"pull request #{merged.Number} was merged before CADE continued it"),
         { State: PullRequestState.Closed, RetriedAfterFinish: false } closed =>
-            TaskStepResult.To(TaskState.NeedsHuman, $"pull request #{closed.Number} was closed before CADE continued it"),
+            StageResult.To(TaskState.NeedsHuman, $"pull request #{closed.Number} was closed before CADE continued it"),
         _ => null,
     };
 
@@ -68,7 +68,7 @@ public sealed class ImplementStep(
 
     // Only a run that finished cleanly with a saved record can ask, so a failed or timed out run keeps its failure. The
     // question reaches GitHub only through the outbox, where PostCommentHandler checks it again.
-    private async Task<TaskStepResult?> AskedAsync(Attempt attempt, RunReport report, CancellationToken ct)
+    private async Task<StageResult?> AskedAsync(Attempt attempt, RunReport report, CancellationToken ct)
     {
         if (report.RecordLocation is null
             || report.Outcome is not (RunOutcome.Committed or RunOutcome.NoChanges)
@@ -80,7 +80,7 @@ public sealed class ImplementStep(
         var loaded = secrets.Read();
         if (CommentChecks.Check(QuestionComment.For(question), loaded) is { } refusal)
         {
-            return TaskStepResult.To(
+            return StageResult.To(
                 TaskState.NeedsHuman,
                 refusal.Secret is { } held
                     ? $"the agent's question held a secret ({held.Label}), it was not posted"
@@ -91,11 +91,11 @@ public sealed class ImplementStep(
         await results.SaveQuestionAsync(report.Record.Identity.Run, question, ct);
         if (attempt.Task.Issue is not { } number)
         {
-            return TaskStepResult.To(TaskState.NeedsHuman, $"agent asked a question: {FirstLine(question)}");
+            return StageResult.To(TaskState.NeedsHuman, $"agent asked a question: {FirstLine(question)}");
         }
 
         var (repository, target) = (attempt.Task.Repository, IssueTarget.Issue(number));
-        return TaskStepResult.To(TaskState.AwaitingAnswer, "agent asked a question") with
+        return StageResult.To(TaskState.AwaitingAnswer, "agent asked a question") with
         {
             Actions =
             [

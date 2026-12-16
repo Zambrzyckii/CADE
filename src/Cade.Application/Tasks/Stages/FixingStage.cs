@@ -8,16 +8,16 @@ using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Tasks.Stages;
 
-public sealed class FixingStep(RunService runs, IHandoffStore handoffs, IWorkspaceStore workspaces, ILogger<FixingStep> logger) : ITaskStep
+public sealed class FixingStage(RunService runs, IHandoffStore handoffs, IWorkspaceStore workspaces, ILogger<FixingStage> logger) : ITaskStage
 {
-    public TaskState Handles => TaskState.Fixing;
+    public TaskState State => TaskState.Fixing;
 
-    public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+    public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
         var head = attempt.LatestRun ?? throw new InvalidOperationException("The attempt has no run to fix.");
         var workspace = head.Workspace ?? throw new InvalidOperationException("The head run left no workspace to continue from.");
         var commit = head.Commit ?? throw new InvalidOperationException("The head run made no commit to continue from.");
-        var brief = attempt.FixBrief ?? throw new InvalidOperationException("The fixing step needs a fix brief.");
+        var brief = attempt.FixBrief ?? throw new InvalidOperationException("The fixing stage needs a fix brief.");
         var task = attempt.Task;
 
         var round = ++attempt.FixRounds;
@@ -34,7 +34,7 @@ public sealed class FixingStep(RunService runs, IHandoffStore handoffs, IWorkspa
         }
         catch (InvalidInputException error)
         {
-            return TaskStepResult.To(TaskState.NeedsHuman, $"orchestrator error before fix round {round}: {error.Message}");
+            return StageResult.To(TaskState.NeedsHuman, $"orchestrator error before fix round {round}: {error.Message}");
         }
 
         if (FollowUpTransitions.FailureOf(report, $"fix round {round}") is { } failure)
@@ -50,7 +50,7 @@ public sealed class FixingStep(RunService runs, IHandoffStore handoffs, IWorkspa
         attempt.Fixes.Add(report);
         attempt.FixBrief = null;
         ReleaseQuietly(workspace);
-        return TaskStepResult.To(TaskState.Verifying);
+        return StageResult.To(TaskState.Verifying);
     }
 
     private void ReleaseQuietly(Workspace workspace)

@@ -159,7 +159,7 @@ these members.
 | `RetriedAfterFinish` | true when `retried_at` is later than `merge_changed_at`, so an explicit retry came after the pull request was merged or closed. `cade retry` sets `retried_at` to the database time and `/retry` to the time of its comment, an answer or a fix does not |
 
 The queue only returns the data. The caller decides what an open, a merged or a closed pull request means. Commands are
-ordered by `applied_at` and then by the comment id, so the order is the same when two rows share a time. `ImplementStep` reads the state and `RetriedAfterFinish`, see [Task pipeline](task-pipeline.md#continuing-a-pull-request).
+ordered by `applied_at` and then by the comment id, so the order is the same when two rows share a time. `RunningStage` reads the state and `RetriedAfterFinish`, see [Task pipeline](task-pipeline.md#continuing-a-pull-request).
 
 ### Lease and fencing
 

@@ -13,13 +13,13 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks.Stages;
 
-public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, ISecretStore secrets, ITaskQueue queue) : ITaskStep
+public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecretStore secrets, ITaskQueue queue) : ITaskStage
 {
     private const string HoldPurpose = "workflow-hold";
 
-    public TaskState Handles => TaskState.Gated;
+    public TaskState State => TaskState.Gated;
 
-    public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+    public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
         var changes = attempt.Changes ?? throw Missing("verified change set");
         var report = attempt.Verification ?? throw Missing("verification report");
@@ -31,7 +31,7 @@ public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, I
             && await queue.MergeStateOfAsync(task.Id, ct) is { } current and not PullRequestState.Open)
         {
             var finished = current == PullRequestState.Merged ? "merged" : "closed";
-            return TaskStepResult.To(TaskState.NeedsHuman, $"pull request #{continued.Number} was {finished} while CADE worked on it");
+            return StageResult.To(TaskState.NeedsHuman, $"pull request #{continued.Number} was {finished} while CADE worked on it");
         }
 
         GateResult gate;
@@ -43,7 +43,7 @@ public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, I
         }
         catch (InvalidInputException error)
         {
-            return TaskStepResult.To(TaskState.NeedsHuman, $"orchestrator error before the policy gate: {error.Message}");
+            return StageResult.To(TaskState.NeedsHuman, $"orchestrator error before the policy gate: {error.Message}");
         }
 
         attempt.Gate = gate;
@@ -57,20 +57,20 @@ public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, I
         var fired = gate.Routine
             ? "no rule fired"
             : string.Create(CultureInfo.InvariantCulture, $"{gate.Fired.Count} rules fired");
-        attempt.Notes.Add(StepNote.Trusted("Policy gate", $"{gate.Category}, {fired}, level {level}"));
-        return TaskStepResult.To(TaskState.Delivering);
+        attempt.Notes.Add(StageNote.Trusted("Policy gate", $"{gate.Category}, {fired}, level {level}"));
+        return StageResult.To(TaskState.Delivering);
     }
 
-    private TaskStepResult Held(QueuedTask task, GateResult gate)
+    private StageResult Held(QueuedTask task, GateResult gate)
     {
         if (task.Issue is not { } number)
         {
-            return TaskStepResult.To(TaskState.NeedsHuman, "the change touches workflow files, CADE never pushes them");
+            return StageResult.To(TaskState.NeedsHuman, "the change touches workflow files, CADE never pushes them");
         }
 
         var target = IssueTarget.Issue(number);
         var comment = HoldComment(gate.HeldWorkflows);
-        return TaskStepResult.To(TaskState.AwaitingDecision, "workflow change held") with
+        return StageResult.To(TaskState.AwaitingDecision, "workflow change held") with
         {
             Actions =
             [
@@ -105,5 +105,5 @@ public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, I
     }
 
     private static InvalidOperationException Missing(string fact) =>
-        new($"The attempt has no {fact} for the policy gate. The earlier steps must record it.");
+        new($"The attempt has no {fact} for the policy gate. The earlier stages must record it.");
 }

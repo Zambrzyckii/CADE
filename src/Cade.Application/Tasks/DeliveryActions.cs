@@ -48,5 +48,5 @@ public static class DeliveryActions
     }
 
     private static InvalidOperationException Missing(string fact) =>
-        new($"The attempt has no {fact} to deliver. The implement step must record it.");
+        new($"The attempt has no {fact} to deliver. The running stage must record it.");
 }

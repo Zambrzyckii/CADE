@@ -101,11 +101,11 @@ public static class ApplicationServiceCollectionExtensions
             ]));
         services.AddSingleton(provider => new RunStepList(RunKind.Review, [provider.GetRequiredService<RunReviewerStep>()]));
 
-        services.AddSingleton<ITaskStep, ImplementStep>();
-        services.AddSingleton<ITaskStep, VerifyingStep>();
-        services.AddSingleton<ITaskStep, ReviewingStep>();
-        services.AddSingleton<ITaskStep, FixingStep>();
-        services.AddSingleton<ITaskStep, PolicyGateStep>();
+        services.AddSingleton<ITaskStage, RunningStage>();
+        services.AddSingleton<ITaskStage, VerifyingStage>();
+        services.AddSingleton<ITaskStage, ReviewingStage>();
+        services.AddSingleton<ITaskStage, FixingStage>();
+        services.AddSingleton<ITaskStage, GatedStage>();
         services.AddSingleton<TaskPipeline>();
 
         return services;

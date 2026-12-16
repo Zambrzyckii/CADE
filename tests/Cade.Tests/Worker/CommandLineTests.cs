@@ -273,7 +273,7 @@ public sealed class CommandLineTests : IDisposable
                 services =>
                 {
                     services.RemoveAll<ITaskQueue>().AddSingleton<ITaskQueue>(queue);
-                    services.RemoveAll<ITaskStep>().AddSingleton<ITaskStep>(new EndingStep());
+                    services.RemoveAll<ITaskStage>().AddSingleton<ITaskStage>(new EndingStep());
                 }))
             {
                 using var stopping = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -298,12 +298,12 @@ public sealed class CommandLineTests : IDisposable
         Assert.Equal("=> Run scope-task-1 task scope-task", lines[lines.IndexOf("Attempt ended in the run scope") - 1]);
     }
 
-    private sealed class EndingStep : ITaskStep
+    private sealed class EndingStep : ITaskStage
     {
-        public TaskState Handles => TaskState.Running;
+        public TaskState State => TaskState.Running;
 
-        public Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct) =>
-            Task.FromResult(TaskStepResult.To(TaskState.NeedsHuman, "scope test"));
+        public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct) =>
+            Task.FromResult(StageResult.To(TaskState.NeedsHuman, "scope test"));
     }
 
     [Fact]

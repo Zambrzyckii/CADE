@@ -194,9 +194,9 @@ public sealed class TaskPipelineTests
             RunScenario.InProcess().AgentEditsTheReadme(),
             services =>
             {
-                services.RemoveAll<ITaskStep>();
-                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
-                services.AddSingleton<ITaskStep>(new ResultStep(TaskState.Verifying, TaskStepResult.Cancelled, stop));
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(provider => ActivatorUtilities.CreateInstance<RunningStage>(provider));
+                services.AddSingleton<ITaskStage>(new ResultStep(TaskState.Verifying, StageResult.Cancelled, stop));
             });
         var claim = await fixture.EnqueueAndClaimAsync("pipeline-stop-later");
 
@@ -217,9 +217,9 @@ public sealed class TaskPipelineTests
             RunScenario.InProcess().AgentEditsTheReadme(),
             services =>
             {
-                services.RemoveAll<ITaskStep>();
-                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
-                services.AddSingleton<ITaskStep>(new ResultStep(TaskState.Verifying, TaskStepResult.Cancelled));
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(provider => ActivatorUtilities.CreateInstance<RunningStage>(provider));
+                services.AddSingleton<ITaskStage>(new ResultStep(TaskState.Verifying, StageResult.Cancelled));
             });
         var claim = await fixture.EnqueueAndClaimAsync("pipeline-no-stop");
 
@@ -330,9 +330,9 @@ public sealed class TaskPipelineTests
             RunScenario.InProcess().AgentEditsTheReadme(),
             services =>
             {
-                services.RemoveAll<ITaskStep>();
-                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
-                services.AddSingleton<ITaskStep>(new FailingStep(TaskState.Verifying, $"checker rejected {RunScenario.GitHubToken}"));
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(provider => ActivatorUtilities.CreateInstance<RunningStage>(provider));
+                services.AddSingleton<ITaskStage>(new FailingStep(TaskState.Verifying, $"checker rejected {RunScenario.GitHubToken}"));
             });
         var claim = await fixture.EnqueueAndClaimAsync("pipeline-step-error");
 
@@ -351,8 +351,8 @@ public sealed class TaskPipelineTests
             RunScenario.InProcess(),
             services =>
             {
-                services.RemoveAll<ITaskStep>();
-                services.AddSingleton<ITaskStep>(new FailingStep(TaskState.Running, "no step can start"));
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(new FailingStep(TaskState.Running, "no step can start"));
             });
         var claim = await fixture.EnqueueAndClaimAsync("pipeline-early-step");
 
@@ -597,12 +597,12 @@ public sealed class TaskPipelineTests
             RunScenario.InProcess().AgentEditsTheReadme(),
             services =>
             {
-                services.RemoveAll<ITaskStep>();
-                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
-                services.AddSingleton<ITaskStep>(
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(provider => ActivatorUtilities.CreateInstance<RunningStage>(provider));
+                services.AddSingleton<ITaskStage>(
                     new ResultStep(
                         TaskState.Verifying,
-                        TaskStepResult.To(
+                        StageResult.To(
                             TaskState.NeedsHuman, $"reviewer requested changes after 2 fix rounds: rotate {RunScenario.GitHubToken}")));
             });
         var claim = await fixture.EnqueueAndClaimAsync("pipeline-reason");
@@ -701,9 +701,9 @@ public sealed class TaskPipelineTests
             RunScenario.InProcess().AgentEditsTheReadme(),
             services =>
             {
-                services.RemoveAll<ITaskStep>();
-                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
-                services.AddSingleton<ITaskStep>(new StoppingStep(TaskState.Verifying, stop));
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(provider => ActivatorUtilities.CreateInstance<RunningStage>(provider));
+                services.AddSingleton<ITaskStage>(new StoppingStep(TaskState.Verifying, stop));
             });
         var claim = await fixture.EnqueueAndClaimAsync("pipeline-stop-thrown");
 
@@ -722,8 +722,8 @@ public sealed class TaskPipelineTests
             RunScenario.InProcess(),
             services =>
             {
-                services.RemoveAll<ITaskStep>();
-                services.AddSingleton<ITaskStep>(new ResultStep(TaskState.Running, TaskStepResult.To(TaskState.NeedsHuman, "any reason")));
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(new ResultStep(TaskState.Running, StageResult.To(TaskState.NeedsHuman, "any reason")));
                 services.RemoveAll<ISecretStore>();
                 services.AddSingleton<ISecretStore>(new UnreadableSecretStore());
             });
@@ -744,8 +744,8 @@ public sealed class TaskPipelineTests
             RunScenario.InProcess(),
             services =>
             {
-                services.RemoveAll<ITaskStep>();
-                services.AddSingleton<ITaskStep>(new ResultStep(TaskState.Running, TaskStepResult.Cancelled, stop));
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(new ResultStep(TaskState.Running, StageResult.Cancelled, stop));
                 services.RemoveAll<ISecretStore>();
                 services.AddSingleton<ISecretStore>(new UnreadableSecretStore());
             });
@@ -1083,9 +1083,9 @@ public sealed class TaskPipelineTests
                 services.RemoveAll<ISecretStore>();
                 services.AddSingleton<ISecretStore>(store);
                 services.Remove(services.Single(
-                    descriptor => descriptor.ServiceType == typeof(ITaskStep) && descriptor.ImplementationType == typeof(PolicyGateStep)));
-                services.AddSingleton<ITaskStep>(
-                    provider => new UnreadingGateStep(ActivatorUtilities.CreateInstance<PolicyGateStep>(provider), store));
+                    descriptor => descriptor.ServiceType == typeof(ITaskStage) && descriptor.ImplementationType == typeof(GatedStage)));
+                services.AddSingleton<ITaskStage>(
+                    provider => new UnreadingGateStep(ActivatorUtilities.CreateInstance<GatedStage>(provider), store));
             });
         var claim = await ClaimIssueAsync(fixture, 15);
 
@@ -1252,10 +1252,10 @@ public sealed class TaskPipelineTests
             RunScenario.InProcess().AgentEditsTheReadme(),
             services =>
             {
-                services.RemoveAll<ITaskStep>();
-                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
-                services.AddSingleton<ITaskStep>(
-                    new ResultStep(TaskState.Verifying, TaskStepResult.Retry("try again", TimeSpan.Zero) with { Actions = [action] }));
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(provider => ActivatorUtilities.CreateInstance<RunningStage>(provider));
+                services.AddSingleton<ITaskStage>(
+                    new ResultStep(TaskState.Verifying, StageResult.Retry("try again", TimeSpan.Zero) with { Actions = [action] }));
             });
         var claim = await fixture.EnqueueAndClaimAsync("pipeline-requeue-actions");
 
@@ -1274,10 +1274,10 @@ public sealed class TaskPipelineTests
             RunScenario.InProcess().AgentEditsTheReadme(),
             services =>
             {
-                services.RemoveAll<ITaskStep>();
-                services.AddSingleton<ITaskStep>(provider => ActivatorUtilities.CreateInstance<ImplementStep>(provider));
-                services.AddSingleton<ITaskStep>(
-                    new ResultStep(TaskState.Verifying, TaskStepResult.To(TaskState.Delivering) with { Actions = [action] }));
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(provider => ActivatorUtilities.CreateInstance<RunningStage>(provider));
+                services.AddSingleton<ITaskStage>(
+                    new ResultStep(TaskState.Verifying, StageResult.To(TaskState.Delivering) with { Actions = [action] }));
             });
         var claim = await fixture.EnqueueAndClaimAsync("pipeline-delivery-actions");
 
@@ -1813,12 +1813,12 @@ public sealed class TaskPipelineTests
         }
     }
 
-    private sealed class FailingStep(TaskState handles, string message) : ITaskStep
+    private sealed class FailingStep(TaskState handles, string message) : ITaskStage
     {
-        public TaskState Handles => handles;
+        public TaskState State => handles;
 
-        public Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct) =>
-            Task.FromException<TaskStepResult>(new InvalidOperationException(message));
+        public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct) =>
+            Task.FromException<StageResult>(new InvalidOperationException(message));
     }
 
     private sealed class FailingFixSaveStore(IRunRecordStore inner) : IRunRecordStore
@@ -1830,22 +1830,22 @@ public sealed class TaskPipelineTests
         }
     }
 
-    private sealed class ResultStep(TaskState handles, TaskStepResult result, CancellationTokenSource? stop = null) : ITaskStep
+    private sealed class ResultStep(TaskState handles, StageResult result, CancellationTokenSource? stop = null) : ITaskStage
     {
-        public TaskState Handles => handles;
+        public TaskState State => handles;
 
-        public Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+        public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
         {
             stop?.Cancel();
             return Task.FromResult(result);
         }
     }
 
-    private sealed class StoppingStep(TaskState handles, CancellationTokenSource stop) : ITaskStep
+    private sealed class StoppingStep(TaskState handles, CancellationTokenSource stop) : ITaskStage
     {
-        public TaskState Handles => handles;
+        public TaskState State => handles;
 
-        public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+        public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
         {
             await stop.CancelAsync();
             throw new OperationCanceledException(stop.Token);
@@ -1883,11 +1883,11 @@ public sealed class TaskPipelineTests
                 ]);
     }
 
-    private sealed class UnreadingGateStep(ITaskStep inner, SwitchableSecretStore store) : ITaskStep
+    private sealed class UnreadingGateStep(ITaskStage inner, SwitchableSecretStore store) : ITaskStage
     {
-        public TaskState Handles => inner.Handles;
+        public TaskState State => inner.State;
 
-        public Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+        public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
         {
             store.Unreadable = true;
             return inner.RunAsync(attempt, ct);

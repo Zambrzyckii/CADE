@@ -16,14 +16,14 @@ with its rules. The run record is also there, with its four parts `RunIdentity`,
 `IWorkspaceGit`, `IPackageLockReader`, `IHarness`, `ICommitAuthorSource`, `IRepositoryHost`, `ISchemaMigrator`, `ITaskQueue`,
 `IRepositoryLock`, `IAutonomyPolicy`, `IHandoffStore`, `IOutboxClaim` and `IOutboxStore`.
 `Cade.Application` keeps every interface that an adapter project implements in its `Ports/` folder,
-and it keeps an internal seam such as `IOutboxHandler`, `IRunStep`, `ITaskStep` or `ILadderRung` in the folder of its
+and it keeps an internal seam such as `IOutboxHandler`, `IRunStep`, `ITaskStage` or `ILadderRung` in the folder of its
 feature. It also holds the queue records and `LeaseLostException` in `Queue/`, the agent runner, the sandbox
 session and spec, the delivery types with the secret scan policy and the pull request body, and the prompt template. It
 also holds the run flow, which is `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`,
 the types they pass around (`RunRequest`, `PreparedRun`, `RunContext`, `RunReport` and `StepResult`), the five steps
 that implement `IRunStep` and `RunStepList`, which names the steps of one `RunKind`. The step order is written in one
 place, the list in `AddCadeApplication`, and a new step is one class and one line there. The task pipeline is in
-`Tasks/`. It holds `TaskPipeline`, `ITaskStep` with the implement, verifying, reviewing and fixing steps and the pass-through step of the gate in `Tasks/Stages/`, `Attempt`, `FixPolicy`, `FixBrief`, `LadderNotes` and
+`Tasks/`. It holds `TaskPipeline`, `ITaskStage` with the implement, verifying, reviewing and fixing stages and the pass-through stage of the gate in `Tasks/Stages/`, `Attempt`, `FixPolicy`, `FixBrief`, `LadderNotes` and
 `DeliveryActions`, see [Task pipeline](task-pipeline.md). `AddCadeApplication` also registers `TimeProvider.System` when nothing else is registered,
 and `AddRequiredSecret` registers the secret keys that the secrets file must hold. `SecretStores` holds the service key
 of the second `ISecretStore`, the one that reads the database password file. `DecorationExtensions.Decorate` wraps a

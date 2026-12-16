@@ -9,15 +9,15 @@ none of it yet, because every category stays at the autonomy level `Ask`. The ow
 the recorded proposals are the data that would show whether a higher level could work.
 
 The gate is `PolicyGate.Evaluate` in `src/Cade.Application/Policy/PolicyGate.cs` and the step that calls it is
-`PolicyGateStep` in `src/Cade.Application/Tasks/Stages/PolicyGateStep.cs`. The step handles the state `gated`, see
-[Task pipeline](task-pipeline.md#the-gated-step). The rules of one project are in
+`GatedStage` in `src/Cade.Application/Tasks/Stages/GatedStage.cs`. The step handles the state `gated`, see
+[Task pipeline](task-pipeline.md#the-gated-stage). The rules of one project are in
 `harness/projects/<project>/policy.json`, see [Harness](harness.md#project-policy).
 
 ## How it works
 
 ```mermaid
 flowchart TD
-    A[PolicyGateStep, state gated] --> B[ReadPolicy and ReadVerification]
+    A[GatedStage, state gated] --> B[ReadPolicy and ReadVerification]
     B -->|InvalidInputException| N[needs_human]
     B --> C[PolicyGate.Evaluate]
     C --> D{change under .github/workflows/}
@@ -140,7 +140,7 @@ It holds the patches of every held change in one block inside `CommentText.Fence
 line is `Close this issue to drop the task. To make the change, commit it yourself.` No path stands outside the fence,
 because the patch holds the paths. The patch is cut to the room that is left, with the same halving as the gate comment.
 
-The patch is text that the agent wrote and it reaches an issue comment, so `PolicyGateStep` redacts the patch of each held
+The patch is text that the agent wrote and it reaches an issue comment, so `GatedStage` redacts the patch of each held
 change with the secrets of `ISecretStore` and the token patterns before it builds the comment. `WorkflowHoldComment.For`
 itself does not redact. The step loads the secrets once, redacts the patches with them and checks the comment with
 `CommentChecks.Check`, as `PostCommentHandler` will. A refusal gives `WorkflowHoldComment.Withheld(<reason of the refusal>)`
@@ -149,9 +149,9 @@ comment holds no patch, and no label of a secret check contains a needle of `Sec
 
 ### Shadow decisions
 
-At the level `Ask` CADE only records what it would have proposed. `PolicyGateStep` sets `Attempt.Proposal` to a
+At the level `Ask` CADE only records what it would have proposed. `GatedStage` sets `Attempt.Proposal` to a
 `MergeProposal` with the category, the `MergeRecommendation` of the reviewer's verdict and the id of the review run.
-`ReviewingStep` keeps that run id on the attempt, so after a fix round the proposal names the last review.
+`ReviewingStage` keeps that run id on the attempt, so after a fix round the proposal names the last review.
 
 `ITaskQueue.DeliverAsync` writes the proposal in the transaction that moves the task from `gated` to `delivering` and
 writes the delivery actions, see [Task queue](task-queue.md#delivering). The `decisions` row has the action `merge`, the
@@ -187,7 +187,7 @@ set from the merge base, so a built-in rule such as deleted files also sees the 
 
 `AutonomyLevel` has `Ask`, `ActAndReport` and `Act`, and `AutonomyAction` has `Merge`. `IAutonomyPolicy.LevelFor` returns
 the level of an action in a category. `HarnessAutonomyPolicy` always returns `Ask`, see
-[Harness](harness.md#autonomy-levels). `PolicyGateStep` asks for the level of `Merge` in the category and writes it into
+[Harness](harness.md#autonomy-levels). `GatedStage` asks for the level of `Merge` in the category and writes it into
 the `Policy gate` note of the pull request body, which reads `<category>, no rule fired, level Ask` or
 `<category>, <n> rules fired, level Ask`. At `Ask` a category changes no action, so a never-alone category and a routine one
 end the same way, with a labelled pull request that the owner merges. Never-alone categories are recorded like any other

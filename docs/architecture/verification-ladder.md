@@ -3,7 +3,7 @@
 ## Purpose
 
 The verification ladder decides whether a committed change may reach delivery. The first five items below are the rungs
-that `VerificationLadder` evaluates, in this order. The sixth is the reviewer session that `ReviewingStep` starts after
+that `VerificationLadder` evaluates, in this order. The sixth is the reviewer session that `ReviewingStage` starts after
 them.
 
 1. The project verifiers, which are the commands of the target project, such as its build and its tests.
@@ -20,8 +20,8 @@ once. The reviewer runs only when no rung failed. A rung that is `Recorded` or `
 The page covers the files that configure the rungs, which are read before a run starts, the verifier run, which executes
 the checks of the first and the fifth rung in containers, the five rungs that are evaluated over that evidence, the
 project verifiers, the integrity checks, the size limit, the specification gate and the architecture rung, and the three
-task steps that drive them. `VerifyingStep` runs the deterministic rungs, `ReviewingStep` runs the reviewer and
-`FixingStep` starts a fix run when either fails, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing).
+task stages that drive them. `VerifyingStage` runs the deterministic rungs, `ReviewingStage` runs the reviewer and
+`FixingStage` starts a fix run when either fails, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing).
 
 ## How it works
 
@@ -337,7 +337,7 @@ The gate parses the base file first. A parse error there throws `InvalidInputExc
 `Failed` result, because the base file belongs to the owner's branch and no fix round can repair it.
 
 The head text is `null` when the file is missing and also when the path holds a symbolic link, a folder or a submodule,
-because `ReadFile` returns `null` for all of them. `VerifyingStep` also reads a binary head file as `null`, because it catches the
+because `ReadFile` returns `null` for all of them. `VerifyingStage` also reads a binary head file as `null`, because it catches the
 `InvalidInputException` that `ReadFile` throws for a binary blob. A binary file at the base is not caught and ends the
 attempt, as a parse error at the base does. A link would let a task move its pending lines into another file and keep
 the driver skipping them. So when the head text is `null` and a change that is not a deletion has the pending file or one of
@@ -398,15 +398,15 @@ failed rung. A rung with the status `Recorded` or `Skipped` never starts a fix r
 
 ```mermaid
 flowchart TD
-    I[implement run commits] --> V[VerifyingStep]
+    I[implement run commits] --> V[VerifyingStage]
     V --> C[Compare base commit and head commit]
     C --> VR[Verifier run, checks in containers]
     VR --> L[VerificationLadder.Evaluate]
     L --> RD[Redact the report]
     RD --> S[SaveVerificationAsync on the head run]
     S --> P{FixPolicy.AfterVerification}
-    P -->|passed| RV[ReviewingStep]
-    P -->|failed, rounds left| F[FixingStep]
+    P -->|passed| RV[ReviewingStage]
+    P -->|failed, rounds left| F[FixingStage]
     P -->|failed, no rounds left| H[needs_human with a failure report]
     P -->|size rung failed again after the size round| H
     RV --> RR[Review run, verdict]
@@ -423,7 +423,7 @@ flowchart TD
 | Part | Rule |
 |---|---|
 | Evidence | The `ChangeSet` is `IWorkspaceGit.Compare(head workspace, Attempt.BaseCommit, head commit)`. On a continuation `Attempt.BaseCommit` is the merge base of the branch and the base branch, and `AgentChanges` is the comparison from `Attempt.StartCommit`. The step first checks with `IWorkspaceGit.IsAncestor` that the head holds the last pushed commit, see [Task pipeline](task-pipeline.md#continuing-a-pull-request). The pending scenarios file is read with `IWorkspaceGit.ReadFile` at both commits when `verifiers.json` has a `specification`. The checks are the `CheckResult` list of the verifier run |
-| Redaction | `VerifyingStep` redacts the report with `VerificationReport.Redacted` right after the ladder returns it, before anything uses it. The summary, the details and every fired entry go through `SecretSet.Redact`, which replaces the known secret values and the token patterns of `SecretPatterns` with `***`, see [Run records](run-records.md#redaction). The names, statuses and the verifier run id stay. When the secrets cannot be loaded, `SecretRedaction.For` replaces each of those texts with `reason withheld because the secrets could not be loaded`, which is one line without `|` |
+| Redaction | `VerifyingStage` redacts the report with `VerificationReport.Redacted` right after the ladder returns it, before anything uses it. The summary, the details and every fired entry go through `SecretSet.Redact`, which replaces the known secret values and the token patterns of `SecretPatterns` with `***`, see [Run records](run-records.md#redaction). The names, statuses and the verifier run id stay. When the secrets cannot be loaded, `SecretRedaction.For` replaces each of those texts with `reason withheld because the secrets could not be loaded`, which is one line without `|` |
 | Where the report goes | `IRunResultStore.SaveVerificationAsync` writes the redacted report it into `runs.result` of the head run, the implement run or the last fix run, under `verification`. The verifier run has no row of its own |
 | Where the verdict goes | `IRunResultStore.SaveVerdictAsync` writes it into `runs.result` of the review run, with the commit and the database time |
 | Rounds | `FixPolicy.MaxRounds` is 2 for the whole attempt. A failed rung and a request for changes draw from the same two rounds |
@@ -439,7 +439,7 @@ flowchart TD
 `ChangeSet` of a change, see [Git delivery](git-delivery.md#change-sets), into the text that the reviewer reads. `leftOut`
 is `sizeLimit.ignored`, `rules` is the `review` object of `verifiers.json` and `locks` holds one `PackageLockSummary` for
 each lock file. The prompt travels as one argument of `claude -p` and Linux refuses a single argument over 128 KiB, so the
-text has a byte cap, `ReviewDiff.MaxBytes` of 60 000. `ReviewDiff` is pure. `ReviewingStep` reads the lock files and hands
+text has a byte cap, `ReviewDiff.MaxBytes` of 60 000. `ReviewDiff` is pure. `ReviewingStage` reads the lock files and hands
 the summaries in.
 
 The layout of this text is a contract of the review prompt. It changed when the `review` object was added. A lock file
@@ -467,7 +467,7 @@ A project with no `review` object gets the layout it had before.
 
 `ReviewDiff.Prepare` returns a `ReviewDiffText` with the text and a `Cut` flag that is true when a line had to be
 dropped. `ReviewDiff.Build` returns only the text. The review fails closed. A cut diff means the reviewer would judge code
-that it never saw, and that verdict would feed the recorded proposal. When `Cut` is true, `ReviewingStep` starts no review
+that it never saw, and that verdict would feed the recorded proposal. When `Cut` is true, `ReviewingStage` starts no review
 run, does not count a review and ends the attempt in `needs_human` with
 `the review diff is over 60000 bytes, CADE did not ask the reviewer`. The number is `ReviewDiff.MaxBytes`. The cut also
 covers a long `Left out` line and a second lock file behind the capped lines of the first, because any cut sets the flag.
@@ -490,7 +490,7 @@ A package without a `version`, such as a linked workspace, is shown as `unversio
 the header line only. A lock file that could not be read gets the single line
 `Package lock <path>: could not be read, <reason>`, and so does a covered lock file that has no summary.
 
-`ReviewingStep` reads the lock file text with `IWorkspaceGit.ReadFile` at `Attempt.BaseCommit`, under the old path of a
+`ReviewingStage` reads the lock file text with `IWorkspaceGit.ReadFile` at `Attempt.BaseCommit`, under the old path of a
 renamed file, and at the head commit. A file that does not exist there reads as `null`, which the reader treats as a lock
 file with no packages. It passes both texts to `IPackageLockReader.Compare`. The only implementation is
 `NpmPackageLockReader` in `src/Cade.Adapters.Local/PackageLocks/`.
@@ -503,7 +503,7 @@ file with no packages. It passes both texts to `IPackageLockReader.Compare`. The
 | Bounds | At most 16 000 000 characters of text, a JSON depth of 64, and 300 characters for a name or a version |
 | Refused text | The text is not JSON, is not an object, has no `lockfileVersion` of 2 or 3 or no `packages` object, has an entry or a `version`, `resolved` or `integrity` of the wrong type, or has a name or a version that is empty or holds a space, a control character or an invalid character |
 
-A refused text, or a binary lock file, gives an `InvalidInputException` with a one-line reason. `ReviewingStep` turns it
+A refused text, or a binary lock file, gives an `InvalidInputException` with a one-line reason. `ReviewingStage` turns it
 into the `could not be read` line and the review goes on. The lock file text is agent written and reaches the reviewer
 model only, so the refusals keep a forged name or version from adding lines to the summary. A missing commit or a head run
 without a workspace is not a fault of the text and ends the attempt in `needs_human` like any other orchestrator error.
@@ -519,9 +519,9 @@ without a workspace is not a fault of the text and ends the attempt in `needs_hu
 
 Both are `InvalidInputException`. `cade enqueue` prints the message and exits with 3. A run that is prepared by the
 worker fails before the run id exists. For the implement run the pipeline queues the task again. A preparation error of a
-fix run or a review run ends in `needs_human`, see `FixingStep` and `ReviewingStep` in
-[Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing). A harness error in `VerifyingStep` also ends in `needs_human`,
-because the agent has started by then, see [Task pipeline](task-pipeline.md#steps). See also
+fix run or a review run ends in `needs_human`, see `FixingStage` and `ReviewingStage` in
+[Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing). A harness error in `VerifyingStage` also ends in `needs_human`,
+because the agent has started by then, see [Task pipeline](task-pipeline.md#stages). See also
 [Troubleshooting](../operations/troubleshooting.md#a-command-exits-with-3-before-anything-runs).
 
 | Failure of a step | Result |

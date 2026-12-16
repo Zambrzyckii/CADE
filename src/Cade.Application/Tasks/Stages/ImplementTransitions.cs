@@ -8,24 +8,24 @@ public static class ImplementTransitions
 {
     public static readonly TimeSpan ErrorRetryDelay = TimeSpan.FromSeconds(60);
 
-    public static TaskStepResult For(RunReport report)
+    public static StageResult For(RunReport report)
     {
         if (report.RecordLocation is null)
         {
-            return TaskStepResult.To(TaskState.NeedsHuman, report.Record.Result.Errors[^1]);
+            return StageResult.To(TaskState.NeedsHuman, report.Record.Result.Errors[^1]);
         }
 
         return report.Outcome switch
         {
-            RunOutcome.Committed => TaskStepResult.To(TaskState.Verifying),
-            RunOutcome.NoChanges => TaskStepResult.To(TaskState.NeedsHuman, "agent made no changes"),
-            RunOutcome.AgentFailed => TaskStepResult.To(TaskState.NeedsHuman, $"agent failed ({RunReportText.AgentFailure(report.Record)})"),
-            RunOutcome.TimedOut => TaskStepResult.To(TaskState.NeedsHuman, "agent timed out"),
-            RunOutcome.SecretDetected => TaskStepResult.To(TaskState.NeedsHuman, RunReportText.FirstError(report.Record)),
+            RunOutcome.Committed => StageResult.To(TaskState.Verifying),
+            RunOutcome.NoChanges => StageResult.To(TaskState.NeedsHuman, "agent made no changes"),
+            RunOutcome.AgentFailed => StageResult.To(TaskState.NeedsHuman, $"agent failed ({RunReportText.AgentFailure(report.Record)})"),
+            RunOutcome.TimedOut => StageResult.To(TaskState.NeedsHuman, "agent timed out"),
+            RunOutcome.SecretDetected => StageResult.To(TaskState.NeedsHuman, RunReportText.FirstError(report.Record)),
             RunOutcome.OrchestratorError when report.Record.Agent is null =>
-                TaskStepResult.Retry($"orchestrator error before the agent: {RunReportText.FirstError(report.Record)}", ErrorRetryDelay),
-            RunOutcome.OrchestratorError => TaskStepResult.To(TaskState.NeedsHuman, $"orchestrator error: {RunReportText.FirstError(report.Record)}"),
-            RunOutcome.Cancelled => TaskStepResult.Cancelled,
+                StageResult.Retry($"orchestrator error before the agent: {RunReportText.FirstError(report.Record)}", ErrorRetryDelay),
+            RunOutcome.OrchestratorError => StageResult.To(TaskState.NeedsHuman, $"orchestrator error: {RunReportText.FirstError(report.Record)}"),
+            RunOutcome.Cancelled => StageResult.Cancelled,
             _ => throw new ArgumentOutOfRangeException(nameof(report), report.Outcome, null),
         };
     }

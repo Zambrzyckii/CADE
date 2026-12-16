@@ -6,7 +6,7 @@ namespace Cade.Application.Runs.Steps;
 
 public sealed class ScanCommitStep(IWorkspaceGit git) : IRunStep
 {
-    public Task<StepResult> ExecuteAsync(RunContext context, CancellationToken ct)
+    public Task<StepResult> RunAsync(RunContext context, CancellationToken ct)
     {
         var commit = context.Run.Commit ?? throw new InvalidOperationException("The run has no commit to scan.");
         var found = git.FindSecret(context.Workspace, commit, SecretScanPolicy.NeedlesFor(context.Prepared.Secrets));

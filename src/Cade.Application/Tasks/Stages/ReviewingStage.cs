@@ -12,13 +12,13 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks.Stages;
 
-public sealed class ReviewingStep(
+public sealed class ReviewingStage(
     RunService runs, IHarness harness, IHandoffStore handoffs, IRunResultStore results, ISecretStore secrets, IWorkspaceGit git,
-    IPackageLockReader locks) : ITaskStep
+    IPackageLockReader locks) : ITaskStage
 {
-    public TaskState Handles => TaskState.Reviewing;
+    public TaskState State => TaskState.Reviewing;
 
-    public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+    public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
         var head = attempt.LatestRun ?? throw new InvalidOperationException("The attempt has no run to review.");
         var commit = head.Commit ?? throw new InvalidOperationException("The head run made no commit to review.");
@@ -29,7 +29,7 @@ public sealed class ReviewingStep(
         var diff = ReviewDiff.Prepare(changes, project.SizeLimit.Ignored, project.Review, ReadPackageLocks(attempt, head, commit, changes, project));
         if (diff.Cut)
         {
-            return TaskStepResult.To(
+            return StageResult.To(
                 TaskState.NeedsHuman,
                 string.Create(CultureInfo.InvariantCulture, $"the review diff is over {ReviewDiff.MaxBytes} bytes, CADE did not ask the reviewer"));
         }
@@ -48,7 +48,7 @@ public sealed class ReviewingStep(
         }
         catch (InvalidInputException error)
         {
-            return TaskStepResult.To(TaskState.NeedsHuman, $"orchestrator error before review {review}: {error.Message}");
+            return StageResult.To(TaskState.NeedsHuman, $"orchestrator error before review {review}: {error.Message}");
         }
 
         if (FollowUpTransitions.FailureOf(report, $"review {review}") is { } failure)
@@ -68,7 +68,7 @@ public sealed class ReviewingStep(
     }
 
     // The lock text is agent written. A lock file that cannot be read becomes a one line note in the diff and never ends the step.
-    // A missing commit or workspace is not about the text, so those exceptions end the attempt as in VerifyingStep.
+    // A missing commit or workspace is not about the text, so those exceptions end the attempt as in VerifyingStage.
     private Dictionary<string, PackageLockSummary> ReadPackageLocks(
         Attempt attempt, RunReport head, CommitId commit, ChangeSet changes, VerificationRules project)
     {

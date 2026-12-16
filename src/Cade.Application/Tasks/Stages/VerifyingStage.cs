@@ -9,14 +9,14 @@ using Cade.Domain.Workspaces;
 
 namespace Cade.Application.Tasks.Stages;
 
-public sealed class VerifyingStep(
-    IHarness harness, IWorkspaceGit git, VerifierRunner verifiers, VerificationLadder ladder, IRunResultStore results, ISecretStore secrets) : ITaskStep
+public sealed class VerifyingStage(
+    IHarness harness, IWorkspaceGit git, VerifierRunner verifiers, VerificationLadder ladder, IRunResultStore results, ISecretStore secrets) : ITaskStage
 {
-    public TaskState Handles => TaskState.Verifying;
+    public TaskState State => TaskState.Verifying;
 
     // The check output comes from containers that run the project's code, so the report is redacted whole before it is stored
     // or used. The fallback is one line without '|', which keeps a summary valid for the PR body and a task reason.
-    public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
+    public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
         var head = attempt.LatestRun ?? throw new InvalidOperationException("The attempt has no run to verify.");
         var workspace = head.Workspace ?? throw new InvalidOperationException("The head run left no workspace to verify.");
@@ -30,7 +30,7 @@ public sealed class VerifyingStep(
         {
             if (!git.IsAncestor(workspace, continued.LastPushed, commit))
             {
-                return TaskStepResult.To(
+                return StageResult.To(
                     TaskState.NeedsHuman,
                     $"the branch no longer holds the last pushed commit {continued.LastPushed.Value}, the run ended at {commit.Value}");
             }

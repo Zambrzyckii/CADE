@@ -326,7 +326,7 @@ against the real container.
 `PipelineFixture` in `tests/Cade.Tests/Support/PipelineFixture.cs` is built on `RunScenario`. `CreateAsync(scenario)`
 creates a test database and calls `ConfigureServices`, so the scenario also composes `AddPostgres` over the test data
 source. `PostgresRunRecordStore` then decorates the record store of the scenario and every run writes its `runs` row.
-`AddPostgres` registers `PostgresTaskQueue`, and `AddCadeApplication` registers `TaskPipeline` and the task steps, so
+`AddPostgres` registers `PostgresTaskQueue`, and `AddCadeApplication` registers `TaskPipeline` and the task stages, so
 the fixture registers none of them. The scenario itself never composes Postgres, so `RunScenarioTests` stay
 database-free.
 
@@ -334,7 +334,7 @@ database-free.
 `w1`. `Pipeline` is the composed `TaskPipeline`. `ActionsAsync` reads the outbox rows back through `OutboxPayloadCodec`.
 `WithVerifiers(json)` forwards to the scenario and must run before the first call that builds the services, such as `EnqueueAsync`. `FixRunIdOf(slug, sequence)` gives the id of a fix run. `Scalar` and `Execute` run SQL against the test database. `DisposeAsync` disposes the scenario before the database. A
 test passes its own services action to change a part, for example to decorate `IRunRecordStore` or to replace the
-`ITaskStep` list.
+`ITaskStage` list.
 
 `WorkerHostTests` adds `AddCadeQueue`, `AddWorkerLoops` and `AddMirrorLock` in the services action, takes the hosted services from `Scenario.Services` and runs them in a real host, see [Worker](worker.md#tests).
 

@@ -8,7 +8,7 @@ namespace Cade.Application.Runs.Steps;
 
 public sealed class CreateWorkspaceStep(IWorkspaceStore workspaces, IRepositoryHost host) : IRunStep
 {
-    public async Task<StepResult> ExecuteAsync(RunContext context, CancellationToken ct)
+    public async Task<StepResult> RunAsync(RunContext context, CancellationToken ct)
     {
         var run = context.Run;
         var request = context.Request;

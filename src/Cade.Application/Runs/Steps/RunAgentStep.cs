@@ -8,7 +8,7 @@ namespace Cade.Application.Runs.Steps;
 
 public sealed class RunAgentStep(AgentRunner agents, IHandoffStore handoffs, IOptions<AgentOptions> options) : IRunStep
 {
-    public async Task<StepResult> ExecuteAsync(RunContext context, CancellationToken ct)
+    public async Task<StepResult> RunAsync(RunContext context, CancellationToken ct)
     {
         var (run, prepared) = (context.Run, context.Prepared);
         var agent = await agents.RunAsync(

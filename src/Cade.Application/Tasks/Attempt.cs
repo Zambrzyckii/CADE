@@ -59,7 +59,7 @@ public sealed class Attempt(Claim claim)
 
     public MergeProposal? Proposal { get; set; }
 
-    public List<StepNote> Notes { get; } = [];
+    public List<StageNote> Notes { get; } = [];
 
     public bool AgentStarted => Implement?.Record.Agent is not null;
 }

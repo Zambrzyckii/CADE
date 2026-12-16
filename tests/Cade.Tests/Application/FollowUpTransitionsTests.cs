@@ -47,7 +47,7 @@ public sealed class FollowUpTransitionsTests
     {
         var result = FollowUpTransitions.FailureOf(ReportOf(RunOutcome.Cancelled, recordSaved: true), "review 2");
 
-        Assert.Same(TaskStepResult.Cancelled, result);
+        Assert.Same(StageResult.Cancelled, result);
     }
 
     [Fact]

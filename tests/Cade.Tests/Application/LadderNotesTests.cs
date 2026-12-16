@@ -34,7 +34,7 @@ public sealed class LadderNotesTests
                 ("Review", "approved, merge as is"),
                 ("Fix rounds", "0"),
             ],
-            notes.Select(note => (note.Step, note.Result)));
+            notes.Select(note => (note.Stage, note.Result)));
     }
 
     [Fact]
@@ -45,7 +45,7 @@ public sealed class LadderNotesTests
 
         var notes = LadderNotes.For(attempt);
 
-        Assert.Equal(StepNote.Trusted("Review", "approved, needs the owner, 2 non-blocking findings"), notes[0]);
+        Assert.Equal(StageNote.Trusted("Review", "approved, needs the owner, 2 non-blocking findings"), notes[0]);
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed class LadderNotesTests
 
         var notes = LadderNotes.For(attempt);
 
-        Assert.Equal(StepNote.Trusted("Fix rounds", "2 (t1-20261210080910-fix-1, t1-20261210080910-fix-2)"), notes[^1]);
+        Assert.Equal(StageNote.Trusted("Fix rounds", "2 (t1-20261210080910-fix-1, t1-20261210080910-fix-2)"), notes[^1]);
     }
 
     private static Attempt AttemptWith(VerificationReport report, ReviewVerdict verdict) =>
