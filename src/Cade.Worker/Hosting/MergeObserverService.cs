@@ -1,3 +1,4 @@
+using Cade.Application.Delivery;
 using Cade.Application.Queue;
 using Cade.Worker.CommandLine;
 using Microsoft.Extensions.Hosting;

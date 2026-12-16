@@ -8,7 +8,8 @@ loop delivers the pushes and pull requests that the pipeline wrote, and the merg
 requests were merged or closed. A fifth service, the intake loop, runs only when a repository is configured under
 `Cade:Intake:Repositories`. It turns the owner's issues into tasks, see [Intake](intake.md). Before the first claim, a
 startup sweep clears what a dead worker left on the host. The loops are in `src/Cade.Application/Queue/`,
-`src/Cade.Application/Outbox/` and `src/Cade.Application/Intake/`, and the hosted services that call them are in
+`src/Cade.Application/Outbox/`, `src/Cade.Application/Intake/` and `src/Cade.Application/Delivery/`, and the hosted
+services that call them are in
 `src/Cade.Worker/Hosting/`. `cade worker` runs them, see [Overview](overview.md#the-commands). The queue is
 described in [Task queue](task-queue.md), the pipeline in [Task pipeline](task-pipeline.md) and the outbox in
 [Outbox](outbox.md).

@@ -5,7 +5,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Microsoft.Extensions.Logging;
 
-namespace Cade.Application.Queue;
+namespace Cade.Application.Delivery;
 
 public sealed class MergeObserver(
     ITaskQueue queue, IOutboxStore outbox, IRepositoryHost host, ISecretStore secrets, ILogger<MergeObserver> logger)

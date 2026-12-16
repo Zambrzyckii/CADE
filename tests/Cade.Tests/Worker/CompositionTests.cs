@@ -5,6 +5,7 @@ using Cade.Adapters.GitHub;
 using Cade.Adapters.Local;
 using Cade.Adapters.Postgres;
 using Cade.Application;
+using Cade.Application.Delivery;
 using Cade.Application.Intake;
 using Cade.Application.Ports;
 using Cade.Application.Queue;

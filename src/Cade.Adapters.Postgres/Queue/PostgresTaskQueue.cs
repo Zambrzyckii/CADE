@@ -1,6 +1,7 @@
 using System.Globalization;
 using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Outbox;
+using Cade.Application.Delivery;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Policy;
