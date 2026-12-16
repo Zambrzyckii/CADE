@@ -1,6 +1,7 @@
 using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Application.Ports;
+using Cade.Application.Queue;
 using Cade.Application.Workspaces;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;

@@ -7,9 +7,9 @@ with the outcome of the run and the versions of everything that took part, so a 
 task, the image, the model and the harness. The same facts also go into one row of the `runs` table. The record types
 are in `src/Cade.Domain/Runs/`, the port is `src/Cade.Application/Ports/IRunRecordStore.cs`, the pull request body is
 in `src/Cade.Application/Delivery/`, the file store is in `src/Cade.Adapters.Local/Runs/` and the table store is
-`src/Cade.Adapters.Postgres/PostgresRunRecordStore.cs`. The `Run` entity in `src/Cade.Domain/Runs/Run.cs` collects the
+`src/Cade.Adapters.Postgres/Runs/PostgresRunRecordStore.cs`. The `Run` entity in `src/Cade.Domain/Runs/Run.cs` collects the
 facts of a run, `RunFinalizer` in `src/Cade.Application/Runs/` builds the record from them,
-`src/Cade.Worker/CommandLine/` reads the task file, and `src/Cade.Application/Ports/IHarness.cs` and
+`src/Cade.Worker/Commands/` reads the task file, and `src/Cade.Application/Ports/IHarness.cs` and
 `src/Cade.Adapters.Local/Harness/GitHarness.cs` give the harness version.
 
 ## How it works
@@ -40,7 +40,7 @@ for anything else. It does not check that the text has the shape of an id that t
 
 ### Task file
 
-`TaskFile.Read(path)` in `src/Cade.Worker/CommandLine/TaskFile.cs` reads a task and returns a `TaskSpec` with `Id`,
+`TaskFile.Read(path)` in `src/Cade.Worker/Commands/TaskFile.cs` reads a task and returns a `TaskSpec` with `Id`,
 `Title`, `Body`, `Kind`, `Parent` and `DependsOn`. The file name gives the id, and `TaskSpec.Parse` in `src/Cade.Domain/Tasks/TaskSpec.cs` checks the
 text. A broken rule throws `InvalidInputException` with the message `Task file '<path>' is invalid, <rule>.`
 
@@ -229,7 +229,7 @@ So `["first.", "second"]` is written as `first. Also second`.
 
 ### Runs table
 
-`PostgresRunRecordStore` in `src/Cade.Adapters.Postgres/` decorates `IRunRecordStore`, and `AddPostgres` registers the
+`PostgresRunRecordStore` in `src/Cade.Adapters.Postgres/Runs/` decorates `IRunRecordStore`, and `AddPostgres` registers the
 decoration over the store that `AddFileStorage` registered. `AddPostgres` throws `InvalidOperationException` with
 `AddPostgres needs AddFileStorage first.` when no `IRunRecordStore` is registered. The columns are described in
 [Database](database.md#runs).
@@ -242,7 +242,7 @@ decoration over the store that `AddFileStorage` registered. `AddPostgres` throws
 The other columns come from the record. `base_commit` is `null` when the record has no base commit, where `record.json`
 has an empty string. The base commit of a fix run is the head commit that it continued from, not the base commit of the attempt. `duration_ms` is the whole milliseconds of the duration, `error` is `RunResult.Error` and
 `record_path` is the location of the inner store. `RunKindNames` and `RunOutcomeNames` in
-`src/Cade.Adapters.Postgres/Names/` write the kind and the outcome as the lowercase database names. A run that ended
+`src/Cade.Adapters.Postgres/Runs/` write the kind and the outcome as the lowercase database names. A run that ended
 in `Committed` is stored as `committed`, and the outcome `Reviewed` is stored as `reviewed`. The migration
 `0002_review_outcome.sql` added that name to the `check` constraint of the column. `PostgresRunResultStore` fills the
 column `result` of the row, see [Database](database.md#result-document).

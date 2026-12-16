@@ -1,7 +1,9 @@
-using Cade.Adapters.Postgres;
+using Cade.Adapters.Postgres.Delivery;
+using Cade.Adapters.Postgres.Outbox;
+using Cade.Adapters.Postgres.Queue;
+using Cade.Adapters.Postgres.Runs;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
-using Cade.Application.Queue;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;

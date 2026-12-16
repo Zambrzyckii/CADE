@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Cade.Application.Ports;
-using Cade.Application.Verification;
+using Cade.Application.Verification.Changes;
 using Cade.Domain.Errors;
 
 namespace Cade.Adapters.Local.PackageLocks;

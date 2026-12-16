@@ -1,7 +1,6 @@
 using Cade.Application.Delivery;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
-using Cade.Application.Verification;
 using Cade.Domain.Secrets;
 using static Cade.Tests.Support.LadderSamples;
 

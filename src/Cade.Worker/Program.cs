@@ -4,7 +4,7 @@ using Cade.Adapters.GitHub;
 using Cade.Adapters.Local;
 using Cade.Adapters.Postgres;
 using Cade.Application;
-using Cade.Worker.CommandLine;
+using Cade.Worker.Hosting;
 using Microsoft.Extensions.Hosting;
 
 var builder = Host.CreateEmptyApplicationBuilder(

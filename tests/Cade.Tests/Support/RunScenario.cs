@@ -10,6 +10,7 @@ using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.Workspaces;
 using Cade.Application;
 using Cade.Application.Ports;
+using Cade.Application.Queue;
 using Cade.Application.Runs;
 using Cade.Application.Workspaces;
 using Cade.Domain.Errors;

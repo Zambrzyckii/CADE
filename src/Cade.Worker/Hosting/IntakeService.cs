@@ -1,5 +1,4 @@
 using Cade.Application.Intake;
-using Cade.Worker.CommandLine;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;

@@ -169,7 +169,7 @@ and the part after it is a number of 1 to 9 digits without a leading zero.
 
 ### Names in the database
 
-`TaskStateNames` and `TaskKindNames` in `src/Cade.Adapters.Postgres/Names/` turn the enums into the snake_case text of
+`TaskStateNames` and `TaskKindNames` in `src/Cade.Adapters.Postgres/Queue/` turn the enums into the snake_case text of
 the `status` and `kind` columns and back, for example `AwaitingDecision` and `awaiting_decision`. `Parse` throws
 `InvalidOperationException` that names an unknown value. The enums never cross the database boundary any other way, see
 [Database](database.md).

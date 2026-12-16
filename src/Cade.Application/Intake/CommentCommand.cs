@@ -39,13 +39,3 @@ public abstract record CommentCommand
         };
     }
 }
-
-public sealed record RetryCommand(string Hint) : CommentCommand;
-
-public sealed record FixCommand(string Request) : CommentCommand;
-
-public sealed record PlainComment(string Text) : CommentCommand;
-
-public sealed record UnknownCommand(string Word) : CommentCommand;
-
-public sealed record InvalidCommand(string Reason) : CommentCommand;

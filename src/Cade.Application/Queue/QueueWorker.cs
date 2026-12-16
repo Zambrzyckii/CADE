@@ -46,7 +46,7 @@ public sealed class QueueWorker(ITaskQueue queue, TaskPipeline pipeline, IOption
 
     private async Task RunAttemptAsync(Claim claim, TimeSpan lease, TimeSpan renew, CancellationToken stopping)
     {
-        using var scope = Log.AttemptScope(logger, claim.Task.Spec.Id.Value, claim.Lease.Attempt);
+        using var scope = Tasks.Log.AttemptScope(logger, claim.Task.Spec.Id.Value, claim.Lease.Attempt);
         await using var keeper = LeaseKeeper.Start(queue, claim.Lease, lease, renew, logger, stopping);
         var state = await pipeline.RunAsync(claim, keeper.Token);
         var result = state?.ToString() ?? "a lost lease";

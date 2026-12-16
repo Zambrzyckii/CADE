@@ -382,7 +382,7 @@ attempt's agent has already started. A cancel is the only row that queues the ta
 | `MaxBudgetUsd` | Value of `--max-budget-usd` |
 | `TimeoutSeconds` | Seconds after which the run is stopped. The default in `appsettings.json` is 2400, so that one full `cade-check` and the work of the agent fit in one session |
 
-`ReviewOptions` in `src/Cade.Application/Reviews/` holds the same four settings for the reviewer, under `Cade:Review`.
+`ReviewOptions` in `src/Cade.Application/Agents/` holds the same four settings for the reviewer, under `Cade:Review`.
 `ToProfile` turns them into an `AgentProfile` that asks for a verdict, which adds `--json-schema` to the command.
 
 | Field | Default in `appsettings.json` |

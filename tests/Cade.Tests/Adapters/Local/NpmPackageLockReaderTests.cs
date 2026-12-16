@@ -1,6 +1,6 @@
 using System.Globalization;
 using Cade.Adapters.Local.PackageLocks;
-using Cade.Application.Verification;
+using Cade.Application.Verification.Changes;
 using Cade.Domain.Errors;
 
 namespace Cade.Tests.Adapters.Local;

@@ -1,0 +1,154 @@
+# Conventions
+
+This page states the conventions of this repository. Code that predates a rule is brought to it as it is touched. Some
+examples name shapes that planned work introduces, so an example is the shape a rule asks for, not a promise that the
+type exists today.
+
+## Structure and folders
+
+- The eight projects stay. An interface an adapter project implements lives in `Cade.Application/Ports/`. An internal
+  seam lives with its feature (`IOutboxHandler` in `Outbox/`, `ILadderRung` in `Verification/Ladder/`, `IRunStep` in
+  `Runs/Steps/`, the task stage interface in `Tasks/Stages/`).
+- Every folder is one concern and the namespace equals the folder, in every project. The exception is `Migrations/`,
+  where the migrator expects the SQL files. A folder named for a kind of type (`Names/`) is not allowed.
+- Types that are the language of a port live with the feature that consumes them, not with the port (`Claim`, `Lease`,
+  `NewTask` in `Queue/`, `OpenDelivery` in `Delivery/`).
+- `Cade.Application` has one `static partial class Log` per feature folder, in that folder's namespace. `Cade.Worker`
+  has `Commands/Log.cs` and `Hosting/Log.cs`. An adapter project keeps its log methods in one root `Log.cs`. No class
+  logs through its own `[LoggerMessage]` methods.
+- `Cade.Adapters.Local` is the reference layout for an adapter.
+- `Cade.Worker` has three folders. `CommandLine/` holds the argument grammar, exit codes and output. `Commands/` holds
+  the three commands and `TaskFile`. `Hosting/` holds the host lifecycle, hosted services, `WorkerFailure` and the
+  configuration hygiene.
+- Extension order in `Program.cs` is meaningful. An extension that needs another one registered first says so with a
+  guard that throws with the name of the extension to call. Host reads (environment, current directory) happen inside
+  factories, never at registration.
+- One type per file. The one exception is the DTO document of a persisted file, whose nested DTOs share the document's
+  file.
+
+## Naming
+
+| Suffix or verb | The meaning it must carry |
+|---|---|
+| `Result` | The value one operation hands back to its caller, as a closed hierarchy of cases when there is more than one shape (`StageResult`, `TransitionResult`, `ArchiveResult`, `FixPolicyResult`) |
+| `Report` | A record written after a whole pass for a log or a reader (`RunReport`, `VerificationReport`, `IntakeReport`, `SweepReport`) |
+| `Outcome` | A closed enum that says how one thing ended (`RunOutcome`) |
+| `Decision` | The owner's merge decision, stored in `decisions`. The reviewer never decides |
+| `Verdict` | The structured answer of a review run (`ReviewVerdict`), whose first field is an `Approval` |
+| `State` | Where a thing is in its lifecycle (`TaskState`, `PullRequestState`, `StateReason`). SQL keeps `status` |
+| `Status` | The result of one evaluation (`CheckStatus`, `RungStatus`) |
+| `Snapshot` | What the repository host reported at one moment (`IssueSnapshot`, `PullRequestSnapshot`) |
+| `Spec` | What the runtime is told to build (`SandboxSpec`, `SidecarSpec`), and `TaskSpec` as the glossary's named exception |
+| `Definition` | What a harness file declares, or what a run kind declares about itself (`SidecarDefinition`, `RunKindDefinition`) |
+| `Document` | The JSON shape of a harness or record file, private to its adapter |
+| `Rules` | A rule set a project configured in a harness file (`VerificationRules`, `IntegrityRules`). Static helpers take the plural noun (`TaskStates`, `OutboxActionTypes`, `CommentChecks`) |
+| `Names` | The one wire-name table of an enum, beside the enum (`TaskStateNames`) |
+| `Policy` | A decision rule, configured (`ProjectPolicy`) or fixed in code (`FixPolicy`, `OutboxRetryPolicy`) |
+| `Request` | The input record of one operation (`RunRequest` and its kinds, `AgentRunRequest`, `WorkspaceRequest`) |
+| `Brief` | The text handed to a fix or continuation run. The owner's `/fix` text is `Request` until it is rendered |
+| `Input` | The kind-specific part of a run request (`FixInput`, `ReviewInput`, `ContinueInput`) |
+| `Payload` | The stored body of one outbox action. One record per kind, never a defaulted flag |
+| `Handler` | Executes one outbox action type |
+| `Step` | One part of a run after preparation (`IRunStep`, `StepResult`) |
+| `Stage` | One part of the task pipeline, one per leased state (`ITaskStage`, `StageResult`, `RunningStage`) |
+| `Rung` | One evaluation of the verification ladder. Every rung declares `public const string RungName` and `Name => RungName` |
+| `Claim`, `Lease` | An exclusive hold on one stored row, and the time one worker holds a task. The worker is the lease `Holder` |
+| `Store`, `Codec` | A port that persists one kind of thing, and the type that serialises one kind of thing for one store |
+| `Keys` | The secret keys one adapter requires, or the idempotency keys (`OutboxKeys`) |
+| `Layout`, `Location` | Where files live on disk or in the container, and a validated path that always comes from `Parse` |
+| `Kind` | A closed enum of what a thing is for (`TaskKind`, `RunKind`, `PromptKind`, `ChangeKind`) |
+| `Mode` | A closed enum of how one action is performed (`PushMode`) |
+| `Options` | A bound configuration section, a pure DTO with `SectionName` and compact properties, validated by an `IValidateOptions<T>` class beside it |
+| `New*` | A record not yet stored (`NewTask`, `NewOutboxAction`) |
+| `Open*` | An adjective, a thing that is still open (`OpenDelivery`). The verb forms `OpenPullRequest*` stay because `open_pull_request` is persisted |
+| `Key` against `Id` | `Key` is the database row key (`TaskKey`, `IssueKey`). `Id` is the domain identifier (`TaskId` slug, `RunId`, `CommitId`, `RepositoryId`) |
+| `Owner` | The human who owns the target repository, or GitHub's account in `RepositoryId.Owner`. Never the worker |
+| `Head` | The branch of a pull request or its tip commit (`HeadCommit`) |
+| `Harness` (member) | The `HarnessLocation` that gets mounted. The version is `HarnessVersion` |
+| `Task` (member) | A `TaskId` on a record about something else, or the `QueuedTask` of an attempt. A `TaskSpec` member is `Spec`, a `TaskPrompt` member is `Prompt` |
+| `Read*` | Reads a file or a stored document and throws on a missing required file. `Get` and `Load` are not used |
+| `Find*` | May return nothing and returns a nullable |
+| `List*` | Returns many |
+| noun query | Always answers (`StateOfAsync`, `ProjectOf`, `PullRequestSnapshotAsync`) |
+| `Record*` | Writes a fact that happened |
+| `Ensure*` | Checks a condition and throws |
+| `Try*` | Returns a bool with an out value, never `null!` |
+| `Apply*` | Performs an owner command or a repair |
+| `Required*` | A non-null accessor over an optional phase fact (`Attempt.RequiredChanges`), the only place that says "the attempt has no X" |
+| `RunAsync` | The main entry of a unit of work (pipeline, step, stage, runner, loop, CLI command) |
+| `ExecuteAsync` | An outbox handler performing its action |
+| `For` | A static factory that builds the thing for one input (`OutboxPurpose.For`, `SandboxName.For`) |
+| booleans | `Is` or `Has` plus an adjective, or a verb phrase with an object, never a bare noun |
+| `<Technology><Port>` | An adapter class is the technology plus the port it implements (`PostgresTaskQueue`, `LibGit2WorkspaceGit`, `GitHarness`) |
+| `<Loop>Service` | A hosted service is named after the loop type it drives (`IssuePollerService`, `OutboxDispatcherService`) |
+| abbreviations | `repo` only in SQL columns, templates and GitHub-facing text. `Repository` in C# |
+| held, refused, ignored | "Held" means CADE paused and waits for the owner, "refused" means CADE will not perform the action, "ignored" means CADE read an input and set it aside |
+| CADE, orchestrator | Text the owner reads says CADE. "Orchestrator" names the host process as opposed to the agent, in comments, outcome names and status reasons. "Factory" is not used in code |
+
+## The error model
+
+A failure is a bug, bad input from a human, or the world not being as CADE expected, and its base type says which.
+Everything the agent writes and everything read back from storage is data, parsed into a result or thrown as stored-data
+corruption, never thrown as input.
+
+| Kind | Type | Thrown by | Caught by |
+|---|---|---|---|
+| Bug | `InvalidOperationException`, `ArgumentException`, `ArgumentOutOfRangeException` | Invariant checks, switch default arms | Nobody by type. The loop boundary logs it with its stack |
+| Human input | `InvalidInputException : CadeException` | CLI parsing, task file, options binding and validation, harness files, secrets file, `Parse` of a value object | The command host prints it without a stack. The intake posts it as a readiness comment |
+| World not as expected | `EnvironmentException : CadeException`, abstract, with the categories `TransientException` (retry), `StateChangedException` (a human decides), `UnavailableException` (an operator fixes the machine) and `StoredDataException(table, key, reason)` (an operator inspects the row). Named subtypes sit under a category (`PushRejectedException : StateChangedException`, `LeaseLostException : StateChangedException`, `OutboxRefusedException : StateChangedException`, `UntrustedWorkspaceException : UnavailableException`) | Adapters only, at one translation seam per adapter (`GitHubCalls.Guard`, `GitCall.Run`, `DockerCalls.Guard`, the Postgres row readers). Ports document CADE types only | `TaskPipeline` maps `TransientException` to a requeue and every other category to `NeedsHuman`. `OutboxDispatcher` maps `TransientException` to a retry with backoff and every other category to a failure without retry. A stage or rung catches a named category only where it turns it into a `TaskState` |
+| Agent output | No exception. `T?` for "no usable output", or a closed result with the problem as a case (`PackageLockSummary.Unreadable`) | Adapters and rungs | The stage decides the `TaskState` from the case |
+
+Two companion rules. A lookup by key returns `T?` and nothing else. A command that may be refused or may find the state
+moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), never `bool`, `int` or two nullables.
+
+## Comments
+
+- A C# comment states a fact the reader cannot see in the code, the "why", never the mechanics. A comment that narrates
+  a switch or restates a method name is removed.
+- A port contract comment is one rule per sentence and one sentence per line. A paragraph stays only where the rules
+  depend on each other.
+- A magic number that carries a fact is a named constant with the fact in its name (`ContinuationByteMask`,
+  `VerdictKeyCount`).
+- A comment that marks a mutable member, a flag or a test hook as a necessary evil is a signal to redesign, not to keep.
+- Every file under `scripts/` and `harness/`, the Dockerfile and both JavaScript files included, opens with one header
+  (what, called by, inputs, exit codes or output lines). Inside, a comment only where the "why" is not visible. A rule
+  set mirrored from C# is stated once in the header as a numbered list that matches the docs page.
+
+## Construction
+
+- Required facts are positional parameters. `init` without `required` is allowed only for an optional member with a
+  meaningful default. A member with no default is `required` or positional.
+- A concept with variants is a sealed record hierarchy and the code pattern-matches on the subtype. A discriminator enum
+  exists only where a value is stored, at the codec.
+- An either-shaped result (exactly one of two things) is two cases, never two nullables and a comment.
+- A correlated pair of nullables is one optional sub-record whose members are non-nullable (`FileChange.Rename?`,
+  `PullRequestLink?`).
+- A single-string value record follows one template. It has a private constructor, `Value`,
+  `private static bool Follows(string value)`, `Parse` throwing
+  `InvalidInputException("<Kind> '<value>' is invalid, <rule>.")`, `TryParse(value, out record, out rule)` only where a
+  caller needs it, `ToString` returning `Value`. A positional record with no rule stays only for free text.
+- A constructor or factory call with more than five arguments, or with two adjacent arguments of the same type, names
+  every argument.
+- Enums are multi-line with a trailing comma. A class whose constructor only stores dependencies uses a primary
+  constructor. Member order is constants, static fields, instance fields, public members in the order a caller uses
+  them, private helpers in first-call order, nested types last.
+- Lines are at most 130 characters. In a validation, the predicate and the message sit on separate lines.
+- Enum spellings exist once, in the `<Enum>Names` table beside the enum. SQL never contains a quoted state, kind or
+  action word. Every such value is a Dapper parameter whose value comes from the table.
+
+## Scripts
+
+- Strict mode is chosen per script and `scripts/lib/common.sh` is sourced, never executed. Errors go through `die` and
+  `usage`, which prefix `${0##*/}:`. Nothing else writes to stderr.
+- Checks report through `scripts/lib/checks.sh` as `ok <name>` and `FAIL <name>: <detail>`, one line per check, the
+  script keeps running after a failure, the exit code is the failure flag. Exit codes are 0 for pass, 1 for a failed
+  check, 2 for wrong arguments.
+- A pattern is used only through a name. Either a predicate function whose one-line comment gives an accepted and a
+  rejected example, or a `readonly` variable whose comment is a table.
+- Constants are `readonly UPPER_SNAKE` at the top of the file. Locals are lower case. A global that helpers assign is
+  upper case and declared in one block whose comment names the functions that write it.
+- Every script's `main` starts with `require_argument_count <min> <max> <usage>`.
+- The library is grouped by concern, as `common.sh`, `shared-values.sh`, `docker.sh`, `checks.sh`, `secrets.sh`,
+  `image-probes.sh` and `push-hook.sh`. The seven scripts stay at the top level with their names.
+- JavaScript files use strict mode, single quotes and the same header. The push hook's decision lives in
+  `read-command.js`, which owns the parsing, and `block-push.sh` only runs it.

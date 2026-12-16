@@ -1,6 +1,6 @@
 using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
-using Cade.Application.Verification;
+using Cade.Application.Verification.Changes;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;

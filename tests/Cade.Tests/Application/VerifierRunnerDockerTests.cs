@@ -1,6 +1,6 @@
 using System.Runtime.Versioning;
 using Cade.Application.Ports;
-using Cade.Application.Verification;
+using Cade.Application.Verification.Checks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
 using Microsoft.Extensions.DependencyInjection;

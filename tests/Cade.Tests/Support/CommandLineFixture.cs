@@ -9,6 +9,7 @@ using Cade.Application;
 using Cade.Application.Ports;
 using Cade.Domain.Repositories;
 using Cade.Worker.CommandLine;
+using Cade.Worker.Hosting;
 using LibGit2Sharp;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;

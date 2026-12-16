@@ -1,6 +1,7 @@
 using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.Workspaces;
-using Cade.Adapters.Postgres;
+using Cade.Adapters.Postgres.Outbox;
+using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;

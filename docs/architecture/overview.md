@@ -258,7 +258,8 @@ Worker can reach them only through these extensions. Each extension binds and va
 configuration, see [Configuration](../operations/configuration.md).
 
 The command line lives in `src/Cade.Worker/CommandLine`. `CommandArguments.TryParse` checks the arguments before any
-configuration is read, so a usage error always wins. `RunCommandAsync` does these steps in order.
+configuration is read, so a usage error always wins. `RunCommandAsync` in `src/Cade.Worker/Hosting/` does these
+steps in order.
 
 1. A usage error prints the usage line and returns 2. A malformed or unreadable `appsettings.json` prints its message
    and returns 3.

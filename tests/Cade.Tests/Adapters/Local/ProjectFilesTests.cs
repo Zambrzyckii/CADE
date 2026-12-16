@@ -1,5 +1,5 @@
 using Cade.Adapters.Local.Harness;
-using Cade.Application.Verification;
+using Cade.Application.Verification.Checks;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 

@@ -1,0 +1,22 @@
+using Cade.Domain.Tasks;
+using Microsoft.Extensions.Logging;
+
+namespace Cade.Application.Tasks;
+
+internal static partial class Log
+{
+    private static readonly Func<ILogger, string, int, IDisposable?> AttemptScopeDefinition =
+        LoggerMessage.DefineScope<string, int>("Task {TaskId} attempt {Attempt}");
+
+    public static IDisposable? AttemptScope(ILogger logger, string taskId, int attempt) =>
+        AttemptScopeDefinition(logger, taskId, attempt);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not delete the git directory of workspace {Location}: {Error}")]
+    public static partial void GitDirectoryReleaseFailed(ILogger logger, string location, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Attempt of task {TaskId} failed in state {State}: {Details}")]
+    public static partial void AttemptFailed(ILogger logger, long taskId, TaskState state, string details);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Attempt of task {TaskId} stopped in state {State}, the lease is lost")]
+    public static partial void AttemptLeaseLost(ILogger logger, long taskId, TaskState state);
+}

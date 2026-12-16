@@ -1,3 +1,8 @@
+using Cade.Application.Verification.Changes;
+using Cade.Application.Verification.Checks;
+using Cade.Application.Verification.Diff;
+using Cade.Application.Verification.Ladder;
+
 namespace Cade.Application.Verification;
 
 public sealed record ProjectVerification(

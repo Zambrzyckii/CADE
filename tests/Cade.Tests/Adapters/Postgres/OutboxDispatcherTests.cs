@@ -1,6 +1,7 @@
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.GitHub;
-using Cade.Adapters.Postgres;
+using Cade.Adapters.Postgres.Outbox;
+using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Delivery;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;

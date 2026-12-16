@@ -1,6 +1,5 @@
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
-using Cade.Worker.CommandLine;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;

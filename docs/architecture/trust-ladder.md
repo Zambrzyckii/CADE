@@ -9,7 +9,7 @@ none of it yet, because every category stays at the autonomy level `Ask`. The ow
 the recorded proposals are the data that would show whether a higher level could work.
 
 The gate is `PolicyGate.Evaluate` in `src/Cade.Application/Policy/PolicyGate.cs` and the step that calls it is
-`PolicyGateStep` in `src/Cade.Application/Tasks/PolicyGateStep.cs`. The step handles the state `gated`, see
+`PolicyGateStep` in `src/Cade.Application/Tasks/Stages/PolicyGateStep.cs`. The step handles the state `gated`, see
 [Task pipeline](task-pipeline.md#the-gated-step). The rules of one project are in
 `harness/projects/<project>/policy.json`, see [Harness](harness.md#project-policy).
 

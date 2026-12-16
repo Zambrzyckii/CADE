@@ -1,9 +1,9 @@
 using System.Text;
-using Cade.Application.Verification;
+using Cade.Application.Verification.Changes;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using LibGit2Sharp;
-using ChangeKind = Cade.Application.Verification.ChangeKind;
+using ChangeKind = Cade.Application.Verification.Changes.ChangeKind;
 
 namespace Cade.Adapters.Local.WorkspaceGit;
 

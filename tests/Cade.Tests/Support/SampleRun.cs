@@ -1,6 +1,10 @@
 using Cade.Application.Runs;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
+using Cade.Application.Verification.Changes;
+using Cade.Application.Verification.Checks;
+using Cade.Application.Verification.Diff;
+using Cade.Application.Verification.Ladder;
 using Cade.Domain.Agents;
 using Cade.Domain.Harness;
 using Cade.Domain.Repositories;

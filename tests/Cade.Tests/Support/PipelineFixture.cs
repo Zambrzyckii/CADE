@@ -1,5 +1,6 @@
 using System.Runtime.Versioning;
 using Cade.Adapters.Postgres;
+using Cade.Adapters.Postgres.Outbox;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
