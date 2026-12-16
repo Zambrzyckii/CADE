@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Cade.Domain.Errors;
 using Cade.Domain.Reviews;
@@ -102,9 +103,9 @@ internal static class VerdictReader
         return true;
     }
 
-    private static bool TryReadFinding(JsonElement item, out ReviewFinding finding)
+    private static bool TryReadFinding(JsonElement item, [NotNullWhen(true)] out ReviewFinding? finding)
     {
-        finding = null!;
+        finding = null;
         var hasPath = StreamJsonParser.TryGetProperty(item, "path", out var pathElement);
         if (item.EnumerateObject().Count() != (hasPath ? 2 : 1)
             || StreamJsonParser.GetString(item, "text") is not { } text)

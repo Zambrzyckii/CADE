@@ -108,9 +108,10 @@ public static class PullRequestBody
         var letter = file.Kind switch
         {
             ChangeKind.Added => 'A',
+            ChangeKind.Modified => 'M',
             ChangeKind.Deleted => 'D',
             ChangeKind.Renamed => 'R',
-            _ => 'M',
+            _ => throw new ArgumentOutOfRangeException(nameof(file), file.Kind, "Unknown change kind."),
         };
 
         var counts = file.IsBinary

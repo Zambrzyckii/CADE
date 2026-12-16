@@ -23,35 +23,38 @@ public sealed record TaskSpec(
     private static readonly string[] RequiredSections = [Goal, AcceptanceCriteria, KindName];
     private static readonly string[] NonEmptySections = [Goal, AcceptanceCriteria];
 
-    public static IReadOnlyList<string> Problems(TaskId id, string markdown) => Read(id, markdown).Problems;
+    public static IReadOnlyList<string> Problems(TaskId id, string markdown) =>
+        Read(id, markdown) is InvalidReading invalid ? invalid.Problems : [];
 
-    public static TaskSpec Parse(TaskId id, string markdown, string source)
+    public static TaskSpec Parse(TaskId id, string markdown, string source) => Read(id, markdown) switch
     {
-        var reading = Read(id, markdown);
-        if (reading.Problems.Count > 0)
-        {
-            throw new InvalidInputException($"{source} is invalid, {reading.Problems[0]}.");
-        }
-
-        return new TaskSpec(id, reading.Title!, markdown, reading.Kind, reading.Parent, reading.DependsOn);
-    }
+        ValidReading valid => new TaskSpec(id, valid.Title, markdown, valid.Kind, valid.Parent, valid.DependsOn),
+        InvalidReading invalid => throw new InvalidInputException($"{source} is invalid, {invalid.Problems[0]}."),
+        var other => throw new InvalidOperationException($"Unknown task spec reading {other.GetType().Name}."),
+    };
 
     private static Reading Read(TaskId id, string markdown)
     {
         var lines = markdown.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
         var sections = ReadSections(lines);
         var issueProject = IssueTaskIds.TryRead(id, out var project, out _) ? project : null;
-        var reading = new Reading();
+        var reading = new ReadingDraft();
 
         ReadTitle(lines[0], reading);
         CheckStructure(sections, reading);
         ReadKind(sections, reading);
         ReadParent(sections, issueProject, reading);
         ReadDependsOn(id, sections, issueProject, reading);
-        return reading;
+        if (reading.Problems.Count > 0)
+        {
+            return new InvalidReading(reading.Problems);
+        }
+
+        var title = reading.Title ?? throw new InvalidOperationException("A task spec without problems has a title.");
+        return new ValidReading(title, reading.Kind, reading.Parent, reading.DependsOn);
     }
 
-    private static void ReadTitle(string firstLine, Reading reading)
+    private static void ReadTitle(string firstLine, ReadingDraft reading)
     {
         if (!firstLine.StartsWith(TitleMarker, StringComparison.Ordinal))
         {
@@ -68,7 +71,7 @@ public sealed record TaskSpec(
         reading.Problems.Add(rule);
     }
 
-    private static void CheckStructure(Dictionary<string, List<List<string>>> sections, Reading reading)
+    private static void CheckStructure(Dictionary<string, List<List<string>>> sections, ReadingDraft reading)
     {
         foreach (var name in RequiredSections.Where(name => !sections.ContainsKey(name)))
         {
@@ -86,7 +89,7 @@ public sealed record TaskSpec(
         }
     }
 
-    private static void ReadKind(Dictionary<string, List<List<string>>> sections, Reading reading)
+    private static void ReadKind(Dictionary<string, List<List<string>>> sections, ReadingDraft reading)
     {
         if (!sections.TryGetValue(KindName, out var found))
         {
@@ -111,7 +114,7 @@ public sealed record TaskSpec(
         reading.Kind = kind.Value;
     }
 
-    private static void ReadParent(Dictionary<string, List<List<string>>> sections, string? issueProject, Reading reading)
+    private static void ReadParent(Dictionary<string, List<List<string>>> sections, string? issueProject, ReadingDraft reading)
     {
         if (!sections.TryGetValue(ParentName, out var found) || found[0].Count == 0)
         {
@@ -135,7 +138,7 @@ public sealed record TaskSpec(
     }
 
     private static void ReadDependsOn(
-        TaskId self, Dictionary<string, List<List<string>>> sections, string? issueProject, Reading reading)
+        TaskId self, Dictionary<string, List<List<string>>> sections, string? issueProject, ReadingDraft reading)
     {
         if (!sections.TryGetValue(DependsOnName, out var found))
         {
@@ -252,7 +255,7 @@ public sealed record TaskSpec(
         }
     }
 
-    private sealed class Reading
+    private sealed class ReadingDraft
     {
         public List<string> Problems { get; } = [];
 
@@ -264,4 +267,10 @@ public sealed record TaskSpec(
 
         public IReadOnlyList<TaskId> DependsOn { get; set; } = [];
     }
+
+    private abstract record Reading;
+
+    private sealed record ValidReading(TaskTitle Title, TaskKind Kind, TaskId? Parent, IReadOnlyList<TaskId> DependsOn) : Reading;
+
+    private sealed record InvalidReading(IReadOnlyList<string> Problems) : Reading;
 }

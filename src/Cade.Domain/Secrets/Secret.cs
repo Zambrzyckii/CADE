@@ -4,7 +4,6 @@ public sealed record Secret
 {
     public Secret(SecretKey key, string value)
     {
-        ArgumentNullException.ThrowIfNull(key);
         if (string.IsNullOrEmpty(value))
         {
             throw new ArgumentException($"The value of secret {key.Name} must not be empty.", nameof(value));

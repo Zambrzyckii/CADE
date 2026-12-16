@@ -323,12 +323,14 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             new { open = PullRequestStateNames.ToDb(PullRequestState.Open) },
             cancellationToken: ct));
         return [.. rows.Select(row => new OpenDelivery(
-            row.Id, TaskId.Parse(row.Slug), RepositoryId.Parse(row.Repo), row.PullRequestNumber, CommitId.Parse(row.PushedSha))
-        {
-            State = TaskStateNames.Parse(row.Status),
-            Attempt = row.Attempt,
-            StateSince = ToUtc(row.StateSince),
-        })];
+            TaskId: row.Id,
+            Task: TaskId.Parse(row.Slug),
+            Repository: RepositoryId.Parse(row.Repo),
+            PullRequestNumber: row.PullRequestNumber,
+            PushedCommit: CommitId.Parse(row.PushedSha),
+            State: TaskStateNames.Parse(row.Status),
+            Attempt: row.Attempt,
+            StateSince: ToUtc(row.StateSince)))];
     }
 
     public async Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(

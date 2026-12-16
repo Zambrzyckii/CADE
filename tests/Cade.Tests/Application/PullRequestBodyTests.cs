@@ -161,6 +161,14 @@ public sealed class PullRequestBodyTests
     }
 
     [Fact]
+    public void Unknown_change_kind_throws()
+    {
+        var changes = new ChangeSet([Change("a.txt", (ChangeKind)99)]);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => BuildIssue(null, changes));
+    }
+
+    [Fact]
     public void Path_with_backticks_cannot_close_the_fence()
     {
         var body = BuildIssue(null, new ChangeSet([Change("a```\n@someone.md")]));

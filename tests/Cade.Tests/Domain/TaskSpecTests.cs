@@ -276,6 +276,15 @@ public sealed class TaskSpecTests
     }
 
     [Fact]
+    public void Problems_are_empty_for_a_valid_spec_and_listed_for_an_invalid_one()
+    {
+        var untitled = Valid.Replace("# Fix the login page\n", "", StringComparison.Ordinal);
+
+        Assert.Empty(TaskSpec.Problems(Id, Valid));
+        Assert.Equal(["the first line must be '# <Title>'"], TaskSpec.Problems(Id, untitled));
+    }
+
+    [Fact]
     public void Quoted_heading_is_not_a_section()
     {
         var markdown = IssueTitle + "### Goal\n> ## Kind\n> chore\n\n### Acceptance criteria\n- Done.\n\n### Kind\nfeature\n";
