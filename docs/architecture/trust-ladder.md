@@ -78,7 +78,7 @@ holds the built-in rule first. The detail of a rule lists at most `PolicyGate.Ma
 | `specification` | the task is of the kind `spec` (built in) | `the task is a spec` |
 | `harness` | a path or old path matches the paths of the category | `paths match <patterns>: <paths>` |
 
-The built-in rules hold whatever `policy.json` says, so a project cannot widen the factory's own autonomy by leaving a
+The built-in rules hold whatever `policy.json` says, so a project cannot widen CADE's own autonomy by leaving a
 category out. The rung is found by `IntegrityRung.RungName`, see [Verification ladder](verification-ladder.md#integrity-rules).
 A renamed file matches when either of its paths does, and the detail names the path that matched.
 
@@ -92,7 +92,7 @@ A renamed file matches when either of its paths does, and the detail names the p
 | `remove_labels` | the other one of `agent:routine` and `agent:needs-decision`, so a pull request that was labelled before never carries both |
 | `post_comment` | the gate comment, see below |
 
-All three target the pull request through its head branch. The labels are in `AgentLabels.Writable`, and the factory
+All three target the pull request through its head branch. The labels are in `AgentLabels.Writable`, and CADE
 never adds or removes `agent`. A finished pull request loses `agent:awaiting-owner`. The merge observer passes a
 `remove_labels` action with the purpose `finished` to `RecordPullRequestStateAsync` when it records a merge or a close, see
 [Task queue](task-queue.md#dependencies-and-merges). The two gate labels are not repaired afterwards, because only the gate

@@ -102,9 +102,9 @@ one. A failed action of an issue is marked `failed` and nothing else changes. It
 
 ### Idempotency keys
 
-`OutboxKeys.For(taskId, attempt, type, purpose)` builds `task/<task id>/attempt/<attempt>/<key name>`, and adds
+`OutboxKeys.For(taskId, attempt, type, purpose)` builds `task/<task key>/attempt/<attempt>/<key name>`, and adds
 `/<purpose>` when a purpose is given. The purpose follows the rule of `TaskId`, lowercase words joined by `-`, and
-anything else throws `ArgumentException`. The task id is the number of the task row and not the slug.
+anything else throws `ArgumentException`. The task key is the number of the task row and not the slug.
 
 | Type | Example key |
 |---|---|

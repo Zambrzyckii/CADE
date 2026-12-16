@@ -103,7 +103,7 @@ filters on the login of the owner, and the poller checks the id again for every 
 and the check is CADE's.
 
 The token is the right anchor for three reasons. CADE acts with that token, so its user is by construction the account
-that GitHub shows for every action of the factory. A login written into the configuration could drift from the token.
+that GitHub shows for every action of CADE. A login written into the configuration could drift from the token.
 And a login can be renamed and then taken by someone else, while the id stays with the account.
 
 A repository can be public, so anyone can open an issue or a pull request in it. These cases create no task, no `issues`

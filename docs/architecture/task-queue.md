@@ -300,7 +300,7 @@ proposed and that was written before the merge. One that was applied before the 
 merge is the one step 2 writes to `merge_changed_at`, so a `/fix` that the owner writes after the merge, before the
 observer's next poll, is still applied as a command but does not turn a merge as is into a merge after changes. A continuation writes no second decision, so the
 proposal stays the one of the first delivery. The decision is updated in one statement, and `answer` and `retry` commands
-play no part. The factory acts with the owner's token, so review
+play no part. CADE acts with the owner's token, so review
 states carry no signal. The state of the task itself stays `delivered`. Only `merge_state` changes.
 
 A merge needs no further write for its dependents. `ClaimAsync` reads `merge_state` of the dependencies, so the next
