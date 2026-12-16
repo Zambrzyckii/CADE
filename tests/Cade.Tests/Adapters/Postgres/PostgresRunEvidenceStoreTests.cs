@@ -9,18 +9,18 @@ using Dapper;
 namespace Cade.Tests.Adapters.Postgres;
 
 [Trait("Category", "Postgres")]
-public sealed class PostgresRunResultStoreTests : IAsyncLifetime
+public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
 {
     private static readonly RunId Run = SampleRun.Identity().Run;
     private static readonly CommitId Commit = CommitId.Parse("c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1");
 
     private PostgresTestDatabase _database = null!;
-    private PostgresRunResultStore _store = null!;
+    private PostgresRunEvidenceStore _store = null!;
 
     public async ValueTask InitializeAsync()
     {
         _database = await PostgresTestDatabase.CreateAsync();
-        _store = new PostgresRunResultStore(_database.DataSource);
+        _store = new PostgresRunEvidenceStore(_database.DataSource);
         await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
         await connection.ExecuteAsync(new CommandDefinition(
             """

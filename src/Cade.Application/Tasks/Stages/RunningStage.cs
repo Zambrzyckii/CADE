@@ -10,7 +10,7 @@ using Cade.Domain.Tasks;
 namespace Cade.Application.Tasks.Stages;
 
 public sealed class RunningStage(
-    RunService runs, IHandoffStore handoffs, IRunResultStore results, ISecretStore secrets, IWorkspaceGit git) : ITaskStage
+    RunService runs, IHandoffStore handoffs, IRunEvidenceStore results, ISecretStore secrets, IWorkspaceGit git) : ITaskStage
 {
     private const string QuestionPurpose = "question";
     private const int MaxFirstLineLength = 200;

@@ -24,7 +24,7 @@ sequenceDiagram
     participant H as IHarness
     participant Q as ITaskQueue
     participant O as IOutboxStore
-    participant R as IRunResultStore
+    participant R as IRunEvidenceStore
     S->>P: PollOnceAsync, every PollSeconds
     P->>G: the token's user, once per process
     loop each configured repository
@@ -187,7 +187,7 @@ A task that stopped in `needs_human` waits for the owner, so the poller tells hi
 task that is in `needs_human` and whose `IssueTask.FailureReported` is false. It does not matter whether the issue is in
 the list of this pass, because the report is about the task. For each such task it does these steps.
 
-1. It reads the evidence of the attempt with `IRunResultStore.ReadAttemptAsync(task, attempt)`. The result is an
+1. It reads the evidence of the attempt with `IRunEvidenceStore.ReadAttemptAsync(task, attempt)`. The result is an
    `AttemptEvidence` with the ids of the runs of that attempt by start time, and the latest verification report, the latest
    review verdict and the latest question that any of those runs stored in `runs.result`. A task that never ran, for
    example one that went to `needs_human` because a task it depends on was closed, has attempt 0 and no runs, and its
@@ -229,7 +229,7 @@ the comment always stays under the limit that the comment handler enforces, see 
 appends its own marker after that check. The evidence comes from the database, so the report costs
 no GitHub request.
 
-`RunResultCodec` reads the stored documents back through the same constructors that built them. A verdict goes through
+`RunEvidenceCodec` reads the stored documents back through the same constructors that built them. A verdict goes through
 `ReviewVerdict.Create`, so a document that was edited by hand to request changes without a reason is refused with
 `InvalidInputException`, and so is a document that is not JSON or holds an unknown status.
 
@@ -341,7 +341,7 @@ line break of any style in the text becomes `\n`.
 | Retry | `## Retry hint from the owner (comment <id>)` with the quoted hint, and nothing for an empty hint |
 | Fix | `## Changes requested by the owner (comment <id>)` with the quoted request |
 
-The question comes from `IRunResultStore.ReadAttemptAsync`, the latest question of the attempt. The poller reads it only
+The question comes from `IRunEvidenceStore.ReadAttemptAsync`, the latest question of the attempt. The poller reads it only
 when it is about to apply an answer. It uses the text `The question was not recorded.` when the attempt holds none, and
 also when the stored result cannot be read, which is logged like a failure of the report.
 

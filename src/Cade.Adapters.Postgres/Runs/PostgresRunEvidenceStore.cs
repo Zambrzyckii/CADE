@@ -9,7 +9,7 @@ using Npgsql;
 
 namespace Cade.Adapters.Postgres.Runs;
 
-internal sealed class PostgresRunResultStore(NpgsqlDataSource db) : IRunResultStore
+internal sealed class PostgresRunEvidenceStore(NpgsqlDataSource db) : IRunEvidenceStore
 {
     public async Task SaveVerificationAsync(RunId run, VerificationReport report, CancellationToken ct)
     {
@@ -20,7 +20,7 @@ internal sealed class PostgresRunResultStore(NpgsqlDataSource db) : IRunResultSt
             set result = coalesce(result, '{}'::jsonb) || jsonb_build_object('verification', @document::jsonb, 'verifiedAt', now())
             where id = @run
             """,
-            new { run = run.Value, document = RunResultCodec.Serialize(report) },
+            new { run = run.Value, document = RunEvidenceCodec.Serialize(report) },
             cancellationToken: ct));
         RequireRow(updated, run);
     }
@@ -35,7 +35,7 @@ internal sealed class PostgresRunResultStore(NpgsqlDataSource db) : IRunResultSt
                 || jsonb_build_object('verdict', @document::jsonb, 'commit', @commit, 'recordedAt', now())
             where id = @run
             """,
-            new { run = run.Value, commit = commit.Value, document = RunResultCodec.Serialize(verdict) },
+            new { run = run.Value, commit = commit.Value, document = RunEvidenceCodec.Serialize(verdict) },
             cancellationToken: ct));
         RequireRow(updated, run);
     }
@@ -49,7 +49,7 @@ internal sealed class PostgresRunResultStore(NpgsqlDataSource db) : IRunResultSt
             set result = coalesce(result, '{}'::jsonb) || jsonb_build_object('question', @question, 'askedAt', now())
             where id = @run
             """,
-            new { run = run.Value, question = RunResultCodec.Clean(question) },
+            new { run = run.Value, question = RunEvidenceCodec.Clean(question) },
             cancellationToken: ct));
         RequireRow(updated, run);
     }
@@ -72,8 +72,8 @@ internal sealed class PostgresRunResultStore(NpgsqlDataSource db) : IRunResultSt
         var verdict = rows.LastOrDefault(row => row.Verdict is not null)?.Verdict;
         return new AttemptEvidence(
             [.. rows.Select(row => RunId.Parse(row.Id))],
-            verification is null ? null : RunResultCodec.ReadVerification(verification),
-            verdict is null ? null : RunResultCodec.ReadVerdict(verdict),
+            verification is null ? null : RunEvidenceCodec.ReadVerification(verification),
+            verdict is null ? null : RunEvidenceCodec.ReadVerdict(verdict),
             rows.LastOrDefault(row => row.Question is not null)?.Question);
     }
 

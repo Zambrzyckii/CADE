@@ -9,7 +9,7 @@ using Cade.Domain.Runs;
 
 namespace Cade.Adapters.Postgres.Runs;
 
-internal static class RunResultCodec
+internal static class RunEvidenceCodec
 {
     private const string Replacement = "�";
 

@@ -10,7 +10,7 @@ using Cade.Domain.Workspaces;
 namespace Cade.Application.Tasks.Stages;
 
 public sealed class VerifyingStage(
-    IHarness harness, IWorkspaceGit git, VerifierRunner verifiers, VerificationLadder ladder, IRunResultStore results, ISecretStore secrets) : ITaskStage
+    IHarness harness, IWorkspaceGit git, VerifierRunner verifiers, VerificationLadder ladder, IRunEvidenceStore results, ISecretStore secrets) : ITaskStage
 {
     public TaskState State => TaskState.Verifying;
 

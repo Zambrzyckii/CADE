@@ -18,7 +18,7 @@ public sealed class IssuePoller(
     IHarness harness,
     ITaskQueue queue,
     IOutboxStore outbox,
-    IRunResultStore results,
+    IRunEvidenceStore results,
     ISecretStore secrets,
     ILogger<IssuePoller> logger)
 {

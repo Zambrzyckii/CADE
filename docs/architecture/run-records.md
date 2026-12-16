@@ -244,7 +244,7 @@ has an empty string. The base commit of a fix run is the head commit that it con
 `record_path` is the location of the inner store. `RunKindNames` and `RunOutcomeNames` in
 `src/Cade.Adapters.Postgres/Runs/` write the kind and the outcome as the lowercase database names. A run that ended
 in `Committed` is stored as `committed`, and the outcome `Reviewed` is stored as `reviewed`. The migration
-`0002_review_outcome.sql` added that name to the `check` constraint of the column. `PostgresRunResultStore` fills the
+`0002_review_outcome.sql` added that name to the `check` constraint of the column. `PostgresRunEvidenceStore` fills the
 column `result` of the row, see [Database](database.md#result-document).
 
 The table is the source of truth for queries and the files stay for the operator. The agent fingerprint has no column

@@ -6,7 +6,7 @@ using Cade.Domain.Runs;
 
 namespace Cade.Application.Ports;
 
-public interface IRunResultStore
+public interface IRunEvidenceStore
 {
     // Sets result.verification of the run to the report and result.verifiedAt to the database's now().
     // InvalidOperationException "No run <id> exists." when no row matches.

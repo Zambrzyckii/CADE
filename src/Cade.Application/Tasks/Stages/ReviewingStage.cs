@@ -13,7 +13,7 @@ using Cade.Domain.Tasks;
 namespace Cade.Application.Tasks.Stages;
 
 public sealed class ReviewingStage(
-    RunService runs, IHarness harness, IHandoffStore handoffs, IRunResultStore results, ISecretStore secrets, IWorkspaceGit git,
+    RunService runs, IHarness harness, IHandoffStore handoffs, IRunEvidenceStore results, ISecretStore secrets, IWorkspaceGit git,
     IPackageLockReader locks) : ITaskStage
 {
     public TaskState State => TaskState.Reviewing;

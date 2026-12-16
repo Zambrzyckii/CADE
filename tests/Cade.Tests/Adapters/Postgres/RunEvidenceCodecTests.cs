@@ -10,7 +10,7 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Adapters.Postgres;
 
-public sealed class RunResultCodecTests
+public sealed class RunEvidenceCodecTests
 {
     private static readonly RunId VerifierRun = RunId.ForVerifier(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero), 1);
 
@@ -23,7 +23,7 @@ public sealed class RunResultCodecTests
             MergeRecommendation.NeedsOwner,
             [new ReviewFinding("The log line repeats the path", "src/A.cs"), new ReviewFinding("No path here", null)]);
 
-        using var json = JsonDocument.Parse(RunResultCodec.Serialize(verdict));
+        using var json = JsonDocument.Parse(RunEvidenceCodec.Serialize(verdict));
 
         var root = json.RootElement;
         Assert.Equal("request_changes", root.GetProperty("decision").GetString());
@@ -34,7 +34,7 @@ public sealed class RunResultCodecTests
         Assert.Equal(JsonValueKind.Null, findings[1].GetProperty("path").ValueKind);
 
         var approved = ReviewVerdict.Create(ReviewApproval.Approve, [], MergeRecommendation.MergeAsIs, []);
-        using var approvedJson = JsonDocument.Parse(RunResultCodec.Serialize(approved));
+        using var approvedJson = JsonDocument.Parse(RunEvidenceCodec.Serialize(approved));
         Assert.Equal("approve", approvedJson.RootElement.GetProperty("decision").GetString());
         Assert.Equal("merge_as_is", approvedJson.RootElement.GetProperty("recommendation").GetString());
     }
@@ -51,7 +51,7 @@ public sealed class RunResultCodecTests
                 new RungResult("Integrity", RungStatus.Recorded, "recorded", null, ["skip (a.cs)"]),
             ]);
 
-        using var json = JsonDocument.Parse(RunResultCodec.Serialize(report));
+        using var json = JsonDocument.Parse(RunEvidenceCodec.Serialize(report));
 
         var root = json.RootElement;
         Assert.Equal("t1-20261212120000-verify-1", root.GetProperty("verifierRun").GetString());
@@ -67,7 +67,7 @@ public sealed class RunResultCodecTests
     [Fact]
     public void Report_without_a_verifier_run_writes_null()
     {
-        using var json = JsonDocument.Parse(RunResultCodec.Serialize(new VerificationReport(null, [])));
+        using var json = JsonDocument.Parse(RunEvidenceCodec.Serialize(new VerificationReport(null, [])));
 
         Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("verifierRun").ValueKind);
         Assert.True(json.RootElement.GetProperty("passed").GetBoolean());
@@ -80,7 +80,7 @@ public sealed class RunResultCodecTests
             VerifierRun,
             [new RungResult("Ver\0ification", RungStatus.Failed, "sum\0mary", "det\0ails", ["fi\0red"])]);
 
-        var text = RunResultCodec.Serialize(report);
+        var text = RunEvidenceCodec.Serialize(report);
 
         Assert.DoesNotContain("\\u0000", text);
         using var json = JsonDocument.Parse(text);
@@ -97,7 +97,7 @@ public sealed class RunResultCodecTests
         var verdict = ReviewVerdict.Create(
             ReviewApproval.RequestChanges, ["rea\0son"], MergeRecommendation.NeedsOwner, [new ReviewFinding("te\0xt", "src/\0A.cs")]);
 
-        var text = RunResultCodec.Serialize(verdict);
+        var text = RunEvidenceCodec.Serialize(verdict);
 
         Assert.DoesNotContain("\\u0000", text);
         using var json = JsonDocument.Parse(text);
@@ -118,7 +118,7 @@ public sealed class RunResultCodecTests
                 new RungResult("Integrity", RungStatus.Recorded, "recorded", null, ["skip (a.cs)"]),
             ]);
 
-        var read = RunResultCodec.ReadVerification(RunResultCodec.Serialize(report));
+        var read = RunEvidenceCodec.ReadVerification(RunEvidenceCodec.Serialize(report));
 
         Assert.Equal(VerifierRun, read.VerifierRun);
         Assert.Equal(report.Rungs.Count, read.Rungs.Count);
@@ -137,7 +137,7 @@ public sealed class RunResultCodecTests
     [Fact]
     public void Verification_report_without_a_verifier_run_reads_back_without_one()
     {
-        var read = RunResultCodec.ReadVerification(RunResultCodec.Serialize(new VerificationReport(null, [])));
+        var read = RunEvidenceCodec.ReadVerification(RunEvidenceCodec.Serialize(new VerificationReport(null, [])));
 
         Assert.Null(read.VerifierRun);
         Assert.Empty(read.Rungs);
@@ -152,7 +152,7 @@ public sealed class RunResultCodecTests
             MergeRecommendation.NeedsOwner,
             [new ReviewFinding("The log line repeats the path", "src/A.cs"), new ReviewFinding("No path here", null)]);
 
-        var read = RunResultCodec.ReadVerdict(RunResultCodec.Serialize(verdict));
+        var read = RunEvidenceCodec.ReadVerdict(RunEvidenceCodec.Serialize(verdict));
 
         Assert.Equal(verdict.Approval, read.Approval);
         Assert.Equal(verdict.Reasons, read.Reasons);
@@ -165,13 +165,13 @@ public sealed class RunResultCodecTests
     {
         const string json = """{"decision":"request_changes","reasons":[],"recommendation":"needs_owner","findings":[]}""";
 
-        Assert.Throws<InvalidInputException>(() => RunResultCodec.ReadVerdict(json));
+        Assert.Throws<InvalidInputException>(() => RunEvidenceCodec.ReadVerdict(json));
     }
 
     [Fact]
     public void Verdict_without_findings_reads_with_none()
     {
-        var read = RunResultCodec.ReadVerdict("""{"decision":"approve","reasons":[],"recommendation":"merge_as_is"}""");
+        var read = RunEvidenceCodec.ReadVerdict("""{"decision":"approve","reasons":[],"recommendation":"merge_as_is"}""");
 
         Assert.Equal(ReviewApproval.Approve, read.Approval);
         Assert.Empty(read.Findings);
@@ -182,7 +182,7 @@ public sealed class RunResultCodecTests
     [InlineData("not json")]
     public void Malformed_verdict_is_refused(string json)
     {
-        Assert.Throws<InvalidInputException>(() => RunResultCodec.ReadVerdict(json));
+        Assert.Throws<InvalidInputException>(() => RunEvidenceCodec.ReadVerdict(json));
     }
 
     [Theory]
@@ -190,6 +190,6 @@ public sealed class RunResultCodecTests
     [InlineData("not json")]
     public void Malformed_verification_is_refused(string json)
     {
-        Assert.Throws<InvalidInputException>(() => RunResultCodec.ReadVerification(json));
+        Assert.Throws<InvalidInputException>(() => RunEvidenceCodec.ReadVerification(json));
     }
 }
