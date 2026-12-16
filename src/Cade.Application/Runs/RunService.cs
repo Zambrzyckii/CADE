@@ -10,10 +10,10 @@ public sealed class RunService(
     {
         var prepared = await preparation.PrepareAsync(request, ct);
         var started = clock.GetTimestamp();
-        var run = Run.Start(request.Kind, request.Task, request.Repository, request.BaseBranch, clock.GetUtcNow(), request.Sequence);
+        var run = Run.Start(request.Kind, request.Spec, request.Repository, request.BaseBranch, clock.GetUtcNow(), request.Sequence);
         var context = new RunContext(run, prepared, request);
 
-        using var scope = Log.RunScope(logger, run.Id.Value, run.Task.Id.Value);
+        using var scope = Log.RunScope(logger, run.Id.Value, run.Spec.Id.Value);
         try
         {
             await pipeline.RunAsync(context, ct);

@@ -23,7 +23,7 @@ public sealed class ProvenanceFactoryTests
         Assert.Equal("2.1.340", provenance.Agent.Version);
         Assert.Equal("sha256:abc", provenance.ImageId);
         Assert.Equal("spy", provenance.Runtime);
-        Assert.Equal(SampleRun.Provenance().Harness, provenance.Harness);
+        Assert.Equal(SampleRun.Provenance().HarnessVersion, provenance.HarnessVersion);
     }
 
     [Fact]

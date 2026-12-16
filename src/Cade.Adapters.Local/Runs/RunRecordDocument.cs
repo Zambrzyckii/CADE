@@ -26,8 +26,8 @@ internal sealed record RunRecordDocument(
         return new RunRecordDocument(
             identity.Run.Value, identity.Kind, identity.Task.Value, identity.Repository.ToString(), identity.BaseBranch.Value,
             identity.BaseCommit?.Value ?? "",
-            provenance.Harness.Repository.Sha, provenance.Harness.Repository.State == WorkingTreeState.Dirty,
-            provenance.Harness.Harness.Sha, provenance.Harness.Harness.State == WorkingTreeState.Dirty,
+            provenance.HarnessVersion.RepositoryTree.Sha, provenance.HarnessVersion.RepositoryTree.State == WorkingTreeState.Dirty,
+            provenance.HarnessVersion.HarnessTree.Sha, provenance.HarnessVersion.HarnessTree.State == WorkingTreeState.Dirty,
             provenance.Agent.Version, provenance.Model, provenance.ImageId, provenance.Runtime,
             agent?.Session?.SessionId, agent?.Finished?.Subtype, agent?.Finished?.IsError,
             agent?.Finished?.NumTurns, agent?.Finished?.TotalCostUsd, agent?.ToolCalls ?? 0,

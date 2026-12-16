@@ -16,7 +16,7 @@ public sealed class RunAgentStep(AgentRunner agents, IHandoffStore handoffs, IOp
                 run.Id,
                 prepared.Prompt,
                 context.Workspace.Location,
-                prepared.HarnessLocation,
+                prepared.Harness,
                 prepared.Secrets,
                 prepared.Image.Reference,
                 options.Value.ToProfile(),

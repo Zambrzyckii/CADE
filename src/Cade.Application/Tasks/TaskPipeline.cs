@@ -106,7 +106,7 @@ public sealed class TaskPipeline(
 
     private void ReleaseUnlessDelivering(Attempt attempt, TaskState state)
     {
-        if (state == TaskState.Delivering || attempt.Head is not { Outcome: RunOutcome.Committed, Workspace: { } workspace })
+        if (state == TaskState.Delivering || attempt.LatestRun is not { Outcome: RunOutcome.Committed, Workspace: { } workspace })
         {
             return;
         }

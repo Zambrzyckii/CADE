@@ -35,7 +35,7 @@ public sealed class RunPreparation(
         }
 
         var template = request.Continue is null ? harness.ReadPromptTemplate(request.Kind) : harness.ReadContinuationTemplate();
-        var task = new TaskPrompt(request.Repository, AgentBranch.For(request.Task.Id), instructions, request.Task);
+        var task = new TaskPrompt(request.Repository, AgentBranch.For(request.Spec.Id), instructions, request.Spec);
         IPromptValues values = request.Kind switch
         {
             RunKind.Implement => task,
@@ -47,7 +47,7 @@ public sealed class RunPreparation(
                 _ => throw new InvalidOperationException("A Fix run request carries either Fix or Continue, never both."),
             },
             RunKind.Review => request.Review is { } review
-                ? new ReviewPrompt(request.Task, harness.ReadReviewSkill(request.Repository), review.Diff, Redacted(loaded, review.Handoff))
+                ? new ReviewPrompt(request.Spec, harness.ReadReviewSkill(request.Repository), review.Diff, Redacted(loaded, review.Handoff))
                 : throw MissingInput(request.Kind, nameof(RunRequest.Review)),
             _ => throw new ArgumentOutOfRangeException(nameof(request), request.Kind, "Unknown run kind.")
         };

@@ -34,13 +34,13 @@ public sealed class SpecificationGateRung : ILadderRung
             return Fail("the pending scenarios file is invalid: " + error.Message);
         }
 
-        return evidence.Task.Kind switch
+        return evidence.Spec.Kind switch
         {
-            TaskKind.Spec => Spec(evidence.Task, rules, files, atBase, head),
-            TaskKind.Feature => Feature(evidence.Task, rules, files, atBase, head),
+            TaskKind.Spec => Spec(evidence.Spec, rules, files, atBase, head),
+            TaskKind.Feature => Feature(evidence.Spec, rules, files, atBase, head),
             TaskKind.Fix => Fix(rules, files, atBase, head),
             TaskKind.Chore => Chore(rules, files),
-            _ => throw new ArgumentOutOfRangeException(nameof(evidence), evidence.Task.Kind, "Unknown task kind."),
+            _ => throw new ArgumentOutOfRangeException(nameof(evidence), evidence.Spec.Kind, "Unknown task kind."),
         };
     }
 

@@ -13,7 +13,7 @@ public sealed class Run
     {
         Id = id;
         Kind = kind;
-        Task = task;
+        Spec = task;
         Repository = repository;
         BaseBranch = baseBranch;
         Branch = AgentBranch.For(task.Id);
@@ -24,7 +24,7 @@ public sealed class Run
 
     public RunKind Kind { get; }
 
-    public TaskSpec Task { get; }
+    public TaskSpec Spec { get; }
 
     public RepositoryId Repository { get; }
 
@@ -44,7 +44,7 @@ public sealed class Run
 
     public IReadOnlyList<string> Errors => _errors;
 
-    public RunIdentity Identity => new(Id, Task.Id, Repository, BaseBranch, Workspace?.BaseCommit, Kind);
+    public RunIdentity Identity => new(Id, Spec.Id, Repository, BaseBranch, Workspace?.BaseCommit, Kind);
 
     public static Run Start(
         RunKind kind, TaskSpec task, RepositoryId repository, BranchName baseBranch, DateTimeOffset startedAt, int sequence = 1) =>

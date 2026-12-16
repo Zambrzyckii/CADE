@@ -17,7 +17,7 @@ public sealed class RunReviewerStep(AgentRunner agents, IOptions<ReviewOptions> 
                 run.Id,
                 prepared.Prompt,
                 null,
-                prepared.HarnessLocation,
+                prepared.Harness,
                 prepared.Secrets,
                 prepared.Image.Reference,
                 review.Value.ToProfile(),

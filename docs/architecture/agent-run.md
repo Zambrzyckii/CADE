@@ -301,7 +301,7 @@ so the prompt takes that text and the fix run never reads the handoff store. `Fi
 | Step | What it does for a fix run |
 |---|---|
 | `RunPreparation` | Renders `fix.md` with a `FixPrompt`, which adds `{{failure}}` and `{{handoff}}` to the task values |
-| `CreateWorkspaceStep` | Passes `WorkspaceStart(fix.Head, fix.Commit)` in the `WorkspaceRequest`. The store clones the new workspace from the orchestrator git directory of the head run, at its agent branch, and checks that it is at the head commit |
+| `CreateWorkspaceStep` | Passes `WorkspaceStart(fix.Source, fix.Commit)` in the `WorkspaceRequest`. The store clones the new workspace from the orchestrator git directory of the head run, at its agent branch, and checks that it is at the head commit |
 | `RunAgentStep` | Runs the agent with the agent profile, a new handoff folder and the sidecars of the project, as for an implement run |
 | `CommitChangesStep` | Commits what the agent changed. The parent of the new commit is the head commit, because the workspace starts there |
 | `ScanCommitStep` | Scans the commit for secrets, as for an implement run |
@@ -415,7 +415,7 @@ from `ReviewOptions.ToProfile` and passes no workspace, no handoff and no sideca
 
 `RunAgentStep` calls the `AgentRunner` that `AddCadeApplication` registers. `AddCadeApplication` binds `AgentOptions` to
 `Cade:Agent`, `ReviewOptions` to `Cade:Review` and `SandboxOptions` to `Cade:Sandbox`, and validates all three when the host starts. The runs root of the output store is `StorageLayout.Runs`, the harness is the
-`HarnessLocation` of the `PreparedRun` and the secrets are the set that `ISecretStore.Load` returned.
+`Harness` of the `PreparedRun` and the secrets are the set that `ISecretStore.Load` returned.
 
 ## Failure modes
 

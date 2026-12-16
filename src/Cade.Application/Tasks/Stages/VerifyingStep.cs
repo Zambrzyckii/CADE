@@ -18,7 +18,7 @@ public sealed class VerifyingStep(
     // or used. The fallback is one line without '|', which keeps a summary valid for the PR body and a task reason.
     public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
-        var head = attempt.Head ?? throw new InvalidOperationException("The attempt has no run to verify.");
+        var head = attempt.LatestRun ?? throw new InvalidOperationException("The attempt has no run to verify.");
         var workspace = head.Workspace ?? throw new InvalidOperationException("The head run kept no workspace to verify.");
         var commit = head.Commit ?? throw new InvalidOperationException("The head run made no commit to verify.");
         var (task, repository) = (attempt.Task.Spec, attempt.Task.Repository);

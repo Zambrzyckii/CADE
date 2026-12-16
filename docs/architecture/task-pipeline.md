@@ -380,7 +380,7 @@ because the push action reads it.
 | with a fix run that committed but whose record could not be saved | the fix workspace deleted by its finalizer | the fix's released by `FixingStep`, the head's by the pipeline |
 
 `RunFinalizer` calls `IWorkspaceStore.Release` unless the outcome `KeepsGitDirectory`, which only `Committed` does. The
-pipeline releases the git directory of `Attempt.Head` in a `finally` block when the head is a committed run with a
+pipeline releases the git directory of `Attempt.LatestRun` in a `finally` block when the head is a committed run with a
 workspace and the state is not `delivering`. `FixingStep` releases the git directory of the superseded head only after
 the fix run committed. It also releases the git directory of a fix run that committed but whose record could not be saved,
 because that run never joins `Fixes`. A failed release is logged and changes nothing else.

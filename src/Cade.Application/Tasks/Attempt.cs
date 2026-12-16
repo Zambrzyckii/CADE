@@ -20,7 +20,7 @@ public sealed class Attempt(Claim claim)
 
     public List<RunReport> Fixes { get; } = [];
 
-    public RunReport? Head => Fixes.Count > 0 ? Fixes[^1] : Implement;
+    public RunReport? LatestRun => Fixes.Count > 0 ? Fixes[^1] : Implement;
 
     // Set only while the pull request is open. A pull request that was closed and is started afresh after /retry is a plain attempt.
     public ContinuedPullRequest? Continues => Task.PullRequest is { State: PullRequestStatus.Open } open ? open : null;

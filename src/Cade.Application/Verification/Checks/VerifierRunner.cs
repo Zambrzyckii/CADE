@@ -20,8 +20,8 @@ public sealed class VerifierRunner(
 
     public async Task<VerifierRun> RunAsync(VerifierRunRequest request, CancellationToken ct)
     {
-        var run = RunId.ForVerifier(request.Task.Id, clock.GetUtcNow(), request.Sequence);
-        var checkout = await workspaces.CheckOutAsync(request.Head, request.Commit, run, ct);
+        var run = RunId.ForVerifier(request.Spec.Id, clock.GetUtcNow(), request.Sequence);
+        var checkout = await workspaces.CheckOutAsync(request.Source, request.Commit, run, ct);
         try
         {
             await using var environment = await environments.OpenAsync(run, request.Sidecars, ct);

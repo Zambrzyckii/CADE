@@ -5,8 +5,8 @@ using Cade.Domain.Workspaces;
 namespace Cade.Application.Verification.Checks;
 
 public sealed record VerifierRunRequest(
-    TaskSpec Task,
-    Workspace Head,
+    TaskSpec Spec,
+    Workspace Source,
     CommitId Commit,
     ProjectVerification Project,
     IReadOnlyList<SidecarDefinition> Sidecars,

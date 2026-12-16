@@ -12,7 +12,7 @@ public static class DeliveryActions
     public static IReadOnlyList<NewOutboxAction> For(Attempt attempt)
     {
         var implement = attempt.Implement ?? throw Missing("run report");
-        var head = attempt.Head ?? throw Missing("run report");
+        var head = attempt.LatestRun ?? throw Missing("run report");
         var workspace = head.Workspace ?? throw Missing("workspace");
         var commit = head.Commit ?? throw Missing("commit");
         var record = implement.Record;

@@ -65,15 +65,15 @@ the run id, and a line break there would end up in a git refspec and in a path.
 `IHarness.ReadVersion()` returns a `HarnessVersion`. It holds two `TreeVersion` values, each with a `Sha` and a
 `WorkingTreeState` of `Clean` or `Dirty`. `GitHarness` implements the port. It finds the git repository that contains
 the harness folder with `Repository.Discover`. `RunPreparation` reads the value, `ProvenanceFactory` puts it into
-`RunProvenance.Harness`, and `FileRunRecordStore` writes it into four fields of `record.json`, where `Dirty` becomes
+`RunProvenance.HarnessVersion`, and `FileRunRecordStore` writes it into four fields of `record.json`, where `Dirty` becomes
 `true`.
 
 | Record field | Value |
 |---|---|
-| `RepoCommit` | `Repository.Sha`, the sha of `HEAD` |
-| `RepoDirty` | `Repository.State`, whether the repository has uncommitted changes. Untracked files count |
-| `HarnessTree` | `Harness.Sha`, the sha of the tree of the harness folder at `HEAD`, the same value as `git rev-parse HEAD:harness` |
-| `HarnessDirty` | `Harness.State`, whether there are uncommitted changes under the harness folder only |
+| `RepoCommit` | `RepositoryTree.Sha`, the sha of `HEAD` |
+| `RepoDirty` | `RepositoryTree.State`, whether the repository has uncommitted changes. Untracked files count |
+| `HarnessTree` | `HarnessTree.Sha`, the sha of the tree of the harness folder at `HEAD`, the same value as `git rev-parse HEAD:harness` |
+| `HarnessDirty` | `HarnessTree.State`, whether there are uncommitted changes under the harness folder only |
 
 `GitHarness.ReadVersion` throws `InvalidInputException` when the folder is not inside a repository, when the
 repository has no commit, or when the folder is not committed at `HEAD`. The texts are in
@@ -140,10 +140,10 @@ Four changes of `record.json` need a reader of the file to change.
 | `Repo` | `Identity.Repository` | The target repository as `<owner>/<name>` |
 | `BaseBranch` | `Identity.BaseBranch` | The branch the workspace was cloned from |
 | `BaseCommit` | `Identity.BaseCommit` | The commit of that branch the run started from, or an empty string when there is none |
-| `RepoCommit` | `Provenance.Harness.Repository.Sha` | The commit of the CADE repository |
-| `RepoDirty` | `Provenance.Harness.Repository.State` | Whether the CADE repository had uncommitted changes |
-| `HarnessTree` | `Provenance.Harness.Harness.Sha` | The tree hash of `harness/` |
-| `HarnessDirty` | `Provenance.Harness.Harness.State` | Whether `harness/` had uncommitted changes |
+| `RepoCommit` | `Provenance.HarnessVersion.RepositoryTree.Sha` | The commit of the CADE repository |
+| `RepoDirty` | `Provenance.HarnessVersion.RepositoryTree.State` | Whether the CADE repository had uncommitted changes |
+| `HarnessTree` | `Provenance.HarnessVersion.HarnessTree.Sha` | The tree hash of `harness/` |
+| `HarnessDirty` | `Provenance.HarnessVersion.HarnessTree.State` | Whether `harness/` had uncommitted changes |
 | `ClaudeVersion` | `Provenance.Agent.Version` | The Claude Code version |
 | `Model` | `Provenance.Model` | The model name |
 | `ImageId` | `Provenance.ImageId` | The id of the sandbox image |
@@ -311,8 +311,8 @@ has the header `| Field | Value |` and these rows.
 | Kind | the kind of the task in lower case, such as `chore` |
 | Run | `identity.Run` |
 | Base commit | `identity.BaseCommit`, or an empty text when it is `null`. `DeliveryActions` passes `Attempt.BaseCommit`. For a plain task, also after ladder fix rounds, that is the base commit of the implement run, the same value as `identity.BaseCommit`. For a continuation it is the merge base of the branch and the base branch, not the branch tip the continuation run started at |
-| CADE commit | `provenance.Harness.Repository.Sha`, followed by ` (dirty)` when its state is `Dirty` |
-| Harness tree | `provenance.Harness.Harness.Sha`, followed by ` (dirty)` when its state is `Dirty` |
+| CADE commit | `provenance.HarnessVersion.RepositoryTree.Sha`, followed by ` (dirty)` when its state is `Dirty` |
+| Harness tree | `provenance.HarnessVersion.HarnessTree.Sha`, followed by ` (dirty)` when its state is `Dirty` |
 | Claude Code | `provenance.Agent.Version` |
 | Model | `provenance.Model` |
 | Image | `provenance.ImageId` |
@@ -383,9 +383,9 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Missing_heading_is_named` | a task without `## Goal` or without `## Acceptance criteria` is refused with the heading in the message |
 | `Missing_kind_is_rejected` | a task without `## Kind` is refused with the heading in the message |
 | `Message_starts_with_the_source` | the message of `TaskSpec.Parse` begins with the source it was given |
-| `Harness_tree_matches_the_folder_tree_at_HEAD` | `Harness.Sha` equals `git rev-parse HEAD:harness`, `Repository.Sha` equals `HEAD` and both states are `Clean` |
-| `Harness_tree_is_unchanged_by_commits_outside_the_harness` | a commit outside `harness/` changes `Repository.Sha` and not `Harness.Sha` |
-| `Dirty_flags_follow_uncommitted_changes` | an untracked file outside the harness makes only `Repository.State` `Dirty`, a change inside makes both `Dirty` |
+| `Harness_tree_matches_the_folder_tree_at_HEAD` | `HarnessTree.Sha` equals `git rev-parse HEAD:harness`, `RepositoryTree.Sha` equals `HEAD` and both states are `Clean` |
+| `Harness_tree_is_unchanged_by_commits_outside_the_harness` | a commit outside `harness/` changes `RepositoryTree.Sha` and not `HarnessTree.Sha` |
+| `Dirty_flags_follow_uncommitted_changes` | an untracked file outside the harness makes only `RepositoryTree.State` `Dirty`, a change inside makes both `Dirty` |
 | `Run_id_is_task_id_and_utc_timestamp` | the time `2026-12-10T10:09:10+02:00` gives `t1-20261210080910`, so the time is converted to UTC |
 | `Implement_run_id_keeps_its_format` | an implement run id has no suffix and sequence 2 throws `ArgumentOutOfRangeException` |
 | `Review_and_fix_run_ids_carry_kind_and_sequence` | the ids end in `-review-1` and `-fix-2`, and a sequence below 1 throws |

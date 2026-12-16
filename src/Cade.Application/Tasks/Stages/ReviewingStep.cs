@@ -20,7 +20,7 @@ public sealed class ReviewingStep(
 
     public async Task<TaskStepResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
-        var head = attempt.Head ?? throw new InvalidOperationException("The attempt has no run to review.");
+        var head = attempt.LatestRun ?? throw new InvalidOperationException("The attempt has no run to review.");
         var commit = head.Commit ?? throw new InvalidOperationException("The head run made no commit to review.");
         var changes = attempt.Changes ?? throw new InvalidOperationException("The attempt has no verified change set to review.");
         var task = attempt.Task;

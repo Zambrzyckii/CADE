@@ -1,3 +1,3 @@
 namespace Cade.Domain.Harness;
 
-public sealed record HarnessVersion(TreeVersion Repository, TreeVersion Harness);
+public sealed record HarnessVersion(TreeVersion RepositoryTree, TreeVersion HarnessTree);

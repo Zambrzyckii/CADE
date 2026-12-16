@@ -107,7 +107,7 @@ internal static class SampleRun
     public static PreparedRun Prepared(string image = TestImages.Sandbox) => new(
         new SecretSet([]),
         "Sample prompt.",
-        Provenance().Harness,
+        Provenance().HarnessVersion,
         new HarnessLocation("/tmp/cade-sample-harness"),
         new SandboxImage(ImageReference.Parse(image), "sha256:abc"),
         new CommitAuthor("Owner", "owner@example.invalid"),
