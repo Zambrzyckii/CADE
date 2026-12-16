@@ -62,7 +62,7 @@ public sealed class RunningStage(
 
         return new RunRequest(RunKind.Fix, task.Spec, task.Repository, task.BaseBranch)
         {
-            Continue = new ContinueInput(continued.LastPushed, FixBrief.ForOwnerRequest(continued.Request)),
+            Continue = new ContinueInput(continued.LastPushed, FixBriefs.ForOwnerRequest(continued.Request)),
         };
     }
 

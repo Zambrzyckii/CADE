@@ -161,19 +161,19 @@ wins.
 | no rung `Failed` | `reviewing` | none |
 | the `Size limit` rung failed and a size round was used | `needs_human` | `change is over the size limit after a fix round, split the task: <size summary>` |
 | `FixRounds` is 2 or more | `needs_human` | `verification failed after 2 fix rounds: <first failed rung>: <its summary>` |
-| otherwise | `fixing` | none, the brief is `FixBrief.For(report)` |
+| otherwise | `fixing` | none, the brief is `FixBriefs.For(report)` |
 
 A rung that is only `Recorded`, such as the integrity rung, does not fail the report. `AfterReview` sends an approval to
 `gated`. A request for changes goes to `needs_human` with `reviewer requested changes after 2 fix rounds: <first reason>`
-when `FixRounds` is 2 or more, and to `fixing` with `FixBrief.For(verdict)` otherwise. A reason in a task reason has its
+when `FixRounds` is 2 or more, and to `fixing` with `FixBriefs.For(verdict)` otherwise. A reason in a task reason has its
 line breaks replaced by spaces and is cut to 200 characters.
 
-`FixBrief` in the same folder builds the text of the fix run. For a report it writes `## <rung>`, a blank line, the
+`FixBriefs` in the same folder builds the text of the fix run. For a report it writes `## <rung>`, a blank line, the
 summary of the rung and, when the details differ from the summary, a blank line and the details, for every failed rung
 in ladder order, with a blank line between rungs. The summary leads because a check that failed inside `cade-check`
 has no output, so its summary and exit code are all the fix run can read. For a verdict it writes `## Review`, the line
 `The reviewer asked for these changes.` and one `- <reason>` line for each reason. Both forms go through
-`WholeLines.Within` with `FixBrief.MaxBytes` of 24 KiB and end with `[brief truncated]` when they were cut.
+`WholeLines.Within` with `FixBriefs.MaxBytes` of 24 KiB and end with `[brief truncated]` when they were cut.
 
 `LadderNotes.For(attempt)` writes one note for each rung of `Verification`, then `Review` and then `Fix rounds`. The review
 note is `approved, merge as is` or `approved, needs the owner`, followed by `, <n> non-blocking findings` when the
@@ -307,7 +307,7 @@ clock, regardless of which event the worker saw first. A later answer or `/fix` 
 question of the fresh attempt continues that attempt. A retry before the close, or none, leaves the task in `needs_human`.
 
 A continuation runs `RunService` with a `RunKind.Fix` request, sequence 1, that holds a `ContinueInput` with the last pushed
-commit and `FixBrief.ForOwnerRequest` of the owner's text. The run id ends in `-fix-1`. The report is kept as the implement
+commit and `FixBriefs.ForOwnerRequest` of the owner's text. The run id ends in `-fix-1`. The report is kept as the implement
 report of the attempt, so the question path, `ImplementTransitions` and the delivery read it as they read any implement run.
 When the run committed and the step moves on to `verifying`, `RunningStage` sets `Attempt.PullRequestBase` to
 `IWorkspaceGit.MergeBase` of the workspace and the base branch.
@@ -526,5 +526,5 @@ shuts down or when the keeper finds the lease lost.
 | `Note_with_a_pipe_cannot_break_the_table` | a `\|` and a line break in a trusted note give one row of the table |
 | `Plain_step_note_renders_quoted` | a note built with the constructor shows its result as a code span, see [Run records](run-records.md#tests) for the other cases of `PullRequestBodyTests` |
 | `FixPolicyTests` | the seven rows of the verification policy, the approval, the request for changes with and without rounds left, and the one line reason |
-| `FixBriefTests` | the failed rungs in order, the reasons of the reviewer, the quoted owner request with an empty one, the cut at the limit and the two largest prompts below the argument limit |
+| `FixBriefsTests` | the failed rungs in order, the reasons of the reviewer, the quoted owner request with an empty one, the cut at the limit and the two largest prompts below the argument limit |
 | `LadderNotesTests` | the notes in order, the count of findings and the names of the fix runs |

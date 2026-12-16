@@ -95,7 +95,7 @@ public sealed class IssuePoller(
 
             try
             {
-                if (await IngestAsync(repository, baseBranch, issue, ct))
+                if (await EnqueueIssueAsync(repository, baseBranch, issue, ct))
                 {
                     enqueued++;
                 }
@@ -274,7 +274,7 @@ public sealed class IssuePoller(
     private async Task<bool> HandleCommentAsync(
         RepositoryId repository, IssueTask task, int number, IssueCommentSnapshot comment, SecretSet loaded, CancellationToken ct)
     {
-        switch (CommentCommand.Parse(comment.Body))
+        switch (OwnerComment.Parse(comment.Body))
         {
             case PlainComment { Text.Length: > 0 } plain when task.State == TaskState.AwaitingAnswer:
                 var evidence = await ReadEvidenceAsync(repository, task, loaded, ct);
@@ -284,25 +284,25 @@ public sealed class IssuePoller(
                     CommandReplies.AnswerTaken, ct);
             case PlainComment:
                 return false;
-            case RetryCommand retry when task.State == TaskState.NeedsHuman:
+            case RetryComment retry when task.State == TaskState.NeedsHuman:
                 return await ApplyAsync(
                     repository, task, number, comment, OwnerCommandKind.Retry, retry.Hint,
                     SpecAppendix.ForRetry(retry.Hint, comment.Id), CommandReplies.RetryTaken, ct);
-            case RetryCommand:
+            case RetryComment:
                 await IgnoreAsync(repository, task, number, comment, RetryWrongPlace, ct);
                 return false;
-            case FixCommand fix when task.State == TaskState.Delivered:
+            case FixComment fix when task.State == TaskState.Delivered:
                 return await ApplyAsync(
                     repository, task, number, comment, OwnerCommandKind.Fix, fix.Request,
                     SpecAppendix.ForFix(fix.Request, comment.Id), CommandReplies.FixTaken, ct);
-            case FixCommand:
+            case FixComment:
                 await IgnoreAsync(repository, task, number, comment, FixWrongPlace, ct);
                 return false;
-            case UnknownCommand unknown:
+            case UnknownComment unknown:
                 await IgnoreAsync(
                     repository, task, number, comment, $"{CommentText.InlineCode(unknown.Word)} is not a command CADE knows, it knows /retry and /fix", ct);
                 return false;
-            case InvalidCommand invalid when AnswersOrCommands(task, comment):
+            case InvalidComment invalid when AnswersOrCommands(task, comment):
                 await IgnoreAsync(repository, task, number, comment, invalid.Reason, ct);
                 return false;
             default:
@@ -373,7 +373,7 @@ public sealed class IssuePoller(
         }
     }
 
-    private async Task<bool> IngestAsync(RepositoryId repository, BranchName baseBranch, IssueSnapshot issue, CancellationToken ct)
+    private async Task<bool> EnqueueIssueAsync(RepositoryId repository, BranchName baseBranch, IssueSnapshot issue, CancellationToken ct)
     {
         var row = await queue.RecordIssueAsync(repository, issue.Number, ct);
         var project = harness.ProjectOf(repository);

@@ -28,7 +28,7 @@ public static class FixPolicy
 
         return fixRounds >= MaxRounds
             ? Stop($"verification failed after {MaxRounds} fix rounds: {first.Rung}: {first.Summary}")
-            : new FixPolicyResult(StageResult.To(TaskState.Fixing), FixBrief.For(report), sizeFailed);
+            : new FixPolicyResult(StageResult.To(TaskState.Fixing), FixBriefs.For(report), sizeFailed);
     }
 
     public static FixPolicyResult AfterReview(ReviewVerdict verdict, int fixRounds)
@@ -40,7 +40,7 @@ public static class FixPolicy
 
         return fixRounds >= MaxRounds
             ? Stop($"reviewer requested changes after {MaxRounds} fix rounds: {OneLine(verdict.Reasons[0])}")
-            : new FixPolicyResult(StageResult.To(TaskState.Fixing), FixBrief.For(verdict), false);
+            : new FixPolicyResult(StageResult.To(TaskState.Fixing), FixBriefs.For(verdict), false);
     }
 
     private static FixPolicyResult Stop(string reason) => new(StageResult.To(TaskState.NeedsHuman, reason), null, false);

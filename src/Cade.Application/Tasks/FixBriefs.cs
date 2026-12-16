@@ -5,7 +5,7 @@ using Cade.Domain.Reviews;
 
 namespace Cade.Application.Tasks;
 
-public static class FixBrief
+public static class FixBriefs
 {
     public const int MaxBytes = 24 * 1024;
 

@@ -157,7 +157,7 @@ its values must agree, see [Agent run](agent-run.md#prompt).
 finishes. `fix.md` also shows the failure and the handoff of the earlier run. The `failure` value is a failed check or the reasons of
 the reviewer, and `fix.md` tells the agent to keep the change as it is. When the earlier run wrote no handoff, the value
 is `FixPrompt.NoHandoff`. `continue.md` is the template of a fix run that continues an open pull request. It shows the
-request of the owner in the `request` value, which `FixBrief.ForOwnerRequest` builds, and says nothing of failed checks or of
+request of the owner in the `request` value, which `FixBriefs.ForOwnerRequest` builds, and says nothing of failed checks or of
 keeping the change small, because the owner may ask for more.
 
 Only `task.md` offers the question file. Its last paragraph tells the agent to write the question to

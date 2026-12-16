@@ -201,7 +201,7 @@ public sealed class RunPreparationTests
     }
 
     private static RunRequest ContinueRequest(string request) =>
-        Request(RunKind.Fix) with { Continue = new ContinueInput(Commit(), FixBrief.ForOwnerRequest(request)) };
+        Request(RunKind.Fix) with { Continue = new ContinueInput(Commit(), FixBriefs.ForOwnerRequest(request)) };
 
     [Fact]
     public async Task Continuation_renders_the_fix_prompt_with_the_owner_request()

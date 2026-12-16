@@ -280,16 +280,16 @@ for a task in a pass. A comment counts only when all of these hold.
 | The body does not contain `OutboxMarker.Prefix` | CADE's own comments carry its marker, and the owner's token wrote them, so the author check alone would let CADE read itself |
 | `CreatedAt` is after the `state_since` of the task | A comment written before the task entered its state is no answer to it, see [Why only comments after the state began](#why-only-comments-after-the-state-began) |
 
-`CommentCommand.Parse` reads the body. The first word of the trimmed body decides, and the first word ends at the first
+`OwnerComment.Parse` reads the body. The first word of the trimmed body decides, and the first word ends at the first
 white space.
 
 | Body | Result |
 |---|---|
-| Over 8 KiB in UTF-8, `CommentCommand.MaxTextBytes` | `InvalidCommand` with `the comment is over 8 KiB`. The check comes first, so it holds for plain text too, and the poller decides below whether it answers |
-| First word `/retry` | `RetryCommand` with the rest of the body, trimmed, which may be empty |
-| First word `/fix` and a rest | `FixCommand` with the rest, trimmed |
-| First word `/fix` and no rest | `InvalidCommand` with `/fix needs a description of the change` |
-| Any other first word that starts with `/`, such as `/merge` or `/retrying` | `UnknownCommand` with the word |
+| Over 8 KiB in UTF-8, `OwnerComment.MaxTextBytes` | `InvalidComment` with `the comment is over 8 KiB`. The check comes first, so it holds for plain text too, and the poller decides below whether it answers |
+| First word `/retry` | `RetryComment` with the rest of the body, trimmed, which may be empty |
+| First word `/fix` and a rest | `FixComment` with the rest, trimmed |
+| First word `/fix` and no rest | `InvalidComment` with `/fix needs a description of the change` |
+| Any other first word that starts with `/`, such as `/merge` or `/retrying` | `UnknownComment` with the word |
 | Anything else | `PlainComment` with the trimmed body |
 
 The words are matched exactly, so `/Retry` is unknown and `retry please` is plain text. A plain comment is never a
@@ -366,8 +366,8 @@ fixed by the comment, so later passes add nothing and each comment is answered o
 | Reason | When |
 |---|---|
 | `the task is now <state>` | `ApplyCommandAsync` returned `NotApplicable`, because the task moved on or began another attempt after the pass read it. The state is the name that the database uses, for example `needs_human` |
-| `<word> is not a command CADE knows, it knows /retry and /fix` | `UnknownCommand` |
-| the reason of the `InvalidCommand` | `/fix` without text, or a comment over 8 KiB that starts with `/` or that arrives in `awaiting_answer` |
+| `<word> is not a command CADE knows, it knows /retry and /fix` | `UnknownComment` |
+| the reason of the `InvalidComment` | `/fix` without text, or a comment over 8 KiB that starts with `/` or that arrives in `awaiting_answer` |
 | `/retry works on the issue of a task that needs you` | `/retry` on a pull request, or on the issue of a task that waits for an answer. The reply comes only where CADE listens for that state, which is the issue of a task in `awaiting_answer` or `needs_human` and the pull request of a `delivered` task whose pull request is open. A `/retry` on any other pull request gets no reply |
 | `/fix works on CADE's pull request while it is open` | `/fix` on an issue. The reply comes only where CADE listens, so a `/fix` on the issue of a task in any other state gets no reply |
 
@@ -509,7 +509,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 ## Tests
 
 `IssuePollerTests` needs `cade-postgres` and carries the Postgres trait. `ReadinessCommentTests`, `QuestionCommentTests`, `FailureCommentTests`,
-`CommentCommandTests`, `SpecAppendixTests` and `IntakeOptionsTests` need nothing. `IssuePollerTests` runs the poller on the
+`OwnerCommentTests`, `SpecAppendixTests` and `IntakeOptionsTests` need nothing. `IssuePollerTests` runs the poller on the
 services of `PipelineFixture`, with a `FakeRepositoryHost`. The fake returns every comment of an issue whatever the `since`
 of the request, as a host that filters on update time returns an old comment that was edited, so the poller's own check
 of the creation time is what the tests exercise. [Testing](testing.md) says how to run them.
@@ -570,7 +570,7 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `Command_on_a_task_that_moved_on_gets_a_reply_with_its_state`, `Command_on_a_task_that_started_another_attempt_is_not_applied` | a `NotApplicable` result gets the reply `the task is now <state>` and records nothing |
 | `Task_that_does_not_listen_costs_no_comment_request`, `Delivered_task_with_a_finished_pull_request_is_not_listened_to` | no comment list for `queued`, `awaiting_decision`, `delivering`, `closed` and for a delivered task whose pull request is merged or closed |
 | `Failing_comment_list_does_not_stop_the_next_task` | a failing list for one task still lets the next task apply its answer |
-| `Retry_takes_the_rest_as_its_hint`, `Fix_needs_a_request`, `Unknown_slash_word_is_unknown`, `Plain_text_is_plain`, `Similar_word_is_not_a_command`, `Text_over_8_KiB_is_invalid` | the grammar of `CommentCommand.Parse`, including the byte limit at its edge |
+| `Retry_takes_the_rest_as_its_hint`, `Fix_needs_a_request`, `Unknown_slash_word_is_unknown`, `Plain_text_is_plain`, `Similar_word_is_not_a_command`, `Text_over_8_KiB_is_invalid` | the grammar of `OwnerComment.Parse`, including the byte limit at its edge |
 | `Answer_quotes_question_and_answer`, `Empty_retry_hint_adds_nothing`, `Headings_name_the_comment` | the text of each `SpecAppendix` part |
 | `Quoted_heading_cannot_open_a_section`, `Retry_and_fix_text_cannot_open_a_section_either`, `Text_without_a_trailing_newline_still_starts_a_new_line` | text with `## Kind` or `### Depends on` lines leaves the parsed kind and dependencies of the spec unchanged, and each part starts on its own line |
 | `Comment_lists_every_problem_inside_a_fence` | the text of `ReadinessComment.For` |

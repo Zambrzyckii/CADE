@@ -308,7 +308,7 @@ so the prompt takes that text and the fix run never reads the handoff store. `Fi
 | `FinishCommittedStep` | Ends the run with `Committed` |
 
 A fix run can also continue an open pull request. `RunRequest.Continue` is a `ContinueInput` with the commit CADE pushed last and
-the brief, which is `FixBrief.ForOwnerRequest` of the owner's `/fix` text. A request may hold `Fix` or `Continue` but never both,
+the brief, which is `FixBriefs.ForOwnerRequest` of the owner's `/fix` text. A request may hold `Fix` or `Continue` but never both,
 and `Continue` is allowed only on a `Fix` request. `RunPreparation` throws `InvalidOperationException` for both mistakes before
 any container starts. `RunningStage` sends this request with sequence 1, so the run id ends in `-fix-1`. A ladder fix round of
 the same attempt then has sequence 2 or 3, see [Task pipeline](task-pipeline.md#continuing-a-pull-request).

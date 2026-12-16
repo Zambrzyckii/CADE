@@ -11,7 +11,7 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Application;
 
-public sealed class FixBriefTests
+public sealed class FixBriefsTests
 {
     private const string Marker = "[brief truncated]";
 
@@ -28,7 +28,7 @@ public sealed class FixBriefTests
                 new RungResult("Architecture", RungStatus.Passed, "passed: layers", null, []),
             ]);
 
-        var brief = FixBrief.For(report);
+        var brief = FixBriefs.For(report);
 
         Assert.Equal(
             "## Verification\n\nfailed: ok (exit 1), lint (exit 2)\n\n### ok\nerror CS0103\n\n### lint\n\n\n"
@@ -43,7 +43,7 @@ public sealed class FixBriefTests
         var verdict = ReviewVerdict.Create(
             ReviewApproval.RequestChanges, ["Add the missing test for the empty list", "Rename Foo"], MergeRecommendation.NeedsOwner, []);
 
-        var brief = FixBrief.For(verdict);
+        var brief = FixBriefs.For(verdict);
 
         Assert.Equal(
             "## Review\n\nThe reviewer asked for these changes.\n\n- Add the missing test for the empty list\n- Rename Foo", brief);
@@ -52,7 +52,7 @@ public sealed class FixBriefTests
     [Fact]
     public void Owner_request_is_quoted()
     {
-        var brief = FixBrief.ForOwnerRequest("Rename the helper.\r\n\r\nKeep the tests.\n");
+        var brief = FixBriefs.ForOwnerRequest("Rename the helper.\r\n\r\nKeep the tests.\n");
 
         Assert.Equal(
             "## Owner request\n\nThe owner reviewed the open pull request and asked for these changes.\n\n"
@@ -67,16 +67,16 @@ public sealed class FixBriefTests
     {
         Assert.Equal(
             "## Owner request\n\nThe owner asked for a new attempt on the open pull request. Finish the task from the branch as it is.",
-            FixBrief.ForOwnerRequest(request));
+            FixBriefs.ForOwnerRequest(request));
     }
 
     [Fact]
     public void Owner_request_is_cut_at_the_limit()
     {
-        var brief = FixBrief.ForOwnerRequest(string.Join('\n', Enumerable.Repeat(new string('r', 99), 1000)));
+        var brief = FixBriefs.ForOwnerRequest(string.Join('\n', Enumerable.Repeat(new string('r', 99), 1000)));
 
         Assert.EndsWith("\n" + Marker, brief);
-        Assert.True(Encoding.UTF8.GetByteCount(brief[..^(Marker.Length + 1)]) <= FixBrief.MaxBytes);
+        Assert.True(Encoding.UTF8.GetByteCount(brief[..^(Marker.Length + 1)]) <= FixBriefs.MaxBytes);
     }
 
     [Fact]
@@ -88,12 +88,12 @@ public sealed class FixBriefTests
         var reasons = Enumerable.Range(0, ReviewVerdict.MaxItems).Select(i => new string((char)('a' + (i % 26)), ReviewVerdict.MaxTextLength));
         var verdict = ReviewVerdict.Create(ReviewApproval.RequestChanges, [.. reasons], MergeRecommendation.NeedsOwner, []);
 
-        var briefs = new[] { FixBrief.For(report), FixBrief.For(verdict) };
+        var briefs = new[] { FixBriefs.For(report), FixBriefs.For(verdict) };
 
         foreach (var brief in briefs)
         {
             Assert.EndsWith("\n" + Marker, brief);
-            Assert.True(Encoding.UTF8.GetByteCount(brief[..^(Marker.Length + 1)]) <= FixBrief.MaxBytes);
+            Assert.True(Encoding.UTF8.GetByteCount(brief[..^(Marker.Length + 1)]) <= FixBriefs.MaxBytes);
         }
 
         Assert.StartsWith("## Verification\n\nfailed: ok (exit 1)\n\nerror line 0\n", briefs[0]);
@@ -113,9 +113,9 @@ public sealed class FixBriefTests
         var instructions = new ProjectInstructions(File.ReadAllText(Path.Combine(harness, "projects", "claushh", "CLAUDE.md")));
         var review = new PromptTemplate(File.ReadAllText(Path.Combine(harness, "prompts", "review.md")));
         var fix = new PromptTemplate(File.ReadAllText(Path.Combine(harness, "prompts", "fix.md")));
-        var brief = FixBrief.For(new VerificationReport(
+        var brief = FixBriefs.For(new VerificationReport(
             null,
-            [new RungResult("Verification", RungStatus.Failed, "failed: ok (exit 1)", WholeFile("brief", FixBrief.MaxBytes * 2), [])]));
+            [new RungResult("Verification", RungStatus.Failed, "failed: ok (exit 1)", WholeFile("brief", FixBriefs.MaxBytes * 2), [])]));
 
         var reviewPrompt = review.Render(new ReviewPrompt(task, skill, diff, handoff));
         var fixPrompt = fix.Render(new FixPrompt(

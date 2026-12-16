@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Cade.Application.Intake;
 
-public abstract record CommentCommand
+public abstract record OwnerComment
 {
     public const int MaxTextBytes = 8 * 1024;
 
@@ -12,11 +12,11 @@ public abstract record CommentCommand
     // The first word of the trimmed body decides. "/retry" is Retry with the rest of the body, trimmed, possibly empty.
     // "/fix" is Fix with the rest, or Invalid when the rest is empty. Any other first word that starts with '/' is Unknown.
     // Anything else is Plain with the trimmed body. A body over MaxTextBytes in UTF-8 is Invalid.
-    public static CommentCommand Parse(string body)
+    public static OwnerComment Parse(string body)
     {
         if (Encoding.UTF8.GetByteCount(body) > MaxTextBytes)
         {
-            return new InvalidCommand("the comment is over 8 KiB");
+            return new InvalidComment("the comment is over 8 KiB");
         }
 
         var trimmed = body.Trim();
@@ -31,10 +31,10 @@ public abstract record CommentCommand
 
         return word switch
         {
-            RetryWord => new RetryCommand(rest),
-            FixWord when rest.Length == 0 => new InvalidCommand("/fix needs a description of the change"),
-            FixWord => new FixCommand(rest),
-            _ when word.StartsWith('/') => new UnknownCommand(word),
+            RetryWord => new RetryComment(rest),
+            FixWord when rest.Length == 0 => new InvalidComment("/fix needs a description of the change"),
+            FixWord => new FixComment(rest),
+            _ when word.StartsWith('/') => new UnknownComment(word),
             _ => new PlainComment(trimmed),
         };
     }
