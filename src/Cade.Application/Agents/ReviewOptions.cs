@@ -1,6 +1,4 @@
-using Cade.Application.Agents;
-
-namespace Cade.Application.Reviews;
+namespace Cade.Application.Agents;
 
 public sealed class ReviewOptions
 {
