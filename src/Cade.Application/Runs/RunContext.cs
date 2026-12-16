@@ -11,7 +11,7 @@ public sealed record RunContext(Run Run, PreparedRun Prepared, RunRequest Reques
 
     public Workspace Workspace => Run.Workspace ?? throw Missing("workspace");
 
-    public AgentTelemetry Agent => Run.Agent ?? throw Missing("agent result");
+    public AgentTelemetry Agent => Run.Telemetry ?? throw Missing("agent result");
 
     private static InvalidOperationException Missing(string fact) =>
         new($"The run has no {fact} yet. An earlier step must record it.");

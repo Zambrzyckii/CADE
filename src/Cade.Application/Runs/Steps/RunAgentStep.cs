@@ -24,7 +24,7 @@ public sealed class RunAgentStep(AgentRunner agents, IHandoffStore handoffs, IOp
                 prepared.Sidecars,
                 handoffs.Create(run.Id)),
             ct);
-        run.RecordAgent(agent);
+        run.RecordTelemetry(agent);
 
         if (agent.Termination == Termination.TimedOut)
         {

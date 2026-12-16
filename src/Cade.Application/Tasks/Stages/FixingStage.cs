@@ -57,7 +57,7 @@ public sealed class FixingStage(RunService runs, IHandoffStore handoffs, IWorksp
     {
         try
         {
-            workspaces.Release(workspace);
+            workspaces.DeleteGitDirectory(workspace);
         }
         catch (Exception exception)
         {

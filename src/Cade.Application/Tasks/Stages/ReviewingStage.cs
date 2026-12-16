@@ -56,7 +56,7 @@ public sealed class ReviewingStage(
             return failure;
         }
 
-        var verdict = Redact(report.Record.Agent?.Verdict
+        var verdict = Redact(report.Record.Telemetry?.Verdict
             ?? throw new InvalidOperationException($"The review run {report.Record.Identity.Run} finished without a verdict."));
         await results.SaveVerdictAsync(report.Record.Identity.Run, commit, verdict, ct);
 

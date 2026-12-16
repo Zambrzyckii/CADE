@@ -25,7 +25,7 @@ public sealed class RunReviewerStep(AgentRunner agents, IOptions<ReviewOptions> 
                 [],
                 null),
             ct);
-        run.RecordAgent(agent);
+        run.RecordTelemetry(agent);
 
         if (agent.Termination == Termination.TimedOut)
         {

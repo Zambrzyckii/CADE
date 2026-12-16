@@ -68,7 +68,7 @@ public sealed class OutboxDispatcher(
     {
         try
         {
-            workspaces.Release(workspace);
+            workspaces.DeleteGitDirectory(workspace);
         }
         catch (Exception exception)
         {

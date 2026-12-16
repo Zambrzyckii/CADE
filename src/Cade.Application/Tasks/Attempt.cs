@@ -61,5 +61,5 @@ public sealed class Attempt(Claim claim)
 
     public List<StageNote> Notes { get; } = [];
 
-    public bool AgentStarted => Implement?.Record.Agent is not null;
+    public bool AgentStarted => Implement?.Record.Telemetry is not null;
 }

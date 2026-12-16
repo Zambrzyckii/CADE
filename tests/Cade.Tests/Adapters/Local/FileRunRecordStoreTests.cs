@@ -99,7 +99,7 @@ public sealed class FileRunRecordStoreTests : IDisposable
         var record = SampleRun.Record(RunOutcome.OrchestratorError, "failed") with
         {
             Identity = SampleRun.Identity() with { BaseCommit = null },
-            Agent = null
+            Telemetry = null
         };
 
         using var json = await SaveAndRead(record);

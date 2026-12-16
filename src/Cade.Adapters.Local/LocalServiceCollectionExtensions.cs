@@ -44,7 +44,7 @@ public static class LocalServiceCollectionExtensions
         }
 
         services.AddSingleton<IWorkspaceStore, GitWorkspaceStore>();
-        services.AddSingleton<IWorkspaceGit, GitWorkspaceGit>();
+        services.AddSingleton<IWorkspaceGit, LibGit2WorkspaceGit>();
         services.AddSingleton<IPackageLockReader, NpmPackageLockReader>();
         return services;
     }

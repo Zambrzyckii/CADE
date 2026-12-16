@@ -32,13 +32,13 @@ public sealed class WorkspaceGitTrustTests : IDisposable
     private readonly TempDir _data = new();
     private readonly TempDir _elsewhere = new();
     private readonly StorageLayout _layout;
-    private readonly GitWorkspaceGit _git;
+    private readonly LibGit2WorkspaceGit _git;
     private readonly Workspace _workspace;
 
     public WorkspaceGitTrustTests()
     {
         _layout = TestStorage.Under(_data.Path);
-        _git = new GitWorkspaceGit(_layout);
+        _git = new LibGit2WorkspaceGit(_layout);
         _workspace = TestStorage.CreateWorkspace(_data.Path, _source.Path);
     }
 

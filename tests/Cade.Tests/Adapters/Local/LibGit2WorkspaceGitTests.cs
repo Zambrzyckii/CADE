@@ -12,7 +12,7 @@ using LibGit2Sharp;
 
 namespace Cade.Tests.Adapters.Local;
 
-public sealed class GitWorkspaceGitTests : IDisposable
+public sealed class LibGit2WorkspaceGitTests : IDisposable
 {
     private static readonly CommitAuthor Author = new("Owner", "owner@example.invalid");
 
@@ -31,14 +31,14 @@ public sealed class GitWorkspaceGitTests : IDisposable
     private readonly TempRepo _source = TempRepo.Create();
     private readonly TempDir _data = new();
     private readonly StorageLayout _layout;
-    private readonly GitWorkspaceGit _git;
+    private readonly LibGit2WorkspaceGit _git;
     private readonly Workspace _workspace;
 
-    public GitWorkspaceGitTests()
+    public LibGit2WorkspaceGitTests()
     {
         _source.Commit("b.txt", "to be deleted", "Add b");
         _layout = TestStorage.Under(_data.Path);
-        _git = new GitWorkspaceGit(_layout);
+        _git = new LibGit2WorkspaceGit(_layout);
         _workspace = TestStorage.CreateWorkspace(_data.Path, _source.Path);
     }
 
@@ -340,7 +340,7 @@ public sealed class GitWorkspaceGitTests : IDisposable
     {
         using var remote = TempRepo.Create(bare: true);
         var commit = CommitFile("a.txt", "a");
-        new GitWorkspaceStore(_layout).Discard(_workspace);
+        new GitWorkspaceStore(_layout).DeleteWorkspace(_workspace);
 
         await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), false, CancellationToken.None);
 

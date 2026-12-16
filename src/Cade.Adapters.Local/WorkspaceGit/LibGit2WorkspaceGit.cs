@@ -8,7 +8,7 @@ using Cade.Domain.Workspaces;
 
 namespace Cade.Adapters.Local.WorkspaceGit;
 
-internal sealed class GitWorkspaceGit(StorageLayout layout) : IWorkspaceGit
+internal sealed class LibGit2WorkspaceGit(StorageLayout layout) : IWorkspaceGit
 {
     public CommitId? CommitChanges(Workspace workspace, TaskTitle message, CommitAuthor author, DateTimeOffset when)
     {

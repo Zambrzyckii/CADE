@@ -23,17 +23,17 @@ public interface IWorkspaceStore
 
     // Creates workspaces/<run> with the files of commit, cloned through file:// from the orchestrator git directory of
     // source at its agent branch, and throws InvalidOperationException unless that branch is at commit. The checkout
-    // gets no orchestrator git directory of its own. Discard deletes it. It never reads the agent's workspace folder.
+    // gets no orchestrator git directory of its own. DeleteWorkspace deletes it. It never reads the agent's workspace folder.
     Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct);
 
     // Archives the folder into the kept folder and deletes it. Never throws for a failed archive, it reports it.
     ArchiveResult Archive(Workspace workspace);
 
     // Deletes the folder only. The git directory stays for delivery.
-    void Discard(Workspace workspace);
+    void DeleteWorkspace(Workspace workspace);
 
     // Deletes the orchestrator's git directory of the workspace. Idempotent.
-    void Release(Workspace workspace);
+    void DeleteGitDirectory(Workspace workspace);
 
     // Archives every workspace folder on disk and deletes every git directory whose workspace is not in keep.
     // Never stops at one failure. Each folder or git directory that could not be archived or deleted is named in

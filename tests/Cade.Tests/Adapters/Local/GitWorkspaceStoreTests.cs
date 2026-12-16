@@ -47,7 +47,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     private CommitId CommitFile(Workspace workspace, string file, string content)
     {
         File.WriteAllText(Path.Combine(workspace.Location.Value, file), content);
-        return new GitWorkspaceGit(_layout).CommitChanges(workspace, TaskTitle.Parse("Do the task"), Author, When)!;
+        return new LibGit2WorkspaceGit(_layout).CommitChanges(workspace, TaskTitle.Parse("Do the task"), Author, When)!;
     }
 
     private Task<Workspace> Continue(Workspace source, CommitId commit) =>
@@ -251,8 +251,8 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     {
         var ws = await CreateWorkspace();
 
-        _store.Release(ws);
-        _store.Release(ws);
+        _store.DeleteGitDirectory(ws);
+        _store.DeleteGitDirectory(ws);
 
         Assert.False(Directory.Exists(_layout.GitDirFor(ws.Location)));
         Assert.True(Directory.Exists(ws.Location.Value));
@@ -263,7 +263,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     {
         var ws = await CreateWorkspace();
 
-        _store.Discard(ws);
+        _store.DeleteWorkspace(ws);
 
         Assert.False(Directory.Exists(ws.Location.Value));
         Assert.True(Directory.Exists(_layout.GitDirFor(ws.Location)));
@@ -358,7 +358,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
             AgentBranch.Parse("agent/t1"),
             CommitId.Parse(new string('a', 40)));
 
-        Assert.Throws<UntrustedWorkspaceException>(() => _store.Release(outside));
+        Assert.Throws<UntrustedWorkspaceException>(() => _store.DeleteGitDirectory(outside));
         Assert.Throws<UntrustedWorkspaceException>(() => _layout.GitDirFor(outside.Location));
     }
 
@@ -367,7 +367,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     {
         var ws = await CreateWorkspace();
 
-        _store.Discard(ws);
+        _store.DeleteWorkspace(ws);
 
         Assert.False(Directory.Exists(ws.Location.Value));
     }
@@ -410,7 +410,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         var commit = CommitFile(ws, "a.txt", "committed");
         var checkout = await _store.CheckOutAsync(ws, commit, NextRun, CancellationToken.None);
 
-        _store.Discard(checkout);
+        _store.DeleteWorkspace(checkout);
 
         Assert.False(Directory.Exists(checkout.Location.Value));
         Assert.True(Directory.Exists(_layout.GitDirFor(ws.Location)));
@@ -462,7 +462,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         var continued = await Continue(earlier, commit);
         var next = CommitFile(continued, "b.txt", "two");
 
-        await new GitWorkspaceGit(_layout).PushBranchAsync(
+        await new LibGit2WorkspaceGit(_layout).PushBranchAsync(
             continued, next, new RemoteTarget(RemoteUrl.Parse(remote.Path), null), false, CancellationToken.None);
 
         using var repo = new Repository(remote.Path);
@@ -478,7 +478,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     {
         var earlier = await CreateWorkspace();
         var commit = CommitFile(earlier, "a.txt", "committed");
-        _store.Discard(earlier);
+        _store.DeleteWorkspace(earlier);
 
         var continued = await Continue(earlier, commit);
 

@@ -18,12 +18,12 @@ public sealed class PushBranchHandlerTests : IDisposable
     private readonly TempRepo _source = TempRepo.Create();
     private readonly TempRepo _remote = TempRepo.Create(bare: true);
     private readonly TempDir _data = new();
-    private readonly GitWorkspaceGit _git;
+    private readonly LibGit2WorkspaceGit _git;
     private readonly PushBranchHandler _handler;
 
     public PushBranchHandlerTests()
     {
-        _git = new GitWorkspaceGit(TestStorage.Under(_data.Path));
+        _git = new LibGit2WorkspaceGit(TestStorage.Under(_data.Path));
         _handler = new PushBranchHandler(_git, new FakeRepositoryHost(_remote.Path));
     }
 

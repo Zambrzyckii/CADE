@@ -426,24 +426,24 @@ internal sealed class RunScenario : IAsyncDisposable
                 ? inner.Archive(workspace)
                 : new ArchiveResult(workspace.Location, null, archiveFailure);
 
-        public void Discard(Workspace workspace)
+        public void DeleteWorkspace(Workspace workspace)
         {
             if (deleteFailure is not null)
             {
                 throw new IOException(deleteFailure);
             }
 
-            inner.Discard(workspace);
+            inner.DeleteWorkspace(workspace);
         }
 
-        public void Release(Workspace workspace)
+        public void DeleteGitDirectory(Workspace workspace)
         {
             if (releaseFailure is not null)
             {
                 throw new IOException(releaseFailure);
             }
 
-            inner.Release(workspace);
+            inner.DeleteGitDirectory(workspace);
         }
 
         public SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep) => inner.Sweep(keep);

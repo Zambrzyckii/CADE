@@ -17,8 +17,8 @@ public sealed class RunFinalizer(
         var secrets = context.Prepared.Secrets;
         var record = new RunRecord(
             run.Identity,
-            provenance.For(context.Prepared, run.Agent, run.Kind),
-            run.Agent,
+            provenance.For(context.Prepared, run.Telemetry, run.Kind),
+            run.Telemetry,
             new RunResult(outcome, [.. run.Errors.Select(secrets.Redact)], run.StartedAt, duration));
 
         // A cancelled run must still leave its record. A save failure must not hide the run from the pipeline.
@@ -67,7 +67,7 @@ public sealed class RunFinalizer(
     {
         try
         {
-            workspaces.Discard(workspace);
+            workspaces.DeleteWorkspace(workspace);
             return true;
         }
         catch (Exception exception)
@@ -81,7 +81,7 @@ public sealed class RunFinalizer(
     {
         try
         {
-            workspaces.Release(workspace);
+            workspaces.DeleteGitDirectory(workspace);
         }
         catch (Exception exception)
         {

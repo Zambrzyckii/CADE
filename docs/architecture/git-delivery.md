@@ -22,7 +22,7 @@ flowchart LR
     M -->|file:// clone| W[Workspace]
     M -->|file:// fetch of the base branch| D[Orchestrator git directory]
     W -->|mounted at /workspace| S[Sandbox]
-    W -->|files only| O[GitWorkspaceGit]
+    W -->|files only| O[LibGit2WorkspaceGit]
     D --> O
     O -->|CommitChanges| C[One commit in the git directory]
     D -->|force push| R[Remote agent branch]
@@ -82,13 +82,13 @@ to exist, because the push runs from the outbox after the folder is gone. `GitWo
 or others hold any permission bit. The run output store and the run record store call it too, so a data root that
 was created without the workspace store still gets mode 0700.
 
-`Discard(workspace)` removes the directory with everything in it, and does nothing when the directory is gone. It leaves
+`DeleteWorkspace(workspace)` removes the directory with everything in it, and does nothing when the directory is gone. It leaves
 the git directory, which the push still needs. When it throws, `RunFinalizer` keeps the outcome, adds `could not delete
 the workspace: <message>` to the errors and calls `Archive` on that workspace, so the leftover directory is archived
 like any other workspace that is kept.
 
-`Release(workspace)` deletes the git directory of the workspace and does nothing when it is gone. `RunFinalizer` calls it
-for every outcome that has a workspace except `Committed`, after `Discard` or `Archive`. A committed run keeps its git
+`DeleteGitDirectory(workspace)` deletes the git directory of the workspace and does nothing when it is gone. `RunFinalizer` calls it
+for every outcome that has a workspace except `Committed`, after `DeleteWorkspace` or `Archive`. A committed run keeps its git
 directory for the push action. `OutboxDispatcher` releases it once the task is delivered, and `TaskPipeline` releases it
 when a committed attempt does not reach `delivering`, see [Task pipeline](task-pipeline.md#cleanup). When the finalizer's
 call throws, the outcome stays and the run adds `could not delete the git directory: <message>` to its errors.
@@ -109,7 +109,7 @@ already. Whatever the agent left in that folder and did not commit therefore can
    `InvalidOperationException`, so a commit that is not the tip of the branch is refused and leaves nothing behind.
 
 The result is a `Workspace` with the branch of `source` and `commit` as its `BaseCommit`. The checkout gets no git
-directory of its own, so `Release` on it does nothing and `Discard` deletes the folder and leaves the git directory of
+directory of its own, so `DeleteGitDirectory` on it does nothing and `DeleteWorkspace` deletes the folder and leaves the git directory of
 `source` alone. The clone does not call `OwnedGitDirectory` and does not touch the mirror, so
 `MirrorLockedWorkspaceStore` passes `CheckOutAsync` through without the repository lock.
 
@@ -133,7 +133,7 @@ uses this to add its own commit on top of the commit that was verified.
 The returned `Workspace` has `Start.Commit` as its `BaseCommit`. `CommitChanges` therefore folds the files of the
 workspace into a commit whose only parent is `Start.Commit`, whose parent chain reaches the base, and `PushBranchAsync`
 pushes all of it. Only the git directory of `Source` has to exist. Its workspace folder may be discarded first. The
-git directory of `Source` stays until `Release` is called on `Source`.
+git directory of `Source` stays until `DeleteGitDirectory` is called on `Source`.
 
 ### Archived workspaces
 
@@ -203,7 +203,7 @@ library.
 2. The port hands out no repository. Every member of `IWorkspaceGit` takes the domain `Workspace` and returns a domain
    or application value.
 3. Inside the adapter, `WorkspaceCommitter`, `CommitSecretScanner`, `CommitComparer` and `BranchPusher` take an `OwnedGitDirectory` and
-   never a path or a `Repository`. Only `GitWorkspaceGit` calls `OpenWithWorkspace` and `OpenBare`, and each of its five
+   never a path or a `Repository`. Only `LibGit2WorkspaceGit` calls `OpenWithWorkspace` and `OpenBare`, and each of its five
    members opens its own and disposes it. `GitWorkspaceStore.CreateAsync` calls `Create` once per run.
 
 What remains is a rule. Nothing opens the agent's `.git`, and only `OwnedGitDirectory` constructs a `Repository` on an
@@ -228,7 +228,7 @@ scan to find `OwnedGitDirectory`, so a scan that sees nothing cannot pass.
 
 ### Commit
 
-`GitWorkspaceGit.CommitChanges(workspace, message, author, when)` turns the files of the workspace into one commit in the
+`LibGit2WorkspaceGit.CommitChanges(workspace, message, author, when)` turns the files of the workspace into one commit in the
 orchestrator's git directory and returns its `CommitId`. It runs after the sandbox container is removed
 (`SandboxSession` removes it in a `finally` block). `CommitChangesStep` calls `CommitChanges`, `ScanCommitStep` calls
 `FindSecret` with the needles from `SecretScanPolicy.NeedlesFor`, and `PushBranchHandler` calls `PushBranchAsync` with
@@ -271,7 +271,7 @@ of a run carries the owner's name.
 
 ### Secret scan
 
-`GitWorkspaceGit.FindSecret(workspace, commit, needles)` opens the git directory with `OwnedGitDirectory.OpenBare` and
+`LibGit2WorkspaceGit.FindSecret(workspace, commit, needles)` opens the git directory with `OwnedGitDirectory.OpenBare` and
 passes it to `CommitSecretScanner.Find`. The steps and the needles are in [Run records](run-records.md#secret-scan). The
 scanner compares the base tree with the tree of the commit through `repo.Diff.Compare<TreeChanges>`. It passes
 `SimilarityOptions.Renames` explicitly, because rename detection must not depend on any config. A token in the old path
@@ -315,7 +315,7 @@ commit under test still holds `LastPushed`.
 
 ### Change sets
 
-`GitWorkspaceGit.Compare(workspace, from, to)` returns the changes between two commits as a `ChangeSet`, and
+`LibGit2WorkspaceGit.Compare(workspace, from, to)` returns the changes between two commits as a `ChangeSet`, and
 `ReadFile(workspace, commit, path)` returns one file of a commit. Both open the git directory with
 `OwnedGitDirectory.OpenBare` and hand it to `CommitComparer`, so only objects of the git directory are read. The agent's
 `.git` plays no part. The commits are not tied to `workspace.BaseCommit`, so a caller can compare any two commits that the
@@ -344,14 +344,14 @@ git directory. Otherwise it returns the content decoded as UTF-8.
 
 ### Push
 
-`GitWorkspaceGit.PushBranchAsync(workspace, commit, target, fastForwardOnly, ct)` publishes the agent branch from the
+`LibGit2WorkspaceGit.PushBranchAsync(workspace, commit, target, fastForwardOnly, ct)` publishes the agent branch from the
 orchestrator's git directory. `RemoteTarget` holds a `RemoteUrl` and optional `RemoteCredentials`, a user name and a `Secret`. The
 `ToString` of the credentials shows the key name and never the value. `PushBranchHandler` gets the target from
 `IRepositoryHost.PushTarget` and the commit from the payload of the action. `BranchPusher.Push(owned, workspace, commit, target, fastForwardOnly, ct)`
 does the work.
 
 1. `OwnedGitDirectory.OpenBare(workspace)` opens the git directory only. The workspace folder does not have to exist,
-   which lets the push run later, after `Discard`.
+   which lets the push run later, after `DeleteWorkspace`.
 2. `refs/heads/<branch>` in the git directory must point at `commit`. Otherwise the method throws
    `InvalidOperationException` and nothing leaves the host. The branch is an `AgentBranch`, so the type guarantees that
    it is `agent/` followed by a valid task id, and a refspec cannot be injected through it.
@@ -571,7 +571,7 @@ and forces the branch again.
 | The base commit holds a gitlink or a path with a `.git` segment | `CommitChanges` throws `InvalidOperationException` before it writes the tree |
 | `user.name` or `user.email` is not set | `GitConfigCommitAuthor.Read` throws `InvalidInputException` when `RunPreparation` reads the author, so the attempt fails before any container, run id or record exists and the task is queued again |
 | `PushBranchAsync` gets a commit that the branch of the git directory does not point at | it throws `InvalidOperationException` and pushes nothing |
-| A workspace location is not a direct child of `<DataRoot>/workspaces/` | `GitDirFor` and `ArchiveFor` throw `UntrustedWorkspaceException`, so a commit, scan, push, `Release` or archive never touches another folder |
+| A workspace location is not a direct child of `<DataRoot>/workspaces/` | `GitDirFor` and `ArchiveFor` throw `UntrustedWorkspaceException`, so a commit, scan, push, `DeleteGitDirectory` or archive never touches another folder |
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `PushBranchAsync` throws `PushRejectedException` naming the reference and the message |
 | A fast-forward push meets a remote branch that gained a commit after the workspace was made | `PushBranchAsync` throws `PushRejectedException` with `The remote refused a push of <branch> that is not a fast-forward.` and the remote branch is unchanged. A fast-forward push that the remote refuses for another reason keeps the remote's message. `PushBranchHandler` turns it into `OutboxRefusedException`, so the action fails at once and the task goes to `needs_human` |
 | `/fix` runs on a pull request whose branch is gone from the mirror | `CreateAsync` throws `InvalidInputException` `The branch <branch> does not exist on the remote.` and the task goes to `needs_human` with that text |
@@ -634,7 +634,7 @@ the "everything else" category of [Testing](testing.md).
 | `Push_sends_the_expected_commit` | the remote branch equals the commit |
 | `Push_refuses_a_branch_that_is_not_at_the_expected_commit` | a push of another commit throws `InvalidOperationException` and the remote stays empty |
 | `Push_twice_from_the_same_git_directory_succeeds` | a second push of the same commit leaves the remote branch at that commit |
-| `Push_works_after_the_workspace_folder_is_deleted` | after `Discard`, the push still publishes the commit |
+| `Push_works_after_the_workspace_folder_is_deleted` | after `DeleteWorkspace`, the push still publishes the commit |
 | `Rejected_push_throws` | a `refs/heads/agent/t1.lock` file in the remote makes the push throw `PushRejectedException` |
 | `Agent_git_config_does_not_redirect_the_push` | an `insteadOf` entry in the agent's config does not move the push to the decoy repository |
 | `Cancelled_token_pushes_nothing` | a push with a cancelled token throws `OperationCanceledException` and the remote has no agent branch |
@@ -674,8 +674,8 @@ the "everything else" category of [Testing](testing.md).
 | `Archive_leaves_out_a_unix_socket_and_still_removes_the_folder` | a bound Unix socket is not in the tar, `Failure` is `null` and the folder is gone |
 | `Archive_that_fails_in_the_middle_of_an_entry_reports_a_failure_and_keeps_the_folder` | a write error after some bytes of a large file gives a `Failure`, leaves the folder and leaves no `.tar` |
 | `Sweep_of_an_empty_data_root_reports_nothing` | the report is zero, zero and no failures |
-| `Git_directory_of_a_location_outside_the_workspaces_is_refused` | `UntrustedWorkspaceException` from `Release` and `GitDirFor` |
-| `Discard_deletes_the_workspace_directory` | `Discard` removes the directory |
+| `Git_directory_of_a_location_outside_the_workspaces_is_refused` | `UntrustedWorkspaceException` from `DeleteGitDirectory` and `GitDirFor` |
+| `Discard_deletes_the_workspace_directory` | `DeleteWorkspace` removes the directory |
 | `Git_directories_and_archives_live_under_the_data_root` | `GitDirs`, `Archives` and `GitDirFor` of `StorageLayout` |
 | `Git_directory_of_a_location_that_is_not_a_workspace_folder_is_refused` | a sibling, a nested folder, a `..` path and the workspaces folder itself are refused |
 | `Data_root_is_created_with_mode_700`, `Existing_wider_data_root_is_set_to_700`, `Narrower_data_root_is_left_alone` | `EnsureDataRoot` and the modes |

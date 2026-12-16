@@ -93,7 +93,7 @@ marked, and its tree hash does not describe what actually ran.
 |---|---|---|
 | `Identity` | `RunIdentity` | the `RunId`, the `TaskId`, the `RepositoryId`, the base `BranchName`, the base `CommitId`, which is `null` when the failure came before the workspace existed, and the `RunKind` |
 | `Provenance` | `RunProvenance` | the `HarnessVersion`, the image id, the runtime name, the `AgentVersion` and the model |
-| `Agent` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
+| `Telemetry` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
 | `Result` | `RunResult` | the `RunOutcome`, the list of error messages, the start time and the duration |
 
 `RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review` or `Fix`. `RunRequest.Kind` carries it into
@@ -144,7 +144,7 @@ Four changes of `record.json` need a reader of the file to change.
 | `RepoDirty` | `Provenance.HarnessVersion.RepositoryTree.State` | Whether the CADE repository had uncommitted changes |
 | `HarnessTree` | `Provenance.HarnessVersion.HarnessTree.Sha` | The tree hash of `harness/` |
 | `HarnessDirty` | `Provenance.HarnessVersion.HarnessTree.State` | Whether `harness/` had uncommitted changes |
-| `ClaudeVersion` | `Provenance.Agent.Version` | The Claude Code version |
+| `ClaudeVersion` | `Provenance.AgentVersion.Version` | The Claude Code version |
 | `Model` | `Provenance.Model` | The model name |
 | `ImageId` | `Provenance.ImageId` | The id of the sandbox image |
 | `Runtime` | `Provenance.Runtime` | The sandbox runtime that ran the agent |
@@ -153,8 +153,8 @@ Four changes of `record.json` need a reader of the file to change.
 | `IsError` | `Agent.Finished` | The `is_error` of the result line, or `null` |
 | `NumTurns` | `Agent.Finished` | The number of turns the result line reports, or `null` |
 | `TotalCostUsd` | `Agent.Finished` | The cost the result line reports, or `null`. It is an estimate |
-| `ToolCalls` | `Agent` | The number of tool calls counted in the transcript, or 0 when the agent never started |
-| `ExitCode` | `Agent` | The exit code of the container, or `null` when it was not read, for example after a timeout |
+| `ToolCalls` | `Telemetry` | The number of tool calls counted in the transcript, or 0 when the agent never started |
+| `ExitCode` | `Telemetry` | The exit code of the container, or `null` when it was not read, for example after a timeout |
 | `StartedAt` | `Result.StartedAt` | When the run started |
 | `Duration` | `Result.Duration` | How long the run took, written as a `TimeSpan` string |
 | `Outcome` | `Result.Outcome` | One of the outcomes below |
@@ -313,7 +313,7 @@ has the header `| Field | Value |` and these rows.
 | Base commit | `identity.BaseCommit`, or an empty text when it is `null`. `DeliveryActions` passes `Attempt.BaseCommit`. For a plain task, also after ladder fix rounds, that is the base commit of the implement run, the same value as `identity.BaseCommit`. For a continuation it is the merge base of the branch and the base branch, not the branch tip the continuation run started at |
 | CADE commit | `provenance.HarnessVersion.RepositoryTree.Sha`, followed by ` (dirty)` when its state is `Dirty` |
 | Harness tree | `provenance.HarnessVersion.HarnessTree.Sha`, followed by ` (dirty)` when its state is `Dirty` |
-| Claude Code | `provenance.Agent.Version` |
+| Claude Code | `provenance.AgentVersion.Version` |
 | Model | `provenance.Model` |
 | Image | `provenance.ImageId` |
 | Runtime | `provenance.Runtime` |
@@ -339,7 +339,7 @@ pushed to a public repository. `ScanCommitStep` builds the needles with `SecretS
 gives one `SecretNeedle` for each loaded secret, in the order of `SecretSet.All`, with the key name as label, and then
 the text `sk-ant-` with the label `Anthropic key prefix`.
 
-1. `GitWorkspaceGit` opens the orchestrator's git directory of the run with `OwnedGitDirectory.OpenBare` and hands it to
+1. `LibGit2WorkspaceGit` opens the orchestrator's git directory of the run with `OwnedGitDirectory.OpenBare` and hands it to
    `CommitSecretScanner`. The agent's `.git` is never read.
 2. It compares the tree of `workspace.BaseCommit` with the tree of the commit, with rename detection forced on, and takes
    every added, modified or renamed file. Binary files are included.

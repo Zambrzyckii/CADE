@@ -36,7 +36,7 @@ public sealed class Run
 
     public Workspace? Workspace { get; private set; }
 
-    public AgentTelemetry? Agent { get; private set; }
+    public AgentTelemetry? Telemetry { get; private set; }
 
     public CommitId? Commit { get; private set; }
 
@@ -52,7 +52,7 @@ public sealed class Run
 
     public void AttachWorkspace(Workspace workspace) => Workspace = Once(Workspace, workspace, "workspace");
 
-    public void RecordAgent(AgentTelemetry agent) => Agent = Once(Agent, agent, "agent result");
+    public void RecordTelemetry(AgentTelemetry agent) => Telemetry = Once(Telemetry, agent, "agent result");
 
     public void RecordCommit(CommitId commit) => Commit = Once(Commit, commit, "commit");
 

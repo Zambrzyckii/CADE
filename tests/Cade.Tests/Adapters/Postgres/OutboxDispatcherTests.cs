@@ -469,7 +469,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
 
         public IReadOnlyList<Workspace> Released => _released;
 
-        public void Release(Workspace workspace) => _released.Add(workspace);
+        public void DeleteGitDirectory(Workspace workspace) => _released.Add(workspace);
 
         public Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct) => throw new NotSupportedException();
 
@@ -478,7 +478,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
 
         public ArchiveResult Archive(Workspace workspace) => throw new NotSupportedException();
 
-        public void Discard(Workspace workspace) => throw new NotSupportedException();
+        public void DeleteWorkspace(Workspace workspace) => throw new NotSupportedException();
 
         public SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep) => throw new NotSupportedException();
     }

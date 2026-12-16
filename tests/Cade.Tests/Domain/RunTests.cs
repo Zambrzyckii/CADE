@@ -26,7 +26,7 @@ public sealed class RunTests
         Action record = fact switch
         {
             "workspace" => () => run.AttachWorkspace(SampleRun.Workspace()),
-            "agent" => () => run.RecordAgent(SampleRun.Agent()),
+            "agent" => () => run.RecordTelemetry(SampleRun.Agent()),
             "commit" => () => run.RecordCommit(CommitId.Parse(SampleRun.BaseCommit)),
             _ => throw new ArgumentOutOfRangeException(nameof(fact)),
         };

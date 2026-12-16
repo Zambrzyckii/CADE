@@ -88,7 +88,7 @@ public sealed class VerifierRunner(
     {
         try
         {
-            workspaces.Discard(checkout);
+            workspaces.DeleteWorkspace(checkout);
         }
         catch (Exception exception)
         {

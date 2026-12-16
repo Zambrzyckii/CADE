@@ -19,8 +19,8 @@ public sealed class ProvenanceFactoryTests
     {
         var provenance = _factory.For(SampleRun.Prepared("cade/sandbox:9.9.9"), SampleRun.Agent(), RunKind.Implement);
 
-        Assert.Equal("Claude Code", provenance.Agent.CliName);
-        Assert.Equal("2.1.340", provenance.Agent.Version);
+        Assert.Equal("Claude Code", provenance.AgentVersion.CliName);
+        Assert.Equal("2.1.340", provenance.AgentVersion.Version);
         Assert.Equal("sha256:abc", provenance.ImageId);
         Assert.Equal("spy", provenance.Runtime);
         Assert.Equal(SampleRun.Provenance().HarnessVersion, provenance.HarnessVersion);
@@ -31,8 +31,8 @@ public sealed class ProvenanceFactoryTests
     {
         var withoutSession = SampleRun.Agent() with { Session = null };
 
-        Assert.Equal("9.9.9", _factory.For(SampleRun.Prepared("cade/sandbox:9.9.9"), null, RunKind.Implement).Agent.Version);
-        Assert.Equal("9.9.9", _factory.For(SampleRun.Prepared("cade/sandbox:9.9.9"), withoutSession, RunKind.Implement).Agent.Version);
+        Assert.Equal("9.9.9", _factory.For(SampleRun.Prepared("cade/sandbox:9.9.9"), null, RunKind.Implement).AgentVersion.Version);
+        Assert.Equal("9.9.9", _factory.For(SampleRun.Prepared("cade/sandbox:9.9.9"), withoutSession, RunKind.Implement).AgentVersion.Version);
     }
 
     [Fact]
@@ -40,7 +40,7 @@ public sealed class ProvenanceFactoryTests
     {
         var provenance = _factory.For(SampleRun.Prepared("localhost:5000/cade/sandbox"), null, RunKind.Implement);
 
-        Assert.Equal("localhost:5000/cade/sandbox", provenance.Agent.Version);
+        Assert.Equal("localhost:5000/cade/sandbox", provenance.AgentVersion.Version);
     }
 
     [Fact]

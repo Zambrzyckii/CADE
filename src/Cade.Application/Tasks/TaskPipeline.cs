@@ -113,7 +113,7 @@ public sealed class TaskPipeline(
 
         try
         {
-            workspaces.Release(workspace);
+            workspaces.DeleteGitDirectory(workspace);
         }
         catch (Exception exception)
         {

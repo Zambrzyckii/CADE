@@ -60,7 +60,7 @@ public sealed class PostgresRunRecordStoreTests : IAsyncLifetime
         var agent = SampleRun.Agent();
         var record = SampleRun.Record(RunOutcome.AgentFailed, "first.", "second") with
         {
-            Agent = agent with { Finished = agent.Finished! with { TotalCostUsd = 0.054213m } },
+            Telemetry = agent with { Finished = agent.Finished! with { TotalCostUsd = 0.054213m } },
         };
 
         var path = await _store.SaveAsync(record, Ct);

@@ -16,7 +16,7 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
         {
             ct.ThrowIfCancellationRequested();
             layout.EnsureDataRoot();
-            var mirror = new RepositoryMirror(layout).Fetch(request.Remote, request.Repository, ct);
+            var mirror = new RepositoryMirror(layout).Fetch(request.CloneUrl, request.Repository, ct);
             ct.ThrowIfCancellationRequested();
             var folder = layout.WorkspaceFor(request.Run);
             var workspace = (request.Start, request.PullRequest) switch
@@ -24,12 +24,12 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
                 ({ } start, _) => WorkspaceCloner.CloneCommit(
                     layout.GitDirFor(start.Source.Location), folder, start.Source.Branch, request.Branch, start.Commit, ct),
                 (_, { } pullRequest) => WorkspaceCloner.ClonePullRequest(mirror, folder, request.Branch, pullRequest.LastPushed, ct),
-                _ => WorkspaceCloner.Clone(mirror, folder, request.Base, request.Branch, ct),
+                _ => WorkspaceCloner.Clone(mirror, folder, request.BaseBranch, request.Branch, ct),
             };
             var branchSource = request.Start is { } earlier
                 ? new OwnedGitDirectory.BranchSource(layout.GitDirFor(earlier.Source.Location), earlier.Source.Branch)
                 : request.PullRequest is null ? null : new OwnedGitDirectory.BranchSource(mirror, request.Branch);
-            OwnedGitDirectory.Create(layout, workspace, mirror, request.Base, branchSource);
+            OwnedGitDirectory.Create(layout, workspace, mirror, request.BaseBranch, branchSource);
             return workspace;
         });
 
@@ -44,7 +44,7 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
 
     public ArchiveResult Archive(Workspace workspace) => WorkspaceArchiver.Archive(layout, workspace.Location);
 
-    public void Discard(Workspace workspace)
+    public void DeleteWorkspace(Workspace workspace)
     {
         var path = workspace.Location.Value;
         if (Directory.Exists(path))
@@ -53,7 +53,7 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
         }
     }
 
-    public void Release(Workspace workspace) => DeleteGitDirectory(layout.GitDirFor(workspace.Location));
+    public void DeleteGitDirectory(Workspace workspace) => DeleteGitDirectory(layout.GitDirFor(workspace.Location));
 
     public SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep)
     {

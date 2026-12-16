@@ -16,7 +16,7 @@ public static class DeliveryActions
         var workspace = head.Workspace ?? throw Missing("workspace");
         var commit = head.Commit ?? throw Missing("commit");
         var record = implement.Record;
-        var agent = record.Agent ?? throw Missing("agent result");
+        var agent = record.Telemetry ?? throw Missing("agent result");
         var gate = attempt.Gate ?? throw Missing("gate result");
 
         var (spec, repository) = (attempt.Task.Spec, attempt.Task.Repository);

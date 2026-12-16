@@ -22,7 +22,7 @@ public static class ImplementTransitions
             RunOutcome.AgentFailed => StageResult.To(TaskState.NeedsHuman, $"agent failed ({RunReportText.AgentFailure(report.Record)})"),
             RunOutcome.TimedOut => StageResult.To(TaskState.NeedsHuman, "agent timed out"),
             RunOutcome.SecretDetected => StageResult.To(TaskState.NeedsHuman, RunReportText.FirstError(report.Record)),
-            RunOutcome.OrchestratorError when report.Record.Agent is null =>
+            RunOutcome.OrchestratorError when report.Record.Telemetry is null =>
                 StageResult.Retry($"orchestrator error before the agent: {RunReportText.FirstError(report.Record)}", ErrorRetryDelay),
             RunOutcome.OrchestratorError => StageResult.To(TaskState.NeedsHuman, $"orchestrator error: {RunReportText.FirstError(report.Record)}"),
             RunOutcome.Cancelled => StageResult.Cancelled,
