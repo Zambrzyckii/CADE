@@ -22,6 +22,7 @@ the CADE repository.
 | `harness/projects/<project>/policy.json` | The never-alone paths, the routine categories and the default category of the project. See [Project policy](#project-policy). |
 | `harness/prompts/task.md` | The prompt template of an implement run, shared by all projects. |
 | `harness/prompts/fix.md` | The prompt template of a fix run. |
+| `harness/prompts/continue.md` | The prompt template of a fix run that continues an open pull request. |
 | `harness/prompts/review.md` | The prompt template of a review run. |
 | `harness/templates/ISSUE_TEMPLATE/cade-task.yml` | The issue form of a CADE task. See [Templates](#templates). |
 | `harness/templates/pull_request_template.md` | The pull request template of a target repository. See [Templates](#templates). |
@@ -32,8 +33,8 @@ without a `harness/` prefix.
 ### Project instructions for Claushh
 
 `harness/projects/claushh/CLAUDE.md` tells the agent where the API, tests and frontend are, how to build them,
-to run `/harness/bin/cade-check <name>` for the check its change affects and `/harness/bin/cade-check` once before it
-finishes, not to start containers, to leave every change uncommitted and to change only what the task asks for.
+which four checks there are and which variable names the test database, not to start containers, to leave every change
+uncommitted and to change only what the task asks for.
 
 The file used to forbid `dotnet test`, because the API tests start PostgreSQL through Testcontainers and the sandbox has
 no Docker. A run now gets the `postgres` sidecar of `harness/projects/claushh/sidecars.json` on its own network, and the
