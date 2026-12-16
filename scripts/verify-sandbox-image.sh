@@ -58,6 +58,18 @@ main() {
   check_hook_blocks "git push split by a tab" $'git\tpush origin HEAD'
   check_exit_with_input "hook blocks unreadable input" 2 "not json" probe_with_stdin "$HOOK_PATH"
   check_exit "hook ignores agent PATH and NODE_OPTIONS" 2 hook_under_tamper 'git push origin HEAD'
+  check_hook_blocks "git push in double quotes" 'git "push" origin HEAD'
+  check_hook_blocks "git push with a backslash" 'git pu\sh origin HEAD'
+  check_hook_blocks "git push in ANSI-C quotes" "git \$'push' origin HEAD"
+  check_hook_blocks "git push after an assignment" 'FOO=1 git push origin HEAD'
+  check_hook_blocks "git push after env" 'env git push origin HEAD'
+  check_hook_blocks "git push in bash -c" 'bash -c "git push origin HEAD"'
+  check_hook_blocks "git push on a second line" $'true\ngit push origin HEAD'
+  check_hook_blocks "git --git-dir push" 'git --git-dir .git push origin HEAD'
+  check_hook_blocks "git push after a here-string" $'cat <<< "EOF"\ngit -C . push origin HEAD'
+  check_hook_allows "git log then cat push.log" 'git log && cat push.log'
+  check_hook_allows "a heredoc holding don't" $'cat <<EOF\ndon\'t stop\nEOF'
+  check_hook_allows "a comment holding it's" "git status # it's fine"
   finish_checks
 }
 

@@ -12,7 +12,7 @@ the CADE repository.
 | `harness/image/Dockerfile` | The sandbox image. See [Sandbox image](sandbox-image.md). |
 | `harness/managed/managed-settings.json` | Permission rules and hooks baked into the image. See [Managed settings](managed-settings.md). |
 | `harness/managed/hooks/block-push.sh` | The hook that blocks `git push`. |
-| `harness/managed/hooks/read-command.js` | The Node program that reads the command out of the hook input for `block-push.sh`. |
+| `harness/managed/hooks/read-command.js` | The Node program that reads the command out of the hook input as shell words and decides for `block-push.sh` whether it runs `git push`. |
 | `harness/bin/cade-check` | The script that runs the checks of a project, see [cade-check](#cade-check). |
 | `harness/projects.json` | The router from a repository to its project folder. See [Router](#router). |
 | `harness/projects/<project>/CLAUDE.md` | The rules for one target project. At this commit there is `claushh`. |

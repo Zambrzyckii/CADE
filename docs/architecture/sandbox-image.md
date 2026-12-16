@@ -128,7 +128,7 @@ the parser and record tests.
 `scripts/verify-sandbox-image.sh [image]` checks an image, by default `$SANDBOX_IMAGE_NAME:$CLAUDE_CODE_VERSION` from
 `deploy/cade.env`. It takes at most one argument and exits with code 2 and a usage line on stderr for more. It starts a
 short-lived container per check through `run_probe_container` in `scripts/lib/docker.sh`, with `--rm`, `--pull=never` and
-the label `cade.role=probe`. The check functions are in `scripts/lib/checks.sh`. The script runs eighteen checks in the order
+the label `cade.role=probe`. The check functions are in `scripts/lib/checks.sh`. The script runs thirty checks in the order
 below, prints `ok <check>` or `FAIL <check>: <detail>` per check, and exits 1 if any check failed. The detail of a failed
 check holds the exit code and the output of the container. With an image that does not exist, every line is a `FAIL`
 with exit 125.
@@ -152,3 +152,15 @@ with exit 125.
 | `hook blocks git push split by a tab` | The hook exits 2 for `git`, a tab and `push origin HEAD`. |
 | `hook blocks unreadable input` | The hook exits 2 when its input is `not json`. |
 | `hook ignores agent PATH and NODE_OPTIONS` | The hook still exits 2 for `git push origin HEAD` when `agent` has put fakes of `node`, `tr` and `env` that print nothing in `/home/agent/.local/bin`, which is first on `PATH`, and set `NODE_OPTIONS`. |
+| `hook blocks git push in double quotes` | The hook exits 2 for `git "push" origin HEAD`. |
+| `hook blocks git push with a backslash` | The hook exits 2 for `git pu\sh origin HEAD`. |
+| `hook blocks git push in ANSI-C quotes` | The hook exits 2 for `git $'push' origin HEAD`. |
+| `hook blocks git push after an assignment` | The hook exits 2 for `FOO=1 git push origin HEAD`. |
+| `hook blocks git push after env` | The hook exits 2 for `env git push origin HEAD`. |
+| `hook blocks git push in bash -c` | The hook exits 2 for `bash -c "git push origin HEAD"`. |
+| `hook blocks git push on a second line` | The hook exits 2 for `true`, a newline and `git push origin HEAD`. |
+| `hook blocks git --git-dir push` | The hook exits 2 for `git --git-dir .git push origin HEAD`. |
+| `hook blocks git push after a here-string` | The hook exits 2 for `cat <<< "EOF"`, a newline and `git -C . push origin HEAD`. |
+| `hook allows git log then cat push.log` | The hook exits 0 for `git log && cat push.log`. |
+| `hook allows a heredoc holding don't` | The hook exits 0 for `cat <<EOF`, a newline, `don't stop`, a newline and `EOF`. |
+| `hook allows a comment holding it's` | The hook exits 0 for `git status # it's fine`. |
