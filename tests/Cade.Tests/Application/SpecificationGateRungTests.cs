@@ -15,7 +15,7 @@ public sealed class SpecificationGateRungTests
     private const string Spec = "add-document-approval";
     private const string Header = "# Scenarios waiting for their implementation.\n";
 
-    private static readonly ProjectVerification Project = SampleRun.Verification() with
+    private static readonly VerificationRules Project = SampleRun.Verification() with
     {
         Specification = new SpecificationRules(
             [PathGlob.Parse("tests/Scenarios/**/*Scenarios.cs")], [PathGlob.Parse("tests/Scenarios/Driver/**")], Pending),
@@ -33,7 +33,7 @@ public sealed class SpecificationGateRungTests
     private static string Lines(params string[] lines) => Header + string.Concat(lines.Select(line => line + "\n"));
 
     private RungResult Evaluate(
-        TaskSpec task, string? atBase, string? atHead, ProjectVerification? project = null, params FileChange[] changes) =>
+        TaskSpec task, string? atBase, string? atHead, VerificationRules? project = null, params FileChange[] changes) =>
         _rung.Evaluate(Evidence(project ?? Project, changes, task: task, pendingAtBase: atBase, pendingAtHead: atHead));
 
     private static FileChange Scenarios(

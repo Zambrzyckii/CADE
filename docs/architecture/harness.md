@@ -69,7 +69,7 @@ harness/projects.json.` This replaces the missing `CLAUDE.md` error that an unli
 | Two entries name the same project | `project '<p>' is listed twice` |
 | The `projects` list holds `null` | `projects must not hold null` |
 
-The router also decides `CADE_PROJECT`. `ProjectVerification.Project` is the project that the router gives, and it is the
+The router also decides `CADE_PROJECT`. `VerificationRules.Project` is the project that the router gives, and it is the
 folder that `cade-check` reads. A new target project needs a line in this file, see [Setup](../operations/setup.md#enqueue-a-task).
 
 ### Project policy
@@ -302,7 +302,7 @@ harness only through it.
 | `ReadContinuationTemplate()` | The `PromptTemplate` of a continuation, read from `prompts/continue.md` |
 | `ReadProjectInstructions(repository)` | The `ProjectInstructions` read from `projects/<project>/CLAUDE.md` |
 | `ReadReviewSkill(repository)` | The text of `projects/<project>/review-skill.md` |
-| `ReadVerification(repository)` | The `ProjectVerification` read from `projects/<project>/verifiers.json` |
+| `ReadVerification(repository)` | The `VerificationRules` read from `projects/<project>/verifiers.json` |
 | `ReadSidecars(repository)` | The `SidecarDefinition` list read from `projects/<project>/sidecars.json`, empty when the file does not exist |
 | `ProjectOf(repository)` | The project that `projects.json` gives for the repository, compared ignoring letter case, or `null` |
 | `ReadPolicy(repository)` | The `ProjectPolicy` read from `projects/<project>/policy.json` |

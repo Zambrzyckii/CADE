@@ -1068,7 +1068,7 @@ public sealed class TaskPipelineTests
             + "The patch could not be shown, it contains a CADE marker.\n\n"
             + "Close this issue to drop the task. To make the change, commit it yourself.",
             comment);
-        Assert.Null(CommentRules.Check(comment, new SecretSet([])));
+        Assert.Null(CommentChecks.Check(comment, new SecretSet([])));
     }
 
     [Fact]

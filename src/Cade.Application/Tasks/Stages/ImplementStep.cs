@@ -78,7 +78,7 @@ public sealed class ImplementStep(
         }
 
         var loaded = secrets.Read();
-        if (CommentRules.Check(QuestionComment.For(question), loaded) is { } refusal)
+        if (CommentChecks.Check(QuestionComment.For(question), loaded) is { } refusal)
         {
             return TaskStepResult.To(
                 TaskState.NeedsHuman,

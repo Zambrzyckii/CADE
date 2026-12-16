@@ -35,7 +35,7 @@ Each target project has two files in its harness folder, see [Harness](harness.m
 | `harness/projects/<project>/verifiers.json` | The checks, the test file patterns, the size limit, the integrity markers, the optional specification rules and the optional review rules | An error, because every project needs checks |
 | `harness/projects/<project>/sidecars.json` | The services that the checks need, such as a database | No sidecars |
 
-`IHarness.ReadVerification` returns a `ProjectVerification` and `IHarness.ReadSidecars` returns a list of
+`IHarness.ReadVerification` returns a `VerificationRules` and `IHarness.ReadSidecars` returns a list of
 `SidecarDefinition`. `GitHarness` in `src/Cade.Adapters.Local/Harness/` implements both. It finds the paths through
 `HarnessLayout` and gives the text to `ProjectFiles`, which deserializes it, validates it and maps it to the records.
 JSON is parsed only in that adapter, and the records live in `Cade.Application/Verification/` and its `Changes/`,
@@ -43,7 +43,7 @@ JSON is parsed only in that adapter, and the records live in `Cade.Application/V
 
 Two callers read the files. `EnqueueCommand` reads them after the project instructions, so a broken file is reported by
 `cade enqueue` with exit 3 and no task is inserted. `RunPreparation` reads them in the same order and puts them into the
-`PreparedRun` as `Verification` and `Sidecars`, so a broken file fails before the run exists.
+`PreparedRun` as `VerificationRules` and `Sidecars`, so a broken file fails before the run exists.
 
 The internal document classes of `VerificationDocument.cs` and `SidecarsDocument.cs` are read with camel case names.
 An unknown key, a key of the wrong type, a `null` where a value is required and a missing required key are
@@ -79,7 +79,7 @@ segment or a `..` segment, or has `**` inside a longer segment. The message is `
 | `specification` | Optional. `scenarios` and `driver` patterns and the `pendingFile` path, all required inside it |
 | `review` | Optional. The three optional pattern lists `shownInFull`, `notShown` and `packageLocks`, which decide what the reviewer sees of the files that `sizeLimit.ignored` leaves out, see [The diff the reviewer gets](#the-diff-the-reviewer-gets) |
 
-`ProjectVerification.Architecture` is empty and `Specification` is `null` when the file leaves them out. `ProjectVerification.Review` is a `ReviewDiffRules` with three empty lists when the file has no `review` object or leaves a list out. The review rules only change the text of the reviewer's diff. `SizeLimitRung` and the routine `maxLines` of the policy never read them.
+`VerificationRules.Architecture` is empty and `Specification` is `null` when the file leaves them out. `VerificationRules.Review` is a `ReviewDiffRules` with three empty lists when the file has no `review` object or leaves a list out. The review rules only change the text of the reviewer's diff. `SizeLimitRung` and the routine `maxLines` of the policy never read them.
 
 | Rule | Message after `is invalid, ` |
 |---|---|
@@ -174,7 +174,7 @@ get the same lines and the same exit code as the agent. `SandboxRole.Verifier` a
 ### Verifier runs
 
 `VerifierRunner` in `src/Cade.Application/Verification/Checks/` runs the checks of a project against one commit. A caller gives it
-a `VerifierRunRequest` with the task, the head `Workspace` of the attempt, the commit, the `ProjectVerification`, the
+a `VerifierRunRequest` with the task, the head `Workspace` of the attempt, the commit, the `VerificationRules`, the
 sidecar definitions and a sequence number. It returns a `VerifierRun` with the run id and one `CheckResult` per check.
 
 ```mermaid
@@ -214,7 +214,7 @@ container that ran past its timeout.
 ### Rungs
 
 `VerificationLadder` in `src/Cade.Application/Verification/Ladder/` evaluates the rungs over one `LadderEvidence` and returns a
-`VerificationReport`. The evidence holds the task, the `ProjectVerification`, the `ChangeSet` from the base commit to the
+`VerificationReport`. The evidence holds the task, the `VerificationRules`, the `ChangeSet` from the base commit to the
 head commit, the `CheckResult` list of a verifier run and the pending scenario text at the base and at the head. On a
 continued pull request it also holds `AgentChanges`, the change from the branch tip at the start of the attempt, and
 `OwnChanges` is `AgentChanges`, or `Changes` when `AgentChanges` is not set. The integrity and the size limit rungs read `OwnChanges`

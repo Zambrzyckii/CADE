@@ -114,7 +114,7 @@ internal static class SampleRun
         Verification(),
         []);
 
-    public static ProjectVerification Verification() => new(
+    public static VerificationRules Verification() => new(
         "widgets",
         [new CheckCommand("ok", "true", 60)],
         [],

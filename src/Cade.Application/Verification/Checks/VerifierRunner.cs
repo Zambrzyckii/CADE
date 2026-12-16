@@ -46,7 +46,7 @@ public sealed class VerifierRunner(
         }
     }
 
-    private static IEnumerable<(CheckCommand Check, CheckRung Rung)> ChecksOf(ProjectVerification project) =>
+    private static IEnumerable<(CheckCommand Check, CheckRung Rung)> ChecksOf(VerificationRules project) =>
         project.Verifiers.Select(check => (check, CheckRung.Verifiers))
             .Concat(project.Architecture.Select(check => (check, CheckRung.Architecture)));
 

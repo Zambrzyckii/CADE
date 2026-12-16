@@ -20,7 +20,7 @@ public sealed class RunAgentStep(AgentRunner agents, IHandoffStore handoffs, IOp
                 prepared.Secrets,
                 prepared.Image.Reference,
                 options.Value.ToProfile(),
-                prepared.Verification.Project,
+                prepared.VerificationRules.Project,
                 prepared.Sidecars,
                 handoffs.Create(run.Id)),
             ct);

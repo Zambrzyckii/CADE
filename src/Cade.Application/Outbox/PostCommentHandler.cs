@@ -10,7 +10,7 @@ public sealed class PostCommentHandler(IRepositoryHost host, IssueTargetResolver
     public async Task<OutboxResult> ExecuteAsync(OutboxAction action, SecretSet secrets, CancellationToken ct)
     {
         var payload = (PostCommentPayload)action.Payload;
-        if (CommentRules.Check(payload.Body, secrets) is { } refusal)
+        if (CommentChecks.Check(payload.Body, secrets) is { } refusal)
         {
             throw new OutboxRefusedException(refusal.Message);
         }

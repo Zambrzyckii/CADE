@@ -1,6 +1,6 @@
 namespace Cade.Domain.Runs;
 
-public static class RunOutcomeRules
+public static class RunOutcomes
 {
     extension(RunOutcome outcome)
     {

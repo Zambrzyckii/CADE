@@ -1,6 +1,6 @@
 namespace Cade.Application.Outbox;
 
-public static class OutboxActionTypeRules
+public static class OutboxActionTypes
 {
     extension(OutboxActionType type)
     {

@@ -23,7 +23,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     private const string DecisionClosed = "closed";
     private const string SlugConstraint = "tasks_slug_key";
 
-    private static readonly string[] LeasedNames = [.. TaskStateRules.Leased.Select(TaskStateNames.ToDb)];
+    private static readonly string[] LeasedNames = [.. TaskStates.Leased.Select(TaskStateNames.ToDb)];
 
     private static readonly string[] ClosableNames =
         [.. Enum.GetValues<TaskState>().Where(state => TaskTransitions.IsAllowed(state, TaskState.Closed)).Select(TaskStateNames.ToDb)];

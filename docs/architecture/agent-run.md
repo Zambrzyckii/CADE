@@ -409,7 +409,7 @@ The runner starts the image of `AgentRunRequest.Image` and does not read `Sandbo
 `WorkspaceLocation`, or `null` for a run without a workspace), `Harness` (a `HarnessLocation`), `Secrets` (a
 `SecretSet`), `Image` (an `ImageReference`), `Profile` (an `AgentProfile`), `Project` (the project name, which becomes
 `CADE_PROJECT`), `Sidecars` (the `SidecarDefinition` list of the project) and `Handoff` (a `HandoffLocation`, or `null`).
-`RunAgentStep` takes the project from the `PreparedRun`, from its `Verification`, and the sidecars from its `Sidecars`.
+`RunAgentStep` takes the project from the `PreparedRun`, from its `VerificationRules`, and the sidecars from its `Sidecars`.
 It takes the profile from `AgentOptions.ToProfile` and creates the handoff folder. `RunReviewerStep` takes the profile
 from `ReviewOptions.ToProfile` and passes no workspace, no handoff and no sidecar.
 

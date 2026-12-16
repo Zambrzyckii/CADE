@@ -263,7 +263,7 @@ of its own. It is derived from `claude_version` and `model` of each `runs` row.
 | `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
 | `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. `RunReviewerStep` writes it |
 
-`RunOutcomeRules` in `src/Cade.Domain/Runs/RunOutcomeRules.cs` adds three extension members. `IsSuccess` is true for
+`RunOutcomes` in `src/Cade.Domain/Runs/RunOutcomes.cs` adds three extension members. `IsSuccess` is true for
 `Committed`, `NoChanges` and `Reviewed`, `ArchivesWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
 `Committed` only. `RunFinalizer` uses `ArchivesWorkspace` to decide which workspaces to archive, and it also archives a
 workspace whose delete failed. It uses `KeepsGitDirectory` to decide whether to delete the git directory.

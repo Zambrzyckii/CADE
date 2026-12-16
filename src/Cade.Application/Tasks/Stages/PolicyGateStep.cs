@@ -101,7 +101,7 @@ public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, I
         }
 
         var comment = WorkflowHoldComment.For([.. held.Select(change => change with { Patch = loaded.Redact(change.Patch) })]);
-        return CommentRules.Check(comment, loaded) is { } refusal ? WorkflowHoldComment.Withheld(refusal.Reason) : comment;
+        return CommentChecks.Check(comment, loaded) is { } refusal ? WorkflowHoldComment.Withheld(refusal.Reason) : comment;
     }
 
     private static InvalidOperationException Missing(string fact) =>

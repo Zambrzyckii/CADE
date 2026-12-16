@@ -21,7 +21,7 @@ public sealed class RunReviewerStep(AgentRunner agents, IOptions<ReviewOptions> 
                 prepared.Secrets,
                 prepared.Image.Reference,
                 review.Value.ToProfile(),
-                prepared.Verification.Project,
+                prepared.VerificationRules.Project,
                 [],
                 null),
             ct);

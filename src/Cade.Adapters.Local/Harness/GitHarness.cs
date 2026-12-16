@@ -42,7 +42,7 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
 
     public string ReadReviewSkill(RepositoryId repository) => ReadFile(layout.ReviewSkillFile(repository));
 
-    public ProjectVerification ReadVerification(RepositoryId repository)
+    public VerificationRules ReadVerification(RepositoryId repository)
     {
         var path = layout.VerificationFile(repository);
         return ProjectFiles.ParseVerification(layout.ProjectName(repository), path, ReadFile(path));

@@ -13,5 +13,5 @@ public sealed record PreparedRun(
     HarnessLocation Harness,
     SandboxImage Image,
     CommitAuthor Author,
-    ProjectVerification Verification,
+    VerificationRules VerificationRules,
     IReadOnlyList<SidecarDefinition> Sidecars);

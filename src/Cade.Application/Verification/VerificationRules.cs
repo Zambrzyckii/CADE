@@ -5,7 +5,7 @@ using Cade.Application.Verification.Ladder;
 
 namespace Cade.Application.Verification;
 
-public sealed record ProjectVerification(
+public sealed record VerificationRules(
     string Project,
     IReadOnlyList<CheckCommand> Verifiers,
     IReadOnlyList<CheckCommand> Architecture,

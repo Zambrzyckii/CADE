@@ -70,7 +70,7 @@ public sealed class ReviewingStep(
     // The lock text is agent written. A lock file that cannot be read becomes a one line note in the diff and never ends the step.
     // A missing commit or workspace is not about the text, so those exceptions end the attempt as in VerifyingStep.
     private Dictionary<string, PackageLockSummary> ReadPackageLocks(
-        Attempt attempt, RunReport head, CommitId commit, ChangeSet changes, ProjectVerification project)
+        Attempt attempt, RunReport head, CommitId commit, ChangeSet changes, VerificationRules project)
     {
         var summaries = new Dictionary<string, PackageLockSummary>(StringComparer.Ordinal);
         var files = ReviewDiff.PackageLocksOf(changes, project.SizeLimit.Ignored, project.Review);

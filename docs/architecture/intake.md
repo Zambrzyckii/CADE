@@ -415,7 +415,7 @@ part in posting it. `ImplementStep` writes the comment and the label with the tr
 
 The fence is longer than any run of backticks in the question, so the text of the agent cannot close it, and GitHub shows
 no mention, link, image or issue reference inside it. The comment is checked like every comment that CADE posts, see
-[Outbox](outbox.md). `ImplementStep` runs the same `CommentRules.Check` as `PostCommentHandler` on the comment text
+[Outbox](outbox.md). `ImplementStep` runs the same `CommentChecks.Check` as `PostCommentHandler` on the comment text
 before it lets the task wait. A question that would be refused there, because it holds a secret, the marker text of CADE
 or too many bytes, never reaches `awaiting_answer`. The task goes to `needs_human` with a reason that says the question
 could not be posted and why, and never holds the question text, so the failure report reaches the owner. A question that

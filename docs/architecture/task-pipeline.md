@@ -192,13 +192,13 @@ and the labels are on [Trust ladder](trust-ladder.md).
 | Situation | Next state | Reason | Written with the move |
 |---|---|---|---|
 | `ReadPolicy` or `ReadVerification` throws `InvalidInputException` | `needs_human` | `orchestrator error before the policy gate: <message>` | nothing |
-| a change under `.github/workflows/` and an issue task | `awaiting_decision` | `workflow change held` | `add_labels` of `agent:needs-decision` and `agent:awaiting-owner` on the issue, then `post_comment` with `WorkflowHoldComment`, both with the purpose `workflow-hold`. A comment that `CommentRules.Check` would refuse, or that cannot be checked because the secrets cannot be loaded, is replaced by `WorkflowHoldComment.Withheld` |
+| a change under `.github/workflows/` and an issue task | `awaiting_decision` | `workflow change held` | `add_labels` of `agent:needs-decision` and `agent:awaiting-owner` on the issue, then `post_comment` with `WorkflowHoldComment`, both with the purpose `workflow-hold`. A comment that `CommentChecks.Check` would refuse, or that cannot be checked because the secrets cannot be loaded, is replaced by `WorkflowHoldComment.Withheld` |
 | a change under `.github/workflows/` and a file task | `needs_human` | `the change touches workflow files, CADE never pushes them` | nothing |
 | otherwise | `delivering` | none | through `DeliverAsync`, see [Delivery actions](#delivery-actions) |
 
 A held change leaves no `push_branch` and no `open_pull_request` action. The pipeline releases the git directory of the
 head run, because the state is not `delivering`. The step loads the secrets once. It redacts the patch of each held change with
-them before `WorkflowHoldComment.For` builds the comment, and it checks the comment with `CommentRules.Check`. When the
+them before `WorkflowHoldComment.For` builds the comment, and it checks the comment with `CommentChecks.Check`. When the
 secrets cannot be loaded, the comment is `WorkflowHoldComment.Withheld("the secrets could not be loaded")`, and a refused
 comment becomes `Withheld` with the reason of the refusal. Neither holds a patch.
 
@@ -260,11 +260,11 @@ when it left a question file. The question is trimmed and cut at 4 KiB, see [Har
 | Situation | Next state | Reason | Written with the transition |
 |---|---|---|---|
 | the question holds a value of `ISecretStore.Read` or the `sk-ant-` pattern | `needs_human` | `the agent's question held a secret (<label>), it was not posted` | nothing, and the question is not stored |
-| the comment would be refused for another reason of `CommentRules.Check`, such as the CADE marker `<!-- cade` in the text or a body over `CommentText.MaxBytes` | `needs_human` | `the agent's question could not be posted, <reason>`, for example `it contains a CADE marker` | nothing, and the question is not stored |
+| the comment would be refused for another reason of `CommentChecks.Check`, such as the CADE marker `<!-- cade` in the text or a body over `CommentText.MaxBytes` | `needs_human` | `the agent's question could not be posted, <reason>`, for example `it contains a CADE marker` | nothing, and the question is not stored |
 | an issue task | `awaiting_answer` | `agent asked a question` | `post_comment` and then `add_labels`, both with the purpose `question` |
 | a file task | `needs_human` | `agent asked a question: <first line>`, at most 200 characters of the first line | nothing |
 
-`CommentRules.Check` in `src/Cade.Application/Outbox/` is the one check that `ImplementStep` and `PostCommentHandler` share, so
+`CommentChecks.Check` in `src/Cade.Application/Outbox/` is the one check that `ImplementStep` and `PostCommentHandler` share, so
 a question the handler would refuse never makes the task wait. Before the question is stored or posted, `ImplementStep`
 applies `SecretSet.Redact` to it, which also replaces tokens of known shapes such as `ghp_` and `github_pat_`.
 

@@ -8,6 +8,6 @@ public sealed record VerifierRunRequest(
     TaskSpec Spec,
     Workspace Source,
     CommitId Commit,
-    ProjectVerification Project,
+    VerificationRules Project,
     IReadOnlyList<SidecarDefinition> Sidecars,
     int Sequence);

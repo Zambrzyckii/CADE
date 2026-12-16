@@ -6,7 +6,7 @@ using Cade.Domain.Secrets;
 
 namespace Cade.Application.Outbox;
 
-public static class CommentRules
+public static class CommentChecks
 {
     // The reasons a body may not be posted as a comment, in the order they are checked. Null when it may be posted.
     // The reason never holds the body.

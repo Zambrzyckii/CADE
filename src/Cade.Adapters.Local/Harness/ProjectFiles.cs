@@ -28,7 +28,7 @@ internal static class ProjectFiles
         RespectNullableAnnotations = true,
     };
 
-    public static ProjectVerification ParseVerification(string project, string path, string json)
+    public static VerificationRules ParseVerification(string project, string path, string json)
     {
         var document = Deserialize<VerificationDocument>(path, json);
         RejectNullEntries(path, document);
@@ -51,7 +51,7 @@ internal static class ProjectFiles
         RejectEmptyMarkers(path, "skipMarkers", integrity.SkipMarkers);
         RejectEmptyMarkers(path, "assertionMarkers", integrity.AssertionMarkers);
 
-        return new ProjectVerification(
+        return new VerificationRules(
             project,
             verifiers,
             architecture,

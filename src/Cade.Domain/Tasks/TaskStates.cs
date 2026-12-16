@@ -1,6 +1,6 @@
 namespace Cade.Domain.Tasks;
 
-public static class TaskStateRules
+public static class TaskStates
 {
     public static IReadOnlyList<TaskState> Leased { get; } =
         [TaskState.Running, TaskState.Verifying, TaskState.Reviewing, TaskState.Fixing, TaskState.Gated];

@@ -77,7 +77,7 @@ pull request needs another round, and to `closed` when it is done.
 
 ### Leased states
 
-A leased state is one in which a worker holds the task. `TaskStateRules.Leased` lists them in order,
+A leased state is one in which a worker holds the task. `TaskStates.Leased` lists them in order,
 `Running`, `Verifying`, `Reviewing`, `Fixing` and `Gated`, and `state.IsLeased` tests one. `Delivering` is not leased.
 
 ### Who moves a task
@@ -178,7 +178,7 @@ the `status` and `kind` columns and back, for example `AwaitingDecision` and `aw
 
 | Class | What it covers |
 |---|---|
-| `TaskStateRulesTests` | the leased states and their order, and that `Delivering` is not leased |
+| `TaskStatesTests` | the leased states and their order, and that `Delivering` is not leased |
 | `TaskTransitionsTests` | the happy path, the fix loop, the way back to `queued` and `needs_human` from every leased state, a queued task going to `needs_human`, no skip from `running` to `delivering`, no way out of `closed`, the message of `Ensure`, the 31 pairs, and that a delivered task may return to `queued` and may not go to `running` |
 | `TaskSpecTests` | the kind, parent and dependency rules above, headings of both forms in any letter case or with spaces at their end, `_No response_`, a section that appears twice, issue references, the list of all problems, quoted headings and an appended section that ends `Depends on` |
 | `TaskTitleTests` | the rules of the title, including control and format characters |

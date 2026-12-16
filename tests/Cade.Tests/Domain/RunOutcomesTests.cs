@@ -2,7 +2,7 @@ using Cade.Domain.Runs;
 
 namespace Cade.Tests.Domain;
 
-public sealed class RunOutcomeRulesTests
+public sealed class RunOutcomesTests
 {
     [Theory]
     [InlineData(RunOutcome.Committed, true)]
