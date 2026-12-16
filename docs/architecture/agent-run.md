@@ -415,7 +415,7 @@ from `ReviewOptions.ToProfile` and passes no workspace, no handoff and no sideca
 
 `RunAgentStep` calls the `AgentRunner` that `AddCadeApplication` registers. `AddCadeApplication` binds `AgentOptions` to
 `Cade:Agent`, `ReviewOptions` to `Cade:Review` and `SandboxOptions` to `Cade:Sandbox`, and validates all three when the host starts. The runs root of the output store is `StorageLayout.Runs`, the harness is the
-`Harness` of the `PreparedRun` and the secrets are the set that `ISecretStore.Load` returned.
+`Harness` of the `PreparedRun` and the secrets are the set that `ISecretStore.Read` returned.
 
 ## Failure modes
 

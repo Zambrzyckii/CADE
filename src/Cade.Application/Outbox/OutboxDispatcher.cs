@@ -32,7 +32,7 @@ public sealed class OutboxDispatcher(
         OutboxResult result;
         try
         {
-            loaded = secrets.Load();
+            loaded = secrets.Read();
             result = await handler.ExecuteAsync(action, loaded, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

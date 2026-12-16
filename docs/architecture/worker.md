@@ -103,7 +103,7 @@ handlers allow, see [Outbox](outbox.md).
 
 1. It reads `ITaskQueue.OpenDeliveriesAsync`, the tasks whose pull request is open. With none, the pass skips steps 2
    and 3 and does not load the secrets.
-2. For each delivery it asks `IRepositoryHost.GetPullRequestStateAsync` for the state of the pull request. The GitHub
+2. For each delivery it asks `IRepositoryHost.PullRequestSnapshotAsync` for the state of the pull request. The GitHub
    adapter reads the pull request with Octokit. It returns `Merged` when GitHub says it is merged, `Closed` when it is
    closed without a merge, and `Open` otherwise. The state also holds the names of the labels of the pull request, which
    the same `PullRequest.Get` returns.

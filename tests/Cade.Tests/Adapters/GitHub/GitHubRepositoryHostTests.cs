@@ -46,8 +46,8 @@ public sealed class GitHubRepositoryHostTests
     {
         var state = await ReadStateAsync("closed", merged: true);
 
-        Assert.Equal(PullRequestStatus.Merged, state.Status);
-        Assert.Equal(HeadSha, state.Head.Value);
+        Assert.Equal(PullRequestState.Merged, state.State);
+        Assert.Equal(HeadSha, state.HeadCommit.Value);
         Assert.Equal(new DateTimeOffset(2026, 12, 12, 10, 30, 0, TimeSpan.Zero), state.ChangedAt);
     }
 
@@ -56,7 +56,7 @@ public sealed class GitHubRepositoryHostTests
     {
         var state = await ReadStateAsync("closed", merged: false);
 
-        Assert.Equal(PullRequestStatus.Closed, state.Status);
+        Assert.Equal(PullRequestState.Closed, state.State);
         Assert.Equal(new DateTimeOffset(2026, 12, 12, 11, 0, 0, TimeSpan.Zero), state.ChangedAt);
     }
 
@@ -65,11 +65,11 @@ public sealed class GitHubRepositoryHostTests
     {
         var state = await ReadStateAsync("open", merged: false);
 
-        Assert.Equal(PullRequestStatus.Open, state.Status);
+        Assert.Equal(PullRequestState.Open, state.State);
         Assert.Null(state.ChangedAt);
     }
 
-    private static async Task<PullRequestState> ReadStateAsync(string state, bool merged)
+    private static async Task<PullRequestSnapshot> ReadStateAsync(string state, bool merged)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var server = StubGitHubServer.Start();
@@ -85,7 +85,7 @@ public sealed class GitHubRepositoryHostTests
             """);
         var host = new GitHubRepositoryHost(Options.Create(new GitHubOptions { ApiBaseUrl = server.BaseAddress.ToString() }));
 
-        var result = await host.GetPullRequestStateAsync(Repository, 7, Secrets, ct);
+        var result = await host.PullRequestSnapshotAsync(Repository, 7, Secrets, ct);
 
         Assert.Equal("/repos/test/sample/pulls/7", Assert.Single(server.Requests).Path);
         return result;

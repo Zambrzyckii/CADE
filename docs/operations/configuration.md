@@ -179,7 +179,7 @@ the worker and both scripts to the same files.
 
 ## Secrets file
 
-`ISecretStore.Load()` returns a `SecretSet` with one `Secret` for each key that was registered. `SecretsFileStore` in
+`ISecretStore.Read()` returns a `SecretSet` with one `Secret` for each key that was registered. `SecretsFileStore` in
 `Cade.Adapters.Local` implements the port for a file. Its constructor takes the path and the list of `RequiredSecret`,
 and `AddClaudeCodeAgent` and `AddGitHubDelivery` register the two keys below. The key names are held by `ClaudeCodeSecretKeys` in
 `Cade.Adapters.ClaudeCode` and `GitHubSecretKeys` in `Cade.Adapters.GitHub`. A `SecretKey` accepts uppercase ASCII
@@ -217,7 +217,7 @@ other permission bit. A lone carriage return inside a line ends the line for the
 Whitespace outside ASCII is trimmed by the worker, and by the scripts only when the locale counts it as space.
 `SecretsParsingAgreementTests` leaves the last two inputs out and does not test the mode.
 
-`Load` throws `InvalidInputException` when a check fails. The message names the file, a registered key or two
+`Read` throws `InvalidInputException` when a check fails. The message names the file, a registered key or two
 line numbers, and never a value.
 
 | Check | Message names |
@@ -233,7 +233,7 @@ The mode rule is the same in `is_private_file` in `scripts/lib/secrets.sh`, whic
 It reads `stat -L -c %a` and requires a `0` in both the group and the other digit, so `700` passes and `640` fails.
 It is not a fixed `600`.
 
-On Windows `Load` throws `PlatformNotSupportedException`, because the mode check needs Unix permissions.
+On Windows `Read` throws `PlatformNotSupportedException`, because the mode check needs Unix permissions.
 
 ## Database password file
 

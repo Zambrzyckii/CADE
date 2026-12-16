@@ -45,9 +45,9 @@ public sealed class ImplementStep(
     // when an explicit retry, /retry or cade retry, came after it was closed.
     private static TaskStepResult? Refusal(QueuedTask task) => task.PullRequest switch
     {
-        { State: PullRequestStatus.Merged } merged =>
+        { State: PullRequestState.Merged } merged =>
             TaskStepResult.To(TaskState.NeedsHuman, $"pull request #{merged.Number} was merged before CADE continued it"),
-        { State: PullRequestStatus.Closed, RetriedAfterFinish: false } closed =>
+        { State: PullRequestState.Closed, RetriedAfterFinish: false } closed =>
             TaskStepResult.To(TaskState.NeedsHuman, $"pull request #{closed.Number} was closed before CADE continued it"),
         _ => null,
     };
@@ -77,7 +77,7 @@ public sealed class ImplementStep(
             return null;
         }
 
-        var loaded = secrets.Load();
+        var loaded = secrets.Read();
         if (CommentRules.Check(QuestionComment.For(question), loaded) is { } refusal)
         {
             return TaskStepResult.To(

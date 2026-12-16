@@ -32,7 +32,7 @@ flowchart LR
 ### Mirror
 
 The sandbox never reaches GitHub, so the worker first keeps a local copy of the repository and
-clones every workspace from it. `RepositoryMirror.EnsureUpToDate(cloneUrl, repository, ct)` does this and returns the
+clones every workspace from it. `RepositoryMirror.Fetch(cloneUrl, repository, ct)` does this and returns the
 path of the mirror, `<DataRoot>/mirrors/<owner>/<name>.git`. `StorageLayout.MirrorFor(repository)` builds that path.
 
 - When the mirror does not exist, it is created with `Repository.Init(path, isBare: true)` and gets the remote
@@ -398,7 +398,7 @@ the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/
 | `FindOpenPullRequestAsync(draft, secrets, ct)` | returns the open pull request with the head and the base of the draft as an `OpenPullRequest`, or `null` |
 | `CreatePullRequestAsync(draft, secrets, ct)` | creates the pull request and returns its `PullRequestRef` |
 | `UpdatePullRequestBodyAsync(repository, number, body, secrets, ct)` | replaces the body of the pull request |
-| `GetPullRequestStateAsync(repository, number, secrets, ct)` | reads the pull request by its number and returns a `PullRequestState`, see below |
+| `PullRequestSnapshotAsync(repository, number, secrets, ct)` | reads the pull request by its number and returns a `PullRequestSnapshot`, see below |
 
 `PullRequestDraft` in `src/Cade.Domain/Repositories/` carries the `RepositoryId`, the head `AgentBranch`, the base
 `BranchName`, the `TaskTitle` and the body. `PullRequestRef` is the number and the URL of a pull request, and
@@ -470,9 +470,9 @@ Each pull request call builds a new Octokit `GitHubClient` with the `cade` produ
 2. `CreatePullRequestAsync` calls `PullRequest.Create(owner, name, new NewPullRequest(title, head, base) { Body = body })`
    and returns the number and the `HtmlUrl` of the new pull request.
 3. `UpdatePullRequestBodyAsync` calls `PullRequest.Update(owner, name, number, new PullRequestUpdate { Body = body })`.
-4. `GetPullRequestStateAsync` calls `PullRequest.Get(owner, name, number)`. It returns `PullRequestStatus.Merged` with
+4. `PullRequestSnapshotAsync` calls `PullRequest.Get(owner, name, number)`. It returns `PullRequestState.Merged` with
    `MergedAt` when GitHub reports the pull request as merged, `Closed` with `ClosedAt` when its state is closed without
-   a merge, and `Open` with no time otherwise. The head is the commit id of `Head.Sha`. `PullRequestState.Labels` holds the
+   a merge, and `Open` with no time otherwise. The head is the commit id of `Head.Sha`. `PullRequestSnapshot.Labels` holds the
    names of `PullRequest.Labels`, the empty list when GitHub sends none. The merge observer calls it, see
    [Worker](worker.md#merge-observer).
 
@@ -518,9 +518,9 @@ Each member builds its client as the pull request members do. Every list reads e
 
 | Member | Octokit call | What it returns |
 |---|---|---|
-| `GetTokenUserAsync(secrets, ct)` | `User.Current()` | the `HostUser` that the token acts as |
+| `TokenUserAsync(secrets, ct)` | `User.Current()` | the `HostUser` that the token acts as |
 | `ListOpenIssuesAsync(repository, label, creator, secrets, ct)` | `Issue.GetAllForRepository(owner, name, request, options)` with state `Open`, the label, `Creator` set to the login of `creator`, sorted by creation time ascending | the issues, with `IsPullRequest` true for an item that holds a `pull_request` object, because the issues API also returns pull requests |
-| `GetIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)` | the issue, or `null` when GitHub answers 404 or 410 |
+| `FindIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)` | the issue, or `null` when GitHub answers 404 or 410 |
 | `ListCommentsAsync(repository, number, since, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, request, options)` with `Since` set | the comments ordered by creation time. `Since` filters on the update time, so an edited old comment comes back and the caller reads the creation time |
 | `FindCommentAsync(repository, number, marker, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, options)` | the id of the first comment of the token's own user whose body contains the marker, or `null`. The user id comes from `User.Current()` once per token, or again when two first lookups run at the same time, and is kept for the lifetime of the adapter, so a comment of another user with the marker never counts |
 | `CreateCommentAsync(repository, number, body, secrets, ct)` | `Issue.Comment.Create(owner, name, number, body)` | the id of the new comment |
@@ -528,7 +528,7 @@ Each member builds its client as the pull request members do. Every list reads e
 | `RemoveLabelAsync(repository, number, label, secrets, ct)` | `Issue.Labels.RemoveFromIssue(owner, name, number, label)` | nothing |
 | `FindOpenPullRequestNumberAsync(repository, head, secrets, ct)` | `PullRequest.GetAllForRepository(owner, name, request)` with state `Open` and the head `<owner>:<head>` | the number of the first pull request, or `null` |
 
-A 404 is mapped in two places only, and `GetIssueAsync` also maps a 410, which GitHub answers for a deleted issue and for which Octokit has no exception type of its own. `GetIssueAsync` returns `null` for both, and `RemoveLabelAsync` treats a 404 as success,
+A 404 is mapped in two places only, and `FindIssueAsync` also maps a 410, which GitHub answers for a deleted issue and for which Octokit has no exception type of its own. `FindIssueAsync` returns `null` for both, and `RemoveLabelAsync` treats a 404 as success,
 because a label that is not on the issue is already removed. Every other `ApiException` escapes, so the caller logs it and
 tries again on its next pass.
 
@@ -714,7 +714,7 @@ fake token `test-github-token` and the repository `test/sample`.
 | `Labels_are_added_in_one_request` | one `POST` with both label names |
 | `Removing_a_label_that_is_not_there_succeeds` | a 404 on the `DELETE` throws nothing |
 | `Open_pull_request_is_found_by_head` | the query holds `head=test:agent/t1`, `state=open` and `per_page=100`, and the number of the first result comes back |
-| `Pull_request_state_carries_its_labels` | `GET /repos/test/sample/pulls/9` with two labels gives both names in `PullRequestState.Labels` |
+| `Pull_request_state_carries_its_labels` | `GET /repos/test/sample/pulls/9` with two labels gives both names in `PullRequestSnapshot.Labels` |
 | `Pull_request_state_without_labels_has_none` | a pull request answer without a `labels` key gives an empty list |
 | `Other_errors_escape` | a 500 on the list throws an `ApiException` |
 

@@ -259,7 +259,7 @@ when it left a question file. The question is trimmed and cut at 4 KiB, see [Har
 
 | Situation | Next state | Reason | Written with the transition |
 |---|---|---|---|
-| the question holds a value of `ISecretStore.Load` or the `sk-ant-` pattern | `needs_human` | `the agent's question held a secret (<label>), it was not posted` | nothing, and the question is not stored |
+| the question holds a value of `ISecretStore.Read` or the `sk-ant-` pattern | `needs_human` | `the agent's question held a secret (<label>), it was not posted` | nothing, and the question is not stored |
 | the comment would be refused for another reason of `CommentRules.Check`, such as the CADE marker `<!-- cade` in the text or a body over `CommentText.MaxBytes` | `needs_human` | `the agent's question could not be posted, <reason>`, for example `it contains a CADE marker` | nothing, and the question is not stored |
 | an issue task | `awaiting_answer` | `agent asked a question` | `post_comment` and then `add_labels`, both with the purpose `question` |
 | a file task | `needs_human` | `agent asked a question: <first line>`, at most 200 characters of the first line | nothing |
@@ -277,7 +277,7 @@ are written in the transaction that moves the task, so a lost lease writes neith
 
 A file task has no issue to ask on, so a human reads the first line in the reason of the task and the whole question in
 `runs.result`. The secret check is the same scan that `PostCommentHandler` runs on every comment, so a question with a
-secret stops here and is refused again at the outbox. When `ISecretStore.Load` throws, the exception reaches the handler
+secret stops here and is refused again at the outbox. When `ISecretStore.Read` throws, the exception reaches the handler
 of the pipeline, the task ends in `needs_human` and nothing is posted.
 
 The task waits in `awaiting_answer` until the owner replies on the issue. The reply requeues the task with the question
@@ -414,7 +414,7 @@ shuts down or when the keeper finds the lease lost.
 | A step throws after the agent started, such as a verifier infrastructure error or an unparseable pending scenarios file at the base commit | the task goes to `needs_human` with `orchestrator error: <message>` through a fenced transition, and no fix round is spent |
 | The change fails a rung | up to two fix rounds, then `needs_human` with the failure report in the reason, see the fix policy above |
 | The reviewer returns no verdict | `needs_human` with `review <n> failed (...)` and no fix round |
-| The message of an exception or the reason of a step result holds a secret value | `TaskPipeline` replaces every secret of `ISecretStore.Load` with `***` before it writes the reason or logs it. A reason of the review or fix steps can hold text that the agent influenced, such as the first reason of the reviewer. `ReviewingStep` redacts the whole verdict first, because `FixPolicy` cuts a reason to 200 characters and a cut can leave a prefix of a secret that no later redaction finds |
+| The message of an exception or the reason of a step result holds a secret value | `TaskPipeline` replaces every secret of `ISecretStore.Read` with `***` before it writes the reason or logs it. A reason of the review or fix steps can hold text that the agent influenced, such as the first reason of the reviewer. `ReviewingStep` redacts the whole verdict first, because `FixPolicy` cuts a reason to 200 characters and a cut can leave a prefix of a secret that no later redaction finds |
 | The secrets cannot be loaded to redact a message | the reason of an exception holds only its type name, and the reason of a step result is replaced by `reason withheld because the secrets could not be loaded`, so no unredacted text reaches the database. `ReviewingStep` replaces every reason, finding text and finding path of the verdict the same way, and `VerifyingStep` replaces every summary, detail and fired entry of the report. The reason `attempt cancelled` of a stop is a constant and is written as it is |
 | `RunFinalizer` cannot save the run record | the report has no record location and the task goes to `needs_human` with `could not save the run record: <message>`. The git directory is released, and no action is written |
 | The preparation of the implement run throws, for example `InvalidInputException` for a missing harness file | the task is requeued after 60 seconds with the redacted message, and no sandbox starts and no run directory exists |

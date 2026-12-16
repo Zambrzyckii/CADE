@@ -71,16 +71,16 @@ public sealed class NamesTests
     public void Pull_request_status_names_round_trip()
     {
         Assert.All(
-            Enum.GetValues<PullRequestStatus>(),
-            status => Assert.Equal(status, PullRequestStatusNames.Parse(PullRequestStatusNames.ToDb(status))));
+            Enum.GetValues<PullRequestState>(),
+            status => Assert.Equal(status, PullRequestStateNames.Parse(PullRequestStateNames.ToDb(status))));
     }
 
     [Fact]
     public void Pull_request_status_names_are_lowercase()
     {
-        Assert.Equal("open", PullRequestStatusNames.ToDb(PullRequestStatus.Open));
-        Assert.Equal("merged", PullRequestStatusNames.ToDb(PullRequestStatus.Merged));
-        Assert.Equal("closed", PullRequestStatusNames.ToDb(PullRequestStatus.Closed));
+        Assert.Equal("open", PullRequestStateNames.ToDb(PullRequestState.Open));
+        Assert.Equal("merged", PullRequestStateNames.ToDb(PullRequestState.Merged));
+        Assert.Equal("closed", PullRequestStateNames.ToDb(PullRequestState.Closed));
     }
 
     [Fact]

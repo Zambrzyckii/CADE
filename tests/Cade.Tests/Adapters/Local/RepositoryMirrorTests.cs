@@ -16,9 +16,9 @@ public sealed class RepositoryMirrorTests
         using var data = new TempDir();
         var mirror = new RepositoryMirror(TestStorage.Under(data.Path));
 
-        var path = mirror.EnsureUpToDate(RemoteUrl.Parse(source.Path), Widgets, CancellationToken.None);
+        var path = mirror.Fetch(RemoteUrl.Parse(source.Path), Widgets, CancellationToken.None);
         var newSha = source.Commit("a.txt", "a", "Add a");
-        mirror.EnsureUpToDate(RemoteUrl.Parse(source.Path), Widgets, CancellationToken.None);
+        mirror.Fetch(RemoteUrl.Parse(source.Path), Widgets, CancellationToken.None);
 
         Assert.Equal(Path.Combine(data.Path, "mirrors", "acme", "widgets.git"), path);
         using var repo = new Repository(path);
@@ -32,7 +32,7 @@ public sealed class RepositoryMirrorTests
         source.CreateBranch("feature");
         using var data = new TempDir();
 
-        var path = new RepositoryMirror(TestStorage.Under(data.Path)).EnsureUpToDate(RemoteUrl.Parse(source.Path), Widgets, CancellationToken.None);
+        var path = new RepositoryMirror(TestStorage.Under(data.Path)).Fetch(RemoteUrl.Parse(source.Path), Widgets, CancellationToken.None);
 
         using var repo = new Repository(path);
         using var sourceRepo = new Repository(source.Path);

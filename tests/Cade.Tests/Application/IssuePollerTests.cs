@@ -361,7 +361,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
         await poller.PollOnceAsync(Ct);
         await poller.PollOnceAsync(Ct);
 
-        Assert.Equal(1, _fixture.Scenario.Host.Calls("GetTokenUserAsync"));
+        Assert.Equal(1, _fixture.Scenario.Host.Calls("TokenUserAsync"));
     }
 
     private const string Since = "2026-12-14 10:00:00+00";

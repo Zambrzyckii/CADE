@@ -28,9 +28,9 @@ public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, I
         var task = attempt.Task;
 
         if (attempt.Continues is { } continued
-            && await queue.MergeStateOfAsync(task.Id, ct) is { } current and not PullRequestStatus.Open)
+            && await queue.MergeStateOfAsync(task.Id, ct) is { } current and not PullRequestState.Open)
         {
-            var finished = current == PullRequestStatus.Merged ? "merged" : "closed";
+            var finished = current == PullRequestState.Merged ? "merged" : "closed";
             return TaskStepResult.To(TaskState.NeedsHuman, $"pull request #{continued.Number} was {finished} while CADE worked on it");
         }
 
@@ -93,7 +93,7 @@ public sealed class PolicyGateStep(IHarness harness, IAutonomyPolicy autonomy, I
         SecretSet loaded;
         try
         {
-            loaded = secrets.Load();
+            loaded = secrets.Read();
         }
         catch (Exception)
         {

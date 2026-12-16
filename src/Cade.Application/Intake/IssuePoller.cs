@@ -42,7 +42,7 @@ public sealed class IssuePoller(
             return total;
         }
 
-        var loaded = secrets.Load();
+        var loaded = secrets.Read();
         var owner = await OwnerAsync(loaded, ct);
         foreach (var configured in repositories)
         {
@@ -70,7 +70,7 @@ public sealed class IssuePoller(
             return _owner;
         }
 
-        var user = await host.GetTokenUserAsync(loaded, ct);
+        var user = await host.TokenUserAsync(loaded, ct);
         Log.IntakeActsFor(logger, user.Login, user.Id);
         return _owner = user;
     }
@@ -144,7 +144,7 @@ public sealed class IssuePoller(
                         [
                             new NewOutboxAction(
                                 OutboxActionType.PostComment,
-                                new PostCommentPayload(repository, target, FailureReport.For(task.StatusReason, evidence)),
+                                new PostCommentPayload(repository, target, FailureReport.For(task.StateReason, evidence)),
                                 purpose),
                             new NewOutboxAction(
                                 OutboxActionType.AddLabels, new AddLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]), purpose),
@@ -266,7 +266,7 @@ public sealed class IssuePoller(
     private static int? ListeningNumber(IssueTask task) => task.State switch
     {
         TaskState.AwaitingAnswer or TaskState.NeedsHuman => task.Issue,
-        TaskState.Delivered when task.MergeState == PullRequestStatus.Open => task.PullRequestNumber,
+        TaskState.Delivered when task.MergeState == PullRequestState.Open => task.PullRequestNumber,
         _ => null,
     };
 
@@ -451,7 +451,7 @@ public sealed class IssuePoller(
         {
             try
             {
-                var issue = await host.GetIssueAsync(repository, task.Issue, loaded, ct);
+                var issue = await host.FindIssueAsync(repository, task.Issue, loaded, ct);
                 if ((issue is null || issue.State == IssueState.Closed) && await queue.CloseAsync(task.TaskId, ct))
                 {
                     closed.Add(task.TaskId);

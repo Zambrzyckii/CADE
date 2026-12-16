@@ -43,7 +43,7 @@ sequenceDiagram
             end
         end
         loop each task that is not closed and whose issue is not listed
-            P->>G: GetIssueAsync
+            P->>G: FindIssueAsync
             P->>Q: CloseAsync when the issue is closed or gone
         end
         loop each task in needs_human without a report for its waiting period
@@ -80,7 +80,7 @@ For each repository the poller does these steps.
    tasks of the repository with `ITaskQueue.IssueTasksAsync`.
 2. For each issue in number order, it skips a pull request, an issue whose author is not the owner and an issue that has a
    task in any state. The other issues go to the checks below.
-3. For each task that is not closed and whose issue is not in the list, it asks `IRepositoryHost.GetIssueAsync`. A missing issue or a closed
+3. For each task that is not closed and whose issue is not in the list, it asks `IRepositoryHost.FindIssueAsync`. A missing issue or a closed
    one calls `ITaskQueue.CloseAsync`.
 4. For each task in `needs_human` whose waiting period has no failure report, it writes the report, see
    [Failure reports](#failure-reports).
@@ -97,7 +97,7 @@ That issue counts in `Issues` and in no other count. The report, the repair and 
 
 ### Who counts as the owner
 
-The owner is the user of CADE's own token, read with `IRepositoryHost.GetTokenUserAsync` once per worker process. The
+The owner is the user of CADE's own token, read with `IRepositoryHost.TokenUserAsync` once per worker process. The
 poller compares the author of an issue with that user by the numeric user id, never by the login. The list request also
 filters on the login of the owner, and the poller checks the id again for every issue, because the filter is the host's
 and the check is CADE's.
@@ -176,7 +176,7 @@ only when the call returns true.
   issue again on the next pass and closes the task once it has left that state.
 - An issue that is open but lost the label `agent` changes nothing, because removing a label is too weak a signal to stop
   work.
-- An issue that GitHub answers with 404 or 410 (deleted) reads as missing, so `GitHubRepositoryHost.GetIssueAsync`
+- An issue that GitHub answers with 404 or 410 (deleted) reads as missing, so `GitHubRepositoryHost.FindIssueAsync`
   returns null and the poller treats it like a closed issue. The task closes with the same reason and under the same state
   rules.
 - A closed task keeps its issue row, so an issue that is opened again and still carries the label gives no new task.
@@ -263,7 +263,7 @@ which one applies.
 #### Pull request repair
 
 The merge observer does the same for `agent:awaiting-owner` on an open pull request, see
-[Worker](worker.md#merge-observer). It reads the labels from the `PullRequest` that `GetPullRequestStateAsync` fetches
+[Worker](worker.md#merge-observer). It reads the labels from the `PullRequest` that `PullRequestSnapshotAsync` fetches
 anyway, and the state from the open delivery. The pull request of a `delivered` task gets the label back with the purpose
 `restore-pr-<epoch>`. The pull request of a task in any other settled state loses it with the purpose `clear-pr-<epoch>`,
 for example after `/fix` queued the task again. The target is the pull request number, because GitHub adds labels to a
@@ -446,7 +446,7 @@ file has no issue. It goes to `needs_human` with the first line of the question 
 ### Request budget
 
 A pass sends one list request for each configured repository, with one request for each page of 100 issues. It sends one
-`GetIssueAsync` for each task that is not closed and whose issue is not in the list, and none when every such task is
+`FindIssueAsync` for each task that is not closed and whose issue is not in the list, and none when every such task is
 listed. It sends the comment list of each task that listens, one request for each page of 100 comments, which covers the tasks in `awaiting_answer` or `needs_human`
 and the delivered tasks with an open pull request. A comment or a label that the outbox delivers costs the requests of its
 handler. The merge observer reads each open pull request on its own interval, see
@@ -537,7 +537,7 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `Issue_without_the_label_keeps_its_task` | an open issue without the label changes nothing |
 | `Reopened_issue_of_a_closed_task_gives_no_new_task` | the closed task stays the only task |
 | `Failing_repository_does_not_stop_the_others` | a repository whose list throws is skipped and the next one is ingested |
-| `Owner_is_read_once_per_process` | two passes call `GetTokenUserAsync` once |
+| `Owner_is_read_once_per_process` | two passes call `TokenUserAsync` once |
 | `Needs_human_task_gets_one_failure_report_per_attempt` | two passes write one comment with the key of the attempt and the epoch, and a second failure at attempt 2 writes a second one |
 | `Failure_report_follows_a_closed_dependency` | a task in `needs_human` at attempt 0 with no run gets its report with the reason |
 | `Failure_report_carries_the_evidence_of_the_attempt` | a failed rung and the run id of the attempt appear in the comment |

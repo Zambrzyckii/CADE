@@ -37,9 +37,9 @@ public sealed class MergeStateTests : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static PullRequestState Merged(string head = PushedSha) => new(PullRequestStatus.Merged, CommitId.Parse(head), Changed);
+    private static PullRequestSnapshot Merged(string head = PushedSha) => new(PullRequestState.Merged, CommitId.Parse(head), Changed);
 
-    private static PullRequestState Closed() => new(PullRequestStatus.Closed, CommitId.Parse(PushedSha), Changed);
+    private static PullRequestSnapshot Closed() => new(PullRequestState.Closed, CommitId.Parse(PushedSha), Changed);
 
     private async Task<long> QueuedAsync(string slug, params string[] dependsOn)
     {
@@ -293,7 +293,7 @@ public sealed class MergeStateTests : IAsyncLifetime
         var id = await DeliveredAsync("sample", 1);
         await OpenDecisionAsync(id);
 
-        var moved = await _queue.RecordPullRequestStateAsync(id, new PullRequestState(PullRequestStatus.Open, CommitId.Parse(OwnerSha), null), [], Ct);
+        var moved = await _queue.RecordPullRequestStateAsync(id, new PullRequestSnapshot(PullRequestState.Open, CommitId.Parse(OwnerSha), null), [], Ct);
 
         Assert.Empty(moved);
         Assert.Equal("open", await MergeStateOf(id));
@@ -315,7 +315,7 @@ public sealed class MergeStateTests : IAsyncLifetime
         var attempt = await Scalar<int>("select attempt from tasks where id = @merged", new { merged });
 
         await _queue.RecordPullRequestStateAsync(merged, Merged(), [Finished(1)], Ct);
-        await _queue.RecordPullRequestStateAsync(open, new PullRequestState(PullRequestStatus.Open, CommitId.Parse(OwnerSha), null), [Finished(2)], Ct);
+        await _queue.RecordPullRequestStateAsync(open, new PullRequestSnapshot(PullRequestState.Open, CommitId.Parse(OwnerSha), null), [Finished(2)], Ct);
         await _queue.RecordPullRequestStateAsync(merged, Closed(), [Finished(1)], Ct);
 
         Assert.Equal(

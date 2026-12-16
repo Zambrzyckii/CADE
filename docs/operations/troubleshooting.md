@@ -462,7 +462,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: `File.GetUnixFileMode` and `File.SetUnixFileMode` raise CA1416 (not supported on Windows), and
   `TreatWarningsAsErrors` in `Directory.Build.props` makes the build fail.
-- Fix: `SecretsFileStore.Load` checks `OperatingSystem.IsWindows()` before it reads the mode
+- Fix: `SecretsFileStore.Read` checks `OperatingSystem.IsWindows()` before it reads the mode
   (`src/Cade.Adapters.Local/Secrets/SecretsFileStore.cs`). The test classes that use Unix modes carry
   `[SupportedOSPlatform("linux")]` (`tests/Cade.Tests/Adapters/Local/SecretsFileStoreTests.cs`).
 
@@ -483,7 +483,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Cause: the script accepted only mode `600` or `400` and matched keys with a `grep` pattern that wanted `KEY=` at
   the start of the line, while `SecretsFileStore` rejects only group or other bits and `SecretsFileParser` trims and unquotes.
 - Fix: `scripts/lib/secrets.sh` holds `read_secret`, `repeated_secret_key` and `is_private_file`, which follow
-  `SecretsFileParser.Parse` and `SecretsFileStore.Load`. `scripts/preflight.sh` uses all three, and
+  `SecretsFileParser.Parse` and `SecretsFileStore.Read`. `scripts/preflight.sh` uses all three, and
   `scripts/scan-transcript.sh` uses `read_secret` and `repeated_secret_key`.
   The same file now gives `ok` from the preflight and a normal load in the worker.
 

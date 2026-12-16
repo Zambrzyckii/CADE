@@ -113,7 +113,7 @@ public sealed class SecretsParsingAgreementTests : IDisposable
         var store = new SecretsFileStore(path, [new(ClaudeCodeSecretKeys.OAuthToken), new(GitHubSecretKeys.Token)]);
         try
         {
-            store.Load();
+            store.Read();
             return "";
         }
         catch (InvalidInputException error) when (error.Message.EndsWith(" more than once.", StringComparison.Ordinal)

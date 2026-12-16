@@ -10,7 +10,7 @@ internal sealed class RepositoryMirror(StorageLayout layout)
     private const string RemoteName = "origin";
     private const string Refspec = "+refs/heads/*:refs/heads/*";
 
-    public string EnsureUpToDate(RemoteUrl cloneUrl, RepositoryId repository, CancellationToken ct)
+    public string Fetch(RemoteUrl cloneUrl, RepositoryId repository, CancellationToken ct)
     {
         var path = layout.MirrorFor(repository);
         if (!Repository.IsValid(path))

@@ -30,7 +30,7 @@ public static class PostgresServiceCollectionExtensions
         services.AddKeyedSingleton(SecretStores.Database, new RequiredSecret(PostgresSecretKeys.Password));
         services.AddSingleton(provider => PostgresDataSourceFactory.Create(
             provider.GetRequiredService<IOptions<PostgresOptions>>().Value,
-            provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Database).Load()));
+            provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Database).Read()));
         services.AddSingleton<ISchemaMigrator, PostgresSchemaMigrator>();
         services.AddSingleton<ITaskQueue, PostgresTaskQueue>();
         services.AddSingleton<IOutboxStore, PostgresOutboxStore>();

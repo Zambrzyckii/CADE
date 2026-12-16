@@ -319,7 +319,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         var crashed = false;
         var handler = new FakeHandler(OutboxActionType.OpenPullRequest, async (action, ct) =>
         {
-            var result = await real.ExecuteAsync(action, Secrets.Load(), ct);
+            var result = await real.ExecuteAsync(action, Secrets.Read(), ct);
             if (!crashed)
             {
                 crashed = true;
@@ -445,7 +445,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
 
     private sealed class SecretStore(SecretSet secrets) : ISecretStore
     {
-        public SecretSet Load() => secrets;
+        public SecretSet Read() => secrets;
     }
 
     private sealed class FakeHandler(OutboxActionType type, Func<OutboxAction, CancellationToken, Task<OutboxResult>> run) : IOutboxHandler

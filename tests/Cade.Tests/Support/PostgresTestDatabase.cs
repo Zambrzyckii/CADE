@@ -79,7 +79,7 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
                 $"The database password file '{file}' does not exist. Create it as described in docs/operations/setup.md, section \"Database\".");
         }
 
-        return new SecretsFileStore(file, [new RequiredSecret(PostgresSecretKeys.Password)]).Load();
+        return new SecretsFileStore(file, [new RequiredSecret(PostgresSecretKeys.Password)]).Read();
     }
 
     private static async Task RunOnServerAsync(SecretSet secrets, string sql)

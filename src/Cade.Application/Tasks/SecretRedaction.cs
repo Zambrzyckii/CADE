@@ -12,7 +12,7 @@ internal static class SecretRedaction
     {
         try
         {
-            return secrets.Load().Redact;
+            return secrets.Read().Redact;
         }
         catch (Exception)
         {

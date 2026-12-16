@@ -4,5 +4,5 @@ namespace Cade.Application.Ports;
 
 public interface ISecretStore
 {
-    SecretSet Load();
+    SecretSet Read();
 }

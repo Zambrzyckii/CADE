@@ -11,7 +11,7 @@ internal sealed class SecretsFileStore(string path, IEnumerable<RequiredSecret> 
         UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
         UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
 
-    public SecretSet Load()
+    public SecretSet Read()
     {
         if (!File.Exists(path))
         {

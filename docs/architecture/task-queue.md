@@ -130,7 +130,7 @@ The order is the highest `priority` first, then the lowest `id`, which is the ol
 state is `queued`, its `available_at` has passed and every task it depends on has `merge_state` `merged`. A dependency
 with no pull request yet has a null `merge_state`, and `is distinct from` counts null as not merged, so the task keeps
 waiting. A dependency that is delivered but whose pull request is still open blocks its dependents in the same way.
-`@merged` is the database name of `PullRequestStatus.Merged`, which `PullRequestStatusNames` gives.
+`@merged` is the database name of `PullRequestState.Merged`, which `PullRequestStateNames` gives.
 
 `for update of t skip locked` is what lets several workers claim at once. Each worker locks the row it picked, and a
 second worker skips a row that is locked and takes the next one. Without `skip locked` every concurrent claim would
@@ -267,7 +267,7 @@ id, the repository, the pull request number and `pushed_sha`, which is the last 
 `Attempt` and `StateSince` of the task, which the merge observer uses to repair the label of the pull request, see
 [Worker](worker.md#merge-observer).
 
-`RecordPullRequestStateAsync` takes the row id, a `PullRequestState`, which holds the status, the head commit that
+`RecordPullRequestStateAsync` takes the row id, a `PullRequestSnapshot`, which holds the state, the head commit that
 GitHub reports and the time of the change, and a list of `NewOutboxAction`. It runs in one transaction.
 
 1. A state of `Open` returns an empty list and writes nothing.
@@ -456,6 +456,6 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |
 | `MirrorLockedWorkspaceStoreTests` | `CreateAsync` runs inside the lock, the lock is released when it throws, and `CheckOutAsync`, `Retain`, `Discard`, `Release` and `Sweep` skip the lock |
 | `DecorationExtensionsTests` | a decorator over a type registration and over a factory registration, and the error for a missing registration |
-| `NamesTests` | the round trip and the spelling of `TaskSourceNames`, `PullRequestStatusNames`, `OwnerCommandKindNames` and `MergeRecommendationNames` next to the other name maps |
+| `NamesTests` | the round trip and the spelling of `TaskSourceNames`, `PullRequestStateNames`, `OwnerCommandKindNames` and `MergeRecommendationNames` next to the other name maps |
 
 The first five classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md).

@@ -42,7 +42,7 @@ public sealed class PostgresConnectionTests : IAsyncLifetime
         var path = Path.Combine(_dir.Path, "postgres.env");
         File.WriteAllText(path, "POSTGRES_PASSWORD=wrong-test-password\n");
         File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        var secrets = new SecretsFileStore(path, [new RequiredSecret(PostgresSecretKeys.Password)]).Load();
+        var secrets = new SecretsFileStore(path, [new RequiredSecret(PostgresSecretKeys.Password)]).Read();
         var options = new PostgresOptions { ConnectionString = PostgresTestDatabase.ServerConnectionString };
         await using var dataSource = PostgresDataSourceFactory.Create(options, secrets);
 

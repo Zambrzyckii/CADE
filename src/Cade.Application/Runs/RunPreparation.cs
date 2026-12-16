@@ -16,7 +16,7 @@ public sealed class RunPreparation(
 {
     public async Task<PreparedRun> PrepareAsync(RunRequest request, CancellationToken ct)
     {
-        var loaded = secrets.Load();
+        var loaded = secrets.Read();
         var instructions = harness.ReadProjectInstructions(request.Repository);
         var verification = harness.ReadVerification(request.Repository);
         var sidecars = harness.ReadSidecars(request.Repository);

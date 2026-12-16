@@ -225,7 +225,7 @@ public sealed class StateSinceTests : IAsyncLifetime
         await MakeStale();
 
         var moved = await _queue.RecordPullRequestStateAsync(
-            dependency, new PullRequestState(PullRequestStatus.Closed, CommitId.Parse(BaseSha), null), [], Ct);
+            dependency, new PullRequestSnapshot(PullRequestState.Closed, CommitId.Parse(BaseSha), null), [], Ct);
 
         Assert.Equal(["task-b"], moved.Select(task => task.Value));
         await AssertFresh("task-b");

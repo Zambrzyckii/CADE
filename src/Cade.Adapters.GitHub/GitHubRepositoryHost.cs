@@ -57,7 +57,7 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
             .WaitAsync(ct);
     }
 
-    public async Task<PullRequestState> GetPullRequestStateAsync(
+    public async Task<PullRequestSnapshot> PullRequestSnapshotAsync(
         RepositoryId repository, int number, SecretSet secrets, CancellationToken ct)
     {
         var pullRequest = await ClientFor(secrets).PullRequest.Get(repository.Owner, repository.Name, number).WaitAsync(ct);
@@ -65,15 +65,15 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
         var labels = (pullRequest.Labels ?? []).Select(label => label.Name).ToList();
         if (pullRequest.Merged)
         {
-            return new PullRequestState(PullRequestStatus.Merged, head, pullRequest.MergedAt) { Labels = labels };
+            return new PullRequestSnapshot(PullRequestState.Merged, head, pullRequest.MergedAt) { Labels = labels };
         }
 
         return pullRequest.State.Value == ItemState.Closed
-            ? new PullRequestState(PullRequestStatus.Closed, head, pullRequest.ClosedAt) { Labels = labels }
-            : new PullRequestState(PullRequestStatus.Open, head, null) { Labels = labels };
+            ? new PullRequestSnapshot(PullRequestState.Closed, head, pullRequest.ClosedAt) { Labels = labels }
+            : new PullRequestSnapshot(PullRequestState.Open, head, null) { Labels = labels };
     }
 
-    public async Task<HostUser> GetTokenUserAsync(SecretSet secrets, CancellationToken ct)
+    public async Task<HostUser> TokenUserAsync(SecretSet secrets, CancellationToken ct)
     {
         var user = await ClientFor(secrets).User.Current().WaitAsync(ct);
         return new HostUser(user.Id, user.Login);
@@ -96,7 +96,7 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
         return issues.Select(ToSnapshot).ToList();
     }
 
-    public async Task<IssueSnapshot?> GetIssueAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct)
+    public async Task<IssueSnapshot?> FindIssueAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct)
     {
         try
         {
@@ -173,7 +173,7 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
             return id;
         }
 
-        id = (await GetTokenUserAsync(secrets, ct)).Id;
+        id = (await TokenUserAsync(secrets, ct)).Id;
         _tokenUserIds[token] = id;
         return id;
     }

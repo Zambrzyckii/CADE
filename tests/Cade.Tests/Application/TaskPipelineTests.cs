@@ -1361,7 +1361,7 @@ public sealed class TaskPipelineTests
         Assert.NotEqual(pushed, push.BaseCommit.Value);
         var publisher = scenario.Services.GetRequiredService<PullRequestPublisher>();
         var draft = Assert.IsType<OpenPullRequestPayload>(actions[1].Payload).Draft;
-        await publisher.PublishAsync(draft, scenario.Services.GetRequiredService<ISecretStore>().Load(), Ct);
+        await publisher.PublishAsync(draft, scenario.Services.GetRequiredService<ISecretStore>().Read(), Ct);
         Assert.Single(scenario.Host.Created);
         Assert.Equal("closed,merge_as_is", string.Join(',', await fixture.Strings("select coalesce(verdict, proposal) from decisions order by id")));
         Assert.Equal(2, await fixture.Scalar<int>("select count(*)::int from decisions"));
@@ -1854,7 +1854,7 @@ public sealed class TaskPipelineTests
 
     private sealed class UnreadableAfterVerifierSecretStore(ScriptedSandboxRuntime sandbox) : ISecretStore
     {
-        public SecretSet Load() => sandbox.VerifierSpecs.Count > 0
+        public SecretSet Read() => sandbox.VerifierSpecs.Count > 0
             ? throw new IOException("secrets file is gone")
             : new SecretSet(
                 [
@@ -1874,7 +1874,7 @@ public sealed class TaskPipelineTests
     {
         public bool Unreadable { get; set; }
 
-        public SecretSet Load() => Unreadable
+        public SecretSet Read() => Unreadable
             ? throw new IOException("secrets file is gone")
             : new SecretSet(
                 [
@@ -1896,6 +1896,6 @@ public sealed class TaskPipelineTests
 
     private sealed class UnreadableSecretStore : ISecretStore
     {
-        public SecretSet Load() => throw new IOException("secrets file is gone");
+        public SecretSet Read() => throw new IOException("secrets file is gone");
     }
 }

@@ -16,7 +16,7 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
         {
             ct.ThrowIfCancellationRequested();
             layout.EnsureDataRoot();
-            var mirror = new RepositoryMirror(layout).EnsureUpToDate(request.Remote, request.Repository, ct);
+            var mirror = new RepositoryMirror(layout).Fetch(request.Remote, request.Repository, ct);
             ct.ThrowIfCancellationRequested();
             var folder = layout.WorkspaceFor(request.Run);
             var workspace = (request.Start, request.PullRequest) switch

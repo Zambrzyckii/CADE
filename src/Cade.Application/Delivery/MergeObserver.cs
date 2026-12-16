@@ -31,14 +31,14 @@ public sealed class MergeObserver(
             return 0;
         }
 
-        var loaded = secrets.Load();
+        var loaded = secrets.Read();
         var recorded = 0;
         foreach (var delivery in deliveries)
         {
             try
             {
-                var state = await host.GetPullRequestStateAsync(delivery.Repository, delivery.PullRequestNumber, loaded, ct);
-                if (state.Status == PullRequestStatus.Open)
+                var state = await host.PullRequestSnapshotAsync(delivery.Repository, delivery.PullRequestNumber, loaded, ct);
+                if (state.State == PullRequestState.Open)
                 {
                     await RepairAwaitingLabelAsync(delivery, state, ct);
                     continue;
@@ -46,7 +46,7 @@ public sealed class MergeObserver(
 
                 var moved = await queue.RecordPullRequestStateAsync(delivery.TaskId, state, [FinishedActionFor(delivery)], ct);
                 recorded++;
-                Log.PullRequestFinished(logger, delivery.PullRequestNumber, delivery.Task.Value, state.Status);
+                Log.PullRequestFinished(logger, delivery.PullRequestNumber, delivery.Task.Value, state.State);
                 foreach (var dependent in moved)
                 {
                     Log.DependentNeedsHuman(logger, dependent.Value, delivery.Task.Value);
@@ -73,7 +73,7 @@ public sealed class MergeObserver(
     // The labels come from the read above and the state from the delivery list, so the outbox call checks the state again
     // under the row lock and writes nothing for a task that has moved on. The purpose holds the state_since of the state
     // that was read, so a repair runs at most once per waiting period.
-    private async Task RepairAwaitingLabelAsync(OpenDelivery delivery, PullRequestState state, CancellationToken ct)
+    private async Task RepairAwaitingLabelAsync(OpenDelivery delivery, PullRequestSnapshot state, CancellationToken ct)
     {
         if (!LabelRepair.Applies(delivery.State))
         {
