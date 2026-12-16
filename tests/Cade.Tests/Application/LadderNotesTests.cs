@@ -3,6 +3,7 @@ using Cade.Application.Queue;
 using Cade.Application.Runs;
 using Cade.Application.Tasks;
 using Cade.Application.Verification;
+using Cade.Application.Verification.Ladder;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;

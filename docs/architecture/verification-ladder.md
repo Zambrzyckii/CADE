@@ -172,7 +172,7 @@ get the same lines and the same exit code as the agent. `SandboxRole.Verifier` a
 
 ### Verifier runs
 
-`VerifierRunner` in `src/Cade.Application/Verification/` runs the checks of a project against one commit. A caller gives it
+`VerifierRunner` in `src/Cade.Application/Verification/Checks/` runs the checks of a project against one commit. A caller gives it
 a `VerifierRunRequest` with the task, the head `Workspace` of the attempt, the commit, the `ProjectVerification`, the
 sidecar definitions and a sequence number. It returns a `VerifierRun` with the run id and one `CheckResult` per check.
 
@@ -212,7 +212,7 @@ container that ran past its timeout.
 
 ### Rungs
 
-`VerificationLadder` in `src/Cade.Application/Verification/` evaluates the rungs over one `LadderEvidence` and returns a
+`VerificationLadder` in `src/Cade.Application/Verification/Ladder/` evaluates the rungs over one `LadderEvidence` and returns a
 `VerificationReport`. The evidence holds the task, the `ProjectVerification`, the `ChangeSet` from the base commit to the
 head commit, the `CheckResult` list of a verifier run and the pending scenario text at the base and at the head. On a
 continued pull request it also holds `AgentChanges`, the change from the branch tip at the start of the attempt, and
@@ -273,7 +273,7 @@ allow one.
 | `changed-test-config` | Any change, in a test file or not, has a path or an old path that matches `configFiles` | `changed-test-config (<paths>)`, with the path that matched |
 
 A rule fires at most once, and the entries follow the order of this table. Lines of production files are not counted.
-`ItemList` in `src/Cade.Application/Verification/` writes the path lists. It shows at most 5 items and then `and <n> more`,
+`ItemList` in `src/Cade.Application/Verification/Changes/` writes the path lists. It shows at most 5 items and then `and <n> more`,
 and it replaces `|` and line breaks in an item with `?`, because the path of a file is chosen by the agent.
 
 `IntegrityRung.RungName` is the name `Integrity`, and the policy gate finds the rung by it. Every `Fired` entry becomes one
@@ -358,7 +358,7 @@ add-document-approval Alice_adds_a_document_and_Bob_approves_it
 add-document-approval Bob_rejects_a_document_without_a_comment
 ```
 
-`PendingScenarios.Parse(text, source)` in `src/Cade.Application/Verification/PendingScenarios.cs` returns a list of
+`PendingScenarios.Parse(text, source)` in `src/Cade.Application/Verification/Ladder/PendingScenarios.cs` returns a list of
 `PendingScenario` entries with a `TaskId` and a scenario name. A `null` text is a missing file and has no entries.
 
 | Rule | Detail |
@@ -434,7 +434,7 @@ flowchart TD
 
 ### The diff the reviewer gets
 
-`ReviewDiff.Build(changes, leftOut, rules, locks)` in `src/Cade.Application/Verification/ReviewDiff.cs` turns the
+`ReviewDiff.Build(changes, leftOut, rules, locks)` in `src/Cade.Application/Verification/Diff/ReviewDiff.cs` turns the
 `ChangeSet` of a change, see [Git delivery](git-delivery.md#change-sets), into the text that the reviewer reads. `leftOut`
 is `sizeLimit.ignored`, `rules` is the `review` object of `verifiers.json` and `locks` holds one `PackageLockSummary` for
 each lock file. The prompt travels as one argument of `claude -p` and Linux refuses a single argument over 128 KiB, so the

@@ -1,4 +1,4 @@
-using Cade.Application.Verification;
+using Cade.Application.Verification.Changes;
 
 namespace Cade.Tests.Application;
 

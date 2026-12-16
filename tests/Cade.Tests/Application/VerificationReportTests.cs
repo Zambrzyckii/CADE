@@ -1,4 +1,5 @@
 using Cade.Application.Verification;
+using Cade.Application.Verification.Ladder;
 using Cade.Domain.Secrets;
 
 namespace Cade.Tests.Application;

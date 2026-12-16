@@ -5,7 +5,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Policy;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
-using Cade.Application.Verification;
+using Cade.Application.Verification.Changes;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;

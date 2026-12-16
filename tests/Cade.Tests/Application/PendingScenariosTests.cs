@@ -1,4 +1,4 @@
-using Cade.Application.Verification;
+using Cade.Application.Verification.Ladder;
 using Cade.Domain.Errors;
 
 namespace Cade.Tests.Application;

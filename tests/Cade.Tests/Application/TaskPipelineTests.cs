@@ -8,7 +8,7 @@ using Cade.Application.Prompts;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Tasks;
-using Cade.Application.Verification;
+using Cade.Application.Verification.Changes;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;

@@ -1,6 +1,7 @@
 using System.Text;
-using Cade.Application.Verification;
-using Cade.Application.Verification.Rungs;
+using Cade.Application.Verification.Checks;
+using Cade.Application.Verification.Ladder;
+using Cade.Application.Verification.Ladder.Rungs;
 using static Cade.Tests.Support.LadderSamples;
 
 namespace Cade.Tests.Application;

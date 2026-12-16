@@ -1,4 +1,7 @@
 using Cade.Application.Verification;
+using Cade.Application.Verification.Changes;
+using Cade.Application.Verification.Checks;
+using Cade.Application.Verification.Ladder;
 using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Support;

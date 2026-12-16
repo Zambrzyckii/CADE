@@ -1,5 +1,7 @@
 using Cade.Application.Ports;
-using Cade.Application.Verification;
+using Cade.Application.Verification.Changes;
+using Cade.Application.Verification.Checks;
+using Cade.Application.Verification.Ladder;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;

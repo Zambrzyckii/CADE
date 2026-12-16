@@ -1,5 +1,5 @@
 using Cade.Application.Verification;
-using Cade.Application.Verification.Rungs;
+using Cade.Application.Verification.Ladder.Rungs;
 using Cade.Domain.Reviews;
 using Cade.Domain.Tasks;
 

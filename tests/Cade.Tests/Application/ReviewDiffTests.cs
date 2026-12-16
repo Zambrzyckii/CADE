@@ -1,5 +1,6 @@
 using System.Text;
-using Cade.Application.Verification;
+using Cade.Application.Verification.Changes;
+using Cade.Application.Verification.Diff;
 
 namespace Cade.Tests.Application;
 
