@@ -2,6 +2,7 @@
 # Check helpers that print one line per check. Source this file, never execute it.
 # The sourcing script uses "set -uo pipefail" without -e and ends with finish_checks.
 
+# Written by check_fail (CHECKS_FAILED) and the capture functions (CHECK_OUTPUT, CHECK_CODE).
 CHECKS_FAILED=0
 CHECK_OUTPUT=""
 CHECK_CODE=0

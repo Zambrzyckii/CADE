@@ -29,3 +29,9 @@ git_is_at_least() {
 tmux_starts() {
   probe sh -c 'tmux -S /tmp/check.sock new-session -d && tmux -S /tmp/check.sock kill-server' _ "$@"
 }
+
+# has_command <name>
+# The name is a command that sh in the image finds with command -v.
+has_command() {
+  probe sh -c 'command -v "$1" >/dev/null' _ "$@"
+}

@@ -8,7 +8,7 @@
 // Each runs with bash in /workspace and its whole output goes to /tmp/cade-check/<name>.log.
 // Exit codes: 0 every check passed, 1 a check failed or timed out, 2 nothing ran, with the reason on stderr, and 128
 // plus the signal number after SIGTERM, SIGINT or SIGHUP. Exit 2 follows a wrong argument, a missing CADE_PROJECT,
-// a verifiers.json that cannot be read, holds no check or breaks the worker's check rules, or a log folder it cannot
+// a verifiers.json that cannot be read, holds no verifier or breaks the worker's check rules, or a log folder it cannot
 // create.
 // Output lines: ok <name> (<seconds> s), or FAIL <name> (exit <code>, <seconds> s) or
 // FAIL <name> (timed out after <timeoutSeconds> s) followed by the excerpt lines and full output: <log file>.
@@ -97,7 +97,7 @@ function loadChecks() {
       checks.push(check);
     }
   }
-  if (checks.length === 0) {
+  if (document.verifiers.length === 0) {
     stop('verifiers.json holds no checks');
   }
   validateChecks(checks);

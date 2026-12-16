@@ -217,7 +217,8 @@ let the agent write the reviewer's instructions. The prompt also calls the hando
 It reads `/harness/projects/${CADE_PROJECT}/verifiers.json`. The checks are the `verifiers` entries and then the
 `architecture` entries, none when the key is absent. Each check runs `bash -c <run>` in `/workspace`. Before any check
 runs, the script validates the list by the worker's rules from `ProjectFiles.Checks`, see
-[Verification ladder](verification-ladder.md#project-files), and refuses an empty one.
+[Verification ladder](verification-ladder.md#project-files), and refuses an empty `verifiers` list, whatever
+`architecture` holds.
 
 | Call | Result |
 |---|---|
@@ -226,7 +227,7 @@ runs, the script validates the list by the worker's rules from `ProjectFiles.Che
 | An unknown name | `cade-check: no check named '<name>'. Known checks: <names joined by ", ">.` on stderr, exit 2. |
 | More than one argument | `usage: cade-check [check name]` on stderr, exit 2. |
 | `CADE_PROJECT` unset, the file unreadable or not JSON | `cade-check: <reason>` on stderr, exit 2. |
-| No check in `verifiers` and `architecture` together | `cade-check: verifiers.json holds no checks` on stderr, exit 2, also with a name. |
+| An empty `verifiers` list, whatever `architecture` holds | `cade-check: verifiers.json holds no checks` on stderr, exit 2, also with a name. |
 | A check name that is not lowercase words joined by `-`, or has more than 40 characters | `cade-check: invalid check name '<name>'` on stderr, exit 2. |
 | A name that occurs twice in `verifiers` and `architecture` together | `cade-check: check name '<name>' is used twice` on stderr, exit 2. |
 | A check whose `run` is blank | `cade-check: check '<name>' needs a run command` on stderr, exit 2. |

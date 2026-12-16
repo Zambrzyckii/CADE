@@ -89,8 +89,9 @@ The word scan counts git and a push as follows.
   `${x:-.git}` and `"${SRC:-$HOME/git}/"` do not count. A glob with at least two plain characters that could name
   git or a `git-<name>` program that pushes, such as `/usr/bin/gi?`, counts as that name.
 - After git the reader skips git's global options. `-C`, `-c`, `--git-dir`, `--work-tree`, `--namespace`,
-  `--config-env`, `--attr-source` and `--shallow-file` also skip the next word. Any other option without an `=` is
-  read both ways, with and without an operand word.
+  `--config-env`, `--attr-source` and `--shallow-file` also skip the next word. git's options that take no operand,
+  such as `-p` and `--no-pager`, are read without one, so `git -p x push` runs and `git -p push` is blocked. Any
+  other option without an `=` is read both ways, with and without an operand word.
 - The subcommand pushes when it is `push`, `send-pack` or `http-push`. It pushes when it is `subtree` or `lfs` and a
   later word is `push` or the next word would still change. It also counts as a push when the shell would still
   change it, through a `$`, a backquote, an unquoted `*`, `?`, `[` or `{` or an extglob group, as in `git $sub`,
@@ -115,8 +116,8 @@ slowest input measured spends in under a second.
   match, so a harmless command that contains the text `git push`, such as an `echo`, is blocked. The word scan
   fails closed on anything the shell would still change in the subcommand, so a quoted string that names git
   before a variable, such as `echo "git $x"`, is blocked too. So is a `${...}` default that names git before
-  such a word, such as `cp -r "${repo:-git}" "$dest"`, and `{}` after the word git, as in
-  `find . -exec grep -l git {} +`.
+  such a word, such as `cp -r "${repo:-git}" "$dest"`, `{}` after the word git, as in
+  `find . -exec grep -l git {} +`, and any word that spells `git-push`, such as `man git-push`.
 - The hook is a tripwire. The boundary is that no GitHub credential exists in the sandbox. Out of the hook's reach
   are a push spelled through a variable or an expansion it cannot see, such as `$cmd push`, `g${x}t push` or
   `${x:-gi}t push`, a push assembled at run time, such as `echo push | xargs git`, a script file, an alias, either a
@@ -161,6 +162,13 @@ two writability checks cover Node with its directory and the two hook files with
 `/usr/bin/env` are owned by root in the image, which no check tests. The hook cannot tell a real `node` from a
 replacement, so it is only as safe as the files that `agent` cannot change. The other nine checks are listed in
 [Sandbox image](sandbox-image.md).
+
+`tests/Cade.Tests/Shared/PushHookReaderTests.cs` runs `read-command.js` with `node` on the host, without Docker,
+once for each of its 298 rows, with the row's hook input JSON on stdin, and asserts each exit code. A row expects
+exactly 0, 1 or 2, except a few commands past the reader's caps, which expect any code other than 0. The reader runs
+without `block-push.sh`, so input it cannot read gives 1, which the hook turns into 2. The rows hold the inputs of the
+hook checks above, the bypass classes the reader was fixed for, such as `${x:-git} push`, `/usr/bin/@(git) "push"`
+and `/usr/bin/git?(x) "push"`, and the accepted over-blocks.
 
 ### What the documentation confirms and what the runs showed
 

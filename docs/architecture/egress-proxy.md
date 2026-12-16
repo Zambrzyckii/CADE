@@ -116,7 +116,7 @@ restarted with `docker compose -f deploy/compose.yaml restart cade-proxy` after 
 - The proxy needs a few seconds after `docker compose up` before it answers. `scripts/check-egress.sh` repeats
   its first probe every 2 seconds. It checks the 30 second deadline only between probes, and one probe may take up
   to 10 seconds, so the wait can reach about 40 seconds. At the deadline it prints
-  `the proxy did not answer within 30 seconds` on stderr and still runs every row of the table.
+  `check-egress.sh: the proxy did not answer within 30 seconds` on stderr and still runs every row of the table.
 - The bridge of a run network has no IPv4 address, but it has an IPv6 link-local address (`fe80::`), which the kernel
   assigns on its own. `scripts/check-egress.sh` asks the host only for IPv4 addresses. A sandbox container cannot use
   that address while IPv6 is disabled on its `eth0`. On this PC the command `docker run --rm --pull=never --label

@@ -17,6 +17,10 @@ usage() {
   exit 2
 }
 
+warn() {
+  echo "${0##*/}: $*" >&2
+}
+
 require_argument_count() {
   local min=$1 max=$2 usage_line=$3
   shift 3

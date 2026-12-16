@@ -48,7 +48,7 @@ main() {
   check_equals "tmux" "tmux $TMUX_VERSION" probe tmux -V
   check_exit "git 2.45 or later" 0 git_is_at_least 2.45
   check_exit "tmux starts a server" 0 tmux_starts
-  check_exit "less" 0 probe sh -c 'command -v less >/dev/null'
+  check_exit "less" 0 has_command less
   check_exit "managed settings read-only" 0 file_is_read_only "$MANAGED_SETTINGS"
   check_exit "node not writable by agent" 0 paths_are_read_only_with_dir /usr/local/bin/node
   check_exit "hooks not writable by agent" 0 paths_are_read_only_with_dir "$HOOK_PATH" "$HOOK_READER" "$HOOK_DIR"

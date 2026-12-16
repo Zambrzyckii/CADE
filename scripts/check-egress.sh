@@ -2,7 +2,7 @@
 # Creates a probe run network like the ones the worker creates, and checks that it reaches only the allowlisted
 # hosts, that its bridge has no host IPv4 address and that it cannot reach the database container.
 # Called by hand and by CI after docker compose -f deploy/compose.yaml up -d --wait.
-# Exit codes: 0 every line matched, 1 a line differed, the shared values failed or the probe network could not be created, 2 wrong arguments.
+# Exit codes: 0 every line matched, 1 a line differed, the shared values failed, the curl image could not be pulled or the probe network could not be created, 2 wrong arguments.
 set -uo pipefail
 
 # shellcheck source=scripts/lib/common.sh
@@ -28,8 +28,12 @@ readonly PROBE_NETWORK="cade-run-egress-check-$$"
 # 28  CURLE_OPERATION_TIMEDOUT, the request timed out
 # 56  CURLE_RECV_ERROR, how curl reports the 403 the proxy gives a CONNECT to a host off the list
 readonly -a CURL_BLOCKED_EXITS=(6 7 28 56)
+# 7   CURLE_COULDNT_CONNECT, the connection to the database port failed
+# 28  CURLE_OPERATION_TIMEDOUT, the database port did not answer within DATABASE_TIMEOUT_SECONDS
+readonly -a CURL_UNREACHABLE_EXITS=(7 28)
 
 # The six variables the worker sets in a sandbox, so a proxied probe takes the same route as the agent.
+# Written by main, read by probe_exit_code.
 PROXY_ENV=()
 
 # run_curl_probe <docker-args...> -- <curl-args...>
@@ -99,6 +103,15 @@ is_zero() {
   [[ $1 =~ ^0+(\.0+)?$ ]]
 }
 
+# "28" yes, "56" no.
+curl_says_unreachable() {
+  local code=$1 unreachable
+  for unreachable in "${CURL_UNREACHABLE_EXITS[@]}"; do
+    [ "$code" = "$unreachable" ] && return 0
+  done
+  return 1
+}
+
 # A connection that succeeds and then idles also ends curl in exit 28, so only time_connect tells a blocked
 # route from an open one. A zero time_connect with exit 7 or 28 is blocked. Anything unclear, such as a
 # missing container, is an error and never reads as blocked.
@@ -116,7 +129,7 @@ database_line() {
     echo "error probe exited $code"
   elif ! is_zero "$time_connect"; then
     echo "allowed"
-  elif [ "$code" -eq 7 ] || [ "$code" -eq 28 ]; then
+  elif curl_says_unreachable "$code"; then
     echo "blocked"
   else
     echo "error probe exited $code"
@@ -149,7 +162,7 @@ main() {
 
   local row kind target expected label result verdict detail
   IFS='|' read -r _ target _ <<<"${rows[0]}"
-  wait_until 30 2 probe_exit_code "$target" yes || echo "the proxy did not answer within 30 seconds" >&2
+  wait_until 30 2 probe_exit_code "$target" yes || warn "the proxy did not answer within 30 seconds"
 
   for row in "${rows[@]}"; do
     IFS='|' read -r kind target expected <<<"$row"

@@ -2,7 +2,7 @@
 // Decides whether a Bash tool call would run git push, by reading its command the way bash splits it into words.
 // Called by /etc/claude-code/hooks/block-push.sh on every Bash tool call, as node with an empty environment.
 // Input: the hook input JSON on stdin, whose tool_input.command is the command.
-// Exit codes: 0 the command may run, 2 it would run git push, 1 the input or the command could not be read.
+// Exit codes: 0 the command may run, 2 it may run git push, 1 the input or the command could not be read.
 // Prints nothing on stdout.
 
 const EXIT_ALLOW = 0;

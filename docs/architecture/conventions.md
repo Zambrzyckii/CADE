@@ -139,7 +139,7 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
 ## Scripts
 
 - Strict mode is chosen per script and `scripts/lib/common.sh` is sourced, never executed. Errors go through `die` and
-  `usage`, which prefix `${0##*/}:`. Nothing else writes to stderr.
+  `usage` and warnings through `warn`, which prefix `${0##*/}:`. Nothing else writes to stderr.
 - Checks report through `scripts/lib/checks.sh` as `ok <name>` and `FAIL <name>: <detail>`, one line per check, the
   script keeps running after a failure, the exit code is the failure flag. Exit codes are 0 for pass, 1 for a failed
   check, 2 for wrong arguments.
