@@ -5,9 +5,9 @@
 CADE keeps its tasks, runs, outbox actions and decisions in one Postgres database. The database is a compose service
 next to the proxy, and the adapter project `Cade.Adapters.Postgres` is the only code that talks to it. This page
 describes the service, the password file, the schema, the migrations and the test databases. At this commit the
-migrator, the task queue, the repository lock, the run record store and the run result store use the database. The task queue reads and
+migrator, the task queue, the repository lock, the run record store and the run evidence store use the database. The task queue reads and
 writes `tasks` and `task_dependencies` and writes `outbox_actions`, see [Task queue](task-queue.md). The run record
-store writes `runs`, see [Run records](run-records.md#runs-table), and the run result store adds to `runs.result`, see
+store writes `runs`, see [Run records](run-records.md#runs-table), and the run evidence store adds to `runs.result`, see
 [Result document](#result-document). `DeliverAsync` of the task queue inserts the rows of `decisions` and the merge observer
 sets their verdict, see [Trust ladder](trust-ladder.md#shadow-decisions).
 
@@ -334,7 +334,7 @@ documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 | Class | What it covers |
 |---|---|
 | `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store, the decoration of `IRunRecordStore` and the error without `AddFileStorage`. It needs no database |
-| `NamesTests` | the round trip and the snake_case spelling of the name maps, the pull request status names, the run kind names, the refused pull request outcome and the error for an unknown name. It needs no database |
+| `NamesTests` | the round trip and the snake_case spelling of the name maps, the pull request state names, the run kind names, the refused pull request outcome and the error for an unknown name. It needs no database |
 | `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly`, an update-only pull request payload, a pull request payload without `updateOnly` and the refusal of a label CADE does not write. It needs no database |
 | `RunEvidenceCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
 | `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |

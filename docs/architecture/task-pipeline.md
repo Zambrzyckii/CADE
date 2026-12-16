@@ -8,7 +8,7 @@ the queue and, in the transition to `delivering`, writes the push, the pull requ
 outbox actions. The pipeline does not push and does not open a pull request. The implement run ends with the outcome `Committed` after the secret
 scan, and `OutboxDispatcher` delivers the commit later, see [Outbox](outbox.md). The queue slots of the worker call the
 pipeline for each claim, see [Worker](worker.md). The states and their transitions are in
-[Task states](task-states.md), and the run that the first step starts is in [Overview](overview.md).
+[Task states](task-states.md), and the run that the first stage starts is in [Overview](overview.md).
 
 ## How it works
 
@@ -42,16 +42,16 @@ flowchart TD
 `RunAsync(claim, ct)` creates an `Attempt` and starts in `running`. It repeats these actions while the state is leased,
 which `TaskState.IsLeased` tests.
 
-1. It takes the step whose `State` is the state. A leased state with no step throws `InvalidOperationException`.
-2. It runs the step and gets a `StageResult` with the next state, a reason and a retry delay. It redacts the reason
+1. It takes the stage whose `State` is the state. A leased state with no stage throws `InvalidOperationException`.
+2. It runs the stage and gets a `StageResult` with the next state, a reason and a retry delay. It redacts the reason
    with `ISecretStore` before it writes it. The exception is a stop, which writes the constant reason
-   `attempt cancelled` as it is. That holds for a step that returns `StageResult.Cancelled` (step 3) and for an
+   `attempt cancelled` as it is. That holds for a stage that returns `StageResult.Cancelled` (step 3) and for an
    `OperationCanceledException` that reaches the pipeline while the token is cancelled.
 3. When the result equals `StageResult.Cancelled` and the token is cancelled, it calls `ITaskQueue.RequeueStoppedAsync`.
    Any other result with the next state `queued` calls `ITaskQueue.RequeueAsync`. Both return the state the queue reports.
 4. Otherwise the transition to `delivering` calls `ITaskQueue.DeliverAsync` with the proposal of the attempt and the
    actions of `DeliveryActions.For`, and every other transition calls `ITaskQueue.TransitionAsync` with
-   `StageResult.Actions`, which is empty unless the step wrote some, see [Questions](#questions) and
+   `StageResult.Actions`, which is empty unless the stage wrote some, see [Questions](#questions) and
    [The gated stage](#the-gated-stage).
 
 A result that holds actions and has the next state `queued` or `delivering` throws `InvalidOperationException` before any
@@ -75,12 +75,12 @@ the keeper, see [Worker](worker.md#slots-and-leases).
 | `gated` | `GatedStage` | evaluates the policy gate over the verified change set, holds a workflow change, or sets the proposal and adds the note `Policy gate`, see [The gated stage](#the-gated-stage) | `delivering`, `awaiting_decision` or `needs_human` |
 
 `Attempt` in `src/Cade.Application/Tasks/Attempt.cs` wraps the `Claim`. It exposes the `QueuedTask` and the `Lease`, and
-it holds the `RunReport` of the implement step, the list of `StageNote` values and the state of the ladder.
+it holds the `RunReport` of the running stage, the list of `StageNote` values and the state of the ladder.
 
 | Member | Meaning |
 |---|---|
 | `Fixes` | the reports of the committed fix runs, in order |
-| `Head` | the last of `Fixes`, or the implement report when there is none. It is the run whose commit is verified, reviewed and delivered |
+| `LatestRun` | the last of `Fixes`, or the implement report when there is none. It is the run whose commit is verified, reviewed and delivered |
 | `Continues` | the `ContinuedPullRequest` of the task when its pull request is open, otherwise `null`. A pull request that was closed and is started afresh after a retry is a plain attempt |
 | `AgentChanges` | on a continuation, the change from `StartCommit` to the head, set by `VerifyingStage`. The size limit, the integrity rules and the workflow hold read it |
 | `StartCommit` | the base commit of the workspace of the implement run. On a continuation that is the branch tip, with the owner's commits. It throws `InvalidOperationException` when there is no implement workspace |
@@ -88,7 +88,7 @@ it holds the `RunReport` of the implement step, the list of `StageNote` values a
 | `BaseCommit` | `PullRequestBase` when it is set, otherwise `StartCommit`. Every comparison of the ladder, the reviewer and the pull request body starts here |
 | `FixRounds`, `Verifications`, `Reviews` | how many fix runs, verifier runs and review runs the attempt started. They give the `Sequence` of the next run of that kind |
 | `SizeRoundUsed` | true after a fix round that was started because of the size limit |
-| `FixBrief` | the text for the next fix run, set by the step that decided on the round and cleared by `FixingStage` |
+| `FixBrief` | the text for the next fix run, set by the stage that decided on the round and cleared by `FixingStage` |
 | `Changes`, `Verification`, `Verdict` | the `ChangeSet` of the last verification, its `VerificationReport` and the last `ReviewVerdict` |
 | `ReviewRun` | the id of the review run that produced `Verdict`, set by `ReviewingStage` after it saved the verdict |
 | `Gate`, `Proposal` | the `GateResult` and the `MergeProposal` that `GatedStage` sets. `DeliveryActions.For` reads `Gate`, and `DeliverAsync` reads `Proposal` |
@@ -105,7 +105,7 @@ same method writes the row `| Runtime | <runtime> |` after the row of the image.
 
 `RunningStage` lets an exception from the preparation of the run, such as a missing harness file for the repository,
 reach the pipeline. The run does not exist then and no agent started, so the pipeline requeues the task with the
-redacted reason `orchestrator error before the agent: <message>` and a delay of 60 seconds, like any other step error.
+redacted reason `orchestrator error before the agent: <message>` and a delay of 60 seconds, like any other stage error.
 
 ### Run step lists
 
@@ -131,18 +131,18 @@ A run kind with no list throws `InvalidOperationException` with `No step list is
 
 ### Verifying, reviewing and fixing
 
-The three steps share the attempt and the head run. The comparison range of every rung and of the reviewer is
+The three stages share the attempt and the head run. The comparison range of every rung and of the reviewer is
 `Attempt.BaseCommit` to the head commit, so it holds every fix commit. On a continuation `BaseCommit` is the merge base,
-and the size limit and the integrity rules judge another range, see [Continuing a pull request](#continuing-a-pull-request). The steps read a handoff with `IHandoffStore.Read`
+and the size limit and the integrity rules judge another range, see [Continuing a pull request](#continuing-a-pull-request). The stages read a handoff with `IHandoffStore.Read`
 only after `RunService` returned for the run that wrote it, see [Harness](harness.md#the-handoff).
 
-| Step | Order of work |
+| Stage | Order of work |
 |---|---|
 | `VerifyingStage` | reads `verifiers.json` and `sidecars.json`, compares the base and head commits with `IWorkspaceGit.Compare`, reads the pending scenarios file at both commits when the project has a `specification`, counts the verifier run, runs `VerifierRunner`, evaluates `VerificationLadder`, redacts the report with `ISecretStore` (summaries, details and fired entries), stores it on the head run with `IRunEvidenceStore.SaveVerificationAsync`, keeps `Changes` and `Verification` on the attempt and applies `FixPolicy.AfterVerification` |
 | `ReviewingStage` | builds `ReviewDiff.Prepare` from `Changes`, the ignored globs of the size limit and the `review` rules of `verifiers.json`, with a summary of each covered package lock file that it reads with `IWorkspaceGit.ReadFile` at the base and the head commit and compares with `IPackageLockReader`, ends the attempt in `needs_human` without a review when the diff had to be cut, counts the review, reads the handoff of the head run, runs `RunService` with a review request, redacts the verdict with `ISecretStore` (reasons, finding texts and paths), stores it with `IRunEvidenceStore.SaveVerdictAsync`, keeps it on the attempt and applies `FixPolicy.AfterReview` |
 | `FixingStage` | counts the fix round, reads the handoff of the head run, runs `RunService` with a fix request that holds the head workspace, the head commit and the brief, adds the committed report to `Fixes`, releases the git directory of the superseded head and clears the brief. The run sequence is the round, or the round plus one on a continuation, see [Continuing a pull request](#continuing-a-pull-request) |
 
-`FollowUpTransitions.FailureOf(report, label)` wins in the review and fix steps. The label is `review <n>` or `fix round <n>`.
+`FollowUpTransitions.FailureOf(report, label)` wins in the reviewing and fixing stages. The label is `review <n>` or `fix round <n>`.
 A run that did not commit, or a review run with no verdict, therefore ends the attempt in `needs_human` or requeues it
 after a cancel, and spends no further fix round. An `InvalidInputException` from the preparation of the run, for example a
 prompt over the byte limit, gives `needs_human` with `orchestrator error before review <n>: <message>` or
@@ -197,12 +197,12 @@ and the labels are on [Trust ladder](trust-ladder.md).
 | otherwise | `delivering` | none | through `DeliverAsync`, see [Delivery actions](#delivery-actions) |
 
 A held change leaves no `push_branch` and no `open_pull_request` action. The pipeline releases the git directory of the
-head run, because the state is not `delivering`. The step loads the secrets once. It redacts the patch of each held change with
+head run, because the state is not `delivering`. The stage loads the secrets once. It redacts the patch of each held change with
 them before `WorkflowHoldComment.For` builds the comment, and it checks the comment with `CommentChecks.Check`. When the
 secrets cannot be loaded, the comment is `WorkflowHoldComment.Withheld("the secrets could not be loaded")`, and a refused
 comment becomes `Withheld` with the reason of the refusal. Neither holds a patch.
 
-On a continuation the step first reads `ITaskQueue.MergeStateOfAsync`. A pull request that is merged or closed now ends the
+On a continuation the stage first reads `ITaskQueue.MergeStateOfAsync`. A pull request that is merged or closed now ends the
 attempt in `needs_human` with `pull request #<n> was merged while CADE worked on it` or `... was closed while CADE worked
 on it`, before anything else is decided. Claushh deletes merged branches, so a push would recreate the branch. The
 publisher refuses to open a second pull request on a continuation, see below. A window remains. `merge_state` lags GitHub by up to one poll of the merge
@@ -216,7 +216,7 @@ second pull request. The action fails at once, as a refused push does, the task 
 the failed action. `merge_state` is not set back to `open`. A refused action completes nothing, and the completion of an
 `UpdateOnly` action leaves `pull_request_number`, `pull_request_url` and `merge_state` as they are, so a close or merge that
 the observer recorded in the meantime stays. A plain delivery still sets them, so a re-delivery after a close reopens the
-state. In the last row the step asks `IAutonomyPolicy.LevelFor` for the level of the action `Merge` in the category, sets
+state. In the last row the stage asks `IAutonomyPolicy.LevelFor` for the level of the action `Merge` in the category, sets
 `Attempt.Proposal` to the category, the recommendation of the verdict and the review run, except on a continuation where it
 sets no proposal because the pull request already has its decision, and adds the note `Policy gate`
 with `<category>, no rule fired, level <level>` or `<category>, <n> rules fired, level <level>`. The note is built with
@@ -224,7 +224,7 @@ with `<category>, no rule fired, level <level>` or `<category>, <n> rules fired,
 
 ### Outcomes
 
-`ImplementTransitions.For(report)` maps the `RunReport` of the implement step onto a `StageResult`. The first row that
+`ImplementTransitions.For(report)` maps the `RunReport` of the running stage onto a `StageResult`. The first row that
 matches wins. The errors of the run were redacted by `RunFinalizer` before they reached the report.
 
 | Report | Next state | Reason |
@@ -253,7 +253,7 @@ before the agent, although the container may have run.
 The agent may stop to ask the owner a question. The implement prompt tells it to write `/handoff/question.md`, which is
 `SandboxLayout.QuestionFile`, leave the workspace unchanged and stop, see [Harness](harness.md#the-handoff).
 `RunningStage` reads the file with `IHandoffStore.ReadQuestion` after `RunService` returned, so the sandbox of the run is
-gone. The step looks for a question only when the report has a record location and the outcome is `Committed` or
+gone. The stage looks for a question only when the report has a record location and the outcome is `Committed` or
 `NoChanges`. A run that failed, timed out, found a secret in its commit or ended in an error keeps its own reason, even
 when it left a question file. The question is trimmed and cut at 4 KiB, see [Harness](harness.md#the-handoff).
 
@@ -309,7 +309,7 @@ question of the fresh attempt continues that attempt. A retry before the close, 
 A continuation runs `RunService` with a `RunKind.Fix` request, sequence 1, that holds a `ContinueInput` with the last pushed
 commit and `FixBriefs.ForOwnerRequest` of the owner's text. The run id ends in `-fix-1`. The report is kept as the implement
 report of the attempt, so the question path, `ImplementTransitions` and the delivery read it as they read any implement run.
-When the run committed and the step moves on to `verifying`, `RunningStage` sets `Attempt.PullRequestBase` to
+When the run committed and the stage moves on to `verifying`, `RunningStage` sets `Attempt.PullRequestBase` to
 `IWorkspaceGit.MergeBase` of the workspace and the base branch.
 
 The workspace starts at the branch as the mirror holds it, see [Git delivery](git-delivery.md#continued-pull-requests).
@@ -374,12 +374,12 @@ because the push action reads it.
 | in `delivering` after fix rounds | deleted by each run's finalizer | the head's kept for the push, every earlier one released by `FixingStage` |
 | with `NoChanges` | deleted by the finalizer | released by the finalizer |
 | any other run outcome | archived by the finalizer | released by the finalizer |
-| after `Committed`, but not in `delivering` (lease lost, step error, a question, a held workflow change) | deleted by the finalizer | released by the pipeline |
+| after `Committed`, but not in `delivering` (lease lost, stage error, a question, a held workflow change) | deleted by the finalizer | released by the pipeline |
 | in `needs_human` after verification or review | deleted by each run's finalizer, checkouts discarded by the verifier run | the head's released by the pipeline |
 | with a failed fix run | the fix workspace archived by its finalizer | the fix's released by its finalizer, the head's by the pipeline |
 | with a fix run that committed but whose record could not be saved | the fix workspace deleted by its finalizer | the fix's released by `FixingStage`, the head's by the pipeline |
 
-`RunFinalizer` calls `IWorkspaceStore.Release` unless the outcome `KeepsGitDirectory`, which only `Committed` does. The
+`RunFinalizer` calls `IWorkspaceStore.DeleteGitDirectory` unless the outcome `KeepsGitDirectory`, which only `Committed` does. The
 pipeline releases the git directory of `Attempt.LatestRun` in a `finally` block when the head is a committed run with a
 workspace and the state is not `delivering`. `FixingStage` releases the git directory of the superseded head only after
 the fix run committed. It also releases the git directory of a fix run that committed but whose record could not be saved,
@@ -390,17 +390,17 @@ because that run never joins `Fixes`. A failed release is logged and changes not
 The caller of `RunAsync` owns the token of the attempt and cancels it to stop the attempt, for example when the worker
 shuts down or when the keeper finds the lease lost.
 
-- A cancel during the run makes `RunService` finish it as `Cancelled`. The step returns `StageResult.Cancelled`, and the
+- A cancel during the run makes `RunService` finish it as `Cancelled`. The stage returns `StageResult.Cancelled`, and the
   pipeline sees the cancelled token and requeues the attempt with `ITaskQueue.RequeueStoppedAsync` and the reason
   `attempt cancelled`. This holds for an implement, a fix and a review run. The workspace is archived, so the work is not lost.
-- A cancel outside the run, for example between two steps, ends in the same requeue through the
+- A cancel outside the run, for example between two stages, ends in the same requeue through the
   `OperationCanceledException` handler of the pipeline.
 - `RequeueStoppedAsync` raises `max_attempt` by one, so a stop spends no attempt and never ends in `needs_human`, even on
   the last attempt. A `Cancelled` result while the token is not cancelled goes through `RequeueAsync` and counts, like any
   other retry. A lease that expires after a crash or `kill -9` is taken by the reaper and counts.
 - Every write to the queue uses `CancellationToken.None`. The attempt is still handed back after a cancel, and an
   outcome the run already settled is written even when the stop arrives after the run finished, so such a run is never
-  requeued by a stop. Only the step itself observes the token.
+  requeued by a stop. Only the stage itself observes the token.
 - A `LeaseLostException` from any write ends the attempt. The pipeline returns `null` and writes nothing more, so a
   worker that paused past its lease changes neither the task nor the outbox. The task belongs to the worker that holds
   the newer lease.
@@ -409,13 +409,13 @@ shuts down or when the keeper finds the lease lost.
 
 | Situation | Result |
 |---|---|
-| A step throws and the agent has not started | the task is requeued after 60 seconds with `orchestrator error before the agent: <message>`, or goes to `needs_human` at the attempt limit |
+| A stage throws and the agent has not started | the task is requeued after 60 seconds with `orchestrator error before the agent: <message>`, or goes to `needs_human` at the attempt limit |
 | An exception is thrown while the sandbox runs | `RunAgentStep` records the agent only after the sandbox returned, so the run has no agent result. The task is requeued after 60 seconds as an error before the agent, although the container may have run and cost money |
-| A step throws after the agent started, such as a verifier infrastructure error or an unparseable pending scenarios file at the base commit | the task goes to `needs_human` with `orchestrator error: <message>` through a fenced transition, and no fix round is spent |
+| A stage throws after the agent started, such as a verifier infrastructure error or an unparseable pending scenarios file at the base commit | the task goes to `needs_human` with `orchestrator error: <message>` through a fenced transition, and no fix round is spent |
 | The change fails a rung | up to two fix rounds, then `needs_human` with the failure report in the reason, see the fix policy above |
 | The reviewer returns no verdict | `needs_human` with `review <n> failed (...)` and no fix round |
-| The message of an exception or the reason of a step result holds a secret value | `TaskPipeline` replaces every secret of `ISecretStore.Read` with `***` before it writes the reason or logs it. A reason of the review or fix steps can hold text that the agent influenced, such as the first reason of the reviewer. `ReviewingStage` redacts the whole verdict first, because `FixPolicy` cuts a reason to 200 characters and a cut can leave a prefix of a secret that no later redaction finds |
-| The secrets cannot be loaded to redact a message | the reason of an exception holds only its type name, and the reason of a step result is replaced by `reason redacted because the secrets could not be loaded`, so no unredacted text reaches the database. `ReviewingStage` replaces every reason, finding text and finding path of the verdict the same way, and `VerifyingStage` replaces every summary, detail and fired entry of the report. The reason `attempt cancelled` of a stop is a constant and is written as it is |
+| The message of an exception or the reason of a stage result holds a secret value | `TaskPipeline` replaces every secret of `ISecretStore.Read` with `***` before it writes the reason or logs it. A reason of the reviewing or fixing stages can hold text that the agent influenced, such as the first reason of the reviewer. `ReviewingStage` redacts the whole verdict first, because `FixPolicy` cuts a reason to 200 characters and a cut can leave a prefix of a secret that no later redaction finds |
+| The secrets cannot be loaded to redact a message | the reason of an exception holds only its type name, and the reason of a stage result is replaced by `reason redacted because the secrets could not be loaded`, so no unredacted text reaches the database. `ReviewingStage` replaces every reason, finding text and finding path of the verdict the same way, and `VerifyingStage` replaces every summary, detail and fired entry of the report. The reason `attempt cancelled` of a stop is a constant and is written as it is |
 | `RunFinalizer` cannot save the run record | the report has no record location and the task goes to `needs_human` with `could not save the run record: <message>`. The git directory is released, and no action is written |
 | The preparation of the implement run throws, for example `InvalidInputException` for a missing harness file | the task is requeued after 60 seconds with the redacted message, and no sandbox starts and no run directory exists |
 | The review diff has to be cut at `ReviewDiff.MaxBytes` | `ReviewingStage` starts no review run and counts no review. The task goes to `needs_human` with `the review diff is over 60000 bytes, CADE did not ask the reviewer`, with no action and no decision |
@@ -427,12 +427,12 @@ shuts down or when the keeper finds the lease lost.
 | The head of a continuation does not hold the last pushed commit | `needs_human` naming both commits, and no check or review runs |
 | The pull request is merged or closed while a continuation runs | `needs_human` at the gate with `pull request #<n> was merged while CADE worked on it`, and nothing is pushed |
 | The remote branch of a continuation gained a commit during the run | the fast-forward push is refused, the action fails at once and the task goes to `needs_human` with the failure report, see [Outbox](outbox.md#retries-and-failure) |
-| A stage result for `queued` or `delivering` carries actions | `InvalidOperationException`, handled like any other step error. Nothing is written for the result |
+| A stage result for `queued` or `delivering` carries actions | `InvalidOperationException`, handled like any other stage error. Nothing is written for the result |
 | The policy file or the verification file is invalid at the gate | `needs_human` with `orchestrator error before the policy gate: <message>`, and no action. An issue task reaches the gate without the checks of `cade enqueue`, so a broken file shows here |
 | The change touches `.github/workflows/` | An issue task waits in `awaiting_decision` with the labels and the patch comment, and a file task goes to `needs_human`. Nothing is pushed in either case |
 | The gate comment or a gate label action fails for good, for example a comment that holds a secret | The action is `failed` and the task goes to `needs_human`, because a gate action is a delivery action. The pull request stays open, see [Outbox](outbox.md#retries-and-failure) |
-| The task has a leased state with no registered step | `InvalidOperationException`, handled like any other step error |
-| The lease is lost during a step or a write | `RunAsync` returns `null` and writes nothing |
+| The task has a leased state with no registered stage | `InvalidOperationException`, handled like any other stage error |
+| The lease is lost during a stage or a write | `RunAsync` returns `null` and writes nothing |
 
 ## Tests
 
@@ -468,13 +468,13 @@ shuts down or when the keeper finds the lease lost.
 | `Hold_comment_shows_no_patch_when_the_secrets_cannot_be_loaded` | a secret store that throws at the gate still gives `awaiting_decision` and the withheld comment |
 | `Invalid_policy_at_the_gate_needs_a_human` | an invalid `policy.json` gives `orchestrator error before the policy gate` and no action |
 | `Fix_run_that_cannot_save_its_record_leaves_no_git_directory` | a fix run that commits but whose record save fails gives `could not save the run record: disk full` and no git directory is left |
-| `Reason_from_a_follow_up_step_is_redacted_before_it_is_stored` | a step result whose reason holds the GitHub token is stored with `***` |
+| `Reason_from_a_follow_up_step_is_redacted_before_it_is_stored` | a stage result whose reason holds the GitHub token is stored with `***` |
 | `Reviewer_reason_with_a_token_at_the_cut_is_redacted_before_it_is_cut_and_stored` | a reviewer reason with the GitHub token across character 200 leaves no prefix of 8 characters in the task reason, the stored verdicts or the fix prompts |
 | `Step_reason_is_withheld_when_the_secrets_cannot_be_loaded` | a secret store that throws gives the reason `reason redacted because the secrets could not be loaded` |
 | `Stop_keeps_its_reason_when_the_secrets_cannot_be_loaded` | a stop with a secret store that throws still stores `attempt cancelled` |
 | `Check_output_with_secrets_is_redacted_before_it_is_stored_and_used` | a check output with the GitHub token and a `ghp_` token is stored in `runs.result` and reaches every fix prompt with `***` |
 | `Verification_report_is_replaced_when_the_secrets_cannot_be_loaded_for_it` | a secret store that throws after the first verifier container starts leaves the stored summary and details as `reason redacted because the secrets could not be loaded` |
-| `Stop_thrown_by_a_step_spends_no_attempt` | a step that cancels the token and throws `OperationCanceledException` queues the task with `max_attempt` 4 through the handler of the pipeline |
+| `Stop_thrown_by_a_step_spends_no_attempt` | a stage that cancels the token and throws `OperationCanceledException` queues the task with `max_attempt` 4 through the handler of the pipeline |
 | `Missing_verdict_ends_in_needs_human_without_a_fix_round` | a review run with no verdict gives `review 1 failed` and no fix run row |
 | `Verifier_infrastructure_error_ends_in_needs_human` | a runtime that throws when a check starts gives `orchestrator error` and no outbox row |
 | `Question_from_an_issue_task_waits_for_the_answer` | an issue task whose agent left a question is `awaiting_answer` with the reason `agent asked a question`, two outbox rows (the fenced question comment, then the label) with their keys, the question and `askedAt` in `runs.result`, no `push_branch` row and no git directory |
@@ -501,15 +501,15 @@ shuts down or when the keeper finds the lease lost.
 | `Other_workspace_failure_of_a_continuation_still_retries` | a failure that is no refusal still requeues the task |
 | `Continuation_that_lost_the_last_pushed_commit_needs_a_human_naming_both_commits` | a git adapter that denies the ancestry ends the attempt in `needs_human` with both commits and no action |
 | `Question_in_a_continuation_takes_the_same_path_as_in_a_first_run` and `Continuation_without_changes_needs_a_human` | a question of a continuation is stored and ends a file task in `needs_human`, and a continuation without changes gives `agent made no changes` |
-| `Actions_on_a_requeue_are_refused` and `Actions_on_a_delivery_result_are_refused` | a step result for `queued` or `delivering` with actions ends in `needs_human` with `orchestrator error: ...` and no outbox row |
+| `Actions_on_a_requeue_are_refused` and `Actions_on_a_delivery_result_are_refused` | a stage result for `queued` or `delivering` with actions ends in `needs_human` with `orchestrator error: ...` and no outbox row |
 | `Agent_without_changes_ends_in_needs_human` | `agent made no changes`, no action, and no folder, git directory or archive |
 | `Failed_agent_ends_in_needs_human_with_an_archived_workspace` | the reason starts with `agent failed`, the workspace is archived, the git directory is gone and the run row is `agent_failed` |
 | `Hanging_agent_times_out_into_needs_human` | `agent timed out` and an archived workspace |
 | `Commit_with_a_secret_ends_in_needs_human_without_actions` | the reason names `CLAUDE_CODE_OAUTH_TOKEN`, the token is in no column of the task or the run, and no action is written |
-| `Lost_lease_ends_the_attempt_without_writing_the_task` | after another worker took the lease, `RunAsync` returns `null`, the row keeps the other owner and its state, and no action exists |
+| `Lost_lease_ends_the_attempt_without_writing_the_task` | after another worker took the lease, `RunAsync` returns `null`, the row keeps the other holder and its state, and no action exists |
 | `Cancelled_attempt_returns_the_task_to_queued` | a cancel during the agent requeues the task at once on attempt 1 with `max_attempt` 4 and archives the workspace |
 | `Stop_on_the_last_attempt_requeues_instead_of_parking` | with `max_attempt` 1 a stop queues the task with `max_attempt` 2 and the reason `attempt cancelled` |
-| `Stop_reported_by_a_later_step_spends_no_attempt` | a verifying step that cancels the token and returns `StageResult.Cancelled` queues the task with `max_attempt` 4 |
+| `Stop_reported_by_a_later_step_spends_no_attempt` | a verifying stage that cancels the token and returns `StageResult.Cancelled` queues the task with `max_attempt` 4 |
 | `Cancelled_result_without_a_stop_still_counts` | the same result without a cancelled token queues the task through `RequeueAsync` with `max_attempt` 3 |
 | `Error_before_the_agent_requeues_with_a_delay` | a failed workspace creation requeues the task with `available_at` more than 55 seconds ahead and a run row `orchestrator_error` |
 | `Error_before_the_agent_at_the_limit_goes_to_needs_human` | with `max_attempt` 1 the reason ends with `, no attempts left` |
@@ -517,8 +517,8 @@ shuts down or when the keeper finds the lease lost.
 | `Preparation_error_is_redacted_before_it_is_stored` | a preparation error whose message holds the GitHub token requeues the task with `***` in the reason |
 | `Stop_after_the_run_settled_still_writes_the_outcome` | a stop that arrives after the run finished with a failed agent still ends the task in `needs_human` with the agent failure, not in `queued` |
 | `Record_save_failure_after_the_agent_ends_in_needs_human` | a failing record store gives `could not save the run record: disk full`, the pipeline releases the git directory and no action exists |
-| `Step_error_after_the_agent_goes_to_needs_human_without_the_token_and_releases_the_git_directory` | the GitHub token in the message of a failing step is `***` in the reason, and the git directory is released |
-| `Step_error_before_the_agent_requeues` | a failing first step requeues the task with the message |
+| `Step_error_after_the_agent_goes_to_needs_human_without_the_token_and_releases_the_git_directory` | the GitHub token in the message of a failing stage is `***` in the reason, and the git directory is released |
+| `Step_error_before_the_agent_requeues` | a failing first stage requeues the task with the message |
 | `Fake_agent_in_docker_reaches_delivering` | the same success path against the containers, with five actions, a verifier run and a review run, the implement row holding `verification` passed, and no container or network of the run left. It needs the fake Claude image and the proxy container |
 | `Steps_of_the_run_kind_run_in_order` and `Missing_step_list_throws` | `RunPipeline` runs the list of the run kind and throws `No step list is registered for run kind Fix.` when there is none |
 | `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers the fix list with the same five steps as the implement list and the review list with `RunReviewerStep` only |

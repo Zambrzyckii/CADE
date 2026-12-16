@@ -172,9 +172,9 @@ only in the report.
 |---|---|
 | the message of an exception | `RunService`, when the pipeline throws anything but a cancel. It adds the raw message and finishes the run with `OrchestratorError` |
 | `secret found in commit: <label>` | `ScanCommitStep`, when it finishes the run with `SecretDetected` |
-| `could not archive the workspace: <message>` | `RunFinalizer`, for a workspace that is kept and could not be written to its archive. The folder stays on disk. It comes after the entries that are already there |
-| `could not delete the workspace: <message>` | `RunFinalizer`, for a workspace that could not be removed. The outcome stays as it was, and the workspace is archived as a kept one, so an archive failure can follow this entry |
-| `could not delete the git directory: <message>` | `RunFinalizer`, when `IWorkspaceStore.Release` throws. The outcome stays as it was |
+| `could not archive the workspace: <message>` | `RunFinalizer`, for a workspace to be archived that could not be written to its archive. The folder stays on disk. It comes after the entries that are already there |
+| `could not delete the workspace: <message>` | `RunFinalizer`, for a workspace that could not be removed. The outcome stays as it was, and the workspace is archived, so an archive failure can follow this entry |
+| `could not delete the git directory: <message>` | `RunFinalizer`, when `IWorkspaceStore.DeleteGitDirectory` throws. The outcome stays as it was |
 | `could not save the run record: <message>` | `RunFinalizer`, when `IRunRecordStore.SaveAsync` throws. Nothing was saved to hold it, so the entry is only in the record of the returned `RunReport` |
 
 A cancelled run adds no entry, so its `Error` is `null` unless the finalizer adds one of the failures above.
@@ -197,7 +197,7 @@ it never hands the exception object to the logger.
 
 The report of the verification ladder is redacted in `VerifyingStage`, not here. `runs.result.verification` holds the
 summary, the details and the fired entries after the same replacement, see
-[Verification ladder](verification-ladder.md#how-the-steps-drive-the-ladder). The notes of the pull request are built from the same
+[Verification ladder](verification-ladder.md#how-the-stages-drive-the-ladder). The notes of the pull request are built from the same
 redacted report on the attempt, and the failure report of an issue reads the stored one, so neither carries a secret value.
 
 `RunResult.Error` in `src/Cade.Domain/Runs/RunResult.cs` joins the list into one string. `RunRecordDocument` writes it as
@@ -213,9 +213,9 @@ So `["first.", "second"]` is written as `first. Also second`.
 
 1. When the run has a workspace, it archives or deletes it by `RunOutcome.ArchivesWorkspace`. It calls
    `IWorkspaceStore.Archive`, which archives the folder to `<DataRoot>/kept/<runId>.tar`, and logs the archive, or it
-   calls `IWorkspaceStore.Discard`. A delete that throws is caught and added to the errors, and the workspace is then
-   archived like a kept one. An archive that fails is added to the errors and leaves the folder in place. The outcome
-   survives both. Then it calls `IWorkspaceStore.Release` to delete the git directory of the run, unless the outcome
+   calls `IWorkspaceStore.DeleteWorkspace`. A delete that throws is caught and added to the errors, and the workspace is then
+   archived instead. An archive that fails is added to the errors and leaves the folder in place. The outcome
+   survives both. Then it calls `IWorkspaceStore.DeleteGitDirectory` to delete the git directory of the run, unless the outcome
    `KeepsGitDirectory`. Only `Committed` does, because the push action of the task reads that git directory. A failure
    there is added to the errors too.
 2. It builds the `RunProvenance` with `ProvenanceFactory` and the `RunResult` with the redacted errors.
@@ -319,7 +319,7 @@ has the header `| Field | Value |` and these rows.
 | Runtime | `provenance.Runtime` |
 | Turns | `agent.Finished.NumTurns`, or `not reported` when there is no result line |
 | Cost (USD, estimate) | `agent.Finished.TotalCostUsd`, or `not reported` when there is no result line or it reports no cost |
-| one row for each `StageNote` | the step name and its result, in the order of the notes. A note built through the constructor shows the result as a code span, and `StageNote.Trusted` builds a note that shows it as plain text |
+| one row for each `StageNote` | the stage name and its result, in the order of the notes. A note built through the constructor shows the result as a code span, and `StageNote.Trusted` builds a note that shows it as plain text |
 
 Numbers are formatted with `CultureInfo.InvariantCulture`, so the cost of `0.12m` is `0.12` on a machine with a
 Polish culture too. The method takes no `RunResult`, so the caller can build the body before the outcome is known.
@@ -327,7 +327,7 @@ Polish culture too. The method takes no `RunResult`, so the caller can build the
 implement run, and the notes of the attempt, which are the ladder notes of `LadderNotes.For(attempt)` followed by the note `Policy gate` that `GatedStage` adds, which holds the category, the number of fired rules and the autonomy level, see [Trust ladder](trust-ladder.md).
 The telemetry comes from the implement run even when fix runs followed, and the push carries the commit of the head run.
 
-Every cell of the table is cleaned. In a cell that CADE wrote, which is a field, a step name or a note built through `StageNote.Trusted`, a `|` becomes `\|`. In every other note, which can hold text
+Every cell of the table is cleaned. In a cell that CADE wrote, which is a field, a stage name or a note built through `StageNote.Trusted`, a `|` becomes `\|`. In every other note, which can hold text
 that CADE did not write, a `|` becomes `¦` and the result is a code span. In both, a carriage return or a line feed
 becomes a space, so a note cannot break the table.
 
@@ -418,7 +418,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Body_stays_under_the_size_limit_with_thousands_of_files` | 5 000 changed files give a body within 60 000 bytes whose list ends with `and <n> more files`, and the listed lines plus `<n>` make 5 000 |
 | `Huge_rung_summary_is_cut_and_the_body_stays_within_the_limit` | a rung summary of 100 000 bytes and one full of backticks and pipes are cut to 1 024 bytes with a visible marker, the rows keep the cell count and the body stays within 60 000 bytes |
 | `Path_with_a_line_break_stays_on_one_line_inside_the_list_fence` | a path and an old path with a line break and a fence line give one line each in the list |
-| `Every_table_cell_is_cut_to_a_bounded_size` | a model name of 100 000 bytes, a trusted note of 100 000 bytes and a step name of 5 000 bytes give rows under 2 200 bytes that end with the cut marker |
+| `Every_table_cell_is_cut_to_a_bounded_size` | a model name of 100 000 bytes, a trusted note of 100 000 bytes and a stage name of 5 000 bytes give rows under 2 200 bytes that end with the cut marker |
 | `Task_text_that_fits_is_kept_byte_for_byte` | a task text with a fence opened on a list line is in the body unchanged |
 | `Task_text_exactly_at_the_room_is_shown_and_one_byte_more_is_not` | a text that makes the body exactly 60 000 bytes is shown, and one byte more gives the line with its size and no part of the text |
 | `Step_note_cannot_be_trusted_from_outside_the_assembly` | `StageNote.Trusted` and the setter of `Result` are not public |

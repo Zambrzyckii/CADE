@@ -8,7 +8,7 @@ through the task pipeline and delivers the result as a pull request. This page s
 the process, the three commands, the task file and the exit codes, and then follows one run through `RunService` in
 `src/Cade.Application/Runs/RunService.cs`, which runs one task from a prepared input to a saved record. The command line
 and the composition root are in `src/Cade.Worker`. A run ends after the secret scan with the outcome `Committed`, and the
-push and the pull request are outbox actions that `TaskPipeline` writes, see [Task pipeline](task-pipeline.md). Before delivery, the pipeline verifies the commit, asks a reviewer and starts at most two fix runs, see [Verification ladder](verification-ladder.md#how-the-steps-drive-the-ladder). Then the policy gate puts the change in a category, labels the pull request and holds a workflow change, see [Trust ladder](trust-ladder.md). The
+push and the pull request are outbox actions that `TaskPipeline` writes, see [Task pipeline](task-pipeline.md). Before delivery, the pipeline verifies the commit, asks a reviewer and starts at most two fix runs, see [Verification ladder](verification-ladder.md#how-the-stages-drive-the-ladder). Then the policy gate puts the change in a category, labels the pull request and holds a workflow change, see [Trust ladder](trust-ladder.md). The
 projects of the solution and the rules between them are in [Solution](solution.md).
 
 ## How it works
@@ -24,7 +24,7 @@ flowchart LR
         QS --> TP[TaskPipeline]
         TP --> RS[RunService]
         RP[Reaper]
-        OB[Outbox loop]
+        OB[Outbox dispatcher]
         MO[Merge observer]
         IP[Issue poller]
     end
@@ -47,7 +47,7 @@ queue lives in Postgres, so a worker that stops or dies loses nothing, see [Task
 
 | Command | What it does |
 |---|---|
-| `cade worker` | Applies the database migrations, starts the startup sweep, the queue slots, the reaper, the outbox loop and the merge observer, and the issue poller when `Cade:Intake:Repositories` lists a repository. It runs until Ctrl+C or SIGTERM |
+| `cade worker` | Applies the database migrations, starts the startup sweep, the queue slots, the reaper, the outbox dispatcher and the merge observer, and the issue poller when `Cade:Intake:Repositories` lists a repository. It runs until Ctrl+C or SIGTERM |
 | `cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>]` | Checks the task file, the repository, the base branch and the harness files, and inserts the task. It prints `task <id> (<row id>): queued`, or `task <id> (<row id>): already exists, <state>` when the id is known |
 | `cade retry <task>` | Moves a task from `needs_human` back to `queued` with three more attempts. It prints `task <id>: queued again`, `no task <id>` or `task <id> is <state>, only needs_human can be retried` |
 
@@ -87,7 +87,7 @@ first.
 ### A run
 
 A run has a preparation phase and an execution phase. The line between them is the moment the run id exists. The
-`running` step of the task pipeline, `RunningStage`, starts it for each claimed attempt.
+`running` stage of the task pipeline, `RunningStage`, starts it for each claimed attempt.
 
 ```mermaid
 flowchart TD
@@ -222,7 +222,7 @@ The steps run in the order of the table and the first match wins.
 | any step | The cancellation token is cancelled, see [Failure modes](#failure-modes) | `Cancelled` with no error text | archived once it exists |
 | any step | An exception, except a cancel | `OrchestratorError` with the exception message | archived once it exists, so a failed mirror fetch or clone leaves none |
 
-`RunFinalizer` archives the workspace of every kept outcome to `<DataRoot>/kept/<runId>.tar` and deletes the folder. The
+`RunFinalizer` archives the workspace of every outcome that `ArchivesWorkspace` to `<DataRoot>/kept/<runId>.tar` and deletes the folder. The
 archive is a plain tar file, so listing it runs no code. If the archive fails, the folder stays and the message is added
 to the errors of the record as `could not archive the workspace: <message>`. After that it deletes the orchestrator's git
 directory of the run, except after `Committed`, where the push action still needs it. A failure
@@ -231,7 +231,7 @@ there is added as `could not delete the git directory: <message>` and changes no
 
 A failure to delete the workspace of a run that ended with `Committed` or `NoChanges` does not change the outcome.
 `RunFinalizer` keeps the outcome and adds `could not delete the workspace: <message>` to the errors of the record. It
-then archives the leftover workspace like any kept one. The task goes on as usual.
+then archives the leftover workspace like any other. The task goes on as usual.
 
 `TaskPipeline` maps the outcome onto the next state of the task, see [Task pipeline](task-pipeline.md#outcomes).
 

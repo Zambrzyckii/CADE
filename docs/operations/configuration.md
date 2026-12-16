@@ -37,10 +37,10 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Queue:LeaseSeconds` | `60` | How long a claim or a renewal holds a task |
 | `Cade:Queue:RenewSeconds` | `20` | How often a lease is renewed. It must be below `LeaseSeconds` |
 | `Cade:Queue:ReaperPollSeconds` | `30` | How often the reaper takes back tasks whose lease expired |
-| `Cade:Queue:PollSeconds` | `2` | How long an idle slot and the outbox loop wait before they look again |
+| `Cade:Queue:PollSeconds` | `2` | How long an idle slot and the outbox dispatcher wait before they look again |
 | `Cade:Queue:MergePollSeconds` | `60` | How often the merge observer reads the pull requests of delivered tasks |
-| `Cade:Intake:PollSeconds` | `60` | How often the intake loop reads the owner's issues. It must be at least 30 |
-| `Cade:Intake:Repositories` | empty | The repositories whose issues the intake loop reads. Each entry has `Repository` as `<owner>/<name>` and `BaseBranch`, which is `main` by default. With no entry the worker starts no intake loop |
+| `Cade:Intake:PollSeconds` | `60` | How often the issue poller reads the owner's issues. It must be at least 30 |
+| `Cade:Intake:Repositories` | empty | The repositories whose issues the issue poller reads. Each entry has `Repository` as `<owner>/<name>` and `BaseBranch`, which is `main` by default. With no entry the worker starts no issue poller |
 
 The `Cade:Queue` values are explained in [Worker](../architecture/worker.md#configuration) and the `Cade:Intake` values in
 [Intake](../architecture/intake.md#configuration). An entry of the list is set with an index, for example
@@ -163,7 +163,7 @@ project resolves the harness path.
 | `Mirrors` | `<DataRoot>/mirrors` |
 | `Workspaces` | `<DataRoot>/workspaces` |
 | `GitDirs` | `<DataRoot>/gitdirs`, one bare repository `<runId>.git` per run, owned by the orchestrator |
-| `Archives` | `<DataRoot>/kept`, one archive `<runId>.tar` per workspace that a run kept |
+| `Archives` | `<DataRoot>/kept`, one archive `<runId>.tar` per workspace that a run archived |
 | `Runs` | `<DataRoot>/runs` |
 
 `StorageLayout.EnsureDataRoot` creates `DataRoot` with mode 0700 before the worker writes under it, and it sets an

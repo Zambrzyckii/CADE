@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Everything that leaves CADE and cannot be taken back, such as a push or a pull request, is an outbox action. A step of
+Everything that leaves CADE and cannot be taken back, such as a push or a pull request, is an outbox action. A stage of
 a task does not call GitHub. It describes the action, and the task queue writes the action in the same transaction as the
 state change. `OutboxDispatcher` later runs the action. A crash between the call and its record runs the action again,
 and each handler is written so that a second run changes nothing. This page describes the types the actions are made of,
@@ -10,7 +10,7 @@ the dispatcher, the handlers and the retries. At this commit the task queue stor
 state change, see [Task queue](task-queue.md#transitions-and-the-outbox), and the dispatcher and the handlers of the
 five action types exist. `TaskPipeline` writes the push, the pull request and the three gate actions in the transition of a task to `delivering`,
 see [Task pipeline](task-pipeline.md#delivery-actions). `OutboxDispatcherService` calls the dispatcher in a loop, see
-[Worker](worker.md#outbox-loop).
+[Worker](worker.md#outbox-dispatcher).
 
 ## How it works
 
@@ -31,7 +31,7 @@ in `OutboxActionTypeNames` is the same text, and a test fails when the two diffe
 
 ### Payloads
 
-Each type has a payload record in the same folder. A step creates a `NewOutboxAction` with the type, the payload and an
+Each type has a payload record in the same folder. A stage creates a `NewOutboxAction` with the type, the payload and an
 optional purpose. The payload is an `object` there, and the type says how to read it.
 
 | Record | Fields |
@@ -137,7 +137,7 @@ in `src/Cade.Adapters.Postgres/Outbox/` implement them.
    warning and fails the action at once with no retry. When it throws anything else, it redacts the message, logs the
    redacted text and fails the action with the backoff of `OutboxRetryPolicy`.
 5. When it succeeds, `IOutboxClaim.CompleteAsync` records the result and commits. When that made the task delivered, the
-   dispatcher calls `IWorkspaceStore.Release` for the workspace of each push of the attempt. A failed release is logged
+   dispatcher calls `IWorkspaceStore.DeleteGitDirectory` for the workspace of each push of the attempt. A failed release is logged
    and never thrown, because the action is already committed.
 
 ```sql
@@ -296,6 +296,6 @@ changed. A `failed` action of an issue ends nothing else.
 | `OutboxDispatcherTests` | against `cade-postgres` with the Postgres trait. A pending action runs once and is marked done, a later action waits for the earlier one, the last action delivers the task and records the pull request and the pushed sha, an update-only completion that leaves a closed `merge_state` closed, a plain completion after a close that sets it back to `open`, an action of an older attempt that changes no column of the task, the git directory is released, a failure backs off, the fifth failure fails the task and skips the rest, a missing handler and an unreadable payload fail at once, an error text and the log never hold a token, a crash after the GitHub call does not repeat the side effect, two dispatchers never run the same action, a cancelled dispatch counts no attempt, a refused action fails without a retry, a comment id is stored in the result, and the workspaces in use are those of `delivering` and `needs_human` tasks |
 | `OutboxRetryPolicyTests` | the backoff of 10, 20, 40 and 80 seconds and no retry after the fifth failure |
 | `PushBranchHandlerTests` | the handler pushes the commit of the payload to a bare remote, refuses a workspace outside the data root without pushing, turns a refused fast-forward push into `OutboxRefusedException` and keeps the plain failure of a rejected force push |
-| `IssueActionHandlerTests` | the comment carries the key marker, a comment found by its marker is not posted again and returns the same id, a comment with the marker by another user does not count as posted, a body that holds a CADE marker is held back, a pull request target finds the open pull request, a missing pull request is retried, a token, an `sk-ant-` pattern and an oversized body hold the comment back, labels are added and removed, and the label `agent` is refused by both label handlers |
+| `IssueActionHandlerTests` | the comment carries the key marker, a comment found by its marker is not posted again and returns the same id, a comment with the marker by another user does not count as posted, a body that holds a CADE marker is refused, a pull request target finds the open pull request, a missing pull request is retried, a token, an `sk-ant-` pattern and an oversized body hold the comment back, labels are added and removed, and the label `agent` is refused by both label handlers |
 | `CommentTextTests` | the fence is longer than any backtick run, short text gets three backticks, an inline code span is longer than any backtick run and is padded at a backtick, the fence lines stand alone, a cut keeps whole lines within the limit, and a cut is never longer than the limit for any limit up to 300 bytes |
 | `PullRequestPublisherTests` | the first publish creates the pull request, a second publish with another body updates the body instead of creating one, and the same body is not updated again |

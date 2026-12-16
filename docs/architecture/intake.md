@@ -210,7 +210,7 @@ The comment has these parts in this order. A part that has nothing to show is le
 | Part | Content |
 |---|---|
 | Opening | `CADE stopped working on this task and needs you.` |
-| Reason | the status reason of the task inside a fenced block, or `no reason was recorded` |
+| Reason | the state reason of the task inside a fenced block, or `no reason was recorded` |
 | `### Checks that failed` | for each failed rung of the latest report the name of the rung, then its summary and its details together inside one fenced block |
 | `### Reviewer` | when the latest verdict requests changes, its reasons as `- <reason>` lines inside a fenced block |
 | `Runs of this attempt` | the run ids, each in inline code. A run id is lowercase words joined by `-`, so it needs no fence |
@@ -467,7 +467,7 @@ requests or 80 waiting tasks. A task whose issue lost its label costs 60 as well
 ## Configuration
 
 `IntakeOptions` binds the section `Cade:Intake`. `AddCadeIntake` validates it when the host starts. The default has no
-repository, and then no intake loop is registered.
+repository, and then no issue poller is registered.
 
 | Key | Default | Meaning |
 |---|---|---|

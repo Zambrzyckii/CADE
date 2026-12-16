@@ -4,8 +4,8 @@
 
 The worker host is what keeps CADE running between commands. Four hosted services run beside each other. The queue
 slots claim tasks and run them through the task pipeline, the reaper takes back tasks whose worker died, the outbox
-loop delivers the pushes and pull requests that the pipeline wrote, and the merge observer records which of those pull
-requests were merged or closed. A fifth service, the intake loop, runs only when a repository is configured under
+dispatcher delivers the pushes and pull requests that the pipeline wrote, and the merge observer records which of those pull
+requests were merged or closed. A fifth service, the issue poller, runs only when a repository is configured under
 `Cade:Intake:Repositories`. It turns the owner's issues into tasks, see [Intake](intake.md). Before the first claim, a
 startup sweep clears what a dead worker left on the host. The loops are in `src/Cade.Application/Queue/`,
 `src/Cade.Application/Outbox/`, `src/Cade.Application/Intake/` and `src/Cade.Application/Delivery/`, and the hosted
@@ -59,7 +59,7 @@ is not rethrown. The service records the exception in `WorkerFailure` and return
 stack trace of its own and no slot starts. Each slot is one
 call of `QueueWorker.RunSlotAsync(slot, stopping)` and repeats these actions until the stop token is cancelled.
 
-1. It calls `ITaskQueue.ClaimAsync` with the owner `<machine>:<pid>:<slot>` and a lease of `LeaseSeconds`.
+1. It calls `ITaskQueue.ClaimAsync` with the holder `<machine>:<pid>:<slot>` and a lease of `LeaseSeconds`.
 2. When no task is claimable, it waits `PollSeconds` and tries again.
 3. For a claim, it opens the log scope `Task <task id> attempt <n>` and starts a `LeaseKeeper`.
 4. It runs `TaskPipeline.RunAsync` with the token of the keeper and logs the state the task was left in, or a lost lease.
@@ -90,7 +90,7 @@ line for each task it took back with the state it is in now and returns the coun
 [Task queue](task-queue.md#reaper). Every worker runs a reaper, and the queue statement lets only one of them take a
 task. A failure is logged and the next call waits `PollSeconds`.
 
-### Outbox loop
+### Outbox dispatcher
 
 `OutboxDispatcherService` calls `OutboxDispatcher.DispatchOnceAsync` until it returns `false`, which means no action was due, and
 then waits `PollSeconds`. A failure is logged and the loop goes on after the same wait. A stop cancels a handler that is
@@ -142,7 +142,7 @@ What the queue writes for each result, and why a merge counts as "merged as is" 
 commit, is in [Task queue](task-queue.md#dependencies-and-merges). The delay of a minute costs nothing, because a merge
 is a human action.
 
-### Intake loop
+### Issue poller
 
 `IssuePollerService` calls `IssuePoller.PollOnceAsync` every `Cade:Intake:PollSeconds` and starts with a pass at once. The pass
 reads the owner's issues, queues the ready ones, comments on the others and closes the tasks of closed issues, see
@@ -168,7 +168,7 @@ not be archived or deleted is logged as a warning that names it, and the totals 
 cannot be removed is different, `RemoveAllAsync` rethrows it and the sweep fails, see [Failure modes](#failure-modes).
 
 The sweep assumes one worker process per host. It removes every sandbox, every run network and every workspace folder on the host, so a
-second worker on the same host would lose the sandbox it is running. The reaper, the outbox loop and the merge observer do not
+second worker on the same host would lose the sandbox it is running. The reaper, the outbox dispatcher and the merge observer do not
 wait for the sweep. None starts a sandbox or reads a git directory outside the keep set.
 
 ## Configuration
@@ -183,7 +183,7 @@ wait for the sweep. None starts a sandbox or reads a git directory outside the k
 | `LeaseSeconds` | 60 | How long a claim or a renewal holds a task |
 | `RenewSeconds` | 20 | How often a keeper renews. It must be below `LeaseSeconds` |
 | `ReaperPollSeconds` | 30 | How often the reaper runs |
-| `PollSeconds` | 2 | How long an idle slot and the outbox loop wait, and how long the reaper waits after a failure |
+| `PollSeconds` | 2 | How long an idle slot and the outbox dispatcher wait, and how long the reaper waits after a failure |
 | `MergePollSeconds` | 60 | How often the merge observer runs |
 
 Every value must be at least 1, and the message is `Cade:Queue:<Key> must be at least 1.` A renewal interval that is not
@@ -201,7 +201,7 @@ makes it independent of the run length, so a dead worker is noticed within about
 | A renewal fails for a reason other than a lost lease | A warning is logged and the next tick retries. If the database stays away past the lease, the task is reaped and the next renewal finds the lease lost |
 | The host stops while a task runs | The attempt is cancelled and the task returns to `queued`, unless the run had settled an outcome. The stop raises `max_attempt` by one, so it spends no attempt, however many stops a task meets. A crash or `kill -9` leaves the lease to expire, and the reaper counts that as an attempt. The host waits up to 60 seconds |
 | An attempt throws out of the pipeline | The error is logged with its stack and the slot waits `PollSeconds` before it claims again |
-| The reaper or the outbox loop throws | The error is logged and the loop goes on after `PollSeconds` |
+| The reaper or the outbox dispatcher throws | The error is logged and the loop goes on after `PollSeconds` |
 | GitHub cannot be reached, or refuses a read, for one pull request | The merge observer logs a warning for that delivery, records the others and tries the failed one at the next pass |
 | The merge observer throws outside a delivery | The error is logged and the loop goes on after `MergePollSeconds` |
 | The intake pass throws, or one repository fails | The loop logs a failed pass and goes on after `PollSeconds` of `Cade:Intake`. A failed repository is logged and the pass goes on with the next one, see [Intake](intake.md#failure-modes) |

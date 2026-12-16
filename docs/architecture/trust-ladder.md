@@ -3,13 +3,13 @@
 ## Purpose
 
 The policy gate sits between the review and the delivery of a task. It puts the change of the attempt in a category with
-rules that need no model, labels the pull request as routine or as needing the owner's decision, and holds back every
+rules that need no model, labels the pull request as routine or as needing the owner's decision, and holds every
 change to GitHub Actions workflows. It also records the reviewer's merge proposal before the owner's decision. CADE acts on
 none of it yet, because every category stays at the autonomy level `Ask`. The owner merges each pull request himself, and
 the recorded proposals are the data that would show whether a higher level could work.
 
-The gate is `PolicyGate.Evaluate` in `src/Cade.Application/Policy/PolicyGate.cs` and the step that calls it is
-`GatedStage` in `src/Cade.Application/Tasks/Stages/GatedStage.cs`. The step handles the state `gated`, see
+The gate is `PolicyGate.Evaluate` in `src/Cade.Application/Policy/PolicyGate.cs` and the stage that calls it is
+`GatedStage` in `src/Cade.Application/Tasks/Stages/GatedStage.cs`. The stage handles the state `gated`, see
 [Task pipeline](task-pipeline.md#the-gated-stage). The rules of one project are in
 `harness/projects/<project>/policy.json`, see [Harness](harness.md#project-policy).
 
@@ -112,7 +112,7 @@ result of the attempt knows which one applies, see [Intake](intake.md#label-repa
 The paths, the policy patterns and the integrity entries come from the agent or from the project, so they stand only
 inside the fence, where GitHub renders no mention, link, image or issue reference. The category names are CADE's own and
 may stand outside it. The verification text in the integrity entries was redacted when the report was made, see
-[Verification ladder](verification-ladder.md#how-the-steps-drive-the-ladder), and the comment does not redact it again.
+[Verification ladder](verification-ladder.md#how-the-stages-drive-the-ladder), and the comment does not redact it again.
 
 The comment is at most `CommentText.MaxBytes`. The fired rules are cut by lines to the room that is left. When a long run
 of backticks makes the fence longer and the comment still does not fit, the room is halved again until it does. The first
@@ -127,7 +127,7 @@ adds is held too. A held change writes no `push_branch` and no `open_pull_reques
 
 | Task | Result |
 |---|---|
-| issue task | `awaiting_decision` with the reason `workflow change held`. The step writes `add_labels` of `agent:needs-decision` and `agent:awaiting-owner` on the issue, then `post_comment`, both with the purpose `workflow-hold`. The labels come first, so a held-back comment cannot skip them |
+| issue task | `awaiting_decision` with the reason `workflow change held`. The stage writes `add_labels` of `agent:needs-decision` and `agent:awaiting-owner` on the issue, then `post_comment`, both with the purpose `workflow-hold`. The labels come first, so a refused comment cannot skip them |
 | file task | `needs_human` with the reason `the change touches workflow files, CADE never pushes them`, because a file task has no issue to comment on |
 
 The task waits in `awaiting_decision` and not in `needs_human`, because a `/retry` on `needs_human` would write the same
@@ -142,7 +142,7 @@ because the patch holds the paths. The patch is cut to the room that is left, wi
 
 The patch is text that the agent wrote and it reaches an issue comment, so `GatedStage` redacts the patch of each held
 change with the secrets of `ISecretStore` and the token patterns before it builds the comment. `WorkflowHoldComment.For`
-itself does not redact. The step loads the secrets once, redacts the patches with them and checks the comment with
+itself does not redact. The stage loads the secrets once, redacts the patches with them and checks the comment with
 `CommentChecks.Check`, as `PostCommentHandler` will. A refusal gives `WorkflowHoldComment.Withheld(<reason of the refusal>)`
 instead, and secrets that cannot be loaded give `WorkflowHoldComment.Withheld("the secrets could not be loaded")`. A withheld
 comment holds no patch, and no label of a secret check contains a needle of `SecretScanPolicy`, so the handler accepts it.

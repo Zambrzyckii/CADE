@@ -9,7 +9,7 @@ commit plus the `.git` of the fresh clone, see [Checkouts](#checkouts) and [Cont
 orchestrator turns the files of the workspace into one commit in its own git directory and scans that commit. The run
 ends there. The push of the agent branch from that git directory and the pull request are outbox actions that the task
 pipeline writes, see [Task pipeline](task-pipeline.md). Nothing ever opens the `.git` that the agent
-can write. The mirror, the clone, the git directory and the archive of a workspace that is kept are in
+can write. The mirror, the clone, the git directory and the archive of a workspace are in
 `src/Cade.Adapters.Local/Workspaces/` behind the port `IWorkspaceStore`. The commit, the secret scan and the push are
 in `src/Cade.Adapters.Local/WorkspaceGit/` behind the port `IWorkspaceGit`. Reading the files and the changes of a commit is there too. The clone URL, the push target and the pull
 request are in `src/Cade.Adapters.GitHub/` behind the port `IRepositoryHost`.
@@ -85,7 +85,7 @@ was created without the workspace store still gets mode 0700.
 `DeleteWorkspace(workspace)` removes the directory with everything in it, and does nothing when the directory is gone. It leaves
 the git directory, which the push still needs. When it throws, `RunFinalizer` keeps the outcome, adds `could not delete
 the workspace: <message>` to the errors and calls `Archive` on that workspace, so the leftover directory is archived
-like any other workspace that is kept.
+like any other archived workspace.
 
 `DeleteGitDirectory(workspace)` deletes the git directory of the workspace and does nothing when it is gone. `RunFinalizer` calls it
 for every outcome that has a workspace except `Committed`, after `DeleteWorkspace` or `Archive`. A committed run keeps its git
@@ -137,9 +137,9 @@ git directory of `Source` stays until `DeleteGitDirectory` is called on `Source`
 
 ### Archived workspaces
 
-`Archive(workspace)` is for a workspace that is kept for the owner. It writes the whole folder to
+`Archive(workspace)` is for a workspace that a run archives for the owner. It writes the whole folder to
 `<DataRoot>/kept/<runId>.tar` (`StorageLayout.ArchiveFor`) and deletes the folder. `RunFinalizer` calls it for every
-workspace it keeps, that is after `TimedOut`, `AgentFailed`, `OrchestratorError`, `SecretDetected` and `Cancelled`, and
+workspace it archives, that is after `TimedOut`, `AgentFailed`, `OrchestratorError`, `SecretDetected` and `Cancelled`, and
 for a workspace whose delete failed. A tar file runs no code, so the owner can list it with `tar -tf` without a git
 command ever reading the agent's `.git`. The archive holds the agent's `.git` as plain files, so extracting it and running
 git in the extracted folder would run whatever the agent wrote into `.git/config`. Never do that.
@@ -161,7 +161,7 @@ set.
 
 Two outputs changed with the archive. The record error `could not hide the workspace git directory: <message>` is gone
 and `could not archive the workspace: <message>` replaces it, and nothing prints the stderr warning that
-named a kept workspace with a `.git` entry any more. The error `could not delete the git directory: <message>` is new.
+named an archived workspace with a `.git` entry any more. The error `could not delete the git directory: <message>` is new.
 
 Any exception in these steps, except an entry that the tar writer refused before writing a byte, is caught and returned
 as `Failure`. The folder then stays where it was, and
@@ -583,7 +583,7 @@ and forces the branch again.
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the git directory and sets the remote URL itself |
 | The token is cancelled during the mirror fetch or the clone | The transfer stops and an `OperationCanceledException` reaches `RunService`, which ends the run with `Cancelled`, see [Cancellation](#cancellation) |
 | The token is cancelled during the push | The transfer stops, the dispatcher rethrows and the action stays `pending` with no attempt counted, see [Outbox](outbox.md#retries-and-failure) |
-| A run keeps its workspace | the folder is archived to `<DataRoot>/kept/<runId>.tar` and deleted. Listing the tar is safe. Extracting it and running git in the result would run whatever the agent wrote into `.git/config`, so never do that |
+| A run archives its workspace | the folder is archived to `<DataRoot>/kept/<runId>.tar` and deleted. Listing the tar is safe. Extracting it and running git in the result would run whatever the agent wrote into `.git/config`, so never do that |
 | The delete of a finished run's workspace fails | the outcome stays, `error` of `record.json` starts with `could not delete the workspace: <message>`, and `Archive` archives the leftover workspace |
 | The archive fails | `Archive` returns the message in `Failure`, the folder stays where it was, the outcome is unchanged and `error` of `record.json` names `could not archive the workspace: <message>` (after an earlier message, if there is one) |
 | The delete of the git directory fails | the outcome is unchanged and `error` of `record.json` names `could not delete the git directory: <message>` |

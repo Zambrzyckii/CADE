@@ -6,7 +6,7 @@ The verification ladder decides whether a committed change may reach delivery. T
 that `VerificationLadder` evaluates, in this order. The sixth is the reviewer session that `ReviewingStage` starts after
 them.
 
-1. The project verifiers, which are the commands of the target project, such as its build and its tests.
+1. The project checks, which are the commands of the target project, such as its build and its tests.
 2. The integrity checks, which look at how the change treats tests and configuration.
 3. The pull request size limit.
 4. The specification gate.
@@ -19,7 +19,7 @@ once. The reviewer runs only when no rung failed. A rung that is `Recorded` or `
 
 The page covers the files that configure the rungs, which are read before a run starts, the verifier run, which executes
 the checks of the first and the fifth rung in containers, the five rungs that are evaluated over that evidence, the
-project verifiers, the integrity checks, the size limit, the specification gate and the architecture rung, and the three
+project checks, the integrity checks, the size limit, the specification gate and the architecture rung, and the three
 task stages that drive them. `VerifyingStage` runs the deterministic rungs, `ReviewingStage` runs the reviewer and
 `FixingStage` starts a fix run when either fails, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing).
 
@@ -187,12 +187,12 @@ sequenceDiagram
     V->>W: CheckOutAsync(head, commit, run)
     V->>E: OpenAsync(run, sidecars)
     V->>O: OpenAsync(run)
-    loop every verifier, then every architecture check
+    loop every check of verifiers, then every architecture check
         V->>S: RunAsync(cade-check name)
         S-->>V: stdout lines, exit
     end
     V->>E: DisposeAsync
-    V->>W: Discard(checkout)
+    V->>W: DeleteWorkspace(checkout)
 ```
 
 | Part | Rule |
@@ -393,9 +393,9 @@ A feature task removes the lines of its spec, so its verification runs those sce
 Claushh has no scenario driver yet, so `harness/projects/claushh/verifiers.json` has no `specification` and the gate is
 skipped for it with `not configured for this project`.
 
-### How the steps drive the ladder
+### How the stages drive the ladder
 
-One attempt runs the steps below. Every rung is evaluated every time, in ladder order, and the fix brief names every
+One attempt runs the stages below. Every rung is evaluated every time, in ladder order, and the fix brief names every
 failed rung. A rung with the status `Recorded` or `Skipped` never starts a fix round.
 
 ```mermaid
@@ -424,14 +424,14 @@ flowchart TD
 
 | Part | Rule |
 |---|---|
-| Evidence | The `ChangeSet` is `IWorkspaceGit.Compare(head workspace, Attempt.BaseCommit, head commit)`. On a continuation `Attempt.BaseCommit` is the merge base of the branch and the base branch, and `AgentChanges` is the comparison from `Attempt.StartCommit`. The step first checks with `IWorkspaceGit.IsAncestor` that the head holds the last pushed commit, see [Task pipeline](task-pipeline.md#continuing-a-pull-request). The pending scenarios file is read with `IWorkspaceGit.ReadFile` at both commits when `verifiers.json` has a `specification`. The checks are the `CheckResult` list of the verifier run |
+| Evidence | The `ChangeSet` is `IWorkspaceGit.Compare(head workspace, Attempt.BaseCommit, head commit)`. On a continuation `Attempt.BaseCommit` is the merge base of the branch and the base branch, and `AgentChanges` is the comparison from `Attempt.StartCommit`. The stage first checks with `IWorkspaceGit.IsAncestor` that the head holds the last pushed commit, see [Task pipeline](task-pipeline.md#continuing-a-pull-request). The pending scenarios file is read with `IWorkspaceGit.ReadFile` at both commits when `verifiers.json` has a `specification`. The checks are the `CheckResult` list of the verifier run |
 | Redaction | `VerifyingStage` redacts the report with `VerificationReport.Redacted` right after the ladder returns it, before anything uses it. The summary, the details and every fired entry go through `SecretSet.Redact`, which replaces the known secret values and the token patterns of `SecretPatterns` with `***`, see [Run records](run-records.md#redaction). The names, statuses and the verifier run id stay. When the secrets cannot be loaded, `SecretRedaction.For` replaces each of those texts with `reason redacted because the secrets could not be loaded`, which is one line without `|` |
 | Where the report goes | `IRunEvidenceStore.SaveVerificationAsync` writes the redacted report it into `runs.result` of the head run, the implement run or the last fix run, under `verification`. The verifier run has no row of its own |
 | Where the verdict goes | `IRunEvidenceStore.SaveVerdictAsync` writes it into `runs.result` of the review run, with the commit and the database time |
 | Rounds | `FixPolicy.MaxRounds` is 2 for the whole attempt. A failed rung and a request for changes draw from the same two rounds |
 | Size limit | A failed `Size limit` rung gets one fix round that asks for a smaller change. When the change is over the limit again, the task goes to `needs_human` with a suggestion to split it. This happens even with a round left |
 | No verdict | A review run with no valid verdict is a reviewer failure. The task goes to `needs_human` with `review <n> failed (...)` and no fix round is spent |
-| Pending file at the base | An unparseable pending file at the base commit makes `SpecificationGateRung` throw. The step lets the exception end the attempt in `needs_human` without a fix round |
+| Pending file at the base | An unparseable pending file at the base commit makes `SpecificationGateRung` throw. The stage lets the exception end the attempt in `needs_human` without a fix round |
 | Fix brief | `FixBriefs.For` lists every failed rung, led by the first, or the reasons of the reviewer, see [Task pipeline](task-pipeline.md#fix-policy) |
 | Delivery | The push carries the commit of the head run. The body shows one row for each rung, the review, the fix rounds and the policy gate, see [Run records](run-records.md#pull-request-body). The gate reads the same `Changes`, `Verification` and `Verdict`, see [Trust ladder](trust-ladder.md) |
 
@@ -526,7 +526,7 @@ fix run or a review run ends in `needs_human`, see `FixingStage` and `ReviewingS
 because the agent has started by then, see [Task pipeline](task-pipeline.md#stages). See also
 [Troubleshooting](../operations/troubleshooting.md#a-command-exits-with-3-before-anything-runs).
 
-| Failure of a step | Result |
+| Failure of a stage | Result |
 |---|---|
 | A verifier run throws, for example a check container cannot start | the attempt ends in `needs_human` with `orchestrator error: <message>`, and no fix round is spent |
 | The secrets cannot be loaded when the report is redacted | every summary, detail and fired entry of the stored report is `reason redacted because the secrets could not be loaded`, so the fix prompt, the task reason and the pull request notes carry no check output |
@@ -535,7 +535,7 @@ because the agent has started by then, see [Task pipeline](task-pipeline.md#stag
 | The reviewer asks for changes after two fix rounds | `needs_human` with `reviewer requested changes after 2 fix rounds: <first reason>` |
 | The reviewer returns no verdict | `needs_human` with `review <n> failed (...)` |
 | The review diff has to be cut at `ReviewDiff.MaxBytes` | `needs_human` with `the review diff is over 60000 bytes, CADE did not ask the reviewer`. No review run starts and no fix round is spent |
-| A lock file in `packageLocks` is binary or not a readable npm lock file | The diff holds `Package lock <path>: could not be read, <reason>` and the review runs. The step does not fail |
+| A lock file in `packageLocks` is binary or not a readable npm lock file | The diff holds `Package lock <path>: could not be read, <reason>` and the review runs. The stage does not fail |
 
 | Failure of a verifier run | Result |
 |---|---|
@@ -558,7 +558,7 @@ because the agent has started by then, see [Task pipeline](task-pipeline.md#stag
 | `PendingScenariosTests` | The lines that are read, the ignored lines, a missing file, each malformed line with its line number, the 200 character limit and a repeated scenario |
 | `SpecificationGateRungTests` | The skipped gate, a broken base file that throws, an invalid pending file, a pending file or a folder of it replaced by a link, then every rule of each task kind, among them a feature that changes a scenario, keeps a line of its spec or removes a line of another task, a spec that adds a line for another task, and a fix that edits an existing scenario line. They need no Docker |
 | `FixPolicyTests`, `FixBriefsTests` and `LadderNotesTests` | The rows of the fix policy, the brief of a report and of a verdict with its cut at 24 KiB, the two largest prompts below the argument limit, and the notes of the pull request body |
-| `TaskPipelineTests` | The steps end to end on `ScriptedSandboxRuntime`, from a passing ladder to a third failure, a size failure, recorded integrity rules, a missing verdict and a verifier infrastructure error, see [Task pipeline](task-pipeline.md#tests) |
+| `TaskPipelineTests` | The stages end to end on `ScriptedSandboxRuntime`, from a passing ladder to a third failure, a size failure, recorded integrity rules, a missing verdict and a verifier infrastructure error, see [Task pipeline](task-pipeline.md#tests) |
 | `VerificationLadderTests` | The registration order, that every rung runs after a failure, the failures of a report, and the rungs that `AddCadeApplication` registers |
 | `VerificationReportTests` | `Redacted` rewrites the summary, the details and each fired entry, keeps a `null` detail and keeps names and statuses |
 | `ItemListTests` | The cut at 5 items with the count of the rest, and the replaced characters |

@@ -91,7 +91,7 @@ both cases. The issue poller calls it for every owner issue that has no task, be
 
 `IssueTasksAsync` returns one `IssueTask` per `issues` row of the repository that has a task, ordered by issue number.
 It includes closed tasks. The repository is compared in lowercase. Each entry holds the task id, the slug, the id of the
-`issues` row, the issue number, the state, the attempt, `state_since`, the status reason, the pull request number and the
+`issues` row, the issue number, the state, the attempt, `state_since`, the state reason, the pull request number and the
 merge state. `FailureReported` is true when an outbox row exists with the key of a comment with the purpose
 `FailureComment.PurposeFor(StateSince)` for the task and its current attempt, which `OutboxKeys.For` builds. The purpose
 is `failure-report-` and the Unix seconds of `state_since`, so a report of an earlier waiting period at the same attempt
@@ -183,17 +183,17 @@ sequenceDiagram
     participant A as Worker A
     participant Q as Queue (Postgres)
     participant B as Worker B
-    A->>Q: ClaimAsync (attempt 1, owner A)
+    A->>Q: ClaimAsync (attempt 1, holder A)
     Note over A: pauses past its lease
     Note over Q: lease expired, ReapAsync queued the task again
-    B->>Q: ClaimAsync (attempt 2, owner B)
-    A->>Q: TransitionAsync with attempt 1 and owner A
+    B->>Q: ClaimAsync (attempt 2, holder B)
+    A->>Q: TransitionAsync with attempt 1 and holder A
     Q-->>A: no row matches, LeaseLostException, no outbox row written
-    B->>Q: TransitionAsync with attempt 2 and owner B
+    B->>Q: TransitionAsync with attempt 2 and holder B
     Q-->>B: row updated, actions written
 ```
 
-Worker A resumes after its lease ended and another worker took the task. Its attempt and owner no longer match, so its
+Worker A resumes after its lease ended and another worker took the task. Its attempt and holder no longer match, so its
 write changes nothing, and it writes no outbox action either.
 
 ### Transitions and the outbox
@@ -323,10 +323,10 @@ is left alone. A pull request that is reopened after its close was recorded is n
 ### Delivering
 
 `DeliverAsync` is the write of the pipeline for the move from `gated` to `delivering`. `TaskPipeline` calls it with the
-lease, the `MergeProposal` of the attempt, which is null when the step made none, and the delivery actions of
+lease, the `MergeProposal` of the attempt, which is null when the stage made none, and the delivery actions of
 `DeliveryActions.For`. One transaction does three things in this order.
 
-1. It runs the update of `TransitionAsync` for `gated` to `delivering`, fenced by the attempt, the lease owner and the
+1. It runs the update of `TransitionAsync` for `gated` to `delivering`, fenced by the attempt, the lease holder and the
    state. No row changed means `LeaseLostException`, and nothing else is written.
 2. When the proposal is set, it inserts one `decisions` row with the action `merge`, the category of the proposal, the
    recommendation as `merge_as_is` or `needs_owner` (`MergeRecommendationNames`), the review run as `proposal_run_id` and
@@ -450,7 +450,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | Class | What it covers |
 |---|---|
 | `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the stopped requeue that raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry and the database accepting every state name |
-| `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another owner, the proposal time that is the verdict time and not the delivery time, no second decision for an open pull request, the rewrite of a stale proposal, no decision without a proposal, and the rollback for a review run without a verdict |
+| `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another holder, the proposal time that is the verdict time and not the delivery time, no second decision for an open pull request, the rewrite of a stale proposal, no decision without a proposal, and the rollback for a review run without a verdict |
 | `MergeStateTests` | a merge at the pushed head after a `fix` command is merged after changes, a `fix` command written after the merge keeps `merged_as_is` (`Fix_command_written_after_the_merge_keeps_merged_as_is`), a merge with only `answer`, `retry` or an earlier `fix` command stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one that sends its queued dependents to `needs_human`, a retried dependent and a task enqueued after the close that `ParkBlockedTasksAsync` sends to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, and the state, the attempt and `state_since` that each delivery carries |
 | `IssueTaskQueueTests` | an issue task with its issue row and labels, the lowercase repository, a second enqueue, an issue row recorded earlier, the reserved id of a file task, the refused issue task without a number or with another id, a slug held by another task, the claim of the issue and the labels, the continuation of an open, a merged and a closed pull request and the latest command, the request of a fix and of a retry with and without text, closing from each state and the refusal in the others, an answer, a retry and a fix that queue the task with three more attempts, the same comment applied once, commands for another state or attempt, the actions written with the transition and not written when the command is refused, the list of issue tasks with the failure report of the current attempt and waiting period, and the merge state |
 | `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |

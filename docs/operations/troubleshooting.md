@@ -184,10 +184,10 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 ### Git in an archived workspace runs the agent's configuration
 
-- Symptom: none yet, and the point is to keep it that way. A failed run keeps its workspace, and the agent wrote the
+- Symptom: none yet, and the point is to keep it that way. A failed run archives its workspace, and the agent wrote the
   `.git/config` there. A `git status`, a git-aware shell prompt or an IDE opened in an extracted copy would run its
   `core.fsmonitor`, `core.pager` or a hook as you, where the secrets file is readable.
-- Fix: `RunFinalizer` calls `IWorkspaceStore.Archive` for every kept workspace. It writes the folder to
+- Fix: `RunFinalizer` calls `IWorkspaceStore.Archive` for every workspace it does not delete. It writes the folder to
   `<DataRoot>/kept/<runId>.tar` without following links and deletes the folder, so nothing sits on disk where a tool could
   discover it. The rule is never to run git or open a git-aware tool in an extracted archive, and to delete the
   extracted copy after you looked at it. If the archive fails, the outcome stays, the folder stays, the message is added
@@ -279,7 +279,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Fix: check that the data root is writable and that the database is up. A `Committed` run has no workspace, because
   `RunFinalizer` deletes it before `IRunRecordStore.SaveAsync` runs, unless the delete failed, and the pipeline releases
   its git directory. `transcript.jsonl` and `stderr.log` were written during the run, so `<DataRoot>/runs/<runId>/` may still
-  hold them. Only a run that kept its workspace (`AgentFailed`, `TimedOut`, `OrchestratorError`, `SecretDetected` or
+  hold them. Only a run that archived its workspace (`AgentFailed`, `TimedOut`, `OrchestratorError`, `SecretDetected` or
   `Cancelled`, or a run whose delete failed) has an archive in `<DataRoot>/kept/<runId>.tar`. Then run `cade retry` for the
   task. The states are in [Task states](../architecture/task-states.md).
 
@@ -379,14 +379,14 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Fix: remove the cause and run `cade retry <task>`, see [Setup](setup.md#retry-a-task). The retry starts a new attempt
   with a new implement run, and the two fix rounds start again. The ladder is in
-  [Verification ladder](../architecture/verification-ladder.md#how-the-steps-drive-the-ladder).
+  [Verification ladder](../architecture/verification-ladder.md#how-the-stages-drive-the-ladder).
 
 ### An issue holds a failure report
 
 - Symptom: the issue of a task in `needs_human` has a comment that starts with `CADE stopped working on this task and needs
   you.` and the label `agent:awaiting-owner`.
 - Cause: the issue poller writes one report for each waiting period of a task in `needs_human`, see
-  [Intake](../architecture/intake.md#failure-reports). The comment holds, in this order, the status reason of the task in a
+  [Intake](../architecture/intake.md#failure-reports). The comment holds, in this order, the state reason of the task in a
   fenced block, for each failed check the name of the rung and a fenced block with its summary and details, the reasons of the
   reviewer when the last verdict requested changes, the ids of the runs of the attempt in inline code, and the line that
   names the reply. A task that was parked because a task it depends on was closed has no run, so its report holds the
