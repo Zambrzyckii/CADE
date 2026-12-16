@@ -12,7 +12,7 @@ public interface IRepositoryHost
     RemoteTarget PushTarget(RepositoryId repository, SecretSet secrets);
 
     // Looks the pull request up by the head and the base of the draft.
-    Task<OpenPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct);
+    Task<ExistingPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct);
 
     Task<PullRequestRef> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct);
 

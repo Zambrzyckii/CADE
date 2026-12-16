@@ -160,7 +160,7 @@ the sandbox only through these types.
 | Part | Owns |
 |---|---|
 | `AgentRunner` | Opens the run environment, builds the `SandboxSpec`, opens the run output, and sends every output line to the output and every stdout line to the parser |
-| `RunEnvironment` | Creates the run network, `cade-run-<RunId>`, starts the sidecars of the project on it and returns an `OpenRunEnvironment` that removes the sidecars and then the network on dispose |
+| `RunEnvironment` | Creates the run network, `cade-run-<RunId>`, starts the sidecars of the project on it and returns an `ActiveRunEnvironment` that removes the sidecars and then the network on dispose |
 | `SandboxSession` | Starts the container, streams its output, waits for the exit, applies the timeout and always removes the container |
 | `AgentEventAccumulator` | Folds the parsed events into the fields of `AgentTelemetry` |
 | `IAgentCli` | The command line and the parser of one agent CLI |
@@ -194,12 +194,12 @@ of these names, so a sidecar cannot replace them.
 |---|---|
 | Container name | `cade-run-<RunId>` |
 | Label | `cade.run-id=<RunId>` |
-| Environment | `CLAUDE_CODE_OAUTH_TOKEN`, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` from the `SandboxCommand`, the connection variable of every sidecar from `OpenRunEnvironment.Variables` and `CADE_PROJECT` with `AgentRunRequest.Project`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
+| Environment | `CLAUDE_CODE_OAUTH_TOKEN`, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` from the `SandboxCommand`, the connection variable of every sidecar from `ActiveRunEnvironment.Variables` and `CADE_PROJECT` with `AgentRunRequest.Project`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
 | Workspace | `AgentRunRequest.Workspace`, mounted at `/workspace`. Without one, nothing is mounted at `/workspace` and the folder stays the empty directory of the image, see [Review runs](#review-runs) |
 | Handoff | `AgentRunRequest.Handoff`, mounted at `/handoff` read-write. `RunAgentStep` creates the folder with `IHandoffStore.Create`, see [Harness](harness.md#the-handoff). The agent writes `handoff.md` there, and an implement run may also write `question.md`, which `RunningStage` reads after the run, see [Task pipeline](task-pipeline.md#questions) |
 | Harness | `AgentRunRequest.Harness`, mounted at `/harness` read-only |
 | Memory, CPU | `MemoryBytes` and `Cpus` of `SandboxOptions`, passed as `ResourceLimits` |
-| Network | `OpenRunEnvironment.Network`, the run network of the run, with `SandboxRole.Agent` |
+| Network | `ActiveRunEnvironment.Network`, the run network of the run, with `SandboxRole.Agent` |
 
 The sandbox image adds `DISABLE_UPDATES` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` to the environment
 ([Sandbox image](sandbox-image.md)).

@@ -23,11 +23,11 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
     public RemoteTarget PushTarget(RepositoryId repository, SecretSet secrets) =>
         new(CloneUrl(repository), new RemoteCredentials(repository.Owner, secrets.Get(GitHubSecretKeys.Token)));
 
-    public async Task<OpenPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
+    public async Task<ExistingPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
     {
         var existing = await OpenPullRequestsAsync(draft.Repository, draft.Head, draft.Base, secrets, ct);
         return existing.Count > 0
-            ? new OpenPullRequest(new PullRequestRef(existing[0].Number, new Uri(existing[0].HtmlUrl)), existing[0].Body ?? "")
+            ? new ExistingPullRequest(new PullRequestRef(existing[0].Number, new Uri(existing[0].HtmlUrl)), existing[0].Body ?? "")
             : null;
     }
 

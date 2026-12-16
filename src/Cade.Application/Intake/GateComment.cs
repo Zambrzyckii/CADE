@@ -32,7 +32,7 @@ public static class GateComment
     private static string Build(GateResult gate, MergeProposal? proposal, string rules)
     {
         var parts = new List<string> { $"CADE put this pull request in the category {gate.Category}." };
-        parts.Add(gate.Routine ? "No rule of the policy gate fired." : "These rules need the owner's decision.\n\n" + CommentText.Fenced(rules));
+        parts.Add(gate.IsRoutine ? "No rule of the policy gate fired." : "These rules need the owner's decision.\n\n" + CommentText.Fenced(rules));
         if (proposal is not null)
         {
             parts.Add(proposal.Recommendation == MergeRecommendation.MergeAsIs

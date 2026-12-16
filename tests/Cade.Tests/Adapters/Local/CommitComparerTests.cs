@@ -77,7 +77,7 @@ public sealed class CommitComparerTests : IDisposable
 
         Assert.Equal(["three"], change.AddedLines);
         Assert.Equal(["two"], change.RemovedLines);
-        Assert.False(change.Binary);
+        Assert.False(change.IsBinary);
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed class CommitComparerTests : IDisposable
 
         var change = CompareFromBase(Commit()).Files.Single();
 
-        Assert.True(change.Binary);
+        Assert.True(change.IsBinary);
         Assert.Empty(change.AddedLines);
         Assert.Empty(change.RemovedLines);
     }

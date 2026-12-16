@@ -332,7 +332,7 @@ two trees with `SimilarityOptions.Renames` passed explicitly, so rename detectio
    same name.
 3. `Patch` is the unified diff of that one file, as libgit2 wrote it and uncut. `AddedLines` and `RemovedLines` are the
    lines that start with `+` and `-` after the first `@@` line, without that character and without the line break.
-   A binary file has `Binary` set, empty lists and a patch without hunks.
+   A binary file has `IsBinary` set, empty lists and a patch without hunks.
 4. `ChangeSet.Files` is in ordinal path order.
 
 `CommitComparer.ReadFile` looks up the commit and reads the entry at `path`. It returns `null` when there is no entry or
@@ -395,14 +395,14 @@ the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/
 |---|---|
 | `CloneUrl(repository)` | formats `GitHubOptions.CloneUrlTemplate` with `CultureInfo.InvariantCulture`, where `{0}` is `<owner>/<name>`, and returns a `RemoteUrl`. `CreateWorkspaceStep` puts it in the `WorkspaceRequest`, so the mirror fetches from it |
 | `PushTarget(repository, secrets)` | returns a `RemoteTarget` with the clone URL and a `RemoteCredentials`. The user name is the repository owner and the password is `secrets.Get(GitHubSecretKeys.Token)` |
-| `FindOpenPullRequestAsync(draft, secrets, ct)` | returns the open pull request with the head and the base of the draft as an `OpenPullRequest`, or `null` |
+| `FindOpenPullRequestAsync(draft, secrets, ct)` | returns the open pull request with the head and the base of the draft as an `ExistingPullRequest`, or `null` |
 | `CreatePullRequestAsync(draft, secrets, ct)` | creates the pull request and returns its `PullRequestRef` |
 | `UpdatePullRequestBodyAsync(repository, number, body, secrets, ct)` | replaces the body of the pull request |
 | `PullRequestSnapshotAsync(repository, number, secrets, ct)` | reads the pull request by its number and returns a `PullRequestSnapshot`, see below |
 
 `PullRequestDraft` in `src/Cade.Domain/Repositories/` carries the `RepositoryId`, the head `AgentBranch`, the base
 `BranchName`, the `TaskTitle` and the body. `PullRequestRef` is the number and the URL of a pull request, and
-`OpenPullRequest` is a `PullRequestRef` with the body that GitHub holds. The host reads the token from the `SecretSet`
+`ExistingPullRequest` is a `PullRequestRef` with the body that GitHub holds. The host reads the token from the `SecretSet`
 at each call. The text of a `RemoteTarget` shows the secret as `CADE_GITHUB_TOKEN(***)`.
 
 ### Pull request body
@@ -624,7 +624,7 @@ the "everything else" category of [Testing](testing.md).
 | `FindSecret_finds_a_token_in_the_old_path_of_a_renamed_file` | a token in the old path of a renamed file is found without any config |
 | `Compare_lists_every_kind_of_change` | an added, a modified, a deleted and a renamed file give four entries in path order, and the rename has its old path |
 | `Lines_are_the_added_and_removed_lines` | `one`, `two` to `one`, `three` gives the added line `three` and the removed line `two` |
-| `Binary_file_has_no_lines` | a file with a NUL byte has `Binary` set and empty line lists |
+| `Binary_file_has_no_lines` | a file with a NUL byte has `IsBinary` set and empty line lists |
 | `Compare_spans_several_commits` | two commits after the base give the files of both |
 | `Each_file_carries_its_own_patch` | the patch of one file holds its own added line and no line of another file |
 | `Agent_config_does_not_change_the_comparison` | `diff.renames` set to false in the agent's `.git/config` still gives a rename |

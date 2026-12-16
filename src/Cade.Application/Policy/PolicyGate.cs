@@ -73,7 +73,7 @@ public static class PolicyGate
         && (routine.MaxLines is not { } maxLines || LinesOf(files, sizeIgnored) <= maxLines);
 
     private static int LinesOf(IReadOnlyList<FileChange> files, IReadOnlyList<PathGlob> sizeIgnored) =>
-        files.Where(change => !change.IsCoveredBy(sizeIgnored) && !change.Binary).Sum(change => change.AddedLines.Count + change.RemovedLines.Count);
+        files.Where(change => !change.IsCoveredBy(sizeIgnored) && !change.IsBinary).Sum(change => change.AddedLines.Count + change.RemovedLines.Count);
 
     private static bool IsWorkflow(FileChange change) => IsWorkflowPath(change.Path) || (change.OldPath is not null && IsWorkflowPath(change.OldPath));
 

@@ -113,7 +113,7 @@ public static class PullRequestBody
             _ => 'M',
         };
 
-        var counts = file.Binary
+        var counts = file.IsBinary
             ? "(binary)"
             : string.Create(CultureInfo.InvariantCulture, $"(+{file.AddedLines.Count} -{file.RemovedLines.Count})");
         var path = OneLine(file.Path);

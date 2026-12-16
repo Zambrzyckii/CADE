@@ -24,7 +24,7 @@ public static class DeliveryActions
             spec, attempt.Task.Issue, attempt.Changes, record.Identity with { BaseCommit = attempt.BaseCommit }, record.Provenance, agent,
             [.. LadderNotes.For(attempt), .. attempt.Notes]);
         var pullRequest = IssueTarget.PullRequestFor(workspace.Branch);
-        var (decided, other) = gate.Routine ? (AgentLabels.Routine, AgentLabels.NeedsDecision) : (AgentLabels.NeedsDecision, AgentLabels.Routine);
+        var (decided, other) = gate.IsRoutine ? (AgentLabels.Routine, AgentLabels.NeedsDecision) : (AgentLabels.NeedsDecision, AgentLabels.Routine);
         return
         [
             new NewOutboxAction(

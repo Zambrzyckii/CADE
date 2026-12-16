@@ -39,7 +39,7 @@ and it returns a `GateResult` with three parts.
 | `Fired` | Every rule that fired, as a list of `FiredRule` with a category and a detail |
 | `HeldWorkflows` | The changes whose path or old path starts with `PolicyGate.WorkflowPrefix`, `.github/workflows/`, or equals `.github/workflows` or `.github`, in any letter case |
 
-`Routine` is true when nothing fired, and `Holds` is true when `HeldWorkflows` is not empty. The gate reads the whole
+`IsRoutine` is true when nothing fired, and `HoldsWorkflows` is true when `HeldWorkflows` is not empty. The gate reads the whole
 `ChangeSet` for the never-alone rules. `sizeIgnored`, which is `SizeLimit.Ignored` of the project, is used only when a
 routine category counts lines, so a migration or a lock file that the size rung ignores still fires a never-alone rule.
 

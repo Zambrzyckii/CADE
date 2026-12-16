@@ -13,8 +13,8 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
 
     private readonly List<PullRequestDraft> _created = [];
     private readonly List<string> _createTokens = [];
-    private readonly List<OpenPullRequest> _updated = [];
-    private readonly Dictionary<(string Head, string Base), OpenPullRequest> _open = [];
+    private readonly List<ExistingPullRequest> _updated = [];
+    private readonly Dictionary<(string Head, string Base), ExistingPullRequest> _open = [];
     private readonly Dictionary<int, PullRequestSnapshot> _states = [];
     private readonly Dictionary<int, string> _failures = [];
     private readonly Dictionary<int, string> _issueReadFailures = [];
@@ -31,7 +31,7 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
 
     public IReadOnlyList<string> CreateTokens => _createTokens;
 
-    public IReadOnlyList<OpenPullRequest> Updated => _updated;
+    public IReadOnlyList<ExistingPullRequest> Updated => _updated;
 
     public HostUser TokenUser { get; set; } = new(1, "owner");
 
@@ -45,7 +45,7 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     // draft for the same head and base updates it. Later numbers continue after it.
     public void AddOpenPullRequest(int number, AgentBranch head, BranchName baseBranch, string body = "")
     {
-        _open[(head.Value, baseBranch.Value)] = new OpenPullRequest(
+        _open[(head.Value, baseBranch.Value)] = new ExistingPullRequest(
             new PullRequestRef(number, new Uri($"https://example.invalid/pr/{number}")), body);
         _nextNumber = Math.Max(_nextNumber, number + 1);
     }
@@ -88,7 +88,7 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     public string? BodyOf(AgentBranch head) =>
         _open.FirstOrDefault(entry => entry.Key.Head == head.Value).Value?.Body;
 
-    public Task<OpenPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
+    public Task<ExistingPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
     {
         return Task.FromResult(_open.GetValueOrDefault((draft.Head.Value, draft.Base.Value)));
     }
@@ -99,7 +99,7 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
         _createTokens.Add(secrets.Get(GitHubSecretKeys.Token).Value);
         var number = _nextNumber++;
         var reference = new PullRequestRef(number, new Uri($"https://example.invalid/pr/{number}"));
-        _open[(draft.Head.Value, draft.Base.Value)] = new OpenPullRequest(reference, draft.Body);
+        _open[(draft.Head.Value, draft.Base.Value)] = new ExistingPullRequest(reference, draft.Body);
         return Task.FromResult(reference);
     }
 
@@ -112,7 +112,7 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
             _open[key] = _open[key] with { Body = body };
         }
 
-        _updated.Add(new OpenPullRequest(new PullRequestRef(number, new Uri($"https://example.invalid/pr/{number}")), body));
+        _updated.Add(new ExistingPullRequest(new PullRequestRef(number, new Uri($"https://example.invalid/pr/{number}")), body));
         return Task.CompletedTask;
     }
 

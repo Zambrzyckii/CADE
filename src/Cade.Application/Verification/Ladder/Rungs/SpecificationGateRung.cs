@@ -148,7 +148,7 @@ public sealed class SpecificationGateRung : ILadderRung
     }
 
     private static bool IsOnlyAdded(FileChange file) =>
-        file.Kind == ChangeKind.Added || (file.Kind == ChangeKind.Modified && !file.Binary && file.RemovedLines.Count == 0);
+        file.Kind == ChangeKind.Added || (file.Kind == ChangeKind.Modified && !file.IsBinary && file.RemovedLines.Count == 0);
 
     private static bool IsScenario(SpecificationRules rules, string path) => rules.Scenarios.MatchesAny(path);
 

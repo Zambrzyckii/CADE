@@ -8,7 +8,7 @@ namespace Cade.Application.Policy;
 // letter case.
 public sealed record GateResult(string Category, IReadOnlyList<FiredRule> Fired, IReadOnlyList<FileChange> HeldWorkflows)
 {
-    public bool Routine => Fired.Count == 0;
+    public bool IsRoutine => Fired.Count == 0;
 
-    public bool Holds => HeldWorkflows.Count > 0;
+    public bool HoldsWorkflows => HeldWorkflows.Count > 0;
 }

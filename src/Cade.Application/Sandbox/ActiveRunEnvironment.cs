@@ -3,13 +3,13 @@ using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Sandbox;
 
-public sealed class OpenRunEnvironment : IAsyncDisposable
+public sealed class ActiveRunEnvironment : IAsyncDisposable
 {
     private readonly ISandboxRuntime _runtime;
     private readonly ILogger _logger;
     private readonly IReadOnlyList<SandboxName> _sidecars;
 
-    internal OpenRunEnvironment(
+    internal ActiveRunEnvironment(
         ISandboxRuntime runtime,
         ILogger logger,
         RunNetworkName network,

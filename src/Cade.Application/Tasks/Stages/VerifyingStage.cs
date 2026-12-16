@@ -55,7 +55,7 @@ public sealed class VerifyingStage(
         attempt.Verification = report;
         var decision = FixPolicy.AfterVerification(report, attempt.FixRounds, attempt.SizeRoundUsed);
         attempt.FixBrief = decision.Brief;
-        attempt.SizeRoundUsed |= decision.SizeRound;
+        attempt.SizeRoundUsed |= decision.UsesSizeRound;
         return decision.Result;
     }
 

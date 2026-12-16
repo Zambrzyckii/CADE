@@ -141,7 +141,7 @@ builds from `SandboxName.Prefix`, so it has the text of the sandbox name of the 
 different kinds of resource, so the two names do not clash. The port and the Docker adapter have these members.
 
 `AgentRunner` is the caller. It opens a `RunEnvironment` for the run, which calls `CreateNetworkAsync`, and starts the
-sandbox on `OpenRunEnvironment.Network`. Disposing the `OpenRunEnvironment` calls `RemoveNetworkAsync` with
+sandbox on `ActiveRunEnvironment.Network`. Disposing the `ActiveRunEnvironment` calls `RemoveNetworkAsync` with
 `CancellationToken.None`, so the network is removed after a cancel too. A failure of that removal is logged as a
 warning that names the network and is never thrown, because the exception that is already leaving must reach the
 caller. `StartupSweep` removes the networks that a crash left behind.
@@ -211,11 +211,11 @@ network and belongs to one run only. `SidecarSpec` describes it.
 then starts the sidecars of the project in the order of the list. For each one it draws 24 bytes from
 `RandomNumberGenerator` and writes them as 48 lower case hexadecimal digits. That is the password of this sidecar in this
 run. It replaces `{password}` (`SidecarDefinition.PasswordPlaceholder`) in the environment values and in the connection
-value, and it puts the connection value into `OpenRunEnvironment.Variables` under the variable that the definition names.
+value, and it puts the connection value into `ActiveRunEnvironment.Variables` under the variable that the definition names.
 The password is not part of the `SecretSet` and nothing logs it. The sidecar is reachable only on the run network, so the
 password opens nothing once the network is removed with the run.
 
-`AgentRunner` adds `OpenRunEnvironment.Variables` and `CADE_PROJECT` (`SandboxLayout.ProjectVariable`) to the environment
+`AgentRunner` adds `ActiveRunEnvironment.Variables` and `CADE_PROJECT` (`SandboxLayout.ProjectVariable`) to the environment
 of the sandbox. It throws `InvalidOperationException` when the agent command already sets one of these names. The reader
 of the project files rejects a sidecar variable that starts with `CADE_`, `CLAUDE_` or `ANTHROPIC_`, ends with `_PROXY` or is
 `BASH_DEFAULT_TIMEOUT_MS` or `BASH_MAX_TIMEOUT_MS`.
@@ -223,7 +223,7 @@ of the project files rejects a sidecar variable that starts with `CADE_`, `CLAUD
 `RunEnvironment` starts each sidecar with a token that it cancels after `RunEnvironment.SidecarReadyTimeout`, which is 60
 seconds. When the time passes it throws `InvalidOperationException` with `Sidecar <name> was not ready within 60 s.` A
 cancel of the caller is not mapped and reaches the caller as it is. When a sidecar fails, `RunEnvironment` removes the
-sidecars that it already started and the network before the exception leaves. `OpenRunEnvironment.DisposeAsync` removes
+sidecars that it already started and the network before the exception leaves. `ActiveRunEnvironment.DisposeAsync` removes
 every sidecar and then the network, all with `CancellationToken.None`. A failed removal is logged as a warning that
 names the sidecar or the network and the removal goes on.
 

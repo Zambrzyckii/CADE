@@ -47,14 +47,14 @@ public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecr
         }
 
         attempt.Gate = gate;
-        if (gate.Holds)
+        if (gate.HoldsWorkflows)
         {
             return Held(task, gate);
         }
 
         var level = autonomy.LevelFor(task.Repository, AutonomyAction.Merge, gate.Category);
         attempt.Proposal = attempt.Continues is null ? new MergeProposal(gate.Category, verdict.Recommendation, reviewRun) : null;
-        var fired = gate.Routine
+        var fired = gate.IsRoutine
             ? "no rule fired"
             : string.Create(CultureInfo.InvariantCulture, $"{gate.Fired.Count} rules fired");
         attempt.Notes.Add(StageNote.Trusted("Policy gate", $"{gate.Category}, {fired}, level {level}"));

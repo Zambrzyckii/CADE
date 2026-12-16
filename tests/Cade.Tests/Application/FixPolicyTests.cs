@@ -35,7 +35,7 @@ public sealed class FixPolicyTests
         Assert.Equal(next, decision.Result.Next);
         Assert.Equal(reason, decision.Result.Reason);
         Assert.Equal(next == TaskState.Fixing, decision.Brief is not null);
-        Assert.Equal(failedRungs == "Size limit" && next == TaskState.Fixing, decision.SizeRound);
+        Assert.Equal(failedRungs == "Size limit" && next == TaskState.Fixing, decision.UsesSizeRound);
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class FixPolicyTests
 
         Assert.Equal(TaskState.Fixing, decision.Result.Next);
         Assert.Equal("## Review\n\nThe reviewer asked for these changes.\n\n- Add the missing test", decision.Brief);
-        Assert.False(decision.SizeRound);
+        Assert.False(decision.UsesSizeRound);
     }
 
     [Fact]
