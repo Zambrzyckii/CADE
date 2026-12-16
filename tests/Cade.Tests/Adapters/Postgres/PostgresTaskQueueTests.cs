@@ -520,7 +520,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
 
         foreach (var state in Enum.GetValues<TaskState>())
         {
-            await Execute("update tasks set status = @status", new { status = TaskStateNames.ToDb(state) });
+            await Execute("update tasks set status = @status", new { status = TaskStateNames.Name(state) });
             Assert.Equal(state, await _queue.StateOfAsync(TaskId.Parse("sample"), Ct));
         }
     }

@@ -32,33 +32,15 @@ internal static class VerdictReader
     private static bool TryReadDecision(JsonElement output, out ReviewApproval decision)
     {
         decision = default;
-        switch (StreamJsonParser.GetString(output, "decision"))
-        {
-            case "approve":
-                decision = ReviewApproval.Approve;
-                return true;
-            case "request_changes":
-                decision = ReviewApproval.RequestChanges;
-                return true;
-            default:
-                return false;
-        }
+        return StreamJsonParser.GetString(output, "decision") is { } name
+            && ReviewApprovalNames.TryParse(name, out decision);
     }
 
     private static bool TryReadRecommendation(JsonElement output, out MergeRecommendation recommendation)
     {
         recommendation = default;
-        switch (StreamJsonParser.GetString(output, "recommendation"))
-        {
-            case "merge_as_is":
-                recommendation = MergeRecommendation.MergeAsIs;
-                return true;
-            case "needs_owner":
-                recommendation = MergeRecommendation.NeedsOwner;
-                return true;
-            default:
-                return false;
-        }
+        return StreamJsonParser.GetString(output, "recommendation") is { } name
+            && MergeRecommendationNames.TryParse(name, out recommendation);
     }
 
     private static bool TryReadReasons(JsonElement output, out List<string> reasons)

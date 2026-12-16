@@ -456,6 +456,6 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |
 | `MirrorLockedWorkspaceStoreTests` | `CreateAsync` runs inside the lock, the lock is released when it throws, and `CheckOutAsync`, `Archive`, `DeleteWorkspace`, `DeleteGitDirectory` and `Sweep` skip the lock |
 | `DecorationExtensionsTests` | a decorator over a type registration and over a factory registration, and the error for a missing registration |
-| `NamesTests` | the round trip and the spelling of `TaskSourceNames`, `PullRequestStateNames`, `OwnerCommandKindNames` and `MergeRecommendationNames` next to the other name maps |
+| `EnumNamesTests` | the round trip and the spelling of `TaskSourceNames`, `PullRequestStateNames`, `OwnerCommandKindNames` and `MergeRecommendationNames` next to the other name tables |
 
 The first five classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md).

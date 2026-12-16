@@ -96,22 +96,13 @@ public sealed record TaskSpec(
             return;
         }
 
-        var kind = found[0].FirstOrDefault() switch
-        {
-            "spec" => TaskKind.Spec,
-            "feature" => TaskKind.Feature,
-            "fix" => TaskKind.Fix,
-            "chore" => TaskKind.Chore,
-            _ => (TaskKind?)null,
-        };
-
-        if (kind is null)
+        if (found[0].FirstOrDefault() is not { } name || !TaskKindNames.TryParse(name, out var kind))
         {
             reading.Problems.Add("the kind must be one of spec, feature, fix, chore");
             return;
         }
 
-        reading.Kind = kind.Value;
+        reading.Kind = kind;
     }
 
     private static void ReadParent(Dictionary<string, List<List<string>>> sections, string? issueProject, ReadingDraft reading)

@@ -26,8 +26,8 @@ see [Task pipeline](task-pipeline.md#delivery-actions). `OutboxDispatcherService
 | `RemoveLabels` | `remove_labels` | removes labels from an issue or a pull request |
 | `PostComment` | `post_comment` | posts a comment on an issue or a pull request |
 
-`OutboxActionTypes.KeyName` gives the key name, which is the spelling in an idempotency key. The database spelling
-in `OutboxActionTypeNames` is the same text, and a test fails when the two differ.
+`OutboxActionTypes.KeyName` gives the key name, which is the spelling in an idempotency key. It returns the name of
+`OutboxActionTypeNames` in `src/Cade.Application/Outbox/`, the table that also spells the type in the database.
 
 ### Payloads
 
@@ -292,7 +292,7 @@ changed. A `failed` action of an issue ends nothing else.
 | `OutboxKeysTests` | the key with and without a purpose, the refusal of an invalid purpose, the key of an issue and its required purpose, and the marker text |
 | `OutboxPayloadCodecTests` | the round trip of a push, a pull request, a comment and a remove labels payload, a fast forward push, a push without the flag read as false, an update-only pull request payload, a pull request payload without `updateOnly` read as a create, a tampered branch, a missing field, a `null` document, an unknown payload type and the refusal of the label `agent` |
 | `OutboxIssueActionsTests` | against `cade-postgres`. Issue actions are written once per key and run in `seq` order, an action without a purpose throws and writes nothing, task actions outside a lease need the expected state and follow the highest `seq`, concurrent writers never share a `seq`, an issue action completes without touching a task, and a failed issue action skips nothing else |
-| `NamesTests` | the round trip and the spelling of the outbox type names |
+| `EnumNamesTests` | the round trip and the spelling of the outbox type names |
 | `OutboxDispatcherTests` | against `cade-postgres` with the Postgres trait. A pending action runs once and is marked done, a later action waits for the earlier one, the last action delivers the task and records the pull request and the pushed sha, an update-only completion that leaves a closed `merge_state` closed, a plain completion after a close that sets it back to `open`, an action of an older attempt that changes no column of the task, the git directory is released, a failure backs off, the fifth failure fails the task and skips the rest, a missing handler and an unreadable payload fail at once, an error text and the log never hold a token, a crash after the GitHub call does not repeat the side effect, two dispatchers never run the same action, a cancelled dispatch counts no attempt, a refused action fails without a retry, a comment id is stored in the result, and the workspaces in use are those of `delivering` and `needs_human` tasks |
 | `OutboxRetryPolicyTests` | the backoff of 10, 20, 40 and 80 seconds and no retry after the fifth failure |
 | `PushBranchHandlerTests` | the handler pushes the commit of the payload to a bare remote, refuses a workspace outside the data root without pushing, turns a refused fast-forward push into `OutboxRefusedException` and keeps the plain failure of a rejected force push |

@@ -1,4 +1,3 @@
-using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Domain.Tasks;
@@ -37,7 +36,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
                     return null;
                 }
 
-                var type = OutboxActionTypeNames.Parse(row.Type);
+                var type = StoredType(row.Type);
                 object payload;
                 try
                 {
@@ -107,7 +106,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
                 new
                 {
                     issueId,
-                    type = OutboxActionTypeNames.ToDb(actions[i].Type),
+                    type = OutboxActionTypeNames.Name(actions[i].Type),
                     key = keys[i],
                     payload = OutboxPayloadCodec.Serialize(actions[i].Payload),
                 },
@@ -132,7 +131,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
 
         var current = await connection.QuerySingleOrDefaultAsync<TaskRow>(new CommandDefinition(
             """select attempt, status from tasks where id = @taskId for update""", new { taskId }, transaction, cancellationToken: ct));
-        if (current is null || current.Attempt != attempt || current.Status != TaskStateNames.ToDb(expected))
+        if (current is null || current.Attempt != attempt || current.Status != TaskStateNames.Name(expected))
         {
             return 0;
         }
@@ -151,7 +150,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
                 {
                     taskId,
                     attempt,
-                    type = OutboxActionTypeNames.ToDb(actions[i].Type),
+                    type = OutboxActionTypeNames.Name(actions[i].Type),
                     key = keys[i],
                     payload = OutboxPayloadCodec.Serialize(actions[i].Payload),
                 },
@@ -162,6 +161,11 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         await transaction.CommitAsync(ct);
         return inserted;
     }
+
+    private static OutboxActionType StoredType(string type) =>
+        OutboxActionTypeNames.TryParse(type, out var parsed)
+            ? parsed
+            : throw new InvalidOperationException($"Unknown outbox action type '{type}' in the database.");
 
     private sealed class TaskRow
     {

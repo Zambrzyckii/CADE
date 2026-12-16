@@ -228,14 +228,10 @@ internal static class ProjectFiles
         return categories;
     }
 
-    private static TaskKind RoutineKind(string path, string name, string kind) => kind switch
-    {
-        "spec" => TaskKind.Spec,
-        "feature" => TaskKind.Feature,
-        "fix" => TaskKind.Fix,
-        "chore" => TaskKind.Chore,
-        _ => throw Invalid(path, $"routine category '{name}' kind '{kind}' must be one of spec, feature, fix, chore"),
-    };
+    private static TaskKind RoutineKind(string path, string name, string kind) =>
+        TaskKindNames.TryParse(kind, out var parsed)
+            ? parsed
+            : throw Invalid(path, $"routine category '{name}' kind '{kind}' must be one of spec, feature, fix, chore");
 
     private static void RejectNullEntries(string path, VerificationDocument document)
     {

@@ -169,8 +169,10 @@ and the part after it is a number of 1 to 9 digits without a leading zero.
 
 ### Names in the database
 
-`TaskStateNames` and `TaskKindNames` in `src/Cade.Adapters.Postgres/Queue/` turn the enums into the snake_case text of
-the `status` and `kind` columns and back, for example `AwaitingDecision` and `awaiting_decision`. `Parse` throws
+`TaskStateNames` and `TaskKindNames` beside the enums in `src/Cade.Domain/Tasks/` turn the enums into the snake_case
+text of the `status` and `kind` columns and back, for example `AwaitingDecision` and `awaiting_decision`.
+`TaskStates.Name` returns the same text. `Parse` throws `ArgumentOutOfRangeException` for an unknown name and
+`TryParse` returns `false`. `PostgresTaskQueue` reads the columns through `TryParse` and throws
 `InvalidOperationException` that names an unknown value. The enums never cross the database boundary any other way, see
 [Database](database.md).
 
@@ -183,4 +185,4 @@ the `status` and `kind` columns and back, for example `AwaitingDecision` and `aw
 | `TaskSpecTests` | the kind, parent and dependency rules above, headings of both forms in any letter case or with spaces at their end, `_No response_`, a section that appears twice, issue references, the list of all problems, quoted headings and an appended section that ends `Depends on` |
 | `TaskTitleTests` | the rules of the title, including control and format characters |
 | `IssueTaskIdsTests` | building an issue task id, reading it back, the last marker, ids that are not issue ids, the arguments that throw and the refusal message |
-| `NamesTests` | the round trip and the spelling of the name maps, and that the outbox type names equal the idempotency key names |
+| `EnumNamesTests` | the round trip and the spelling of the name tables, and that the outbox type names equal the idempotency key names |

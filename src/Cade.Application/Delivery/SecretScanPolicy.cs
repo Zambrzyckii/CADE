@@ -4,7 +4,7 @@ namespace Cade.Application.Delivery;
 
 public static class SecretScanPolicy
 {
-    public const string AnthropicKeyPrefix = "sk-ant-";
+    public const string AnthropicKeyPrefix = SecretPatterns.AnthropicKeyPrefix;
     public const string AnthropicKeyLabel = "Anthropic key prefix";
 
     public static IReadOnlyList<SecretNeedle> NeedlesFor(SecretSet secrets) =>

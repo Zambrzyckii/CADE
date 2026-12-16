@@ -146,7 +146,7 @@ public sealed class PostgresRunRecordStoreTests : IAsyncLifetime
                     select @id, id, 0, 'implement', 'main', 'a1', false, 'h1', false, '2.1.340', 'm', 'i', 'docker', 0, now(), 0, @outcome, 'p'
                     from tasks where slug = 't1'
                     """,
-                    new { id = $"run-{outcome}", outcome = RunOutcomeNames.ToDb(outcome) },
+                    new { id = $"run-{outcome}", outcome = RunOutcomeNames.Name(outcome) },
                     cancellationToken: Ct));
         }
     }

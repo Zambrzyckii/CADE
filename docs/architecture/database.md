@@ -311,11 +311,13 @@ change both.
 
 ### Names and payloads
 
-An enum crosses the database boundary only through the name maps in `src/Cade.Adapters.Postgres/Queue/`, `Outbox/`, `Runs/` and `Delivery/`, never through
-Dapper's enum mapping. `TaskStateNames`, `TaskKindNames`, `TaskSourceNames` and `OutboxActionTypeNames` turn a value
-into its snake_case text and parse it back, so the text matches the `check` constraints above. `OutboxPayloadCodec`
+An enum crosses the database boundary only through its own name table, never through Dapper's enum mapping. The
+table is a static class beside the enum over one `EnumNames<T>`, such as `TaskStateNames` in `src/Cade.Domain/Tasks/`
+or `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`. Its `Name` turns a value into its snake_case text and
+its `TryParse` reads the text back, so the text matches the `check` constraints above. A reader that finds a text no
+table knows throws `InvalidOperationException` that names the text. `OutboxPayloadCodec`
 writes the `payload` column and reads it back through the `Parse` of each value object, see [Outbox](outbox.md) and
-[Task states](task-states.md). `PostgresTaskQueue` uses the name maps and the codec. `RunEvidenceCodec` writes the two result
+[Task states](task-states.md). `PostgresTaskQueue` uses the name tables and the codec. `RunEvidenceCodec` writes the two result
 documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 
 ## Failure modes
@@ -334,7 +336,7 @@ documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 | Class | What it covers |
 |---|---|
 | `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store, the decoration of `IRunRecordStore` and the error without `AddFileStorage`. It needs no database |
-| `NamesTests` | the round trip and the snake_case spelling of the name maps, the pull request state names, the run kind names, the refused pull request outcome and the error for an unknown name. It needs no database |
+| `EnumNamesTests` | the round trip of every name table, the snake_case spelling of the task state, task source, owner command, pull request state, merge recommendation, run kind and run outcome names, and the error and the `false` of `TryParse` for an unknown name. It lives in `tests/Cade.Tests/Domain` and needs no database |
 | `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly`, an update-only pull request payload, a pull request payload without `updateOnly` and the refusal of a label CADE does not write. It needs no database |
 | `RunEvidenceCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
 | `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |

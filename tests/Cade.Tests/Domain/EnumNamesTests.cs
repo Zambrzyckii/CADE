@@ -1,0 +1,201 @@
+using System.Text.Json;
+using Cade.Adapters.ClaudeCode;
+using Cade.Application.Intake;
+using Cade.Application.Outbox;
+using Cade.Domain.Repositories;
+using Cade.Domain.Reviews;
+using Cade.Domain.Runs;
+using Cade.Domain.Tasks;
+
+namespace Cade.Tests.Domain;
+
+public sealed class EnumNamesTests
+{
+    [Fact]
+    public void Task_state_names_round_trip()
+    {
+        Assert.All(Enum.GetValues<TaskState>(), state => Assert.Equal(state, TaskStateNames.Parse(TaskStateNames.Name(state))));
+    }
+
+    [Fact]
+    public void Task_state_names_are_snake_case()
+    {
+        Assert.Equal("awaiting_decision", TaskStateNames.Name(TaskState.AwaitingDecision));
+        Assert.Equal("needs_human", TaskStateNames.Name(TaskState.NeedsHuman));
+    }
+
+    [Fact]
+    public void Task_state_display_names_agree_with_the_database_names()
+    {
+        Assert.All(Enum.GetValues<TaskState>(), state => Assert.Equal(TaskStateNames.Name(state), state.Name));
+    }
+
+    [Fact]
+    public void Task_kind_names_round_trip()
+    {
+        Assert.All(Enum.GetValues<TaskKind>(), kind => Assert.Equal(kind, TaskKindNames.Parse(TaskKindNames.Name(kind))));
+    }
+
+    [Fact]
+    public void Task_source_names_round_trip()
+    {
+        Assert.All(
+            Enum.GetValues<TaskSource>(),
+            source => Assert.Equal(source, TaskSourceNames.Parse(TaskSourceNames.Name(source))));
+    }
+
+    [Fact]
+    public void Task_source_names_are_snake_case()
+    {
+        Assert.Equal("file", TaskSourceNames.Name(TaskSource.File));
+        Assert.Equal("github_issue", TaskSourceNames.Name(TaskSource.GitHubIssue));
+    }
+
+    [Fact]
+    public void Owner_command_kind_names_round_trip()
+    {
+        Assert.All(
+            Enum.GetValues<OwnerCommandKind>(),
+            kind => Assert.Equal(kind, OwnerCommandKindNames.Parse(OwnerCommandKindNames.Name(kind))));
+    }
+
+    [Fact]
+    public void Owner_command_kind_names_are_lowercase()
+    {
+        Assert.Equal("answer", OwnerCommandKindNames.Name(OwnerCommandKind.Answer));
+        Assert.Equal("retry", OwnerCommandKindNames.Name(OwnerCommandKind.Retry));
+        Assert.Equal("fix", OwnerCommandKindNames.Name(OwnerCommandKind.Fix));
+    }
+
+    [Fact]
+    public void Pull_request_status_names_round_trip()
+    {
+        Assert.All(
+            Enum.GetValues<PullRequestState>(),
+            status => Assert.Equal(status, PullRequestStateNames.Parse(PullRequestStateNames.Name(status))));
+    }
+
+    [Fact]
+    public void Pull_request_status_names_are_lowercase()
+    {
+        Assert.Equal("open", PullRequestStateNames.Name(PullRequestState.Open));
+        Assert.Equal("merged", PullRequestStateNames.Name(PullRequestState.Merged));
+        Assert.Equal("closed", PullRequestStateNames.Name(PullRequestState.Closed));
+    }
+
+    [Fact]
+    public void Outbox_type_names_round_trip()
+    {
+        Assert.All(
+            Enum.GetValues<OutboxActionType>(),
+            type => Assert.Equal(type, OutboxActionTypeNames.Parse(OutboxActionTypeNames.Name(type))));
+    }
+
+    [Fact]
+    public void Outbox_type_names_match_the_key_names()
+    {
+        Assert.All(Enum.GetValues<OutboxActionType>(), type => Assert.Equal(type.KeyName, OutboxActionTypeNames.Name(type)));
+    }
+
+    [Fact]
+    public void Merge_recommendation_names_round_trip()
+    {
+        Assert.All(
+            Enum.GetValues<MergeRecommendation>(),
+            recommendation => Assert.Equal(
+                recommendation, MergeRecommendationNames.Parse(MergeRecommendationNames.Name(recommendation))));
+    }
+
+    [Fact]
+    public void Merge_recommendation_names_are_the_proposal_values_of_the_decisions_table()
+    {
+        Assert.Equal("merge_as_is", MergeRecommendationNames.Name(MergeRecommendation.MergeAsIs));
+        Assert.Equal("needs_owner", MergeRecommendationNames.Name(MergeRecommendation.NeedsOwner));
+    }
+
+    [Fact]
+    public void Review_approval_names_round_trip()
+    {
+        Assert.All(
+            Enum.GetValues<ReviewApproval>(),
+            approval => Assert.Equal(approval, ReviewApprovalNames.Parse(ReviewApprovalNames.Name(approval))));
+    }
+
+    [Fact]
+    public void Verdict_schema_names_match_the_tables()
+    {
+        using var schema = JsonDocument.Parse(ReviewVerdictSchema.Json);
+        var properties = schema.RootElement.GetProperty("properties");
+
+        Assert.Equal(Enum.GetValues<ReviewApproval>().Select(ReviewApprovalNames.Name), SchemaNames(properties, "decision"));
+        Assert.Equal(
+            Enum.GetValues<MergeRecommendation>().Select(MergeRecommendationNames.Name),
+            SchemaNames(properties, "recommendation"));
+    }
+
+    [Fact]
+    public void Run_kind_names_round_trip()
+    {
+        Assert.All(Enum.GetValues<RunKind>(), kind => Assert.Equal(kind, RunKindNames.Parse(RunKindNames.Name(kind))));
+    }
+
+    [Fact]
+    public void Run_kind_names_are_lowercase()
+    {
+        Assert.Equal("implement", RunKindNames.Name(RunKind.Implement));
+        Assert.Equal("fix", RunKindNames.Name(RunKind.Fix));
+    }
+
+    [Fact]
+    public void Run_outcome_names_round_trip()
+    {
+        Assert.All(
+            Enum.GetValues<RunOutcome>(),
+            outcome => Assert.Equal(outcome, RunOutcomeNames.Parse(RunOutcomeNames.Name(outcome))));
+    }
+
+    [Fact]
+    public void Run_outcome_names_are_snake_case()
+    {
+        Assert.Equal("committed", RunOutcomeNames.Name(RunOutcome.Committed));
+        Assert.Equal("orchestrator_error", RunOutcomeNames.Name(RunOutcome.OrchestratorError));
+    }
+
+    [Fact]
+    public void Reviewed_outcome_name_is_reviewed() => Assert.Equal("reviewed", RunOutcomeNames.Name(RunOutcome.Reviewed));
+
+    [Fact]
+    public void Unknown_name_throws()
+    {
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => TaskStateNames.Parse("bogus"));
+
+        Assert.Contains("bogus", ex.Message);
+        Assert.Throws<ArgumentOutOfRangeException>(() => TaskKindNames.Parse("bogus"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TaskSourceNames.Parse("bogus"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => OwnerCommandKindNames.Parse("bogus"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PullRequestStateNames.Parse("bogus"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => OutboxActionTypeNames.Parse("bogus"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => MergeRecommendationNames.Parse("bogus"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ReviewApprovalNames.Parse("bogus"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => RunKindNames.Parse("bogus"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => RunOutcomeNames.Parse("bogus"));
+    }
+
+    [Fact]
+    public void Unknown_name_is_not_parsed()
+    {
+        Assert.False(TaskStateNames.TryParse("bogus", out _));
+        Assert.False(TaskKindNames.TryParse("bogus", out _));
+        Assert.False(TaskSourceNames.TryParse("bogus", out _));
+        Assert.False(OwnerCommandKindNames.TryParse("bogus", out _));
+        Assert.False(PullRequestStateNames.TryParse("bogus", out _));
+        Assert.False(OutboxActionTypeNames.TryParse("bogus", out _));
+        Assert.False(MergeRecommendationNames.TryParse("bogus", out _));
+        Assert.False(ReviewApprovalNames.TryParse("bogus", out _));
+        Assert.False(RunKindNames.TryParse("bogus", out _));
+        Assert.False(RunOutcomeNames.TryParse("bogus", out _));
+    }
+
+    private static IEnumerable<string?> SchemaNames(JsonElement properties, string field) =>
+        properties.GetProperty(field).GetProperty("enum").EnumerateArray().Select(name => name.GetString());
+}

@@ -230,7 +230,7 @@ and the labels are constants in code, so no file can turn them off.
 | `TaskPipelineTests` | the labels, the comment and the decision of a routine delivery and of a fired rule, a held workflow change of an issue task and of a file task, a renamed workflow, a workflow added by a fix round, the redacted patch, a hold comment that is refused or that needs unreadable secrets, the review run of the proposal and an invalid policy |
 | `MergeStateTests` and `MergeObserverTests` | the `remove_labels` action of a finished pull request, written once and for a merge and a close only, and the verdict of a merge after a `/fix` command |
 | `PolicyFilesTests` | the routine category without a condition is refused |
-| `NamesTests` | the round trip and the spelling of `MergeRecommendationNames` |
+| `EnumNamesTests` | the round trip and the spelling of `MergeRecommendationNames`, and that the verdict schema offers exactly the names of `ReviewApprovalNames` and `MergeRecommendationNames` |
 
 The pipeline tests, the decision tests and the merge tests carry `[Trait("Category", "Postgres")]` and need
 `cade-postgres`, see [Testing](testing.md).

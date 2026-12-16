@@ -30,7 +30,7 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
             {
                 id = identity.Run.Value,
                 slug = identity.Task.Value,
-                kind = RunKindNames.ToDb(identity.Kind),
+                kind = RunKindNames.Name(identity.Kind),
                 baseBranch = identity.BaseBranch.Value,
                 baseCommit = identity.BaseCommit?.Value,
                 repoCommit = provenance.HarnessVersion.RepositoryTree.Sha,
@@ -50,7 +50,7 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
                 exitCode = agent?.ExitCode,
                 startedAt = result.StartedAt.ToUniversalTime(),
                 durationMs = (long)result.Duration.TotalMilliseconds,
-                outcome = RunOutcomeNames.ToDb(result.Outcome),
+                outcome = RunOutcomeNames.Name(result.Outcome),
                 error = result.Error,
                 recordPath = location,
             },
