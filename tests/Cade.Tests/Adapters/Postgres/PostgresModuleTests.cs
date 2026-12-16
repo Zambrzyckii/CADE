@@ -97,7 +97,7 @@ public sealed class PostgresModuleTests : IDisposable
     {
         var postgresEnv = WritePrivate("postgres.env", "OTHER=1\n");
         using var provider = Compose(ValidConnectionString, postgresEnvFile: postgresEnv);
-        var store = provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Database);
+        var store = provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Postgres);
 
         var error = Assert.Throws<InvalidInputException>(() => store.Read());
 
@@ -113,7 +113,7 @@ public sealed class PostgresModuleTests : IDisposable
         using var provider = Compose(ValidConnectionString, secrets, postgresEnv);
 
         var runSecrets = provider.GetRequiredService<ISecretStore>().Read();
-        var databaseSecrets = provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Database).Read();
+        var databaseSecrets = provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Postgres).Read();
 
         Assert.DoesNotContain(runSecrets.All, secret => secret.Key == PostgresSecretKeys.Password);
         Assert.DoesNotContain(databaseSecrets.All, secret => secret.Key == ClaudeCodeSecretKeys.OAuthToken);

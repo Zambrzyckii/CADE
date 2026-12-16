@@ -50,7 +50,7 @@ Postgres module reads the same file through a second `ISecretStore`. The file ha
 [Configuration](../operations/configuration.md#secrets-file).
 
 The password is not part of the run's secrets. `AddFileStorage` registers the store for `postgres.env` as a keyed
-service under `SecretStores.Database`, and `AddPostgres` registers the required key `POSTGRES_PASSWORD` under the same
+service under `SecretStores.Postgres`, and `AddPostgres` registers the required key `POSTGRES_PASSWORD` under the same
 key. The unkeyed store of the run keeps reading `secrets.env` with the two tokens, so the password never enters the
 `SecretSet` of a run. That is deliberate. The agent never sees the database password, so scanning a commit for it would
 find nothing and a redaction of the transcript would have nothing to hide.

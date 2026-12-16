@@ -27,10 +27,10 @@ public static class PostgresServiceCollectionExtensions
             .Validate(options => Parse(options.ConnectionString)?.Password is null, $"{PostgresOptions.SectionName}:ConnectionString must not hold a password, it comes from postgres.env.")
             .ValidateOnStart();
 
-        services.AddKeyedSingleton(SecretStores.Database, new RequiredSecret(PostgresSecretKeys.Password));
+        services.AddKeyedSingleton(SecretStores.Postgres, new RequiredSecret(PostgresSecretKeys.Password));
         services.AddSingleton(provider => PostgresDataSourceFactory.Create(
             provider.GetRequiredService<IOptions<PostgresOptions>>().Value,
-            provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Database).Read()));
+            provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Postgres).Read()));
         services.AddSingleton<ISchemaMigrator, PostgresSchemaMigrator>();
         services.AddSingleton<ITaskQueue, PostgresTaskQueue>();
         services.AddSingleton<IOutboxStore, PostgresOutboxStore>();

@@ -1,12 +1,11 @@
-using Cade.Application.Outbox;
-using Cade.Application.Queue;
+using Cade.Application.Intake;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Cade.Worker.Hosting;
 
-internal sealed class OutboxService(OutboxDispatcher dispatcher, IOptions<QueueOptions> options, ILogger<OutboxService> logger)
+internal sealed class IssuePollerService(IssuePoller poller, IOptions<IntakeOptions> options, ILogger<IssuePollerService> logger)
     : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -16,9 +15,7 @@ internal sealed class OutboxService(OutboxDispatcher dispatcher, IOptions<QueueO
         {
             try
             {
-                while (await dispatcher.DispatchOnceAsync(stoppingToken))
-                {
-                }
+                await poller.PollOnceAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -26,7 +23,7 @@ internal sealed class OutboxService(OutboxDispatcher dispatcher, IOptions<QueueO
             }
             catch (Exception exception)
             {
-                Log.LoopFailed(logger, "outbox", exception);
+                Log.LoopFailed(logger, "issue poller", exception);
             }
 
             await Task.Delay(wait, stoppingToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);

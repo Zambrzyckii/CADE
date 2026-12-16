@@ -11,7 +11,7 @@ outside it.
 ## How it works
 
 The port has a name and ten methods. A container is addressed by its `SandboxName`, which is
-`cade-run-<RunId>` (`SandboxName.Prefix` and `SandboxName.For`) for a sandbox and
+`cade-run-<RunId>` (`RunResources.Prefix` and `SandboxName.For`) for a sandbox and
 `cade-run-<RunId>-sidecar-<name>` (`SandboxName.ForSidecar`) for a sidecar and `cade-run-<RunId>-check-<name>`
 (`SandboxName.ForCheck`) for a verifier container, so the caller never holds a runtime specific handle.
 
@@ -137,7 +137,7 @@ final line without a newline is yielded when the stream ends. A trailing `\r` st
 ### Run networks
 
 A run network is an internal Docker network of one run. Its name is `cade-run-<RunId>`, which `RunNetworkName.For`
-builds from `SandboxName.Prefix`, so it has the text of the sandbox name of the same run. A network and a container are
+builds from `RunResources.Prefix`, so it has the text of the sandbox name of the same run. A network and a container are
 different kinds of resource, so the two names do not clash. The port and the Docker adapter have these members.
 
 `AgentRunner` is the caller. It opens a `RunEnvironment` for the run, which calls `CreateNetworkAsync`, and starts the

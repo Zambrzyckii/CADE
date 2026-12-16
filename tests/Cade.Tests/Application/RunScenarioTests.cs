@@ -173,7 +173,7 @@ public sealed class RunScenarioTests
         Assert.Equal(RunOutcome.TimedOut, run.Outcome);
         Assert.Null(run.Record.ExitCode);
         Assert.Equal(WorkspaceState.Archived, run.Workspace);
-        Assert.Equal([SandboxName.Prefix + run.Record.RunId], scenario.Sandbox!.Removed);
+        Assert.Equal([RunResources.Prefix + run.Record.RunId], scenario.Sandbox!.Removed);
         Assert.Empty(scenario.Host.Created);
     }
 
@@ -267,7 +267,7 @@ public sealed class RunScenarioTests
         var run = await running;
 
         Assert.Equal(RunOutcome.Cancelled, run.Outcome);
-        Assert.Equal([SandboxName.Prefix + run.Record.RunId], scenario.Sandbox.Removed);
+        Assert.Equal([RunResources.Prefix + run.Record.RunId], scenario.Sandbox.Removed);
         Assert.Equal(WorkspaceState.Archived, run.Workspace);
         Assert.Empty(scenario.Host.Created);
     }

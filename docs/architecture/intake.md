@@ -8,7 +8,7 @@ and queues it, so the second way in needs no task file. An issue that is not rea
 missing, and the label `agent:needs-spec`. A task whose issue was closed is closed too. A task that stopped in `needs_human` gets one failure report on its issue, and
 the labels `agent:awaiting-owner` and `agent:needs-spec` are set right again when they drifted from the state of the task.
 The same pass reads the owner's comments on waiting issues and on open pull requests of CADE and applies each as a
-command, an answer, `/retry` or `/fix`, see [Owner commands](#owner-commands). `IntakeService` in
+command, an answer, `/retry` or `/fix`, see [Owner commands](#owner-commands). `IssuePollerService` in
 `src/Cade.Worker/Hosting/` calls the poller once a minute. The service exists only when a repository is configured, so a
 worker without intake sends GitHub no intake request. Every write to GitHub is an outbox action, see [Outbox](outbox.md).
 The queue calls the poller makes are in [Task queue](task-queue.md), and the task rules are in
@@ -18,7 +18,7 @@ The queue calls the poller makes are in [Task queue](task-queue.md), and the tas
 
 ```mermaid
 sequenceDiagram
-    participant S as IntakeService
+    participant S as IssuePollerService
     participant P as IssuePoller
     participant G as GitHub
     participant H as IHarness
@@ -471,7 +471,7 @@ repository, and then no intake loop is registered.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `PollSeconds` | 60 | How often `IntakeService` runs a pass. It must be at least 30 |
+| `PollSeconds` | 60 | How often `IssuePollerService` runs a pass. It must be at least 30 |
 | `Repositories` | empty | The repositories to read. Each entry has a `Repository` as `<owner>/<name>` and a `BaseBranch`, which is `main` by default |
 
 An environment variable enables a repository, for example `Cade__Intake__Repositories__0__Repository=Zambrzyckii/Claushh`.
@@ -488,7 +488,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 
 | Situation | What happens |
 |---|---|
-| The token's user cannot be read | The pass fails, `IntakeService` logs `The intake loop failed and goes on` and waits `PollSeconds`. The user is read again on the next pass |
+| The token's user cannot be read | The pass fails, `IssuePollerService` logs `The issue poller loop failed and goes on` and waits `PollSeconds`. The user is read again on the next pass |
 | One repository cannot be listed, for example GitHub answers 403 | The poller logs a warning with the redacted message and goes on with the next repository |
 | One issue fails, for example the database refuses its text or GitHub fails to read it | The poller logs a warning with the redacted message and goes on with the next issue. The issue is tried again in the next pass |
 | The repository has no project | The issue gets one comment and no task. The comment is not repeated |
@@ -576,4 +576,4 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `Comment_lists_every_problem_inside_a_fence` | the text of `ReadinessComment.For` |
 | `Purpose_depends_only_on_the_problems` | equal lists give equal purposes, different or reordered lists different ones, and each follows the task id rule |
 | `Poll_interval_must_be_at_least_30`, `Repository_must_be_owner_and_name`, `Repository_listed_twice_is_rejected` | the three checks of the table above, through the composed host with exit code 3 |
-| `Intake_loop_is_registered_only_with_repositories` | `AddCommand` registers `IntakeService` for `worker` with a repository and for no other case |
+| `Intake_loop_is_registered_only_with_repositories` | `AddCommand` registers `IssuePollerService` for `worker` with a repository and for no other case |

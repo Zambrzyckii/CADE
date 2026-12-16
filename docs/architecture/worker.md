@@ -24,9 +24,9 @@ flowchart TD
         SL --> K[LeaseKeeper per attempt]
         SL --> P[TaskPipeline]
         RS[ReaperService] --> RP[Reaper]
-        OS[OutboxService] --> D[OutboxDispatcher]
+        OS[OutboxDispatcherService] --> D[OutboxDispatcher]
         MS[MergeObserverService] --> MO[MergeObserver]
-        IS[IntakeService, with a repository] --> IP[IssuePoller]
+        IS[IssuePollerService, with a repository] --> IP[IssuePoller]
     end
     SW -->|remove sandboxes| DK[Docker]
     SW -->|archive folders, delete git directories| FS[Data root]
@@ -43,13 +43,13 @@ flowchart TD
 ```
 
 `AddWorkerLoops(IConfiguration)` in `src/Cade.Worker/Hosting/WorkerServiceCollectionExtensions.cs` registers `QueueWorkerService`,
-`ReaperService`, `OutboxService` and `MergeObserverService`, in this order, as hosted services, and `WorkerFailure`. It
-adds `IntakeService` after them when `Cade:Intake:Repositories` has at least one entry. `AddCommand` calls it only for
+`ReaperService`, `OutboxDispatcherService` and `MergeObserverService`, in this order, as hosted services, and `WorkerFailure`. It
+adds `IssuePollerService` after them when `Cade:Intake:Repositories` has at least one entry. `AddCommand` calls it only for
 the command `worker`, so `enqueue` and `retry` start no loop. It also sets `HostOptions.ShutdownTimeout` to
 60 seconds, so a stopping worker has time to hand its tasks back. `AddCadeQueue` in `Cade.Application` binds and
 validates `QueueOptions` and registers `QueueWorker`, `Reaper`, `StartupSweep` and `MergeObserver`. `AddCadeIntake` binds
 and validates `IntakeOptions` and registers `IssuePoller`. The queue services read their intervals
-from `QueueOptions` and `IntakeService` reads its interval from `IntakeOptions`. All of them use the system clock for every wait, never the
+from `QueueOptions` and `IssuePollerService` reads its interval from `IntakeOptions`. All of them use the system clock for every wait, never the
 `TimeProvider` of the application.
 
 ### Slots and leases
@@ -92,7 +92,7 @@ task. A failure is logged and the next call waits `PollSeconds`.
 
 ### Outbox loop
 
-`OutboxService` calls `OutboxDispatcher.DispatchOnceAsync` until it returns `false`, which means no action was due, and
+`OutboxDispatcherService` calls `OutboxDispatcher.DispatchOnceAsync` until it returns `false`, which means no action was due, and
 then waits `PollSeconds`. A failure is logged and the loop goes on after the same wait. A stop cancels a handler that is
 running. The claim transaction is rolled back, so the action stays pending and a later run repeats it, which the
 handlers allow, see [Outbox](outbox.md).
@@ -144,10 +144,10 @@ is a human action.
 
 ### Intake loop
 
-`IntakeService` calls `IssuePoller.PollOnceAsync` every `Cade:Intake:PollSeconds` and starts with a pass at once. The pass
+`IssuePollerService` calls `IssuePoller.PollOnceAsync` every `Cade:Intake:PollSeconds` and starts with a pass at once. The pass
 reads the owner's issues, queues the ready ones, comments on the others and closes the tasks of closed issues, see
 [Intake](intake.md#how-it-works). A failure that ends a pass, such as an unreadable token user, is logged as
-`The intake loop failed and goes on`, and the loop waits the same interval. A failure of one repository is handled inside
+`The issue poller loop failed and goes on`, and the loop waits the same interval. A failure of one repository is handled inside
 the pass. A stop ends the pass at once and is not logged.
 
 ### Startup sweep
@@ -223,9 +223,9 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Git_directory_of_a_task_waiting_for_delivery_is_kept` | the git directory named by a pending push of a delivering task stays and an unnamed one is removed |
 | `QueueOptionsTests` | the defaults pass, a renewal interval that is not below the lease fails, and each value below 1 fails with its own message |
 | `Loops_are_registered_with_a_sixty_second_shutdown_timeout` | `AddWorkerLoops` registers the four services in order, when no repository is configured, and sets the shutdown timeout |
-| `Intake_loop_follows_the_four_loops_when_a_repository_is_configured` | with one entry under `Cade:Intake:Repositories`, `AddWorkerLoops` adds `IntakeService` after the four services |
+| `Intake_loop_follows_the_four_loops_when_a_repository_is_configured` | with one entry under `Cade:Intake:Repositories`, `AddWorkerLoops` adds `IssuePollerService` after the four services |
 | `Worker_loops_are_registered_only_for_the_worker_command` | `AddCommand` registers the four services for `worker` and none for `enqueue` and `retry` |
-| `Intake_loop_is_registered_only_with_repositories` | `AddCommand` registers `IntakeService` for `worker` only when a repository is configured, and registers no loop for `retry` |
+| `Intake_loop_is_registered_only_with_repositories` | `AddCommand` registers `IssuePollerService` for `worker` only when a repository is configured, and registers no loop for `retry` |
 | `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies `0001_initial.sql`, `0002_review_outcome.sql`, `0003_intake.sql` and `0004_retried_at.sql`, logs the startup sweep, stops when the test asks it to and exits with 0 |
 | `Failed_startup_sweep_prints_one_line_and_exits_3` | a sweep that throws `InvalidInputException` prints its message as the only stderr line and exits with 3 |
 | `Cancelled_call_that_is_not_a_stop_fails_the_worker` | a `TaskCanceledException` from the sweep exits with 3 and does not read as a stop |
