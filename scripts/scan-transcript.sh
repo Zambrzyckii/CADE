@@ -58,7 +58,6 @@ main() {
   fi
 
   for key in $CADE_SECRET_KEYS; do
-    # an empty pattern line in grep -f matches every line
     value=$(read_secret "$secrets_file" "$key") || usage "secrets file $secrets_file has no value for $key"
     # the value goes through a file descriptor so it never appears in /proc/*/cmdline
     if transcript_matches "$file" -F -f <(printf '%s\n' "$value"); then

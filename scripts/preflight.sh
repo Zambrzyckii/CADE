@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks that this PC can run CADE stage 0, one line per check.
+# Checks that this PC can run CADE, one line per check.
 # Called by hand before the first run. Never prints a secret value.
 # Exit codes: 0 every check passed, 1 a check or the shared values failed, 2 wrong arguments.
 set -uo pipefail

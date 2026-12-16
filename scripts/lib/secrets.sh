@@ -1,6 +1,18 @@
 # shellcheck shell=bash
 # Path and secrets file helpers that follow the worker's rules. Source this file, never execute it.
-# The parsing rules mirror SecretsFileParser.Parse and SecretsFileStore.Load in src/Cade.Adapters.Local/Secrets.
+# The secrets file rules as docs/operations/configuration.md lists them. Each names the member it mirrors, in
+# src/Cade.Adapters.Local/Secrets or in .NET.
+#   1. A line is trimmed, then skipped when it is blank, starts with # or has no = (SecretsFileParser.Parse).
+#   2. The key is trimmed. The value is everything after the first =, trimmed, with one pair of surrounding double
+#      quotes removed (SecretsFileParser.Parse and Unquote).
+#   3. A leading UTF-8 byte order mark is dropped (File.ReadLines).
+#   4. Keys that were not registered are ignored, unless one of them is set on more than one line
+#      (SecretsFileStore.Load).
+#   5. A key that is set on more than one line is an error, also when the values are equal or one of them is empty.
+#      The earliest line that sets a key already set above it is reported, and the key is named only when it is
+#      registered (SecretsFileStore.RejectRepeatedKey).
+#   6. Lines are counted from 1 and every line counts, blank lines and comments too (SecretsFileEntry.Line).
+#   7. A value that is missing or empty counts as missing (SecretsFileStore.Require).
 # Two inputs are still read differently, and the agreement test leaves both out.
 # A lone carriage return inside a line ends the line for the worker and not for these helpers.
 # A whitespace character outside ASCII is trimmed by the worker, and here only when the locale counts it as space.
@@ -58,21 +70,16 @@ _secret_pairs() {
   # The test after || keeps a last line that has no trailing newline, as File.ReadLines does.
   while IFS= read -r line || [ -n "$line" ]; do
     number=$((number + 1))
-    # Same rule as File.ReadLines, which drops a leading UTF-8 byte order mark.
     if [ "$first" -eq 1 ]; then
       line=${line#"$bom"}
       first=0
     fi
-    # Same rule as SecretsFileParser.Parse, which trims each line before it looks at it.
     line=$(trim "$line")
-    # Same rule as SecretsFileParser.Parse, which skips empty lines, comment lines and lines without =.
     if is_skipped_line "$line"; then
       continue
     fi
-    # Same rule as SecretsFileParser.Parse, which splits the line at the first = and trims both sides.
     key=$(trim "${line%%=*}")
     value=$(trim "${line#*=}")
-    # Same rule as SecretsFileParser.Unquote, which removes one pair of surrounding double quotes.
     if [ "${#value}" -ge 2 ] && [ "${value:0:1}" = '"' ] && [ "${value: -1}" = '"' ]; then
       value=${value:1:${#value}-2}
     fi
@@ -84,7 +91,6 @@ _secret_pairs() {
 # Returns 1 and prints nothing when no key repeats. Otherwise it returns 0 and prints the line where the earliest
 # repeated key was first set and the earliest line that repeats it, as "<first> <repeat>". The key is added, as
 # "<first> <repeat> <KEY>", only when it is one of the given keys, so a key that was not given is never printed.
-# Same rule as SecretsFileStore.Load, which reports the same lines and names only a registered key.
 repeated_secret_key() {
   local file=$1
   shift
@@ -120,9 +126,7 @@ read_secret() {
       result=$value
     fi
   done < <(_secret_pairs "$file")
-  # Same rule as SecretsFileStore.Load, which rejects a key that is set on more than one line.
   [ "$count" -le 1 ] || return 3
-  # Same rule as SecretsFileStore.Require, which counts an empty value as missing.
   [ -n "$result" ] || return 1
   printf '%s' "$result"
 }
