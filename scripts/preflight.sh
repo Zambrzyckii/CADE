@@ -6,6 +6,8 @@ set -uo pipefail
 
 # shellcheck source=scripts/lib/common.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=scripts/lib/shared-values.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/shared-values.sh"
 # shellcheck source=scripts/lib/checks.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/checks.sh"
 # shellcheck source=scripts/lib/secrets.sh

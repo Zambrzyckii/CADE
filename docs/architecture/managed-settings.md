@@ -87,7 +87,7 @@ Any other command makes the script exit 0 through an explicit last branch of the
 | `hook blocks unreadable input` | The hook exits 2 when its input is `not json`. |
 | `hook ignores agent PATH and NODE_OPTIONS` | The hook exits 2 for `git push origin HEAD` after `agent` put fakes of `node`, `tr` and `env` in `/home/agent/.local/bin`, each reading stdin and printing nothing, and set `NODE_OPTIONS` to require a script that exits 0. |
 
-The hook checks pipe the JSON that `hook_input` in `scripts/lib/docker.sh` builds into the hook inside the image. The
+The hook checks pipe the JSON that `hook_input` in `scripts/lib/push-hook.sh` builds into the hook inside the image. The
 two writability checks cover Node with its directory and the two hook files with their directory. `/bin/sh` and
 `/usr/bin/env` are owned by root in the image, which no check tests. The hook cannot tell a real `node` from a
 replacement, so it is only as safe as the files that `agent` cannot change. The other five checks are listed in
