@@ -56,7 +56,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<RunEnvironment>();
         services.AddSingleton<AgentRunner>();
         services.AddSingleton<VerifierRunner>();
-        services.AddSingleton<ILadderRung, ProjectVerifiersRung>();
+        services.AddSingleton<ILadderRung, ChecksRung>();
         services.AddSingleton<ILadderRung, IntegrityRung>();
         services.AddSingleton<ILadderRung, SizeLimitRung>();
         services.AddSingleton<ILadderRung, SpecificationGateRung>();

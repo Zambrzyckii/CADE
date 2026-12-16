@@ -78,8 +78,8 @@ public sealed class VerifierRunnerTests
 
         Assert.Equal(
             [
-                new CheckResult("a", CheckRung.Verifiers, CheckStatus.Passed, 0, "ok a (0 s)"),
-                new CheckResult("b", CheckRung.Verifiers, CheckStatus.Failed, 1, "FAIL b (exit 1, 0 s)\nboom"),
+                new CheckResult("a", CheckRung.Checks, CheckStatus.Passed, 0, "ok a (0 s)"),
+                new CheckResult("b", CheckRung.Checks, CheckStatus.Failed, 1, "FAIL b (exit 1, 0 s)\nboom"),
                 new CheckResult("arch", CheckRung.Architecture, CheckStatus.Passed, 0, "ok arch (0 s)")
             ],
             run.Checks);
@@ -138,7 +138,7 @@ public sealed class VerifierRunnerTests
         var project = SampleRun.Verification() with
         {
             Project = "sample",
-            Verifiers = [new CheckCommand("a", "true", 60), new CheckCommand("b", "true", 60)],
+            Checks = [new CheckCommand("a", "true", 60), new CheckCommand("b", "true", 60)],
             Architecture = [new CheckCommand("arch", "true", 60)]
         };
 

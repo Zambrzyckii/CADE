@@ -27,7 +27,7 @@ internal static class CheckRungResult
 
     private static string Tail(string output)
     {
-        var tail = new OutputTail(ProjectVerifiersRung.MaxOutputBytesPerCheck);
+        var tail = new OutputTail(ChecksRung.MaxOutputBytesPerCheck);
         foreach (var line in output.Split('\n'))
         {
             tail.Add(line);

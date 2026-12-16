@@ -59,7 +59,7 @@ public sealed class TaskPipelineTests
         Assert.Contains("| Kind | chore |", draft.Body);
         Assert.Contains(runId, draft.Body);
         Assert.Contains("| Runtime | ", draft.Body);
-        Assert.Contains("| Verification | `passed: ok` |", draft.Body);
+        Assert.Contains("| Checks | `passed: ok` |", draft.Body);
         Assert.Contains("| Review | approved, merge as is |", draft.Body);
         Assert.Contains("| Policy gate | change, no rule fired, level Ask |", draft.Body);
         Assert.Equal("implement,review", await fixture.Scalar<string>("select string_agg(kind, ',' order by kind) from runs"));
@@ -380,7 +380,7 @@ public sealed class TaskPipelineTests
         Assert.Equal("merge_as_is", await fixture.Scalar<string>(Review("recommendation")));
         Assert.NotNull(await fixture.Scalar<string>("select result->>'recordedAt' from runs where kind = 'review'"));
         var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
-        Assert.Contains("| Verification | `passed: ok` |", body);
+        Assert.Contains("| Checks | `passed: ok` |", body);
         Assert.Contains("| Specification gate | `not configured for this project` |", body);
         Assert.Contains("| Review | approved, merge as is |", body);
         Assert.Contains("| Fix rounds | 0 |", body);
@@ -455,7 +455,7 @@ public sealed class TaskPipelineTests
 
         Assert.Equal(TaskState.NeedsHuman, state);
         Assert.Equal(
-            "verification failed after 2 fix rounds: Verification: failed: ok (exit 1)",
+            "verification failed after 2 fix rounds: Checks: failed: ok (exit 1)",
             await fixture.Scalar<string>("select status_reason from tasks"));
         Assert.Equal(2, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'fix'"));
         Assert.Equal(

@@ -153,7 +153,7 @@ public sealed class ProjectFilesTests : IDisposable
         var sidecar = Assert.Single(Harness.ReadSidecars(Sample));
 
         Assert.Equal("sample", verification.Project);
-        var check = Assert.Single(verification.Verifiers);
+        var check = Assert.Single(verification.Checks);
         Assert.Equal(new CheckCommand("backend-tests", "dotnet test", 1200), check);
         Assert.Equal(new CheckCommand("layers", "node layers.js", 30), Assert.Single(verification.Architecture));
         Assert.Equal(["tests/**"], verification.TestFiles.Select(glob => glob.Pattern));

@@ -3,6 +3,7 @@ using Cade.Adapters.Postgres.Runs;
 using Cade.Application.Verification;
 using Cade.Application.Verification.Checks;
 using Cade.Application.Verification.Ladder;
+using Cade.Application.Verification.Ladder.Rungs;
 using Cade.Domain.Errors;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
@@ -113,7 +114,7 @@ public sealed class RunEvidenceCodecTests
         var report = new VerificationReport(
             VerifierRun,
             [
-                new RungResult("Verification", RungStatus.Failed, "failed: tests (exit 1)", "### tests\nboom", []),
+                new RungResult("Checks", RungStatus.Failed, "failed: tests (exit 1)", "### tests\nboom", []),
                 new RungResult("Architecture", RungStatus.Skipped, "not configured for this project", null, []),
                 new RungResult("Integrity", RungStatus.Recorded, "recorded", null, ["skip (a.cs)"]),
             ]);
@@ -132,6 +133,16 @@ public sealed class RunEvidenceCodecTests
         }
 
         Assert.False(read.Passed);
+    }
+
+    [Fact]
+    public void Retired_checks_rung_name_reads_as_checks()
+    {
+        var json = """{"verifierRun":null,"passed":false,"rungs":[{"rung":"Verification","status":"failed","summary":"failed: tests (exit 1)","details":null,"fired":[]}]}""";
+
+        var read = RunEvidenceCodec.ReadVerification(json);
+
+        Assert.Equal(ChecksRung.RungName, Assert.Single(read.Rungs).Rung);
     }
 
     [Fact]

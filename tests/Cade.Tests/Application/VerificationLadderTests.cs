@@ -106,10 +106,10 @@ public sealed class VerificationLadderTests
 
         Assert.Equal(
             [
-                typeof(ProjectVerifiersRung), typeof(IntegrityRung), typeof(SizeLimitRung), typeof(SpecificationGateRung),
+                typeof(ChecksRung), typeof(IntegrityRung), typeof(SizeLimitRung), typeof(SpecificationGateRung),
                 typeof(ArchitectureRung),
             ],
             rungs.Select(rung => rung.GetType()));
-        Assert.Equal(["Verification", "Integrity", "Size limit", "Specification gate", "Architecture"], report.Rungs.Select(rung => rung.Rung));
+        Assert.Equal(["Checks", "Integrity", "Size limit", "Specification gate", "Architecture"], report.Rungs.Select(rung => rung.Rung));
     }
 }

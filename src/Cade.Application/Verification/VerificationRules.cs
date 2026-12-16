@@ -7,7 +7,7 @@ namespace Cade.Application.Verification;
 
 public sealed record VerificationRules(
     string Project,
-    IReadOnlyList<CheckCommand> Verifiers,
+    IReadOnlyList<CheckCommand> Checks,
     IReadOnlyList<CheckCommand> Architecture,
     IReadOnlyList<PathGlob> TestFiles,
     SizeLimit SizeLimit,

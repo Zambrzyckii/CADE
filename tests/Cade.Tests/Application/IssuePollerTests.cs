@@ -451,7 +451,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
 
         var comment = Assert.IsType<PostCommentPayload>(
             (await _fixture.ActionsAsync()).Single(action => action.Type == OutboxActionType.PostComment).Payload);
-        Assert.Contains("### Checks that failed\nVerification\n```text\nfailed: tests (exit 1)\nboom\n```", comment.Body);
+        Assert.Contains("### Checks that failed\nChecks\n```text\nfailed: tests (exit 1)\nboom\n```", comment.Body);
         Assert.Contains("`sample-issue-5-20261214090000`", comment.Body);
     }
 

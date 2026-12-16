@@ -208,7 +208,7 @@ sequenceDiagram
 | Output | Every stdout and stderr line goes to the run output, see [Run records](run-records.md#files-of-a-run). `CheckResult.Output` holds the stdout lines of the check joined with a line feed, and its last 64 KiB when it is longer |
 | Cleanup | The environment is disposed and the checkout is discarded also when a check throws. A failed discard is logged as a warning and not thrown |
 
-`CheckResult` also carries the `CheckRung`, `Verifiers` or `Architecture`, and the exit code, which is `null` for a
+`CheckResult` also carries the `CheckRung`, `Checks` or `Architecture`, and the exit code, which is `null` for a
 container that ran past its timeout.
 
 ### Rungs
@@ -225,7 +225,7 @@ use. A new rung is one class and one registration line in `AddCadeApplication`.
 The ladder runs every rung in registration order. A failed rung does not stop the next one, because the cheap rungs cost
 nothing and one fix round can then address every failure. `AddCadeApplication` registers the rungs in this order.
 
-1. `ProjectVerifiersRung`
+1. `ChecksRung`
 2. `IntegrityRung`
 3. `SizeLimitRung`
 4. `SpecificationGateRung`
@@ -247,15 +247,17 @@ checks came from, or `null`.
 
 | Rung | Rule | Result |
 |---|---|---|
-| `Verification` | The checks with the rung `Verifiers` | `Passed` with `passed: <names>`. Otherwise `Failed` with `failed: ` and `<name> (exit <code>)` or `<name> (timed out)` for each check that did not pass. A failed check with no exit code is written `<name> (no exit code)`, which a verifier run does not produce today |
+| `Checks` | The checks with the rung `Checks` | `Passed` with `passed: <names>`. Otherwise `Failed` with `failed: ` and `<name> (exit <code>)` or `<name> (timed out)` for each check that did not pass. A failed check with no exit code is written `<name> (no exit code)`, which a verifier run does not produce today |
 | `Integrity` | The rules below | `Passed` with `no rule fired`. Otherwise `Recorded` with `rules fired: ` and the entries. Never `Failed` |
 | `Size limit` | The four limits below | `Passed` with `<p> production files and <l> lines, <t> test files and <m> lines`. Otherwise `Failed` with `over the limit: ` and each exceeded value |
 | `Specification gate` | How the task treats scenarios, driver code and the pending scenarios file, see below | `Skipped` with `not configured for this project` when `verifiers.json` has no `specification`. Otherwise `Passed` with a summary that names the task kind, or `Failed` with the broken rule |
-| `Architecture` | The checks with the rung `Architecture` | `Skipped` with `not configured for this project` when the project has no architecture check. Otherwise as `Verification` |
+| `Architecture` | The checks with the rung `Architecture` | `Skipped` with `not configured for this project` when the project has no architecture check. Otherwise as `Checks` |
 
-`ProjectVerifiersRung` and `ArchitectureRung` share `CheckRungResult`. The details of a failed rung hold, for each check
+A report stored before 2026-12-16 names the rung `Verification`, and the codec reads it as `Checks`.
+
+`ChecksRung` and `ArchitectureRung` share `CheckRungResult`. The details of a failed rung hold, for each check
 that did not pass, a line `### <name>` and the last 8 KiB of the output of the check, in whole lines unless one line is longer than that, and a blank line
-between two checks. The cap is `ProjectVerifiersRung.MaxOutputBytesPerCheck`. A fix run needs the end of the output,
+between two checks. The cap is `ChecksRung.MaxOutputBytesPerCheck`. A fix run needs the end of the output,
 where the error is, and the full output stays in the run directory.
 
 ### Integrity rules
@@ -552,7 +554,7 @@ because the agent has started by then, see [Task pipeline](task-pipeline.md#stag
 | `CadeCheckTests` | `cade-check` in a real container, see [Harness](harness.md#cade-check) |
 | `VerifierRunnerTests` | The container of each check, its name, network, role, command and workspace, the environment of a verifier container, a sidecar variable that takes the name `CADE_PROJECT`, the status, exit code and output of each result, the cut of a long output to whole lines within 64 KiB, the cleanup after a failed start and the run directory. They use `ScriptedSandboxRuntime` and need no Docker |
 | `VerifierRunnerDockerTests` | A check that sees the committed file and not the uncommitted one, no container or network left behind, and a check that reaches the sidecar. They carry the Docker trait |
-| `ProjectVerifiersRungTests`, `IntegrityRungTests`, `SizeLimitRungTests` and `ArchitectureRungTests` | The results of each rung, every integrity rule, the limits with ignored, binary and renamed files, a migration that the reviewer sees in full and that still does not count, the skipped architecture rung, and the size and integrity of a continuation that count only the agent's own changes. They build `LadderEvidence` through `LadderSamples` and need no Docker |
+| `ChecksRungTests`, `IntegrityRungTests`, `SizeLimitRungTests` and `ArchitectureRungTests` | The results of each rung, every integrity rule, the limits with ignored, binary and renamed files, a migration that the reviewer sees in full and that still does not count, the skipped architecture rung, and the size and integrity of a continuation that count only the agent's own changes. They build `LadderEvidence` through `LadderSamples` and need no Docker |
 | `PendingScenariosTests` | The lines that are read, the ignored lines, a missing file, each malformed line with its line number, the 200 character limit and a repeated scenario |
 | `SpecificationGateRungTests` | The skipped gate, a broken base file that throws, an invalid pending file, a pending file or a folder of it replaced by a link, then every rule of each task kind, among them a feature that changes a scenario, keeps a line of its spec or removes a line of another task, a spec that adds a line for another task, and a fix that edits an existing scenario line. They need no Docker |
 | `FixPolicyTests`, `FixBriefTests` and `LadderNotesTests` | The rows of the fix policy, the brief of a report and of a verdict with its cut at 24 KiB, the two largest prompts below the argument limit, and the notes of the pull request body |

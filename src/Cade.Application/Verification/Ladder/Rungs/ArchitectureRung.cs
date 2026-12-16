@@ -4,7 +4,9 @@ namespace Cade.Application.Verification.Ladder.Rungs;
 
 public sealed class ArchitectureRung : ILadderRung
 {
-    public string Name => "Architecture";
+    public const string RungName = "Architecture";
+
+    public string Name => RungName;
 
     public RungResult Evaluate(LadderEvidence evidence) =>
         evidence.Project.Architecture.Count == 0

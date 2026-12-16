@@ -7,7 +7,9 @@ namespace Cade.Application.Verification.Ladder.Rungs;
 
 public sealed class SpecificationGateRung : ILadderRung
 {
-    public string Name => "Specification gate";
+    public const string RungName = "Specification gate";
+
+    public string Name => RungName;
 
     public RungResult Evaluate(LadderEvidence evidence)
     {

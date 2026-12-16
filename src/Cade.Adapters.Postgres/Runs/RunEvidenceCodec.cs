@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Cade.Application.Verification;
 using Cade.Application.Verification.Checks;
 using Cade.Application.Verification.Ladder;
+using Cade.Application.Verification.Ladder.Rungs;
 using Cade.Domain.Errors;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
@@ -12,6 +13,9 @@ namespace Cade.Adapters.Postgres.Runs;
 internal static class RunEvidenceCodec
 {
     private const string Replacement = "�";
+
+    // Reports stored before 2026-12-16 name the checks rung Verification. They are read as Checks.
+    private const string RetiredChecksRungName = "Verification";
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
@@ -37,7 +41,7 @@ internal static class RunEvidenceCodec
         return new VerificationReport(
             dto.VerifierRun is null ? null : RunId.Parse(dto.VerifierRun),
             [.. (dto.Rungs ?? []).Select(rung => new RungResult(
-                rung.Rung ?? "", rung.Status, rung.Summary ?? "", rung.Details, [.. (rung.Fired ?? []).Select(fired => fired ?? "")]))]);
+                RungNameOf(rung.Rung), rung.Status, rung.Summary ?? "", rung.Details, [.. (rung.Fired ?? []).Select(fired => fired ?? "")]))]);
     }
 
     public static ReviewVerdict ReadVerdict(string json)
@@ -61,6 +65,8 @@ internal static class RunEvidenceCodec
             throw new InvalidInputException($"The stored {what} cannot be read: {exception.Message}");
         }
     }
+
+    private static string RungNameOf(string? stored) => stored == RetiredChecksRungName ? ChecksRung.RungName : stored ?? "";
 
     // jsonb cannot hold the escape \u0000, so a NUL from a check or the reviewer would fail the whole save.
     internal static string? Clean(string? text) => text?.Replace("\0", Replacement, StringComparison.Ordinal);

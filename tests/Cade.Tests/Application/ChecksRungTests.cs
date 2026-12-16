@@ -6,17 +6,17 @@ using static Cade.Tests.Support.LadderSamples;
 
 namespace Cade.Tests.Application;
 
-public sealed class ProjectVerifiersRungTests
+public sealed class ChecksRungTests
 {
-    private readonly ProjectVerifiersRung _rung = new();
+    private readonly ChecksRung _rung = new();
 
     [Fact]
     public void Passing_checks_pass()
     {
         var result = _rung.Evaluate(Evidence(checks: [Check("build"), Check("tests")]));
 
-        Assert.Equal("Verification", _rung.Name);
-        Assert.Equal(new RungResult("Verification", RungStatus.Passed, "passed: build, tests", null, []), result);
+        Assert.Equal("Checks", _rung.Name);
+        Assert.Equal(new RungResult("Checks", RungStatus.Passed, "passed: build, tests", null, []), result);
     }
 
     [Fact]
@@ -37,8 +37,8 @@ public sealed class ProjectVerifiersRungTests
         Assert.Equal("### tests\nboom", sections[0]);
         Assert.StartsWith("web\n", sections[1]);
         var tail = sections[1]["web\n".Length..];
-        Assert.True(Encoding.UTF8.GetByteCount(tail) <= ProjectVerifiersRung.MaxOutputBytesPerCheck);
-        Assert.True(Encoding.UTF8.GetByteCount(tail) > ProjectVerifiersRung.MaxOutputBytesPerCheck - 60);
+        Assert.True(Encoding.UTF8.GetByteCount(tail) <= ChecksRung.MaxOutputBytesPerCheck);
+        Assert.True(Encoding.UTF8.GetByteCount(tail) > ChecksRung.MaxOutputBytesPerCheck - 60);
         Assert.EndsWith("line 2000 " + new string('x', 20), tail);
         Assert.Equal(bigOutput.Split('\n')[^tail.Split('\n').Length..], tail.Split('\n'));
         Assert.DoesNotContain("### build", result.Details);
