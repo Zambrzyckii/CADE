@@ -15,7 +15,7 @@
 | Controller | The main Claude session that executes a plan and hands tasks to implementer and reviewer subagents |
 | Decision | The owner's merge decision, stored in `decisions`. The reviewer gives a verdict, not a decision |
 | Definition of Ready | The rules a task spec must meet, the same for a task file and an issue task. `TaskSpec.Problems` lists every broken rule and `TaskSpec.Parse` throws the first |
-| Delivery | The push and pull request actions after the policy gate, in the task states `delivering` and `delivered` |
+| Delivery | The push, pull request, label and gate comment actions after the policy gate, in the task states `delivering` and `delivered` |
 | Dependency | A task that must be merged before another task may be claimed. The task file lists it in `## Depends on` |
 | Evidence | What a run leaves for later stages, the verification report, the verdict and the question, stored in `runs.result` and read through `IRunEvidenceStore` |
 | Fencing token | The attempt number of a task. Every write by a worker must match it, so a worker whose lease was taken over cannot write |
@@ -25,21 +25,21 @@
 | Handoff | A file in which a run records its state for the next run or the reviewer |
 | Harness | Everything around the model that shapes its work. Prompts, skills, hooks, tools, verifiers, sandbox |
 | Held, refused, ignored | The three words for what CADE does not do. Held means CADE paused the task and waits for the owner. Refused means CADE will not perform an action, such as an outbox action, a comment that holds a secret or a push. Ignored means CADE read an input and set it aside |
-| Idempotency key | The text `task/<task key>/attempt/<n>/<action type>`, plus `/<purpose>` when given, that makes an outbox action unique, so it is never written twice |
+| Idempotency key | The text `task/<task key>/attempt/<n>/<action type>`, plus `/<purpose>` when given, that makes an outbox action unique, so it is never written twice. An action of an issue uses `issue/<issue key>/<action type>/<purpose>`, where the issue key is the number in the `id` column of its `issues` row |
 | Intake | The loop that turns labelled issues into tasks, repairs labels and applies owner comments. `IssuePoller` runs it and `IssuePollerService` hosts it |
 | Issue target | An issue or a pull request, as GitHub's issues API sees both |
 | Issue task | A task whose id is `<project>-issue-<number>`, read by `IssueTaskIds`. Its spec may refer to other issues of the same project as `#<number>` |
 | Lease | The time until which one worker holds a task. `RenewAsync` extends it, and `ReapAsync` takes back a task whose lease ran out |
-| Lease holder | The worker instance that holds a lease, `Lease.Holder` in code and `lease_owner` in SQL |
+| Lease holder | The slot that holds a lease, written `<machine>:<pid>:<slot>`, `Lease.Holder` in code and `lease_owner` in SQL |
 | Marker | The `<!-- cade key=... -->` tag CADE leaves in its own comments to find them again |
 | Merge recommendation | The reviewer's advice in a verdict, `merge_as_is` or `needs_owner` |
 | Mirror | The orchestrator's local bare copy of a target repository, fetched from GitHub. Workspaces are cloned from it |
 | Never-alone category | One of eight fixed categories of change that always need the owner's decision, such as workflow files, dependencies or a spec task. `NeverAloneCategory.All` lists them in the order that decides which one wins. The project policy adds paths to six of them |
-| Orchestrator | The CADE host process, as opposed to the agent. Code comments, status reasons and the outcome `orchestrator_error` use the word |
+| Orchestrator | The CADE host process, as opposed to the agent. Code comments, state reasons and the outcome `orchestrator_error` use the word |
 | Orchestrator git directory | The bare repository `<DataRoot>/gitdirs/<runId>.git` that the orchestrator creates for a run outside the workspace. The commit, the secret scan and the push use it, and nothing opens the agent's `.git` |
 | Outbox action | One side effect on the repository host, written in a transaction that locks its task or issue row and performed by the outbox dispatcher |
 | Outcome | How a run ended. Every run that got past preparation has exactly one |
-| Owner | The human who owns the target repository, who decides, answers and writes `/fix`. Never the worker that holds a lease |
+| Owner | The human who owns the target repository, who decides, answers and writes `/fix`. Never the lease holder |
 | Owner command | An answer, a `/retry` or a `/fix` comment of the owner, recorded once per comment in `owner_commands` |
 | Policy gate | The deterministic rules that `PolicyGate.Evaluate` applies to the change set of an attempt before delivery. They give a category, label the pull request routine or needing a decision, and hold a change to workflow files |
 | Preparation | The checks and reads a run needs before it exists. A failed preparation leaves nothing behind |
@@ -48,9 +48,9 @@
 | Purpose | The suffix of an idempotency key that tells two actions of one type apart |
 | Reaper | The queue operation that takes back every task whose lease has expired |
 | Repository host | The service that holds the target repository and its pull requests. GitHub today |
+| Review run | A Claude Code session with no workspace that gets the task, the diff and the handoff in its prompt and returns a verdict. It ends with the outcome `Reviewed`, and its run id ends in `-review-<n>` |
 | Routine category | A category of the project policy for a change that is safe to treat as routine, such as documentation only. It applies only when no never-alone rule fired and every condition of the category holds |
 | Run | One end-to-end execution of a task, from the task file to a commit in the orchestrator git directory or to a recorded outcome. The push and the pull request that follow a commit are outbox actions of the task |
-| Review run | A Claude Code session with no workspace that gets the task, the diff and the handoff in its prompt and returns a verdict. It ends with the outcome `Reviewed`, and its run id ends in `-review-<n>` |
 | Run id | The identifier of a run, written `<task-id>-<UTC yyyyMMddHHmmss>`. A verifier run adds `-verify-<n>`, a review run `-review-<n>` and a fix run `-fix-<n>` |
 | Run record | The stored result of a run, with its outcome and the data needed to reproduce it |
 | Run step | One ordered part of a run after preparation, such as running the agent or making the commit. A step lets the run continue or ends it with an outcome |
@@ -58,11 +58,11 @@
 | Sandbox | A disposable container (or pod) in which one agent run works |
 | Sandbox spec | What the runtime builds a container from, `SandboxSpec` and `SidecarSpec` |
 | Secret key | The name under which a secret is stored and reported. Never the secret's value |
-| Secret needle | The text of a secret that the scan searches for in a commit before the push |
+| Secret needle | A text the secret scan and the comment checks search for, a secret's value or the Anthropic key prefix, reported by its label |
 | Session | One agent CLI session inside a run, as the agent reports it. A run has at most one session |
 | Shadow mode | The state of the trust ladder at the level `Ask`. CADE records its proposal and acts on none of it, so the owner still merges every pull request himself |
 | Sidecar definition | A helper container as `sidecars.json` declares it, before `RunEnvironment` turns it into a sidecar spec |
-| Slot | One of the `Concurrency` attempts a worker runs at once |
+| Slot | One of the `Concurrency` loops of a worker, each of which claims and runs one attempt at a time |
 | Specification | A project's scenario and driver files, guarded by the specification gate. Not the task spec |
 | Stage 0 | The walking skeleton. One task file goes through a sandbox to a pull request, with no queue and no policy gate |
 | State reason | The lowercase text stored in `status_reason` that says why a task is where it is, `StateReason` in code |

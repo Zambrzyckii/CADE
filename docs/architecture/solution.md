@@ -23,7 +23,7 @@ also holds the run flow, which is `RunService`, `RunPreparation`, `RunPipeline`,
 the types they pass around (`RunRequest`, `PreparedRun`, `RunContext`, `RunReport` and `StepResult`), the six steps
 that implement `IRunStep` and `RunStepList`, which names the steps of one `RunKind`. The step order is written in one
 place, the list in `AddCadeApplication`, and a new step is one class and one line there. The task pipeline is in
-`Tasks/`. It holds `TaskPipeline`, `ITaskStage` with the implement, verifying, reviewing and fixing stages and the pass-through stage of the gate in `Tasks/Stages/`, `Attempt`, `FixPolicy`, `FixBrief`, `LadderNotes` and
+`Tasks/`. It holds `TaskPipeline`, `ITaskStage` with the running, verifying, reviewing and fixing stages and the pass-through stage of the gate in `Tasks/Stages/`, `Attempt`, `FixPolicy`, `FixBriefs`, `LadderNotes` and
 `DeliveryActions`, see [Task pipeline](task-pipeline.md). `AddCadeApplication` also registers `TimeProvider.System` when nothing else is registered,
 and `AddRequiredSecret` registers the secret keys that the secrets file must hold. `SecretStores` holds the service key
 of the second `ISecretStore`, the one that reads the database password file. `DecorationExtensions.Decorate` wraps a

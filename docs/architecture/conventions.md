@@ -83,7 +83,7 @@ type exists today.
 | `<Loop>Service` | A hosted service is named after the loop type it drives (`IssuePollerService`, `OutboxDispatcherService`) |
 | abbreviations | `repo` only in SQL columns, templates and GitHub-facing text. `Repository` in C# |
 | held, refused, ignored | "Held" means CADE paused and waits for the owner, "refused" means CADE will not perform the action, "ignored" means CADE read an input and set it aside |
-| CADE, orchestrator | Text the owner reads says CADE. "Orchestrator" names the host process as opposed to the agent, in comments, outcome names and status reasons. "Factory" is not used in code |
+| CADE, orchestrator | Text the owner reads says CADE. "Orchestrator" names the host process as opposed to the agent, in comments, outcome names and state reasons. "Factory" is not used in code |
 
 ## The error model
 

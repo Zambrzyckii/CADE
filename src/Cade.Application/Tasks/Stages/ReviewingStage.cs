@@ -67,7 +67,7 @@ public sealed class ReviewingStage(
         return decision.Result;
     }
 
-    // The lock text is agent written. A lock file that cannot be read becomes a one line note in the diff and never ends the step.
+    // The lock text is agent written. A lock file that cannot be read becomes a one line note in the diff and never ends the stage.
     // A missing commit or workspace is not about the text, so those exceptions end the attempt as in VerifyingStage.
     private Dictionary<string, PackageLockSummary> ReadPackageLocks(
         Attempt attempt, RunReport head, CommitId commit, ChangeSet changes, VerificationRules project)

@@ -6,12 +6,12 @@ namespace Cade.Application.Runs;
 
 public sealed record RunContext(Run Run, PreparedRun Prepared, RunRequest Request)
 {
-    // Set when a continuation's workspace was refused, so the task step can tell a refusal from a transient failure.
+    // Set when a continuation's workspace was refused, so the task stage can tell a refusal from a transient failure.
     public string? WorkspaceRefusal { get; set; }
 
     public Workspace Workspace => Run.Workspace ?? throw Missing("workspace");
 
-    public AgentTelemetry Agent => Run.Telemetry ?? throw Missing("agent result");
+    public AgentTelemetry Telemetry => Run.Telemetry ?? throw Missing("agent result");
 
     private static InvalidOperationException Missing(string fact) =>
         new($"The run has no {fact} yet. An earlier step must record it.");

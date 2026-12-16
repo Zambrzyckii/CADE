@@ -156,7 +156,7 @@ public sealed class IssuePoller(
     }
 
     // A stored document that no longer passes the domain checks must not keep the owner without a report, so the report
-    // falls back to the status reason alone. Any other failure, such as a lost connection, fails the step and is retried.
+    // falls back to the state reason alone. Any other failure, such as a lost connection, fails the step and is retried.
     private async Task<AttemptEvidence> ReadEvidenceAsync(RepositoryId repository, IssueTask task, SecretSet loaded, CancellationToken ct)
     {
         try

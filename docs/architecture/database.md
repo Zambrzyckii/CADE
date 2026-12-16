@@ -169,7 +169,7 @@ each run.
 |---|---|
 | `id` | The run id, the same text as `RunId` |
 | `task_id`, `attempt` | The task and the attempt that made the run |
-| `kind` | `implement`, `review` or `fix`. A later stage writes `review` and `fix` |
+| `kind` | `implement`, `review` or `fix` |
 | `base_branch`, `base_commit` | The branch and the commit the run started from. The commit is null when the failure came before the workspace existed |
 | `repo_commit`, `repo_dirty`, `harness_tree`, `harness_dirty` | The version of CADE and of the harness |
 | `claude_version`, `model`, `image_id`, `runtime` | The versions of the parts that took part |

@@ -25,7 +25,7 @@ public sealed class Attempt(Claim claim)
     // Set only while the pull request is open. A pull request that was closed and is started afresh after /retry is a plain attempt.
     public ContinuedPullRequest? Continues => Task.PullRequest is { State: PullRequestState.Open } open ? open : null;
 
-    // The merge base of the branch and the base branch, set by the implement step of a continuation.
+    // The merge base of the branch and the base branch, set by the running stage of a continuation.
     public CommitId? PullRequestBase { get; set; }
 
     // The commit the first workspace of the attempt started at. On a continuation that is the branch tip, with the owner's commits.

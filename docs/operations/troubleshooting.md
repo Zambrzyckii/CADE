@@ -396,8 +396,9 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   started_at` gives the verifier run, and `<DataRoot>/runs/<verifier run id>/transcript.jsonl` holds the output of every
   check. The agent's own output is in `<DataRoot>/runs/<run id>/` for each run id of the comment, see
   [Run records](../architecture/run-records.md#files-of-a-run).
-- Fix: remove the cause and run `cade retry <task>`, see [Setup](setup.md#retry-a-task). The report names the reply
-  `/retry`, but no loop of the worker reads the owner's comments at this commit, so the command line is the way.
+- Fix: remove the cause and reply `/retry` on the issue. The issue poller applies the reply on its next pass when the
+  repository is listed in `Cade:Intake:Repositories`. `cade retry <task>` does the same from the command line, see
+  [Setup](setup.md#retry-a-task).
 - No report appears: look in the worker log for `Intake of issue <number> of <repository> failed`. A stored result document
   that no longer passes the domain checks, such as a verdict that requests changes without a reason, is logged and the
   report is written from the reason alone, so a report without evidence is the sign of it. Another failure, such as a lost
