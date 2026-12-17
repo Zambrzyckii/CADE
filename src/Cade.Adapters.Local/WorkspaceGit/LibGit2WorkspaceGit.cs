@@ -1,5 +1,6 @@
 using Cade.Adapters.Local.Storage;
 using Cade.Application.Delivery;
+using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Verification.Changes;
 using Cade.Domain.Repositories;
@@ -24,13 +25,13 @@ internal sealed class LibGit2WorkspaceGit(StorageLayout layout) : IWorkspaceGit
             return CommitSecretScanner.Find(owned, workspace, commit, needles);
         });
 
-    public Task PushBranchAsync(Workspace workspace, CommitId commit, RemoteTarget target, bool fastForwardOnly, CancellationToken ct)
+    public Task PushBranchAsync(Workspace workspace, CommitId commit, RemoteTarget target, PushMode mode, CancellationToken ct)
     {
         GitCall.Run(
             () =>
             {
                 using var owned = OwnedGitDirectory.OpenBare(layout, workspace);
-                BranchPusher.Push(owned, workspace, commit, target, fastForwardOnly, ct);
+                BranchPusher.Push(owned, workspace, commit, target, mode, ct);
             },
             ct);
         return Task.CompletedTask;

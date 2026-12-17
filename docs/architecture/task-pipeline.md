@@ -228,11 +228,11 @@ observer (`MergePollSeconds`), and the outbox needs up to one dispatch after thi
 closed in that time still reads as open here. If it was merged, the push has no `+`, but that does not stop it,
 because a push that creates a branch GitHub already deleted is no fast-forward question, so the branch is created again.
 If the owner closed it and the branch still exists, the fast-forward push succeeds. In both cases the
-`open_pull_request` action of a continuation carries `UpdateOnly`. The publisher finds no open pull request and throws
-`OutboxRefusedException` with `pull request #<n> is no longer open, CADE did not open a new one`, instead of opening a
+`open_pull_request` action of a continuation carries an `UpdatePullRequestPayload`. The publisher finds no open pull request and throws
+`StateChangedException` with `pull request #<n> is no longer open, CADE did not open a new one`, instead of opening a
 second pull request. The action fails at once, as a refused push does, the task goes to `needs_human` with the reason of
 the failed action. `merge_state` is not set back to `open`. A refused action completes nothing, and the completion of an
-`UpdateOnly` action leaves `pull_request_number`, `pull_request_url` and `merge_state` as they are, so a close or merge that
+`UpdatePullRequestPayload` action leaves `pull_request_number`, `pull_request_url` and `merge_state` as they are, so a close or merge that
 the observer recorded in the meantime stays. A plain delivery still sets them, so a re-delivery after a close reopens the
 state. In the last row the stage asks `IAutonomyPolicy.LevelFor` for the level of the action `Merge` in the category, sets
 `Attempt.Proposal` to the category, the recommendation of the verdict and the review run, except on a continuation where it
@@ -358,8 +358,8 @@ and the run ids therefore change in this way. A run id that ends in `-fix-1` is 
 continuation run of a continued one, and a ladder fix round of a continuation starts at `-fix-2`. The ladder still allows two
 rounds, and the reasons keep counting rounds from 1.
 
-`DeliveryActions.For` sets `FastForwardOnly` on the push of a continuation, so the push never replaces a commit that the
-owner pushed while the run was going. It sets `UpdateOnly` and the number of the pull request on the `open_pull_request`
+`DeliveryActions.For` gives the push of a continuation `PushMode.FastForward`, so the push never replaces a commit that the
+owner pushed while the run was going. It writes an `UpdatePullRequestPayload` with the number of the pull request for the `open_pull_request`
 action in the same case, so that action never creates a pull request. The action finds the open pull request by its head and base
 and replaces its body, see [Pull request body](git-delivery.md#pull-request-body). `GatedStage` sets no proposal, so
 `DeliverAsync` writes no second `decisions` row, and the gate labels and the gate comment are written again with the
@@ -380,7 +380,7 @@ transaction, see [Task queue](task-queue.md#delivering).
 | 4 | `remove_labels` | the pull request loses the other one of `agent:routine` and `agent:needs-decision`, purpose `gate` |
 | 5 | `post_comment` | `GateComment.For(Gate, Proposal)` on the pull request, purpose `gate` |
 
-The push of a continuation carries `FastForwardOnly`. The push takes the head, so a task that went through fix rounds delivers the commit of its last fix run. The base commit of
+The push of a continuation carries `PushMode.FastForward`. The push takes the head, so a task that went through fix rounds delivers the commit of its last fix run. The base commit of
 a fix run is the commit it continued from, which `BranchPusher` ignores. The body keeps the record of the implement run.
 It throws `InvalidOperationException` when the implement report, the head, its workspace, its commit, the agent result of
 the implement run or the gate result is missing. The

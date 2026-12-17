@@ -1479,8 +1479,8 @@ public sealed class TaskPipelineTests
         Assert.Equal("implement,review", await fixture.Scalar<string>("select string_agg(kind, ',' order by kind) from runs"));
         var actions = await fixture.ActionsAsync();
         var push = Assert.IsType<PushBranchPayload>(actions[0].Payload);
-        Assert.False(push.FastForwardOnly);
-        Assert.False(Assert.IsType<OpenPullRequestPayload>(actions[1].Payload).UpdateOnly);
+        Assert.Equal(PushMode.Force, push.Mode);
+        Assert.IsType<OpenPullRequestPayload>(actions[1].Payload);
         using (var remote = new Repository(scenario.Remote.Path))
         {
             Assert.Equal(remote.Branches["main"].Tip.Sha, push.BaseCommit.Value);
@@ -1489,7 +1489,7 @@ public sealed class TaskPipelineTests
         Assert.NotEqual(pushed, push.BaseCommit.Value);
         var publisher = scenario.Services.GetRequiredService<PullRequestPublisher>();
         var draft = Assert.IsType<OpenPullRequestPayload>(actions[1].Payload).Draft;
-        await publisher.PublishAsync(draft, scenario.Services.GetRequiredService<ISecretStore>().Read(), Ct);
+        await publisher.OpenAsync(draft, scenario.Services.GetRequiredService<ISecretStore>().Read(), Ct);
         Assert.Single(scenario.Host.Created);
         Assert.Equal("closed,merge_as_is", string.Join(',', await fixture.Strings(
             "select coalesce(decision, proposal) from decisions order by id")));
@@ -1520,9 +1520,8 @@ public sealed class TaskPipelineTests
         Assert.Equal(run, await fixture.Scalar<string>("select id from runs where kind = 'fix'"));
         var actions = await fixture.ActionsAsync();
         var push = Assert.IsType<PushBranchPayload>(actions[0].Payload);
-        Assert.True(push.FastForwardOnly);
-        var openPullRequest = Assert.IsType<OpenPullRequestPayload>(actions[1].Payload);
-        Assert.True(openPullRequest.UpdateOnly);
+        Assert.Equal(PushMode.FastForward, push.Mode);
+        var openPullRequest = Assert.IsType<UpdatePullRequestPayload>(actions[1].Payload);
         Assert.Equal(7, openPullRequest.Number);
         Assert.Equal(pushed, push.BaseCommit.Value);
         using (var gitDirectory = new Repository(scenario.GitDirectoryOf(run)))
@@ -1579,7 +1578,7 @@ public sealed class TaskPipelineTests
         Assert.Equal(TaskState.Delivering, state);
         var actions = await fixture.ActionsAsync();
         Assert.Equal(owner, Assert.IsType<PushBranchPayload>(actions[0].Payload).BaseCommit.Value);
-        var body = Assert.IsType<OpenPullRequestPayload>(actions[1].Payload).Draft.Body;
+        var body = Assert.IsType<UpdatePullRequestPayload>(actions[1].Payload).Draft.Body;
         Assert.Contains("A fake-change.txt (+1 -0)", body, StringComparison.Ordinal);
         Assert.Contains("A owner.txt (+1 -0)", body, StringComparison.Ordinal);
         Assert.Contains("A pushed.txt (+1 -0)", body, StringComparison.Ordinal);
@@ -1604,7 +1603,7 @@ public sealed class TaskPipelineTests
 
         Assert.Equal(TaskState.Delivering, state);
         Assert.Equal("true", await fixture.Scalar<string>("select result->'verification'->>'passed' from runs where kind = 'fix'"));
-        var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
+        var body = Assert.IsType<UpdatePullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
         Assert.Contains("A owner-one.txt (+1 -0)", body, StringComparison.Ordinal);
     }
 
@@ -1639,7 +1638,7 @@ public sealed class TaskPipelineTests
         Assert.Equal(
             PipelineFixture.FixRunIdOf("continue-round", 1) + "," + second,
             await fixture.Scalar<string>("select string_agg(id, ',' order by id) from runs where kind = 'fix'"));
-        var body = Assert.IsType<OpenPullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
+        var body = Assert.IsType<UpdatePullRequestPayload>((await fixture.ActionsAsync())[1].Payload).Draft.Body;
         Assert.Contains($"| Fix rounds | 1 ({second}) |", body, StringComparison.Ordinal);
     }
 
@@ -1942,8 +1941,9 @@ public sealed class TaskPipelineTests
         public SecretNeedle? FindSecret(Workspace workspace, CommitId commit, IReadOnlyList<SecretNeedle> needles) =>
             inner.FindSecret(workspace, commit, needles);
 
-        public Task PushBranchAsync(Workspace workspace, CommitId commit, RemoteTarget target, bool fastForwardOnly, CancellationToken ct) =>
-            inner.PushBranchAsync(workspace, commit, target, fastForwardOnly, ct);
+        public Task PushBranchAsync(
+            Workspace workspace, CommitId commit, RemoteTarget target, PushMode mode, CancellationToken ct) =>
+            inner.PushBranchAsync(workspace, commit, target, mode, ct);
 
         public CommitId MergeBase(Workspace workspace, BranchName baseBranch) => inner.MergeBase(workspace, baseBranch);
 

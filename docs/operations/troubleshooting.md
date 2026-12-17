@@ -208,8 +208,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: found in review. `Network.Push` returned with no exception when the remote refused a ref, for example when
   `refs/heads/agent/<task-id>.lock` existed, so a failed push looked like a successful one.
-- Fix: `BranchPusher` collects the `OnPushStatusError` results and throws `PushRejectedException` naming the ref
-  and the message (`BranchPusher.Push`). Test `Rejected_push_throws`.
+- Fix: `BranchPusher` keeps the `OnPushStatusError` result and throws `PushRejectedException` naming the ref
+  and the message after the push (`BranchPusher.Push`). Test `Rejected_push_throws`.
 
 ### The test for the agent ref guard passes without the guard
 
@@ -233,7 +233,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 ### A push is rejected by the remote
 
 - Symptom: the `last_error` of the `push_branch` row in `outbox_actions` starts with `The remote rejected the push (`,
-  followed by each refused reference and the remote's message. The action is `failed` at once without a retry, the pull
+  followed by the refused reference and the remote's message. The action is `failed` at once without a retry, the pull
   request action of that attempt is `skipped` and the task is in `needs_human`.
 - Cause: the remote refused the ref and `BranchPusher` threw `PushRejectedException`, a `StateChangedException`, which
   the dispatcher does not retry. One cause is a `refs/heads/agent/<task id>.lock` file in the remote. The pull request
@@ -326,12 +326,12 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   - `The branch agent/<task> no longer holds the last pushed commit <sha>.`
   - `pull request #<n> was merged before CADE continued it` or `pull request #<n> was closed before CADE continued it`
   - `pull request #<n> was merged while CADE worked on it` or `... was closed while CADE worked on it`
-  - `outbox action push_branch failed: The remote refused a push of agent/<task> that is not a fast-forward.`
+  - `outbox action push_branch failed: agent/<task> is not a fast-forward of <sha>`
 - Cause: the first two are the refusals of the workspace. The branch was deleted, or somebody force pushed it so that it no
   longer holds the commit CADE pushed last (`tasks.pushed_sha`). CADE never falls back to a fresh start, because that would
   throw away the owner's commits, and it does not retry, because the same branch gives the same answer. The next two say the
   pull request finished before the run started or while it ran. The last one says the owner pushed to the branch while the
-  run was going, so a fast-forward push would have overwritten his commit.
+  run was going, so the push was not a fast-forward of the remote tip `<sha>`, and CADE refused it before it pushed.
 - Fix: look at the pull request and the branch on GitHub. For a pull request that is open, restore or fix the branch and
   write `/retry` on the issue, or run `cade retry`, which continues from the branch as it is then, with the request of the
   `/retry` when it has text and otherwise the request of the last `/fix`. A pull request that was closed without a merge

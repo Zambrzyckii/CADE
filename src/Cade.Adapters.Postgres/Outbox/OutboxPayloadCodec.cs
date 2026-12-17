@@ -21,11 +21,14 @@ internal static class OutboxPayloadCodec
     public static string Serialize(object payload) => payload switch
     {
         PushBranchPayload p => Write(new PushDto(
-            p.Repository.ToString(), p.Workspace.Value, p.Branch.Value, p.BaseCommit.Value, p.Commit.Value,
-            p.FastForwardOnly)),
-        OpenPullRequestPayload p => Write(new PullRequestDto(
-            p.Draft.Repository.ToString(), p.Draft.Head.Value, p.Draft.Base.Value, p.Draft.Title.Value, p.Draft.Body,
-            p.UpdateOnly, p.Number)),
+            Repository: p.Repository.ToString(),
+            Workspace: p.Workspace.Value,
+            Branch: p.Branch.Value,
+            BaseCommit: p.BaseCommit.Value,
+            Commit: p.Commit.Value,
+            FastForwardOnly: p.Mode == PushMode.FastForward)),
+        OpenPullRequestPayload p => Write(ToDto(p.Draft, updateOnly: false, number: null)),
+        UpdatePullRequestPayload p => Write(ToDto(p.Draft, updateOnly: true, number: p.Number)),
         AddLabelsPayload p => Write(new LabelsDto(p.Repository.ToString(), ToDto(p.Target), [.. p.Labels])),
         RemoveLabelsPayload p => Write(new LabelsDto(p.Repository.ToString(), ToDto(p.Target), [.. p.Labels])),
         PostCommentPayload p => Write(new CommentDto(p.Repository.ToString(), ToDto(p.Target), p.Body)),
@@ -55,15 +58,24 @@ internal static class OutboxPayloadCodec
             case OutboxActionType.PushBranch:
                 var push = Read<PushDto>(key: key, json: json);
                 return new PushBranchPayload(
-                    RepositoryId.Parse(push.Repository), WorkspaceLocation.Parse(push.Workspace), AgentBranch.Parse(push.Branch),
-                    CommitId.Parse(push.BaseCommit), CommitId.Parse(push.Commit),
-                    push.FastForwardOnly);
+                    Repository: RepositoryId.Parse(push.Repository),
+                    Workspace: WorkspaceLocation.Parse(push.Workspace),
+                    Branch: AgentBranch.Parse(push.Branch),
+                    BaseCommit: CommitId.Parse(push.BaseCommit),
+                    Commit: CommitId.Parse(push.Commit),
+                    Mode: push.FastForwardOnly ? PushMode.FastForward : PushMode.Force);
             case OutboxActionType.OpenPullRequest:
                 var pullRequest = Read<PullRequestDto>(key: key, json: json);
-                return new OpenPullRequestPayload(new PullRequestDraft(
+                var draft = new PullRequestDraft(
                     RepositoryId.Parse(pullRequest.Repository), AgentBranch.Parse(pullRequest.Head),
-                    BranchName.Parse(pullRequest.Base), TaskTitle.Parse(pullRequest.Title), pullRequest.Body),
-                    pullRequest.UpdateOnly, pullRequest.Number);
+                    BranchName.Parse(pullRequest.Base), TaskTitle.Parse(pullRequest.Title), pullRequest.Body);
+                return (pullRequest.UpdateOnly, pullRequest.Number) switch
+                {
+                    (false, _) => new OpenPullRequestPayload(draft),
+                    (true, { } number) => new UpdatePullRequestPayload(draft, number),
+                    _ => throw new StoredDataException(
+                        table: Table, key: key, reason: "its payload sets updateOnly but no number"),
+                };
             case OutboxActionType.AddLabels:
                 var labels = Read<LabelsDto>(key: key, json: json);
                 return new AddLabelsPayload(
@@ -95,6 +107,15 @@ internal static class OutboxPayloadCodec
 
         return labels;
     }
+
+    private static PullRequestDto ToDto(PullRequestDraft draft, bool updateOnly, int? number) => new(
+        Repository: draft.Repository.ToString(),
+        Head: draft.Head.Value,
+        Base: draft.Base.Value,
+        Title: draft.Title.Value,
+        Body: draft.Body,
+        UpdateOnly: updateOnly,
+        Number: number);
 
     private static TargetDto ToDto(IssueTarget target) => new(target.IssueNumber, target.PullRequestHead?.Value);
 

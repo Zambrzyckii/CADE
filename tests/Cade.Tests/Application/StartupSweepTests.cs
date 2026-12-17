@@ -57,8 +57,12 @@ public sealed class StartupSweepTests : IAsyncLifetime
         var push = new NewOutboxAction(
             OutboxActionType.PushBranch,
             new PushBranchPayload(
-                RepositoryId.Parse("test/sample"), WorkspaceLocation.Parse(Workspace(workspaceName)), AgentBranch.Parse("agent/sweep"),
-                CommitId.Parse("0123456789abcdef0123456789abcdef01234567"), CommitId.Parse("89abcdef0123456789abcdef0123456789abcdef")));
+                Repository: RepositoryId.Parse("test/sample"),
+                Workspace: WorkspaceLocation.Parse(Workspace(workspaceName)),
+                Branch: AgentBranch.Parse("agent/sweep"),
+                BaseCommit: CommitId.Parse("0123456789abcdef0123456789abcdef01234567"),
+                Commit: CommitId.Parse("89abcdef0123456789abcdef0123456789abcdef"),
+                Mode: PushMode.Force));
         var path = new[] { TaskState.Running, TaskState.Verifying, TaskState.Reviewing, TaskState.Gated, TaskState.Delivering };
         for (var i = 0; i < path.Length - 1; i++)
         {

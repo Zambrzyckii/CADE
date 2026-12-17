@@ -345,10 +345,10 @@ git directory. Otherwise it returns the content decoded as UTF-8.
 
 ### Push
 
-`LibGit2WorkspaceGit.PushBranchAsync(workspace, commit, target, fastForwardOnly, ct)` publishes the agent branch from the
+`LibGit2WorkspaceGit.PushBranchAsync(workspace, commit, target, mode, ct)` publishes the agent branch from the
 orchestrator's git directory. `RemoteTarget` holds a `RemoteUrl` and optional `RemoteCredentials`, a user name and a `Secret`. The
 `ToString` of the credentials shows the key name and never the value. `PushBranchHandler` gets the target from
-`IRepositoryHost.PushTarget` and the commit from the payload of the action. `BranchPusher.Push(owned, workspace, commit, target, fastForwardOnly, ct)`
+`IRepositoryHost.PushTarget` and the commit and the `PushMode` from the payload of the action. `BranchPusher.Push(owned, workspace, commit, target, mode, ct)`
 does the work.
 
 1. `OwnedGitDirectory.OpenBare(workspace)` opens the git directory only. The workspace folder does not have to exist,
@@ -357,19 +357,23 @@ does the work.
    `StateChangedException` and nothing leaves the host. The branch is an `AgentBranch`, so the type guarantees that
    it is `agent/` followed by a valid task id, and a refspec cannot be injected through it.
 3. The remote `origin` is set to the URL of the target on every push. An entry from an earlier push is removed first,
-   and the entry is removed again in a `finally` block. The URL therefore never comes from a config file. The refspec
-   `+refs/heads/<branch>:refs/heads/<branch>` is pushed with the leading `+`, so the push is forced. Forcing is safe
+   and the entry is removed again in a `finally` block. The URL therefore never comes from a config file. With
+   `PushMode.Force` the refspec `+refs/heads/<branch>:refs/heads/<branch>` is pushed with the leading `+`, so the push is forced. Forcing is safe
    because the branch belongs to the agent, and a rerun of a task replaces its earlier commit. The credentials handler
    returns the user name and the value of the password. Without credentials there is no handler, which is enough for a
-   local remote. With `fastForwardOnly` the refspec has no `+`, so the remote refuses to move the branch to a commit that
-   does not contain its current tip. A `NonFastForwardException` of LibGit2Sharp and a rejection reported through
-   `OnPushStatusError` whose message, with the branch name taken out, names a fast-forward become `PushRejectedException` with `The remote refused a push of
-   <branch> that is not a fast-forward.` Any other rejection, such as a protected branch or a hook, keeps the remote's own
-   message in `The remote rejected the push (<reference>: <message>).` Only a continued pull request pushes this way, because its branch holds the owner's commits and a
+   local remote. With `PushMode.FastForward` the refspec has no `+`. Before the push the pusher reads the tip of the
+   branch from the refs the remote advertises, without a fetch, so the git directory does not change. A remote without
+   the branch takes the push. A tip that the git directory does not hold, or that `CommitComparer.IsAncestor` does not find
+   in the history of `commit`, throws `PushRejectedException` with `<branch> is not a fast-forward of <tip>`, with the full
+   sha of the tip, and nothing is pushed. The git directory holds the whole history of `commit`, so a tip it does not hold
+   is not in that history. A tip that moves between the check and the push is still refused, because the refspec has no
+   `+`. Only a continued pull request pushes this way, because its branch holds the owner's commits and a
    forced push would delete the ones that arrived after the run started.
 4. libgit2 reports a ref the remote refused only through `PushOptions.OnPushStatusError`, and `Push` itself returns
-   normally. The pusher collects each reference with its message and throws `PushRejectedException` naming them
-   when any arrived.
+   normally. The pusher pushes one refspec, so at most one reference is refused. It keeps that reference with its message
+   and throws `PushRejectedException` with `The remote rejected the push (<reference>: <message>).` after the push, in
+   either mode. A `NonFastForwardException` of LibGit2Sharp becomes `PushRejectedException` with the same text, where the
+   reference is `refs/heads/<branch>` and the message is that of the exception.
 
 `PushBranchAsync` runs the synchronous push and returns a completed task. The push stops when the token is cancelled,
 see [Cancellation](#cancellation). Pushing the same commit twice from the same git directory succeeds and leaves the
@@ -478,12 +482,11 @@ Each pull request call builds a new Octokit `GitHubClient` with the `cade` produ
    names of `PullRequest.Labels`, the empty list when GitHub sends none. The merge observer calls it, see
    [Worker](worker.md#merge-observer).
 
-`PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequestPublisher.cs` decides which of the calls to make. It
-finds the open pull request first. It creates one only when there is none, and it updates the body only when the found
-body differs from the body of the draft. A rerun of a task therefore stays on the same pull request and shows the new
-body, because the force push already updated its branch. With the `UpdateOnly` flag of a continuation it never creates one.
-When it finds none, it throws `OutboxRefusedException` with `pull request #<n> is no longer open, CADE did not open a new one`,
-or with `the pull request is no longer open, CADE did not open a new one` when the payload carries no number.
+`PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequestPublisher.cs` decides which of the calls to make. Both
+`OpenAsync` and `UpdateAsync` find the open pull request first. `OpenAsync` creates one only when there is none, and both
+update the body only when the found body differs from the body of the draft. A rerun of a task therefore stays on the same pull request and shows the new
+body, because the force push already updated its branch. `UpdateAsync` serves a continuation and never creates one.
+When it finds none, it throws `StateChangedException` with `pull request #<n> is no longer open, CADE did not open a new one`.
 `OpenPullRequestHandler` calls the publisher, see [Outbox](outbox.md#handlers). The token is the owner's fine-grained token.
 
 `PushBranchHandler` calls `PushBranchAsync` for a push action of the outbox, with the workspace and the commit stored in
@@ -575,14 +578,19 @@ work of `GitWorkspaceStore.CreateAsync` and `CheckOutAsync`, so every LibGit2Sha
 | Any other LibGit2Sharp exception | passes unchanged |
 
 The adapter throws `StateChangedException` itself for the facts it checks. They are a branch that is not at the commit
-to push, a missing branch or no merge base in `MergeBase`, and the two refusals of a continued pull request.
+to push, a missing branch or no merge base in `MergeBase`, and the two refusals of a continued pull request. A
+`PushMode.FastForward` push that would not be a fast-forward throws `PushRejectedException`, a `StateChangedException`,
+before it pushes.
 `CreateWorkspaceStep` turns a `StateChangedException` from the workspace of a continued pull request into
 the run outcome `BranchMoved`. A push that the remote rejects stays a `PushRejectedException`.
 
 ## Cancellation
 
 The cancellation token reaches the three network transfers of git. `GitWorkspaceStore.CreateAsync` checks it
-before the mirror fetch and before the clone, and `BranchPusher.Push` checks it before it opens anything. During a transfer, `RepositoryMirror`, `WorkspaceCloner` and `BranchPusher` set `OnTransferProgress` on the
+before the mirror fetch and before the clone, and `BranchPusher.Push` checks it before it opens anything. `ListReferences`
+takes no token, so the ref listing of a `PushMode.FastForward` push cannot be aborted. The pusher checks the token again
+after the listing and the ancestry check, before the push. During a transfer, `RepositoryMirror`, `WorkspaceCloner` and
+`BranchPusher` set `OnTransferProgress` on the
 fetch options, and the pusher also sets `OnPushTransferProgress`. Each handler returns `false` once the token is
 cancelled, which tells libgit2 to abort the transfer. LibGit2Sharp reports that abort as `UserCancelledException`, and
 `GitCall.Run` turns it into `OperationCanceledException` when the token is cancelled, see
@@ -594,7 +602,7 @@ no token, since they are local and short.
 A cancel during the mirror fetch leaves the mirror as the fetch left it, and the next run fetches again. A cancel
 during the clone returns no workspace to the run. A cancel during the push leaves the `origin` entry of the git directory to the
 `finally` block of the pusher, and the remote may or may not have received the branch, so the action runs again later
-and forces the branch again.
+and pushes the branch again in its `PushMode`.
 
 ## Failure modes
 
@@ -616,7 +624,7 @@ and forces the branch again.
 | `PushBranchAsync` gets a commit that the branch of the git directory does not point at | it throws `StateChangedException` and pushes nothing, and the dispatcher fails the action at once |
 | A workspace location is not a direct child of `<DataRoot>/workspaces/` | `GitDirFor` and `ArchiveFor` throw `UntrustedWorkspaceException`, so a commit, scan, push, `DeleteGitDirectory` or archive never touches another folder |
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `PushBranchAsync` throws `PushRejectedException` naming the reference and the message |
-| A fast-forward push meets a remote branch that gained a commit after the workspace was made | `PushBranchAsync` throws `PushRejectedException` with `The remote refused a push of <branch> that is not a fast-forward.` and the remote branch is unchanged. A fast-forward push that the remote refuses for another reason keeps the remote's message. `PushBranchHandler` turns it into `OutboxRefusedException`, so the action fails at once and the task goes to `needs_human` |
+| A fast-forward push meets a remote branch that gained a commit after the workspace was made | `PushBranchAsync` throws `PushRejectedException` with `<branch> is not a fast-forward of <tip>` before it pushes, and the remote branch is unchanged. A fast-forward push that the remote refuses for another reason keeps the remote's message. `PushRejectedException` is a `StateChangedException`, so the dispatcher fails the action at once and the task goes to `needs_human` |
 | `/fix` runs on a pull request whose branch is gone from the mirror | `CreateAsync` throws `StateChangedException` `The branch <branch> does not exist on the remote.` and the task goes to `needs_human` with that text |
 | `/fix` runs on a branch that no longer holds the last pushed commit | `CreateAsync` throws `StateChangedException` `The branch <branch> no longer holds the last pushed commit <sha>.` and the task goes to `needs_human` with that text |
 | The agent branch and the base branch share no history | `MergeBase` throws `StateChangedException` and the attempt ends in `needs_human` with its message |
@@ -624,7 +632,7 @@ and forces the branch again.
 | GitHub refuses the token with 401 or 403 | the call throws `UnavailableException` |
 | GitHub answers 404, 410 or any 4xx other than 401, 403 and 429 to a command | the call throws `StateChangedException` whose message names the subject of the call, which is `<owner>/<name>#<number>` for one issue or pull request, `<owner>/<name>` for a list or a create and `the user of the token` for `TokenUserAsync` |
 | An open pull request with the head and the base already exists | `PullRequestPublisher` leaves it open and replaces its body when the body differs. No second pull request is created |
-| The pull request of a continuation was closed after the gate read `merge_state` | `PullRequestPublisher` finds no open pull request, throws `OutboxRefusedException` and creates nothing |
+| The pull request of a continuation was closed after the gate read `merge_state` | `PullRequestPublisher.UpdateAsync` finds no open pull request, throws `StateChangedException` and creates nothing |
 | A branch is not `agent/` followed by a task id | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push. The refspec of the push cannot carry a second ref |
 | The agent adds `url.<base>.insteadOf` to the workspace config | the push ignores it, because it goes through the git directory and sets the remote URL itself |
 | The token is cancelled during the mirror fetch or the clone | The transfer stops and an `OperationCanceledException` reaches `RunService`, which ends the run with `Cancelled`, see [Cancellation](#cancellation) |
@@ -706,9 +714,10 @@ the "everything else" category of [Testing](testing.md).
 | `Merge_base_of_unrelated_histories_is_refused` | `StateChangedException` with the two branch names |
 | `Ancestor_is_found_on_the_history_of_the_descendant` | a commit is an ancestor of itself and of its child, and not the other way round |
 | `Fast_forward_push_moves_the_branch` | a commit on top of the remote tip is pushed without `+` |
-| `Fast_forward_push_refuses_to_overwrite_a_newer_remote_commit` | the remote branch holds a commit the workspace does not have, the push throws `PushRejectedException` and the remote stays at that commit |
+| `Fast_forward_push_refuses_to_overwrite_a_newer_remote_commit` | the remote branch holds a commit the workspace does not have, the push throws `PushRejectedException` with `agent/t1 is not a fast-forward of <tip>` and the remote stays at that commit |
+| `Push_that_is_not_a_fast_forward_is_refused_before_the_push` | the remote tip is a commit of the git directory that is not in the history of the pushed commit, the push throws `PushRejectedException` with the text of the check, which the push itself never gives, the remote stays at its tip and does not hold the pushed commit |
 | `Fast_forward_push_keeps_the_remote_message_for_another_rejection` | a rejection that is no non-fast-forward gives `The remote rejected the push (...)` and not the fast-forward text |
-| `Force_push_still_replaces_the_branch` | without `fastForwardOnly` the same push replaces the remote branch |
+| `Force_push_still_replaces_the_branch` | with `PushMode.Force` the same push replaces the remote branch |
 | `Create_makes_an_orchestrator_git_directory_outside_the_workspace` | `<DataRoot>/gitdirs/<runId>.git` is a bare repository that holds the base commit |
 | `Retain_archives_the_workspace_and_removes_the_folder` | the tar is `<DataRoot>/kept/<runId>.tar`, holds `README.md` and `.git/HEAD`, and the folder is gone |
 | `Archive_stores_symlinks_without_following_them` | a link to `/etc/hostname` is a symbolic link entry |
@@ -792,8 +801,7 @@ The calls that create and update a pull request and the one that finds it with a
 | `First_publish_creates_the_pull_request` | with no open pull request the publisher creates one and returns number 1 |
 | `Second_publish_updates_the_body_instead_of_creating` | a second publish with another body creates nothing and replaces the body of the open pull request |
 | `Same_body_is_not_updated_again` | a second publish with the same body updates nothing |
-| `Update_only_without_an_open_pull_request_is_refused_and_creates_nothing` | an update-only publish with no open pull request throws `OutboxRefusedException` that names the number and creates nothing |
-| `Update_only_without_a_known_number_refuses_without_the_number` | the same refusal without a number names no number |
+| `Update_only_without_an_open_pull_request_is_refused_and_creates_nothing` | `UpdateAsync` with no open pull request throws `StateChangedException` that names the number and creates nothing |
 | `Update_only_with_an_open_pull_request_updates_the_body` | an update-only publish of an open pull request replaces the body |
 
 `PushBranchHandlerTests` in `tests/Cade.Tests/Application/` pushes through the real local adapter, see [Outbox](outbox.md#tests).

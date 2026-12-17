@@ -1,5 +1,6 @@
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.GitHub;
+using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Delivery;
@@ -57,8 +58,12 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     private static NewOutboxAction PushAction(string workspace = "/data/workspaces/sample") => new(
         OutboxActionType.PushBranch,
         new PushBranchPayload(
-            Repository, WorkspaceLocation.Parse(workspace), AgentBranch.Parse("agent/sample"),
-            CommitId.Parse(BaseSha), CommitId.Parse(HeadSha)));
+            Repository: Repository,
+            Workspace: WorkspaceLocation.Parse(workspace),
+            Branch: AgentBranch.Parse("agent/sample"),
+            BaseCommit: CommitId.Parse(BaseSha),
+            Commit: CommitId.Parse(HeadSha),
+            Mode: PushMode.Force));
 
     private static NewOutboxAction PullRequestAction() => new(
         OutboxActionType.OpenPullRequest,
@@ -67,10 +72,9 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
 
     private static NewOutboxAction UpdateOnlyPullRequestAction() => new(
         OutboxActionType.OpenPullRequest,
-        new OpenPullRequestPayload(
+        new UpdatePullRequestPayload(
             new PullRequestDraft(
                 Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"), "body"),
-            true,
             7));
 
     private static FakeHandler Succeeding(OutboxActionType type, OutboxResult? result = null) =>
@@ -440,6 +444,46 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         Assert.Equal("skipped", await ActionStatus(2));
         Assert.Equal("needs_human", await TaskStatus());
         Assert.Contains(_logger.Messages, message => message.Contains(" refused: ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Rejected_forced_push_fails_without_retry()
+    {
+        using var source = TempRepo.Create();
+        using var remote = TempRepo.Create(bare: true);
+        using var data = new TempDir();
+        var git = new LibGit2WorkspaceGit(TestStorage.Under(data.Path));
+        var workspace = TestStorage.CreateWorkspace(data.Path, source.Path);
+        File.WriteAllText(Path.Combine(workspace.Location.Value, "a.txt"), "changed");
+        var author = new CommitAuthor(Name: "Owner", Email: "owner@example.invalid");
+        var commit = git.CommitChanges(workspace, TaskTitle.Parse("Add a file"), author, DateTimeOffset.UnixEpoch)
+            ?? throw new InvalidOperationException("Nothing was committed.");
+        var lockFile = Path.Combine(remote.Path, "refs", "heads", "agent", "t1.lock");
+        Directory.CreateDirectory(Path.GetDirectoryName(lockFile)!);
+        File.WriteAllText(lockFile, "");
+        var forcedPush = new NewOutboxAction(
+            OutboxActionType.PushBranch,
+            new PushBranchPayload(
+                Repository: Repository,
+                Workspace: workspace.Location,
+                Branch: workspace.Branch,
+                BaseCommit: workspace.BaseCommit,
+                Commit: commit,
+                Mode: PushMode.Force));
+        await DeliveringTaskAsync(forcedPush, PullRequestAction());
+        var push = new PushBranchHandler(git, new FakeRepositoryHost(remote.Path));
+
+        var ran = await DispatcherWith(push).DispatchOnceAsync(Ct);
+
+        Assert.True(ran);
+        Assert.Equal("failed", await ActionStatus(1));
+        Assert.Equal(1, await Scalar<int>("select attempts from outbox_actions where seq = 1"));
+        Assert.StartsWith(
+            "The remote rejected the push (", await Scalar<string>("select last_error from outbox_actions where seq = 1"));
+        Assert.Equal("skipped", await ActionStatus(2));
+        Assert.Equal("needs_human", await TaskStatus());
+        using var remoteRepo = new LibGit2Sharp.Repository(remote.Path);
+        Assert.Null(remoteRepo.Refs["refs/heads/agent/t1"]);
     }
 
     [Theory]

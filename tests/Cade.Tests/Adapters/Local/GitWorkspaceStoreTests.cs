@@ -6,6 +6,7 @@ using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Local.Workspaces;
 using Cade.Application.Delivery;
+using Cade.Application.Outbox;
 using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
@@ -482,7 +483,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         var next = CommitFile(continued, "b.txt", "two");
 
         await new LibGit2WorkspaceGit(_layout).PushBranchAsync(
-            continued, next, new RemoteTarget(RemoteUrl.Parse(remote.Path), null), false, CancellationToken.None);
+            continued, next, new RemoteTarget(RemoteUrl.Parse(remote.Path), null), PushMode.Force, CancellationToken.None);
 
         using var repo = new Repository(remote.Path);
         Assert.Equal(next.Value, repo.Refs["refs/heads/agent/t1"].TargetIdentifier);

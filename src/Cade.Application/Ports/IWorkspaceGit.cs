@@ -1,4 +1,5 @@
 using Cade.Application.Delivery;
+using Cade.Application.Outbox;
 using Cade.Application.Verification.Changes;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
@@ -14,9 +15,9 @@ public interface IWorkspaceGit
     SecretNeedle? FindSecret(Workspace workspace, CommitId commit, IReadOnlyList<SecretNeedle> needles);
 
     // StateChangedException unless the agent branch in the orchestrator's git directory is at commit. Pushes from that
-    // git directory, never from the workspace. With fastForwardOnly the push never moves the remote branch to a commit
-    // that does not contain the remote's current one, and a refusal is a PushRejectedException.
-    Task PushBranchAsync(Workspace workspace, CommitId commit, RemoteTarget target, bool fastForwardOnly, CancellationToken ct);
+    // git directory, never from the workspace. With PushMode.FastForward the push never moves the remote branch to a commit
+    // that does not contain the remote's current one. Every refusal, in either mode, is a PushRejectedException.
+    Task PushBranchAsync(Workspace workspace, CommitId commit, RemoteTarget target, PushMode mode, CancellationToken ct);
 
     // The merge base of the agent branch and refs/heads/<baseBranch> in the orchestrator git directory of workspace.
     // StateChangedException "The branch <branch> has no merge base with <base>." when none exists, and when either

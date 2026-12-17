@@ -1,6 +1,7 @@
 using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Application.Delivery;
+using Cade.Application.Outbox;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
@@ -77,7 +78,7 @@ public sealed class WorkspaceGitTrustTests : IDisposable
             "token",
             _git.FindSecret(_workspace, commit, [new SecretNeedle("token", "test-claude-token")])?.Label);
         await _git.PushBranchAsync(
-            _workspace, commit, new RemoteTarget(RemoteUrl.Parse(_remote.Path), null), false, CancellationToken.None);
+            _workspace, commit, new RemoteTarget(RemoteUrl.Parse(_remote.Path), null), PushMode.Force, CancellationToken.None);
 
         using var remote = new Repository(_remote.Path);
         Assert.Equal(commit.Value, remote.Refs["refs/heads/agent/t1"].TargetIdentifier);

@@ -27,6 +27,7 @@ public static class DeliveryActions
         var body = PullRequestBody.Build(
             spec, attempt.Task.Issue, attempt.Changes, record.Identity with { BaseCommit = attempt.BaseCommit }, record.Provenance, agent,
             [.. LadderNotes.For(attempt), .. attempt.Notes]);
+        var draft = new PullRequestDraft(repository, workspace.Branch, attempt.Task.BaseBranch, spec.Title, body);
         var pullRequest = IssueTarget.PullRequestFor(workspace.Branch);
         var (decided, other) = gate.IsRoutine ? (AgentLabels.Routine, AgentLabels.NeedsDecision) : (AgentLabels.NeedsDecision, AgentLabels.Routine);
         return
@@ -34,13 +35,15 @@ public static class DeliveryActions
             new NewOutboxAction(
                 OutboxActionType.PushBranch,
                 new PushBranchPayload(
-                    repository, workspace.Location, workspace.Branch, workspace.BaseCommit, commit, continued is not null)),
+                    Repository: repository,
+                    Workspace: workspace.Location,
+                    Branch: workspace.Branch,
+                    BaseCommit: workspace.BaseCommit,
+                    Commit: commit,
+                    Mode: continued is null ? PushMode.Force : PushMode.FastForward)),
             new NewOutboxAction(
                 OutboxActionType.OpenPullRequest,
-                new OpenPullRequestPayload(
-                    new PullRequestDraft(repository, workspace.Branch, attempt.Task.BaseBranch, spec.Title, body),
-                    continued is not null,
-                    continued?.Number)),
+                continued is null ? new OpenPullRequestPayload(draft) : new UpdatePullRequestPayload(draft, continued.Number)),
             new NewOutboxAction(
                 OutboxActionType.AddLabels, new AddLabelsPayload(repository, pullRequest, [decided, AgentLabels.AwaitingOwner]), GatePurpose),
             new NewOutboxAction(OutboxActionType.RemoveLabels, new RemoveLabelsPayload(repository, pullRequest, [other]), GatePurpose),

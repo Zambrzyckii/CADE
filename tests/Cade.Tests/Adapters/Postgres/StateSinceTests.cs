@@ -43,8 +43,12 @@ public sealed class StateSinceTests : IAsyncLifetime
     private static NewOutboxAction PushAction() => new(
         OutboxActionType.PushBranch,
         new PushBranchPayload(
-            Repository, WorkspaceLocation.Parse("/data/workspaces/sample"), AgentBranch.Parse("agent/sample"),
-            CommitId.Parse(BaseSha), CommitId.Parse(HeadSha)));
+            Repository: Repository,
+            Workspace: WorkspaceLocation.Parse("/data/workspaces/sample"),
+            Branch: AgentBranch.Parse("agent/sample"),
+            BaseCommit: CommitId.Parse(BaseSha),
+            Commit: CommitId.Parse(HeadSha),
+            Mode: PushMode.Force));
 
     private async Task<long> QueuedAsync(string slug, params string[] dependsOn)
     {

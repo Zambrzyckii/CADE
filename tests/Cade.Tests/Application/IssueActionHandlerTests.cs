@@ -3,6 +3,7 @@ using Cade.Adapters.GitHub;
 using Cade.Application.Delivery;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
+using Cade.Domain.Errors;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
@@ -106,12 +107,11 @@ public sealed class IssueActionHandlerTests
     }
 
     [Fact]
-    public async Task Missing_pull_request_is_retried()
+    public async Task Gone_pull_request_target_fails_without_retry()
     {
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        var exception = await Assert.ThrowsAsync<StateChangedException>(
             () => _comments.ExecuteAsync(Comment(IssueTarget.PullRequestFor(AgentBranch.Parse("agent/none")), "Hello"), Secrets, Ct));
 
-        Assert.IsNotType<OutboxRefusedException>(exception);
         Assert.Equal("No open pull request has the head agent/none.", exception.Message);
     }
 

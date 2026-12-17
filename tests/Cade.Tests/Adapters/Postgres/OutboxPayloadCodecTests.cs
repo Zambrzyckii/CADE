@@ -22,7 +22,12 @@ public sealed class OutboxPayloadCodecTests
     public void Push_payload_round_trips()
     {
         var payload = new PushBranchPayload(
-            Repository, WorkspaceLocation.Parse("/data/workspaces/t1"), Branch, CommitId.Parse(BaseSha), CommitId.Parse(HeadSha));
+            Repository: Repository,
+            Workspace: WorkspaceLocation.Parse("/data/workspaces/t1"),
+            Branch: Branch,
+            BaseCommit: CommitId.Parse(BaseSha),
+            Commit: CommitId.Parse(HeadSha),
+            Mode: PushMode.Force);
 
         var json = OutboxPayloadCodec.Serialize(payload);
 
@@ -50,7 +55,7 @@ public sealed class OutboxPayloadCodecTests
     {
         var draft = new PullRequestDraft(
             Repository, Branch, BranchName.Parse("main"), TaskTitle.Parse("Fix the login page"), "body");
-        var payload = new OpenPullRequestPayload(draft, true, 7);
+        var payload = new UpdatePullRequestPayload(draft, 7);
 
         var json = OutboxPayloadCodec.Serialize(payload);
 
@@ -64,11 +69,27 @@ public sealed class OutboxPayloadCodecTests
         var json = "{\"repository\":\"acme/widgets\",\"head\":\"agent/fix-login-page\",\"base\":\"main\","
             + "\"title\":\"Fix the login page\",\"body\":\"body\"}";
 
-        var read = Assert.IsType<OpenPullRequestPayload>(
+        Assert.IsType<OpenPullRequestPayload>(
             OutboxPayloadCodec.Deserialize(Key, OutboxActionType.OpenPullRequest, json));
+    }
 
-        Assert.False(read.UpdateOnly);
-        Assert.Null(read.Number);
+    [Fact]
+    public void Both_pull_request_payloads_round_trip()
+    {
+        var draft = new PullRequestDraft(
+            Repository, Branch, BranchName.Parse("main"), TaskTitle.Parse("Fix the login page"), "body");
+        const string fields = "{\"repository\":\"acme/widgets\",\"head\":\"agent/fix-login-page\",\"base\":\"main\","
+            + "\"title\":\"Fix the login page\",\"body\":\"body\"";
+        var open = new OpenPullRequestPayload(draft);
+        var update = new UpdatePullRequestPayload(draft, 7);
+
+        var openJson = OutboxPayloadCodec.Serialize(open);
+        var updateJson = OutboxPayloadCodec.Serialize(update);
+
+        Assert.Equal(fields + ",\"updateOnly\":false,\"number\":null}", openJson);
+        Assert.Equal(fields + ",\"updateOnly\":true,\"number\":7}", updateJson);
+        Assert.Equal(open, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.OpenPullRequest, openJson));
+        Assert.Equal(update, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.OpenPullRequest, updateJson));
     }
 
     [Fact]
@@ -103,19 +124,37 @@ public sealed class OutboxPayloadCodecTests
 
         var read = Assert.IsType<PushBranchPayload>(OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PushBranch, json));
 
-        Assert.False(read.FastForwardOnly);
+        Assert.Equal(PushMode.Force, read.Mode);
     }
 
     [Fact]
     public void Fast_forward_push_payload_round_trips()
     {
         var payload = new PushBranchPayload(
-            Repository, WorkspaceLocation.Parse("/data/workspaces/t1"), Branch, CommitId.Parse(BaseSha), CommitId.Parse(HeadSha), true);
+            Repository: Repository,
+            Workspace: WorkspaceLocation.Parse("/data/workspaces/t1"),
+            Branch: Branch,
+            BaseCommit: CommitId.Parse(BaseSha),
+            Commit: CommitId.Parse(HeadSha),
+            Mode: PushMode.FastForward);
 
         var json = OutboxPayloadCodec.Serialize(payload);
 
         Assert.Contains("\"fastForwardOnly\":true", json);
         Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PushBranch, json));
+    }
+
+    [Theory]
+    [InlineData("true", PushMode.FastForward)]
+    [InlineData("false", PushMode.Force)]
+    public void Stored_fast_forward_flag_reads_as_the_mode(string fastForwardOnly, PushMode mode)
+    {
+        var json = "{\"repository\":\"acme/widgets\",\"workspace\":\"/w\",\"branch\":\"agent/fix-login-page\","
+            + "\"baseCommit\":\"" + BaseSha + "\",\"commit\":\"" + HeadSha + "\",\"fastForwardOnly\":" + fastForwardOnly + "}";
+
+        var read = Assert.IsType<PushBranchPayload>(OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PushBranch, json));
+
+        Assert.Equal(mode, read.Mode);
     }
 
     [Fact]
@@ -136,7 +175,12 @@ public sealed class OutboxPayloadCodecTests
     public void Tampered_branch_is_rejected_on_read()
     {
         var json = OutboxPayloadCodec.Serialize(new PushBranchPayload(
-            Repository, WorkspaceLocation.Parse("/data/workspaces/t1"), Branch, CommitId.Parse(BaseSha), CommitId.Parse(HeadSha)));
+            Repository: Repository,
+            Workspace: WorkspaceLocation.Parse("/data/workspaces/t1"),
+            Branch: Branch,
+            BaseCommit: CommitId.Parse(BaseSha),
+            Commit: CommitId.Parse(HeadSha),
+            Mode: PushMode.Force));
         var tampered = json.Replace("agent/fix-login-page", "main", StringComparison.Ordinal);
 
         var error = Assert.Throws<StoredDataException>(

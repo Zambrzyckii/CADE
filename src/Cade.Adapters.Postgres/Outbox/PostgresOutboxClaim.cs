@@ -15,8 +15,8 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
     {
         PullRequestRef? pullRequest = (action.Payload, result) switch
         {
-            (OpenPullRequestPayload, OutboxResult.PullRequestOpened opened) => opened.PullRequest,
-            (OpenPullRequestPayload, _) =>
+            (OpenPullRequestPayload or UpdatePullRequestPayload, OutboxResult.PullRequestOpened opened) => opened.PullRequest,
+            (OpenPullRequestPayload or UpdatePullRequestPayload, _) =>
                 throw new InvalidOperationException("An open_pull_request action must return the pull request."),
             _ => null,
         };
@@ -54,7 +54,7 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
                 cancellationToken: ct));
         }
 
-        if (pullRequest is not null && action.Payload is not OpenPullRequestPayload { UpdateOnly: true })
+        if (pullRequest is not null && action.Payload is OpenPullRequestPayload)
         {
             await connection.ExecuteAsync(new CommandDefinition(
                 """

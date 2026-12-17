@@ -1,6 +1,6 @@
 using Cade.Adapters.GitHub;
 using Cade.Application.Delivery;
-using Cade.Application.Outbox;
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
@@ -29,7 +29,7 @@ public sealed class PullRequestPublisherTests
     [Fact]
     public async Task First_publish_creates_the_pull_request()
     {
-        var reference = await _publisher.PublishAsync(Draft("first"), Secrets, Ct);
+        var reference = await _publisher.OpenAsync(Draft("first"), Secrets, Ct);
 
         Assert.Equal(new PullRequestRef(1, new Uri("https://example.invalid/pr/1")), reference);
         Assert.Single(_host.Created);
@@ -38,10 +38,10 @@ public sealed class PullRequestPublisherTests
     [Fact]
     public async Task Second_publish_updates_the_body_instead_of_creating()
     {
-        var first = await _publisher.PublishAsync(Draft("first"), Secrets, Ct);
+        var first = await _publisher.OpenAsync(Draft("first"), Secrets, Ct);
         var other = Draft("second");
 
-        var second = await _publisher.PublishAsync(other, Secrets, Ct);
+        var second = await _publisher.OpenAsync(other, Secrets, Ct);
 
         Assert.Equal(first, second);
         Assert.Single(_host.Created);
@@ -52,9 +52,9 @@ public sealed class PullRequestPublisherTests
     [Fact]
     public async Task Same_body_is_not_updated_again()
     {
-        await _publisher.PublishAsync(Draft("first"), Secrets, Ct);
+        await _publisher.OpenAsync(Draft("first"), Secrets, Ct);
 
-        await _publisher.PublishAsync(Draft("first"), Secrets, Ct);
+        await _publisher.OpenAsync(Draft("first"), Secrets, Ct);
 
         Assert.Single(_host.Created);
         Assert.Empty(_host.Updated);
@@ -63,30 +63,20 @@ public sealed class PullRequestPublisherTests
     [Fact]
     public async Task Update_only_without_an_open_pull_request_is_refused_and_creates_nothing()
     {
-        var refused = await Assert.ThrowsAsync<OutboxRefusedException>(
-            () => _publisher.PublishAsync(Draft("first"), Secrets, true, 7, Ct));
+        var refused = await Assert.ThrowsAsync<StateChangedException>(
+            () => _publisher.UpdateAsync(Draft("first"), 7, Secrets, Ct));
 
         Assert.Equal("pull request #7 is no longer open, CADE did not open a new one", refused.Message);
         Assert.Empty(_host.Created);
     }
 
     [Fact]
-    public async Task Update_only_without_a_known_number_refuses_without_the_number()
-    {
-        var refused = await Assert.ThrowsAsync<OutboxRefusedException>(
-            () => _publisher.PublishAsync(Draft("first"), Secrets, true, null, Ct));
-
-        Assert.Equal("the pull request is no longer open, CADE did not open a new one", refused.Message);
-        Assert.Empty(_host.Created);
-    }
-
-    [Fact]
     public async Task Update_only_with_an_open_pull_request_updates_the_body()
     {
-        var first = await _publisher.PublishAsync(Draft("first"), Secrets, Ct);
+        var first = await _publisher.OpenAsync(Draft("first"), Secrets, Ct);
         var other = Draft("second");
 
-        var second = await _publisher.PublishAsync(other, Secrets, true, first.Number, Ct);
+        var second = await _publisher.UpdateAsync(other, first.Number, Secrets, Ct);
 
         Assert.Equal(first, second);
         Assert.Single(_host.Created);
