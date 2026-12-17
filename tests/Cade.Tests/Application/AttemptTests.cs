@@ -2,6 +2,7 @@ using Cade.Application.Queue;
 using Cade.Application.Tasks;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
+using Cade.Domain.Tasks;
 using Cade.Tests.Support;
 
 namespace Cade.Tests.Application;
@@ -9,8 +10,8 @@ namespace Cade.Tests.Application;
 public sealed class AttemptTests
 {
     private static Attempt NewAttempt() => new(new Claim(
-        new QueuedTask(1, SampleRun.Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main")),
-        new Lease(1, 1, "w1")));
+        new QueuedTask(new TaskKey(1), SampleRun.Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main")),
+        new Lease(new TaskKey(1), 1, "w1")));
 
     [Fact]
     public void Required_implement_run_names_the_missing_fact()

@@ -3,6 +3,7 @@ using Cade.Application.Verification;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
+using Cade.Domain.Tasks;
 
 namespace Cade.Application.Ports;
 
@@ -21,5 +22,5 @@ public interface IRunEvidenceStore
     // The runs of the task's attempt by start time, and the latest verification report, verdict and question that any of
     // them holds. A task or an attempt without runs gives empty evidence. A stored run id, verification report or verdict
     // that cannot be read throws StoredDataException with the table runs and the run id of the row.
-    Task<AttemptEvidence> ReadAttemptAsync(long taskId, int attempt, CancellationToken ct);
+    Task<AttemptEvidence> ReadAttemptAsync(TaskKey task, int attempt, CancellationToken ct);
 }

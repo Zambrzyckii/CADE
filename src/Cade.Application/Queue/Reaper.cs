@@ -10,7 +10,7 @@ public sealed class Reaper(ITaskQueue queue, ILogger<Reaper> logger)
         var reaped = await queue.ReapAsync(ct);
         foreach (var task in reaped)
         {
-            Log.TaskReaped(logger, task.TaskId, task.State);
+            Log.TaskReaped(logger, task.Key, task.State);
         }
 
         return reaped.Count;

@@ -59,7 +59,7 @@ public sealed class StateSinceTests : IAsyncLifetime
             new NewTask(
                 TaskSource.File, slug, TaskSpec.Parse(TaskId.Parse(slug), markdown, slug), Repository, BranchName.Parse("main"), 0),
             Ct);
-        return enqueued.TaskId;
+        return enqueued.Key.Value;
     }
 
     private async Task<Claim> ClaimedAsync(string slug = "sample")
@@ -230,11 +230,11 @@ public sealed class StateSinceTests : IAsyncLifetime
         await MakeStale();
 
         await _queue.RecordPullRequestStateAsync(
-            dependency, new PullRequestSnapshot(PullRequestState.Closed, CommitId.Parse(BaseSha), null), [], Ct);
+            new TaskKey(dependency), new PullRequestSnapshot(PullRequestState.Closed, CommitId.Parse(BaseSha), null), [], Ct);
         var parked = await _queue.ParkBlockedTasksAsync(Ct);
 
         var blocked = Assert.Single(parked);
-        Assert.Equal("task-b", blocked.Task.Value);
+        Assert.Equal("task-b", blocked.Id.Value);
         Assert.Equal("task-a", blocked.Dependency.Value);
         await AssertFresh("task-b");
         Assert.True(await SecondsInState("task-a") > 3000);

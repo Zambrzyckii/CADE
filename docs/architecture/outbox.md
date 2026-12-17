@@ -82,26 +82,26 @@ hand to carry `agent` is failed at the claim like any unreadable payload, and th
 ### Actions of an issue
 
 An outbox action belongs to exactly one owner, a task or an `issues` row, so CADE can write to an issue before a task
-exists. `OutboxAction` has `long? TaskId`, `int? Attempt` and `long? IssueId`. The table enforces the one owner, see
+exists. `OutboxAction` has `TaskKey? TaskKey`, `int? Attempt` and `IssueKey? IssueKey`. The table enforces the one owner, see
 [Database](database.md#outbox_actions).
 
 | Method of `IOutboxStore` | What it writes |
 |---|---|
-| `EnqueueForIssueAsync(issueId, actions, ct)` | locks the `issues` row with `select ... for update`, then inserts each action with the next `seq` after the highest of that issue. The key is `OutboxKeys.ForIssue(issueId, type, purpose)`, and `on conflict (idempotency_key) do nothing` makes a repeated write a no-op |
-| `EnqueueForTaskAsync(taskId, attempt, expected, actions, ct)` | the same for a task, outside a lease. It locks the `tasks` row, inserts nothing unless the task is in `expected` at `attempt`, and uses `OutboxKeys.For` |
+| `EnqueueForIssueAsync(issue, actions, ct)` | locks the `issues` row of the `IssueKey` `issue` with `select ... for update`, then inserts each action with the next `seq` after the highest of that issue. The key is `OutboxKeys.ForIssue(issue, type, purpose)`, and `on conflict (idempotency_key) do nothing` makes a repeated write a no-op |
+| `EnqueueForTaskAsync(task, attempt, expected, actions, ct)` | the same for a task, outside a lease. It locks the `tasks` row of the `TaskKey` `task`, inserts nothing unless the task is in `expected` at `attempt`, and uses `OutboxKeys.For` |
 
 The issue poller calls `EnqueueForIssueAsync` for the comments and labels that belong to an issue without a task, see
 [Intake](intake.md). It calls `EnqueueForTaskAsync` for the failure report and the label repair of an issue task, see
 [Intake](intake.md#failure-reports), and the merge observer calls it for the label repair of a pull request, see
 [Worker](worker.md#merge-observer). The first returns how many rows it inserted. The second returns an `OutboxWriteResult`,
 `Written` with how many rows it inserted, or `TaskMovedOn` with the current state when the task has moved on, which both
-callers log at Debug as `OutboxWriteSkipped`. A task id with no row is a bug of the caller and throws
+callers log at Debug as `OutboxWriteSkipped`. A `TaskKey` with no row is a bug of the caller and throws
 `InvalidOperationException`. The lock serializes writers,
 so two writers for one task never take the same `seq`. A write outside a lease has no lease to order it, so the
 row lock does that work. Each action is a `PurposedOutboxAction`, so its purpose cannot be missing, and an invalid one throws `ArgumentException` before any
 row is written.
 
-`OutboxKeys.ForIssue` builds `issue/<issue id>/<key name>/<purpose>`, for example `issue/7/post_comment/no-project`. The
+`OutboxKeys.ForIssue` builds `issue/<issue key>/<key name>/<purpose>` from an `IssueKey`, for example `issue/7/post_comment/no-project`. The
 purpose is required and follows the rule of `TaskId`.
 
 The claim treats an issue like a task. Its `not exists` clause is `(b.task_id = a.task_id or b.issue_id = a.issue_id)`, so
@@ -110,7 +110,7 @@ one. A failed action of an issue is marked `failed` and nothing else changes. It
 
 ### Idempotency keys
 
-`OutboxKeys.For(taskId, attempt, type, purpose)` builds `task/<task key>/attempt/<attempt>/<key name>`, and adds
+`OutboxKeys.For(task, attempt, type, purpose)` builds `task/<task key>/attempt/<attempt>/<key name>` from a `TaskKey`, and adds
 `/<purpose>` when a purpose is given. The purpose follows the rule of `TaskId`, lowercase words joined by `-`, and
 anything else throws `ArgumentException`. The task key is the number of the task row and not the slug.
 

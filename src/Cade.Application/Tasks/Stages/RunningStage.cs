@@ -90,7 +90,7 @@ public sealed class RunningStage(
             return new StageResult.Transition(TaskState.NeedsHuman, $"agent asked a question: {FirstLine(question)}");
         }
 
-        var (repository, target) = (attempt.Task.Repository, IssueTarget.Issue(number));
+        var (repository, target) = (attempt.Task.Repository, IssueTarget.Issue(number.Value));
         return new StageResult.Transition(
             TaskState.AwaitingAnswer,
             "agent asked a question",

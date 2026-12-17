@@ -85,7 +85,7 @@ public sealed class GitHubRepositoryHostTests
             """);
         var host = new GitHubRepositoryHost(Options.Create(new GitHubOptions { ApiBaseUrl = server.BaseAddress.ToString() }));
 
-        var result = await host.PullRequestSnapshotAsync(Repository, 7, Secrets, ct);
+        var result = await host.PullRequestSnapshotAsync(Repository, new PullRequestNumber(7), Secrets, ct);
 
         Assert.Equal("/repos/test/sample/pulls/7", Assert.Single(server.Requests).Path);
         return result;

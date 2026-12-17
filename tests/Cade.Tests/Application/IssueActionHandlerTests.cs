@@ -7,6 +7,7 @@ using Cade.Domain.Errors;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
+using Cade.Domain.Tasks;
 using Cade.Tests.Support;
 
 namespace Cade.Tests.Application;
@@ -36,14 +37,15 @@ public sealed class IssueActionHandlerTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static OutboxAction Comment(IssueTarget target, string body, string key = Key) => new(
-        1, 1, 1, 1, OutboxActionType.PostComment, key, new PostCommentPayload(Repository, target, body), 0, 5, null);
+        Id: 1, TaskKey: new TaskKey(1), Attempt: 1, Seq: 1, Type: OutboxActionType.PostComment, IdempotencyKey: key,
+        Payload: new PostCommentPayload(Repository, target, body), Tries: 0, MaxTries: 5, IssueKey: null);
 
     private static OutboxAction Labels(OutboxActionType type, IssueTarget target, params string[] labels) => new(
-        1, 1, 1, 1, type, $"task/1/attempt/1/{type.KeyName}",
-        type == OutboxActionType.AddLabels
+        Id: 1, TaskKey: new TaskKey(1), Attempt: 1, Seq: 1, Type: type, IdempotencyKey: $"task/1/attempt/1/{type.KeyName}",
+        Payload: type == OutboxActionType.AddLabels
             ? new AddLabelsPayload(Repository, target, labels)
             : new RemoveLabelsPayload(Repository, target, labels),
-        0, 5, null);
+        Tries: 0, MaxTries: 5, IssueKey: null);
 
     [Fact]
     public async Task Comment_carries_the_key_marker()

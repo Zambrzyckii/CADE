@@ -17,7 +17,7 @@ public abstract record AttemptStart
 
         return known switch
         {
-            PullRequestState.Open => new ContinuePullRequest(pullRequest, lastPushed, request ?? ""),
+            PullRequestState.Open => new ContinuePullRequest(new PullRequestNumber(pullRequest), lastPushed, request ?? ""),
             PullRequestState.Merged => new Refused($"pull request #{pullRequest} was merged before CADE continued it"),
             PullRequestState.Closed when !retriedAfterFinish =>
                 new Refused($"pull request #{pullRequest} was closed before CADE continued it"),
@@ -28,7 +28,7 @@ public abstract record AttemptStart
 
     public sealed record Fresh : AttemptStart;
 
-    public sealed record ContinuePullRequest(int Number, CommitId LastPushed, string Request) : AttemptStart;
+    public sealed record ContinuePullRequest(PullRequestNumber Number, CommitId LastPushed, string Request) : AttemptStart;
 
     public sealed record Refused(string Reason) : AttemptStart;
 }

@@ -29,7 +29,7 @@ public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecr
         var task = attempt.Task;
 
         if (attempt.Start is AttemptStart.ContinuePullRequest continued
-            && await queue.MergeStateOfAsync(task.Id, ct) is { } current and not PullRequestState.Open)
+            && await queue.MergeStateOfAsync(task.Key, ct) is { } current and not PullRequestState.Open)
         {
             var finished = current == PullRequestState.Merged ? "merged" : "closed";
             return new StageResult.Transition(
@@ -76,7 +76,7 @@ public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecr
             return new StageResult.Transition(TaskState.NeedsHuman, "the change touches workflow files, CADE never pushes them");
         }
 
-        var target = IssueTarget.Issue(number);
+        var target = IssueTarget.Issue(number.Value);
         var comment = HoldComment(gate.HeldWorkflows);
         return new StageResult.Transition(
             TaskState.AwaitingDecision,

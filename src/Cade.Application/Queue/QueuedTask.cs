@@ -3,9 +3,9 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Queue;
 
-public sealed record QueuedTask(long Id, TaskSpec Spec, RepositoryId Repository, BranchName BaseBranch)
+public sealed record QueuedTask(TaskKey Key, TaskSpec Spec, RepositoryId Repository, BranchName BaseBranch)
 {
-    public int? Issue { get; init; }
+    public IssueNumber? Issue { get; init; }
 
     public IReadOnlyList<string> Labels { get; init; } = [];
 

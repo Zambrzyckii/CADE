@@ -51,7 +51,7 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
     public Task<IReadOnlyList<OpenDelivery>> OpenDeliveriesAsync(CancellationToken ct) => throw new NotSupportedException();
 
     public Task RecordPullRequestStateAsync(
-        long taskId, PullRequestSnapshot state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
+        TaskKey task, PullRequestSnapshot state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
         throw new NotSupportedException();
 
     public Task<IReadOnlyList<BlockedTask>> ParkBlockedTasksAsync(CancellationToken ct) => throw new NotSupportedException();
@@ -59,13 +59,14 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
     public Task<IReadOnlyList<IssueTask>> IssueTasksAsync(RepositoryId repository, CancellationToken ct) =>
         throw new NotSupportedException();
 
-    public Task<long> RecordIssueAsync(RepositoryId repository, int number, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IssueKey> RecordIssueAsync(RepositoryId repository, IssueNumber number, CancellationToken ct) =>
+        throw new NotSupportedException();
 
-    public Task<TransitionResult> CloseAsync(long taskId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<TransitionResult> CloseAsync(TaskKey task, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<TransitionResult> ApplyCommandAsync(
         OwnerCommand command, string appendix, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct) =>
         throw new NotSupportedException();
 
-    public Task<PullRequestState?> MergeStateOfAsync(long taskId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<PullRequestState?> MergeStateOfAsync(TaskKey task, CancellationToken ct) => throw new NotSupportedException();
 }

@@ -12,7 +12,7 @@ public sealed class AttemptStartTests
     {
         var start = AttemptStart.For(7, Pushed, "Shorter please", PullRequestState.Open, retriedAfterFinish: false);
 
-        Assert.Equal(new AttemptStart.ContinuePullRequest(7, Pushed, "Shorter please"), start);
+        Assert.Equal(new AttemptStart.ContinuePullRequest(new PullRequestNumber(7), Pushed, "Shorter please"), start);
     }
 
     [Fact]

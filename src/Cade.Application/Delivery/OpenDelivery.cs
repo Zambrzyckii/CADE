@@ -4,5 +4,5 @@ using Cade.Domain.Tasks;
 namespace Cade.Application.Delivery;
 
 public sealed record OpenDelivery(
-    long TaskId, TaskId Task, RepositoryId Repository, int PullRequestNumber, CommitId PushedCommit, TaskState State, int Attempt,
-    DateTimeOffset StateSince);
+    TaskKey TaskKey, TaskId Task, RepositoryId Repository, PullRequestNumber PullRequestNumber, CommitId PushedCommit,
+    TaskState State, int Attempt, DateTimeOffset StateSince);

@@ -4,6 +4,7 @@ using Cade.Application.Verification.Ladder;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
+using Cade.Domain.Tasks;
 using Dapper;
 
 namespace Cade.Tests.Adapters.Postgres;
@@ -177,7 +178,7 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
             """{"verification":{"verifierRun":"t1-20261214090000-verify-2","passed":false,"rungs":[{"rung":"Verification","status":"failed","summary":"new","details":"new details","fired":[]}]}}""");
         await InsertRunAsync("t1-20261214120000", "implement", 1, "2026-12-14 12:00:00+00");
 
-        var evidence = await _store.ReadAttemptAsync(await TaskIdAsync(), 0, Ct);
+        var evidence = await _store.ReadAttemptAsync(new TaskKey(await TaskIdAsync()), 0, Ct);
 
         Assert.Equal(["t1-20261214090000", Run.Value, "t1-20261214090000-fix-1"], evidence.RunIds.Select(id => id.Value));
         var rung = Assert.Single(evidence.Verification!.Rungs);
@@ -191,7 +192,7 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
     [Fact]
     public async Task Attempt_without_runs_has_empty_evidence()
     {
-        var evidence = await _store.ReadAttemptAsync(await TaskIdAsync(), 7, Ct);
+        var evidence = await _store.ReadAttemptAsync(new TaskKey(await TaskIdAsync()), 7, Ct);
 
         Assert.Empty(evidence.RunIds);
         Assert.Null(evidence.Verification);
@@ -202,7 +203,7 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
     [Fact]
     public async Task Attempt_with_runs_but_no_result_has_only_run_ids()
     {
-        var evidence = await _store.ReadAttemptAsync(await TaskIdAsync(), 0, Ct);
+        var evidence = await _store.ReadAttemptAsync(new TaskKey(await TaskIdAsync()), 0, Ct);
 
         Assert.Equal([Run.Value], evidence.RunIds.Select(id => id.Value));
         Assert.Null(evidence.Verification);

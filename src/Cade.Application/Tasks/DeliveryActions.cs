@@ -25,8 +25,8 @@ public static class DeliveryActions
         var (spec, repository) = (attempt.Task.Spec, attempt.Task.Repository);
         var continued = attempt.Start as AttemptStart.ContinuePullRequest;
         var body = PullRequestBody.Build(
-            spec, attempt.Task.Issue, attempt.Changes, record.Identity with { BaseCommit = attempt.BaseCommit }, record.Provenance, agent,
-            [.. LadderNotes.For(attempt), .. attempt.Notes]);
+            spec, attempt.Task.Issue?.Value, attempt.Changes, record.Identity with { BaseCommit = attempt.BaseCommit },
+            record.Provenance, agent, [.. LadderNotes.For(attempt), .. attempt.Notes]);
         var draft = new PullRequestDraft(repository, workspace.Branch, attempt.Task.BaseBranch, spec.Title, body);
         var pullRequest = IssueTarget.PullRequestFor(workspace.Branch);
         var (decided, other) = gate.IsRoutine ? (AgentLabels.Routine, AgentLabels.NeedsDecision) : (AgentLabels.NeedsDecision, AgentLabels.Routine);
@@ -43,7 +43,9 @@ public static class DeliveryActions
                     Mode: continued is null ? PushMode.Force : PushMode.FastForward)),
             new NewOutboxAction(
                 OutboxActionType.OpenPullRequest,
-                continued is null ? new OpenPullRequestPayload(draft) : new UpdatePullRequestPayload(draft, continued.Number)),
+                continued is null
+                    ? new OpenPullRequestPayload(draft)
+                    : new UpdatePullRequestPayload(draft, continued.Number.Value)),
             new NewOutboxAction(
                 OutboxActionType.AddLabels, new AddLabelsPayload(repository, pullRequest, [decided, AgentLabels.AwaitingOwner]), GatePurpose),
             new NewOutboxAction(OutboxActionType.RemoveLabels, new RemoveLabelsPayload(repository, pullRequest, [other]), GatePurpose),

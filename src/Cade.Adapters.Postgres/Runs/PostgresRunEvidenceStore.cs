@@ -4,6 +4,7 @@ using Cade.Application.Verification;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
+using Cade.Domain.Tasks;
 using Dapper;
 using Npgsql;
 
@@ -54,7 +55,7 @@ internal sealed class PostgresRunEvidenceStore(NpgsqlDataSource db) : IRunEviden
         RequireRow(updated, run);
     }
 
-    public async Task<AttemptEvidence> ReadAttemptAsync(long taskId, int attempt, CancellationToken ct)
+    public async Task<AttemptEvidence> ReadAttemptAsync(TaskKey task, int attempt, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
         var rows = (await connection.QueryAsync<AttemptRow>(new CommandDefinition(
@@ -65,7 +66,7 @@ internal sealed class PostgresRunEvidenceStore(NpgsqlDataSource db) : IRunEviden
             where task_id = @taskId and attempt = @attempt
             order by started_at, id
             """,
-            new { taskId, attempt },
+            new { taskId = task, attempt },
             cancellationToken: ct))).ToList();
 
         var verified = rows.LastOrDefault(row => row.Verification is not null);

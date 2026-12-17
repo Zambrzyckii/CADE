@@ -81,7 +81,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 new { source = TaskSourceNames.Name(task.Source), externalId },
                 transaction,
                 cancellationToken: ct));
-            return new EnqueueResult(existing.Id, false, StoredState(key: KeyOf(existing.Id), status: existing.Status));
+            return new EnqueueResult(
+                new TaskKey(existing.Id), false, StoredState(key: KeyOf(existing.Id), status: existing.Status));
         }
 
         await LinkAsync(connection, transaction, id.Value, spec, ct);
@@ -102,7 +103,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         }
 
         await transaction.CommitAsync(ct);
-        return new EnqueueResult(id.Value, true, TaskState.Queued);
+        return new EnqueueResult(new TaskKey(id.Value), true, TaskState.Queued);
     }
 
     public async Task<Claim?> ClaimAsync(string holder, TimeSpan duration, CancellationToken ct)
@@ -148,14 +149,14 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 row.RetriedAfterFinish)
             : new AttemptStart.Fresh();
         var task = new QueuedTask(
-            row.Id, spec, Stored(key: row.Slug, column: "repo", parse: () => RepositoryId.Parse(row.Repo)),
+            new TaskKey(row.Id), spec, Stored(key: row.Slug, column: "repo", parse: () => RepositoryId.Parse(row.Repo)),
             Stored(key: row.Slug, column: "base_branch", parse: () => BranchName.Parse(row.BaseBranch)))
         {
-            Issue = row.Issue,
+            Issue = row.Issue is { } issue ? new IssueNumber(issue) : null,
             Labels = row.Labels,
             Start = start,
         };
-        return new Claim(task, new Lease(row.Id, row.Attempt, holder));
+        return new Claim(task, new Lease(task.Key, row.Attempt, holder));
     }
 
     public async Task RenewAsync(Lease lease, TimeSpan duration, CancellationToken ct)
@@ -166,7 +167,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             update tasks set lease_expires_at = now() + @duration, updated_at = now()
             where id = @taskId and attempt = @attempt and lease_owner = @owner and status = any(@leased)
             """,
-            new { taskId = lease.TaskId, attempt = lease.Attempt, owner = lease.Holder, duration, leased = LeasedNames },
+            new { taskId = lease.TaskKey, attempt = lease.Attempt, owner = lease.Holder, duration, leased = LeasedNames },
             cancellationToken: ct));
         if (updated == 0)
         {
@@ -182,7 +183,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
         await MoveAsync(connection, transaction, lease, from, to, reason, ct);
-        await InsertActionsAsync(connection, transaction, lease.TaskId, lease.Attempt, actions, ct);
+        await InsertActionsAsync(connection, transaction, lease.TaskKey, lease.Attempt, actions, ct);
 
         await transaction.CommitAsync(ct);
     }
@@ -196,10 +197,10 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         await MoveAsync(connection, transaction, lease, TaskState.Gated, TaskState.Delivering, null, ct);
         if (proposal is not null)
         {
-            await InsertProposalAsync(connection, transaction, lease.TaskId, proposal, ct);
+            await InsertProposalAsync(connection, transaction, lease.TaskKey, proposal, ct);
         }
 
-        await InsertActionsAsync(connection, transaction, lease.TaskId, lease.Attempt, actions, ct);
+        await InsertActionsAsync(connection, transaction, lease.TaskKey, lease.Attempt, actions, ct);
 
         await transaction.CommitAsync(ct);
     }
@@ -223,7 +224,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             """,
             new
             {
-                taskId = lease.TaskId,
+                taskId = lease.TaskKey,
                 attempt = lease.Attempt,
                 owner = lease.Holder,
                 from = TaskStateNames.Name(from),
@@ -232,7 +233,9 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 grant = spendsAttempt ? 0 : 1,
             },
             cancellationToken: ct));
-        return status is null ? throw new LeaseLostException(lease) : StoredState(key: KeyOf(lease.TaskId), status: status);
+        return status is null
+            ? throw new LeaseLostException(lease)
+            : StoredState(key: KeyOf(lease.TaskKey.Value), status: status);
     }
 
     public async Task<IReadOnlyList<ReapedTask>> ReapAsync(CancellationToken ct)
@@ -250,7 +253,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             """,
             new { leased = LeasedNames },
             cancellationToken: ct));
-        return [.. rows.Select(row => new ReapedTask(row.Id, StoredState(key: KeyOf(row.Id), status: row.Status)))];
+        return [.. rows.Select(row => new ReapedTask(new TaskKey(row.Id), StoredState(key: KeyOf(row.Id), status: row.Status)))];
     }
 
     public async Task<TransitionResult> RetryAsync(TaskId task, CancellationToken ct)
@@ -297,10 +300,10 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             new { open = PullRequestStateNames.Name(PullRequestState.Open) },
             cancellationToken: ct));
         return [.. rows.Select(row => new OpenDelivery(
-            TaskId: row.Id,
+            TaskKey: new TaskKey(row.Id),
             Task: StoredSlug(row.Slug),
             Repository: Stored(key: row.Slug, column: "repo", parse: () => RepositoryId.Parse(row.Repo)),
-            PullRequestNumber: row.PullRequestNumber,
+            PullRequestNumber: new PullRequestNumber(row.PullRequestNumber),
             PushedCommit: Stored(key: row.Slug, column: "pushed_sha", parse: () => CommitId.Parse(row.PushedSha)),
             State: StoredState(key: row.Slug, status: row.Status),
             Attempt: row.Attempt,
@@ -308,7 +311,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     }
 
     public async Task RecordPullRequestStateAsync(
-        long taskId, PullRequestSnapshot state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
+        TaskKey task, PullRequestSnapshot state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
     {
         if (state.State == PullRequestState.Open)
         {
@@ -327,7 +330,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             """,
             new
             {
-                taskId,
+                taskId = task,
                 state = PullRequestStateNames.Name(state.State),
                 open = PullRequestStateNames.Name(PullRequestState.Open),
                 mergedSha = state.State == PullRequestState.Merged ? state.HeadCommit.Value : null,
@@ -353,7 +356,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             """,
             new
             {
-                taskId,
+                taskId = task,
                 pullRequestClosed = state.State == PullRequestState.Closed,
                 head = state.HeadCommit.Value,
                 closed = DecisionClosed,
@@ -362,7 +365,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             },
             transaction,
             cancellationToken: ct));
-        await InsertActionsAsync(connection, transaction, taskId, attempt.Value, actions, ct);
+        await InsertActionsAsync(connection, transaction, task, attempt.Value, actions, ct);
 
         await transaction.CommitAsync(ct);
     }
@@ -386,7 +389,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             """,
             new { closed = PullRequestStateNames.Name(PullRequestState.Closed) },
             cancellationToken: ct));
-        return [.. rows.Select(row => new BlockedTask(StoredSlug(row.TaskSlug), StoredSlug(row.DependencySlug)))];
+        return [.. rows.Select(row => new BlockedTask(
+            Id: StoredSlug(row.TaskSlug), Dependency: StoredSlug(row.DependencySlug)))];
     }
 
     public async Task<IReadOnlyList<IssueTask>> IssueTasksAsync(RepositoryId repository, CancellationToken ct)
@@ -403,46 +407,47 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             new { repo = LowercaseRepository(repository) },
             cancellationToken: ct))).ToList();
 
-        var keys = rows.ToDictionary(row => row.TaskId, row => FailureReportKey(row.TaskId, row.Attempt, ToUtc(row.StateSince)));
+        var keys = rows.ToDictionary(
+            row => row.TaskId, row => FailureReportKey(new TaskKey(row.TaskId), row.Attempt, ToUtc(row.StateSince)));
         var reported = (await connection.QueryAsync<string>(new CommandDefinition(
             """select idempotency_key from outbox_actions where idempotency_key = any(@keys)""",
             new { keys = keys.Values.ToArray() },
             cancellationToken: ct))).ToHashSet();
 
         return [.. rows.Select(row => new IssueTask(
-            row.TaskId,
-            StoredSlug(row.Slug),
-            row.IssueRow,
-            row.Issue,
-            StoredState(key: row.Slug, status: row.Status),
-            row.Attempt,
-            ToUtc(row.StateSince),
-            row.StatusReason,
-            row.PullRequestNumber,
-            row.MergeState is null ? null : StoredMergeState(key: row.Slug, mergeState: row.MergeState),
-            reported.Contains(keys[row.TaskId])))];
+            Key: new TaskKey(row.TaskId),
+            Id: StoredSlug(row.Slug),
+            IssueKey: new IssueKey(row.IssueRow),
+            Issue: new IssueNumber(row.Issue),
+            State: StoredState(key: row.Slug, status: row.Status),
+            Attempt: row.Attempt,
+            StateSince: ToUtc(row.StateSince),
+            StateReason: row.StatusReason,
+            PullRequestNumber: row.PullRequestNumber,
+            MergeState: row.MergeState is null ? null : StoredMergeState(key: row.Slug, mergeState: row.MergeState),
+            FailureReported: reported.Contains(keys[row.TaskId])))];
     }
 
-    public async Task<long> RecordIssueAsync(RepositoryId repository, int number, CancellationToken ct)
+    public async Task<IssueKey> RecordIssueAsync(RepositoryId repository, IssueNumber number, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        return await connection.QuerySingleAsync<long>(new CommandDefinition(
+        return new IssueKey(await connection.QuerySingleAsync<long>(new CommandDefinition(
             """
             insert into issues (repo, number) values (@repo, @number)
             on conflict (repo, number) do update set repo = issues.repo
             returning id
             """,
             new { repo = LowercaseRepository(repository), number },
-            cancellationToken: ct));
+            cancellationToken: ct)));
     }
 
-    public async Task<TransitionResult> CloseAsync(long taskId, CancellationToken ct)
+    public async Task<TransitionResult> CloseAsync(TaskKey task, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         var status = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
             """select status from tasks where id = @taskId for no key update""",
-            new { taskId },
+            new { taskId = task },
             transaction,
             cancellationToken: ct));
         if (status is null)
@@ -450,7 +455,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             return new TransitionResult.Missing();
         }
 
-        var current = StoredState(key: KeyOf(taskId), status: status);
+        var current = StoredState(key: KeyOf(task.Value), status: status);
         if (current == TaskState.Closed)
         {
             return new TransitionResult.AlreadyThere(current);
@@ -467,7 +472,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             set status = 'closed', status_reason = 'issue closed', state_since = now(), updated_at = now()
             where id = @taskId
             """,
-            new { taskId },
+            new { taskId = task },
             transaction,
             cancellationToken: ct));
         await transaction.CommitAsync(ct);
@@ -489,7 +494,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             new
             {
                 commentId = command.CommentId,
-                taskId = command.TaskId,
+                taskId = command.TaskKey,
                 attempt = command.Attempt,
                 command = OwnerCommandKindNames.Name(command.Kind),
                 argument = command.Text,
@@ -500,10 +505,10 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
         var task = await connection.QuerySingleAsync<CommandTargetRow>(new CommandDefinition(
             """select status, attempt, merge_state from tasks where id = @taskId for no key update""",
-            new { taskId = command.TaskId },
+            new { taskId = command.TaskKey },
             transaction,
             cancellationToken: ct));
-        var state = StoredState(key: KeyOf(command.TaskId), status: task.Status);
+        var state = StoredState(key: KeyOf(command.TaskKey.Value), status: task.Status);
         if (recorded == 0)
         {
             return new TransitionResult.AlreadyThere(state);
@@ -526,7 +531,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             """,
             new
             {
-                taskId = command.TaskId,
+                taskId = command.TaskKey,
                 appendix,
                 grant = RetryGrant,
                 retry = command.Kind == OwnerCommandKind.Retry,
@@ -535,19 +540,19 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             transaction,
             cancellationToken: ct));
         await InsertActionsAsync(
-            connection, transaction, command.TaskId, command.Attempt,
+            connection, transaction, command.TaskKey, command.Attempt,
             [.. actions.Select(action => new NewOutboxAction(action.Type, action.Payload, action.Purpose))], ct);
 
         await transaction.CommitAsync(ct);
         return new TransitionResult.Applied(From: state, To: TaskState.Queued);
     }
 
-    public async Task<PullRequestState?> MergeStateOfAsync(long taskId, CancellationToken ct)
+    public async Task<PullRequestState?> MergeStateOfAsync(TaskKey task, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
         var state = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
-            """select merge_state from tasks where id = @taskId""", new { taskId }, cancellationToken: ct));
-        return state is null ? null : StoredMergeState(key: KeyOf(taskId), mergeState: state);
+            """select merge_state from tasks where id = @taskId""", new { taskId = task }, cancellationToken: ct));
+        return state is null ? null : StoredMergeState(key: KeyOf(task.Value), mergeState: state);
     }
 
     private static string LowercaseRepository(RepositoryId repository) => repository.ToString().ToLowerInvariant();
@@ -592,8 +597,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     private static DateTimeOffset ToUtc(DateTime stateSince) => new(DateTime.SpecifyKind(stateSince, DateTimeKind.Utc));
 
-    private static string FailureReportKey(long taskId, int attempt, DateTimeOffset stateSince) =>
-        OutboxKeys.For(taskId, attempt, OutboxActionType.PostComment, FailureComment.PurposeFor(stateSince));
+    private static string FailureReportKey(TaskKey task, int attempt, DateTimeOffset stateSince) =>
+        OutboxKeys.For(task, attempt, OutboxActionType.PostComment, FailureComment.PurposeFor(stateSince));
 
     private static bool Fits(OwnerCommandKind kind, TaskState state, string? mergeState) => kind switch
     {
@@ -617,7 +622,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             """,
             new
             {
-                taskId = lease.TaskId,
+                taskId = lease.TaskKey,
                 attempt = lease.Attempt,
                 owner = lease.Holder,
                 from = TaskStateNames.Name(from),
@@ -639,7 +644,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     // delivery failed before the pull request existed, so the row is rewritten with this attempt's proposal. The proposal
     // time is the time the review run recorded its verdict, read here and not taken from the delivery.
     private static async Task InsertProposalAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, long taskId, MergeProposal proposal, CancellationToken ct)
+        NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, MergeProposal proposal, CancellationToken ct)
     {
         var recorded = await connection.QuerySingleAsync<bool>(new CommandDefinition(
             """
@@ -660,7 +665,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             """,
             new
             {
-                taskId,
+                taskId = task,
                 category = proposal.Category,
                 recommendation = MergeRecommendationNames.Name(proposal.Recommendation),
                 run = proposal.ReviewRun.Value,
@@ -675,7 +680,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     }
 
     private static async Task InsertActionsAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, long taskId, int attempt,
+        NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, int attempt,
         IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
     {
         foreach (var action in actions)
@@ -689,10 +694,10 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 """,
                 new
                 {
-                    taskId,
+                    taskId = task,
                     attempt,
                     type = OutboxActionTypeNames.Name(action.Type),
-                    key = OutboxKeys.For(taskId, attempt, action.Type, action.Purpose),
+                    key = OutboxKeys.For(task, attempt, action.Type, action.Purpose),
                     payload = OutboxPayloadCodec.Serialize(action.Payload),
                 },
                 transaction,

@@ -62,7 +62,8 @@ public sealed class LadderNotesTests
 
     private static Attempt AttemptWith(VerificationReport report, ReviewVerdict verdict) =>
         new(new Claim(
-            new QueuedTask(1, SampleRun.Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main")), new Lease(1, 1, "w1")))
+            new QueuedTask(new TaskKey(1), SampleRun.Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main")),
+            new Lease(new TaskKey(1), 1, "w1")))
         {
             Verification = report,
             Verdict = verdict,

@@ -4,10 +4,10 @@ using Cade.Domain.Tasks;
 namespace Cade.Application.Intake;
 
 public sealed record IssueTask(
-    long TaskId,
-    TaskId Slug,
-    long IssueRow,
-    int Issue,
+    TaskKey Key,
+    TaskId Id,
+    IssueKey IssueKey,
+    IssueNumber Issue,
     TaskState State,
     int Attempt,
     DateTimeOffset StateSince,

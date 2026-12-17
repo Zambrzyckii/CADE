@@ -19,10 +19,12 @@ public interface IRepositoryHost
 
     Task<PullRequestRef> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct);
 
-    Task UpdatePullRequestBodyAsync(RepositoryId repository, int number, string body, SecretSet secrets, CancellationToken ct);
+    Task UpdatePullRequestBodyAsync(
+        RepositoryId repository, PullRequestNumber number, string body, SecretSet secrets, CancellationToken ct);
 
     // Merged when GitHub says the pull request is merged, Closed when it is closed without a merge, else Open.
-    Task<PullRequestSnapshot> PullRequestSnapshotAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct);
+    Task<PullRequestSnapshot> PullRequestSnapshotAsync(
+        RepositoryId repository, PullRequestNumber number, SecretSet secrets, CancellationToken ct);
 
     // The account the token acts as.
     Task<HostUser> TokenUserAsync(SecretSet secrets, CancellationToken ct);
@@ -33,22 +35,25 @@ public interface IRepositoryHost
         RepositoryId repository, string label, HostUser creator, SecretSet secrets, CancellationToken ct);
 
     // Null when the host answers 404 or 410.
-    Task<IssueSnapshot?> FindIssueAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct);
+    Task<IssueSnapshot?> FindIssueAsync(RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct);
 
     // The comments updated since the time, every page, ordered by creation time.
     Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(
-        RepositoryId repository, int number, DateTimeOffset since, SecretSet secrets, CancellationToken ct);
+        RepositoryId repository, IssueNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct);
 
     // The id of the first comment whose body contains the marker, or null.
-    Task<long?> FindCommentAsync(RepositoryId repository, int number, string marker, SecretSet secrets, CancellationToken ct);
+    Task<long?> FindCommentAsync(
+        RepositoryId repository, IssueNumber number, string marker, SecretSet secrets, CancellationToken ct);
 
     // Returns the id of the new comment.
-    Task<long> CreateCommentAsync(RepositoryId repository, int number, string body, SecretSet secrets, CancellationToken ct);
+    Task<long> CreateCommentAsync(
+        RepositoryId repository, IssueNumber number, string body, SecretSet secrets, CancellationToken ct);
 
-    Task AddLabelsAsync(RepositoryId repository, int number, IReadOnlyList<string> labels, SecretSet secrets, CancellationToken ct);
+    Task AddLabelsAsync(
+        RepositoryId repository, IssueNumber number, IReadOnlyList<string> labels, SecretSet secrets, CancellationToken ct);
 
     // A label that is not on the issue counts as removed, so a 404 is success.
-    Task RemoveLabelAsync(RepositoryId repository, int number, string label, SecretSet secrets, CancellationToken ct);
+    Task RemoveLabelAsync(RepositoryId repository, IssueNumber number, string label, SecretSet secrets, CancellationToken ct);
 
     // The number of the open pull request from the head, or null.
     Task<int?> FindOpenPullRequestNumberAsync(RepositoryId repository, AgentBranch head, SecretSet secrets, CancellationToken ct);

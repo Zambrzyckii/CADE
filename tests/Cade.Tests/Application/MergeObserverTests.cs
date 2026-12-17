@@ -63,7 +63,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
                 pull_request_url = @url, merge_state = 'open'
             where id = @id
             """,
-            new { id = enqueued.TaskId, sha = PushedSha, number = pullRequest, url = $"https://example.invalid/pr/{pullRequest}" });
+            new { id = enqueued.Key, sha = PushedSha, number = pullRequest, url = $"https://example.invalid/pr/{pullRequest}" });
     }
 
     private async Task<string?> Scalar(string sql, object? parameters = null)

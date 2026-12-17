@@ -37,7 +37,7 @@ internal sealed class EnqueueCommand(IHarness harness, ISchemaMigrator migrator,
             new NewTask(TaskSource.File, spec.Id.Value, spec, repository, baseBranch, arguments.Priority), ct);
 
         var status = result.Created ? TaskStateNames.Name(TaskState.Queued) : $"already exists, {result.State.Name}";
-        output.Out.WriteLine(string.Create(CultureInfo.InvariantCulture, $"task {spec.Id} ({result.TaskId}): {status}"));
+        output.Out.WriteLine(string.Create(CultureInfo.InvariantCulture, $"task {spec.Id} ({result.Key}): {status}"));
         return ExitCode.Success;
     }
 }

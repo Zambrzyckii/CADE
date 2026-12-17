@@ -34,7 +34,7 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
         _queue = new PostgresTaskQueue(_database.DataSource);
         _taskId = (await _queue.EnqueueAsync(
             new NewTask(TaskSource.File, "sample", TaskSpec.Parse(TaskId.Parse("sample"), TaskFile, "sample"), Repository, BranchName.Parse("main"), 0),
-            Ct)).TaskId;
+            Ct)).Key.Value;
         await Execute(
             "update tasks set status = 'gated', attempt = 1, lease_owner = @Worker, lease_expires_at = now() + interval '1 minute' where id = @_taskId",
             new { Worker, _taskId });
@@ -51,7 +51,7 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private Lease Lease(string holder = Worker) => new(_taskId, 1, holder);
+    private Lease Lease(string holder = Worker) => new(new TaskKey(_taskId), 1, holder);
 
     private static MergeProposal Proposal() => new("docs", MergeRecommendation.MergeAsIs, ReviewRun);
 
@@ -267,7 +267,7 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
         new { _taskId, command });
 
     private async Task MergeAtAsync(string head) => await _queue.RecordPullRequestStateAsync(
-        _taskId, new PullRequestSnapshot(PullRequestState.Merged, CommitId.Parse(head), MergedAt), [], Ct);
+        new TaskKey(_taskId), new PullRequestSnapshot(PullRequestState.Merged, CommitId.Parse(head), MergedAt), [], Ct);
 
     [Fact]
     public async Task Owner_push_without_fix_is_merged_after_changes()

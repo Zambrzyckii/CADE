@@ -52,22 +52,22 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
     }
 
     public async Task UpdatePullRequestBodyAsync(
-        RepositoryId repository, int number, string body, SecretSet secrets, CancellationToken ct)
+        RepositoryId repository, PullRequestNumber number, string body, SecretSet secrets, CancellationToken ct)
     {
         await GitHubCalls.Guard(
             () => ClientFor(secrets).PullRequest
-                .Update(repository.Owner, repository.Name, number, new PullRequestUpdate { Body = body })
+                .Update(repository.Owner, repository.Name, number.Value, new PullRequestUpdate { Body = body })
                 .WaitAsync(ct),
-            Subject(repository, number),
+            Subject(repository, number.Value),
             ct);
     }
 
     public async Task<PullRequestSnapshot> PullRequestSnapshotAsync(
-        RepositoryId repository, int number, SecretSet secrets, CancellationToken ct)
+        RepositoryId repository, PullRequestNumber number, SecretSet secrets, CancellationToken ct)
     {
         var pullRequest = await GitHubCalls.Guard(
-            () => ClientFor(secrets).PullRequest.Get(repository.Owner, repository.Name, number).WaitAsync(ct),
-            Subject(repository, number),
+            () => ClientFor(secrets).PullRequest.Get(repository.Owner, repository.Name, number.Value).WaitAsync(ct),
+            Subject(repository, number.Value),
             ct);
         var head = CommitId.Parse(pullRequest.Head.Sha);
         var labels = (pullRequest.Labels ?? []).Select(label => label.Name).ToList();
@@ -107,26 +107,28 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
         return issues.Select(ToSnapshot).ToList();
     }
 
-    public Task<IssueSnapshot?> FindIssueAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct) =>
+    public Task<IssueSnapshot?> FindIssueAsync(
+        RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct) =>
         GitHubCalls.Guard<IssueSnapshot?>(
-            async () => ToSnapshot(await ClientFor(secrets).Issue.Get(repository.Owner, repository.Name, number).WaitAsync(ct)),
-            Subject(repository, number),
+            async () => ToSnapshot(
+                await ClientFor(secrets).Issue.Get(repository.Owner, repository.Name, number.Value).WaitAsync(ct)),
+            Subject(repository, number.Value),
             missing: null,
             ct);
 
     public async Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(
-        RepositoryId repository, int number, DateTimeOffset since, SecretSet secrets, CancellationToken ct)
+        RepositoryId repository, IssueNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct)
     {
         var comments = await GitHubCalls.Guard(
             () => ClientFor(secrets).Issue.Comment
                 .GetAllForIssue(
                     repository.Owner,
                     repository.Name,
-                    number,
+                    number.Value,
                     new IssueCommentRequest { Since = since },
                     new ApiOptions { PageSize = PageSize })
                 .WaitAsync(ct),
-            Subject(repository, number),
+            Subject(repository, number.Value),
             ct);
         return comments
             .Select(comment => new IssueCommentSnapshot(
@@ -136,13 +138,13 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
     }
 
     public async Task<long?> FindCommentAsync(
-        RepositoryId repository, int number, string marker, SecretSet secrets, CancellationToken ct)
+        RepositoryId repository, IssueNumber number, string marker, SecretSet secrets, CancellationToken ct)
     {
         var comments = await GitHubCalls.Guard(
             () => ClientFor(secrets).Issue.Comment
-                .GetAllForIssue(repository.Owner, repository.Name, number, new ApiOptions { PageSize = PageSize })
+                .GetAllForIssue(repository.Owner, repository.Name, number.Value, new ApiOptions { PageSize = PageSize })
                 .WaitAsync(ct),
-            Subject(repository, number),
+            Subject(repository, number.Value),
             ct);
         var ownId = await TokenUserIdAsync(secrets, ct);
         return comments
@@ -151,28 +153,29 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
     }
 
     public async Task<long> CreateCommentAsync(
-        RepositoryId repository, int number, string body, SecretSet secrets, CancellationToken ct)
+        RepositoryId repository, IssueNumber number, string body, SecretSet secrets, CancellationToken ct)
     {
         var created = await GitHubCalls.Guard(
-            () => ClientFor(secrets).Issue.Comment.Create(repository.Owner, repository.Name, number, body).WaitAsync(ct),
-            Subject(repository, number),
+            () => ClientFor(secrets).Issue.Comment.Create(repository.Owner, repository.Name, number.Value, body).WaitAsync(ct),
+            Subject(repository, number.Value),
             ct);
         return created.Id;
     }
 
     public async Task AddLabelsAsync(
-        RepositoryId repository, int number, IReadOnlyList<string> labels, SecretSet secrets, CancellationToken ct)
+        RepositoryId repository, IssueNumber number, IReadOnlyList<string> labels, SecretSet secrets, CancellationToken ct)
     {
         await GitHubCalls.Guard(
             () => ClientFor(secrets).Issue.Labels
-                .AddToIssue(repository.Owner, repository.Name, number, labels.ToArray())
+                .AddToIssue(repository.Owner, repository.Name, number.Value, labels.ToArray())
                 .WaitAsync(ct),
-            Subject(repository, number),
+            Subject(repository, number.Value),
             ct);
     }
 
     // Only a 404 counts as removed. A 410 is a refusal like any other, so the lookup overload of the guard does not fit.
-    public async Task RemoveLabelAsync(RepositoryId repository, int number, string label, SecretSet secrets, CancellationToken ct)
+    public async Task RemoveLabelAsync(
+        RepositoryId repository, IssueNumber number, string label, SecretSet secrets, CancellationToken ct)
     {
         await GitHubCalls.Guard(
             async () =>
@@ -180,7 +183,7 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
                 try
                 {
                     return await ClientFor(secrets).Issue.Labels
-                        .RemoveFromIssue(repository.Owner, repository.Name, number, label)
+                        .RemoveFromIssue(repository.Owner, repository.Name, number.Value, label)
                         .WaitAsync(ct);
                 }
                 catch (NotFoundException)
@@ -188,7 +191,7 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
                     return [];
                 }
             },
-            Subject(repository, number),
+            Subject(repository, number.Value),
             ct);
     }
 

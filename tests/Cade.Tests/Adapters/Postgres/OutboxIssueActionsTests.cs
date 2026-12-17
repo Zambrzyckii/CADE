@@ -57,10 +57,10 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
         new OpenPullRequestPayload(new PullRequestDraft(
             Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"), "body")));
 
-    private Task<long> InsertIssue(int number) => Scalar<long>(
-        "insert into issues (repo, number) values ('test/sample', @number) returning id", new { number });
+    private async Task<IssueKey> InsertIssue(int number) => new(await Scalar<long>(
+        "insert into issues (repo, number) values ('test/sample', @number) returning id", new { number }));
 
-    private async Task<(long Id, Lease Lease)> NeedsHumanTaskWithActionsAsync(params NewOutboxAction[] actions)
+    private async Task<(TaskKey Key, Lease Lease)> NeedsHumanTaskWithActionsAsync(params NewOutboxAction[] actions)
     {
         var enqueued = await _queue.EnqueueAsync(
             new NewTask(
@@ -68,7 +68,7 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
             Ct);
         var claim = await _queue.ClaimAsync("w1", TimeSpan.FromSeconds(60), Ct) ?? throw new InvalidOperationException("Nothing was claimed.");
         await _queue.TransitionAsync(claim.Lease, TaskState.Running, TaskState.NeedsHuman, "stopped", actions, Ct);
-        return (enqueued.TaskId, claim.Lease);
+        return (enqueued.Key, claim.Lease);
     }
 
     private async Task<T?> Scalar<T>(string sql, object? parameters = null)
@@ -89,8 +89,8 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
         return (await connection.QueryAsync<int>($"select seq from outbox_actions where {where} order by seq", parameters)).ToList();
     }
 
-    private Task<string?> StatusOfIssueAction(long issueId, int seq) => Scalar<string>(
-        "select status from outbox_actions where issue_id = @issueId and seq = @seq", new { issueId, seq });
+    private Task<string?> StatusOfIssueAction(IssueKey issue, int seq) => Scalar<string>(
+        "select status from outbox_actions where issue_id = @issueId and seq = @seq", new { issueId = issue, seq });
 
     [Fact]
     public async Task Issue_actions_are_written_once_per_key()
@@ -136,7 +136,7 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
                 TaskSource.File, "sample", TaskSpec.Parse(TaskId.Parse("sample"), TaskFile, "sample"), Repository, BranchName.Parse("main"), 0),
             Ct);
 
-        var written = await _store.EnqueueForTaskAsync(enqueued.TaskId, 0, TaskState.NeedsHuman, [Comment("report")], Ct);
+        var written = await _store.EnqueueForTaskAsync(enqueued.Key, 0, TaskState.NeedsHuman, [Comment("report")], Ct);
 
         Assert.Equal(new OutboxWriteResult.TaskMovedOn(TaskState.Queued), written);
         Assert.Equal(0, await Scalar<long>("select count(*) from outbox_actions"));
@@ -179,9 +179,9 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
 
         await using (var claim = await _store.ClaimNextAsync(Ct))
         {
-            Assert.Null(claim!.Action.TaskId);
+            Assert.Null(claim!.Action.TaskKey);
             Assert.Null(claim.Action.Attempt);
-            Assert.Equal(issue, claim.Action.IssueId);
+            Assert.Equal(issue, claim.Action.IssueKey);
             await claim.CompleteAsync(new OutboxResult.Done(), Ct);
         }
 
@@ -200,7 +200,7 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
 
         await using (var claim = await _store.ClaimNextAsync(Ct))
         {
-            Assert.Equal(first, claim!.Action.IssueId);
+            Assert.Equal(first, claim!.Action.IssueKey);
             await claim.FailAsync("GitHub refused", null, Ct);
         }
 

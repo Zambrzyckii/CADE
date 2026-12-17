@@ -1029,7 +1029,10 @@ public sealed class TaskPipelineTests
         Assert.Equal([AgentLabels.AwaitingOwner], labels.Labels);
         var keys = await fixture.Strings("select idempotency_key from outbox_actions order by seq");
         Assert.Equal(
-            [$"task/{claim.Lease.TaskId}/attempt/1/post_comment/question", $"task/{claim.Lease.TaskId}/attempt/1/add_labels/question"],
+            [
+                $"task/{claim.Lease.TaskKey}/attempt/1/post_comment/question",
+                $"task/{claim.Lease.TaskKey}/attempt/1/add_labels/question",
+            ],
             keys);
         Assert.Equal(
             ScriptedSandboxRuntime.QuestionText.Trim(),
@@ -1204,9 +1207,9 @@ public sealed class TaskPipelineTests
         Assert.Contains("The reviewer proposes to merge it as is.", comment.Body);
         Assert.Equal(
             [
-                $"task/{claim.Lease.TaskId}/attempt/1/add_labels/gate",
-                $"task/{claim.Lease.TaskId}/attempt/1/remove_labels/gate",
-                $"task/{claim.Lease.TaskId}/attempt/1/post_comment/gate",
+                $"task/{claim.Lease.TaskKey}/attempt/1/add_labels/gate",
+                $"task/{claim.Lease.TaskKey}/attempt/1/remove_labels/gate",
+                $"task/{claim.Lease.TaskKey}/attempt/1/post_comment/gate",
             ],
             (await fixture.Strings("select idempotency_key from outbox_actions where seq > 2 order by seq")));
         Assert.Equal(1, await fixture.Scalar<int>("select count(*)::int from decisions"));

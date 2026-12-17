@@ -60,7 +60,7 @@ public sealed class TaskPipeline(
         }
         catch (LeaseLostException)
         {
-            Log.AttemptLeaseLost(logger, attempt.Lease.TaskId, state);
+            Log.AttemptLeaseLost(logger, attempt.Lease.TaskKey, state);
             return null;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -73,7 +73,7 @@ public sealed class TaskPipeline(
         catch (Exception exception)
         {
             var text = SecretRedaction.For(secrets, exception.GetType().Name)(exception.Message);
-            Log.AttemptFailed(logger, attempt.Lease.TaskId, state, text);
+            Log.AttemptFailed(logger, attempt.Lease.TaskKey, state, text);
             return await HandBackAsync(attempt, state, () => exception switch
             {
                 TransientException => queue.RequeueAsync(
@@ -103,7 +103,7 @@ public sealed class TaskPipeline(
         }
         catch (LeaseLostException)
         {
-            Log.AttemptLeaseLost(logger, attempt.Lease.TaskId, state);
+            Log.AttemptLeaseLost(logger, attempt.Lease.TaskKey, state);
             return null;
         }
     }

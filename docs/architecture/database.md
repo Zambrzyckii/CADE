@@ -215,7 +215,7 @@ string is written with each NUL character replaced by U+FFFD, because `jsonb` re
 
 The values of `decision` and `recommendation` are the spellings of `decisions.proposal`.
 
-`ReadAttemptAsync(taskId, attempt)` reads the evidence of one attempt for the failure report of the issue poller, see
+`ReadAttemptAsync(task, attempt)`, with the `TaskKey` of the task, reads the evidence of one attempt for the failure report of the issue poller, see
 [Intake](intake.md#failure-reports). One select returns every run of the task with that attempt in the order of
 `started_at` and then `id`, with `result->'verification'`, `result->'verdict'` and `result->>'question'` of each. The
 method takes the last run that holds each key, so the evidence of a fix run wins over the one of the implement run. It

@@ -62,7 +62,7 @@ public sealed class PostgresOutboxStoreTests : IAsyncLifetime
         var report = new PurposedOutboxAction(
             OutboxActionType.PostComment, new PostCommentPayload(Repository, IssueTarget.Issue(5), "Body"), "report");
 
-        var written = await _store.EnqueueForTaskAsync(enqueued.TaskId, claim.Lease.Attempt, TaskState.NeedsHuman, [report], Ct);
+        var written = await _store.EnqueueForTaskAsync(enqueued.Key, claim.Lease.Attempt, TaskState.NeedsHuman, [report], Ct);
 
         Assert.Equal(new OutboxWriteResult.TaskMovedOn(TaskState.Queued), written);
         Assert.Equal(0, await Scalar<long>("select count(*) from outbox_actions"));

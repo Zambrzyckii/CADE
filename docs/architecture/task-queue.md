@@ -45,7 +45,7 @@ One check runs before any SQL, see below. Then it runs in one transaction.
 
 1. It inserts the row with `on conflict (source, external_id) do nothing returning id`. The `slug` column gets the task
    id of the spec, and the `spec` column gets the whole task text.
-2. When the insert returned no id, the task already exists. The queue reads the existing row and returns its id and
+2. When the insert returned no id, the task already exists. The queue reads the existing row and returns its `TaskKey` and
    state with `Created` false. It writes nothing and checks nothing else.
 3. Otherwise it resolves the parent and the dependencies by slug, checks the rules below, sets `parent_id` and inserts
    one `task_dependencies` row per dependency.
@@ -89,11 +89,11 @@ another task.`, and the transaction rolls back, so no task is left without its r
 issue are stored in `tasks.labels`. A task that already exists changes nothing, as for a file task.
 
 `RecordIssueAsync` is for an issue that has no task yet, because an outbox action can belong to an `issues` row alone.
-It inserts the row for the lowercase repository and the number when it is missing, and it returns the id of the row in
+It inserts the row for the lowercase repository and the number when it is missing, and it returns the `IssueKey` of the row in
 both cases. The issue poller calls it for every owner issue that has no task, before it decides what to do with the issue.
 
 `IssueTasksAsync` returns one `IssueTask` per `issues` row of the repository that has a task, ordered by issue number.
-It includes closed tasks. The repository is compared in lowercase. Each entry holds the task id, the slug, the id of the
+It includes closed tasks. The repository is compared in lowercase. Each entry holds the `TaskKey`, the slug, the `IssueKey` of the
 `issues` row, the issue number, the state, the attempt, `state_since`, the state reason, the pull request number and the
 merge state. `FailureReported` is true when an outbox row exists with the key of a comment with the purpose
 `FailureComment.PurposeFor(StateSince)` for the task and its current attempt, which `OutboxKeys.For` builds. The purpose
@@ -145,7 +145,7 @@ still has to meet the rules of the task file. When it does not, or when another 
 `ClaimAsync` throws `StoredDataException` with the table `tasks`, the slug and the reason, and the task stays `running`
 with its lease until `ReapAsync` takes it back after the lease expired.
 
-The result is a `Claim` that holds the `QueuedTask` and the `Lease`. The lease is the task id, the new attempt number
+The result is a `Claim` that holds the `QueuedTask` and the `Lease`. The lease is the `TaskKey`, the new attempt number
 and the owner.
 
 The `QueuedTask` of an issue task carries `Issue`, the issue number, and `Labels`. A file task has no issue and no labels.
@@ -212,7 +212,7 @@ before the database is touched, see [Task states](task-states.md). Then it opens
 2. When no row matched, it throws `LeaseLostException`, and no action has been written.
 3. For each `NewOutboxAction` it serialises the payload through `OutboxPayloadCodec` and inserts one `outbox_actions`
    row. The `seq` is the highest `seq` of the task plus one, so the actions of a task keep the order in which they were
-   given. The key is `OutboxKeys.For` of the task id, the attempt, the type and the purpose. The insert ends with
+   given. The key is `OutboxKeys.For` of the `TaskKey`, the attempt, the type and the purpose. The insert ends with
    `on conflict (idempotency_key) do nothing`, so the same action is never written twice.
 4. It commits.
 
@@ -248,7 +248,7 @@ still goes through `ReapAsync` and counts as an attempt, because the queue canno
 `RequeueAsync` with a spent attempt, without the fence, because the owner is gone. Below the limit the task becomes `queued` with the reason
 `lease expired` and `available_at` set to now. At the limit it becomes `needs_human` with
 `lease expired, no attempts left`. `attempt` is unchanged and the lease is cleared. The method returns one `ReapedTask`
-per task, with the id and the new state.
+per task, with the `TaskKey` and the new state.
 
 The statement is one `update`, so two callers at once do not take the same task twice. The second waits for the row
 lock, then finds the lease cleared and skips the row. The reaper writes no outbox action.
@@ -269,12 +269,12 @@ A task waits until every task it depends on is merged. The merge observer reads 
 records what it finds through three queue operations, see [Worker](worker.md#merge-observer).
 
 `OpenDeliveriesAsync` returns one `OpenDelivery` for each task whose `merge_state` is `open`, oldest first. The outbox
-sets that state when it opens the pull request, see [Outbox](outbox.md). An `OpenDelivery` holds the row id, the task
+sets that state when it opens the pull request, see [Outbox](outbox.md). An `OpenDelivery` holds the `TaskKey`, the task
 id, the repository, the pull request number and `pushed_sha`, which is the last commit CADE pushed. It also holds `State`,
 `Attempt` and `StateSince` of the task, which the merge observer uses to repair the label of the pull request, see
 [Worker](worker.md#merge-observer).
 
-`RecordPullRequestStateAsync` takes the row id, a `PullRequestSnapshot`, which holds the state, the head commit that
+`RecordPullRequestStateAsync` takes the `TaskKey`, a `PullRequestSnapshot`, which holds the state, the head commit that
 GitHub reports and the time of the change, and a list of `NewOutboxAction`. It runs in one transaction.
 
 1. A state of `Open` returns at once and writes nothing.
@@ -293,7 +293,7 @@ GitHub reports and the time of the change, and a list of `NewOutboxAction`. It r
 
 4. It writes the actions with the task's current attempt, with the same insert as `TransitionAsync`. The merge observer
    passes one `remove_labels` of `agent:awaiting-owner` on the pull request with the purpose `finished`, so a finished
-   pull request loses the label, and its key is `task/<id>/attempt/<n>/remove_labels/finished`. Because step 2 matches no
+   pull request loses the label, and its key is `task/<task key>/attempt/<n>/remove_labels/finished`. Because step 2 matches no
    row for a state that was recorded before, a second recording writes no action either, and an `Open` state writes none.
 
 The decision compares the head with `reviewed_sha`, the commit that the review of the proposal saw, because the owner may
@@ -357,8 +357,8 @@ A lost lease therefore leaves no orphan decision, see [Trust ladder](trust-ladde
 
 ### Owner commands
 
-`ApplyCommandAsync` applies one comment of the owner, already read as an `OwnerCommand` with the task, the attempt the
-owner saw, the GitHub comment id, the kind (`Answer`, `Retry` or `Fix`), the text and the time of the comment. The caller
+`ApplyCommandAsync` applies one comment of the owner, already read as an `OwnerCommand` with the `TaskKey`, the attempt the
+owner saw, the GitHub comment id as a `CommentId`, the kind (`Answer`, `Retry` or `Fix`), the text and the time of the comment. The caller
 also gives the text to append to the spec and the outbox actions of the reply. Everything runs in one
 `NpgsqlTransaction`. The issue poller calls it for each comment of the owner that acts, see
 [Intake](intake.md#owner-commands).
@@ -393,7 +393,7 @@ flowchart TD
 
 Every action needs a purpose, because a key without one could equal the key of an action of the pipeline in the same
 attempt, and `on conflict do nothing` would drop the reply. So the method takes `PurposedOutboxAction`, whose purpose
-cannot be missing. A task id that does not exist is a bug of the caller and surfaces as the foreign key error of `owner_commands`.
+cannot be missing. A `TaskKey` that does not exist is a bug of the caller and surfaces as the foreign key error of `owner_commands`.
 
 The table `owner_commands` is the only record that a comment was used. It also tells the claim which request the next
 attempt continues, see [Claim](#claim).
@@ -406,7 +406,7 @@ attempt continues, see [Claim](#claim).
 Those are `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` and `needs_human`. The method returns `Applied` from
 the state it read to `closed`. A closed task returns `AlreadyThere`. A task in a leased state or in `delivering` has no way to
 `closed` in the table, so the method returns `NotApplicable` with the state
-and changes nothing. A task id with no row returns `Missing`. The issue poller calls it for a task whose issue is closed
+and changes nothing. A `TaskKey` with no row returns `Missing`. The issue poller calls it for a task whose issue is closed
 or gone, counts the task only when the result is `Applied`, and tries again on a later pass otherwise.
 
 ### Mirror lock

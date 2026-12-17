@@ -104,27 +104,29 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     }
 
     public Task UpdatePullRequestBodyAsync(
-        RepositoryId repository, int number, string body, SecretSet secrets, CancellationToken ct)
+        RepositoryId repository, PullRequestNumber number, string body, SecretSet secrets, CancellationToken ct)
     {
-        var key = _open.Where(entry => entry.Value.Ref.Number == number).Select(entry => entry.Key).FirstOrDefault();
+        var key = _open.Where(entry => entry.Value.Ref.Number == number.Value).Select(entry => entry.Key).FirstOrDefault();
         if (key != default)
         {
             _open[key] = _open[key] with { Body = body };
         }
 
-        _updated.Add(new ExistingPullRequest(new PullRequestRef(number, new Uri($"https://example.invalid/pr/{number}")), body));
+        _updated.Add(new ExistingPullRequest(
+            new PullRequestRef(number.Value, new Uri($"https://example.invalid/pr/{number.Value}")), body));
         return Task.CompletedTask;
     }
 
     public Task<PullRequestSnapshot> PullRequestSnapshotAsync(
-        RepositoryId repository, int number, SecretSet secrets, CancellationToken ct)
+        RepositoryId repository, PullRequestNumber number, SecretSet secrets, CancellationToken ct)
     {
-        if (_failures.TryGetValue(number, out var message))
+        if (_failures.TryGetValue(number.Value, out var message))
         {
             return Task.FromException<PullRequestSnapshot>(new InvalidOperationException(message));
         }
 
-        return Task.FromResult(_states.GetValueOrDefault(number) ?? new PullRequestSnapshot(PullRequestState.Open, OpenHead, null));
+        return Task.FromResult(
+            _states.GetValueOrDefault(number.Value) ?? new PullRequestSnapshot(PullRequestState.Open, OpenHead, null));
     }
 
     public Task<HostUser> TokenUserAsync(SecretSet secrets, CancellationToken ct) =>
@@ -143,16 +145,17 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
                 .Select(WithLabels)
                 .ToList());
 
-    public Task<IssueSnapshot?> FindIssueAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct) =>
+    public Task<IssueSnapshot?> FindIssueAsync(
+        RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct) =>
         Enter(
             nameof(FindIssueAsync),
             repository,
-            () => _issueReadFailures.TryGetValue(number, out var failure)
+            () => _issueReadFailures.TryGetValue(number.Value, out var failure)
                 ? throw new InvalidOperationException(failure)
-                : _issues.TryGetValue(number, out var issue) ? WithLabels(issue) : null);
+                : _issues.TryGetValue(number.Value, out var issue) ? WithLabels(issue) : null);
 
     public async Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(
-        RepositoryId repository, int number, DateTimeOffset since, SecretSet secrets, CancellationToken ct)
+        RepositoryId repository, IssueNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct)
     {
         LastCommentsSince = since;
         if (BeforeListComments is { } hook)
@@ -163,31 +166,33 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
         return await Enter(
             nameof(ListCommentsAsync),
             repository,
-            () => (IReadOnlyList<IssueCommentSnapshot>)CommentsOf(number)
+            () => (IReadOnlyList<IssueCommentSnapshot>)CommentsOf(number.Value)
                 .OrderBy(comment => comment.CreatedAt)
                 .ThenBy(comment => comment.Id)
                 .ToList());
     }
 
-    public Task<long?> FindCommentAsync(RepositoryId repository, int number, string marker, SecretSet secrets, CancellationToken ct) =>
+    public Task<long?> FindCommentAsync(
+        RepositoryId repository, IssueNumber number, string marker, SecretSet secrets, CancellationToken ct) =>
         Enter(
             nameof(FindCommentAsync),
             repository,
-            () => CommentsOf(number)
+            () => CommentsOf(number.Value)
                 .FirstOrDefault(comment => comment.Author.Id == TokenUser.Id && comment.Body.Contains(marker, StringComparison.Ordinal))
                 ?.Id);
 
-    public Task<long> CreateCommentAsync(RepositoryId repository, int number, string body, SecretSet secrets, CancellationToken ct) =>
+    public Task<long> CreateCommentAsync(
+        RepositoryId repository, IssueNumber number, string body, SecretSet secrets, CancellationToken ct) =>
         Enter(
             nameof(CreateCommentAsync),
             repository,
             () =>
             {
                 var id = _nextCommentId++;
-                CommentsOf(number).Add(new IssueCommentSnapshot(id, TokenUser, body, DateTimeOffset.UtcNow));
-                if (!_posted.TryGetValue(number, out var posted))
+                CommentsOf(number.Value).Add(new IssueCommentSnapshot(id, TokenUser, body, DateTimeOffset.UtcNow));
+                if (!_posted.TryGetValue(number.Value, out var posted))
                 {
-                    _posted[number] = posted = [];
+                    _posted[number.Value] = posted = [];
                 }
 
                 posted.Add(body);
@@ -195,23 +200,24 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
             });
 
     public Task AddLabelsAsync(
-        RepositoryId repository, int number, IReadOnlyList<string> labels, SecretSet secrets, CancellationToken ct) =>
+        RepositoryId repository, IssueNumber number, IReadOnlyList<string> labels, SecretSet secrets, CancellationToken ct) =>
         Enter(
             nameof(AddLabelsAsync),
             repository,
             () =>
             {
-                if (!_labels.TryGetValue(number, out var current))
+                if (!_labels.TryGetValue(number.Value, out var current))
                 {
-                    _labels[number] = current = [];
+                    _labels[number.Value] = current = [];
                 }
 
                 current.AddRange(labels.Where(label => !current.Contains(label)));
                 return 0;
             });
 
-    public Task RemoveLabelAsync(RepositoryId repository, int number, string label, SecretSet secrets, CancellationToken ct) =>
-        Enter(nameof(RemoveLabelAsync), repository, () => _labels.GetValueOrDefault(number)?.Remove(label) ?? false);
+    public Task RemoveLabelAsync(
+        RepositoryId repository, IssueNumber number, string label, SecretSet secrets, CancellationToken ct) =>
+        Enter(nameof(RemoveLabelAsync), repository, () => _labels.GetValueOrDefault(number.Value)?.Remove(label) ?? false);
 
     public Task<int?> FindOpenPullRequestNumberAsync(
         RepositoryId repository, AgentBranch head, SecretSet secrets, CancellationToken ct) =>

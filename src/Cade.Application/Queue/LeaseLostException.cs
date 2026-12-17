@@ -3,7 +3,7 @@ using Cade.Domain.Errors;
 namespace Cade.Application.Queue;
 
 public sealed class LeaseLostException(Lease lease)
-    : StateChangedException($"Task {lease.TaskId} attempt {lease.Attempt} is no longer leased by {lease.Holder}.")
+    : StateChangedException($"Task {lease.TaskKey} attempt {lease.Attempt} is no longer leased by {lease.Holder}.")
 {
     public Lease Lease { get; } = lease;
 }

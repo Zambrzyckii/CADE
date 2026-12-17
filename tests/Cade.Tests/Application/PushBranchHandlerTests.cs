@@ -38,15 +38,16 @@ public sealed class PushBranchHandlerTests : IDisposable
 
     private static OutboxAction ActionFor(
         WorkspaceLocation location, Workspace workspace, CommitId commit, PushMode mode = PushMode.Force) => new(
-        1, 1, 1, 1, OutboxActionType.PushBranch, "task/1/attempt/1/push_branch",
-        new PushBranchPayload(
+        Id: 1, TaskKey: new TaskKey(1), Attempt: 1, Seq: 1, Type: OutboxActionType.PushBranch,
+        IdempotencyKey: "task/1/attempt/1/push_branch",
+        Payload: new PushBranchPayload(
             Repository: Repository,
             Workspace: location,
             Branch: workspace.Branch,
             BaseCommit: workspace.BaseCommit,
             Commit: commit,
             Mode: mode),
-        0, 5, null);
+        Tries: 0, MaxTries: 5, IssueKey: null);
 
     private (Workspace Workspace, CommitId Commit) CommittedWorkspace()
     {

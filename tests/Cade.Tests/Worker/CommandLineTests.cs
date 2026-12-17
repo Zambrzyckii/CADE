@@ -275,7 +275,8 @@ public sealed class CommandLineTests : IDisposable
         _fixture.WriteAppsettings(File.ReadAllText(Path.Combine(RepositoryRoot.Path, "src", "Cade.Worker", "appsettings.json")));
         var spec = TaskSpec.Parse(TaskId.Parse("scope-task"), "# Add a scope\n\n## Goal\nShow it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "scope-task");
         var queue = new SingleClaimQueue(new Claim(
-            new QueuedTask(7, spec, RepositoryId.Parse("test/sample"), BranchName.Parse("main")), new Lease(7, 2, "scope-test")));
+            new QueuedTask(new TaskKey(7), spec, RepositoryId.Parse("test/sample"), BranchName.Parse("main")),
+            new Lease(new TaskKey(7), 2, "scope-test")));
         var console = new StringWriter();
         var original = Console.Error;
         Console.SetError(console);
@@ -363,7 +364,8 @@ public sealed class CommandLineTests : IDisposable
                 services.RemoveAll<ILoggerProvider>();
                 services.AddSingleton<ILoggerProvider>(logs);
                 services.RemoveAll<ISchemaMigrator>()
-                    .AddSingleton<ISchemaMigrator>(new FailingMigrator(new LeaseLostException(new Lease(7, 2, "w1"))));
+                    .AddSingleton<ISchemaMigrator>(
+                        new FailingMigrator(new LeaseLostException(new Lease(new TaskKey(7), 2, "w1"))));
             });
 
         Assert.Equal(3, result.ExitCode);

@@ -1,4 +1,7 @@
+using Cade.Domain.Repositories;
+using Cade.Domain.Tasks;
+
 namespace Cade.Application.Intake;
 
 public sealed record OwnerCommand(
-    long TaskId, int Attempt, long CommentId, OwnerCommandKind Kind, string Text, DateTimeOffset CommentedAt);
+    TaskKey TaskKey, int Attempt, CommentId CommentId, OwnerCommandKind Kind, string Text, DateTimeOffset CommentedAt);

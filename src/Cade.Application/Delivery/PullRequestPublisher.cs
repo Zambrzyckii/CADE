@@ -32,7 +32,8 @@ public sealed class PullRequestPublisher(IRepositoryHost host)
     {
         if (existing.Body != draft.Body)
         {
-            await host.UpdatePullRequestBodyAsync(draft.Repository, existing.Ref.Number, draft.Body, secrets, ct);
+            await host.UpdatePullRequestBodyAsync(
+                draft.Repository, new PullRequestNumber(existing.Ref.Number), draft.Body, secrets, ct);
         }
 
         return existing.Ref;

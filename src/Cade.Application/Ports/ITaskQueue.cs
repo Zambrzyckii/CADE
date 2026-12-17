@@ -74,7 +74,7 @@ public interface ITaskQueue
     // For Merged and Closed the actions are written in the same transaction with the task's current attempt. For Open, and
     // for a state that was already recorded, none is written.
     Task RecordPullRequestStateAsync(
-        long taskId, PullRequestSnapshot state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
+        TaskKey task, PullRequestSnapshot state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 
     // Moves every queued task that has a dependency whose pull request was closed to needs_human, with the reason naming
     // that dependency. It is the one path that parks dependents, and the merge observer calls it once per observation pass.
@@ -85,13 +85,13 @@ public interface ITaskQueue
     // Every issue task of the repository, closed ones included, ordered by issue number.
     Task<IReadOnlyList<IssueTask>> IssueTasksAsync(RepositoryId repository, CancellationToken ct);
 
-    // The id of the issues row of the repository and the number, inserted when missing.
-    Task<long> RecordIssueAsync(RepositoryId repository, int number, CancellationToken ct);
+    // The key of the issues row of the repository and the number, inserted when missing.
+    Task<IssueKey> RecordIssueAsync(RepositoryId repository, IssueNumber number, CancellationToken ct);
 
     // Moves the task to closed with the reason "issue closed" from queued, awaiting_answer, awaiting_decision, delivered
     // or needs_human, and returns Applied with the state it closed from. Returns AlreadyThere for a closed task and
-    // NotApplicable with the state in any other state, and changes nothing. Returns Missing when no task has the id.
-    Task<TransitionResult> CloseAsync(long taskId, CancellationToken ct);
+    // NotApplicable with the state in any other state, and changes nothing. Returns Missing when no task has the key.
+    Task<TransitionResult> CloseAsync(TaskKey task, CancellationToken ct);
 
     // Applies an owner command in one transaction. The comment id is recorded once, so the same comment is
     // AlreadyThere the second time. The command applies when its attempt is the attempt of the task and the state fits,
@@ -103,5 +103,5 @@ public interface ITaskQueue
         OwnerCommand command, string appendix, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct);
 
     // The merge state of the task, or null when it has no pull request.
-    Task<PullRequestState?> MergeStateOfAsync(long taskId, CancellationToken ct);
+    Task<PullRequestState?> MergeStateOfAsync(TaskKey task, CancellationToken ct);
 }

@@ -7,16 +7,18 @@ namespace Cade.Application.Outbox;
 
 public sealed class IssueTargetResolver(IRepositoryHost host)
 {
-    public async Task<int> NumberOfAsync(RepositoryId repository, IssueTarget target, SecretSet secrets, CancellationToken ct)
+    public async Task<IssueNumber> NumberOfAsync(
+        RepositoryId repository, IssueTarget target, SecretSet secrets, CancellationToken ct)
     {
         if (target.IssueNumber is { } number)
         {
-            return number;
+            return new IssueNumber(number);
         }
 
         var head = target.PullRequestHead
             ?? throw new InvalidOperationException("The target names neither an issue nor a pull request.");
-        return await host.FindOpenPullRequestNumberAsync(repository, head, secrets, ct)
+        var pullRequest = await host.FindOpenPullRequestNumberAsync(repository, head, secrets, ct)
             ?? throw new StateChangedException($"No open pull request has the head {head.Value}.");
+        return IssueNumber.Of(new PullRequestNumber(pullRequest));
     }
 }

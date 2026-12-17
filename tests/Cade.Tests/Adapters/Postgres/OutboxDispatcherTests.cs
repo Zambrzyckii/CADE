@@ -97,7 +97,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         if (final == TaskState.NeedsHuman)
         {
             await _queue.TransitionAsync(claim.Lease, TaskState.Running, TaskState.NeedsHuman, "stopped", actions, Ct);
-            return enqueued.TaskId;
+            return enqueued.Key.Value;
         }
 
         var path = new[] { TaskState.Running, TaskState.Verifying, TaskState.Reviewing, TaskState.Gated, TaskState.Delivering };
@@ -107,7 +107,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
             await _queue.TransitionAsync(claim.Lease, path[i], path[i + 1], null, i + 1 == target ? actions : [], Ct);
         }
 
-        return enqueued.TaskId;
+        return enqueued.Key.Value;
     }
 
     private Task<long> DeliveringTaskAsync(params NewOutboxAction[] actions) => TaskAtAsync("sample", TaskState.Delivering, actions);

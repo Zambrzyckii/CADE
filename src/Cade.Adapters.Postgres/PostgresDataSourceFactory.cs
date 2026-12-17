@@ -9,6 +9,7 @@ internal static class PostgresDataSourceFactory
     public static NpgsqlDataSource Create(PostgresOptions options, SecretSet databaseSecrets)
     {
         DefaultTypeMap.MatchNamesWithUnderscores = true;
+        IdentityTypeHandlers.Register();
         var builder = new NpgsqlConnectionStringBuilder(options.ConnectionString)
         {
             Password = databaseSecrets.Get(PostgresSecretKeys.Password).Value,

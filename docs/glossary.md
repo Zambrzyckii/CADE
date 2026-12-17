@@ -11,6 +11,7 @@
 | CADE | Controlled Agent Development Engine. The self-hosted harness in this repository that runs Claude Code in Docker sandboxes and turns tasks into pull requests |
 | Check | One command of a project's `verifiers.json` or `architecture` list, with a name and a timeout. `cade-check <name>` runs it |
 | Checks | The list of a project's checks in `verifiers.json`, `VerificationRules.Checks` in code, and the rung of the verification ladder that judges their results |
+| Comment id | The number GitHub gives an issue comment, `CommentId` in code and the key of `owner_commands` in SQL |
 | Continuation | An attempt that continues the open pull request of a task after the owner's `/fix`. It starts at the tip of the agent branch with the owner's commits, runs a fix run with sequence 1 whose id ends in `-fix-1`, compares against the merge base, pushes fast-forward only and writes no second decision |
 | Controller | The main Claude session that executes a plan and hands tasks to implementer and reviewer subagents |
 | Decision | The owner's merge decision, stored in `decisions`. The reviewer gives a verdict, not a decision |
@@ -25,8 +26,10 @@
 | Handoff | A file in which a run records its state for the next run or the reviewer |
 | Harness | Everything around the model that shapes its work. Prompts, skills, hooks, tools, verifiers, sandbox |
 | Held, refused, ignored | The three words for what CADE does not do. Held means CADE paused the task and waits for the owner. Refused means CADE will not perform an action, such as an outbox action, a comment that holds a secret or a push. Ignored means CADE read an input and set it aside |
-| Idempotency key | The text `task/<task key>/attempt/<n>/<action type>`, plus `/<purpose>` when given, that makes an outbox action unique, so it is never written twice. An action of an issue uses `issue/<issue key>/<action type>/<purpose>`, where the issue key is the number in the `id` column of its `issues` row |
+| Idempotency key | The text `task/<task key>/attempt/<n>/<action type>[/<purpose>]`, where the purpose is there only when given, that makes an outbox action unique, so it is never written twice. An action of an issue uses `issue/<issue key>/<action type>/<purpose>` |
 | Intake | The loop that turns labelled issues into tasks, repairs labels and applies owner comments. `IssuePoller` runs it and `IssuePollerService` hosts it |
+| Issue key | The number in the `id` column of an `issues` row, `IssueKey` in code. Outbox actions of an issue carry it |
+| Issue number | The number of an issue in its repository, `IssueNumber` in code and `issues.number` in SQL. GitHub numbers issues and pull requests in one series, so `IssueNumber.Of` turns a pull request number into the issue number of the same pull request |
 | Issue target | An issue or a pull request, as GitHub's issues API sees both |
 | Issue task | A task whose id is `<project>-issue-<number>`, read by `IssueTaskIds`. Its spec may refer to other issues of the same project as `#<number>` |
 | Lease | The time until which one worker holds a task. `RenewAsync` extends it, and `ReapAsync` takes back a task whose lease ran out |
@@ -45,6 +48,7 @@
 | Preparation | The checks and reads a run needs before it exists. A failed preparation leaves nothing behind |
 | Proposal | The merge recommendation of the reviewer, stored as a `decisions` row in the transaction that delivers the pull request. It is written before the owner's decision and compared with it later |
 | Provenance | The versions of everything that took part in a run. Part of the run record |
+| Pull request number | The number of a pull request in its repository, `PullRequestNumber` in code and `pull_request_number` in SQL |
 | Purpose | The suffix of an idempotency key that tells two actions of one type apart |
 | Reaper | The queue operation that takes back every task whose lease has expired |
 | Repository host | The service that holds the target repository and its pull requests. GitHub today |
@@ -67,7 +71,7 @@
 | Stage 0 | The walking skeleton. One task file goes through a sandbox to a pull request, with no queue and no policy gate |
 | State reason | The lowercase text stored in `status_reason` that says why a task is where it is, `StateReason` in code |
 | Task file | A Markdown file that describes one task and is the input of stage 0. Its heading becomes the commit title |
-| Task key | The number in the `id` column of a `tasks` row, as opposed to the task id, which is the slug. Leases, idempotency keys and logs carry it |
+| Task key | The number in the `id` column of a `tasks` row, `TaskKey` in code, as opposed to the task id, which is the slug. Leases, idempotency keys and logs carry it |
 | Task kind | What a task is for, one of `spec`, `feature`, `fix` and `chore`. The task file names it in `## Kind` |
 | Task spec | The parsed task text with id, kind, title, body, dependencies and parent, `TaskSpec` in code and `tasks.spec` in SQL |
 | Task stage | One part of the task pipeline, one per leased state (`RunningStage`, `VerifyingStage`, `ReviewingStage`, `FixingStage`, `GatedStage`). Not a run step |

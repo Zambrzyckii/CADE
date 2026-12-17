@@ -88,7 +88,7 @@ public sealed class IssuePoller(
         foreach (var issue in listed.Where(issue => !issue.IsPullRequest && issue.Author.Id == owner.Id).OrderBy(issue => issue.Number))
         {
             issues++;
-            if (numbersWithTask.Contains(issue.Number))
+            if (numbersWithTask.Contains(new IssueNumber(issue.Number)))
             {
                 continue;
             }
@@ -117,7 +117,7 @@ public sealed class IssuePoller(
         var closedTasks = await CloseTasksOfClosedIssuesAsync(repository, tasks, listed, loaded, ct);
         await ReportFailuresAsync(repository, tasks, loaded, ct);
         await RepairLabelsAsync(repository, tasks, listed, loaded, ct);
-        await ApplyCommentsAsync(repository, tasks.Where(task => !closedTasks.Contains(task.TaskId)).ToList(), owner, loaded, ct);
+        await ApplyCommentsAsync(repository, tasks.Where(task => !closedTasks.Contains(task.Key)).ToList(), owner, loaded, ct);
         return new IntakeReport(issues, enqueued, notReady, closedTasks.Count);
     }
 
@@ -136,7 +136,7 @@ public sealed class IssuePoller(
                 {
                     var evidence = await ReadEvidenceAsync(repository, task, loaded, ct);
                     var purpose = FailureComment.PurposeFor(task.StateSince);
-                    var target = IssueTarget.Issue(task.Issue);
+                    var target = IssueTarget.Issue(task.Issue.Value);
                     await WriteTaskActionsAsync(
                         task,
                         TaskState.NeedsHuman,
@@ -160,11 +160,11 @@ public sealed class IssuePoller(
     {
         try
         {
-            return await results.ReadAttemptAsync(task.TaskId, task.Attempt, ct);
+            return await results.ReadAttemptAsync(task.Key, task.Attempt, ct);
         }
         catch (StoredDataException exception)
         {
-            Log.IntakeIssueFailed(logger, task.Issue, repository, loaded.Redact(exception.Message));
+            Log.IntakeIssueFailed(logger, task.Issue.Value, repository, loaded.Redact(exception.Message));
             return new AttemptEvidence([], null, null, null);
         }
     }
@@ -172,10 +172,10 @@ public sealed class IssuePoller(
     private async Task WriteTaskActionsAsync(
         IssueTask task, TaskState expected, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct)
     {
-        var written = await outbox.EnqueueForTaskAsync(task.TaskId, task.Attempt, expected, actions, ct);
+        var written = await outbox.EnqueueForTaskAsync(task.Key, task.Attempt, expected, actions, ct);
         if (written is OutboxWriteResult.TaskMovedOn moved)
         {
-            Log.OutboxWriteSkipped(logger, task.Slug.Value, moved.Current);
+            Log.OutboxWriteSkipped(logger, task.Id.Value, moved.Current);
         }
     }
 
@@ -187,7 +187,7 @@ public sealed class IssuePoller(
         var labelsOf = listed.ToDictionary(issue => issue.Number, issue => issue.Labels);
         foreach (var task in tasks.Where(task => task.State != TaskState.Closed && LabelRepair.Applies(task.State)))
         {
-            if (!labelsOf.TryGetValue(task.Issue, out var labels))
+            if (!labelsOf.TryGetValue(task.Issue.Value, out var labels))
             {
                 continue;
             }
@@ -204,7 +204,7 @@ public sealed class IssuePoller(
     private static List<PurposedOutboxAction> RepairsFor(RepositoryId repository, IssueTask task, IReadOnlyList<string> labels)
     {
         var actions = new List<PurposedOutboxAction>();
-        var target = IssueTarget.Issue(task.Issue);
+        var target = IssueTarget.Issue(task.Issue.Value);
         var carriesAwaiting = labels.Contains(AgentLabels.AwaitingOwner);
         var waits = task.State is TaskState.AwaitingAnswer or TaskState.AwaitingDecision
             || (task.State == TaskState.NeedsHuman && task.FailureReported);
@@ -272,16 +272,18 @@ public sealed class IssuePoller(
         }
     }
 
-    private static int? ListeningNumber(IssueTask task) => task.State switch
+    private static IssueNumber? ListeningNumber(IssueTask task) => task.State switch
     {
         TaskState.AwaitingAnswer or TaskState.NeedsHuman => task.Issue,
-        TaskState.Delivered when task.MergeState == PullRequestState.Open => task.PullRequestNumber,
+        TaskState.Delivered when task is { MergeState: PullRequestState.Open, PullRequestNumber: { } pullRequest } =>
+            IssueNumber.Of(new PullRequestNumber(pullRequest)),
         _ => null,
     };
 
     // Returns true when the comment was applied, which ends the comments of the task for this pass.
     private async Task<bool> HandleCommentAsync(
-        RepositoryId repository, IssueTask task, int number, IssueCommentSnapshot comment, SecretSet loaded, CancellationToken ct)
+        RepositoryId repository, IssueTask task, IssueNumber number, IssueCommentSnapshot comment, SecretSet loaded,
+        CancellationToken ct)
     {
         switch (OwnerComment.Parse(comment.Body))
         {
@@ -325,13 +327,19 @@ public sealed class IssuePoller(
         task.State == TaskState.AwaitingAnswer || comment.Body.TrimStart().StartsWith('/');
 
     private async Task<bool> ApplyAsync(
-        RepositoryId repository, IssueTask task, int number, IssueCommentSnapshot comment, OwnerCommandKind kind,
+        RepositoryId repository, IssueTask task, IssueNumber number, IssueCommentSnapshot comment, OwnerCommandKind kind,
         string text, string appendix, string acknowledgement, CancellationToken ct)
     {
         var purpose = CommandPurpose("command", comment.Id);
-        var target = IssueTarget.Issue(number);
+        var target = IssueTarget.Issue(number.Value);
         var outcome = await queue.ApplyCommandAsync(
-            new OwnerCommand(task.TaskId, task.Attempt, comment.Id, kind, text, comment.CreatedAt),
+            new OwnerCommand(
+                TaskKey: task.Key,
+                Attempt: task.Attempt,
+                CommentId: new CommentId(comment.Id),
+                Kind: kind,
+                Text: text,
+                CommentedAt: comment.CreatedAt),
             appendix,
             [
                 new PurposedOutboxAction(
@@ -344,7 +352,7 @@ public sealed class IssuePoller(
         switch (outcome)
         {
             case TransitionResult.Applied:
-                Log.OwnerCommandApplied(logger, kind, task.Slug.Value, comment.Id);
+                Log.OwnerCommandApplied(logger, kind, task.Id.Value, comment.Id);
                 return true;
             case TransitionResult.NotApplicable notApplicable:
                 await IgnoreAsync(repository, task, number, comment, $"the task is now {notApplicable.Current.Name}", ct);
@@ -357,11 +365,12 @@ public sealed class IssuePoller(
     }
 
     private async Task IgnoreAsync(
-        RepositoryId repository, IssueTask task, int number, IssueCommentSnapshot comment, string reason, CancellationToken ct)
+        RepositoryId repository, IssueTask task, IssueNumber number, IssueCommentSnapshot comment, string reason,
+        CancellationToken ct)
     {
         await outbox.EnqueueForIssueAsync(
-            task.IssueRow,
-            [Comment(repository, number, CommandReplies.Ignored(reason), CommandPurpose("ignored", comment.Id))],
+            task.IssueKey,
+            [Comment(repository, number.Value, CommandReplies.Ignored(reason), CommandPurpose("ignored", comment.Id))],
             ct);
     }
 
@@ -380,18 +389,18 @@ public sealed class IssuePoller(
         }
         catch (Exception exception)
         {
-            Log.IntakeIssueFailed(logger, task.Issue, repository, loaded.Redact(exception.Message));
+            Log.IntakeIssueFailed(logger, task.Issue.Value, repository, loaded.Redact(exception.Message));
         }
     }
 
     private async Task<bool> EnqueueIssueAsync(RepositoryId repository, BranchName baseBranch, IssueSnapshot issue, CancellationToken ct)
     {
-        var row = await queue.RecordIssueAsync(repository, issue.Number, ct);
+        var issueKey = await queue.RecordIssueAsync(repository, new IssueNumber(issue.Number), ct);
         var project = harness.ProjectOf(repository);
         if (project is null)
         {
             await outbox.EnqueueForIssueAsync(
-                row, [Comment(repository, issue.Number, ReadinessComment.NoProject, NoProjectPurpose)], ct);
+                issueKey, [Comment(repository, issue.Number, ReadinessComment.NoProject, NoProjectPurpose)], ct);
             Log.IssueNotReady(logger, issue.Number, repository, 1);
             return false;
         }
@@ -409,7 +418,7 @@ public sealed class IssuePoller(
                 if (result.Created)
                 {
                     Log.IssueTaskCreated(logger, id.Value, issue.Number, repository);
-                    await ClearNeedsSpecAsync(row, repository, issue, ct);
+                    await ClearNeedsSpecAsync(issueKey, repository, issue, ct);
                 }
 
                 return true;
@@ -422,7 +431,7 @@ public sealed class IssuePoller(
 
         var purpose = ReadinessComment.PurposeFor(problems);
         await outbox.EnqueueForIssueAsync(
-            row,
+            issueKey,
             [
                 Comment(repository, issue.Number, ReadinessComment.For(problems), purpose),
                 new PurposedOutboxAction(
@@ -435,10 +444,10 @@ public sealed class IssuePoller(
         return false;
     }
 
-    private Task ClearNeedsSpecAsync(long row, RepositoryId repository, IssueSnapshot issue, CancellationToken ct) =>
+    private Task ClearNeedsSpecAsync(IssueKey issueKey, RepositoryId repository, IssueSnapshot issue, CancellationToken ct) =>
         issue.Labels.Contains(AgentLabels.NeedsSpec)
             ? outbox.EnqueueForIssueAsync(
-                row,
+                issueKey,
                 [
                     new PurposedOutboxAction(
                         OutboxActionType.RemoveLabels,
@@ -448,21 +457,21 @@ public sealed class IssuePoller(
                 ct)
             : Task.CompletedTask;
 
-    private async Task<HashSet<long>> CloseTasksOfClosedIssuesAsync(
+    private async Task<HashSet<TaskKey>> CloseTasksOfClosedIssuesAsync(
         RepositoryId repository, IReadOnlyList<IssueTask> tasks, IReadOnlyList<IssueSnapshot> listed, SecretSet loaded, CancellationToken ct)
     {
         var listedNumbers = listed.Select(issue => issue.Number).ToHashSet();
-        var closed = new HashSet<long>();
-        foreach (var task in tasks.Where(task => task.State != TaskState.Closed && !listedNumbers.Contains(task.Issue)))
+        var closed = new HashSet<TaskKey>();
+        foreach (var task in tasks.Where(task => task.State != TaskState.Closed && !listedNumbers.Contains(task.Issue.Value)))
         {
             try
             {
                 var issue = await host.FindIssueAsync(repository, task.Issue, loaded, ct);
                 if ((issue is null || issue.State == IssueState.Closed)
-                    && await queue.CloseAsync(task.TaskId, ct) is TransitionResult.Applied)
+                    && await queue.CloseAsync(task.Key, ct) is TransitionResult.Applied)
                 {
-                    closed.Add(task.TaskId);
-                    Log.IssueTaskClosed(logger, task.Slug.Value, task.Issue, repository);
+                    closed.Add(task.Key);
+                    Log.IssueTaskClosed(logger, task.Id.Value, task.Issue.Value, repository);
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -471,7 +480,7 @@ public sealed class IssuePoller(
             }
             catch (Exception exception)
             {
-                Log.IntakeIssueFailed(logger, task.Issue, repository, loaded.Redact(exception.Message));
+                Log.IntakeIssueFailed(logger, task.Issue.Value, repository, loaded.Redact(exception.Message));
             }
         }
 

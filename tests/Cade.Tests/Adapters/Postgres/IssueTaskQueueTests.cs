@@ -53,13 +53,15 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
     private async Task<long> AddIssueTask(int number, string[]? labels = null, string kind = "chore")
     {
         var result = await _queue.EnqueueAsync(IssueTask(number, labels, kind), Ct);
-        return result.TaskId;
+        return result.Key.Value;
     }
 
     private static OwnerCommand Command(
         long taskId, OwnerCommandKind kind, long commentId = 100, int attempt = 1, string text = "Use the second option.",
         DateTimeOffset? commentedAt = null) =>
-        new(taskId, attempt, commentId, kind, text, commentedAt ?? new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.FromHours(1)));
+        new(
+            TaskKey: new TaskKey(taskId), Attempt: attempt, CommentId: new CommentId(commentId), Kind: kind, Text: text,
+            CommentedAt: commentedAt ?? new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.FromHours(1)));
 
     private Task SetState(long id, string status, int attempt = 1) => Execute(
         "update tasks set status = @status, attempt = @attempt, max_attempt = 3, state_since = now() - interval '1 hour' where id = @id",
@@ -117,7 +119,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         Assert.True(first.Created);
         Assert.False(second.Created);
-        Assert.Equal(first.TaskId, second.TaskId);
+        Assert.Equal(first.Key, second.Key);
         Assert.Equal(1, await Scalar<int>("select count(*) from tasks"));
         Assert.Equal(1, await Scalar<int>("select count(*) from issues"));
     }
@@ -132,19 +134,20 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         Assert.True(first.Created);
         Assert.False(second.Created);
-        Assert.Equal("test/sample#5", await Scalar<string>("select external_id from tasks where id = @id", new { id = first.TaskId }));
-        Assert.Equal("Test/Sample", await Scalar<string>("select repo from tasks where id = @id", new { id = first.TaskId }));
-        Assert.Equal(first.TaskId, await Scalar<long>("select task_id from issues where repo = 'test/sample' and number = 5"));
+        Assert.Equal(
+            "test/sample#5", await Scalar<string>("select external_id from tasks where id = @id", new { id = first.Key }));
+        Assert.Equal("Test/Sample", await Scalar<string>("select repo from tasks where id = @id", new { id = first.Key }));
+        Assert.Equal(first.Key.Value, await Scalar<long>("select task_id from issues where repo = 'test/sample' and number = 5"));
     }
 
     [Fact]
     public async Task Issue_row_recorded_earlier_gets_the_task()
     {
-        var row = await _queue.RecordIssueAsync(Repository, 5, Ct);
+        var row = await _queue.RecordIssueAsync(Repository, new IssueNumber(5), Ct);
 
         var id = await AddIssueTask(5);
 
-        Assert.Equal(row, await Scalar<long>("select id from issues where task_id = @id", new { id }));
+        Assert.Equal(row.Value, await Scalar<long>("select id from issues where task_id = @id", new { id }));
         Assert.Equal(1, await Scalar<int>("select count(*) from issues"));
     }
 
@@ -179,13 +182,13 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         var file = TaskId.Parse("other");
         var fileTask = await _queue.EnqueueAsync(
             new NewTask(TaskSource.File, "other", TaskSpec.Parse(file, Markdown(), "other"), Repository, BranchName.Parse("main"), 0), Ct);
-        await Execute("insert into issues (repo, number, task_id) values ('test/sample', 5, @id)", new { id = fileTask.TaskId });
+        await Execute("insert into issues (repo, number, task_id) values ('test/sample', 5, @id)", new { id = fileTask.Key });
 
         var error = await Assert.ThrowsAsync<InvalidInputException>(() => _queue.EnqueueAsync(IssueTask(5), Ct));
 
         Assert.Equal("Issue test/sample#5 already belongs to another task.", error.Message);
         Assert.Equal(1, await Scalar<int>("select count(*) from tasks"));
-        Assert.Equal(fileTask.TaskId, await Scalar<long>("select task_id from issues where number = 5"));
+        Assert.Equal(fileTask.Key.Value, await Scalar<long>("select task_id from issues where number = 5"));
     }
 
     [Fact]
@@ -195,7 +198,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var claim = await ClaimAsync();
 
-        Assert.Equal(5, claim.Task.Issue);
+        Assert.Equal(new IssueNumber(5), claim.Task.Issue);
         Assert.Equal(AgentAndBug, claim.Task.Labels);
         Assert.IsType<AttemptStart.Fresh>(claim.Task.Start);
     }
@@ -223,7 +226,9 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var claim = await ClaimAsync();
 
-        Assert.Equal(new AttemptStart.ContinuePullRequest(7, CommitId.Parse(Sha), "Shorter please"), claim.Task.Start);
+        Assert.Equal(
+            new AttemptStart.ContinuePullRequest(new PullRequestNumber(7), CommitId.Parse(Sha), "Shorter please"),
+            claim.Task.Start);
     }
 
     [Theory]
@@ -307,7 +312,8 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         await SetState(id, "needs_human");
         await _queue.ApplyCommandAsync(
             Command(id, OwnerCommandKind.Retry, commentedAt: closedAt.AddMinutes(minutesAfterClose)), "\nHint\n", [], Ct);
-        await _queue.RecordPullRequestStateAsync(id, new PullRequestSnapshot(PullRequestState.Closed, CommitId.Parse(Sha), closedAt), [], Ct);
+        await _queue.RecordPullRequestStateAsync(
+            new TaskKey(id), new PullRequestSnapshot(PullRequestState.Closed, CommitId.Parse(Sha), closedAt), [], Ct);
 
         var claim = await ClaimAsync();
 
@@ -372,8 +378,8 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         await SetState(waiting, "needs_human");
         await SetState(running, "running");
 
-        Assert.IsType<TransitionResult.Applied>(await _queue.CloseAsync(waiting, Ct));
-        Assert.IsNotType<TransitionResult.Applied>(await _queue.CloseAsync(running, Ct));
+        Assert.IsType<TransitionResult.Applied>(await _queue.CloseAsync(new TaskKey(waiting), Ct));
+        Assert.IsNotType<TransitionResult.Applied>(await _queue.CloseAsync(new TaskKey(running), Ct));
 
         Assert.Equal("closed", await Scalar<string>("select status from tasks where id = @id", new { id = waiting }));
         Assert.Equal("issue closed", await Scalar<string>("select status_reason from tasks where id = @id", new { id = waiting }));
@@ -393,7 +399,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         var id = await AddIssueTask(5);
         await SetState(id, status);
 
-        Assert.IsType<TransitionResult.Applied>(await _queue.CloseAsync(id, Ct));
+        Assert.IsType<TransitionResult.Applied>(await _queue.CloseAsync(new TaskKey(id), Ct));
     }
 
     [Theory]
@@ -409,7 +415,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         var id = await AddIssueTask(5);
         await SetState(id, status);
 
-        Assert.IsNotType<TransitionResult.Applied>(await _queue.CloseAsync(id, Ct));
+        Assert.IsNotType<TransitionResult.Applied>(await _queue.CloseAsync(new TaskKey(id), Ct));
         Assert.Equal(status, await Scalar<string>("select status from tasks where id = @id", new { id }));
     }
 
@@ -568,21 +574,29 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         await Execute("update tasks set status_reason = 'checks failed' where id = @id", new { id = second });
         await Execute(
             "insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload) values (@id, 2, 1, 'post_comment', @key, '{}'::jsonb)",
-            new { id = second, key = OutboxKeys.For(second, 2, OutboxActionType.PostComment, await ReportPurpose(second)) });
+            new
+            {
+                id = second,
+                key = OutboxKeys.For(new TaskKey(second), 2, OutboxActionType.PostComment, await ReportPurpose(second)),
+            });
         await Execute(
             "insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload) values (@id, 1, 1, 'post_comment', @key, '{}'::jsonb)",
-            new { id = first, key = OutboxKeys.For(first, 2, OutboxActionType.PostComment, await ReportPurpose(first)) });
+            new
+            {
+                id = first,
+                key = OutboxKeys.For(new TaskKey(first), 2, OutboxActionType.PostComment, await ReportPurpose(first)),
+            });
 
         var tasks = await _queue.IssueTasksAsync(Repository, Ct);
 
-        Assert.Equal([5, 6], tasks.Select(t => t.Issue));
+        Assert.Equal([5, 6], tasks.Select(t => t.Issue.Value));
         Assert.Equal([TaskState.Closed, TaskState.NeedsHuman], tasks.Select(t => t.State));
         Assert.Equal([false, true], tasks.Select(t => t.FailureReported));
-        Assert.Equal(["sample-issue-5", "sample-issue-6"], tasks.Select(t => t.Slug.Value));
+        Assert.Equal(["sample-issue-5", "sample-issue-6"], tasks.Select(t => t.Id.Value));
         Assert.Equal("checks failed", tasks[1].StateReason);
         Assert.Equal(2, tasks[1].Attempt);
-        Assert.Equal(second, tasks[1].TaskId);
-        Assert.Equal(await Scalar<long>("select id from issues where number = 6"), tasks[1].IssueRow);
+        Assert.Equal(second, tasks[1].Key.Value);
+        Assert.Equal(await Scalar<long>("select id from issues where number = 6"), tasks[1].IssueKey.Value);
         Assert.InRange((DateTimeOffset.UtcNow - tasks[1].StateSince).TotalMinutes, 59, 61);
     }
 
@@ -593,7 +607,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         await SetState(id, "needs_human", attempt: 2);
         await Execute(
             "insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload) values (@id, 1, 1, 'post_comment', @key, '{}'::jsonb)",
-            new { id, key = OutboxKeys.For(id, 1, OutboxActionType.PostComment, await ReportPurpose(id)) });
+            new { id, key = OutboxKeys.For(new TaskKey(id), 1, OutboxActionType.PostComment, await ReportPurpose(id)) });
 
         var tasks = await _queue.IssueTasksAsync(Repository, Ct);
 
@@ -607,7 +621,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         await SetState(id, "needs_human", attempt: 2);
         await Execute(
             "insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload) values (@id, 2, 1, 'post_comment', @key, '{}'::jsonb)",
-            new { id, key = OutboxKeys.For(id, 2, OutboxActionType.PostComment, await ReportPurpose(id)) });
+            new { id, key = OutboxKeys.For(new TaskKey(id), 2, OutboxActionType.PostComment, await ReportPurpose(id)) });
         await Execute("update tasks set state_since = state_since + interval '10 minutes' where id = @id", new { id });
 
         var tasks = await _queue.IssueTasksAsync(Repository, Ct);
@@ -641,19 +655,19 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
     public async Task Issue_tasks_list_skips_other_repositories_and_issues_without_a_task()
     {
         await AddIssueTask(5);
-        await _queue.RecordIssueAsync(Repository, 9, Ct);
-        await _queue.RecordIssueAsync(RepositoryId.Parse("test/other"), 1, Ct);
+        await _queue.RecordIssueAsync(Repository, new IssueNumber(9), Ct);
+        await _queue.RecordIssueAsync(RepositoryId.Parse("test/other"), new IssueNumber(1), Ct);
 
         var tasks = await _queue.IssueTasksAsync(Repository, Ct);
 
-        Assert.Equal([5], tasks.Select(t => t.Issue));
+        Assert.Equal([5], tasks.Select(t => t.Issue.Value));
     }
 
     [Fact]
     public async Task Record_issue_is_idempotent_and_lowercases_the_repository()
     {
-        var first = await _queue.RecordIssueAsync(RepositoryId.Parse("Test/Sample"), 9, Ct);
-        var second = await _queue.RecordIssueAsync(Repository, 9, Ct);
+        var first = await _queue.RecordIssueAsync(RepositoryId.Parse("Test/Sample"), new IssueNumber(9), Ct);
+        var second = await _queue.RecordIssueAsync(Repository, new IssueNumber(9), Ct);
 
         Assert.Equal(first, second);
         Assert.Equal("test/sample", await Scalar<string>("select repo from issues where id = @first", new { first }));
@@ -665,10 +679,10 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
     {
         var id = await AddIssueTask(5);
 
-        Assert.Null(await _queue.MergeStateOfAsync(id, Ct));
+        Assert.Null(await _queue.MergeStateOfAsync(new TaskKey(id), Ct));
 
         await SetPullRequest(id, 7, "open");
 
-        Assert.Equal(PullRequestState.Open, await _queue.MergeStateOfAsync(id, Ct));
+        Assert.Equal(PullRequestState.Open, await _queue.MergeStateOfAsync(new TaskKey(id), Ct));
     }
 }

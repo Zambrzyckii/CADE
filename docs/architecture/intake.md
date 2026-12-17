@@ -187,7 +187,7 @@ A task that stopped in `needs_human` waits for the owner, so the poller tells hi
 task that is in `needs_human` and whose `IssueTask.FailureReported` is false. It does not matter whether the issue is in
 the list of this pass, because the report is about the task. For each such task it does these steps.
 
-1. It reads the evidence of the attempt with `IRunEvidenceStore.ReadAttemptAsync(task, attempt)`. The result is an
+1. It reads the evidence of the attempt with `IRunEvidenceStore.ReadAttemptAsync(task, attempt)`, given the `TaskKey`. The result is an
    `AttemptEvidence` with the ids of the runs of that attempt by start time, and the latest verification report, the latest
    review verdict and the latest question that any of those runs stored in `runs.result`. A task that never ran, for
    example one that went to `needs_human` because a task it depends on was closed, has attempt 0 and no runs, and its
@@ -322,7 +322,7 @@ request was merged or closed, and every leased state. For one task that listens 
    of a failed task or on a pull request. An invalid comment gets its reply only when its trimmed body starts with `/`
    or the task is in `awaiting_answer`, where a plain comment is an answer.
 
-`ApplyCommandAsync` gets the `OwnerCommand` with the task, the attempt of the pass, the comment id, the kind (`Answer`,
+`ApplyCommandAsync` gets the `OwnerCommand` with the `TaskKey`, the attempt of the pass, the `CommentId`, the kind (`Answer`,
 `Retry` or `Fix`), the text and the creation time of the comment. It also gets the appendix for the spec and two actions
 that the queue writes in the same transaction as the move to `queued`.
 
