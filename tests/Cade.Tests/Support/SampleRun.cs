@@ -68,7 +68,9 @@ internal static class SampleRun
         RunKind.Implement);
 
     public static RunProvenance Provenance() => new(
-        new HarnessVersion(new TreeVersion("a1", WorkingTreeState.Dirty), new TreeVersion("h1", WorkingTreeState.Clean)),
+        new HarnessVersion(
+            new TreeVersion(CommitId.Parse("a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"), WorkingTreeState.Dirty),
+            new TreeVersion(CommitId.Parse("e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"), WorkingTreeState.Clean)),
         "sha256:abc",
         "docker",
         new AgentVersion("Claude Code", "2.1.340"),
@@ -131,7 +133,7 @@ internal static class SampleRun
         new SecretSet([]),
         "Sample prompt.",
         Provenance().HarnessVersion,
-        new HarnessLocation("/tmp/cade-sample-harness"),
+        HarnessLocation.Parse("/tmp/cade-sample-harness"),
         new SandboxImage(ImageReference.Parse(image), "sha256:abc"),
         new CommitAuthor("Owner", "owner@example.invalid"),
         Verification(),

@@ -77,7 +77,7 @@ public sealed class LadderNotesTests
         var report = SampleRun.Report(RunOutcome.Committed, SampleRun.Agent());
         var identity = report.Record.Identity with
         {
-            Run = RunId.For(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero), RunKind.Fix, sequence),
+            Run = RunId.For(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero), RunRole.Fix, sequence),
             Kind = RunKind.Fix,
         };
         return report with { Record = report.Record with { Identity = identity } };

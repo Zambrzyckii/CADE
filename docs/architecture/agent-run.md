@@ -335,8 +335,8 @@ A run id carries the kind and a sequence, so the runs of one attempt differ even
 run keeps `<task>-<yyyyMMddHHmmss>`. A fix run is `<task>-<yyyyMMddHHmmss>-fix-<n>` and a review run `<task>-<yyyyMMddHHmmss>-review-<n>`, where the time is the start of that run and `n` is
 the `Round` of the `FixRequest`, `ContinueRequest` or `ReviewRequest`, which counts the runs of that kind in the
 attempt from 1. On a continuation the first fix run is the
-continuation itself, so a run id that ends in `-fix-1` can be a continuation and the ladder fix rounds of that attempt start at `-fix-2`. `RunId.For(task, startedAt, kind, sequence)`
-builds them, and the verifier runs have `-verify-<n>` from `RunId.ForVerifier`.
+continuation itself, so a run id that ends in `-fix-1` can be a continuation and the ladder fix rounds of that attempt start at `-fix-2`. `RunId.For(task, startedAt, role, sequence)`
+builds them from the `RunRole` of the run kind, and the verifier runs have `-verify-<n>` from `RunRole.Verifier`.
 
 ### Review runs
 

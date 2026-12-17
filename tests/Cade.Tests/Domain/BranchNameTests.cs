@@ -21,4 +21,12 @@ public sealed class BranchNameTests
     {
         Assert.Equal("release/1.0", BranchName.Parse("release/1.0").Value);
     }
+
+    [Fact]
+    public void BranchName_rejects_a_space()
+    {
+        var error = Assert.Throws<InvalidInputException>(() => BranchName.Parse("ma in"));
+
+        Assert.Equal("Branch 'ma in' is invalid, it must be a name without whitespace or control characters.", error.Message);
+    }
 }

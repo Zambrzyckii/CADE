@@ -4,40 +4,40 @@ namespace Cade.Application.Verification.Changes;
 
 public sealed record PathGlob
 {
-    private PathGlob(string pattern) => Pattern = pattern;
+    private PathGlob(string value) => Value = value;
 
-    public string Pattern { get; }
+    public string Value { get; }
 
-    public static PathGlob Parse(string pattern)
+    public static PathGlob Parse(string value)
     {
-        var rule = RuleBrokenBy(pattern);
+        var rule = RuleBrokenBy(value);
         return rule is null
-            ? new PathGlob(pattern)
-            : throw new InvalidInputException($"Path pattern '{pattern}' is invalid, {rule}.");
+            ? new PathGlob(value)
+            : throw new InvalidInputException($"Path pattern '{value}' is invalid, {rule}.");
     }
 
-    public bool Matches(string path) => MatchSegments(Pattern.Split('/'), 0, path.Split('/'), 0);
+    public bool Matches(string path) => MatchSegments(Value.Split('/'), 0, path.Split('/'), 0);
 
-    public override string ToString() => Pattern;
+    public override string ToString() => Value;
 
-    private static string? RuleBrokenBy(string pattern)
+    private static string? RuleBrokenBy(string value)
     {
-        if (pattern.Length == 0)
+        if (value.Length == 0)
         {
             return "it is empty";
         }
 
-        if (pattern[0] == '/')
+        if (value[0] == '/')
         {
             return "it must not start with '/'";
         }
 
-        if (pattern.Contains('\\'))
+        if (value.Contains('\\'))
         {
             return "it must not contain '\\'";
         }
 
-        foreach (var segment in pattern.Split('/'))
+        foreach (var segment in value.Split('/'))
         {
             if (segment.Length == 0)
             {

@@ -26,7 +26,7 @@ public sealed class ProjectRouterTests : IDisposable
         },
         {
             """{ "projects": [ { "repository": "claushh", "project": "claushh" } ] }""",
-            "Repository 'claushh' must be written as <owner>/<name>"
+            "Repository 'claushh' is invalid, it must be written as <owner>/<name>"
         },
         {
             """{ "projectz": [] }""",

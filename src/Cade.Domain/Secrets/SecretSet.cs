@@ -10,7 +10,7 @@ public sealed record SecretSet
         var repeated = all.GroupBy(secret => secret.Key).FirstOrDefault(group => group.Count() > 1);
         if (repeated is not null)
         {
-            throw new ArgumentException($"Secret key {repeated.Key.Name} is registered more than once.", nameof(secrets));
+            throw new ArgumentException($"Secret key {repeated.Key.Value} is registered more than once.", nameof(secrets));
         }
 
         All = all;
@@ -20,7 +20,7 @@ public sealed record SecretSet
 
     public Secret Get(SecretKey key) =>
         All.FirstOrDefault(secret => secret.Key == key)
-        ?? throw new InvalidOperationException($"Secret {key.Name} was never registered.");
+        ?? throw new InvalidOperationException($"Secret {key.Value} was never registered.");
 
     public string Redact(string text) =>
         SecretPatterns.Redact(All.OrderByDescending(secret => secret.Value.Length)

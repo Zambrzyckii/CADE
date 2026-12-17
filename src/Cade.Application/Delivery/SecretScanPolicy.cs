@@ -9,7 +9,7 @@ public static class SecretScanPolicy
 
     public static IReadOnlyList<SecretNeedle> NeedlesFor(SecretSet secrets) =>
         [
-            .. secrets.All.Select(secret => new SecretNeedle(secret.Key.Name, secret.Value)),
+            .. secrets.All.Select(secret => new SecretNeedle(secret.Key.Value, secret.Value)),
             new SecretNeedle(AnthropicKeyLabel, AnthropicKeyPrefix),
         ];
 }

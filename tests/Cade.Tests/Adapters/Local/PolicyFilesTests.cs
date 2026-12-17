@@ -114,11 +114,11 @@ public sealed class PolicyFilesTests : IDisposable
 
         Assert.Equal("code", policy.DefaultCategory);
         Assert.Equal(["workflows-or-ci", "dependencies"], policy.NeverAlone.Select(rule => rule.Category));
-        Assert.Equal([".github/**"], policy.NeverAlone[0].Paths.Select(glob => glob.Pattern));
-        Assert.Equal(["**/*.csproj", "global.json"], policy.NeverAlone[1].Paths.Select(glob => glob.Pattern));
+        Assert.Equal([".github/**"], policy.NeverAlone[0].Paths.Select(glob => glob.Value));
+        Assert.Equal(["**/*.csproj", "global.json"], policy.NeverAlone[1].Paths.Select(glob => glob.Value));
         Assert.Equal(["docs", "tests"], policy.Routine.Select(category => category.Name));
         var docs = policy.Routine[0];
-        Assert.Equal(["docs/**", "*.md"], docs.OnlyPaths.Select(glob => glob.Pattern));
+        Assert.Equal(["docs/**", "*.md"], docs.OnlyPaths.Select(glob => glob.Value));
         Assert.Equal([TaskKind.Chore, TaskKind.Spec], docs.Kinds);
         Assert.Equal(["docs"], docs.Labels);
         Assert.Equal(80, docs.MaxLines);

@@ -12,7 +12,7 @@ namespace Cade.Adapters.Local.Harness;
 
 internal sealed class GitHarness(HarnessLayout layout) : IHarness
 {
-    public HarnessLocation Location => new(layout.Root);
+    public HarnessLocation Location => HarnessLocation.Parse(layout.Root);
 
     public HarnessVersion ReadVersion()
     {
@@ -29,7 +29,9 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
 
         var repositoryState = StateOf(repo.RetrieveStatus(new StatusOptions()).IsDirty);
         var harnessState = StateOf(repo.RetrieveStatus(new StatusOptions { PathSpec = [relative] }).IsDirty);
-        return new HarnessVersion(new TreeVersion(tip.Sha, repositoryState), new TreeVersion(harnessTree, harnessState));
+        return new HarnessVersion(
+            new TreeVersion(CommitId.Parse(tip.Sha), repositoryState),
+            new TreeVersion(CommitId.Parse(harnessTree), harnessState));
     }
 
     public PromptTemplate ReadPromptTemplate(PromptKind kind) => new(ReadFile(layout.PromptTemplateFile(kind)));

@@ -6,7 +6,7 @@ public sealed record Secret
     {
         if (string.IsNullOrEmpty(value))
         {
-            throw new ArgumentException($"The value of secret {key.Name} must not be empty.", nameof(value));
+            throw new ArgumentException($"The value of secret {key.Value} must not be empty.", nameof(value));
         }
 
         Key = key;
@@ -17,5 +17,5 @@ public sealed record Secret
 
     public string Value { get; }
 
-    public override string ToString() => $"{Key.Name}(***)";
+    public override string ToString() => $"{Key.Value}(***)";
 }

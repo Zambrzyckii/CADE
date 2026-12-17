@@ -23,4 +23,12 @@ public sealed class WorkspaceLocationTests
 
         Assert.Contains("Workspace location", error.Message);
     }
+
+    [Fact]
+    public void WorkspaceLocation_rejects_an_empty_path()
+    {
+        var error = Assert.Throws<InvalidInputException>(() => WorkspaceLocation.Parse(""));
+
+        Assert.Equal("Workspace location '' is invalid, it must not be empty.", error.Message);
+    }
 }

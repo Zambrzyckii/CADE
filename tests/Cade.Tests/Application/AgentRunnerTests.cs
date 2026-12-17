@@ -180,7 +180,7 @@ public sealed class AgentRunnerTests : IDisposable
                 Run: _run,
                 Prompt: "Do the thing.",
                 Workspace: _workspace.Location,
-                Harness: new HarnessLocation(_harness.Path),
+                Harness: HarnessLocation.Parse(_harness.Path),
                 Secrets: new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-token")]),
                 Image: ImageReference.Parse(TestImages.FakeClaude),
                 Profile: new AgentProfile("claude-sonnet-5-5", 30, 2m, timeout ?? TimeSpan.FromSeconds(60), false),

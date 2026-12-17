@@ -15,7 +15,8 @@ public sealed class RunEvidenceCodecTests
 {
     private const string Run = "t1-20261212120000";
 
-    private static readonly RunId VerifierRun = RunId.ForVerifier(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero), 1);
+    private static readonly RunId VerifierRun =
+        RunId.For(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero), RunRole.Verifier, 1);
 
     [Fact]
     public void Verdict_values_use_the_decision_spellings()

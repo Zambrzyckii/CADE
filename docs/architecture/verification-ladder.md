@@ -197,7 +197,7 @@ sequenceDiagram
 
 | Part | Rule |
 |---|---|
-| Run id | `RunId.ForVerifier(task id, now, sequence)`, which is `<task id>-<UTC yyyyMMddHHmmss>-verify-<sequence>`. A sequence below 1 throws `ArgumentOutOfRangeException`. The run has no row in `runs` and no `record.json` |
+| Run id | `RunId.For(task id, now, RunRole.Verifier, sequence)`, which is `<task id>-<UTC yyyyMMddHHmmss>-verify-<sequence>`. A sequence below 1 throws `ArgumentOutOfRangeException`. The run has no row in `runs` and no `record.json` |
 | Checkout | `IWorkspaceStore.CheckOutAsync` clones the commit from the orchestrator git directory of the head workspace, see [Git delivery](git-delivery.md). The agent's own folder is never read, so a file that the agent left uncommitted is not there |
 | Environment | `RunEnvironment.OpenAsync` creates the run network and starts the sidecars. One environment serves every check of the run |
 | Containers | One container per check, named `cade-run-<run id>-check-<name>` (`SandboxName.ForCheck`), with the role `Verifier`, the checkout at `/workspace`, the harness at `/harness`, the limits of `Cade:Sandbox` and the run network. The command is `/harness/bin/cade-check <name>` and there is no handoff |

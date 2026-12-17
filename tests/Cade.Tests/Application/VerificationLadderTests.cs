@@ -22,7 +22,8 @@ public sealed class VerificationLadderTests
         }
     }
 
-    private static readonly RunId Verifier = RunId.ForVerifier(SampleRun.Task().Id, new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero), 1);
+    private static readonly RunId Verifier =
+        RunId.For(SampleRun.Task().Id, new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero), RunRole.Verifier, 1);
 
     [Fact]
     public void Rungs_run_in_registration_order()

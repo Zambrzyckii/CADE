@@ -94,7 +94,7 @@ public sealed class DockerSandboxRuntimeTests : IAsyncLifetime
         using var docker = new DockerClientBuilder().Build();
         var runtime = NewRuntime(docker);
         var spec = NewSpec(TestImages.Alpine, ["sh", "-c", "echo hi > /workspace/out.txt && touch /harness/x"], workspace.Path)
-            with { Harness = new HarnessLocation(harness.Path) };
+            with { Harness = HarnessLocation.Parse(harness.Path) };
         try
         {
             await runtime.StartAsync(spec, CancellationToken.None);

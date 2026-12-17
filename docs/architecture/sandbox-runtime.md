@@ -67,6 +67,7 @@ The mount targets and the `cade-run-` prefix are named constants in code and no 
 `ImageReference.Parse` rejects empty text and text with whitespace and throws `InvalidInputException`.
 `ImageReference.Tag` is the text after the last `:` that follows the last `/`, or `null`.
 `WorkspaceLocation.Parse` rejects empty or whitespace only text.
+`HarnessLocation.Parse` and `HandoffLocation.Parse` reject a path that is not absolute.
 
 The spec holds no proxy and no label. Those belong to the Docker adapter, which adds them.
 
@@ -389,7 +390,8 @@ no Docker.
 | `Password_never_reaches_the_log` | after two failed removals the log holds two entries and none contains the password |
 | `Failed_sidecar_removal_does_not_keep_the_network` | a failed sidecar removal gives one warning that names the sidecar and the network is removed all the same |
 
-`tests/Cade.Tests/Application/ImageReferenceTests.cs`, `SandboxNameTests.cs` and
+`tests/Cade.Tests/Application/ImageReferenceTests.cs`, `HarnessLocationTests.cs`, `HandoffLocationTests.cs`,
+`SandboxNameTests.cs` and
 `tests/Cade.Tests/Domain/WorkspaceLocationTests.cs` cover the value objects of the spec. `Sidecar_name_extends_the_run_name`
 in `SandboxNameTests.cs` pins the name `cade-run-<RunId>-sidecar-<name>` and `Check_name_extends_the_run_name` the name
 `cade-run-<RunId>-check-<name>`.

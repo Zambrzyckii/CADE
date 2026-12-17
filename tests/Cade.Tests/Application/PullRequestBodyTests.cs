@@ -26,8 +26,8 @@ public sealed class PullRequestBodyTests
             Assert.Contains("| Field | Value |", body);
             Assert.Contains("| Run | t1-20261210080910 |", body);
             Assert.Contains($"| Base commit | {SampleRun.BaseCommit} |", body);
-            Assert.Contains("| CADE commit | a1 (dirty) |", body);
-            Assert.Contains("| Harness tree | h1 |", body);
+            Assert.Contains("| CADE commit | a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1 (dirty) |", body);
+            Assert.Contains("| Harness tree | e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1 |", body);
             Assert.Contains("| Claude Code | 2.1.340 |", body);
             Assert.Contains("| Model | claude-sonnet-5-5 |", body);
             Assert.Contains("| Image | sha256:abc |", body);

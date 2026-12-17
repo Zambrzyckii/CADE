@@ -72,9 +72,9 @@ public sealed class PostgresRunRecordStoreTests : IAsyncLifetime
         Assert.Equal("implement", row.Kind);
         Assert.Equal("main", row.BaseBranch);
         Assert.Equal(SampleRun.BaseCommit, row.BaseCommit);
-        Assert.Equal("a1", row.RepoCommit);
+        Assert.Equal("a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", row.RepoCommit);
         Assert.True(row.RepoDirty);
-        Assert.Equal("h1", row.HarnessTree);
+        Assert.Equal("e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1", row.HarnessTree);
         Assert.False(row.HarnessDirty);
         Assert.Equal("2.1.340", row.AgentVersion);
         Assert.Equal("claude-sonnet-5-5", row.Model);

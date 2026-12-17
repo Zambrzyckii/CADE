@@ -44,8 +44,8 @@ public sealed class GitHarnessTests : IDisposable
     {
         var version = Harness.ReadVersion();
 
-        Assert.Equal(RevParse("HEAD:harness"), version.HarnessTree.Sha);
-        Assert.Equal(RevParse("HEAD"), version.RepositoryTree.Sha);
+        Assert.Equal(RevParse("HEAD:harness"), version.HarnessTree.Sha.Value);
+        Assert.Equal(RevParse("HEAD"), version.RepositoryTree.Sha.Value);
         Assert.Equal(WorkingTreeState.Clean, version.RepositoryTree.State);
         Assert.Equal(WorkingTreeState.Clean, version.HarnessTree.State);
     }

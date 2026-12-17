@@ -144,10 +144,11 @@ public sealed class SharedValuesTests
         Assert.Equal(["backend-build", "backend-tests", "web-tests", "web-build"], verification.Checks.Select(check => check.Name));
         Assert.Empty(verification.Architecture);
         Assert.Null(verification.Specification);
-        Assert.Equal(["src/Data/Migrations/**"], verification.Review.ShownInFull.Select(glob => glob.Pattern));
+        Assert.Equal(["src/Data/Migrations/**"], verification.Review.ShownInFull.Select(glob => glob.Value));
         Assert.Equal(
-            ["src/Data/Migrations/*.Designer.cs", "src/Data/Migrations/*ModelSnapshot.cs"], verification.Review.NotShown.Select(glob => glob.Pattern));
-        Assert.Equal(["web/package-lock.json"], verification.Review.PackageLocks.Select(glob => glob.Pattern));
+            ["src/Data/Migrations/*.Designer.cs", "src/Data/Migrations/*ModelSnapshot.cs"],
+            verification.Review.NotShown.Select(glob => glob.Value));
+        Assert.Equal(["web/package-lock.json"], verification.Review.PackageLocks.Select(glob => glob.Value));
         Assert.Equal("postgres", sidecar.Name);
         Assert.Equal("CLAUSHH_TEST_DATABASE", sidecar.ConnectionVariable);
     }
@@ -178,7 +179,7 @@ public sealed class SharedValuesTests
     {
         var secrets = new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-claude-token")]);
         var command = new ClaudeCodeCli().BuildCommand(new AgentInvocation("Do the thing.", "claude-sonnet-5-5", 30, 2m), secrets);
-        var names = command.Environment.Keys.Where(name => name != ClaudeCodeSecretKeys.OAuthToken.Name).ToList();
+        var names = command.Environment.Keys.Where(name => name != ClaudeCodeSecretKeys.OAuthToken.Value).ToList();
         Assert.NotEmpty(names);
         using var repo = TempRepo.Create();
         var harnessRoot = Path.Combine(repo.Path, "harness");
@@ -244,7 +245,7 @@ public sealed class SharedValuesTests
             .AddPostgres(builder.Configuration);
         using var host = builder.Build();
 
-        var registered = host.Services.GetServices<RequiredSecret>().Select(secret => secret.Key.Name).Order().ToList();
+        var registered = host.Services.GetServices<RequiredSecret>().Select(secret => secret.Key.Value).Order().ToList();
         var expected = shared["CADE_SECRET_KEYS"].Split(' ', StringSplitOptions.RemoveEmptyEntries).Order().ToList();
 
         Assert.True(

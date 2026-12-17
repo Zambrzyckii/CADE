@@ -48,7 +48,9 @@ public sealed class Run
 
     public static Run Start(
         RunKind kind, TaskSpec task, RepositoryId repository, BranchName baseBranch, DateTimeOffset startedAt, int sequence = 1) =>
-        new(RunId.For(task.Id, startedAt, kind, sequence), kind, task, repository, baseBranch, startedAt);
+        new(
+            id: RunId.For(task.Id, startedAt, RoleOf(kind), sequence), kind: kind, task: task, repository: repository,
+            baseBranch: baseBranch, startedAt: startedAt);
 
     public void AttachWorkspace(Workspace workspace) => Workspace = Once(Workspace, workspace, "workspace");
 
@@ -71,6 +73,14 @@ public sealed class Run
     }
 
     public void AddError(string error) => _errors.Add(error);
+
+    private static RunRole RoleOf(RunKind kind) => kind switch
+    {
+        RunKind.Implement => RunRole.Implement,
+        RunKind.Review => RunRole.Review,
+        RunKind.Fix => RunRole.Fix,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown run kind."),
+    };
 
     private static T Once<T>(T? current, T value, string fact)
         where T : class =>

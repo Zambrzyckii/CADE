@@ -134,7 +134,13 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
 - A single-string value record follows one template. It has a private constructor, `Value`,
   `private static bool Follows(string value)`, `Parse` throwing
   `InvalidInputException("<Kind> '<value>' is invalid, <rule>.")`, `TryParse(value, out record, out rule)` only where a
-  caller needs it, `ToString` returning `Value`. A positional record with no rule stays only for free text.
+  caller needs it (`TaskId`, `TaskTitle`), `ToString` returning `Value`. A record whose rules each keep their own message
+  has `private static string? RuleBrokenBy(string value)` in place of `Follows`, which returns the broken rule or null
+  (`TaskTitle`, `PathGlob`, `AgentBranch`). A record with no rule has no `Follows` and no `Parse`, and its `For`
+  factories are its only builders (`SandboxName`, `RunNetworkName`). The fifteen records that follow the template are
+  `TaskId`, `RunId`, `CommitId`, `BranchName`, `RepositoryId`, `AgentBranch`, `SecretKey`, `WorkspaceLocation`,
+  `TaskTitle`, `ImageReference`, `PathGlob`, `SandboxName`, `RunNetworkName`, `HarnessLocation` and `HandoffLocation`.
+  A positional record with no rule stays only for free text.
 - A constructor or factory call with more than five arguments, or with two adjacent arguments of the same type, names
   every argument.
 - Enums are multi-line with a trailing comma. A class whose constructor only stores dependencies uses a primary

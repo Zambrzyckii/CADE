@@ -77,7 +77,7 @@ public static class PendingScenarios
             return false;
         }
 
-        if (!TaskId.TryParse(line[..separator], out var task))
+        if (!TaskId.TryParse(line[..separator], out var task, out _))
         {
             problem = Invalid(source, number, "the task id must be lowercase words joined by '-'");
             return false;

@@ -58,7 +58,7 @@ public static class PolicyGate
             var touched = files.Where(change => change.TouchesAny(rule.Paths)).ToArray();
             if (touched.Length > 0)
             {
-                var patterns = string.Join(", ", rule.Paths.Select(glob => glob.Pattern));
+                var patterns = string.Join(", ", rule.Paths.Select(glob => glob.Value));
                 yield return new FiredRule(
                     category, $"paths match {patterns}: " + ItemList.Format([.. touched.Select(change => PathMatching(change, rule.Paths.MatchesAny))]));
             }

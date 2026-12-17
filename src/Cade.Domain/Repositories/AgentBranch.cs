@@ -15,15 +15,26 @@ public sealed record AgentBranch
 
     public static AgentBranch Parse(string value)
     {
-        if (!value.StartsWith(Prefix, StringComparison.Ordinal) || value.Length == Prefix.Length)
-        {
-            throw new InvalidInputException($"Branch '{value}' is not under '{Prefix}'.");
-        }
-
-        return TaskId.TryParse(value[Prefix.Length..], out _)
+        var rule = RuleBrokenBy(value);
+        return rule is null
             ? new AgentBranch(value)
-            : throw new InvalidInputException($"Branch '{value}' is not '{Prefix}' followed by a task id.");
+            : throw new InvalidInputException($"Branch '{value}' is invalid, {rule}.");
     }
 
     public override string ToString() => Value;
+
+    private static string? RuleBrokenBy(string value)
+    {
+        if (!value.StartsWith(Prefix, StringComparison.Ordinal) || value.Length == Prefix.Length)
+        {
+            return $"it is not under '{Prefix}'";
+        }
+
+        if (!TaskId.TryParse(value[Prefix.Length..], out _, out _))
+        {
+            return $"it is not '{Prefix}' followed by a task id";
+        }
+
+        return null;
+    }
 }

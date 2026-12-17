@@ -4,33 +4,19 @@ namespace Cade.Domain.Secrets;
 
 public sealed record SecretKey
 {
-    private SecretKey(string name) => Name = name;
+    private const string Rule = "it must be uppercase ASCII letters, digits and '_', and start with a letter";
 
-    public string Name { get; }
+    private SecretKey(string value) => Value = value;
 
-    public static SecretKey Parse(string name) =>
-        IsValid(name)
-            ? new SecretKey(name)
-            : throw new InvalidInputException(
-                $"Secret key '{name}' must be uppercase ASCII letters, digits and '_', and start with a letter.");
+    public string Value { get; }
 
-    public override string ToString() => Name;
+    public static SecretKey Parse(string value) =>
+        Follows(value)
+            ? new SecretKey(value)
+            : throw new InvalidInputException($"Secret key '{value}' is invalid, {Rule}.");
 
-    private static bool IsValid(string name)
-    {
-        if (name.Length == 0 || name[0] is not (>= 'A' and <= 'Z'))
-        {
-            return false;
-        }
+    public override string ToString() => Value;
 
-        foreach (var c in name)
-        {
-            if (c is not (>= 'A' and <= 'Z' or >= '0' and <= '9' or '_'))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+    private static bool Follows(string value) =>
+        value is [>= 'A' and <= 'Z', ..] && value.All(c => c is >= 'A' and <= 'Z' or >= '0' and <= '9' or '_');
 }

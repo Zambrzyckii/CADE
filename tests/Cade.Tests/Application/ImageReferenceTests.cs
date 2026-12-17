@@ -26,4 +26,12 @@ public sealed class ImageReferenceTests
     {
         Assert.Throws<InvalidInputException>(() => ImageReference.Parse(value));
     }
+
+    [Fact]
+    public void ImageReference_rejects_a_space()
+    {
+        var error = Assert.Throws<InvalidInputException>(() => ImageReference.Parse("cade/sandbox :1"));
+
+        Assert.Equal("Image reference 'cade/sandbox :1' is invalid, it must not be empty or contain whitespace.", error.Message);
+    }
 }

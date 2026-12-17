@@ -173,7 +173,7 @@ would end up in a path, a refspec or a clone URL.
 |---|---|
 | `RepositoryId` | `<owner>/<name>` with exactly one `/`. The owner has ASCII letters, digits and `-`. The name adds `_` and `.` and is never `.` or `..`, so it cannot leave the mirror folder |
 | `BranchName` | Not empty, and without whitespace or control characters |
-| `AgentBranch` | `agent/` followed by at least one character. `AgentBranch.For` builds it from a `TaskId` |
+| `AgentBranch` | `agent/` followed by a task id. `AgentBranch.For` builds it from a `TaskId` |
 | `RunId` | `<task id>-<UTC yyyyMMddHHmmss>`, see [Run records](run-records.md) |
 
 `tests/Cade.Tests/Domain` holds one test class for each identifier value object and for `TaskSpec`, and `SecretTests`,

@@ -27,7 +27,7 @@ public sealed class IntakeOptionsTests : IDisposable
         var result = await _fixture.RunAsync(_fixture.ValidArguments);
 
         Assert.Equal(3, result.ExitCode);
-        Assert.Contains("Repository 'claushh' must be written as <owner>/<name>.", result.Error);
+        Assert.Contains("Repository 'claushh' is invalid, it must be written as <owner>/<name>.", result.Error);
     }
 
     [Fact]

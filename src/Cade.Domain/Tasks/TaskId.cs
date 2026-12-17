@@ -5,20 +5,32 @@ namespace Cade.Domain.Tasks;
 
 public sealed record TaskId
 {
+    private const string Rule = "it must be lowercase words joined by '-'";
+
     private TaskId(string value) => Value = value;
 
     public string Value { get; }
 
-    public static bool TryParse(string value, [NotNullWhen(true)] out TaskId? id)
+    public static bool TryParse(string value, [NotNullWhen(true)] out TaskId? id, [NotNullWhen(false)] out string? rule)
     {
-        id = Slug.Follows(value) ? new TaskId(value) : null;
-        return id is not null;
+        if (!Follows(value))
+        {
+            id = null;
+            rule = Rule;
+            return false;
+        }
+
+        id = new TaskId(value);
+        rule = null;
+        return true;
     }
 
     public static TaskId Parse(string value) =>
-        TryParse(value, out var id)
-            ? id
-            : throw new InvalidInputException($"Task id '{value}' must be lowercase words joined by '-'.");
+        Follows(value)
+            ? new TaskId(value)
+            : throw new InvalidInputException($"Task id '{value}' is invalid, {Rule}.");
 
     public override string ToString() => Value;
+
+    private static bool Follows(string value) => Slug.Follows(value);
 }

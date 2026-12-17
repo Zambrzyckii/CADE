@@ -67,7 +67,7 @@ internal sealed class PipelineFixture : IAsyncDisposable
     public static string RunIdOf(string slug) => RunId.For(TaskId.Parse(slug), RunScenario.Now).Value;
 
     public static string FixRunIdOf(string slug, int sequence) =>
-        RunId.For(TaskId.Parse(slug), RunScenario.Now, RunKind.Fix, sequence).Value;
+        RunId.For(TaskId.Parse(slug), RunScenario.Now, RunRole.Fix, sequence).Value;
 
     public Task EnqueueAsync(string slug, string repository = "test/sample") =>
         Queue.EnqueueAsync(

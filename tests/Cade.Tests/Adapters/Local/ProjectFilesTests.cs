@@ -156,20 +156,20 @@ public sealed class ProjectFilesTests : IDisposable
         var check = Assert.Single(verification.Checks);
         Assert.Equal(new CheckCommand("backend-tests", "dotnet test", 1200), check);
         Assert.Equal(new CheckCommand("layers", "node layers.js", 30), Assert.Single(verification.Architecture));
-        Assert.Equal(["tests/**"], verification.TestFiles.Select(glob => glob.Pattern));
+        Assert.Equal(["tests/**"], verification.TestFiles.Select(glob => glob.Value));
         Assert.Equal((6, 200, 7, 400), (verification.SizeLimit.ProductionFiles, verification.SizeLimit.ProductionLines, verification.SizeLimit.TestFiles, verification.SizeLimit.TestLines));
-        Assert.Equal(["docs/**"], verification.SizeLimit.Ignored.Select(glob => glob.Pattern));
+        Assert.Equal(["docs/**"], verification.SizeLimit.Ignored.Select(glob => glob.Value));
         Assert.Equal(["[Fact"], verification.Integrity.TestCaseMarkers);
         Assert.Equal(["Skip ="], verification.Integrity.SkipMarkers);
         Assert.Equal(["Assert."], verification.Integrity.AssertionMarkers);
-        Assert.Equal(["global.json"], verification.Integrity.ConfigFiles.Select(glob => glob.Pattern));
+        Assert.Equal(["global.json"], verification.Integrity.ConfigFiles.Select(glob => glob.Value));
         Assert.NotNull(verification.Specification);
-        Assert.Equal(["spec/**"], verification.Specification.Scenarios.Select(glob => glob.Pattern));
-        Assert.Equal(["steps/**"], verification.Specification.Driver.Select(glob => glob.Pattern));
+        Assert.Equal(["spec/**"], verification.Specification.Scenarios.Select(glob => glob.Value));
+        Assert.Equal(["steps/**"], verification.Specification.Driver.Select(glob => glob.Value));
         Assert.Equal("pending.txt", verification.Specification.PendingFile);
-        Assert.Equal(["db/Migrations/**"], verification.Review.ShownInFull.Select(glob => glob.Pattern));
-        Assert.Equal(["db/Migrations/*.Designer.cs"], verification.Review.NotShown.Select(glob => glob.Pattern));
-        Assert.Equal(["web/package-lock.json"], verification.Review.PackageLocks.Select(glob => glob.Pattern));
+        Assert.Equal(["db/Migrations/**"], verification.Review.ShownInFull.Select(glob => glob.Value));
+        Assert.Equal(["db/Migrations/*.Designer.cs"], verification.Review.NotShown.Select(glob => glob.Value));
+        Assert.Equal(["web/package-lock.json"], verification.Review.PackageLocks.Select(glob => glob.Value));
 
         Assert.Equal("postgres", sidecar.Name);
         Assert.Equal("postgres:17.11", sidecar.Image.Value);
@@ -215,7 +215,7 @@ public sealed class ProjectFilesTests : IDisposable
 
         Assert.Empty(review.ShownInFull);
         Assert.Empty(review.NotShown);
-        Assert.Equal(["web/package-lock.json"], review.PackageLocks.Select(glob => glob.Pattern));
+        Assert.Equal(["web/package-lock.json"], review.PackageLocks.Select(glob => glob.Value));
     }
 
     [Theory]

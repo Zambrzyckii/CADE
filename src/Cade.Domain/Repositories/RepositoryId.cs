@@ -4,28 +4,24 @@ namespace Cade.Domain.Repositories;
 
 public sealed record RepositoryId
 {
-    private RepositoryId(string owner, string name)
-    {
-        Owner = owner;
-        Name = name;
-    }
+    private const string Rule = "it must be written as <owner>/<name>";
 
-    public string Owner { get; }
+    private RepositoryId(string value) => Value = value;
 
-    public string Name { get; }
+    public string Value { get; }
 
-    public static RepositoryId Parse(string value)
-    {
-        var parts = value.Split('/');
-        if (parts.Length != 2 || !IsOwner(parts[0]) || !IsName(parts[1]))
-        {
-            throw new InvalidInputException($"Repository '{value}' must be written as <owner>/<name>.");
-        }
+    public string Owner => Value[..Value.IndexOf('/')];
 
-        return new RepositoryId(parts[0], parts[1]);
-    }
+    public string Name => Value[(Value.IndexOf('/') + 1)..];
 
-    public override string ToString() => $"{Owner}/{Name}";
+    public static RepositoryId Parse(string value) =>
+        Follows(value)
+            ? new RepositoryId(value)
+            : throw new InvalidInputException($"Repository '{value}' is invalid, {Rule}.");
+
+    public override string ToString() => Value;
+
+    private static bool Follows(string value) => value.Split('/') is [var owner, var name] && IsOwner(owner) && IsName(name);
 
     private static bool IsOwner(string owner) => owner.Length > 0 && owner.All(IsOwnerCharacter);
 

@@ -191,7 +191,7 @@ public sealed record TaskSpec(
                     : null;
         }
 
-        return TaskId.TryParse(text, out var id) ? id : null;
+        return TaskId.TryParse(text, out var id, out _) ? id : null;
     }
 
     private static Dictionary<string, List<List<string>>> ReadSections(string[] lines)

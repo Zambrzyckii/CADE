@@ -15,7 +15,7 @@ public sealed class DockerContainerFactoryTests
     [Fact]
     public void Binds_the_workspace_writable_and_the_harness_read_only()
     {
-        var parameters = DockerContainerFactory.Create(Spec(harness: new HarnessLocation("/srv/harness")), Options);
+        var parameters = DockerContainerFactory.Create(Spec(harness: HarnessLocation.Parse("/srv/harness")), Options);
 
         Assert.NotNull(parameters.HostConfig);
         Assert.Equal(["/data/ws:/workspace:rw", "/srv/harness:/harness:ro"], parameters.HostConfig.Binds);
@@ -24,7 +24,8 @@ public sealed class DockerContainerFactoryTests
     [Fact]
     public void Sandbox_without_a_workspace_mounts_no_workspace()
     {
-        var parameters = DockerContainerFactory.Create(Spec(harness: new HarnessLocation("/srv/harness"), withWorkspace: false), Options);
+        var parameters = DockerContainerFactory.Create(
+            Spec(harness: HarnessLocation.Parse("/srv/harness"), withWorkspace: false), Options);
 
         Assert.NotNull(parameters.HostConfig);
         Assert.Equal(["/srv/harness:/harness:ro"], parameters.HostConfig.Binds);
@@ -43,7 +44,8 @@ public sealed class DockerContainerFactoryTests
     public void Handoff_is_mounted_writable_at_its_path()
     {
         var parameters = DockerContainerFactory.Create(
-            Spec(harness: new HarnessLocation("/srv/harness"), handoff: new HandoffLocation("/data/runs/r1/handoff")), Options);
+            Spec(harness: HarnessLocation.Parse("/srv/harness"), handoff: HandoffLocation.Parse("/data/runs/r1/handoff")),
+            Options);
 
         Assert.NotNull(parameters.HostConfig);
         Assert.Equal(
@@ -53,7 +55,7 @@ public sealed class DockerContainerFactoryTests
     [Fact]
     public void Spec_without_a_handoff_mounts_none()
     {
-        var parameters = DockerContainerFactory.Create(Spec(harness: new HarnessLocation("/srv/harness")), Options);
+        var parameters = DockerContainerFactory.Create(Spec(harness: HarnessLocation.Parse("/srv/harness")), Options);
 
         Assert.NotNull(parameters.HostConfig);
         Assert.DoesNotContain(parameters.HostConfig.Binds, bind => bind.Contains("/handoff", StringComparison.Ordinal));

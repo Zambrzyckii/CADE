@@ -26,30 +26,26 @@ public sealed record RunId
     public static RunId For(TaskId task, DateTimeOffset startedAt) =>
         new($"{task.Value}-{startedAt.UtcDateTime.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}");
 
-    public static RunId For(TaskId task, DateTimeOffset startedAt, RunKind kind, int sequence)
+    public static RunId For(TaskId task, DateTimeOffset startedAt, RunRole role, int sequence)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(sequence, 1);
         var implement = For(task, startedAt);
         var number = sequence.ToString(CultureInfo.InvariantCulture);
-        return kind switch
+        return role switch
         {
-            RunKind.Implement when sequence == 1 => implement,
-            RunKind.Implement => throw new ArgumentOutOfRangeException(nameof(sequence), sequence, "An implement run has sequence 1."),
-            RunKind.Review => new($"{implement.Value}-review-{number}"),
-            RunKind.Fix => new($"{implement.Value}-fix-{number}"),
-            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown run kind."),
+            RunRole.Implement when sequence == 1 => implement,
+            RunRole.Implement =>
+                throw new ArgumentOutOfRangeException(nameof(sequence), sequence, "An implement run has sequence 1."),
+            RunRole.Review => new($"{implement.Value}-review-{number}"),
+            RunRole.Fix => new($"{implement.Value}-fix-{number}"),
+            RunRole.Verifier => new($"{implement.Value}-verify-{number}"),
+            _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown run role."),
         };
-    }
-
-    public static RunId ForVerifier(TaskId task, DateTimeOffset startedAt, int sequence)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(sequence, 1);
-        return new($"{For(task, startedAt).Value}-verify-{sequence.ToString(CultureInfo.InvariantCulture)}");
     }
 
     public override string ToString() => Value;
 
-    // Accepts exactly the ids that For and ForVerifier build, an implement run id alone or followed by a kind and a
+    // Accepts exactly the ids that the For methods build, an implement run id alone or followed by a kind and a
     // sequence. The task id inside may itself hold words such as review or fix.
     private static bool Follows(string value)
     {
@@ -73,7 +69,7 @@ public sealed record RunId
         value.Length > StampLength + 1
         && value[^(StampLength + 1)] == '-'
         && value[^StampLength..].All(char.IsAsciiDigit)
-        && TaskId.TryParse(value[..^(StampLength + 1)], out _);
+        && TaskId.TryParse(value[..^(StampLength + 1)], out _, out _);
 
     private static bool IsSequence(string text) =>
         text is [not '0', ..] && int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out _);

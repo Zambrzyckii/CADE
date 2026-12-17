@@ -21,8 +21,9 @@ facts of a run, `RunFinalizer` in `src/Cade.Application/Runs/` builds the record
 the id with the time that `RunService` reads from its `TimeProvider`. The run id names the workspace directory
 (`StorageLayout.WorkspaceFor`) and the container, `cade-run-<runId>` (`SandboxName.For`).
 
-`RunId.For(task, startedAt, kind, sequence)` adds the kind and a sequence, so the runs of one attempt differ even when
-the clock stands still. An implement run keeps the format above and accepts only sequence 1. A review run is
+`RunId.For(task, startedAt, role, sequence)` adds a `RunRole` and a sequence, so the runs of one attempt differ even when
+the clock stands still. `Run.Start` maps the `RunKind` of the run to its role, and the role is never stored.
+An implement run keeps the format above and accepts only sequence 1. A review run is
 `<taskId>-<UTC yyyyMMddHHmmss>-review-<sequence>` and a fix run `<taskId>-<UTC yyyyMMddHHmmss>-fix-<sequence>`, for
 example `t1-20261210080910-fix-2`. The sequence counts the runs of that kind within the attempt from 1, and a smaller one
 throws `ArgumentOutOfRangeException`. `RunService` passes the `Round` of a `FixRequest`, `ContinueRequest` or
@@ -30,7 +31,7 @@ throws `ArgumentOutOfRangeException`. `RunService` passes the `Round` of a `FixR
 This is an addition to the contract of the run id. The record of a review or fix run has the `kind` `Review` or `Fix`
 and its own run directory.
 
-`RunId.ForVerifier(task, startedAt, sequence)` returns the id of a verifier run, `<taskId>-<UTC yyyyMMddHHmmss>-verify-<sequence>`,
+`RunId.For(task, startedAt, RunRole.Verifier, sequence)` returns the id of a verifier run, `<taskId>-<UTC yyyyMMddHHmmss>-verify-<sequence>`,
 for example `t1-20261212120000-verify-2`. The sequence starts at 1 and a smaller one throws
 `ArgumentOutOfRangeException`. A verifier run has an id for its network, its containers, its checkout and its run
 directory, and no row in `runs` and no record. See [Verification ladder](verification-ladder.md#verifier-runs).

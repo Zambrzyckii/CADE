@@ -21,7 +21,8 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
     private const string EarlierSha = "fedcba9876543210fedcba9876543210fedcba98";
 
     private static readonly RepositoryId Repository = RepositoryId.Parse("test/sample");
-    private static readonly RunId ReviewRun = RunId.For(TaskId.Parse("sample"), new DateTimeOffset(2026, 12, 12, 9, 0, 0, TimeSpan.Zero), RunKind.Review, 1);
+    private static readonly RunId ReviewRun =
+        RunId.For(TaskId.Parse("sample"), new DateTimeOffset(2026, 12, 12, 9, 0, 0, TimeSpan.Zero), RunRole.Review, 1);
     private static readonly DateTimeOffset MergedAt = new(2026, 12, 12, 11, 0, 0, TimeSpan.Zero);
 
     private PostgresTestDatabase _database = null!;
@@ -310,7 +311,7 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
     public async Task Replaced_proposal_carries_the_reviewed_commit()
     {
         var earlierRun = RunId.For(
-            TaskId.Parse("sample"), new DateTimeOffset(2026, 12, 11, 9, 0, 0, TimeSpan.Zero), RunKind.Review, 1);
+            TaskId.Parse("sample"), new DateTimeOffset(2026, 12, 11, 9, 0, 0, TimeSpan.Zero), RunRole.Review, 1);
         await Execute(
             """
             insert into runs (id, task_id, attempt, kind, base_branch, repo_commit, repo_dirty, harness_tree, harness_dirty,

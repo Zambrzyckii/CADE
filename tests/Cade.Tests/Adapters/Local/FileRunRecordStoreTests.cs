@@ -33,9 +33,9 @@ public sealed class FileRunRecordStoreTests : IDisposable
         Assert.Equal("acme/widgets", root.GetProperty("repo").GetString());
         Assert.Equal("main", root.GetProperty("baseBranch").GetString());
         Assert.Equal(SampleRun.BaseCommit, root.GetProperty("baseCommit").GetString());
-        Assert.Equal("a1", root.GetProperty("repoCommit").GetString());
+        Assert.Equal("a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", root.GetProperty("repoCommit").GetString());
         Assert.True(root.GetProperty("repoDirty").GetBoolean());
-        Assert.Equal("h1", root.GetProperty("harnessTree").GetString());
+        Assert.Equal("e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1", root.GetProperty("harnessTree").GetString());
         Assert.False(root.GetProperty("harnessDirty").GetBoolean());
         Assert.Equal("2.1.340", root.GetProperty("agentVersion").GetString());
         Assert.Equal("claude-sonnet-5-5", root.GetProperty("model").GetString());

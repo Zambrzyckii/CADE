@@ -20,7 +20,7 @@ public sealed class VerifierRunner(
 
     public async Task<VerifierRun> RunAsync(VerifierRunRequest request, CancellationToken ct)
     {
-        var run = RunId.ForVerifier(request.Spec.Id, clock.GetUtcNow(), request.Sequence);
+        var run = RunId.For(request.Spec.Id, clock.GetUtcNow(), RunRole.Verifier, request.Sequence);
         var checkout = await workspaces.CheckOutAsync(request.Source, request.Commit, run, ct);
         try
         {
