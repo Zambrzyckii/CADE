@@ -81,4 +81,27 @@ public sealed class RunIdTests
     {
         Assert.Throws<InvalidInputException>(() => RunId.Parse(value));
     }
+
+    [Theory]
+    [InlineData("t1-20261216120000", true)]
+    [InlineData("t1-20261216120000-review-1", true)]
+    [InlineData("t1-20261216120000-fix-2", true)]
+    [InlineData("t1-20261216120000-verify-10", true)]
+    [InlineData("add-review-2-20261216120000", true)]
+    [InlineData("foo", false)]
+    [InlineData("task-2026", false)]
+    [InlineData("task-20261216120000-review", false)]
+    [InlineData("task-20261216120000-verify-0", false)]
+    [InlineData("task-20261216120000-fix-01", false)]
+    public void Run_id_grammar(string value, bool accepted)
+    {
+        if (accepted)
+        {
+            Assert.Equal(value, RunId.Parse(value).Value);
+            return;
+        }
+
+        var error = Assert.Throws<InvalidInputException>(() => RunId.Parse(value));
+        Assert.StartsWith($"Run id '{value}' is invalid, it must be <task id>-<yyyyMMddHHmmss>", error.Message);
+    }
 }

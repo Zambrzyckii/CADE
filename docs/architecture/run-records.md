@@ -35,8 +35,11 @@ for example `t1-20261212120000-verify-2`. The sequence starts at 1 and a smaller
 directory, and no row in `runs` and no record. See [Verification ladder](verification-ladder.md#verifier-runs).
 
 `RunId.Parse(value)` reads an id back from text, for the run ids that `runs.id` and the stored verification report hold. It
-accepts the same text as `TaskId.Parse`, lowercase words and digits joined by `-`, and throws `InvalidInputException`
-for anything else. It does not check that the text has the shape of an id that the methods above build.
+accepts exactly the ids that the methods above build, a task id, `-` and 14 digits, optionally followed by `-review-<n>`,
+`-fix-<n>` or `-verify-<n>` with `n` at least 1 and without a leading zero. The task id inside may itself hold words
+such as `review` or `fix`. Anything else throws `InvalidInputException` with
+`Run id '<value>' is invalid, <rule>.` The Postgres adapter turns that exception into a `StoredDataException` that names
+the `runs` row, see [Database](database.md).
 
 ### Task file
 
@@ -392,6 +395,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Runs_of_one_attempt_differ_under_a_fixed_clock` | seven runs of one attempt at one instant give seven distinct ids |
 | `Parse_reads_a_run_id_back` | an implement, a review and a verifier run id come back unchanged from `RunId.Parse` |
 | `Parse_refuses_text_that_is_not_a_run_id` | an empty text, a capital letter, a space and a backtick throw `InvalidInputException` |
+| `Run_id_grammar` | an implement, a review, a fix and a verifier run id and the run id of a task whose id ends in `review-2` come back unchanged, and `foo`, `task-2026`, a kind without a sequence, sequence 0 and a sequence with a leading zero throw `InvalidInputException` with the rule |
 | `Verifier_run_id_carries_its_sequence` | sequence 2 gives `t1-20261212120000-verify-2` and sequence 0 throws `ArgumentOutOfRangeException` |
 | `Success_and_retention_are_opposite` | for each of the eight outcomes, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `ArchivesWorkspace` is its opposite |
 | `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other seven outcomes |

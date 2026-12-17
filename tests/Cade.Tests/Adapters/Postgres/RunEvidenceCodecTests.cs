@@ -13,6 +13,8 @@ namespace Cade.Tests.Adapters.Postgres;
 
 public sealed class RunEvidenceCodecTests
 {
+    private const string Run = "t1-20261212120000";
+
     private static readonly RunId VerifierRun = RunId.ForVerifier(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero), 1);
 
     [Fact]
@@ -119,7 +121,7 @@ public sealed class RunEvidenceCodecTests
                 new RungResult("Integrity", RungStatus.Recorded, "recorded", null, ["skip (a.cs)"]),
             ]);
 
-        var read = RunEvidenceCodec.ReadVerification(RunEvidenceCodec.Serialize(report));
+        var read = RunEvidenceCodec.ReadVerification(Run, RunEvidenceCodec.Serialize(report));
 
         Assert.Equal(VerifierRun, read.VerifierRun);
         Assert.Equal(report.Rungs.Count, read.Rungs.Count);
@@ -140,7 +142,7 @@ public sealed class RunEvidenceCodecTests
     {
         var json = """{"verifierRun":null,"passed":false,"rungs":[{"rung":"Verification","status":"failed","summary":"failed: tests (exit 1)","details":null,"fired":[]}]}""";
 
-        var read = RunEvidenceCodec.ReadVerification(json);
+        var read = RunEvidenceCodec.ReadVerification(Run, json);
 
         Assert.Equal(ChecksRung.RungName, Assert.Single(read.Rungs).Rung);
     }
@@ -148,7 +150,7 @@ public sealed class RunEvidenceCodecTests
     [Fact]
     public void Verification_report_without_a_verifier_run_reads_back_without_one()
     {
-        var read = RunEvidenceCodec.ReadVerification(RunEvidenceCodec.Serialize(new VerificationReport(null, [])));
+        var read = RunEvidenceCodec.ReadVerification(Run, RunEvidenceCodec.Serialize(new VerificationReport(null, [])));
 
         Assert.Null(read.VerifierRun);
         Assert.Empty(read.Rungs);
@@ -163,7 +165,7 @@ public sealed class RunEvidenceCodecTests
             MergeRecommendation.NeedsOwner,
             [new ReviewFinding("The log line repeats the path", "src/A.cs"), new ReviewFinding("No path here", null)]);
 
-        var read = RunEvidenceCodec.ReadVerdict(RunEvidenceCodec.Serialize(verdict));
+        var read = RunEvidenceCodec.ReadVerdict(Run, RunEvidenceCodec.Serialize(verdict));
 
         Assert.Equal(verdict.Approval, read.Approval);
         Assert.Equal(verdict.Reasons, read.Reasons);
@@ -176,13 +178,16 @@ public sealed class RunEvidenceCodecTests
     {
         const string json = """{"decision":"request_changes","reasons":[],"recommendation":"needs_owner","findings":[]}""";
 
-        Assert.Throws<InvalidInputException>(() => RunEvidenceCodec.ReadVerdict(json));
+        var error = Assert.Throws<StoredDataException>(() => RunEvidenceCodec.ReadVerdict(Run, json));
+
+        Assert.Equal("runs", error.Table);
+        Assert.Equal(Run, error.Key);
     }
 
     [Fact]
     public void Verdict_without_findings_reads_with_none()
     {
-        var read = RunEvidenceCodec.ReadVerdict("""{"decision":"approve","reasons":[],"recommendation":"merge_as_is"}""");
+        var read = RunEvidenceCodec.ReadVerdict(Run, """{"decision":"approve","reasons":[],"recommendation":"merge_as_is"}""");
 
         Assert.Equal(ReviewApproval.Approve, read.Approval);
         Assert.Empty(read.Findings);
@@ -193,7 +198,10 @@ public sealed class RunEvidenceCodecTests
     [InlineData("not json")]
     public void Malformed_verdict_is_refused(string json)
     {
-        Assert.Throws<InvalidInputException>(() => RunEvidenceCodec.ReadVerdict(json));
+        var error = Assert.Throws<StoredDataException>(() => RunEvidenceCodec.ReadVerdict(Run, json));
+
+        Assert.Equal("runs", error.Table);
+        Assert.Equal(Run, error.Key);
     }
 
     [Theory]
@@ -201,6 +209,9 @@ public sealed class RunEvidenceCodecTests
     [InlineData("not json")]
     public void Malformed_verification_is_refused(string json)
     {
-        Assert.Throws<InvalidInputException>(() => RunEvidenceCodec.ReadVerification(json));
+        var error = Assert.Throws<StoredDataException>(() => RunEvidenceCodec.ReadVerification(Run, json));
+
+        Assert.Equal("runs", error.Table);
+        Assert.Equal(Run, error.Key);
     }
 }

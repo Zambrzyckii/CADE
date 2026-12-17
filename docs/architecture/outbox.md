@@ -61,18 +61,19 @@ on disk do.
 `OutboxPayloadCodec` in `src/Cade.Adapters.Postgres/Outbox/` turns a payload into the JSON of the `payload` column and back.
 It writes each payload through a private record of strings and numbers in camelCase, so the JSON holds the text of the
 value objects. It reads the JSON back through `Parse` of each value object, so a payload edited by hand in the database
-cannot bypass their rules, and a branch that does not start with `agent/` throws `InvalidInputException`. `Serialize`
-throws `InvalidOperationException` that names the type for any object that is not one of the five payload records, and
-`Deserialize` throws it for a `null` document or a document with a missing field.
+cannot bypass their rules. `Deserialize` takes the idempotency key of the row and throws `StoredDataException` with the
+table `outbox_actions`, that key and the reason for a branch that does not start with `agent/`, a `null` document, a
+document with a missing field or any other value it cannot read. `Serialize` throws `InvalidOperationException` that
+names the type for any object that is not one of the five payload records.
 
 ### Labels CADE writes
 
 `AgentLabels` in `src/Cade.Application/Intake/AgentLabels.cs` names five labels. `AgentLabels.Writable` lists four of
 them, `agent:needs-spec`, `agent:routine`, `agent:needs-decision` and `agent:awaiting-owner`. The fifth, `agent`, is the
 label with which the owner starts work, and CADE never adds or removes it. `OutboxPayloadCodec` enforces this on read.
-Every label of an `add_labels` or `remove_labels` payload must be in `Writable`, else it throws `InvalidInputException`
-with `Outbox payload label '<label>' is not one CADE writes.` So a row edited by hand to carry `agent` is failed at the
-claim like any unreadable payload, and the label stays the owner's alone.
+Every label of an `add_labels` or `remove_labels` payload must be in `Writable`, else it throws `StoredDataException`
+with `The outbox_actions row <key> cannot be read, its payload label '<label>' is not one CADE writes.` So a row edited by
+hand to carry `agent` is failed at the claim like any unreadable payload, and the label stays the owner's alone.
 
 ### Actions of an issue
 

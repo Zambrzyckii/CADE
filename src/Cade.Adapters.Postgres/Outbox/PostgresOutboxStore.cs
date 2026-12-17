@@ -1,5 +1,6 @@
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
+using Cade.Domain.Errors;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 using Dapper;
@@ -36,11 +37,11 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
                     return null;
                 }
 
-                var type = StoredType(row.Type);
+                var type = StoredType(row.IdempotencyKey, row.Type);
                 object payload;
                 try
                 {
-                    payload = OutboxPayloadCodec.Deserialize(type, row.Payload);
+                    payload = OutboxPayloadCodec.Deserialize(row.IdempotencyKey, type, row.Payload);
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
@@ -162,10 +163,10 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         return inserted;
     }
 
-    private static OutboxActionType StoredType(string type) =>
+    private static OutboxActionType StoredType(string key, string type) =>
         OutboxActionTypeNames.TryParse(type, out var parsed)
             ? parsed
-            : throw new InvalidOperationException($"Unknown outbox action type '{type}' in the database.");
+            : throw new StoredDataException(table: "outbox_actions", key: key, reason: $"its type '{type}' is unknown");
 
     private sealed class TaskRow
     {

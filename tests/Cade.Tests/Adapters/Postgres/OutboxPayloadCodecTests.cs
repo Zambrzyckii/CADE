@@ -13,6 +13,7 @@ public sealed class OutboxPayloadCodecTests
 {
     private const string BaseSha = "0123456789abcdef0123456789abcdef01234567";
     private const string HeadSha = "89abcdef0123456789abcdef0123456789abcdef";
+    private const string Key = "key-1";
 
     private static readonly RepositoryId Repository = RepositoryId.Parse("acme/widgets");
     private static readonly AgentBranch Branch = AgentBranch.Parse("agent/fix-login-page");
@@ -26,7 +27,7 @@ public sealed class OutboxPayloadCodecTests
         var json = OutboxPayloadCodec.Serialize(payload);
 
         Assert.Contains("\"workspace\"", json);
-        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(OutboxActionType.PushBranch, json));
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PushBranch, json));
     }
 
     [Fact]
@@ -38,7 +39,8 @@ public sealed class OutboxPayloadCodecTests
 
         var json = OutboxPayloadCodec.Serialize(payload);
 
-        var read = Assert.IsType<OpenPullRequestPayload>(OutboxPayloadCodec.Deserialize(OutboxActionType.OpenPullRequest, json));
+        var read = Assert.IsType<OpenPullRequestPayload>(
+            OutboxPayloadCodec.Deserialize(Key, OutboxActionType.OpenPullRequest, json));
         Assert.Equal("a\n| b |", read.Draft.Body);
         Assert.Equal(payload, read);
     }
@@ -53,7 +55,7 @@ public sealed class OutboxPayloadCodecTests
         var json = OutboxPayloadCodec.Serialize(payload);
 
         Assert.Contains("\"updateOnly\":true", json);
-        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(OutboxActionType.OpenPullRequest, json));
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.OpenPullRequest, json));
     }
 
     [Fact]
@@ -62,7 +64,8 @@ public sealed class OutboxPayloadCodecTests
         var json = "{\"repository\":\"acme/widgets\",\"head\":\"agent/fix-login-page\",\"base\":\"main\","
             + "\"title\":\"Fix the login page\",\"body\":\"body\"}";
 
-        var read = Assert.IsType<OpenPullRequestPayload>(OutboxPayloadCodec.Deserialize(OutboxActionType.OpenPullRequest, json));
+        var read = Assert.IsType<OpenPullRequestPayload>(
+            OutboxPayloadCodec.Deserialize(Key, OutboxActionType.OpenPullRequest, json));
 
         Assert.False(read.UpdateOnly);
         Assert.Null(read.Number);
@@ -75,7 +78,7 @@ public sealed class OutboxPayloadCodecTests
 
         var json = OutboxPayloadCodec.Serialize(payload);
 
-        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(OutboxActionType.PostComment, json));
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PostComment, json));
     }
 
     [Fact]
@@ -86,7 +89,7 @@ public sealed class OutboxPayloadCodecTests
 
         var json = OutboxPayloadCodec.Serialize(payload);
 
-        var read = Assert.IsType<RemoveLabelsPayload>(OutboxPayloadCodec.Deserialize(OutboxActionType.RemoveLabels, json));
+        var read = Assert.IsType<RemoveLabelsPayload>(OutboxPayloadCodec.Deserialize(Key, OutboxActionType.RemoveLabels, json));
         Assert.Equal(payload.Labels, read.Labels);
         Assert.Equal(payload.Target, read.Target);
         Assert.Equal(payload.Repository, read.Repository);
@@ -98,7 +101,7 @@ public sealed class OutboxPayloadCodecTests
         var json = "{\"repository\":\"acme/widgets\",\"workspace\":\"/w\",\"branch\":\"agent/fix-login-page\","
             + "\"baseCommit\":\"" + BaseSha + "\",\"commit\":\"" + HeadSha + "\"}";
 
-        var read = Assert.IsType<PushBranchPayload>(OutboxPayloadCodec.Deserialize(OutboxActionType.PushBranch, json));
+        var read = Assert.IsType<PushBranchPayload>(OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PushBranch, json));
 
         Assert.False(read.FastForwardOnly);
     }
@@ -112,7 +115,7 @@ public sealed class OutboxPayloadCodecTests
         var json = OutboxPayloadCodec.Serialize(payload);
 
         Assert.Contains("\"fastForwardOnly\":true", json);
-        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(OutboxActionType.PushBranch, json));
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PushBranch, json));
     }
 
     [Fact]
@@ -120,9 +123,13 @@ public sealed class OutboxPayloadCodecTests
     {
         var json = "{\"repository\":\"acme/widgets\",\"target\":{\"issueNumber\":1,\"pullRequestHead\":null},\"labels\":[\"agent\"]}";
 
-        var error = Assert.Throws<InvalidInputException>(() => OutboxPayloadCodec.Deserialize(OutboxActionType.AddLabels, json));
+        var error = Assert.Throws<StoredDataException>(
+            () => OutboxPayloadCodec.Deserialize(Key, OutboxActionType.AddLabels, json));
 
-        Assert.Equal("Outbox payload label 'agent' is not one CADE writes.", error.Message);
+        Assert.Equal("outbox_actions", error.Table);
+        Assert.Equal(Key, error.Key);
+        Assert.Equal(
+            "The outbox_actions row key-1 cannot be read, its payload label 'agent' is not one CADE writes.", error.Message);
     }
 
     [Fact]
@@ -132,7 +139,11 @@ public sealed class OutboxPayloadCodecTests
             Repository, WorkspaceLocation.Parse("/data/workspaces/t1"), Branch, CommitId.Parse(BaseSha), CommitId.Parse(HeadSha)));
         var tampered = json.Replace("agent/fix-login-page", "main", StringComparison.Ordinal);
 
-        Assert.Throws<InvalidInputException>(() => OutboxPayloadCodec.Deserialize(OutboxActionType.PushBranch, tampered));
+        var error = Assert.Throws<StoredDataException>(
+            () => OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PushBranch, tampered));
+
+        Assert.Equal("outbox_actions", error.Table);
+        Assert.Equal(Key, error.Key);
     }
 
     [Theory]
@@ -141,15 +152,21 @@ public sealed class OutboxPayloadCodecTests
     [InlineData(OutboxActionType.AddLabels, "{\"repository\":\"acme/widgets\",\"target\":{\"issueNumber\":1}}")]
     public void Missing_field_is_rejected_on_read(OutboxActionType type, string json)
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => OutboxPayloadCodec.Deserialize(type, json));
+        var ex = Assert.Throws<StoredDataException>(() => OutboxPayloadCodec.Deserialize(Key, type, json));
 
+        Assert.Equal("outbox_actions", ex.Table);
+        Assert.Equal(Key, ex.Key);
         Assert.IsAssignableFrom<JsonException>(ex.InnerException);
     }
 
     [Fact]
     public void Null_document_throws()
     {
-        Assert.Throws<InvalidOperationException>(() => OutboxPayloadCodec.Deserialize(OutboxActionType.PushBranch, "null"));
+        var error = Assert.Throws<StoredDataException>(
+            () => OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PushBranch, "null"));
+
+        Assert.Equal("outbox_actions", error.Table);
+        Assert.Equal(Key, error.Key);
     }
 
     [Fact]

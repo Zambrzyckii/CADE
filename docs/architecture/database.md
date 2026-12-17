@@ -217,10 +217,12 @@ The values of `decision` and `recommendation` are the spellings of `decisions.pr
 [Intake](intake.md#failure-reports). One select returns every run of the task with that attempt in the order of
 `started_at` and then `id`, with `result->'verification'`, `result->'verdict'` and `result->>'question'` of each. The
 method takes the last run that holds each key, so the evidence of a fix run wins over the one of the implement run. It
-returns the ids of all those runs, built with `RunId.Parse`. `RunEvidenceCodec.ReadVerification` and `ReadVerdict` read the
-two documents, and `ReadVerdict` builds the verdict with `ReviewVerdict.Create`. A document that is not valid throws
-`InvalidInputException`. No code writes the key `question` at this commit, so it reads as `null`. A task or an attempt
-without runs gives empty evidence.
+returns the ids of all those runs, read with `RunEvidenceCodec.ReadRunId` through `RunId.Parse`.
+`RunEvidenceCodec.ReadVerification` and `ReadVerdict` read the two documents with the id of the run that holds each, and
+`ReadVerdict` builds the verdict with `ReviewVerdict.Create`. An id or a document that is not valid throws
+`StoredDataException` with the table `runs`, that run id as the key and the reason, for example
+`The runs row <run id> cannot be read, its verdict is invalid: <message>.` No code writes the key `question` at this
+commit, so it reads as `null`. A task or an attempt without runs gives empty evidence.
 
 #### `outbox_actions`
 
@@ -321,7 +323,10 @@ An enum crosses the database boundary only through its own name table, never thr
 table is a static class beside the enum over one `EnumNames<T>`, such as `TaskStateNames` in `src/Cade.Domain/Tasks/`
 or `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`. Its `Name` turns a value into its snake_case text and
 its `TryParse` reads the text back, so the text matches the `check` constraints above. A reader that finds a text no
-table knows throws `InvalidOperationException` that names the text. `OutboxPayloadCodec`
+table knows throws `StoredDataException` with the table, the key of the row and a reason that names the column and the
+text, for example `The tasks row <slug> cannot be read, its status '<text>' is unknown.` The key of a `tasks` row is its
+slug, or its id where the reader holds only the id. The key of an `outbox_actions` row is its idempotency key and the key
+of a `runs` row its run id. `OutboxPayloadCodec`
 writes the `payload` column and reads it back through the `Parse` of each value object, see [Outbox](outbox.md) and
 [Task states](task-states.md). `PostgresTaskQueue` uses the name tables and the codec. `RunEvidenceCodec` writes the two result
 documents and reads them back, and `PostgresRunEvidenceStore` uses it.

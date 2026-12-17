@@ -68,12 +68,12 @@ internal sealed class PostgresRunEvidenceStore(NpgsqlDataSource db) : IRunEviden
             new { taskId, attempt },
             cancellationToken: ct))).ToList();
 
-        var verification = rows.LastOrDefault(row => row.Verification is not null)?.Verification;
-        var verdict = rows.LastOrDefault(row => row.Verdict is not null)?.Verdict;
+        var verified = rows.LastOrDefault(row => row.Verification is not null);
+        var reviewed = rows.LastOrDefault(row => row.Verdict is not null);
         return new AttemptEvidence(
-            [.. rows.Select(row => RunId.Parse(row.Id))],
-            verification is null ? null : RunEvidenceCodec.ReadVerification(verification),
-            verdict is null ? null : RunEvidenceCodec.ReadVerdict(verdict),
+            [.. rows.Select(row => RunEvidenceCodec.ReadRunId(row.Id))],
+            verified is { Verification: { } report } ? RunEvidenceCodec.ReadVerification(run: verified.Id, json: report) : null,
+            reviewed is { Verdict: { } verdict } ? RunEvidenceCodec.ReadVerdict(run: reviewed.Id, json: verdict) : null,
             rows.LastOrDefault(row => row.Question is not null)?.Question);
     }
 

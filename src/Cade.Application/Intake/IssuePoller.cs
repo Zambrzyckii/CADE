@@ -163,7 +163,7 @@ public sealed class IssuePoller(
         {
             return await results.ReadAttemptAsync(task.TaskId, task.Attempt, ct);
         }
-        catch (InvalidInputException exception)
+        catch (StoredDataException exception)
         {
             Log.IntakeIssueFailed(logger, task.Issue, repository, loaded.Redact(exception.Message));
             return new AttemptEvidence([], null, null, null);

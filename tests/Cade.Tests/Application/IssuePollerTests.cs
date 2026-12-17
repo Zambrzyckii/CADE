@@ -657,6 +657,28 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.DoesNotContain("### Reviewer", comment.Body);
     }
 
+    [Fact]
+    public async Task Corrupt_stored_evidence_falls_back_to_the_state_reason()
+    {
+        _fixture.Scenario.Host.AddIssue(Issue(5));
+        await EnqueueIssueTaskAsync(5);
+        await SetTaskAsync("needs_human", attempt: 1, reason: "checks failed");
+        await InsertRunAsync(
+            "sample-issue-5", "sample-issue-5-20261214090000", 1,
+            """
+            {"verification":{"verifierRun":"sample-issue-5-manual","passed":false,
+             "rungs":[{"rung":"Checks","status":"failed","summary":"failed: tests (exit 1)","details":"boom","fired":[]}]}}
+            """);
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        var comment = Assert.IsType<PostCommentPayload>(
+            (await _fixture.ActionsAsync()).Single(action => action.Type == OutboxActionType.PostComment).Payload);
+        Assert.Contains("```text\nchecks failed\n```", comment.Body);
+        Assert.DoesNotContain("### Checks that failed", comment.Body);
+        Assert.DoesNotContain("Runs of this attempt", comment.Body);
+    }
+
     private static readonly DateTimeOffset WaitingSince = DateTimeOffset.Parse(Since, System.Globalization.CultureInfo.InvariantCulture);
     private static readonly HostUser OwnerUser = new(1, "owner");
 

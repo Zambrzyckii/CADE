@@ -10,6 +10,8 @@ namespace Cade.Adapters.Postgres.Outbox;
 
 internal static class OutboxPayloadCodec
 {
+    private const string Table = "outbox_actions";
+
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
         RespectNullableAnnotations = true,
@@ -30,33 +32,49 @@ internal static class OutboxPayloadCodec
         _ => throw new InvalidOperationException($"Outbox payload type {payload.GetType().FullName} is not supported."),
     };
 
-    public static object Deserialize(OutboxActionType type, string json)
+    // A payload that is no valid JSON of its type, holds a value its value object refuses or breaks a rule of the outbox
+    // throws StoredDataException naming the action by its idempotency key.
+    public static object Deserialize(string key, OutboxActionType type, string json)
+    {
+        try
+        {
+            return ReadPayload(key, type, json);
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidInputException)
+        {
+            throw new StoredDataException(
+                table: Table, key: key, reason: $"its payload is invalid: {exception.Message.TrimEnd('.')}",
+                innerException: exception);
+        }
+    }
+
+    private static object ReadPayload(string key, OutboxActionType type, string json)
     {
         switch (type)
         {
             case OutboxActionType.PushBranch:
-                var push = Read<PushDto>(json);
+                var push = Read<PushDto>(key: key, json: json);
                 return new PushBranchPayload(
                     RepositoryId.Parse(push.Repository), WorkspaceLocation.Parse(push.Workspace), AgentBranch.Parse(push.Branch),
                     CommitId.Parse(push.BaseCommit), CommitId.Parse(push.Commit),
                     push.FastForwardOnly);
             case OutboxActionType.OpenPullRequest:
-                var pullRequest = Read<PullRequestDto>(json);
+                var pullRequest = Read<PullRequestDto>(key: key, json: json);
                 return new OpenPullRequestPayload(new PullRequestDraft(
                     RepositoryId.Parse(pullRequest.Repository), AgentBranch.Parse(pullRequest.Head),
                     BranchName.Parse(pullRequest.Base), TaskTitle.Parse(pullRequest.Title), pullRequest.Body),
                     pullRequest.UpdateOnly, pullRequest.Number);
             case OutboxActionType.AddLabels:
-                var labels = Read<LabelsDto>(json);
+                var labels = Read<LabelsDto>(key: key, json: json);
                 return new AddLabelsPayload(
-                    RepositoryId.Parse(labels.Repository), FromDto(labels.Target), WritableLabels(labels.Labels));
+                    RepositoryId.Parse(labels.Repository), FromDto(key, labels.Target), WritableLabels(key, labels.Labels));
             case OutboxActionType.RemoveLabels:
-                var removed = Read<LabelsDto>(json);
+                var removed = Read<LabelsDto>(key: key, json: json);
                 return new RemoveLabelsPayload(
-                    RepositoryId.Parse(removed.Repository), FromDto(removed.Target), WritableLabels(removed.Labels));
+                    RepositoryId.Parse(removed.Repository), FromDto(key, removed.Target), WritableLabels(key, removed.Labels));
             case OutboxActionType.PostComment:
-                var comment = Read<CommentDto>(json);
-                return new PostCommentPayload(RepositoryId.Parse(comment.Repository), FromDto(comment.Target), comment.Body);
+                var comment = Read<CommentDto>(key: key, json: json);
+                return new PostCommentPayload(RepositoryId.Parse(comment.Repository), FromDto(key, comment.Target), comment.Body);
             default:
                 throw new ArgumentOutOfRangeException(nameof(type), type, null);
         }
@@ -64,24 +82,15 @@ internal static class OutboxPayloadCodec
 
     private static string Write<T>(T dto) => JsonSerializer.Serialize(dto, Options);
 
-    private static T Read<T>(string json)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize<T>(json, Options)
-                ?? throw new InvalidOperationException($"Outbox payload of type {typeof(T).Name} is a null document.");
-        }
-        catch (JsonException ex)
-        {
-            throw new InvalidOperationException($"Outbox payload of type {typeof(T).Name} is malformed, {ex.Message}", ex);
-        }
-    }
+    private static T Read<T>(string key, string json) =>
+        JsonSerializer.Deserialize<T>(json, Options)
+            ?? throw new StoredDataException(table: Table, key: key, reason: "its payload is a null document");
 
-    private static string[] WritableLabels(string[] labels)
+    private static string[] WritableLabels(string key, string[] labels)
     {
         foreach (var label in labels.Where(label => !AgentLabels.Writable.Contains(label)))
         {
-            throw new InvalidInputException($"Outbox payload label '{label}' is not one CADE writes.");
+            throw new StoredDataException(table: Table, key: key, reason: $"its payload label '{label}' is not one CADE writes");
         }
 
         return labels;
@@ -89,11 +98,12 @@ internal static class OutboxPayloadCodec
 
     private static TargetDto ToDto(IssueTarget target) => new(target.IssueNumber, target.PullRequestHead?.Value);
 
-    private static IssueTarget FromDto(TargetDto target) => (target.IssueNumber, target.PullRequestHead) switch
+    private static IssueTarget FromDto(string key, TargetDto target) => (target.IssueNumber, target.PullRequestHead) switch
     {
         ({ } number, null) => IssueTarget.Issue(number),
         (null, { } head) => IssueTarget.PullRequestFor(AgentBranch.Parse(head)),
-        _ => throw new InvalidInputException("An outbox target must name an issue number or a pull request head, not both."),
+        _ => throw new StoredDataException(
+            table: Table, key: key, reason: "its payload target must name an issue number or a pull request head, not both"),
     };
 
     private sealed record PushDto(string Repository, string Workspace, string Branch, string BaseCommit, string Commit, bool FastForwardOnly = false);

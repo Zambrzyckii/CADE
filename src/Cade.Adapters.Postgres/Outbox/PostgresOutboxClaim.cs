@@ -168,6 +168,10 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
             new { taskId, attempt },
             transaction,
             cancellationToken: ct));
-        return [.. payloads.Select(json => (PushBranchPayload)OutboxPayloadCodec.Deserialize(OutboxActionType.PushBranch, json))];
+
+        // The select reads no key. The pipeline writes the push of an attempt without a purpose, so this is the key of its row.
+        var key = OutboxKeys.For(taskId, attempt, OutboxActionType.PushBranch);
+        return [.. payloads.Select(json => (PushBranchPayload)OutboxPayloadCodec.Deserialize(
+            key, OutboxActionType.PushBranch, json))];
     }
 }

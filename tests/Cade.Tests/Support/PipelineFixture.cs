@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.Versioning;
 using Cade.Adapters.Postgres;
 using Cade.Adapters.Postgres.Outbox;
@@ -123,7 +124,8 @@ internal sealed class PipelineFixture : IAsyncDisposable
         return [.. rows.Select(row =>
         {
             var type = OutboxActionTypeNames.Parse(row.Type);
-            return new StoredAction(row.Seq, type, OutboxPayloadCodec.Deserialize(type, row.Payload));
+            var key = row.Seq.ToString(CultureInfo.InvariantCulture);
+            return new StoredAction(row.Seq, type, OutboxPayloadCodec.Deserialize(key, type, row.Payload));
         })];
     }
 

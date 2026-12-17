@@ -138,8 +138,9 @@ wait on the lock of the same best row. After the first commit, each waiting clai
 longer queued and lock the next candidate, so the claims would run one at a time.
 
 `returning` hands back the row, and the queue reads the spec through `TaskSpec.Parse`. A row that someone edited by hand
-still has to meet the rules of the task file. When it does not, `ClaimAsync` throws `InvalidInputException`, and the
-task stays `running` with its lease until `ReapAsync` takes it back after the lease expired.
+still has to meet the rules of the task file. When it does not, or when another column of the row does not parse,
+`ClaimAsync` throws `StoredDataException` with the table `tasks`, the slug and the reason, and the task stays `running`
+with its lease until `ReapAsync` takes it back after the lease expired.
 
 The result is a `Claim` that holds the `QueuedTask` and the `Lease`. The lease is the task id, the new attempt number
 and the owner.
@@ -442,7 +443,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | An owner command is for another attempt or another state | `ApplyCommandAsync` returns `NotApplicable`, and nothing is written |
 | The same comment is applied twice | The second call returns `AlreadyApplied`, and nothing is written |
 | A task is closed while a worker holds it | `CloseAsync` returns false and the task keeps its state |
-| The spec of a queued row no longer parses | `ClaimAsync` throws `InvalidInputException` after the row was marked `running`, and the row stays `running` until `ReapAsync` takes it back after the lease expired |
+| The spec of a queued row no longer parses | `ClaimAsync` throws `StoredDataException` with the table `tasks` and the slug after the row was marked `running`, and the row stays `running` until `ReapAsync` takes it back after the lease expired |
 | The database is not reachable | `PostgresConnections.OpenAsync` turns the `NpgsqlException` of Npgsql into a `TransientException`, and the operation does nothing |
 
 ## Tests

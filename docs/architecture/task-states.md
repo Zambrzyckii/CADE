@@ -173,8 +173,8 @@ and the part after it is a number of 1 to 9 digits without a leading zero.
 text of the `status` and `kind` columns and back, for example `AwaitingDecision` and `awaiting_decision`.
 `TaskStates.Name` returns the same text. `Parse` throws `ArgumentOutOfRangeException` for an unknown name and
 `TryParse` returns `false`. `PostgresTaskQueue` reads the columns through `TryParse` and throws
-`InvalidOperationException` that names an unknown value. The enums never cross the database boundary any other way, see
-[Database](database.md).
+`StoredDataException` that names the table, the row and an unknown value. The enums never cross the database boundary
+any other way, see [Database](database.md).
 
 ## Tests
 

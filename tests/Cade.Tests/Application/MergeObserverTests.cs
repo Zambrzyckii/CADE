@@ -239,7 +239,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
         Assert.Equal($"task/{id}/attempt/1/add_labels/restore-pr-{Epoch("2026-12-14 10:00:00+00")}", action.Key);
         var payload = Assert.IsType<AddLabelsPayload>(
             OutboxPayloadCodec.Deserialize(
-                OutboxActionType.AddLabels, (await Scalar("select payload::text from outbox_actions"))!));
+                action.Key, OutboxActionType.AddLabels, (await Scalar("select payload::text from outbox_actions"))!));
         Assert.Equal(IssueTarget.Issue(1), payload.Target);
         Assert.Equal([AgentLabels.AwaitingOwner], payload.Labels);
         Assert.Equal(Repository, payload.Repository);
@@ -272,7 +272,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
         Assert.Equal($"task/{id}/attempt/1/remove_labels/clear-pr-{Epoch("2026-12-14 10:00:00+00")}", action.Key);
         var payload = Assert.IsType<RemoveLabelsPayload>(
             OutboxPayloadCodec.Deserialize(
-                OutboxActionType.RemoveLabels, (await Scalar("select payload::text from outbox_actions"))!));
+                action.Key, OutboxActionType.RemoveLabels, (await Scalar("select payload::text from outbox_actions"))!));
         Assert.Equal(IssueTarget.Issue(1), payload.Target);
         Assert.Equal([AgentLabels.AwaitingOwner], payload.Labels);
     }
