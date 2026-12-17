@@ -20,7 +20,7 @@ public sealed class CreateWorkspaceStep(IWorkspaceStore workspaces, IRepositoryH
             workspace = await workspaces.CreateAsync(
                 new WorkspaceRequest(run.Id, run.Repository, host.CloneUrl(run.Repository), run.BaseBranch, run.Branch, start, pullRequest), ct);
         }
-        catch (InvalidInputException refused) when (pullRequest is not null)
+        catch (StateChangedException refused) when (pullRequest is not null)
         {
             context.WorkspaceRefusal = refused.Message;
             return StepResult.Finish(RunOutcome.OrchestratorError, refused.Message);

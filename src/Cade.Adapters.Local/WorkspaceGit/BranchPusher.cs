@@ -19,7 +19,7 @@ internal static class BranchPusher
         var branchRef = "refs/heads/" + workspace.Branch.Value;
         if (repo.Refs[branchRef]?.ResolveToDirectReference().TargetIdentifier != commit.Value)
         {
-            throw new InvalidOperationException($"Branch '{workspace.Branch.Value}' is not at commit '{commit.Value}'.");
+            throw new StateChangedException($"Branch '{workspace.Branch.Value}' is not at commit '{commit.Value}'.");
         }
 
         var refspec = $"{(fastForwardOnly ? "" : "+")}{branchRef}:{branchRef}";
@@ -55,11 +55,6 @@ internal static class BranchPusher
         catch (NonFastForwardException) when (fastForwardOnly)
         {
             throw NotFastForward(workspace);
-        }
-        catch (UserCancelledException) when (ct.IsCancellationRequested)
-        {
-            ct.ThrowIfCancellationRequested();
-            throw;
         }
         finally
         {

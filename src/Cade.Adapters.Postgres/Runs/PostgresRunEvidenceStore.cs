@@ -13,7 +13,7 @@ internal sealed class PostgresRunEvidenceStore(NpgsqlDataSource db) : IRunEviden
 {
     public async Task SaveVerificationAsync(RunId run, VerificationReport report, CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var updated = await connection.ExecuteAsync(new CommandDefinition(
             """
             update runs
@@ -27,7 +27,7 @@ internal sealed class PostgresRunEvidenceStore(NpgsqlDataSource db) : IRunEviden
 
     public async Task SaveVerdictAsync(RunId run, CommitId commit, ReviewVerdict verdict, CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var updated = await connection.ExecuteAsync(new CommandDefinition(
             """
             update runs
@@ -42,7 +42,7 @@ internal sealed class PostgresRunEvidenceStore(NpgsqlDataSource db) : IRunEviden
 
     public async Task SaveQuestionAsync(RunId run, string question, CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var updated = await connection.ExecuteAsync(new CommandDefinition(
             """
             update runs
@@ -56,7 +56,7 @@ internal sealed class PostgresRunEvidenceStore(NpgsqlDataSource db) : IRunEviden
 
     public async Task<AttemptEvidence> ReadAttemptAsync(long taskId, int attempt, CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var rows = (await connection.QueryAsync<AttemptRow>(new CommandDefinition(
             """
             select id, (result->'verification')::text as verification, (result->'verdict')::text as verdict,

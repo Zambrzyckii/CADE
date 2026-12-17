@@ -13,7 +13,7 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
         var location = await inner.SaveAsync(record, ct);
         var (identity, provenance, agent, result) = (record.Identity, record.Provenance, record.Telemetry, record.Result);
 
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var inserted = await connection.ExecuteAsync(new CommandDefinition(
             """
             insert into runs (

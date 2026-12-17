@@ -14,7 +14,7 @@ internal sealed class PostgresSchemaMigrator(NpgsqlDataSource db, ILogger<Postgr
 
     public async Task<IReadOnlyList<string>> MigrateAsync(CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
         await connection.ExecuteAsync(new CommandDefinition(

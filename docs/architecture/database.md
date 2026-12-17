@@ -60,6 +60,12 @@ database secrets and builds the `NpgsqlDataSource`. It also sets `Dapper.Default
 a column such as `base_branch` fills a property such as `BaseBranch`. The data source is a singleton that DI builds on
 first use.
 
+Every connection of the adapter is opened through `PostgresConnections.OpenAsync` in
+`src/Cade.Adapters.Postgres/PostgresConnections.cs`. An `NpgsqlException` whose `IsTransient` is true, such as a refused
+or timed-out connection or a server that takes no more connections, becomes a `TransientException` with
+`No connection to the database could be opened: <message>` and the Npgsql exception inside. Every other failure, such as
+a wrong password, passes unchanged.
+
 ### Schema
 
 The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by three migrations.
@@ -327,7 +333,7 @@ documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 | `postgres.env` does not exist | `docker compose up` stops with `env file ... not found`. The keyed store throws `InvalidInputException` with `Secrets file '<path>' does not exist.`, and `PostgresTestDatabase` throws `InvalidOperationException` that points to the section "Database" of [Setup](../operations/setup.md) |
 | The file holds no `POSTGRES_PASSWORD` or has a group or other permission bit | `SecretsFileStore` throws `InvalidInputException` that names the file and the key or the `chmod 600` fix. It never names a value |
 | The password is wrong | The server answers with SQL state `28P01` and Npgsql throws `PostgresException`. Its message does not contain the password |
-| `cade-postgres` is not running | Npgsql cannot connect and throws `NpgsqlException`. `PostgresTestDatabase` turns that into an `InvalidOperationException` that names `docker compose -f deploy/compose.yaml up -d --wait` |
+| `cade-postgres` is not running | Npgsql cannot connect and throws `NpgsqlException`, which `PostgresConnections.OpenAsync` turns into a `TransientException`. `PostgresTestDatabase` opens its own connections and turns the `NpgsqlException` into an `InvalidOperationException` that names `docker compose -f deploy/compose.yaml up -d --wait` |
 | `postgres.env` changed after the volume was created | Postgres reads `POSTGRES_PASSWORD` only when it creates the data directory, so the database keeps the old password and every connection fails with `28P01`, see [Troubleshooting](../operations/troubleshooting.md) |
 | A migration is invalid | The transaction rolls back, `MigrateAsync` throws the `PostgresException` and the database is unchanged |
 
@@ -339,6 +345,7 @@ documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 | `EnumNamesTests` | the round trip of every name table, the snake_case spelling of the task state, task source, owner command, pull request state, merge recommendation, run kind and run outcome names, and the error and the `false` of `TryParse` for an unknown name. It lives in `tests/Cade.Tests/Domain` and needs no database |
 | `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly`, an update-only pull request payload, a pull request payload without `updateOnly` and the refusal of a label CADE does not write. It needs no database |
 | `RunEvidenceCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
+| `PostgresConnectionsTests` | a transient `NpgsqlException` and a `PostgresException` for too many connections become a `TransientException` with the message and the Npgsql exception inside, and a wrong password passes unchanged. It fakes each exception and needs no database |
 | `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |
 | `StateSinceTests` | each of the ten statements sets `state_since`, and the renewal of a lease keeps it |
 | `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a verdict before its proposal |

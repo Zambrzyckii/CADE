@@ -316,7 +316,7 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
         using var remote = TempRepo.Create(bare: true);
         CommitFile("a.txt", "a");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<StateChangedException>(
             () => _git.PushBranchAsync(_workspace, _workspace.BaseCommit, Target(remote.Path), false, CancellationToken.None));
 
         using var remoteRepo = new Repository(remote.Path);
@@ -459,7 +459,7 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
             repo.Refs.UpdateTarget(repo.Refs["refs/heads/main"], orphan.Id);
         }
 
-        var error = Assert.Throws<InvalidOperationException>(() => _git.MergeBase(_workspace, BranchName.Parse("main")));
+        var error = Assert.Throws<StateChangedException>(() => _git.MergeBase(_workspace, BranchName.Parse("main")));
 
         Assert.Equal("The branch agent/t1 has no merge base with main.", error.Message);
     }

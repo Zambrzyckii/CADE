@@ -287,8 +287,8 @@ part in it.
 1. The mirror is updated as for any run. It holds `refs/heads/agent/<task>` as GitHub has it now, including commits the
    owner pushed to the branch after CADE's last push.
 2. `WorkspaceCloner.ClonePullRequest` opens the mirror and decides before it clones anything. When the mirror has no
-   such branch it throws `InvalidInputException` with `The branch <branch> does not exist on the remote.` When the branch
-   tip does not contain `LastPushed`, or the mirror does not know that commit at all, it throws `InvalidInputException`
+   such branch it throws `StateChangedException` with `The branch <branch> does not exist on the remote.` When the branch
+   tip does not contain `LastPushed`, or the mirror does not know that commit at all, it throws `StateChangedException`
    with `The branch <branch> no longer holds the last pushed commit <sha>.` Neither refusal leaves a folder or a git
    directory behind, and neither falls back to a workspace at the base branch. A tip that contains `LastPushed` means the
    owner added commits and nobody rewrote the branch.
@@ -307,8 +307,9 @@ size limit and the integrity rules are the exception. They count from the branch
 (`Attempt.StartCommit`), so the owner's commits do not count against the agent. The `Base commit` row of the body shows the
 merge base on a continuation, like `What changed`.
 `CommitComparer.MergeBase` reads `refs/heads/<agent branch>` and `refs/heads/<base>` of the orchestrator git directory
-and uses `ObjectDatabase.FindMergeBase`. It throws `InvalidOperationException` with `The branch <branch> has no merge
-base with <base>.` when the histories are unrelated. After the owner merged the base branch into the pull request
+and uses `ObjectDatabase.FindMergeBase`. It throws `StateChangedException` with `The branch <branch> has no merge
+base with <base>.` when the histories are unrelated, and `StateChangedException` when either branch is missing from the
+git directory. After the owner merged the base branch into the pull request
 branch, the merge base is the base branch commit that was merged. `IWorkspaceGit.IsAncestor(workspace, ancestor,
 descendant)` answers whether one commit lies in the history of another. The verifying stage uses it to check that the
 commit under test still holds `LastPushed`.
@@ -353,7 +354,7 @@ does the work.
 1. `OwnedGitDirectory.OpenBare(workspace)` opens the git directory only. The workspace folder does not have to exist,
    which lets the push run later, after `DeleteWorkspace`.
 2. `refs/heads/<branch>` in the git directory must point at `commit`. Otherwise the method throws
-   `InvalidOperationException` and nothing leaves the host. The branch is an `AgentBranch`, so the type guarantees that
+   `StateChangedException` and nothing leaves the host. The branch is an `AgentBranch`, so the type guarantees that
    it is `agent/` followed by a valid task id, and a refspec cannot be injected through it.
 3. The remote `origin` is set to the URL of the target on every push. An entry from an earlier push is removed first,
    and the entry is removed again in a `finally` block. The URL therefore never comes from a config file. The refspec
@@ -460,7 +461,8 @@ The parts of steps 1 and 2 are bounded and stay below the limit, and the line of
 room, and the body is within 60 000 bytes for any task text, any change set and any note.
 
 Each pull request call builds a new Octokit `GitHubClient` with the `cade` product header, the base address
-`GitHubOptions.ApiBaseUrl` and the token as credentials. Each awaits Octokit through `WaitAsync(ct)`.
+`GitHubOptions.ApiBaseUrl` and the token as credentials. Each awaits Octokit through `WaitAsync(ct)` inside
+`GitHubCalls.Guard`, see [Failures of GitHub](#failures-of-github).
 
 1. `FindOpenPullRequestAsync` lists open pull requests with `PullRequest.GetAllForRepository(owner, name, request)`.
    The request filters on state `Open`, on the head `<owner>:<head>` and on the base branch. It returns the number, the
@@ -529,13 +531,53 @@ Each member builds its client as the pull request members do. Every list reads e
 | `FindOpenPullRequestNumberAsync(repository, head, secrets, ct)` | `PullRequest.GetAllForRepository(owner, name, request)` with state `Open` and the head `<owner>:<head>` | the number of the first pull request, or `null` |
 
 A 404 is mapped in two places only, and `FindIssueAsync` also maps a 410, which GitHub answers for a deleted issue and for which Octokit has no exception type of its own. `FindIssueAsync` returns `null` for both, and `RemoveLabelAsync` treats a 404 as success,
-because a label that is not on the issue is already removed. Every other `ApiException` escapes, so the caller logs it and
-tries again on its next pass.
+because a label that is not on the issue is already removed. Every other failure becomes a CADE exception, see
+[Failures of GitHub](#failures-of-github).
 
 The filter on the creator is a request parameter, and the caller still compares the author of each issue. Logins can be
 renamed and taken by another person, so code that decides who owns an issue or a comment compares `HostUser.Id` and never
 the login. Octokit 14 gives an `Issue` no author association and an `IssueComment` no issue number, so the snapshots carry
 neither.
+
+### Failures of GitHub
+
+`GitHubCalls.Guard` in `src/Cade.Adapters.GitHub/GitHubCalls.cs` runs every Octokit call of `GitHubRepositoryHost`, so no
+Octokit type crosses the port. It turns a failure into one category of the [error model](conventions.md#the-error-model)
+and keeps the Octokit exception as the inner exception. The subject of the message is `<owner>/<name>#<number>` for a call
+about one issue or pull request, `<owner>/<name>` for a list or a create, and `the user of the token` for `TokenUserAsync`.
+
+| Failure | Category | Message |
+|---|---|---|
+| `RateLimitExceededException`, `SecondaryRateLimitExceededException`, `AbuseException` or a 429 | `TransientException` | `GitHub limited the rate of calls for <subject>.` |
+| An `ApiException` with a status of 500 or more | `TransientException` | `GitHub answered <status> for <subject>.` |
+| `HttpRequestException` | `TransientException` | `GitHub could not be reached for <subject>: <message>` |
+| `TaskCanceledException` while the token of the caller is not cancelled, which is a timeout of the HTTP client | `TransientException` | `The GitHub call for <subject> timed out.` |
+| 401 or 403 | `UnavailableException` | `GitHub refused the token with <status> for <subject>. Check the token and its permissions.` |
+| 404 or 410 | `StateChangedException` | `GitHub answered <status> for <subject>, which does not exist or is gone.` |
+| Any other `ApiException` | `StateChangedException` | `GitHub refused the call for <subject> with <status>: <message of GitHub>` |
+
+A cancel of the caller passes unchanged. `FindIssueAsync` passes `missing: null` to the lookup form of the guard, which
+returns that value for a 404 or a 410. `RemoveLabelAsync` catches the 404 inside the guarded call, so a 410 there stays a
+`StateChangedException`. The task pipeline requeues a `TransientException` and sends the other two categories to
+`needs_human`, and the outbox dispatcher retries a `TransientException` and fails the other two at once, see
+[Outbox](outbox.md#retries-and-failure). The merge observer and the intake log the message of the guard.
+
+### Failures of git
+
+`GitCall.Run` in `src/Cade.Adapters.Local/WorkspaceGit/GitCall.cs` runs every member of `LibGit2WorkspaceGit` and the
+work of `GitWorkspaceStore.CreateAsync` and `CheckOutAsync`, so every LibGit2Sharp call of the `WorkspaceGit` and
+`Workspaces` folders runs inside it.
+
+| Failure | Result |
+|---|---|
+| `UserCancelledException` while the token is cancelled | the `OperationCanceledException` of the token, see [Cancellation](#cancellation) |
+| The `NotFoundException` of LibGit2Sharp, for a branch, a commit or an object that git cannot find | `StateChangedException` with `Git cannot find a branch, commit or object: <message>` |
+| Any other LibGit2Sharp exception | passes unchanged |
+
+The adapter throws `StateChangedException` itself for the facts it checks. They are a branch that is not at the commit
+to push, a missing branch or no merge base in `MergeBase`, and the two refusals of a continued pull request.
+`CreateWorkspaceStep` turns a `StateChangedException` from the workspace of a continued pull request into
+`WorkspaceRefusal`. A push that the remote rejects stays a `PushRejectedException`.
 
 ## Cancellation
 
@@ -543,7 +585,8 @@ The cancellation token reaches the three network transfers of git. `GitWorkspace
 before the mirror fetch and before the clone, and `BranchPusher.Push` checks it before it opens anything. During a transfer, `RepositoryMirror`, `WorkspaceCloner` and `BranchPusher` set `OnTransferProgress` on the
 fetch options, and the pusher also sets `OnPushTransferProgress`. Each handler returns `false` once the token is
 cancelled, which tells libgit2 to abort the transfer. LibGit2Sharp reports that abort as `UserCancelledException`, and
-the three classes turn it into `OperationCanceledException` when the token is cancelled. The mirror fetch and the clone
+`GitCall.Run` turns it into `OperationCanceledException` when the token is cancelled, see
+[Failures of git](#failures-of-git). The mirror fetch and the clone
 belong to a run, and `RunService` ends such a run with `Cancelled`. The push belongs to an outbox action, and a cancelled
 dispatcher leaves that action pending, see [Outbox](outbox.md#retries-and-failure). The commit, the secret scan, the archive and the fetch of the base branch from the mirror into the git directory take
 no token, since they are local and short.
@@ -570,13 +613,16 @@ and forces the branch again.
 | The agent leaves a nested repository, a `.git` path or a `.GIT` path in the workspace | the commit leaves it out, and no gitlink enters the tree |
 | The base commit holds a gitlink or a path with a `.git` segment | `CommitChanges` throws `InvalidOperationException` before it writes the tree |
 | `user.name` or `user.email` is not set | `GitConfigCommitAuthor.Read` throws `InvalidInputException` when `RunPreparation` reads the author, so the attempt fails before any container, run id or record exists and the task is queued again |
-| `PushBranchAsync` gets a commit that the branch of the git directory does not point at | it throws `InvalidOperationException` and pushes nothing |
+| `PushBranchAsync` gets a commit that the branch of the git directory does not point at | it throws `StateChangedException` and pushes nothing, and the dispatcher fails the action at once |
 | A workspace location is not a direct child of `<DataRoot>/workspaces/` | `GitDirFor` and `ArchiveFor` throw `UntrustedWorkspaceException`, so a commit, scan, push, `DeleteGitDirectory` or archive never touches another folder |
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `PushBranchAsync` throws `PushRejectedException` naming the reference and the message |
 | A fast-forward push meets a remote branch that gained a commit after the workspace was made | `PushBranchAsync` throws `PushRejectedException` with `The remote refused a push of <branch> that is not a fast-forward.` and the remote branch is unchanged. A fast-forward push that the remote refuses for another reason keeps the remote's message. `PushBranchHandler` turns it into `OutboxRefusedException`, so the action fails at once and the task goes to `needs_human` |
-| `/fix` runs on a pull request whose branch is gone from the mirror | `CreateAsync` throws `InvalidInputException` `The branch <branch> does not exist on the remote.` and the task goes to `needs_human` with that text |
-| `/fix` runs on a branch that no longer holds the last pushed commit | `CreateAsync` throws `InvalidInputException` `The branch <branch> no longer holds the last pushed commit <sha>.` and the task goes to `needs_human` with that text |
-| The agent branch and the base branch share no history | `MergeBase` throws `InvalidOperationException` and the attempt ends in `needs_human` as an orchestrator error |
+| `/fix` runs on a pull request whose branch is gone from the mirror | `CreateAsync` throws `StateChangedException` `The branch <branch> does not exist on the remote.` and the task goes to `needs_human` with that text |
+| `/fix` runs on a branch that no longer holds the last pushed commit | `CreateAsync` throws `StateChangedException` `The branch <branch> no longer holds the last pushed commit <sha>.` and the task goes to `needs_human` with that text |
+| The agent branch and the base branch share no history | `MergeBase` throws `StateChangedException` and the attempt ends in `needs_human` with its message |
+| GitHub limits the rate, answers 5xx, cannot be reached or times out | the call throws `TransientException`, see [Failures of GitHub](#failures-of-github) |
+| GitHub refuses the token with 401 or 403 | the call throws `UnavailableException` |
+| GitHub answers 404, 410 or any 4xx other than 401, 403 and 429 to a command | the call throws `StateChangedException` whose message names the subject of the call, which is `<owner>/<name>#<number>` for one issue or pull request, `<owner>/<name>` for a list or a create and `the user of the token` for `TokenUserAsync` |
 | An open pull request with the head and the base already exists | `PullRequestPublisher` leaves it open and replaces its body when the body differs. No second pull request is created |
 | The pull request of a continuation was closed after the gate read `merge_state` | `PullRequestPublisher` finds no open pull request, throws `OutboxRefusedException` and creates nothing |
 | A branch is not `agent/` followed by a task id | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push. The refspec of the push cannot carry a second ref |
@@ -632,7 +678,7 @@ the "everything else" category of [Testing](testing.md).
 | `Read_file_returns_text_or_null` | a file gives its text, a missing path and a folder give `null`, and a binary file throws `InvalidInputException` and a missing commit throws `InvalidOperationException` |
 | `Read_file_returns_null_for_a_symbolic_link` | a symbolic link committed under the name of a file gives `null`, and a regular file next to it still gives its text |
 | `Push_sends_the_expected_commit` | the remote branch equals the commit |
-| `Push_refuses_a_branch_that_is_not_at_the_expected_commit` | a push of another commit throws `InvalidOperationException` and the remote stays empty |
+| `Push_refuses_a_branch_that_is_not_at_the_expected_commit` | a push of another commit throws `StateChangedException` and the remote stays empty |
 | `Push_twice_from_the_same_git_directory_succeeds` | a second push of the same commit leaves the remote branch at that commit |
 | `Push_works_after_the_workspace_folder_is_deleted` | after `DeleteWorkspace`, the push still publishes the commit |
 | `Rejected_push_throws` | a `refs/heads/agent/t1.lock` file in the remote makes the push throw `PushRejectedException` |
@@ -649,13 +695,13 @@ the "everything else" category of [Testing](testing.md).
 | `Continued_workspace_needs_only_the_earlier_git_directory` | creation succeeds after the earlier workspace folder was discarded |
 | `Pull_request_start_begins_at_the_branch_tip` | the files, `HEAD`, `BaseCommit` and the branch of the git directory are those of the branch tip, there is no remote and the base branch is in the git directory |
 | `Owner_commits_on_the_branch_are_kept` | with the owner's commit on the branch the workspace starts at it, holds both files, and the next commit has it as its parent |
-| `Branch_without_the_last_pushed_commit_is_refused` | a branch moved off the base gives `InvalidInputException` with the commit and leaves no folder and no git directory |
+| `Branch_without_the_last_pushed_commit_is_refused` | a branch moved off the base gives `StateChangedException` with the commit and leaves no folder and no git directory |
 | `Last_pushed_commit_unknown_to_the_mirror_is_refused` | a commit the mirror does not have gives the same refusal |
-| `Missing_branch_is_refused` | a branch the remote does not have gives `InvalidInputException` and leaves no folder |
+| `Missing_branch_is_refused` | a branch the remote does not have gives `StateChangedException` and leaves no folder |
 | `Start_and_pull_request_together_is_a_bug` | a request with both starting points throws `ArgumentException` |
 | `Merge_base_is_where_the_branch_left_the_base` | with the base branch moved on, the merge base is the commit the branch left |
 | `Merge_base_follows_a_merge_of_the_base_into_the_branch` | after a merge of the base branch into the branch, the merge base is the merged base commit |
-| `Merge_base_of_unrelated_histories_is_refused` | `InvalidOperationException` with the two branch names |
+| `Merge_base_of_unrelated_histories_is_refused` | `StateChangedException` with the two branch names |
 | `Ancestor_is_found_on_the_history_of_the_descendant` | a commit is an ancestor of itself and of its child, and not the other way round |
 | `Fast_forward_push_moves_the_branch` | a commit on top of the remote tip is pushed without `+` |
 | `Fast_forward_push_refuses_to_overwrite_a_newer_remote_commit` | the remote branch holds a commit the workspace does not have, the push throws `PushRejectedException` and the remote stays at that commit |
@@ -682,6 +728,11 @@ the "everything else" category of [Testing](testing.md).
 | `Branches_whose_name_is_not_a_task_id_are_rejected` | `agent/x:refs/heads/main`, `agent/../main` and `agent/Upper` are refused by `AgentBranch.Parse` |
 | `Only_the_allowed_types_construct_a_repository` | no type of `Cade.Adapters.Local` outside the five allowed ones constructs a `LibGit2Sharp.Repository` |
 | `The_scan_finds_the_owned_git_directory` | the IL scan finds `OwnedGitDirectory`, so a scan that sees nothing cannot pass |
+| `Aborted_transfer_becomes_the_cancellation_of_the_token` | `GitCall.Run` turns a `UserCancelledException` into the `OperationCanceledException` of the cancelled token |
+| `Abort_without_a_cancelled_token_passes_unchanged` | the same exception with a token that is not cancelled is rethrown as it is |
+| `Missing_branch_or_commit_is_a_state_change` | the `NotFoundException` of LibGit2Sharp gives `StateChangedException` with the message and the exception inside |
+| `Action_is_translated_the_same_way` | the overload for a call without a result maps the same way |
+| `Other_git_failure_passes_unchanged` | any other `LibGit2SharpException` is rethrown as it is |
 
 `tests/Cade.Tests/Adapters/GitHub/GitHubRepositoryHostTests.cs` needs no network. The three cases of the pull request state
 answer from a `StubGitHubServer` on the loopback address, whose `BaseAddress` the test gives to `GitHubOptions.ApiBaseUrl`,
@@ -716,7 +767,19 @@ fake token `test-github-token` and the repository `test/sample`.
 | `Open_pull_request_is_found_by_head` | the query holds `head=test:agent/t1`, `state=open` and `per_page=100`, and the number of the first result comes back |
 | `Pull_request_state_carries_its_labels` | `GET /repos/test/sample/pulls/9` with two labels gives both names in `PullRequestSnapshot.Labels` |
 | `Pull_request_state_without_labels_has_none` | a pull request answer without a `labels` key gives an empty list |
-| `Other_errors_escape` | a 500 on the list throws an `ApiException` |
+| `Other_errors_escape` | a 500 on the list throws a `TransientException` |
+
+`tests/Cade.Tests/Adapters/GitHub/GitHubCallsTests.cs` fakes each Octokit exception and needs no server.
+
+| Test | What it proves |
+|---|---|
+| `Failures_that_may_pass_later_are_transient` | a rate limit, a secondary rate limit, an abuse limit, a 429, a 500, a 503, an `HttpRequestException` and a timeout give `TransientException` with the subject in the message and the Octokit exception inside |
+| `Refused_token_is_unavailable` | a 401 and a 403 give `UnavailableException` |
+| `Missing_target_of_a_command_is_a_state_change_that_names_it` | a 404 and a 410 give `StateChangedException` that names `test/sample#7` |
+| `Other_refusal_is_a_state_change_with_the_answer_of_github` | a 422 gives `StateChangedException` with the message of GitHub |
+| `Lookup_returns_missing_for_a_404_or_410` | the lookup form returns `null` for both |
+| `Lookup_translates_every_other_failure` | a 502 on a lookup still gives `TransientException` |
+| `Cancellation_of_the_caller_passes_unchanged` | a `TaskCanceledException` while the token is cancelled is rethrown as it is |
 
 The calls that create and update a pull request and the one that finds it with a base branch have no automated test of their own. The choice among them is tested in
 `tests/Cade.Tests/Application/PullRequestPublisherTests.cs` against `FakeRepositoryHost`.

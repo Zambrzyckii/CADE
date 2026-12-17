@@ -21,24 +21,29 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
 
     public async Task<SandboxImage> ResolveImageAsync(ImageReference image, CancellationToken ct)
     {
-        try
+        var inspected = await DockerCalls.Guard(async () =>
         {
-            var inspected = await docker.Images.InspectImageAsync(image.Value, ct);
-            return new SandboxImage(image, inspected.ID);
-        }
-        catch (DockerImageNotFoundException exception)
-        {
-            throw new InvalidInputException(
-                $"Sandbox image '{image.Value}' is not built. Run scripts/build-sandbox-image.sh.", exception);
-        }
+            try
+            {
+                return await docker.Images.InspectImageAsync(image.Value, ct);
+            }
+            catch (DockerImageNotFoundException exception)
+            {
+                throw new UnavailableException(
+                    $"Sandbox image '{image.Value}' is not built. Run scripts/build-sandbox-image.sh.", exception);
+            }
+        });
+        return new SandboxImage(image, inspected.ID);
     }
 
     public async Task StartAsync(SandboxSpec spec, CancellationToken ct)
     {
-        await docker.Containers.CreateContainerAsync(DockerContainerFactory.Create(spec, options.Value), ct);
+        await DockerCalls.Guard(
+            () => docker.Containers.CreateContainerAsync(DockerContainerFactory.Create(spec, options.Value), ct));
         try
         {
-            await docker.Containers.StartContainerAsync(spec.Name.Value, new ContainerStartParameters(), ct);
+            await DockerCalls.Guard(
+                () => docker.Containers.StartContainerAsync(spec.Name.Value, new ContainerStartParameters(), ct));
         }
         catch
         {
@@ -51,15 +56,22 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
     {
         try
         {
-            await docker.Containers.CreateContainerAsync(DockerSidecarFactory.Create(spec), ct);
-            await docker.Containers.StartContainerAsync(spec.Name.Value, new ContainerStartParameters(), ct);
+            await DockerCalls.Guard(async () =>
+            {
+                try
+                {
+                    await docker.Containers.CreateContainerAsync(DockerSidecarFactory.Create(spec), ct);
+                }
+                catch (DockerImageNotFoundException exception)
+                {
+                    throw new UnavailableException(
+                        $"Sidecar image '{spec.Image.Value}' is not on this machine. Run docker pull {spec.Image.Value}.",
+                        exception);
+                }
+            });
+            await DockerCalls.Guard(
+                () => docker.Containers.StartContainerAsync(spec.Name.Value, new ContainerStartParameters(), ct));
             await WaitUntilHealthyAsync(spec, ct);
-        }
-        catch (DockerImageNotFoundException exception)
-        {
-            await RemoveAsync(spec.Name, CancellationToken.None);
-            throw new InvalidInputException(
-                $"Sidecar image '{spec.Image.Value}' is not on this machine. Run docker pull {spec.Image.Value}.", exception);
         }
         catch
         {
@@ -70,10 +82,10 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
 
     public async IAsyncEnumerable<OutputLine> ReadOutputAsync(SandboxName name, [EnumeratorCancellation] CancellationToken ct)
     {
-        using var stream = await docker.Containers.GetContainerLogsAsync(
+        using var stream = await DockerCalls.Guard(() => docker.Containers.GetContainerLogsAsync(
             name.Value,
             new ContainerLogsParameters { Follow = true, ShowStdout = true, ShowStderr = true },
-            ct);
+            ct));
 
         await foreach (var line in DockerOutputReader.ReadAsync(stream, ct))
         {
@@ -83,19 +95,22 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
 
     public async Task<long> WaitAsync(SandboxName name, CancellationToken ct)
     {
-        var response = await docker.Containers.WaitContainerAsync(name.Value, ct);
+        var response = await DockerCalls.Guard(() => docker.Containers.WaitContainerAsync(name.Value, ct));
         return response.StatusCode;
     }
 
     public async Task RemoveAsync(SandboxName name, CancellationToken ct)
     {
-        try
+        await DockerCalls.Guard(async () =>
         {
-            await docker.Containers.RemoveContainerAsync(name.Value, RemoveParameters, ct);
-        }
-        catch (DockerContainerNotFoundException)
-        {
-        }
+            try
+            {
+                await docker.Containers.RemoveContainerAsync(name.Value, RemoveParameters, ct);
+            }
+            catch (DockerContainerNotFoundException)
+            {
+            }
+        });
     }
 
     public async Task<int> RemoveAllAsync(CancellationToken ct)
@@ -103,18 +118,21 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
         var removed = 0;
         foreach (var filters in ContainerFilters())
         {
-            var containers = await docker.Containers.ListContainersAsync(
-                new ContainersListParameters { All = true, Filters = filters }, ct);
+            var containers = await DockerCalls.Guard(() => docker.Containers.ListContainersAsync(
+                new ContainersListParameters { All = true, Filters = filters }, ct));
             foreach (var container in containers)
             {
-                try
+                await DockerCalls.Guard(async () =>
                 {
-                    await docker.Containers.RemoveContainerAsync(container.ID, RemoveParameters, ct);
-                    removed++;
-                }
-                catch (DockerContainerNotFoundException)
-                {
-                }
+                    try
+                    {
+                        await docker.Containers.RemoveContainerAsync(container.ID, RemoveParameters, ct);
+                        removed++;
+                    }
+                    catch (DockerContainerNotFoundException)
+                    {
+                    }
+                });
             }
         }
 
@@ -123,19 +141,14 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
 
     public async Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct)
     {
-        await docker.Networks.CreateNetworkAsync(DockerRunNetworks.CreateParameters(network), ct);
+        await DockerCalls.Guard(() => docker.Networks.CreateNetworkAsync(DockerRunNetworks.CreateParameters(network), ct));
         try
         {
-            await docker.Networks.ConnectNetworkAsync(
-                network.Value, new NetworkConnectParameters { Container = options.Value.ProxyContainer }, ct);
-        }
-        catch (DockerApiException exception)
-        {
-            await DeleteNetworkAsync(network.Value, CancellationToken.None);
-            throw new InvalidInputException(
+            await DockerCalls.Guard(
+                () => docker.Networks.ConnectNetworkAsync(
+                    network.Value, new NetworkConnectParameters { Container = options.Value.ProxyContainer }, ct),
                 $"The egress proxy container '{options.Value.ProxyContainer}' could not join run network '{network.Value}'. "
-                + "Start it with docker compose -f deploy/compose.yaml up -d --wait.",
-                exception);
+                + "Start it with docker compose -f deploy/compose.yaml up -d --wait.");
         }
         catch
         {
@@ -149,7 +162,7 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
 
     public async Task<int> RemoveAllNetworksAsync(CancellationToken ct)
     {
-        var networks = await docker.Networks.ListNetworksAsync(DockerRunNetworks.Filter(), ct);
+        var networks = await DockerCalls.Guard(() => docker.Networks.ListNetworksAsync(DockerRunNetworks.Filter(), ct));
         var removed = 0;
         foreach (var network in networks)
         {
@@ -166,7 +179,7 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
     {
         while (true)
         {
-            var inspected = await docker.Containers.InspectContainerAsync(spec.Name.Value, ct);
+            var inspected = await DockerCalls.Guard(() => docker.Containers.InspectContainerAsync(spec.Name.Value, ct));
             var state = inspected.State ?? throw new InvalidOperationException($"Sidecar {spec.Alias} has no state.");
             var health = state.Health?.Status;
             if (health == HealthyStatus)
@@ -188,29 +201,35 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
         }
     }
 
-    private static InvalidOperationException NotReady(SidecarSpec spec, string state) =>
+    private static UnavailableException NotReady(SidecarSpec spec, string state) =>
         new($"Sidecar {spec.Alias} did not become ready: {state}");
 
     private async Task<bool> DeleteNetworkAsync(string network, CancellationToken ct)
     {
-        try
+        await DockerCalls.Guard(async () =>
         {
-            await docker.Networks.DisconnectNetworkAsync(
-                network, new NetworkDisconnectParameters { Container = options.Value.ProxyContainer, Force = true }, ct);
-        }
-        catch (DockerApiException)
-        {
-        }
+            try
+            {
+                await docker.Networks.DisconnectNetworkAsync(
+                    network, new NetworkDisconnectParameters { Container = options.Value.ProxyContainer, Force = true }, ct);
+            }
+            catch (DockerApiException)
+            {
+            }
+        });
 
-        try
+        return await DockerCalls.Guard(async () =>
         {
-            await docker.Networks.DeleteNetworkAsync(network, ct);
-            return true;
-        }
-        catch (DockerNetworkNotFoundException)
-        {
-            return false;
-        }
+            try
+            {
+                await docker.Networks.DeleteNetworkAsync(network, ct);
+                return true;
+            }
+            catch (DockerNetworkNotFoundException)
+            {
+                return false;
+            }
+        });
     }
 
     internal static IReadOnlyList<IDictionary<string, IDictionary<string, bool>>> ContainerFilters() =>

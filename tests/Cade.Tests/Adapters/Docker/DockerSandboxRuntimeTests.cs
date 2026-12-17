@@ -196,7 +196,7 @@ public sealed class DockerSandboxRuntimeTests : IAsyncLifetime
         var spec = NewSpec(TestImages.Alpine, ["true"], workspace.Path) with { Network = TestRunNetwork.NewName() };
         try
         {
-            await Assert.ThrowsAnyAsync<DockerApiException>(() => runtime.StartAsync(spec, CancellationToken.None));
+            await Assert.ThrowsAnyAsync<EnvironmentException>(() => runtime.StartAsync(spec, CancellationToken.None));
 
             await Assert.ThrowsAsync<DockerContainerNotFoundException>(
                 () => docker.Containers.InspectContainerAsync(spec.Name.Value, TestContext.Current.CancellationToken));
@@ -253,7 +253,7 @@ public sealed class DockerSandboxRuntimeTests : IAsyncLifetime
         using var docker = new DockerClientBuilder().Build();
         var runtime = NewRuntime(docker);
 
-        var error = await Assert.ThrowsAsync<InvalidInputException>(
+        var error = await Assert.ThrowsAsync<UnavailableException>(
             () => runtime.ResolveImageAsync(ImageReference.Parse("cade/never-built:0"), CancellationToken.None));
 
         Assert.Equal("Sandbox image 'cade/never-built:0' is not built. Run scripts/build-sandbox-image.sh.", error.Message);

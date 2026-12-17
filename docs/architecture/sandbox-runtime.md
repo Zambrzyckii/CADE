@@ -18,7 +18,7 @@ The port has a name and ten methods. A container is addressed by its `SandboxNam
 | Member | What it does |
 |---|---|
 | `Name` | The name of the runtime. `DockerSandboxRuntime` returns `docker`, and `ProvenanceFactory` writes it to `Runtime` in the run record. |
-| `ResolveImageAsync(ImageReference)` | Returns a `SandboxImage` with the reference and the id of the image on the host. A missing image throws `InvalidInputException` with `Sandbox image '<reference>' is not built. Run scripts/build-sandbox-image.sh.` |
+| `ResolveImageAsync(ImageReference)` | Returns a `SandboxImage` with the reference and the id of the image on the host. A missing image throws `UnavailableException` with `Sandbox image '<reference>' is not built. Run scripts/build-sandbox-image.sh.` |
 | `StartAsync(SandboxSpec)` | Creates and starts the container with the name of the spec. |
 | `ReadOutputAsync(SandboxName)` | Yields `OutputLine` values from the start of the container until it exits. |
 | `WaitAsync(SandboxName)` | Returns the exit code. |
@@ -32,6 +32,19 @@ The port has a name and ten methods. A container is addressed by its `SandboxNam
 An `OutputLine` is an `OutputChannel` (`StdOut` or `StdErr`) and the text of one line. The runtime does not parse
 or filter the lines. What a line means is the business of the caller, so another adapter, such as a planned
 Kubernetes one, only has to produce the same lines.
+
+### Failures of Docker
+
+`DockerCalls.Guard` in `src/Cade.Adapters.Docker/DockerCalls.cs` runs every Docker.DotNet call of `DockerSandboxRuntime`,
+so no Docker.DotNet exception type crosses the port. `DockerRunNetworks` and `DockerSidecarFactory` only build the
+parameters of a call. A `DockerApiException` with a status of 500 or more becomes a `TransientException`, because the
+daemon itself failed, and any other one an `UnavailableException`, because the machine needs an operator. The message is
+`Docker answered <status>: <answer of the daemon>`, unless the call passes a message that names the fix, as the connect
+of the proxy does. The `DockerApiException` stays the inner exception. A catch that handles a Docker exception on purpose
+sits inside the guarded call, so it sees the Docker type first. These are the missing image of `ResolveImageAsync` and of
+the sidecar create, a container that `RemoveAsync` and `RemoveAllAsync` find gone, any failure of the proxy disconnect and
+a network that is already gone when a network is removed. A transport error such as `HttpRequestException` and a cancel
+pass unchanged.
 
 ### The spec states intent
 
@@ -114,7 +127,7 @@ and gid. The adapter adds no other mount, so the Docker socket and the host's ho
 
 Every call after `StartAsync` addresses the container by its name, which Docker accepts in place of the id.
 `StartAsync` creates the container and starts it by name. When the start fails, it removes the container it just
-created and rethrows the original exception, so the name is free again. `RemoveAsync` treats
+created and rethrows the exception of the guard, so the name is free again. `RemoveAsync` treats
 `DockerContainerNotFoundException` as success, so it can be called after a cancelled create and twice in a row.
 
 `RemoveAsync` and `RemoveAllAsync` pass `Force` and `RemoveVolumes`, so a volume that the image declares goes with its
@@ -163,8 +176,10 @@ bridge `br-` and the first 12 characters of the network id.
 Docker resolves the container name on the new network, so `cade-proxy` is the proxy host there. A sandbox on the
 network reaches the proxy and nothing else. Two run networks are separate bridges, so a container on one cannot connect to
 a container on the other. When the connect fails, the adapter removes the network again with `CancellationToken.None`,
-the same way as `RemoveNetworkAsync`, so a proxy that joined late is detached first. A `DockerApiException` then becomes an `InvalidInputException` with the message
-`The egress proxy container '<proxy>' could not join run network '<network>'. Start it with docker compose -f deploy/compose.yaml up -d --wait.`
+the same way as `RemoveNetworkAsync`, so a proxy that joined late is detached first. A `DockerApiException` then becomes
+an `UnavailableException` with the message `The egress proxy container '<proxy>' could not join run network '<network>'.
+Start it with docker compose -f deploy/compose.yaml up -d --wait.`, or a `TransientException` with the same message for
+a status of 500 or more.
 Any other exception, such as a cancel or a transport error, is rethrown unchanged after the network is removed.
 
 `RemoveNetworkAsync` disconnects the proxy with `Force` on and ignores a `DockerApiException`, because the network may
@@ -173,8 +188,8 @@ and after a failed create.
 
 `RemoveAllNetworksAsync` lists the networks that match `DockerRunNetworks.Filter()`, which is the single label filter
 `cade.role=run-network`, and removes each the same way. It counts the networks it deleted. A network can be deleted
-only when no container is attached, so the startup sweep calls it after `RemoveAllAsync`. Any other Docker exception
-reaches the caller.
+only when no container is attached, so the startup sweep calls it after `RemoveAllAsync`. Any other failure of the
+daemon reaches the caller as a `TransientException` or an `UnavailableException`.
 
 ```mermaid
 sequenceDiagram
@@ -184,7 +199,7 @@ sequenceDiagram
     C->>R: CreateNetworkAsync(network)
     R->>D: CreateNetwork (internal, isolated, labelled)
     R->>D: ConnectNetwork (proxy container)
-    Note over R,D: A DockerApiException here deletes the network and throws InvalidInputException
+    Note over R,D: A DockerApiException here deletes the network and throws UnavailableException
     C->>R: RemoveNetworkAsync(network)
     R->>D: DisconnectNetwork (proxy container, force)
     R->>D: DeleteNetwork
@@ -240,10 +255,10 @@ names the sidecar or the network and the removal goes on.
 | Tmpfs | Each path of `SidecarSpec.Tmpfs`, with no options |
 
 `StartSidecarAsync` creates the container, starts it and inspects it every 500 milliseconds until the health status is
-`healthy`. A status of `unhealthy`, or a container that is not running, throws `InvalidOperationException` with
+`healthy`. A status of `unhealthy`, or a container that is not running, throws `UnavailableException` with
 `Sidecar <alias> did not become ready: <state>`, where the state is the health status or the container status with its
 exit code. Any failure, a failed create included, removes the container by name with `CancellationToken.None` and rethrows. That also removes a container of the same name that already existed, which is the right result because the name holds a leftover of the same run. A
-`DockerImageNotFoundException` from the create becomes `InvalidInputException` with
+`DockerImageNotFoundException` from the create becomes `UnavailableException` with
 `Sidecar image '<image>' is not on this machine. Run docker pull <image>.` The adapter never pulls.
 
 The Claushh sidecar covers the path that its `postgres` image declares as a volume with a tmpfs, so the database lives in
@@ -287,15 +302,16 @@ them when the host starts. The key `Cade:Docker:Network` is retired, see [Config
 
 | Situation | What happens |
 |---|---|
-| The image is not on the host | `ResolveImageAsync` throws `InvalidInputException` with the message that names the build script, and `StartAsync` throws the Docker exception for an image that is gone by then. The adapter never pulls, which keeps a missing `cade/*` image from being replaced by a stranger's image of the same name. |
-| The network of the spec does not exist | The create or the start fails with a `DockerApiException`. When the container was created, the adapter removes it and rethrows. |
+| The image is not on the host | `ResolveImageAsync` throws `UnavailableException` with the message that names the build script, and `StartAsync` throws `UnavailableException` with the answer of the daemon for an image that is gone by then. The adapter never pulls, which keeps a missing `cade/*` image from being replaced by a stranger's image of the same name. |
+| The network of the spec does not exist | The create or the start fails, and the guard turns the `DockerApiException` into an `UnavailableException`, or a `TransientException` for a status of 500 or more. When the container was created, the adapter removes it and rethrows. |
 | The Docker daemon is not reachable | The first call throws `HttpRequestException`. |
 | The command exits with a non-zero code | Not an error. `WaitAsync` returns the code and the caller decides. |
 | `RemoveAsync` is called twice, or after the container is gone | The second call does nothing. |
 | `RemoveAllAsync` finds no labelled container | It returns 0. |
-| The sidecar image is not on the host | `StartSidecarAsync` throws `InvalidInputException` that names `docker pull <image>`. The run network and the sidecars that were started are removed. |
-| A sidecar stops, turns unhealthy or is not ready within 60 seconds | `OpenAsync` throws `InvalidOperationException`, and the run network and every sidecar are removed before it leaves. |
-| The proxy container does not exist when a run network is created | `CreateNetworkAsync` deletes the network and throws `InvalidInputException` that names the container and the compose command. |
+| The sidecar image is not on the host | `StartSidecarAsync` throws `UnavailableException` that names `docker pull <image>`. The run network and the sidecars that were started are removed. |
+| A sidecar stops or turns unhealthy | `OpenAsync` throws `UnavailableException`, and the run network and every sidecar are removed before it leaves. |
+| A sidecar is not ready within 60 seconds | `OpenAsync` throws `InvalidOperationException`, and the run network and every sidecar are removed before it leaves. |
+| The proxy container does not exist when a run network is created | `CreateNetworkAsync` deletes the network and throws `UnavailableException` that names the container and the compose command. |
 | The connect of the proxy is cancelled or fails on the transport | `CreateNetworkAsync` deletes the network and rethrows the exception. |
 | `RemoveNetworkAsync` is called twice, or after a failed create | The second call does nothing. |
 | `RemoveAllNetworksAsync` finds no labelled network | It returns 0. |
@@ -342,6 +358,17 @@ container settings are checked on the create request.
 | `Run_network_is_internal_isolated_and_labelled` | the create request has the driver `bridge`, `Internal` on, exactly the gateway mode option `isolated` and exactly the label `cade.role=run-network` |
 | `Filter_selects_the_run_network_role` | the list filter is the one label `cade.role=run-network` and nothing else |
 
+`tests/Cade.Tests/Adapters/Docker/DockerCallsTests.cs` fakes each Docker.DotNet exception, needs no Docker and carries
+no trait.
+
+| Test | What it proves |
+|---|---|
+| `Failure_of_the_daemon_is_transient` | a 500 and a 503 give `TransientException` with the status and the answer of the daemon |
+| `Refusal_is_unavailable` | a 409 gives `UnavailableException` with the Docker exception inside |
+| `Missing_image_is_unavailable` | a `DockerImageNotFoundException` gives `UnavailableException` |
+| `Given_message_replaces_the_answer_of_the_daemon` | a message passed to the guard is the whole message, for a 404 and for a 500 |
+| `Transport_failure_passes_unchanged` | an `HttpRequestException` is rethrown as it is |
+
 `tests/Cade.Tests/Application/RunNetworkNameTests.cs` has `Network_is_named_after_the_run`, which pins the name
 `cade-run-<RunId>`.
 
@@ -379,10 +406,10 @@ in `SandboxNameTests.cs` pins the name `cade-run-<RunId>-sidecar-<name>` and `Ch
 | `Applies_labels_and_name` | the container has the given name, the `cade.run-id` label and `cade.role=agent` |
 | `Remove_stops_a_running_container_and_can_repeat` | a running container is removed and a second `RemoveAsync` does not throw |
 | `Remove_deletes_the_anonymous_volume_of_the_container` | a container from `postgres:17.11` gets an anonymous volume from the image, and `RemoveAsync` deletes that volume |
-| `Failed_start_removes_the_created_container` | with a run network that does not exist, `StartAsync` throws a `DockerApiException` and no container with that name is left |
+| `Failed_start_removes_the_created_container` | with a run network that does not exist, `StartAsync` throws an `EnvironmentException` and no container with that name is left |
 | `Container_has_no_swap_an_init_process_and_the_sandbox_network` | the created container has equal memory and swap limits, an init process and the run network of its spec |
 | `Resolve_returns_the_local_image_id` | `ResolveImageAsync` returns the id that `docker inspect` shows |
-| `Image_that_was_never_built_is_invalid_input` | a missing image gives `InvalidInputException` with the message that names `scripts/build-sandbox-image.sh`, and nothing is pulled |
+| `Image_that_was_never_built_is_invalid_input` | a missing image gives `UnavailableException` with the message that names `scripts/build-sandbox-image.sh`, and nothing is pulled |
 
 `tests/Cade.Tests/Adapters/Docker/SidecarTests.cs` starts the sidecar of `harness/projects/claushh/sidecars.json` with a fixed
 password on a real run network. The class carries `[Trait("Category", "Docker")]` and needs `cade-proxy` and the images
@@ -392,8 +419,8 @@ password on a real run network. The class carries `[Trait("Category", "Docker")]
 |---|---|
 | `Sidecar_is_ready_and_reachable_by_its_alias` | `StartSidecarAsync` returns within 60 seconds and a curl probe on the network connects to `postgres:5432` |
 | `Sidecar_data_lives_in_memory` | the container has `/var/lib/postgresql/data` in `Tmpfs` and no mount of type `volume` |
-| `Stopped_sidecar_fails_at_once_and_is_removed` | an `alpine:3.25.0` container that exits ends in `InvalidOperationException` within 10 seconds and no container is left |
-| `Missing_sidecar_image_is_invalid_input` | an image that is not on the host gives `InvalidInputException` that names `docker pull` |
+| `Stopped_sidecar_fails_at_once_and_is_removed` | an `alpine:3.25.0` container that exits ends in `UnavailableException` within 10 seconds and no container is left |
+| `Missing_sidecar_image_is_invalid_input` | an image that is not on the host gives `UnavailableException` that names `docker pull` |
 
 `tests/Cade.Tests/Adapters/Docker/RunNetworkTests.cs` creates real run networks and probes them with
 `curlimages/curl:8.24.0` and `alpine:3.25.0` containers from `NetworkProbe`. The class carries
@@ -407,5 +434,5 @@ reason that `RemoveAllAsync` is not called. Each test removes only the networks 
 | `Runs_on_different_networks_cannot_reach_each_other` | a listener on one network answers a probe on the same network and a probe on another network cannot connect to it |
 | `Direct_route_out_is_blocked` | a curl probe on the network cannot connect to `https://1.1.1.1` |
 | `Remove_detaches_the_proxy_and_can_repeat` | after removal the network is gone, the proxy no longer lists it and a second removal does nothing |
-| `Missing_proxy_leaves_no_network` | with a proxy container that does not exist, `CreateNetworkAsync` throws `InvalidInputException` and the network does not exist |
+| `Missing_proxy_leaves_no_network` | with a proxy container that does not exist, `CreateNetworkAsync` throws `UnavailableException` and the network does not exist |
 | `Transport_error_while_connecting_the_proxy_leaves_no_network` | with a connect that throws `HttpRequestException`, `CreateNetworkAsync` rethrows it and the network does not exist |

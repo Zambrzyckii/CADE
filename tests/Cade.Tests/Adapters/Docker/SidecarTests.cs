@@ -86,7 +86,7 @@ public sealed class SidecarTests : IAsyncLifetime
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(spec, timeout.Token));
+        var error = await Assert.ThrowsAsync<UnavailableException>(() => StartAsync(spec, timeout.Token));
 
         Assert.StartsWith("Sidecar postgres did not become ready: ", error.Message, StringComparison.Ordinal);
         await Assert.ThrowsAsync<DockerContainerNotFoundException>(
@@ -98,7 +98,7 @@ public sealed class SidecarTests : IAsyncLifetime
     {
         var spec = ClaushhSpec() with { Image = ImageReference.Parse("cade/never-built:0") };
 
-        var error = await Assert.ThrowsAsync<InvalidInputException>(() => StartAsync(spec, TestContext.Current.CancellationToken));
+        var error = await Assert.ThrowsAsync<UnavailableException>(() => StartAsync(spec, TestContext.Current.CancellationToken));
 
         Assert.Equal("Sidecar image 'cade/never-built:0' is not on this machine. Run docker pull cade/never-built:0.", error.Message);
     }

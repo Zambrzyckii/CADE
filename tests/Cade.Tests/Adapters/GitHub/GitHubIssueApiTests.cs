@@ -1,11 +1,11 @@
 using System.Collections.Specialized;
 using System.Web;
 using Cade.Adapters.GitHub;
+using Cade.Domain.Errors;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 using Microsoft.Extensions.Options;
-using Octokit;
 
 namespace Cade.Tests.Adapters.GitHub;
 
@@ -264,7 +264,7 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
     {
         _server.Answer("GET", "/repos/test/sample/issues", 500, """{"message":"Server Error"}""");
 
-        await Assert.ThrowsAnyAsync<ApiException>(
+        await Assert.ThrowsAsync<TransientException>(
             () => _host.ListOpenIssuesAsync(Repository, "agent", Owner, Secrets, TestContext.Current.CancellationToken));
     }
 

@@ -55,7 +55,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             throw new InvalidInputException(reserved);
         }
 
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
         long? id;
@@ -122,7 +122,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     public async Task<Claim?> ClaimAsync(string holder, TimeSpan duration, CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var row = await connection.QuerySingleOrDefaultAsync<ClaimRow>(new CommandDefinition(
             """
             update tasks
@@ -171,7 +171,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     public async Task RenewAsync(Lease lease, TimeSpan duration, CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var updated = await connection.ExecuteAsync(new CommandDefinition(
             """
             update tasks set lease_expires_at = now() + @duration, updated_at = now()
@@ -189,7 +189,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         Lease lease, TaskState from, TaskState to, string? reason, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
     {
         TaskTransitions.Ensure(from, to);
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
         await MoveAsync(connection, transaction, lease, from, to, reason, ct);
@@ -201,7 +201,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     public async Task DeliverAsync(Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
     {
         TaskTransitions.Ensure(TaskState.Gated, TaskState.Delivering);
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
         await MoveAsync(connection, transaction, lease, TaskState.Gated, TaskState.Delivering, null, ct);
@@ -219,7 +219,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     {
         TaskTransitions.Ensure(from, TaskState.Queued);
         TaskTransitions.Ensure(from, TaskState.NeedsHuman);
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var status = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
             """
             update tasks
@@ -246,7 +246,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     public async Task<TaskState> RequeueStoppedAsync(Lease lease, TaskState from, string reason, CancellationToken ct)
     {
         TaskTransitions.Ensure(from, TaskState.Queued);
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var status = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
             """
             update tasks
@@ -269,7 +269,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     public async Task<IReadOnlyList<ReapedTask>> ReapAsync(CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var rows = await connection.QueryAsync<ReapedRow>(new CommandDefinition(
             """
             update tasks
@@ -287,7 +287,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     public async Task<RetryResult> RetryAsync(TaskId task, CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var requeued = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
             """
             update tasks
@@ -305,7 +305,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     public async Task<TaskState?> StateOfAsync(TaskId task, CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var status = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
             """select status from tasks where slug = @slug""", new { slug = task.Value }, cancellationToken: ct));
         return status is null ? null : StoredState(status);
@@ -313,7 +313,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     public async Task<IReadOnlyList<OpenDelivery>> OpenDeliveriesAsync(CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var rows = await connection.QueryAsync<OpenDeliveryRow>(new CommandDefinition(
             """
             select id, slug, repo, pull_request_number, pushed_sha, status, attempt, state_since
@@ -342,7 +342,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             return [];
         }
 
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
         var finished = await connection.QuerySingleOrDefaultAsync<FinishedRow>(new CommandDefinition(
@@ -421,7 +421,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     public async Task<IReadOnlyList<BlockedTask>> ParkBlockedTasksAsync(CancellationToken ct)
     {
         TaskTransitions.Ensure(TaskState.Queued, TaskState.NeedsHuman);
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var rows = await connection.QueryAsync<BlockedRow>(new CommandDefinition(
             """
             update tasks t
@@ -442,7 +442,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     public async Task<IReadOnlyList<IssueTask>> IssueTasksAsync(RepositoryId repository, CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var rows = (await connection.QueryAsync<IssueTaskRow>(new CommandDefinition(
             """
             select t.id as task_id, t.slug, i.id as issue_row, i.number as issue, t.status, t.attempt, t.state_since,
@@ -476,7 +476,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     public async Task<long> RecordIssueAsync(RepositoryId repository, int number, CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         return await connection.QuerySingleAsync<long>(new CommandDefinition(
             """
             insert into issues (repo, number) values (@repo, @number)
@@ -489,7 +489,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     public async Task<bool> CloseAsync(long taskId, CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var closed = await connection.ExecuteAsync(new CommandDefinition(
             """
             update tasks
@@ -509,7 +509,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             throw new ArgumentException("An outbox action written with a command needs a purpose.", nameof(actions));
         }
 
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
         var recorded = await connection.ExecuteAsync(new CommandDefinition(
@@ -574,7 +574,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     public async Task<PullRequestState?> MergeStateOfAsync(long taskId, CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var state = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
             """select merge_state from tasks where id = @taskId""", new { taskId }, cancellationToken: ct));
         return state is null ? null : StoredMergeState(state);

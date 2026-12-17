@@ -533,7 +533,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         await StartAtPullRequest(pushed);
         _source.CommitToBranch("agent/t1", "c.txt", "rewritten", "Rewritten branch", from: _source.BranchTip("main"));
 
-        var error = await Assert.ThrowsAsync<InvalidInputException>(() => StartAtPullRequest(pushed, NextRun));
+        var error = await Assert.ThrowsAsync<StateChangedException>(() => StartAtPullRequest(pushed, NextRun));
 
         Assert.Equal($"The branch agent/t1 no longer holds the last pushed commit {pushed}.", error.Message);
         Assert.False(Directory.Exists(_layout.WorkspaceFor(NextRun)));
@@ -545,7 +545,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     {
         _source.CommitToBranch("agent/t1", "a.txt", "agent work", "Agent work");
 
-        var error = await Assert.ThrowsAsync<InvalidInputException>(() => StartAtPullRequest(new string('a', 40)));
+        var error = await Assert.ThrowsAsync<StateChangedException>(() => StartAtPullRequest(new string('a', 40)));
 
         Assert.Equal($"The branch agent/t1 no longer holds the last pushed commit {new string('a', 40)}.", error.Message);
         Assert.False(Directory.Exists(_layout.WorkspaceFor(TestStorage.DefaultRun)));
@@ -554,7 +554,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     [Fact]
     public async Task Missing_branch_is_refused()
     {
-        var error = await Assert.ThrowsAsync<InvalidInputException>(() => StartAtPullRequest(new string('a', 40)));
+        var error = await Assert.ThrowsAsync<StateChangedException>(() => StartAtPullRequest(new string('a', 40)));
 
         Assert.Equal("The branch agent/t1 does not exist on the remote.", error.Message);
         Assert.False(Directory.Exists(_layout.WorkspaceFor(TestStorage.DefaultRun)));

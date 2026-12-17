@@ -443,7 +443,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | The same comment is applied twice | The second call returns `AlreadyApplied`, and nothing is written |
 | A task is closed while a worker holds it | `CloseAsync` returns false and the task keeps its state |
 | The spec of a queued row no longer parses | `ClaimAsync` throws `InvalidInputException` after the row was marked `running`, and the row stays `running` until `ReapAsync` takes it back after the lease expired |
-| The database is not reachable | Npgsql throws `NpgsqlException` and the operation does nothing |
+| The database is not reachable | `PostgresConnections.OpenAsync` turns the `NpgsqlException` of Npgsql into a `TransientException`, and the operation does nothing |
 
 ## Tests
 

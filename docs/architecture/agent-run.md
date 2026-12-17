@@ -316,7 +316,7 @@ the same attempt then has sequence 2 or 3, see [Task pipeline](task-pipeline.md#
 | Step | What it does for a continuation |
 |---|---|
 | `RunPreparation` | Renders `continue.md`, read with `IHarness.ReadContinuationTemplate`, with a `ContinuePrompt` whose request value is the brief, redacted with the secrets, and whose question value is `QuestionOffer.Paragraph`. The paragraph is the one that `task.md` holds, so the agent may ask the owner a question in `/handoff/question.md` |
-| `CreateWorkspaceStep` | Passes `PullRequestStart(continue.LastPushed)` in the `WorkspaceRequest`. The store clones the branch of the pull request from the mirror, see [Git delivery](git-delivery.md#continued-pull-requests). It turns an `InvalidInputException` of that start into `WorkspaceRefusal` on the context and ends the run with `OrchestratorError` |
+| `CreateWorkspaceStep` | Passes `PullRequestStart(continue.LastPushed)` in the `WorkspaceRequest`. The store clones the branch of the pull request from the mirror, see [Git delivery](git-delivery.md#continued-pull-requests). It turns a `StateChangedException` of that start into `WorkspaceRefusal` on the context and ends the run with `OrchestratorError` |
 | the other steps | As for any fix run. The parent of the new commit is the branch tip |
 
 A ladder fix round does not offer the question paragraph, because `FixingStage` has no path from `fixing` to `awaiting_answer`.

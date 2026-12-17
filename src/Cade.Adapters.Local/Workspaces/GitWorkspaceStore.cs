@@ -12,7 +12,7 @@ namespace Cade.Adapters.Local.Workspaces;
 internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
 {
     public Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct) =>
-        Task.Run(() =>
+        Task.Run(() => GitCall.Run(() =>
         {
             ct.ThrowIfCancellationRequested();
             layout.EnsureDataRoot();
@@ -31,16 +31,16 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
                 : request.PullRequest is null ? null : new OwnedGitDirectory.BranchSource(mirror, request.Branch);
             OwnedGitDirectory.Create(layout, workspace, mirror, request.BaseBranch, branchSource);
             return workspace;
-        });
+        }, ct));
 
     public Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct) =>
-        Task.Run(() =>
+        Task.Run(() => GitCall.Run(() =>
         {
             ct.ThrowIfCancellationRequested();
             layout.EnsureDataRoot();
             return WorkspaceCloner.CloneCommit(
                 layout.GitDirFor(source.Location), layout.WorkspaceFor(run), source.Branch, source.Branch, commit, ct);
-        });
+        }, ct));
 
     public ArchiveResult Archive(Workspace workspace) => WorkspaceArchiver.Archive(layout, workspace.Location);
 

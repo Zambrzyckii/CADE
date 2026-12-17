@@ -13,7 +13,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
     {
         while (true)
         {
-            var connection = await db.OpenConnectionAsync(ct);
+            var connection = await db.OpenAsync(ct);
             var transaction = await connection.BeginTransactionAsync(ct);
             var handedOver = false;
             try
@@ -70,7 +70,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
 
     public async Task<IReadOnlyList<WorkspaceLocation>> WorkspacesInUseAsync(CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var locations = await connection.QueryAsync<string>(new CommandDefinition(
             """
             select distinct a.payload ->> 'workspace'
@@ -87,7 +87,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         var keys = actions
             .Select(action => OutboxKeys.ForIssue(issueId, action.Type, action.Purpose ?? ""))
             .ToList();
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
         await connection.ExecuteAsync(new CommandDefinition(
@@ -126,7 +126,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
                 taskId, attempt, action.Type,
                 action.Purpose ?? throw new ArgumentException("An outbox action written outside a lease needs a purpose.", nameof(actions))))
             .ToList();
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
         var current = await connection.QuerySingleOrDefaultAsync<TaskRow>(new CommandDefinition(

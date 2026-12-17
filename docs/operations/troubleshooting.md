@@ -432,8 +432,10 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   A database password file that does not exist (`Secrets file '<path>' does not exist.`), is unreadable (`Secrets file
   '<path>' cannot be read: <message>.`) or is open to the group or others stops every command that opens the database. A missing secrets file, a missing git `user.name` or
   `user.email` and a sandbox image that is not built (`Sandbox image '<reference>' is not built. Run
-  scripts/build-sandbox-image.sh.`) do not stop a command. They fail the preparation of an attempt, so the task is queued
-  again after 60 seconds with `orchestrator error before the agent: <message>` as its reason.
+  scripts/build-sandbox-image.sh.`) do not stop a command. They fail the preparation of an attempt. After a missing
+  secrets file or git identity the task is queued again after 60 seconds with `orchestrator error before the agent:
+  <message>` as its reason. After a sandbox image that is not built the task goes to `needs_human` at once with the
+  message as its reason.
 - Fix: rename the variable or correct the value, or fix the input that the message names. The keys and rules are in
   [Configuration](configuration.md#validation), and the retired keys are in
   [Configuration](configuration.md#retired-keys).

@@ -10,6 +10,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Dapper;
+using Microsoft.Extensions.Options;
 
 namespace Cade.Tests.Application;
 
@@ -131,6 +132,41 @@ public sealed class MergeObserverTests : IAsyncLifetime
         Assert.Contains("task-a", failure.Message);
         Assert.Contains(SecretSet.RedactionMarker, failure.Message);
         Assert.DoesNotContain(Token, failure.Message);
+    }
+
+    [Fact]
+    public async Task Unreachable_pull_request_logs_the_cade_message_and_is_observed_again()
+    {
+        await DeliveredAsync("task-a", 1);
+        await using var server = StubGitHubServer.Start();
+        var host = new GitHubRepositoryHost(Options.Create(new GitHubOptions { ApiBaseUrl = server.BaseAddress.ToString() }));
+        var observer = new MergeObserver(
+            _queue,
+            new PostgresOutboxStore(_database.DataSource),
+            host,
+            new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
+            _logger);
+
+        var unreachable = await observer.ObserveOnceAsync(Ct);
+
+        Assert.Equal(0, unreachable);
+        Assert.Equal("open", await MergeStateOf("task-a"));
+        var failure = Assert.Single(_logger.Entries, entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+        Assert.Contains("GitHub answered 404 for test/sample#1, which does not exist or is gone.", failure.Message);
+        Assert.DoesNotContain("Not Found", failure.Message);
+
+        server.Answer(
+            "GET",
+            "/repos/test/sample/pulls/1",
+            200,
+            $$"""
+            {"number":1,"state":"closed","merged":true,"closed_at":"2026-12-12T10:30:00Z","merged_at":"2026-12-12T10:30:00Z",
+             "head":{"sha":"{{PushedSha}}"} }
+            """);
+        var recorded = await observer.ObserveOnceAsync(Ct);
+
+        Assert.Equal(1, recorded);
+        Assert.Equal("merged", await MergeStateOf("task-a"));
     }
 
     [Fact]

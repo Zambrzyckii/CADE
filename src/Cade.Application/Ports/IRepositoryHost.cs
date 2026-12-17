@@ -5,6 +5,9 @@ using Cade.Domain.Secrets;
 
 namespace Cade.Application.Ports;
 
+// The failures of the host reach the caller as CADE exceptions. A rate limit, a 5xx answer, a host that cannot be
+// reached and a call that timed out are a TransientException. A 401 or 403 is an UnavailableException. A 404, a 410
+// and any other refusal are a StateChangedException, except where a member below says what it returns instead.
 public interface IRepositoryHost
 {
     RemoteUrl CloneUrl(RepositoryId repository);
@@ -29,7 +32,7 @@ public interface IRepositoryHost
     Task<IReadOnlyList<IssueSnapshot>> ListOpenIssuesAsync(
         RepositoryId repository, string label, HostUser creator, SecretSet secrets, CancellationToken ct);
 
-    // Null when the host answers 404.
+    // Null when the host answers 404 or 410.
     Task<IssueSnapshot?> FindIssueAsync(RepositoryId repository, int number, SecretSet secrets, CancellationToken ct);
 
     // The comments updated since the time, every page, ordered by creation time.
@@ -44,7 +47,7 @@ public interface IRepositoryHost
 
     Task AddLabelsAsync(RepositoryId repository, int number, IReadOnlyList<string> labels, SecretSet secrets, CancellationToken ct);
 
-    // A label that is not on the issue counts as removed.
+    // A label that is not on the issue counts as removed, so a 404 is success.
     Task RemoveLabelAsync(RepositoryId repository, int number, string label, SecretSet secrets, CancellationToken ct);
 
     // The number of the open pull request from the head, or null.

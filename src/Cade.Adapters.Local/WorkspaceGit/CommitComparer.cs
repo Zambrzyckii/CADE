@@ -28,11 +28,11 @@ internal static class CommitComparer
     {
         var repo = owned.Repository;
         var tip = repo.Branches[branch.Value]?.Tip
-            ?? throw new InvalidOperationException($"Branch '{branch.Value}' is missing from the git directory.");
+            ?? throw new StateChangedException($"Branch '{branch.Value}' is missing from the git directory.");
         var baseTip = repo.Branches[baseBranch.Value]?.Tip
-            ?? throw new InvalidOperationException($"Branch '{baseBranch.Value}' is missing from the git directory.");
+            ?? throw new StateChangedException($"Branch '{baseBranch.Value}' is missing from the git directory.");
         var found = repo.ObjectDatabase.FindMergeBase(tip, baseTip)
-            ?? throw new InvalidOperationException($"The branch {branch.Value} has no merge base with {baseBranch.Value}.");
+            ?? throw new StateChangedException($"The branch {branch.Value} has no merge base with {baseBranch.Value}.");
         return CommitId.Parse(found.Sha);
     }
 

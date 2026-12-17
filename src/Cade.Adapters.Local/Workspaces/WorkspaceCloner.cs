@@ -54,11 +54,12 @@ internal static class WorkspaceCloner
         using (var mirror = new Repository(mirrorPath))
         {
             var head = mirror.Branches[branch.Value]?.Tip
-                ?? throw new InvalidInputException($"The branch {branch.Value} does not exist on the remote.");
+                ?? throw new StateChangedException($"The branch {branch.Value} does not exist on the remote.");
             var pushed = mirror.Lookup<Commit>(lastPushed.Value);
             if (pushed is null || mirror.ObjectDatabase.FindMergeBase(pushed, head)?.Sha != pushed.Sha)
             {
-                throw new InvalidInputException($"The branch {branch.Value} no longer holds the last pushed commit {lastPushed.Value}.");
+                throw new StateChangedException(
+                    $"The branch {branch.Value} no longer holds the last pushed commit {lastPushed.Value}.");
             }
 
             tip = head.Sha;
@@ -94,14 +95,6 @@ internal static class WorkspaceCloner
         {
             BranchName = sourceBranch
         };
-        try
-        {
-            Repository.Clone(CloneScheme + sourcePath, workspacePath, options);
-        }
-        catch (UserCancelledException) when (ct.IsCancellationRequested)
-        {
-            ct.ThrowIfCancellationRequested();
-            throw;
-        }
+        Repository.Clone(CloneScheme + sourcePath, workspacePath, options);
     }
 }
