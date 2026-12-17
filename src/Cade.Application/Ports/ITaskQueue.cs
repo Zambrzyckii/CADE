@@ -46,8 +46,9 @@ public interface ITaskQueue
     // Takes every task whose lease has expired. The attempt is unchanged and the lease is cleared.
     Task<IReadOnlyList<ReapedTask>> ReapAsync(CancellationToken ct);
 
-    // Moves a needs_human task back to queued with three more attempts. Any other state is left alone.
-    Task<RetryResult> RetryAsync(TaskId task, CancellationToken ct);
+    // Moves a needs_human task back to queued with three more attempts and returns Applied. Any other state is left alone
+    // and returns NotApplicable with that state, and an id that no task has returns Missing.
+    Task<TransitionResult> RetryAsync(TaskId task, CancellationToken ct);
 
     Task<TaskState?> StateOfAsync(TaskId task, CancellationToken ct);
 
@@ -89,16 +90,18 @@ public interface ITaskQueue
     Task<long> RecordIssueAsync(RepositoryId repository, int number, CancellationToken ct);
 
     // Moves the task to closed with the reason "issue closed" from queued, awaiting_answer, awaiting_decision, delivered
-    // or needs_human. Returns false and changes nothing in any other state.
-    Task<bool> CloseAsync(long taskId, CancellationToken ct);
+    // or needs_human, and returns Applied with the state it closed from. Returns AlreadyThere for a closed task and
+    // NotApplicable with the state in any other state, and changes nothing. Returns Missing when no task has the id.
+    Task<TransitionResult> CloseAsync(long taskId, CancellationToken ct);
 
     // Applies an owner command in one transaction. The comment id is recorded once, so the same comment is
-    // AlreadyApplied the second time. The command applies when its attempt is the attempt of the task and the state fits,
+    // AlreadyThere the second time. The command applies when its attempt is the attempt of the task and the state fits,
     // which is awaiting_answer for an answer, needs_human for a retry and delivered with an open pull request for a fix.
     // Otherwise nothing is written and the result is NotApplicable. Applying appends the appendix to the spec, queues the
-    // task with three more attempts and writes the actions, all together. Every action needs a purpose, else
+    // task with three more attempts and writes the actions, all together, and the result is Applied from the state it read
+    // to queued. AlreadyThere and NotApplicable carry the current state. Every action needs a purpose, else
     // ArgumentException, so its key cannot collide with an action of the pipeline.
-    Task<CommandOutcome> ApplyCommandAsync(
+    Task<TransitionResult> ApplyCommandAsync(
         OwnerCommand command, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 
     // The merge state of the task, or null when it has no pull request.

@@ -137,9 +137,8 @@ public sealed class IssuePoller(
                     var evidence = await ReadEvidenceAsync(repository, task, loaded, ct);
                     var purpose = FailureComment.PurposeFor(task.StateSince);
                     var target = IssueTarget.Issue(task.Issue);
-                    await outbox.EnqueueForTaskAsync(
-                        task.TaskId,
-                        task.Attempt,
+                    await WriteTaskActionsAsync(
+                        task,
                         TaskState.NeedsHuman,
                         [
                             new NewOutboxAction(
@@ -170,6 +169,16 @@ public sealed class IssuePoller(
         }
     }
 
+    private async Task WriteTaskActionsAsync(
+        IssueTask task, TaskState expected, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
+    {
+        var written = await outbox.EnqueueForTaskAsync(task.TaskId, task.Attempt, expected, actions, ct);
+        if (written is OutboxWriteResult.TaskMovedOn moved)
+        {
+            Log.OutboxWriteSkipped(logger, task.Slug.Value, moved.Current);
+        }
+    }
+
     // Compares the labels of this pass's list with the state each task had when the pass read the tasks. The labels were
     // read before the tasks, so a repair can only follow the newer state, and EnqueueForTaskAsync checks the state again.
     private async Task RepairLabelsAsync(
@@ -187,7 +196,7 @@ public sealed class IssuePoller(
             if (actions.Count > 0)
             {
                 await GuardedAsync(
-                    repository, task, loaded, () => outbox.EnqueueForTaskAsync(task.TaskId, task.Attempt, task.State, actions, ct), ct);
+                    repository, task, loaded, () => WriteTaskActionsAsync(task, task.State, actions, ct), ct);
             }
         }
     }
@@ -332,16 +341,18 @@ public sealed class IssuePoller(
             ],
             ct);
 
-        switch (outcome.Status)
+        switch (outcome)
         {
-            case CommandStatus.Applied:
+            case TransitionResult.Applied:
                 Log.OwnerCommandApplied(logger, kind, task.Slug.Value, comment.Id);
                 return true;
-            case CommandStatus.NotApplicable:
-                await IgnoreAsync(repository, task, number, comment, $"the task is now {outcome.State.Name}", ct);
+            case TransitionResult.NotApplicable notApplicable:
+                await IgnoreAsync(repository, task, number, comment, $"the task is now {notApplicable.Current.Name}", ct);
+                return false;
+            case TransitionResult.AlreadyThere:
                 return false;
             default:
-                return false;
+                throw new InvalidOperationException($"Unknown transition result {outcome.GetType().Name}.");
         }
     }
 
@@ -452,7 +463,8 @@ public sealed class IssuePoller(
             try
             {
                 var issue = await host.FindIssueAsync(repository, task.Issue, loaded, ct);
-                if ((issue is null || issue.State == IssueState.Closed) && await queue.CloseAsync(task.TaskId, ct))
+                if ((issue is null || issue.State == IssueState.Closed)
+                    && await queue.CloseAsync(task.TaskId, ct) is TransitionResult.Applied)
                 {
                     closed.Add(task.TaskId);
                     Log.IssueTaskClosed(logger, task.Slug.Value, task.Issue, repository);

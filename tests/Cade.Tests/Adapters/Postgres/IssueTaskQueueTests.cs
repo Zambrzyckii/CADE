@@ -366,7 +366,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var result = await _queue.RetryAsync(TaskId.Parse("sample-issue-5"), Ct);
 
-        Assert.True(result.Requeued);
+        Assert.IsType<TransitionResult.Applied>(result);
         Assert.True(await Scalar<bool>("select retried_at = state_since from tasks where id = @id", new { id }));
     }
 
@@ -404,8 +404,8 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         await SetState(waiting, "needs_human");
         await SetState(running, "running");
 
-        Assert.True(await _queue.CloseAsync(waiting, Ct));
-        Assert.False(await _queue.CloseAsync(running, Ct));
+        Assert.IsType<TransitionResult.Applied>(await _queue.CloseAsync(waiting, Ct));
+        Assert.IsNotType<TransitionResult.Applied>(await _queue.CloseAsync(running, Ct));
 
         Assert.Equal("closed", await Scalar<string>("select status from tasks where id = @id", new { id = waiting }));
         Assert.Equal("issue closed", await Scalar<string>("select status_reason from tasks where id = @id", new { id = waiting }));
@@ -425,7 +425,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         var id = await AddIssueTask(5);
         await SetState(id, status);
 
-        Assert.True(await _queue.CloseAsync(id, Ct));
+        Assert.IsType<TransitionResult.Applied>(await _queue.CloseAsync(id, Ct));
     }
 
     [Theory]
@@ -441,7 +441,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         var id = await AddIssueTask(5);
         await SetState(id, status);
 
-        Assert.False(await _queue.CloseAsync(id, Ct));
+        Assert.IsNotType<TransitionResult.Applied>(await _queue.CloseAsync(id, Ct));
         Assert.Equal(status, await Scalar<string>("select status from tasks where id = @id", new { id }));
     }
 
@@ -455,7 +455,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var outcome = await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Answer), "\n\n## Answer\nUse the second option.\n", [], Ct);
 
-        Assert.Equal(new CommandOutcome(CommandStatus.Applied, TaskState.Queued), outcome);
+        Assert.Equal(new TransitionResult.Applied(From: TaskState.AwaitingAnswer, To: TaskState.Queued), outcome);
         Assert.Equal(before + "\n\n## Answer\nUse the second option.\n", await Scalar<string>("select spec from tasks where id = @id", new { id }));
         Assert.Equal("queued", await Scalar<string>("select status from tasks where id = @id", new { id }));
         Assert.Equal(4, await Scalar<int>("select max_attempt from tasks where id = @id", new { id }));
@@ -477,8 +477,8 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         var first = await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Answer), "\nAnswer\n", [], Ct);
         var second = await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Answer), "\nAnswer\n", [], Ct);
 
-        Assert.Equal(CommandStatus.Applied, first.Status);
-        Assert.Equal(new CommandOutcome(CommandStatus.AlreadyApplied, TaskState.Queued), second);
+        Assert.IsType<TransitionResult.Applied>(first);
+        Assert.Equal(new TransitionResult.AlreadyThere(TaskState.Queued), second);
         var spec = await Scalar<string>("select spec from tasks where id = @id", new { id });
         Assert.Equal(1, spec!.Split("\nAnswer\n").Length - 1);
         Assert.Equal(1, await Scalar<int>("select count(*) from owner_commands"));
@@ -493,7 +493,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var outcome = await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Retry), "\nHint\n", [], Ct);
 
-        Assert.Equal(new CommandOutcome(CommandStatus.NotApplicable, TaskState.AwaitingAnswer), outcome);
+        Assert.Equal(new TransitionResult.NotApplicable(TaskState.AwaitingAnswer), outcome);
         Assert.Equal(0, await Scalar<int>("select count(*) from owner_commands"));
         Assert.Equal(before, await Scalar<string>("select spec from tasks where id = @id", new { id }));
     }
@@ -506,7 +506,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var outcome = await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Answer, attempt: 1), "\nAnswer\n", [], Ct);
 
-        Assert.Equal(new CommandOutcome(CommandStatus.NotApplicable, TaskState.AwaitingAnswer), outcome);
+        Assert.Equal(new TransitionResult.NotApplicable(TaskState.AwaitingAnswer), outcome);
         Assert.Equal(0, await Scalar<int>("select count(*) from owner_commands"));
     }
 
@@ -518,7 +518,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var outcome = await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Retry, attempt: 3), "\nHint\n", [], Ct);
 
-        Assert.Equal(new CommandOutcome(CommandStatus.Applied, TaskState.Queued), outcome);
+        Assert.Equal(new TransitionResult.Applied(From: TaskState.NeedsHuman, To: TaskState.Queued), outcome);
         Assert.Equal(6, await Scalar<int>("select max_attempt from tasks where id = @id", new { id }));
     }
 
@@ -531,7 +531,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var outcome = await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Fix, text: "Shorter please"), "\nFix\n", [], Ct);
 
-        Assert.Equal(new CommandOutcome(CommandStatus.Applied, TaskState.Queued), outcome);
+        Assert.Equal(new TransitionResult.Applied(From: TaskState.Delivered, To: TaskState.Queued), outcome);
         Assert.Equal("queued", await Scalar<string>("select status from tasks where id = @id", new { id }));
         Assert.Equal("open", await Scalar<string>("select merge_state from tasks where id = @id", new { id }));
     }
@@ -547,7 +547,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var outcome = await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Fix), "\nFix\n", [], Ct);
 
-        Assert.Equal(new CommandOutcome(CommandStatus.NotApplicable, TaskState.Delivered), outcome);
+        Assert.Equal(new TransitionResult.NotApplicable(TaskState.Delivered), outcome);
         Assert.Equal(0, await Scalar<int>("select count(*) from owner_commands"));
     }
 

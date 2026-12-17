@@ -148,7 +148,7 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
 
         var written = await _store.EnqueueForTaskAsync(enqueued.TaskId, 0, TaskState.NeedsHuman, [Comment("report")], Ct);
 
-        Assert.Equal(0, written);
+        Assert.Equal(new OutboxWriteResult.TaskMovedOn(TaskState.Queued), written);
         Assert.Equal(0, await Scalar<long>("select count(*) from outbox_actions"));
     }
 
@@ -159,7 +159,7 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
 
         var written = await _store.EnqueueForTaskAsync(id, lease.Attempt, TaskState.NeedsHuman, [Comment("report")], Ct);
 
-        Assert.Equal(1, written);
+        Assert.Equal(new OutboxWriteResult.Written(1), written);
         Assert.Equal([1, 2, 3], await SeqsAsync("task_id = @id", new { id }));
         Assert.Equal(
             $"task/{id}/attempt/{lease.Attempt}/post_comment/report",
@@ -175,7 +175,7 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
             _store.EnqueueForTaskAsync(id, lease.Attempt, TaskState.NeedsHuman, [Comment("one")], Ct),
             _store.EnqueueForTaskAsync(id, lease.Attempt, TaskState.NeedsHuman, [Comment("two")], Ct));
 
-        Assert.Equal([1, 1], counts);
+        Assert.Equal([new OutboxWriteResult.Written(1), new OutboxWriteResult.Written(1)], counts);
         Assert.Equal([1, 2, 3, 4], await SeqsAsync("task_id = @id", new { id }));
     }
 

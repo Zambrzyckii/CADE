@@ -44,7 +44,7 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
 
     public Task<IReadOnlyList<ReapedTask>> ReapAsync(CancellationToken ct) => throw new NotSupportedException();
 
-    public Task<RetryResult> RetryAsync(TaskId task, CancellationToken ct) => throw new NotSupportedException();
+    public Task<TransitionResult> RetryAsync(TaskId task, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<TaskState?> StateOfAsync(TaskId task, CancellationToken ct) => throw new NotSupportedException();
 
@@ -61,9 +61,9 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
 
     public Task<long> RecordIssueAsync(RepositoryId repository, int number, CancellationToken ct) => throw new NotSupportedException();
 
-    public Task<bool> CloseAsync(long taskId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<TransitionResult> CloseAsync(long taskId, CancellationToken ct) => throw new NotSupportedException();
 
-    public Task<CommandOutcome> ApplyCommandAsync(
+    public Task<TransitionResult> ApplyCommandAsync(
         OwnerCommand command, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
         throw new NotSupportedException();
 

@@ -1,4 +1,5 @@
 using Cade.Application.Ports;
+using Cade.Application.Queue;
 using Cade.Domain.Tasks;
 using Cade.Worker.CommandLine;
 
@@ -12,16 +13,20 @@ internal sealed class RetryCommand(ISchemaMigrator migrator, ITaskQueue queue, C
 
         await migrator.MigrateAsync(ct);
         var result = await queue.RetryAsync(task, ct);
-        if (result.Requeued)
+        switch (result)
         {
-            output.Out.WriteLine($"task {task}: queued again");
-            return ExitCode.Success;
+            case TransitionResult.Applied:
+                output.Out.WriteLine($"task {task}: queued again");
+                return ExitCode.Success;
+            case TransitionResult.NotApplicable notApplicable:
+                output.Error.WriteLine(
+                    $"task {task} is {notApplicable.Current.Name}, only {TaskState.NeedsHuman.Name} can be retried");
+                return ExitCode.Refused;
+            case TransitionResult.Missing:
+                output.Error.WriteLine($"no task {task}");
+                return ExitCode.Refused;
+            default:
+                throw new InvalidOperationException($"Unknown transition result {result.GetType().Name}.");
         }
-
-        output.Error.WriteLine(
-            result.State is { } state
-                ? $"task {task} is {state.Name}, only {TaskState.NeedsHuman.Name} can be retried"
-                : $"no task {task}");
-        return ExitCode.Refused;
     }
 }

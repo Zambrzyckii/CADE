@@ -1,4 +1,5 @@
 using Cade.Domain.Repositories;
+using Cade.Domain.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Delivery;
@@ -13,4 +14,7 @@ internal static partial class Log
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not record pull request {Number} of task {Task}: {Error}")]
     public static partial void PullRequestObservationFailed(ILogger logger, int number, string task, string error);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Task {Task} is now {State}, so its outbox actions were not written")]
+    public static partial void OutboxWriteSkipped(ILogger logger, string task, TaskState state);
 }

@@ -172,7 +172,7 @@ public sealed class StateSinceTests : IAsyncLifetime
 
         var result = await _queue.RetryAsync(TaskId.Parse("sample"), Ct);
 
-        Assert.True(result.Requeued);
+        Assert.IsType<TransitionResult.Applied>(result);
         await AssertFresh();
     }
 

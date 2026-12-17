@@ -1,3 +1,4 @@
+using System.Globalization;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Domain.Errors;
@@ -119,7 +120,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         return inserted;
     }
 
-    public async Task<int> EnqueueForTaskAsync(
+    public async Task<OutboxWriteResult> EnqueueForTaskAsync(
         long taskId, int attempt, TaskState expected, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
     {
         var keys = actions
@@ -132,9 +133,14 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
 
         var current = await connection.QuerySingleOrDefaultAsync<TaskRow>(new CommandDefinition(
             """select attempt, status from tasks where id = @taskId for update""", new { taskId }, transaction, cancellationToken: ct));
-        if (current is null || current.Attempt != attempt || current.Status != TaskStateNames.Name(expected))
+        if (current is null)
         {
-            return 0;
+            throw new InvalidOperationException($"Task {taskId} does not exist, so no outbox action can be written for it.");
+        }
+
+        if (current.Attempt != attempt || current.Status != TaskStateNames.Name(expected))
+        {
+            return new OutboxWriteResult.TaskMovedOn(StoredState(taskId, current.Status));
         }
 
         var inserted = 0;
@@ -160,13 +166,19 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         }
 
         await transaction.CommitAsync(ct);
-        return inserted;
+        return new OutboxWriteResult.Written(inserted);
     }
 
     private static OutboxActionType StoredType(string key, string type) =>
         OutboxActionTypeNames.TryParse(type, out var parsed)
             ? parsed
             : throw new StoredDataException(table: "outbox_actions", key: key, reason: $"its type '{type}' is unknown");
+
+    private static TaskState StoredState(long taskId, string status) =>
+        TaskStateNames.TryParse(status, out var state)
+            ? state
+            : throw new StoredDataException(
+                table: "tasks", key: taskId.ToString(CultureInfo.InvariantCulture), reason: $"its status '{status}' is unknown");
 
     private sealed class TaskRow
     {

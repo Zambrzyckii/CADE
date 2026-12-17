@@ -254,7 +254,8 @@ lock, then finds the lease cleared and skips the row. The reaper writes no outbo
 `RetryAsync` takes a task id and acts only on a task in `needs_human`. It sets the state to `queued`, clears
 `status_reason`, sets `available_at` to now, sets `retried_at` to now (the database time) and sets `max_attempt` to `attempt` plus 3. `attempt` stays where it is, so
 idempotency keys of the new attempts never collide with the old ones, and the task still gets three fresh attempts. The
-`RetryResult` says whether the task was requeued and what state it is in, and the state is null when no task has the
+`TransitionResult` is `Applied` from `needs_human` to `queued` for a requeued task. Otherwise the method reads the state
+with `StateOfAsync` and returns `NotApplicable` with it, or `Missing` when no task has the
 id. A task in any other state is left unchanged. The command `cade retry` calls it and turns the result into its three
 answers, see [Setup](../operations/setup.md#retry-a-task).
 
@@ -361,7 +362,7 @@ also gives the text to append to the spec and the outbox actions of the reply. E
 ```mermaid
 flowchart TD
     A[insert into owner_commands] --> B{row inserted}
-    B -- no --> C[AlreadyApplied]
+    B -- no --> C[AlreadyThere]
     B -- yes --> D[lock the task row]
     D --> E{attempt and state fit}
     E -- no --> F[roll back, NotApplicable]
@@ -371,7 +372,7 @@ flowchart TD
 ```
 
 1. It inserts the command into `owner_commands` with `on conflict (comment_id) do nothing`. When no row was inserted, the
-   comment was applied before. The call returns `AlreadyApplied` with the state of the task and changes nothing else.
+   comment was applied before. The call returns `AlreadyThere` with the state of the task and changes nothing else.
 2. It reads `status`, `attempt` and `merge_state` of the task with `for no key update`, so two commands for one task run
    one after the other. The weaker lock is enough, and it does not conflict with the key share lock that the insert of
    step 1 took through the foreign key, so two concurrent commands cannot deadlock.
@@ -384,7 +385,7 @@ flowchart TD
    command grants three fresh attempts. `attempt` stays where it is.
 5. It writes the actions with the same insert as `TransitionAsync`. The key is `OutboxKeys.For` of the task, the attempt,
    the type and the purpose, and the `seq` is the next one of the task.
-6. It commits and returns `Applied` with `queued`.
+6. It commits and returns `Applied` from the state it read to `queued`.
 
 Every action needs a purpose, because a key without one could equal the key of an action of the pipeline in the same
 attempt, and `on conflict do nothing` would drop the reply. A missing purpose throws `ArgumentException` before the
@@ -395,12 +396,14 @@ attempt continues, see [Claim](#claim).
 
 ### Closing
 
-`CloseAsync` closes the task of an issue that the owner closed. One update sets `status` to `closed`, `status_reason` to
-`issue closed` and `state_since` to `now()` where the task is in a state that `TaskTransitions` lets move to `closed`.
-Those are `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` and `needs_human`. The method returns true when a
-row changed. A task in a leased state or in `delivering` has no way to `closed` in the table, so the method returns false
-and changes nothing. The issue poller calls it for a task whose issue is closed or gone, counts the task only when the
-result is true, and tries again on a later pass otherwise.
+`CloseAsync` closes the task of an issue that the owner closed. In one transaction it reads `status` with
+`for no key update`, and when the state is one that `TaskTransitions` lets move to `closed`, one update sets `status` to
+`closed`, `status_reason` to `issue closed` and `state_since` to `now()`.
+Those are `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` and `needs_human`. The method returns `Applied` from
+the state it read to `closed`. A closed task returns `AlreadyThere`. A task in a leased state or in `delivering` has no way to
+`closed` in the table, so the method returns `NotApplicable` with the state
+and changes nothing. A task id with no row returns `Missing`. The issue poller calls it for a task whose issue is closed
+or gone, counts the task only when the result is `Applied`, and tries again on a later pass otherwise.
 
 ### Mirror lock
 
@@ -450,8 +453,8 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | The issue of a new issue task already belongs to another task | `InvalidInputException`, and nothing is inserted |
 | A command action has no purpose | `ArgumentException`, and nothing is written |
 | An owner command is for another attempt or another state | `ApplyCommandAsync` returns `NotApplicable`, and nothing is written |
-| The same comment is applied twice | The second call returns `AlreadyApplied`, and nothing is written |
-| A task is closed while a worker holds it | `CloseAsync` returns false and the task keeps its state |
+| The same comment is applied twice | The second call returns `AlreadyThere`, and nothing is written |
+| A task is closed while a worker holds it | `CloseAsync` returns `NotApplicable` with the state and the task keeps its state |
 | The spec of a queued row no longer parses | `ClaimAsync` throws `StoredDataException` with the table `tasks` and the slug after the row was marked `running`, and the row stays `running` until `ReapAsync` takes it back after the lease expired |
 | The database is not reachable | `PostgresConnections.OpenAsync` turns the `NpgsqlException` of Npgsql into a `TransientException`, and the operation does nothing |
 
@@ -459,7 +462,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 
 | Class | What it covers |
 |---|---|
-| `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the requeue without a spent attempt that keeps the attempt budget after a delay, raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry and the database accepting every state name |
+| `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the requeue without a spent attempt that keeps the attempt budget after a delay, raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry, the `TransitionResult` of each case of close, retry and an owner command, and the database accepting every state name |
 | `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another holder, the proposal time that is the verdict time and not the delivery time, no second decision for an open pull request and a standing proposal whose proposal time and reviewed commit stay, the rewrite of a stale proposal with no pull request and with a closed one, no decision without a proposal, the rollback for a review run without a verdict, and the reviewed commit written with the proposal and compared with the merged head, so that an owner push followed by a continuation without a `fix` command is merged after changes, and a `/fix` without a new commit and a plain merge are merged as is |
 | `MergeStateTests` | a merge at the reviewed commit after a `fix` command is merged as is, a `fix` command written after the merge keeps `merged_as_is` (`Fix_command_written_after_the_merge_keeps_merged_as_is`), a merge with only `answer`, `retry` or an earlier `fix` command stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one after which `ParkBlockedTasksAsync` sends its queued dependents, a retried dependent and a task enqueued after the close to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, and the state, the attempt and `state_since` that each delivery carries |
 | `IssueTaskQueueTests` | an issue task with its issue row and labels, the lowercase repository, a second enqueue, an issue row recorded earlier, the reserved id of a file task, the refused issue task without a number or with another id, a slug held by another task, the claim of the issue and the labels, the continuation of an open pull request, the refusal of a merged and a closed one, the fresh start after a retry and the latest command, the request of a fix and of a retry with and without text, closing from each state and the refusal in the others, an answer, a retry and a fix that queue the task with three more attempts, the same comment applied once, commands for another state or attempt, the actions written with the transition and not written when the command is refused, the list of issue tasks with the failure report of the current attempt and waiting period, and the merge state |

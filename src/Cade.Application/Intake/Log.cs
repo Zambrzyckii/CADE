@@ -1,4 +1,5 @@
 using Cade.Domain.Repositories;
+using Cade.Domain.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Intake;
@@ -25,4 +26,7 @@ internal static partial class Log
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Comment {Comment} applied as {Command} to task {Task}")]
     public static partial void OwnerCommandApplied(ILogger logger, OwnerCommandKind command, string task, long comment);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Task {Task} is now {State}, so its outbox actions were not written")]
+    public static partial void OutboxWriteSkipped(ILogger logger, string task, TaskState state);
 }

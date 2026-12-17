@@ -168,11 +168,11 @@ the issue of the same repository. `TaskSpec.Parse` resolves the number with the 
 
 The poller closes the task of an issue that the owner closed. For each task that is not closed and whose issue is not in
 the list, it reads the issue. A missing issue or a closed one calls `ITaskQueue.CloseAsync`, and the pass counts a task
-only when the call returns true.
+only when the call returns `Applied`.
 
 - A task in `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` or `needs_human` closes with the reason
   `issue closed`.
-- A task in a leased state or in `delivering` has no way to `closed`, so the call returns false. The poller reads the
+- A task in a leased state or in `delivering` has no way to `closed`, so the call returns `NotApplicable`. The poller reads the
   issue again on the next pass and closes the task once it has left that state.
 - An issue that is open but lost the label `agent` changes nothing, because removing a label is too weak a signal to stop
   work.
@@ -316,7 +316,7 @@ request was merged or closed, and every leased state. For one task that listens 
    skipped.
 3. A command that the state takes goes to `ITaskQueue.ApplyCommandAsync`, see below. The first one that returns `Applied`
    ends the comments of the task for this pass, because the task no longer listens. The queue records the comment id, so
-   a comment returns `AlreadyApplied` when it was used before, and the poller does nothing for it.
+   a comment returns `AlreadyThere` when it was used before, and the poller does nothing for it.
 4. Any other comment that parses to a command gets one reply, see [Replies](#replies). A plain comment in any state but
    `awaiting_answer` gets nothing. That holds for a plain comment over 8 KiB too, such as a long log pasted on the issue
    of a failed task or on a pull request. An invalid comment gets its reply only when its trimmed body starts with `/`

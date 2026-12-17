@@ -26,10 +26,6 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     private static readonly string[] LeasedNames = [.. TaskStates.Leased.Select(TaskStateNames.Name)];
 
-    private static readonly string[] ClosableNames =
-        [.. Enum.GetValues<TaskState>().Where(state => TaskTransitions.IsAllowed(state, TaskState.Closed))
-            .Select(TaskStateNames.Name)];
-
     public async Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct)
     {
         var spec = task.Spec;
@@ -269,7 +265,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         return [.. rows.Select(row => new ReapedTask(row.Id, StoredState(key: KeyOf(row.Id), status: row.Status)))];
     }
 
-    public async Task<RetryResult> RetryAsync(TaskId task, CancellationToken ct)
+    public async Task<TransitionResult> RetryAsync(TaskId task, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
         var requeued = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
@@ -282,9 +278,14 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             """,
             new { slug = task.Value, grant = RetryGrant },
             cancellationToken: ct));
-        return requeued is null
-            ? new RetryResult(false, await StateOfAsync(task, ct))
-            : new RetryResult(true, StoredState(key: task.Value, status: requeued));
+        if (requeued is not null)
+        {
+            return new TransitionResult.Applied(From: TaskState.NeedsHuman, To: StoredState(key: task.Value, status: requeued));
+        }
+
+        return await StateOfAsync(task, ct) is { } current
+            ? new TransitionResult.NotApplicable(current)
+            : new TransitionResult.Missing();
     }
 
     public async Task<TaskState?> StateOfAsync(TaskId task, CancellationToken ct)
@@ -447,21 +448,45 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             cancellationToken: ct));
     }
 
-    public async Task<bool> CloseAsync(long taskId, CancellationToken ct)
+    public async Task<TransitionResult> CloseAsync(long taskId, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        var closed = await connection.ExecuteAsync(new CommandDefinition(
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        var status = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+            """select status from tasks where id = @taskId for no key update""",
+            new { taskId },
+            transaction,
+            cancellationToken: ct));
+        if (status is null)
+        {
+            return new TransitionResult.Missing();
+        }
+
+        var current = StoredState(key: KeyOf(taskId), status: status);
+        if (current == TaskState.Closed)
+        {
+            return new TransitionResult.AlreadyThere(current);
+        }
+
+        if (!TaskTransitions.IsAllowed(current, TaskState.Closed))
+        {
+            return new TransitionResult.NotApplicable(current);
+        }
+
+        await connection.ExecuteAsync(new CommandDefinition(
             """
             update tasks
             set status = 'closed', status_reason = 'issue closed', state_since = now(), updated_at = now()
-            where id = @taskId and status = any(@closable)
+            where id = @taskId
             """,
-            new { taskId, closable = ClosableNames },
+            new { taskId },
+            transaction,
             cancellationToken: ct));
-        return closed > 0;
+        await transaction.CommitAsync(ct);
+        return new TransitionResult.Applied(From: current, To: TaskState.Closed);
     }
 
-    public async Task<CommandOutcome> ApplyCommandAsync(
+    public async Task<TransitionResult> ApplyCommandAsync(
         OwnerCommand command, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
     {
         if (actions.Any(action => action.Purpose is null))
@@ -498,13 +523,13 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         var state = StoredState(key: KeyOf(command.TaskId), status: task.Status);
         if (recorded == 0)
         {
-            return new CommandOutcome(CommandStatus.AlreadyApplied, state);
+            return new TransitionResult.AlreadyThere(state);
         }
 
         if (task.Attempt != command.Attempt || !Fits(command.Kind, state, task.MergeState))
         {
             await transaction.RollbackAsync(ct);
-            return new CommandOutcome(CommandStatus.NotApplicable, state);
+            return new TransitionResult.NotApplicable(state);
         }
 
         TaskTransitions.Ensure(state, TaskState.Queued);
@@ -529,7 +554,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         await InsertActionsAsync(connection, transaction, command.TaskId, command.Attempt, actions, ct);
 
         await transaction.CommitAsync(ct);
-        return new CommandOutcome(CommandStatus.Applied, TaskState.Queued);
+        return new TransitionResult.Applied(From: state, To: TaskState.Queued);
     }
 
     public async Task<PullRequestState?> MergeStateOfAsync(long taskId, CancellationToken ct)

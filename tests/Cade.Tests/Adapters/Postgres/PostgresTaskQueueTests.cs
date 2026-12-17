@@ -1,5 +1,6 @@
 using System.Globalization;
 using Cade.Adapters.Postgres.Queue;
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
 using Cade.Domain.Errors;
@@ -99,6 +100,14 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         OutboxActionType.OpenPullRequest,
         new OpenPullRequestPayload(new PullRequestDraft(
             Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"), "body")));
+
+    private static OwnerCommand AnswerTo(long taskId) => new(
+        TaskId: taskId,
+        Attempt: 1,
+        CommentId: 100,
+        Kind: OwnerCommandKind.Answer,
+        Text: "Use the second option.",
+        CommentedAt: new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero));
 
     [Fact]
     public async Task Enqueue_twice_creates_one_task()
@@ -522,7 +531,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
 
         var result = await _queue.RetryAsync(TaskId.Parse("sample"), Ct);
 
-        Assert.Equal(new RetryResult(true, TaskState.Queued), result);
+        Assert.Equal(new TransitionResult.Applied(From: TaskState.NeedsHuman, To: TaskState.Queued), result);
         Assert.Equal(6, await Scalar<int>("select max_attempt from tasks"));
         Assert.Null(await Scalar<string>("select status_reason from tasks"));
         Assert.Equal("queued", await Scalar<string>("select status from tasks"));
@@ -533,9 +542,115 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
     {
         await Add("sample");
 
-        Assert.Equal(new RetryResult(false, TaskState.Queued), await _queue.RetryAsync(TaskId.Parse("sample"), Ct));
-        Assert.Equal(new RetryResult(false, null), await _queue.RetryAsync(TaskId.Parse("ghost"), Ct));
+        Assert.Equal(new TransitionResult.NotApplicable(TaskState.Queued), await _queue.RetryAsync(TaskId.Parse("sample"), Ct));
+        Assert.Equal(new TransitionResult.Missing(), await _queue.RetryAsync(TaskId.Parse("ghost"), Ct));
         Assert.Equal(3, await Scalar<int>("select max_attempt from tasks"));
+    }
+
+    [Fact]
+    public async Task Close_applied()
+    {
+        var added = await Add("sample");
+        await Execute("update tasks set status = 'needs_human'");
+
+        var result = await _queue.CloseAsync(added.TaskId, Ct);
+
+        Assert.Equal(new TransitionResult.Applied(From: TaskState.NeedsHuman, To: TaskState.Closed), result);
+        Assert.Equal("closed", await Scalar<string>("select status from tasks"));
+    }
+
+    [Fact]
+    public async Task Close_already_there()
+    {
+        var added = await Add("sample");
+        await Execute("update tasks set status = 'closed'");
+
+        Assert.Equal(new TransitionResult.AlreadyThere(TaskState.Closed), await _queue.CloseAsync(added.TaskId, Ct));
+    }
+
+    [Fact]
+    public async Task Close_not_applicable()
+    {
+        var added = await Add("sample");
+        await ClaimAsync();
+
+        Assert.Equal(new TransitionResult.NotApplicable(TaskState.Running), await _queue.CloseAsync(added.TaskId, Ct));
+        Assert.Equal("running", await Scalar<string>("select status from tasks"));
+    }
+
+    [Fact]
+    public async Task Close_missing()
+    {
+        var added = await Add("sample");
+
+        Assert.Equal(new TransitionResult.Missing(), await _queue.CloseAsync(added.TaskId + 1, Ct));
+    }
+
+    [Fact]
+    public async Task Retry_applied()
+    {
+        await Add("sample");
+        await Execute("update tasks set status = 'needs_human'");
+
+        Assert.Equal(
+            new TransitionResult.Applied(From: TaskState.NeedsHuman, To: TaskState.Queued),
+            await _queue.RetryAsync(TaskId.Parse("sample"), Ct));
+    }
+
+    [Fact]
+    public async Task Retry_not_applicable()
+    {
+        await Add("sample");
+        await ClaimAsync();
+
+        Assert.Equal(new TransitionResult.NotApplicable(TaskState.Running), await _queue.RetryAsync(TaskId.Parse("sample"), Ct));
+        Assert.Equal("running", await Scalar<string>("select status from tasks"));
+    }
+
+    [Fact]
+    public async Task Retry_missing()
+    {
+        await Add("sample");
+
+        Assert.Equal(new TransitionResult.Missing(), await _queue.RetryAsync(TaskId.Parse("ghost"), Ct));
+    }
+
+    [Fact]
+    public async Task Command_applied()
+    {
+        var added = await Add("sample");
+        await Execute("update tasks set status = 'awaiting_answer', attempt = 1");
+
+        var result = await _queue.ApplyCommandAsync(AnswerTo(added.TaskId), "\nAnswer\n", [], Ct);
+
+        Assert.Equal(new TransitionResult.Applied(From: TaskState.AwaitingAnswer, To: TaskState.Queued), result);
+        Assert.Equal("queued", await Scalar<string>("select status from tasks"));
+    }
+
+    [Fact]
+    public async Task Command_already_there()
+    {
+        var added = await Add("sample");
+        await Execute("update tasks set status = 'awaiting_answer', attempt = 1");
+        await _queue.ApplyCommandAsync(AnswerTo(added.TaskId), "\nAnswer\n", [], Ct);
+
+        var result = await _queue.ApplyCommandAsync(AnswerTo(added.TaskId), "\nAnswer\n", [], Ct);
+
+        Assert.Equal(new TransitionResult.AlreadyThere(TaskState.Queued), result);
+        Assert.Equal(1, await Scalar<int>("select count(*) from owner_commands"));
+    }
+
+    [Fact]
+    public async Task Command_not_applicable()
+    {
+        var added = await Add("sample");
+        await Execute("update tasks set status = 'needs_human', attempt = 1");
+
+        var result = await _queue.ApplyCommandAsync(AnswerTo(added.TaskId), "\nAnswer\n", [], Ct);
+
+        Assert.Equal(new TransitionResult.NotApplicable(TaskState.NeedsHuman), result);
+        Assert.Equal(0, await Scalar<int>("select count(*) from owner_commands"));
+        Assert.Equal("needs_human", await Scalar<string>("select status from tasks"));
     }
 
     [Fact]

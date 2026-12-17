@@ -93,7 +93,11 @@ public sealed class MergeObserver(
 
         if (repair is not null)
         {
-            await outbox.EnqueueForTaskAsync(delivery.TaskId, delivery.Attempt, delivery.State, [repair], ct);
+            var written = await outbox.EnqueueForTaskAsync(delivery.TaskId, delivery.Attempt, delivery.State, [repair], ct);
+            if (written is OutboxWriteResult.TaskMovedOn moved)
+            {
+                Log.OutboxWriteSkipped(logger, delivery.Task.Value, moved.Current);
+            }
         }
     }
 }

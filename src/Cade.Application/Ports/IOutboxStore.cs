@@ -21,8 +21,9 @@ public interface IOutboxStore
 
     // Actions of a task, written without a lease. One transaction that locks the task row with select ... for update,
     // inserts nothing unless the task is in expected at attempt, and gives each new row the next seq after the task's
-    // highest. Keys OutboxKeys.For(taskId, attempt, type, purpose), ON CONFLICT DO NOTHING. Returns how many rows it
-    // inserted, 0 when the task moved on. Throws ArgumentException, and writes nothing, when an action has no purpose.
-    Task<int> EnqueueForTaskAsync(
+    // highest. Keys OutboxKeys.For(taskId, attempt, type, purpose), ON CONFLICT DO NOTHING. Returns Written with how many rows it
+    // inserted, or TaskMovedOn with the current state when the task moved on. Throws ArgumentException, and writes nothing,
+    // when an action has no purpose, and InvalidOperationException when no task has the id.
+    Task<OutboxWriteResult> EnqueueForTaskAsync(
         long taskId, int attempt, TaskState expected, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 }
