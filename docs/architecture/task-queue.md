@@ -175,8 +175,8 @@ where id = @taskId and attempt = @attempt and lease_owner = @owner and status = 
 ```
 
 `RenewAsync` matches any leased state in place of one, because a task may change from one leased state to another between
-two renewals. When the statement changes no row, the queue throws `LeaseLostException` with the lease. It is an
-expected race and not an error for an operator, so it is not a `CadeException`.
+two renewals. When the statement changes no row, the queue throws `LeaseLostException` with the lease. It is a
+`StateChangedException`, and the pipeline and the lease keeper catch it by name, because a lost lease is an expected race.
 
 ```mermaid
 sequenceDiagram

@@ -1,6 +1,7 @@
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Tasks.Stages;
+using Cade.Domain.Errors;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 using Microsoft.Extensions.Logging;
@@ -73,11 +74,18 @@ public sealed class TaskPipeline(
         {
             var text = SecretRedaction.For(secrets, exception.GetType().Name)(exception.Message);
             Log.AttemptFailed(logger, attempt.Lease.TaskId, state, text);
-            return await HandBackAsync(attempt, state, () => attempt.AgentStarted
-                ? NeedsHumanAsync(attempt, state, $"orchestrator error: {text}")
-                : queue.RequeueAsync(
-                    attempt.Lease, state, $"orchestrator error before the agent: {text}", ImplementTransitions.ErrorRetryDelay,
-                    CancellationToken.None));
+            return await HandBackAsync(attempt, state, () => exception switch
+            {
+                TransientException => queue.RequeueAsync(
+                    attempt.Lease, state, $"transient failure: {text}", ImplementTransitions.ErrorRetryDelay,
+                    CancellationToken.None),
+                EnvironmentException => NeedsHumanAsync(attempt, state, text),
+                _ => attempt.AgentStarted
+                    ? NeedsHumanAsync(attempt, state, $"orchestrator error: {text}")
+                    : queue.RequeueAsync(
+                        attempt.Lease, state, $"orchestrator error before the agent: {text}",
+                        ImplementTransitions.ErrorRetryDelay, CancellationToken.None),
+            });
         }
         finally
         {

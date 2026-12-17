@@ -10,6 +10,7 @@ using Cade.Application.Queue;
 using Cade.Application.Tasks;
 using Cade.Application.Tasks.Stages;
 using Cade.Application.Verification.Changes;
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
@@ -360,6 +361,74 @@ public sealed class TaskPipelineTests
 
         Assert.Equal(TaskState.Queued, state);
         Assert.Equal("orchestrator error before the agent: no step can start", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Transient_failure_after_the_agent_requeues()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess().AgentEditsTheReadme(),
+            services =>
+            {
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(provider => ActivatorUtilities.CreateInstance<RunningStage>(provider));
+                services.AddSingleton<ITaskStage>(
+                    new ThrowingStep(TaskState.Verifying, new TransientException("the verifier timed out")));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-transient");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(
+            "transient failure: the verifier timed out",
+            await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.True(await fixture.Scalar<bool>("select available_at > now() + interval '55 seconds' from tasks"));
+        Assert.Equal(3, await fixture.Scalar<int>("select max_attempt from tasks"));
+    }
+
+    [Fact]
+    public async Task Unavailable_before_the_agent_needs_a_human()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess(),
+            services =>
+            {
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(
+                    new ThrowingStep(TaskState.Running, new UnavailableException("the sandbox runtime is not reachable")));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-unavailable");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal("needs_human", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal("the sandbox runtime is not reachable", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.True(await fixture.Scalar<bool>("select attempt < max_attempt from tasks"));
+    }
+
+    [Theory]
+    [InlineData(nameof(TransientException), TaskState.Queued, "transient failure: GitHub answered 503")]
+    [InlineData(nameof(StateChangedException), TaskState.NeedsHuman, "pull request #7 was closed")]
+    [InlineData(nameof(UnavailableException), TaskState.NeedsHuman, "the GitHub token was refused")]
+    [InlineData(nameof(StoredDataException), TaskState.NeedsHuman, "The tasks row 7 cannot be read, its status is unknown.")]
+    public async Task Environment_failure_takes_its_category_path(string category, TaskState next, string reason)
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess(),
+            services =>
+            {
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(new ThrowingStep(TaskState.Running, EnvironmentFailure(category)));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-category");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(next, state);
+        Assert.Equal(reason, await fixture.Scalar<string>("select status_reason from tasks"));
     }
 
     [Fact]
@@ -1774,6 +1843,15 @@ public sealed class TaskPipelineTests
         Assert.Empty(await fixture.ActionsAsync());
     }
 
+    private static EnvironmentException EnvironmentFailure(string category) => category switch
+    {
+        nameof(TransientException) => new TransientException("GitHub answered 503"),
+        nameof(StateChangedException) => new StateChangedException("pull request #7 was closed"),
+        nameof(UnavailableException) => new UnavailableException("the GitHub token was refused"),
+        nameof(StoredDataException) => new StoredDataException("tasks", "7", "its status is unknown"),
+        _ => throw new ArgumentOutOfRangeException(nameof(category), category, null),
+    };
+
     private sealed class NotAncestorGit(IWorkspaceGit inner) : IWorkspaceGit
     {
         public CommitId? CommitChanges(Workspace workspace, TaskTitle message, CommitAuthor author, DateTimeOffset when) =>
@@ -1819,6 +1897,13 @@ public sealed class TaskPipelineTests
 
         public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct) =>
             Task.FromException<StageResult>(new InvalidOperationException(message));
+    }
+
+    private sealed class ThrowingStep(TaskState handles, Exception exception) : ITaskStage
+    {
+        public TaskState State => handles;
+
+        public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct) => Task.FromException<StageResult>(exception);
     }
 
     private sealed class FailingFixSaveStore(IRunRecordStore inner) : IRunRecordStore

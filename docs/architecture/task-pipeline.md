@@ -37,6 +37,7 @@ flowchart TD
     W -. stop .-> S
     F -. stop .-> S
     P -. LeaseLostException .-> N[returns null, nothing more is written]
+    P -. EnvironmentException .-> E[queued for a transient failure, needs_human for the other categories]
 ```
 
 `RunAsync(claim, ct)` creates an `Attempt` and starts in `running`. It repeats these actions while the state is leased,
@@ -105,7 +106,8 @@ same method writes the row `| Runtime | <runtime> |` after the row of the image.
 
 `RunningStage` lets an exception from the preparation of the run, such as a missing harness file for the repository,
 reach the pipeline. The run does not exist then and no agent started, so the pipeline requeues the task with the
-redacted reason `orchestrator error before the agent: <message>` and a delay of 60 seconds, like any other stage error.
+redacted reason `orchestrator error before the agent: <message>` and a delay of 60 seconds, like any other stage error
+that is no `EnvironmentException`, see [The error handler](#the-error-handler).
 
 ### Run step lists
 
@@ -146,8 +148,9 @@ only after `RunService` returned for the run that wrote it, see [Harness](harnes
 A run that did not commit, or a review run with no verdict, therefore ends the attempt in `needs_human` or requeues it
 after a cancel, and spends no further fix round. An `InvalidInputException` from the preparation of the run, for example a
 prompt over the byte limit, gives `needs_human` with `orchestrator error before review <n>: <message>` or
-`orchestrator error before fix round <n>: <message>`. Any other exception ends the attempt in the pipeline handler,
-which is `needs_human` with `orchestrator error: <message>` because the agent has started.
+`orchestrator error before fix round <n>: <message>`. Any other exception ends the attempt in the pipeline handler. When
+it is no `EnvironmentException`, that is `needs_human` with `orchestrator error: <message>` because the agent has
+started, see [The error handler](#the-error-handler).
 
 #### Fix policy
 
@@ -405,13 +408,30 @@ shuts down or when the keeper finds the lease lost.
   worker that paused past its lease changes neither the task nor the outbox. The task belongs to the worker that holds
   the newer lease.
 
+### The error handler
+
+Any other exception that leaves a stage or a write reaches the last handler of `RunAsync`. The handler redacts the
+message with `ISecretStore`, logs it and decides by the category of the [error model](conventions.md#the-error-model).
+
+| Exception | Next state | Reason |
+|---|---|---|
+| `TransientException` | `queued` after 60 seconds, or `needs_human` at the attempt limit | `transient failure: <message>` |
+| `StateChangedException`, `UnavailableException` or `StoredDataException` | `needs_human` | `<message>` |
+| any other exception after the agent started | `needs_human` | `orchestrator error: <message>` |
+| any other exception before the agent started | `queued` after 60 seconds, or `needs_human` at the attempt limit | `orchestrator error before the agent: <message>` |
+
+For an `EnvironmentException` it does not matter whether the agent has started. A requeue spends an attempt.
+`LeaseLostException` is a `StateChangedException` too, but the handler of a lost lease above catches it first.
+
 ## Failure modes
 
 | Situation | Result |
 |---|---|
-| A stage throws and the agent has not started | the task is requeued after 60 seconds with `orchestrator error before the agent: <message>`, or goes to `needs_human` at the attempt limit |
+| A stage throws an exception that is no `EnvironmentException` and the agent has not started | the task is requeued after 60 seconds with `orchestrator error before the agent: <message>`, or goes to `needs_human` at the attempt limit |
+| A stage throws a `TransientException` | the task is requeued after 60 seconds with `transient failure: <message>`, or goes to `needs_human` at the attempt limit, whether or not the agent started |
+| A stage throws a `StateChangedException`, `UnavailableException` or `StoredDataException` | the task goes to `needs_human` with the message at once, whether or not the agent started |
 | An exception is thrown while the sandbox runs | `RunAgentStep` records the agent only after the sandbox returned, so the run has no agent result. The task is requeued after 60 seconds as an error before the agent, although the container may have run and cost money |
-| A stage throws after the agent started, such as a verifier infrastructure error or an unparseable pending scenarios file at the base commit | the task goes to `needs_human` with `orchestrator error: <message>` through a fenced transition, and no fix round is spent |
+| A stage throws an exception that is no `EnvironmentException` after the agent started, such as a verifier infrastructure error or an unparseable pending scenarios file at the base commit | the task goes to `needs_human` with `orchestrator error: <message>` through a fenced transition, and no fix round is spent |
 | The change fails a rung | up to two fix rounds, then `needs_human` with the failure report in the reason, see the fix policy above |
 | The reviewer returns no verdict | `needs_human` with `review <n> failed (...)` and no fix round |
 | The message of an exception or the reason of a stage result holds a secret value | `TaskPipeline` replaces every secret of `ISecretStore.Read` with `***` before it writes the reason or logs it. A reason of the reviewing or fixing stages can hold text that the agent influenced, such as the first reason of the reviewer. `ReviewingStage` redacts the whole verdict first, because `FixPolicy` cuts a reason to 200 characters and a cut can leave a prefix of a secret that no later redaction finds |
@@ -519,6 +539,9 @@ shuts down or when the keeper finds the lease lost.
 | `Record_save_failure_after_the_agent_ends_in_needs_human` | a failing record store gives `could not save the run record: disk full`, the pipeline releases the git directory and no action exists |
 | `Step_error_after_the_agent_goes_to_needs_human_without_the_token_and_releases_the_git_directory` | the GitHub token in the message of a failing stage is `***` in the reason, and the git directory is released |
 | `Step_error_before_the_agent_requeues` | a failing first stage requeues the task with the message |
+| `Transient_failure_after_the_agent_requeues` | a `TransientException` from the verifying stage requeues the task with `transient failure: <message>`, `available_at` more than 55 seconds ahead and `max_attempt` 3 |
+| `Unavailable_before_the_agent_needs_a_human` | an `UnavailableException` from the first stage gives `needs_human` with the message while attempts are left |
+| `Environment_failure_takes_its_category_path` | a failing first stage requeues a `TransientException` and gives `needs_human` with the message for a `StateChangedException`, an `UnavailableException` and a `StoredDataException` |
 | `Fake_agent_in_docker_reaches_delivering` | the same success path against the containers, with five actions, a verifier run and a review run, the implement row holding `verification` passed, and no container or network of the run left. It needs the fake Claude image and the proxy container |
 | `Steps_of_the_run_kind_run_in_order` and `Missing_step_list_throws` | `RunPipeline` runs the list of the run kind and throws `No step list is registered for run kind Fix.` when there is none |
 | `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers the fix list with the same five steps as the implement list and the review list with `RunReviewerStep` only |

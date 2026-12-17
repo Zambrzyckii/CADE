@@ -233,12 +233,12 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 ### A push is rejected by the remote
 
 - Symptom: the `last_error` of the `push_branch` row in `outbox_actions` starts with `The remote rejected the push (`,
-  followed by each refused reference and the remote's message. The action stays `pending` and is tried again after a
-  backoff. After the fifth failure the action is `failed` and the pull request action of that attempt is `skipped`.
-- Cause: the remote refused the ref and `BranchPusher` threw `PushRejectedException`. One cause is a
-  `refs/heads/agent/<task id>.lock` file in the remote. The pull request was not requested.
-- Fix: remove the cause on the remote. The dispatcher retries the push with backoff, and a push is a force push of one
-  fixed commit, so a retry that succeeds leaves the same branch. See the entry on a failed outbox action below.
+  followed by each refused reference and the remote's message. The action is `failed` at once without a retry, the pull
+  request action of that attempt is `skipped` and the task is in `needs_human`.
+- Cause: the remote refused the ref and `BranchPusher` threw `PushRejectedException`, a `StateChangedException`, which
+  the dispatcher does not retry. One cause is a `refs/heads/agent/<task id>.lock` file in the remote. The pull request
+  was not requested.
+- Fix: remove the cause on the remote, then retry the task. See the entry on a failed outbox action below.
 
 ### The run ends with a secret found message
 
@@ -307,9 +307,11 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Symptom: the task is in `needs_human` and `tasks.status_reason` reads `outbox action <key name> failed: <error>`, for
   example `outbox action push_branch failed: <message>`. In `outbox_actions` the action is `failed` with the same error
   in `last_error`, and the later actions of that attempt are `skipped`.
-- Cause: a handler failed five times with backoffs of 10, 20, 40 and 80 seconds, or no handler exists for the type
-  (`no handler for <key name>`), or the payload could not be read (`could not read the payload: <message>`). The
-  dispatcher replaces every loaded secret in the message with `***` before it is stored.
+- Cause: a handler failed five times with backoffs of 10, 20, 40 and 80 seconds, or a handler threw a
+  `StateChangedException`, an `UnavailableException` or a `StoredDataException`, which fails the action at once, or no
+  handler exists for the type (`no handler for <key name>`), or the payload could not be read
+  (`could not read the payload: <message>`). The dispatcher replaces every loaded secret in the message with `***` before
+  it is stored.
 - Fix: read the rows of the task with `select seq, type, status, attempts, last_error from outbox_actions where task_id =
   <id> order by seq`, and remove the cause. `cade retry <task>` moves a `needs_human` task back to `queued`, see
   [Setup](setup.md#retry-a-task). The failed rows stay as history. The git directory of the push is `<DataRoot>/gitdirs/<workspace folder>.git`,

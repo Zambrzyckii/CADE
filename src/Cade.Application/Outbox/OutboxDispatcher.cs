@@ -1,4 +1,5 @@
 using Cade.Application.Ports;
+using Cade.Domain.Errors;
 using Cade.Domain.Secrets;
 using Cade.Domain.Workspaces;
 using Microsoft.Extensions.Logging;
@@ -39,18 +40,22 @@ public sealed class OutboxDispatcher(
         {
             throw;
         }
-        catch (OutboxRefusedException refused)
-        {
-            var error = loaded.Redact(refused.Message);
-            Log.OutboxActionRefused(logger, action.IdempotencyKey, error);
-            await claim.FailAsync(error, null, ct);
-            return true;
-        }
         catch (Exception exception)
         {
             var error = loaded.Redact(exception.Message);
-            Log.OutboxActionFailed(logger, action.IdempotencyKey, action.Tries + 1, error);
-            await claim.FailAsync(error, OutboxRetryPolicy.RetryAfter(action.Tries, action.MaxTries), ct);
+            switch (exception)
+            {
+                case TransientException:
+                case not EnvironmentException:
+                    Log.OutboxActionFailed(logger, action.IdempotencyKey, action.Tries + 1, error);
+                    await claim.FailAsync(error, OutboxRetryPolicy.RetryAfter(action.Tries, action.MaxTries), ct);
+                    break;
+                default:
+                    Log.OutboxActionRefused(logger, action.IdempotencyKey, error);
+                    await claim.FailAsync(error, null, ct);
+                    break;
+            }
+
             return true;
         }
 

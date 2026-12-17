@@ -7,6 +7,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Workspaces;
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
@@ -415,6 +416,48 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task State_changed_handler_failure_fails_without_retry()
+    {
+        await DeliveringTaskAsync(PushAction(), PullRequestAction());
+        var moved = new FakeHandler(
+            OutboxActionType.PushBranch,
+            (_, _) => Task.FromException<OutboxResult>(
+                new StateChangedException($"Branch 'agent/sample' is not at commit '{HeadSha}'.")));
+
+        var ran = await DispatcherWith(moved).DispatchOnceAsync(Ct);
+
+        Assert.True(ran);
+        Assert.Equal(1, moved.Calls);
+        Assert.Equal("failed", await ActionStatus(1));
+        Assert.Equal(1, await Scalar<int>("select attempts from outbox_actions where seq = 1"));
+        Assert.Equal(
+            $"Branch 'agent/sample' is not at commit '{HeadSha}'.",
+            await Scalar<string>("select last_error from outbox_actions where seq = 1"));
+        Assert.Equal("skipped", await ActionStatus(2));
+        Assert.Equal("needs_human", await TaskStatus());
+        Assert.Contains(_logger.Messages, message => message.Contains(" refused: ", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(nameof(TransientException), "pending", "delivering")]
+    [InlineData(nameof(StateChangedException), "failed", "needs_human")]
+    [InlineData(nameof(UnavailableException), "failed", "needs_human")]
+    [InlineData(nameof(StoredDataException), "failed", "needs_human")]
+    public async Task Handler_failure_takes_its_category_path(string category, string actionStatus, string taskStatus)
+    {
+        await DeliveringTaskAsync(PushAction());
+        var failure = EnvironmentFailure(category);
+
+        await DispatcherWith(new FakeHandler(OutboxActionType.PushBranch, (_, _) => Task.FromException<OutboxResult>(failure)))
+            .DispatchOnceAsync(Ct);
+
+        Assert.Equal(actionStatus, await ActionStatus(1));
+        Assert.Equal(1, await Scalar<int>("select attempts from outbox_actions"));
+        Assert.Equal(failure.Message, await Scalar<string>("select last_error from outbox_actions"));
+        Assert.Equal(taskStatus, await TaskStatus());
+    }
+
+    [Fact]
     public async Task Comment_id_is_stored_in_the_result()
     {
         var comment = new NewOutboxAction(
@@ -442,6 +485,15 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
 
         Assert.Equal(["/data/workspaces/a", "/data/workspaces/b"], inUse.Select(w => w.Value).Order());
     }
+
+    private static EnvironmentException EnvironmentFailure(string category) => category switch
+    {
+        nameof(TransientException) => new TransientException("GitHub answered 503"),
+        nameof(StateChangedException) => new StateChangedException("pull request #7 was closed"),
+        nameof(UnavailableException) => new UnavailableException("the GitHub token was refused"),
+        nameof(StoredDataException) => new StoredDataException("outbox_actions", "1", "its payload is unknown"),
+        _ => throw new ArgumentOutOfRangeException(nameof(category), category, null),
+    };
 
     private sealed class SecretStore(SecretSet secrets) : ISecretStore
     {

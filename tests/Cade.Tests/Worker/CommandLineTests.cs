@@ -348,4 +348,33 @@ public sealed class CommandLineTests : IDisposable
 
         Assert.IsType<ConsoleLifetime>(host.Services.GetRequiredService<IHostLifetime>());
     }
+
+    [Fact]
+    public async Task Lease_lost_prints_without_a_stack()
+    {
+        _fixture.Set("Logging:LogLevel:Default", "Information");
+        _fixture.Set("Logging:LogLevel:Microsoft", "Warning");
+        var logs = new CapturingLoggerProvider();
+
+        var result = await _fixture.RunAsync(
+            _fixture.ValidArguments,
+            services =>
+            {
+                services.RemoveAll<ILoggerProvider>();
+                services.AddSingleton<ILoggerProvider>(logs);
+                services.RemoveAll<ISchemaMigrator>()
+                    .AddSingleton<ISchemaMigrator>(new FailingMigrator(new LeaseLostException(new Lease(7, 2, "w1"))));
+            });
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Equal("Task 7 attempt 2 is no longer leased by w1." + Environment.NewLine, result.Error);
+        Assert.Equal("", result.Out);
+        Assert.Empty(logs.Entries);
+    }
+
+    private sealed class FailingMigrator(Exception exception) : ISchemaMigrator
+    {
+        public Task<IReadOnlyList<string>> MigrateAsync(CancellationToken ct) =>
+            Task.FromException<IReadOnlyList<string>>(exception);
+    }
 }
