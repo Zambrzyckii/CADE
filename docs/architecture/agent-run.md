@@ -69,8 +69,9 @@ not by taking the last one. `AgentEventAccumulator` keeps the last `SessionFinis
 
 `Parse` catches `JsonException` only. Every read checks the JSON kind of a value first, so a well-formed line of an
 unexpected shape gives no event and no other exception. Two reads can still throw `InvalidOperationException`, the
-decoding of a string that holds a lone surrogate and a property lookup that passes a name holding one.
-`StreamJsonParser.ReadString` and `StreamJsonParser.TryGetProperty` catch it at the read and report the value as missing.
+decoding of a string that holds a lone surrogate and a property lookup on an object that holds a property name with an
+escaped lone surrogate, whatever name is looked up. `StreamJsonParser.ReadString` and `StreamJsonParser.TryGetProperty`
+catch it at the read and report the value as missing, so such a value is no usable output and never an exception.
 Every property lookup of the parser and of `VerdictReader` goes through `TryGetProperty`.
 
 ### Verdict
@@ -94,14 +95,14 @@ the verdict in `stream-json`. The model calls a tool named `StructuredOutput`, a
 a `ToolCalled` and carries no verdict.
 
 `StreamJsonParser.ParseResult` returns `VerdictReturned` after `SessionFinished` when `structured_output` is an object
-that `VerdictReader.Read` accepts. `VerdictReader` returns `null`, and the parser returns only `SessionFinished`, in
-these cases.
+that `VerdictReader.Read` accepts. `VerdictReader` returns `null` for no usable output, and the parser returns only
+`SessionFinished`, in these cases.
 
 - A property is missing or extra, on the verdict or on a finding.
 - A value has the wrong JSON type, or `decision` or `recommendation` holds an unknown string.
-- `ReviewVerdict.Create` refuses the values, which happens for a `request_changes` without a reason, a reason or a
-  finding text that is empty or longer than `ReviewVerdict.MaxTextLength` (2000), an empty path, or more than
-  `ReviewVerdict.MaxItems` (50) reasons or findings.
+- `ReviewVerdict.TryCreate` refuses the values and returns the problem instead of throwing, which happens for a
+  `request_changes` without a reason, a reason or a finding text that is empty or longer than
+  `ReviewVerdict.MaxTextLength` (2000), an empty path, or more than `ReviewVerdict.MaxItems` (50) reasons or findings.
 
 A verdict that breaks the schema counts as none. The text of a reason or a finding is written by the agent and stays
 data. `AgentEventAccumulator` keeps the last `VerdictReturned`, and `AgentTelemetry.Verdict` is `null` when none came.
@@ -126,8 +127,9 @@ names are the constants `TaskPrompt.RepositoryPlaceholder`, `BranchPlaceholder`,
 
 `PromptTemplate` does not read files. `RunPreparation` reads the template and the project instructions through
 `IHarness`, renders the prompt of the run kind and checks its size, and the `PreparedRun` carries the text. `RunAgentStep`
-passes `PreparedRun.Prompt` on and does not know the run kind. A broken template or a prompt over
-`PromptTemplate.MaxPromptBytes` therefore fails before the run exists. The rules of a project reach the agent as part of the
+passes `PreparedRun.Prompt` on and does not know the run kind. A broken template throws, and a prompt over
+`PromptTemplate.MaxPromptBytes` comes back as `RunPreparationResult.OversizedPrompt` instead of a `PreparedRun`, so both stop
+before the run exists. The rules of a project reach the agent as part of the
 prompt and not as a file in the workspace, because they live in the harness folder, outside the workspace.
 
 A `FixPrompt` adds `{{failure}}` and `{{handoff}}` to the four values of its `TaskPrompt`. A `ReviewPrompt` has
@@ -452,6 +454,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Result_with_a_valid_verdict_yields_it` | a result with a valid `structured_output` gives `SessionFinished` and then `VerdictReturned` with the mapped values |
 | `Result_without_structured_output_has_no_verdict` | a result without `structured_output` gives only `SessionFinished` |
 | `Malformed_verdict_is_ignored` | seventeen shapes of `structured_output` give only `SessionFinished`. They cover an unknown decision, an extra property, a missing property, a string where a list belongs, a request for changes without a reason, values of the wrong JSON type and a lone surrogate in a value or a property name |
+| `Verdict_that_breaks_a_domain_rule_reads_as_no_verdict` | a `request_changes` without a reason, which `ReviewVerdict.TryCreate` refuses, gives only `SessionFinished` and no exception |
 | `Structured_output_tool_call_is_only_a_tool_call` | an assistant line with a `StructuredOutput` tool call gives one `ToolCalled` and no verdict |
 
 `tests/Cade.Tests/Adapters/ClaudeCode/RecordedRunTests.cs` parses two recordings of real runs,

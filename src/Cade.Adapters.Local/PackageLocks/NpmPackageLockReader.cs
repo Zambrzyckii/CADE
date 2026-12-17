@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Json;
 using Cade.Application.Ports;
 using Cade.Application.Verification.Changes;
-using Cade.Domain.Errors;
 
 namespace Cade.Adapters.Local.PackageLocks;
 
@@ -15,10 +14,15 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
     private const string PackagePrefix = "node_modules/";
     private const string NestedPrefix = "/node_modules/";
 
-    public IReadOnlyList<PackageLockChange> Compare(string? before, string? after)
+    public PackageLockSummary Compare(string? before, string? after)
     {
-        var was = Read(before);
-        var now = Read(after);
+        var was = new Dictionary<string, Entry>(StringComparer.Ordinal);
+        var now = new Dictionary<string, Entry>(StringComparer.Ordinal);
+        if ((Read(before, was) ?? Read(after, now)) is { } problem)
+        {
+            return new PackageLockSummary.Unreadable(problem);
+        }
+
         var ambiguous = was.Keys.Concat(now.Keys)
             .Distinct(StringComparer.Ordinal)
             .GroupBy(key => DisplayNameOf(key)!, StringComparer.Ordinal)
@@ -47,65 +51,63 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         changes.AddRange(was
             .Where(pair => !now.ContainsKey(pair.Key))
             .Select(pair => new PackageLockChange(NameOf(pair.Key), PackageLockChangeKind.Removed, pair.Value.Version, null)));
-        return changes;
+        return new PackageLockSummary.Compared(changes);
     }
 
-    private static Dictionary<string, Entry> Read(string? text)
+    // Fills entries and returns null, or returns the one line problem of a text that is no readable lock file.
+    private static string? Read(string? text, Dictionary<string, Entry> entries)
     {
-        var entries = new Dictionary<string, Entry>(StringComparer.Ordinal);
         if (text is null)
         {
-            return entries;
+            return null;
         }
 
         if (text.Length > MaxChars)
         {
-            throw Invalid(string.Create(CultureInfo.InvariantCulture, $"it is longer than {MaxChars} characters"));
+            return string.Create(CultureInfo.InvariantCulture, $"it is longer than {MaxChars} characters");
         }
 
         try
         {
             using var document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = MaxDepth });
-            ReadPackages(document.RootElement, entries);
+            return ReadPackages(document.RootElement, entries);
         }
         catch (Exception error) when (error is JsonException or ArgumentException or InvalidOperationException)
         {
-            throw Invalid("it is not valid JSON", error);
+            return "it is not valid JSON";
         }
-
-        return entries;
     }
 
-    private static void ReadPackages(JsonElement root, Dictionary<string, Entry> entries)
+    private static string? ReadPackages(JsonElement root, Dictionary<string, Entry> entries)
     {
         if (root.ValueKind != JsonValueKind.Object)
         {
-            throw NotALock("the document is not an object");
+            return NotALock("the document is not an object");
         }
 
         if (!root.TryGetProperty("lockfileVersion", out var versionElement))
         {
-            throw NotALock("lockfileVersion is missing");
+            return NotALock("lockfileVersion is missing");
         }
 
         if (versionElement.ValueKind != JsonValueKind.Number || !versionElement.TryGetInt32(out var version))
         {
-            throw NotALock("lockfileVersion is not a number");
+            return NotALock("lockfileVersion is not a number");
         }
 
         if (version is not (2 or 3))
         {
-            throw Invalid(string.Create(CultureInfo.InvariantCulture, $"lockfileVersion {version} is not supported, only 2 and 3 are"));
+            return string.Create(CultureInfo.InvariantCulture, $"lockfileVersion {version} is not supported, only 2 and 3 are");
         }
 
         if (!root.TryGetProperty("packages", out var packages))
         {
-            throw NotALock("packages is missing");
+            return NotALock("packages is missing");
         }
 
         if (packages.ValueKind != JsonValueKind.Object)
         {
-            throw NotALock("packages is not an object");
+            return NotALock("packages is not an object");
         }
 
         foreach (var package in packages.EnumerateObject())
@@ -116,20 +118,40 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
                 continue;
             }
 
-            RequireSafe(name, "name");
+            if (SafetyProblem(name, "name") is { } unsafeName)
+            {
+                return unsafeName;
+            }
+
             if (package.Value.ValueKind != JsonValueKind.Object)
             {
-                throw NotALock("a package entry is not an object");
+                return NotALock("a package entry is not an object");
             }
 
-            var packageVersion = TextOf(package.Value, "version");
-            if (packageVersion is not null)
+            if (TextOf(package.Value, "version", out var packageVersion) is { } versionProblem)
             {
-                RequireSafe(packageVersion, "version");
+                return versionProblem;
             }
 
-            entries[package.Name] = new Entry(packageVersion, TextOf(package.Value, "resolved"), TextOf(package.Value, "integrity"));
+            if (packageVersion is not null && SafetyProblem(packageVersion, "version") is { } unsafeVersion)
+            {
+                return unsafeVersion;
+            }
+
+            if (TextOf(package.Value, "resolved", out var resolved) is { } resolvedProblem)
+            {
+                return resolvedProblem;
+            }
+
+            if (TextOf(package.Value, "integrity", out var integrity) is { } integrityProblem)
+            {
+                return integrityProblem;
+            }
+
+            entries[package.Name] = new Entry(packageVersion, resolved, integrity);
         }
+
+        return null;
     }
 
     private static string? DisplayNameOf(string key)
@@ -142,32 +164,43 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         return key.Contains(NestedPrefix, StringComparison.Ordinal) ? key : null;
     }
 
-    private static string? TextOf(JsonElement package, string member)
+    // Sets text to the string of member, or to null when member is missing or null, and returns the problem of any other value.
+    private static string? TextOf(JsonElement package, string member, out string? text)
     {
+        text = null;
         if (!package.TryGetProperty(member, out var value) || value.ValueKind == JsonValueKind.Null)
         {
             return null;
         }
 
-        return value.ValueKind == JsonValueKind.String ? value.GetString() : throw NotALock($"a package {member} is not a string");
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            return NotALock($"a package {member} is not a string");
+        }
+
+        text = value.GetString();
+        return null;
     }
 
-    private static void RequireSafe(string text, string what)
+    private static string? SafetyProblem(string text, string what)
     {
         if (text.Length == 0)
         {
-            throw NotALock($"a package {what} is empty");
+            return NotALock($"a package {what} is empty");
         }
 
         if (text.Length > MaxNameChars)
         {
-            throw NotALock(string.Create(CultureInfo.InvariantCulture, $"a package name or version is longer than {MaxNameChars} characters"));
+            return NotALock(string.Create(
+                CultureInfo.InvariantCulture, $"a package name or version is longer than {MaxNameChars} characters"));
         }
 
         if (text.Any(IsUnsafe))
         {
-            throw NotALock("a package name or version holds a space or a control character");
+            return NotALock("a package name or version holds a space or a control character");
         }
+
+        return null;
     }
 
     private static bool IsUnsafe(char character) =>
@@ -175,9 +208,7 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         || char.IsControl(character)
         || CharUnicodeInfo.GetUnicodeCategory(character) is UnicodeCategory.Format or UnicodeCategory.Surrogate;
 
-    private static InvalidInputException NotALock(string rule) => Invalid("it is not an npm lock file, " + rule);
-
-    private static InvalidInputException Invalid(string reason, Exception? inner = null) => new(reason, inner);
+    private static string NotALock(string rule) => "it is not an npm lock file, " + rule;
 
     private sealed record Entry(string? Version, string? Resolved, string? Integrity);
 }

@@ -25,7 +25,16 @@ public sealed class RunningStage(
             return refusal;
         }
 
-        var report = attempt.Implement = await runs.RunAsync(RequestFor(attempt), ct);
+        var ran = await runs.RunAsync(RequestFor(attempt), ct);
+        if (ran is not RunServiceResult.Finished { Report: var report })
+        {
+            return ran is RunServiceResult.OversizedPrompt oversized
+                ? StageResult.Retry(
+                    $"orchestrator error before the agent: {oversized.Problem}", ImplementTransitions.ErrorRetryDelay)
+                : throw new InvalidOperationException($"Unknown run service result {ran.GetType().Name}.");
+        }
+
+        attempt.Implement = report;
         if (report.WorkspaceRefusal is { } refused)
         {
             return StageResult.To(TaskState.NeedsHuman, refused);

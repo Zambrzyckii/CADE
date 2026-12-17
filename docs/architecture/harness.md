@@ -343,8 +343,10 @@ delivery, see [Trust ladder](trust-ladder.md#autonomy-levels).
 verification file, the sidecar file, the template of the run kind, the review skill of a review run and the version
 through `IHarness` before the run id exists. It renders the prompt, and the `PreparedRun` carries the prompt, the
 verification and the sidecars. The project instructions, the verification file and the template must
-exist, and the sidecar file is optional. The router must name the repository. A prompt over `PromptTemplate.MaxPromptBytes`, 120 000 bytes in UTF-8, throws
-`InvalidInputException` with `The rendered <kind> prompt has <n> bytes, over the limit of 120000.` The prompt is one
+exist, and the sidecar file is optional. The router must name the repository. A prompt over
+`PromptTemplate.MaxPromptBytes`, 120 000 bytes in UTF-8, does not throw. `RunPreparation` returns
+`RunPreparationResult.OversizedPrompt` with the problem
+`The rendered <kind> prompt has <n> bytes, over the limit of 120000.` The prompt is one
 argument of `claude -p`, and Linux refuses a single argument over 128 KiB. A missing file throws `InvalidInputException` with the message
 `Harness file '<path>' does not exist.` before any container starts. A verification or sidecar file that breaks a rule
 throws `InvalidInputException` with `Harness file '<path>' is invalid, <rule>.`, see

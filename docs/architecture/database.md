@@ -219,8 +219,9 @@ The values of `decision` and `recommendation` are the spellings of `decisions.pr
 method takes the last run that holds each key, so the evidence of a fix run wins over the one of the implement run. It
 returns the ids of all those runs, read with `RunEvidenceCodec.ReadRunId` through `RunId.Parse`.
 `RunEvidenceCodec.ReadVerification` and `ReadVerdict` read the two documents with the id of the run that holds each, and
-`ReadVerdict` builds the verdict with `ReviewVerdict.Create`. An id or a document that is not valid throws
-`StoredDataException` with the table `runs`, that run id as the key and the reason, for example
+`ReadVerdict` builds the verdict with `ReviewVerdict.TryCreate` and turns its problem into the reason. An id or a
+document that is not valid throws `StoredDataException` with the table `runs`, that run id as the key and the reason,
+for example
 `The runs row <run id> cannot be read, its verdict is invalid: <message>.` No code writes the key `question` at this
 commit, so it reads as `null`. A task or an attempt without runs gives empty evidence.
 

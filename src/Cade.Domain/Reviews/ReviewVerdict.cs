@@ -1,4 +1,4 @@
-using Cade.Domain.Errors;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Cade.Domain.Reviews;
 
@@ -24,44 +24,83 @@ public sealed record ReviewVerdict
     public MergeRecommendation Recommendation { get; }
     public IReadOnlyList<ReviewFinding> Findings { get; }
 
+    // For a verdict CADE builds from one it already holds, so a value that TryCreate refuses is a bug and throws
+    // ArgumentException with the problem.
     public static ReviewVerdict Create(
         ReviewApproval approval,
         IReadOnlyList<string> reasons,
         MergeRecommendation recommendation,
-        IReadOnlyList<ReviewFinding> findings)
+        IReadOnlyList<ReviewFinding> findings) =>
+        TryCreate(
+            approval: approval, reasons: reasons, recommendation: recommendation, findings: findings, verdict: out var verdict,
+            problem: out var problem)
+            ? verdict
+            : throw new ArgumentException(problem);
+
+    // The values of a reviewer's verdict are agent written, so a broken rule is a problem and not an exception.
+    public static bool TryCreate(
+        ReviewApproval approval,
+        IReadOnlyList<string> reasons,
+        MergeRecommendation recommendation,
+        IReadOnlyList<ReviewFinding> findings,
+        [NotNullWhen(true)] out ReviewVerdict? verdict,
+        [NotNullWhen(false)] out string? problem)
+    {
+        verdict = null;
+        problem = ProblemOf(approval, reasons, findings);
+        if (problem is not null)
+        {
+            return false;
+        }
+
+        verdict = new ReviewVerdict(approval, [.. reasons], recommendation, [.. findings]);
+        return true;
+    }
+
+    private static string? ProblemOf(
+        ReviewApproval approval, IReadOnlyList<string> reasons, IReadOnlyList<ReviewFinding> findings)
     {
         if (approval == ReviewApproval.RequestChanges && reasons.Count == 0)
         {
-            throw new InvalidInputException("A request for changes needs at least one reason.");
+            return "A request for changes needs at least one reason.";
         }
 
         if (reasons.Count > MaxItems || findings.Count > MaxItems)
         {
-            throw new InvalidInputException($"A verdict holds at most {MaxItems} reasons and {MaxItems} findings.");
+            return $"A verdict holds at most {MaxItems} reasons and {MaxItems} findings.";
         }
 
         foreach (var reason in reasons)
         {
-            RequireText(reason, "reason");
+            if (TextProblem(reason, "reason") is { } problem)
+            {
+                return problem;
+            }
         }
 
         foreach (var finding in findings)
         {
-            RequireText(finding.Text, "finding text");
+            if (TextProblem(finding.Text, "finding text") is { } problem)
+            {
+                return problem;
+            }
+
             if (finding.Path is { Length: 0 })
             {
-                throw new InvalidInputException("A finding path must not be empty.");
+                return "A finding path must not be empty.";
             }
         }
 
-        return new ReviewVerdict(approval, [.. reasons], recommendation, [.. findings]);
+        return null;
     }
 
-    private static void RequireText(string text, string what)
+    private static string? TextProblem(string text, string what)
     {
         if (text.Length is 0 or > MaxTextLength)
         {
-            throw new InvalidInputException($"A {what} must have 1 to {MaxTextLength} characters.");
+            return $"A {what} must have 1 to {MaxTextLength} characters.";
         }
+
+        return null;
     }
 }

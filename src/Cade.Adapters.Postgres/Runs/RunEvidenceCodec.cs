@@ -52,11 +52,15 @@ internal static class RunEvidenceCodec
     public static ReviewVerdict ReadVerdict(string run, string json)
     {
         var dto = Read<VerdictDto>(run: run, json: json, what: "verdict");
-        return Stored(run: run, what: "verdict", read: () => ReviewVerdict.Create(
-            dto.Decision,
-            [.. (dto.Reasons ?? []).Select(reason => reason ?? "")],
-            dto.Recommendation,
-            [.. (dto.Findings ?? []).Select(finding => new ReviewFinding(finding.Text ?? "", finding.Path))]));
+        return ReviewVerdict.TryCreate(
+            approval: dto.Decision,
+            reasons: [.. (dto.Reasons ?? []).Select(reason => reason ?? "")],
+            recommendation: dto.Recommendation,
+            findings: [.. (dto.Findings ?? []).Select(finding => new ReviewFinding(finding.Text ?? "", finding.Path))],
+            verdict: out var verdict,
+            problem: out var problem)
+            ? verdict
+            : throw new StoredDataException(table: Table, key: run, reason: $"its verdict is invalid: {problem.TrimEnd('.')}");
     }
 
     private static T Read<T>(string run, string json, string what)

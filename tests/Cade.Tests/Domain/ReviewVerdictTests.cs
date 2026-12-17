@@ -1,4 +1,3 @@
-using Cade.Domain.Errors;
 using Cade.Domain.Reviews;
 
 namespace Cade.Tests.Domain;
@@ -8,8 +7,9 @@ public sealed class ReviewVerdictTests
     [Fact]
     public void Request_for_changes_needs_a_reason()
     {
-        Assert.Throws<InvalidInputException>(() =>
-            ReviewVerdict.Create(ReviewApproval.RequestChanges, [], MergeRecommendation.NeedsOwner, []));
+        Assert.Equal(
+            "A request for changes needs at least one reason.",
+            Refused(ReviewApproval.RequestChanges, [], MergeRecommendation.NeedsOwner, []));
     }
 
     [Fact]
@@ -26,14 +26,18 @@ public sealed class ReviewVerdictTests
     {
         var tooLong = new string('a', ReviewVerdict.MaxTextLength + 1);
 
-        Assert.Throws<InvalidInputException>(() =>
-            ReviewVerdict.Create(ReviewApproval.Approve, [tooLong], MergeRecommendation.MergeAsIs, []));
-        Assert.Throws<InvalidInputException>(() =>
-            ReviewVerdict.Create(ReviewApproval.Approve, [], MergeRecommendation.MergeAsIs, [new ReviewFinding(tooLong, null)]));
-        Assert.Throws<InvalidInputException>(() =>
-            ReviewVerdict.Create(ReviewApproval.Approve, [""], MergeRecommendation.MergeAsIs, []));
-        Assert.Throws<InvalidInputException>(() =>
-            ReviewVerdict.Create(ReviewApproval.Approve, [], MergeRecommendation.MergeAsIs, [new ReviewFinding("x", "")]));
+        Assert.Equal(
+            "A reason must have 1 to 2000 characters.",
+            Refused(ReviewApproval.Approve, [tooLong], MergeRecommendation.MergeAsIs, []));
+        Assert.Equal(
+            "A finding text must have 1 to 2000 characters.",
+            Refused(ReviewApproval.Approve, [], MergeRecommendation.MergeAsIs, [new ReviewFinding(tooLong, null)]));
+        Assert.Equal(
+            "A reason must have 1 to 2000 characters.",
+            Refused(ReviewApproval.Approve, [""], MergeRecommendation.MergeAsIs, []));
+        Assert.Equal(
+            "A finding path must not be empty.",
+            Refused(ReviewApproval.Approve, [], MergeRecommendation.MergeAsIs, [new ReviewFinding("x", "")]));
     }
 
     [Fact]
@@ -41,8 +45,9 @@ public sealed class ReviewVerdictTests
     {
         var findings = Enumerable.Range(0, ReviewVerdict.MaxItems + 1).Select(i => new ReviewFinding($"f{i}", null)).ToList();
 
-        Assert.Throws<InvalidInputException>(() =>
-            ReviewVerdict.Create(ReviewApproval.Approve, [], MergeRecommendation.MergeAsIs, findings));
+        Assert.Equal(
+            "A verdict holds at most 50 reasons and 50 findings.",
+            Refused(ReviewApproval.Approve, [], MergeRecommendation.MergeAsIs, findings));
     }
 
     [Fact]
@@ -50,8 +55,9 @@ public sealed class ReviewVerdictTests
     {
         var reasons = Enumerable.Repeat("r", ReviewVerdict.MaxItems + 1).ToList();
 
-        Assert.Throws<InvalidInputException>(() =>
-            ReviewVerdict.Create(ReviewApproval.RequestChanges, reasons, MergeRecommendation.NeedsOwner, []));
+        Assert.Equal(
+            "A verdict holds at most 50 reasons and 50 findings.",
+            Refused(ReviewApproval.RequestChanges, reasons, MergeRecommendation.NeedsOwner, []));
     }
 
     [Fact]
@@ -65,5 +71,18 @@ public sealed class ReviewVerdictTests
 
         Assert.Equal(ReviewVerdict.MaxItems, verdict.Reasons.Count);
         Assert.Equal(ReviewVerdict.MaxItems, verdict.Findings.Count);
+    }
+
+    private static string Refused(
+        ReviewApproval approval,
+        IReadOnlyList<string> reasons,
+        MergeRecommendation recommendation,
+        IReadOnlyList<ReviewFinding> findings)
+    {
+        Assert.False(ReviewVerdict.TryCreate(
+            approval: approval, reasons: reasons, recommendation: recommendation, findings: findings, verdict: out var verdict,
+            problem: out var problem));
+        Assert.Null(verdict);
+        return problem;
     }
 }

@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
-using Cade.Domain.Errors;
 using Cade.Domain.Reviews;
 
 namespace Cade.Adapters.ClaudeCode;
@@ -19,14 +18,11 @@ internal static class VerdictReader
             return null;
         }
 
-        try
-        {
-            return ReviewVerdict.Create(decision, reasons, recommendation, findings);
-        }
-        catch (InvalidInputException)
-        {
-            return null;
-        }
+        return ReviewVerdict.TryCreate(
+            approval: decision, reasons: reasons, recommendation: recommendation, findings: findings, verdict: out var verdict,
+            problem: out _)
+            ? verdict
+            : null;
     }
 
     private static bool TryReadDecision(JsonElement output, out ReviewApproval decision)

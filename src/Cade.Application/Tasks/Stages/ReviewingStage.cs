@@ -41,14 +41,21 @@ public sealed class ReviewingStage(
             Sequence = review,
         };
 
-        RunReport report;
+        RunServiceResult ran;
         try
         {
-            report = await runs.RunAsync(request, ct);
+            ran = await runs.RunAsync(request, ct);
         }
         catch (InvalidInputException error)
         {
             return StageResult.To(TaskState.NeedsHuman, $"orchestrator error before review {review}: {error.Message}");
+        }
+
+        if (ran is not RunServiceResult.Finished { Report: var report })
+        {
+            return ran is RunServiceResult.OversizedPrompt oversized
+                ? StageResult.To(TaskState.NeedsHuman, $"orchestrator error before review {review}: {oversized.Problem}")
+                : throw new InvalidOperationException($"Unknown run service result {ran.GetType().Name}.");
         }
 
         if (FollowUpTransitions.FailureOf(report, $"review {review}") is { } failure)
@@ -95,7 +102,7 @@ public sealed class ReviewingStage(
             {
                 var before = git.ReadFile(workspace, attempt.BaseCommit, file.OldPath ?? file.Path);
                 var after = git.ReadFile(workspace, commit, file.Path);
-                summaries[file.Path] = new PackageLockSummary.Compared(locks.Compare(before, after));
+                summaries[file.Path] = locks.Compare(before, after);
             }
             catch (InvalidInputException error)
             {

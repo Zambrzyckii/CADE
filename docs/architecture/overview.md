@@ -121,7 +121,10 @@ of the code.
 2. `RunPreparation.PrepareAsync` loads the secrets file, loads `harness/projects/<project>/CLAUDE.md`,
    `verifiers.json` and `sidecars.json` of the same folder, the prompt template of the run kind and, for a review, `review-skill.md`, renders the prompt, reads the harness version, reads the commit author through `ICommitAuthorSource` and
    asks the sandbox runtime for the image id. A failure here throws and leaves no run id, no run directory and no
-   record, so a missing git identity fails before a container starts. It returns a `PreparedRun`, which holds the author, the verification files and the sidecars.
+   record, so a missing git identity fails before a container starts. A prompt over the byte limit stops right after the
+   render with the same result but without an exception, as `RunPreparationResult.OversizedPrompt`, which `RunService`
+   passes on as `RunServiceResult.OversizedPrompt`. Otherwise it returns `RunPreparationResult.Prepared` with a
+   `PreparedRun`, which holds the author, the verification files and the sidecars.
 3. `RunService` creates the `Run` with `Run.Start`, which builds the run id from the task id and the time of its
    `TimeProvider`. It opens a log scope with the run id and the task id.
 4. `RunPipeline` picks the `RunStepList` of the run kind, checks the cancellation token before each step, runs the steps in
@@ -308,7 +311,7 @@ the real `RunService`, the real Local adapters and a `ScriptedSandboxRuntime`, s
 | `Invalid_secrets_fail_before_any_container_starts` | a secrets file without `CADE_GITHUB_TOKEN` throws, no container starts and `<DataRoot>/runs` stays empty |
 | `Missing_project_harness_fails_before_any_container_starts` | a repository whose project has no `CLAUDE.md` throws with the same result |
 | `Fix_request_renders_the_fix_template`, `Review_request_renders_the_review_template_with_the_review_skill` | `RunPreparation` renders the template of the run kind with the input of the request |
-| `Broken_template_fails_before_the_run_exists`, `Prompt_over_the_argument_limit_fails_before_the_run_exists` | an unknown placeholder or a prompt over 120 000 bytes throws `InvalidInputException`, no container starts and `<DataRoot>/runs` stays empty |
+| `Broken_template_fails_before_the_run_exists`, `Prompt_over_the_argument_limit_fails_before_the_run_exists` | an unknown placeholder throws `InvalidInputException` and a prompt over 120 000 bytes gives `RunPreparationResult.OversizedPrompt`, no container starts and `<DataRoot>/runs` stays empty |
 | `Fix_request_without_fix_input_is_a_bug`, `Review_request_without_review_input_is_a_bug` | a fix or review request without its input throws `InvalidOperationException` |
 | `A_run_whose_agent_edits_the_readme_commits_it_and_keeps_its_git_directory` | the outcome is `Committed`, no draft goes out, the remote has no agent branch, the git directory of the run holds `agent/<id>` with one commit over the base commit by the given author, the saved record reads back equal to `record.json` at the returned path, the transcript has 5 lines and the workspace is gone |
 | `A_run_starts_its_sandbox_on_its_own_network_and_removes_it` | the started spec has the run network of the run and the role `Agent`, and the events are `create-network`, `start`, `remove` and `remove-network` in that order |

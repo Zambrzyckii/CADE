@@ -168,11 +168,10 @@ public sealed class RunPreparationTests
     {
         await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
 
-        var error = await Assert.ThrowsAsync<InvalidInputException>(
-            () => Prepare(scenario, FixRequest(new string('x', 130_000), null)));
+        var oversized = await Oversized(scenario, FixRequest(new string('x', 130_000), null));
 
-        Assert.StartsWith("The rendered fix prompt has ", error.Message, StringComparison.Ordinal);
-        Assert.EndsWith(" bytes, over the limit of 120000.", error.Message, StringComparison.Ordinal);
+        Assert.StartsWith("The rendered fix prompt has ", oversized.Problem, StringComparison.Ordinal);
+        Assert.EndsWith(" bytes, over the limit of 120000.", oversized.Problem, StringComparison.Ordinal);
         Assert.Equal(0, _runtime.StartCalls);
         Assert.True(scenario.RunsIsEmpty);
     }
@@ -182,10 +181,9 @@ public sealed class RunPreparationTests
     {
         await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
 
-        var error = await Assert.ThrowsAsync<InvalidInputException>(
-            () => Prepare(scenario, FixRequest(new string('\u0142', 70_000), null)));
+        var oversized = await Oversized(scenario, FixRequest(new string('\u0142', 70_000), null));
 
-        Assert.Contains("bytes, over the limit of 120000.", error.Message, StringComparison.Ordinal);
+        Assert.Contains("bytes, over the limit of 120000.", oversized.Problem, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -261,6 +259,12 @@ public sealed class RunPreparationTests
     private static RunRequest FixRequest(string failure, string? handoff) =>
         Request(RunKind.Fix) with { Fix = new FixInput(SampleRun.Workspace(), Commit(), failure, handoff) };
 
-    private static Task<PreparedRun> Prepare(RunScenario scenario, RunRequest request) =>
+    private static async Task<PreparedRun> Prepare(RunScenario scenario, RunRequest request) =>
+        Assert.IsType<RunPreparationResult.Prepared>(await PrepareAsync(scenario, request)).Run;
+
+    private static async Task<RunPreparationResult.OversizedPrompt> Oversized(RunScenario scenario, RunRequest request) =>
+        Assert.IsType<RunPreparationResult.OversizedPrompt>(await PrepareAsync(scenario, request));
+
+    private static Task<RunPreparationResult> PrepareAsync(RunScenario scenario, RunRequest request) =>
         scenario.Services.GetRequiredService<RunPreparation>().PrepareAsync(request, TestContext.Current.CancellationToken);
 }

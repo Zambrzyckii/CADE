@@ -107,7 +107,9 @@ same method writes the row `| Runtime | <runtime> |` after the row of the image.
 `RunningStage` lets an exception from the preparation of the run, such as a missing harness file for the repository,
 reach the pipeline. The run does not exist then and no agent started, so the pipeline requeues the task with the
 redacted reason `orchestrator error before the agent: <message>` and a delay of 60 seconds, like any other stage error
-that is no `EnvironmentException`, see [The error handler](#the-error-handler).
+that is no `EnvironmentException`, see [The error handler](#the-error-handler). A prompt over the byte limit is no
+exception. `RunService` returns `RunServiceResult.OversizedPrompt`, and `RunningStage` returns the same requeue with the
+problem as the message. The pipeline therefore logs no `Attempt of task <id> failed in state Running` warning for it.
 
 ### Run step lists
 
@@ -147,10 +149,11 @@ only after `RunService` returned for the run that wrote it, see [Harness](harnes
 `FollowUpTransitions.FailureOf(report, label)` wins in the reviewing and fixing stages. The label is `review <n>` or `fix round <n>`.
 A run that did not commit, or a review run with no verdict, therefore ends the attempt in `needs_human` or requeues it
 after a cancel, and spends no further fix round. An `InvalidInputException` from the preparation of the run, for example a
-prompt over the byte limit, gives `needs_human` with `orchestrator error before review <n>: <message>` or
-`orchestrator error before fix round <n>: <message>`. Any other exception ends the attempt in the pipeline handler. When
-it is no `EnvironmentException`, that is `needs_human` with `orchestrator error: <message>` because the agent has
-started, see [The error handler](#the-error-handler).
+missing harness file, gives `needs_human` with `orchestrator error before review <n>: <message>` or
+`orchestrator error before fix round <n>: <message>`. A prompt over the byte limit comes back as
+`RunServiceResult.OversizedPrompt` and gives the same reason with its problem as the message. Any other exception ends
+the attempt in the pipeline handler. When it is no `EnvironmentException`, that is `needs_human` with
+`orchestrator error: <message>` because the agent has started, see [The error handler](#the-error-handler).
 
 #### Fix policy
 
@@ -438,9 +441,9 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | The message of an exception or the reason of a stage result holds a secret value | `TaskPipeline` replaces every secret of `ISecretStore.Read` with `***` before it writes the reason or logs it. A reason of the reviewing or fixing stages can hold text that the agent influenced, such as the first reason of the reviewer. `ReviewingStage` redacts the whole verdict first, because `FixPolicy` cuts a reason to 200 characters and a cut can leave a prefix of a secret that no later redaction finds |
 | The secrets cannot be loaded to redact a message | the reason of an exception holds only its type name, and the reason of a stage result is replaced by `reason redacted because the secrets could not be loaded`, so no unredacted text reaches the database. `ReviewingStage` replaces every reason, finding text and finding path of the verdict the same way, and `VerifyingStage` replaces every summary, detail and fired entry of the report. The reason `attempt cancelled` of a stop is a constant and is written as it is |
 | `RunFinalizer` cannot save the run record | the report has no record location and the task goes to `needs_human` with `could not save the run record: <message>`. The git directory is released, and no action is written |
-| The preparation of the implement run throws, for example `InvalidInputException` for a missing harness file | the task is requeued after 60 seconds with the redacted message, and no sandbox starts and no run directory exists |
+| The preparation of the implement run throws, for example `InvalidInputException` for a missing harness file, or its prompt is over the byte limit | the task is requeued after 60 seconds with the redacted message, and no sandbox starts and no run directory exists |
 | The review diff has to be cut at `ReviewDiff.MaxBytes` | `ReviewingStage` starts no review run and counts no review. The task goes to `needs_human` with `the review diff is over 60000 bytes, CADE did not ask the reviewer`, with no action and no decision |
-| The preparation of a fix run or a review run throws `InvalidInputException` | `FixingStage` and `ReviewingStage` end the attempt in `needs_human` with `orchestrator error before fix round <n>: <message>` or `orchestrator error before review <n>: <message>`, because the agent has started |
+| The preparation of a fix run or a review run throws `InvalidInputException`, or its prompt is over the byte limit | `FixingStage` and `ReviewingStage` end the attempt in `needs_human` with `orchestrator error before fix round <n>: <message>` or `orchestrator error before review <n>: <message>`, because the agent has started |
 | The sandbox image is not built | `ResolveImageAsync` throws `UnavailableException` in the preparation of the run, and the pipeline handler ends the attempt in `needs_human` with its message at once, for an implement, a fix and a review run |
 | The agent writes a question that holds a secret | `needs_human` with `the agent's question was refused, it held a secret (<label>)`. No comment, no label and no stored question |
 | The agent writes a question that holds the CADE marker | `needs_human` with `the agent's question was refused, it contains a CADE marker`. No comment, no label and no stored question |
@@ -537,6 +540,9 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Error_before_the_agent_at_the_limit_goes_to_needs_human` | with `max_attempt` 1 the reason ends with `, no attempts left` |
 | `Missing_project_harness_requeues_before_any_sandbox` | an unknown project requeues the task, no sandbox starts and no run directory exists |
 | `Preparation_error_is_redacted_before_it_is_stored` | a preparation error whose message holds the GitHub token requeues the task with `***` in the reason |
+| `Implement_with_an_oversized_prompt_requeues_with_a_delay` | an implement prompt over 120 000 bytes requeues the task with `orchestrator error before the agent: The rendered implement prompt has <n> bytes, over the limit of 120000.`, `available_at` more than 55 seconds ahead, no sandbox and no run directory |
+| `Review_with_an_oversized_prompt_needs_a_human` | a review prompt over 120 000 bytes gives `needs_human` with `orchestrator error before review 1: The rendered review prompt has <n> bytes, over the limit of 120000.`, no review run row and no action |
+| `Fix_with_an_oversized_prompt_needs_a_human` | a failing check and a fix prompt over 120 000 bytes give `needs_human` with `orchestrator error before fix round 1: The rendered fix prompt has <n> bytes, over the limit of 120000.`, no fix run row and no action |
 | `Stop_after_the_run_settled_still_writes_the_outcome` | a stop that arrives after the run finished with a failed agent still ends the task in `needs_human` with the agent failure, not in `queued` |
 | `Record_save_failure_after_the_agent_ends_in_needs_human` | a failing record store gives `could not save the run record: disk full`, the pipeline releases the git directory and no action exists |
 | `Step_error_after_the_agent_goes_to_needs_human_without_the_token_and_releases_the_git_directory` | the GitHub token in the message of a failing stage is `***` in the reason, and the git directory is released |

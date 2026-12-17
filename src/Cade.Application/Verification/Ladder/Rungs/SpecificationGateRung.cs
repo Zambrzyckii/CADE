@@ -1,6 +1,5 @@
 using System.Globalization;
 using Cade.Application.Verification.Changes;
-using Cade.Domain.Errors;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Verification.Ladder.Rungs;
@@ -26,14 +25,9 @@ public sealed class SpecificationGateRung : ILadderRung
             return Fail($"the pending scenarios file is invalid: {rules.PendingFile} is not a regular file at the head commit");
         }
 
-        IReadOnlyList<PendingScenario> head;
-        try
+        if (!PendingScenarios.TryParse(evidence.PendingAtHead, rules.PendingFile, out var head, out var problem))
         {
-            head = PendingScenarios.Parse(evidence.PendingAtHead, rules.PendingFile);
-        }
-        catch (InvalidInputException error)
-        {
-            return Fail("the pending scenarios file is invalid: " + error.Message);
+            return Fail("the pending scenarios file is invalid: " + problem);
         }
 
         return evidence.Spec.Kind switch

@@ -318,9 +318,10 @@ of its spec, which turns the scenarios on. A feature that could edit a scenario 
 verification pass by weakening the test, so the gate forbids it.
 
 The gate reads two texts of the evidence, `PendingAtBase` and `PendingAtHead`, which are the pending file at the
-attempt's base commit and at its head commit. Both are parsed with `PendingScenarios.Parse`, see the next section, and
-compared as sets of `(task, scenario)` entries. A missing file is an empty set. In the table, S is the `scenarios`
-patterns, D is the `driver` patterns and P is the `pendingFile` path of `specification`. A changed path is the path of a
+attempt's base commit and at its head commit. The base text is parsed with `PendingScenarios.Parse` and the head text with
+`PendingScenarios.TryParse`, see the next section, and both are compared as sets of `(task, scenario)` entries. A missing
+file is an empty set. In the table, S is the `scenarios` patterns, D is the `driver` patterns and P is the `pendingFile`
+path of `specification`. A changed path is the path of a
 change and, for a renamed file, its old path as well. A feature therefore cannot move a scenario out of S to hide it. P is
 compared as a literal path and never as a pattern.
 
@@ -347,8 +348,8 @@ its folders as its path, the gate fails with `the pending scenarios file is inva
 commit`. This rule applies to every task kind and comes before the table. A deleted pending file is fine and reads as an
 empty set.
 
-If the head file does not parse, the gate fails with `the pending scenarios file is invalid: ` and the message of the
-parser.
+The head file is agent written, so a head file that does not parse is no usable output and not an exception. `TryParse`
+returns its problem, and the gate fails with `the pending scenarios file is invalid: ` and that problem.
 
 ### Pending scenarios file
 
@@ -363,6 +364,8 @@ add-document-approval Bob_rejects_a_document_without_a_comment
 
 `PendingScenarios.Parse(text, source)` in `src/Cade.Application/Verification/Ladder/PendingScenarios.cs` returns a list of
 `PendingScenario` entries with a `TaskId` and a scenario name. A `null` text is a missing file and has no entries.
+`PendingScenarios.TryParse(text, source, out scenarios, out problem)` applies the same rules and returns `false` with the
+message as `problem` instead of throwing it.
 
 | Rule | Detail |
 |---|---|
@@ -372,9 +375,10 @@ add-document-approval Bob_rejects_a_document_without_a_comment
 | Scenario name | 1 to 200 characters, `PendingScenarios.MaxScenarioLength`, from ASCII letters, digits, `_` and `.` |
 | Unique scenario | A scenario name appears once in the file, whichever task it names |
 
-A broken line throws `InvalidInputException` with `<source> line <n> is invalid, <rule>.`. The number starts at 1 and
-counts comment lines. The message never repeats the line, because an agent wrote it. A repeated name throws
-`<source> lists scenario '<name>' twice.`
+A broken line gives `<source> line <n> is invalid, <rule>.`, which `Parse` throws as `InvalidInputException` for the base
+file and `TryParse` returns as its problem for the head file. The number starts at 1 and counts comment lines. The message
+never repeats the line, because an agent wrote it. A repeated name gives `<source> lists scenario '<name>' twice.` in the
+same way.
 
 ### What a project's scenario driver must do
 
@@ -505,9 +509,11 @@ file with no packages. It passes both texts to `IPackageLockReader.Compare`. The
 | Bounds | At most 16 000 000 characters of text, a JSON depth of 64, and 300 characters for a name or a version |
 | Refused text | The text is not JSON, is not an object, has no `lockfileVersion` of 2 or 3 or no `packages` object, has an entry or a `version`, `resolved` or `integrity` of the wrong type, or has a name or a version that is empty or holds a space, a control character or an invalid character |
 
-A refused text, or a binary lock file, gives an `InvalidInputException` with a one-line reason. `ReviewingStage` turns it
-into the `could not be read` line and the review goes on. The lock file text is agent written and reaches the reviewer
-model only, so the refusals keep a forged name or version from adding lines to the summary. A missing commit or a head run
+A refused text is no usable output, so the reader returns `PackageLockSummary.Unreadable` with a one-line reason and throws
+nothing. A binary lock file makes `ReadFile` throw `InvalidInputException`, which `ReviewingStage` catches and turns into
+`Unreadable` with the message on one line. Either case becomes the `could not be read` line and the review goes on. The
+lock file text is agent written and reaches the reviewer model only, so the refusals keep a forged name or version
+from adding lines to the summary. A missing commit or a head run
 without a workspace is not a fault of the text and ends the attempt in `needs_human` like any other orchestrator error.
 
 `WholeLines` is internal to `Cade.Application`.
@@ -548,15 +554,15 @@ because the agent has started by then, see [Task pipeline](task-pipeline.md#stag
 |---|---|
 | `PathGlobTests` | The matching rules and the rejected patterns |
 | `ReviewDiffTests` | The patches in path order, the left out files that are named and not shown, a renamed file that is left out only when both its paths match, a migration that is shown in full while its generated companions stay out, the package lock blocks before the patches, with source changes first and outside the 200 line cap, its header-only block, its `could not be read` line, a `Compared` and an `Unreadable` summary side by side and the `Cut` flag at, below and above the byte limit, the lock files that `PackageLocksOf` selects, empty rules that keep the old output, and the cut at the byte limit with multi-byte lines |
-| `NpmPackageLockReaderTests` | Added, removed, version changed and source changed packages, nested and scoped names, a decoy key that cannot hide a swapped source, the skipped root and workspace folder keys, a workspace dependency, a missing side, lockfile version 2, and every refused text with its one-line reason |
+| `NpmPackageLockReaderTests` | Added, removed, version changed and source changed packages, nested and scoped names, a decoy key that cannot hide a swapped source, the skipped root and workspace folder keys, a workspace dependency, a missing side, lockfile version 2, and every refused text as `PackageLockSummary.Unreadable` with its one-line reason and no exception, the problem of the before side first |
 | `ProjectFilesTests` | Reading both files, and every rule above through `GitHarness`, including an unknown key and a `null` entry in lists of both files, and the optional `review` object with its lists, its invalid patterns and its `null` entries |
 | `SharedValuesTests` | The Claushh files are valid, with its three `review` lists, its sidecar uses the shared Postgres image and a sidecar variable cannot take the name of an environment variable that `ClaudeCodeCli` sets, the token excluded |
 | `CadeCheckTests` | `cade-check` in a real container, see [Harness](harness.md#cade-check) |
 | `VerifierRunnerTests` | The container of each check, its name, network, role, command and workspace, the environment of a verifier container, a sidecar variable that takes the name `CADE_PROJECT`, the status, exit code and output of each result, the cut of a long output to whole lines within 64 KiB, the cleanup after a failed start and the run directory. They use `ScriptedSandboxRuntime` and need no Docker |
 | `VerifierRunnerDockerTests` | A check that sees the committed file and not the uncommitted one, no container or network left behind, and a check that reaches the sidecar. They carry the Docker trait |
 | `ChecksRungTests`, `IntegrityRungTests`, `SizeLimitRungTests` and `ArchitectureRungTests` | The results of each rung, every integrity rule, the limits with ignored, binary and renamed files, a migration that the reviewer sees in full and that still does not count, the skipped architecture rung, and the size and integrity of a continuation that count only the agent's own changes. They build `LadderEvidence` through `LadderSamples` and need no Docker |
-| `PendingScenariosTests` | The lines that are read, the ignored lines, a missing file, each malformed line with its line number, the 200 character limit and a repeated scenario |
-| `SpecificationGateRungTests` | The skipped gate, a broken base file that throws, an invalid pending file, a pending file or a folder of it replaced by a link, then every rule of each task kind, among them a feature that changes a scenario, keeps a line of its spec or removes a line of another task, a spec that adds a line for another task, and a fix that edits an existing scenario line. They need no Docker |
+| `PendingScenariosTests` | The lines that are read, the ignored lines, a missing file, each malformed line with its line number, the 200 character limit and a repeated scenario, all through `Parse`, which throws the problem of `TryParse` as `InvalidInputException` |
+| `SpecificationGateRungTests` | The skipped gate, a broken base file that throws, an invalid pending file and a repeated scenario at the head, which `TryParse` refuses so the gate fails without an exception, a pending file or a folder of it replaced by a link, then every rule of each task kind, among them a feature that changes a scenario, keeps a line of its spec or removes a line of another task, a spec that adds a line for another task, and a fix that edits an existing scenario line. They need no Docker |
 | `FixPolicyTests`, `FixBriefsTests` and `LadderNotesTests` | The rows of the fix policy, the brief of a report and of a verdict with its cut at 24 KiB, the two largest prompts below the argument limit, and the notes of the pull request body |
 | `TaskPipelineTests` | The stages end to end on `ScriptedSandboxRuntime`, from a passing ladder to a third failure, a size failure, recorded integrity rules, a missing verdict and a verifier infrastructure error, see [Task pipeline](task-pipeline.md#tests) |
 | `VerificationLadderTests` | The registration order, that every rung runs after a failure, the failures of a report, and the rungs that `AddCadeApplication` registers |

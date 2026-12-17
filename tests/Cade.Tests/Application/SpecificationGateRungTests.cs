@@ -83,6 +83,16 @@ public sealed class SpecificationGateRungTests
     }
 
     [Fact]
+    public void Repeated_scenario_at_the_head_fails_the_gate_without_a_throw()
+    {
+        var head = Lines($"{Spec} Same_name", $"{Spec} Same_name");
+
+        var result = Evaluate(Task(Spec, TaskKind.Spec), null, head, null, Scenarios(), PendingFile());
+
+        AssertFailed(result, $"the pending scenarios file is invalid: {Pending} lists scenario 'Same_name' twice.");
+    }
+
+    [Fact]
     public void Broken_base_file_throws_even_when_the_head_is_the_same()
     {
         var broken = Lines("t1  broken");

@@ -23,7 +23,8 @@ feature. It also holds the queue records and `LeaseLostException` in `Queue/`, `
 `OwnerCommandKindNames` in `Intake/`, the agent runner, the sandbox
 session and spec, the delivery types with the secret scan policy and the pull request body, and the prompt template. It
 also holds the run flow, which is `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`,
-the types they pass around (`RunRequest`, `PreparedRun`, `RunContext`, `RunReport` and `StepResult`), the six steps
+the types they pass around (`RunRequest`, `PreparedRun`, `RunPreparationResult`, `RunServiceResult`, `RunContext`,
+`RunReport` and `StepResult`), the six steps
 that implement `IRunStep` and `RunStepList`, which names the steps of one `RunKind`. The step order is written in one
 place, the list in `AddCadeApplication`, and a new step is one class and one line there. The task pipeline is in
 `Tasks/`. It holds `TaskPipeline`, `ITaskStage` with the running, verifying, reviewing and fixing stages and the pass-through stage of the gate in `Tasks/Stages/`, `Attempt`, `FixPolicy`, `FixBriefs`, `LadderNotes` and

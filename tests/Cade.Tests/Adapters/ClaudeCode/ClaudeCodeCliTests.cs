@@ -208,6 +208,18 @@ public sealed class ClaudeCodeCliTests
     }
 
     [Fact]
+    public void Verdict_that_breaks_a_domain_rule_reads_as_no_verdict()
+    {
+        const string line =
+            """{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"s-1","structured_output":"""
+            + """{"decision":"request_changes","reasons":[],"recommendation":"needs_owner","findings":[]}}""";
+
+        var events = Cli.ParseLine(line);
+
+        Assert.IsType<SessionFinished>(Assert.Single(events));
+    }
+
+    [Fact]
     public void Structured_output_tool_call_is_only_a_tool_call()
     {
         const string line =

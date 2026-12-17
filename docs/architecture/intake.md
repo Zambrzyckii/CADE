@@ -230,7 +230,7 @@ appends its own marker after that check. The evidence comes from the database, s
 no GitHub request.
 
 `RunEvidenceCodec` reads the stored documents back through the same constructors that built them. A verdict goes through
-`ReviewVerdict.Create`, so a document that was edited by hand to request changes without a reason is refused with
+`ReviewVerdict.TryCreate`, so a document that was edited by hand to request changes without a reason is refused with
 `StoredDataException`, and so is a document that is not JSON, holds an unknown status or names a verifier run that is no
 run id. `ReadEvidenceAsync` catches exactly that exception, logs it as a failure of the issue and falls back to the state
 reason alone, see [Failure modes](#failure-modes).

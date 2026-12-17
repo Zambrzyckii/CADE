@@ -6,9 +6,16 @@ namespace Cade.Application.Runs;
 public sealed class RunService(
     RunPreparation preparation, RunPipeline pipeline, RunFinalizer finalizer, TimeProvider clock, ILogger<RunService> logger)
 {
-    public async Task<RunReport> RunAsync(RunRequest request, CancellationToken ct)
+    public async Task<RunServiceResult> RunAsync(RunRequest request, CancellationToken ct)
     {
-        var prepared = await preparation.PrepareAsync(request, ct);
+        var preparing = await preparation.PrepareAsync(request, ct);
+        if (preparing is not RunPreparationResult.Prepared { Run: var prepared })
+        {
+            return preparing is RunPreparationResult.OversizedPrompt oversized
+                ? new RunServiceResult.OversizedPrompt(oversized.Problem)
+                : throw new InvalidOperationException($"Unknown run preparation result {preparing.GetType().Name}.");
+        }
+
         var started = clock.GetTimestamp();
         var run = Run.Start(request.Kind, request.Spec, request.Repository, request.BaseBranch, clock.GetUtcNow(), request.Sequence);
         var context = new RunContext(run, prepared, request);
@@ -28,6 +35,6 @@ public sealed class RunService(
             run.Finish(RunOutcome.OrchestratorError, exception.Message);
         }
 
-        return await finalizer.FinishAsync(context, clock.GetElapsedTime(started));
+        return new RunServiceResult.Finished(await finalizer.FinishAsync(context, clock.GetElapsedTime(started)));
     }
 }

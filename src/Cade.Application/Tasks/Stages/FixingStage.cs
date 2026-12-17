@@ -27,14 +27,21 @@ public sealed class FixingStage(RunService runs, IHandoffStore handoffs, IWorksp
             Sequence = attempt.Continues is null ? round : round + 1,
         };
 
-        RunReport report;
+        RunServiceResult ran;
         try
         {
-            report = await runs.RunAsync(request, ct);
+            ran = await runs.RunAsync(request, ct);
         }
         catch (InvalidInputException error)
         {
             return StageResult.To(TaskState.NeedsHuman, $"orchestrator error before fix round {round}: {error.Message}");
+        }
+
+        if (ran is not RunServiceResult.Finished { Report: var report })
+        {
+            return ran is RunServiceResult.OversizedPrompt oversized
+                ? StageResult.To(TaskState.NeedsHuman, $"orchestrator error before fix round {round}: {oversized.Problem}")
+                : throw new InvalidOperationException($"Unknown run service result {ran.GetType().Name}.");
         }
 
         if (FollowUpTransitions.FailureOf(report, $"fix round {round}") is { } failure)

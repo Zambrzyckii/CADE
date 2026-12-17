@@ -267,7 +267,10 @@ internal sealed class RunScenario : IAsyncDisposable
         var provider = Services;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _runCancellation = cancellation;
-        var report = await provider.GetRequiredService<RunService>().RunAsync(request, cancellation.Token);
+        var ran = await provider.GetRequiredService<RunService>().RunAsync(request, cancellation.Token);
+        var report = ran is RunServiceResult.Finished finished
+            ? finished.Report
+            : throw new InvalidOperationException("The prompt was over the limit, so no run started.");
 
         var record = JsonSerializer.Deserialize<RunRecordDocument>(
             File.ReadAllText(report.RecordLocation ?? throw new InvalidOperationException("The run record was not saved.")),

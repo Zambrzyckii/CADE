@@ -1,7 +1,6 @@
 using System.Globalization;
 using Cade.Adapters.Local.PackageLocks;
 using Cade.Application.Verification.Changes;
-using Cade.Domain.Errors;
 
 namespace Cade.Tests.Adapters.Local;
 
@@ -37,6 +36,12 @@ public sealed class NpmPackageLockReaderTests
         return $"\"{key}\": {{ {string.Join(", ", members)} }}";
     }
 
+    private IReadOnlyList<PackageLockChange> Compare(string? before, string? after) =>
+        Assert.IsType<PackageLockSummary.Compared>(_reader.Compare(before, after)).Changes;
+
+    private string Problem(string? before, string? after) =>
+        Assert.IsType<PackageLockSummary.Unreadable>(_reader.Compare(before, after)).Problem;
+
     [Fact]
     public void Added_removed_version_and_source_changes_are_found()
     {
@@ -53,7 +58,7 @@ public sealed class NpmPackageLockReaderTests
             Package("node_modules/swapped", "3.0.0", "https://r/swapped.tgz", "sha512-new"),
             Package("node_modules/moved", "4.0.0", "https://evil/moved.tgz", "sha512-m"));
 
-        var changes = _reader.Compare(before, after);
+        var changes = Compare(before, after);
 
         Assert.Equivalent(
             new PackageLockChange[]
@@ -82,7 +87,7 @@ public sealed class NpmPackageLockReaderTests
             Package("node_modules/dep", "3.0.0"),
             Package("node_modules/@scope/pkg", "1.0.1"));
 
-        var changes = _reader.Compare(before, after);
+        var changes = Compare(before, after);
 
         Assert.Contains(new PackageLockChange("a/node_modules/dep", PackageLockChangeKind.VersionChanged, "1.0.0", "2.0.0"), changes);
         Assert.Contains(new PackageLockChange("dep", PackageLockChangeKind.Added, null, "3.0.0"), changes);
@@ -101,7 +106,7 @@ public sealed class NpmPackageLockReaderTests
               "node_modules/real": { "version": "1.0.0" } } }
             """;
 
-        var changes = _reader.Compare(before, after);
+        var changes = Compare(before, after);
 
         Assert.Equal([new PackageLockChange("real", PackageLockChangeKind.Added, null, "1.0.0")], changes);
     }
@@ -112,7 +117,7 @@ public sealed class NpmPackageLockReaderTests
         var before = Lock(Package("packages/web/node_modules/dep", "1.0.0", "https://r/dep.tgz", "sha512-a"));
         var after = Lock(Package("packages/web/node_modules/dep", "1.0.0", "https://evil/dep.tgz", "sha512-a"));
 
-        var change = Assert.Single(_reader.Compare(before, after));
+        var change = Assert.Single(Compare(before, after));
 
         Assert.Equal(new PackageLockChange("packages/web/node_modules/dep", PackageLockChangeKind.SourceChanged, "1.0.0", "1.0.0"), change);
     }
@@ -122,14 +127,14 @@ public sealed class NpmPackageLockReaderTests
     {
         var text = Lock(Package("node_modules/a", "1.0.0"), Package("node_modules/b", "2.0.0"));
 
-        var added = _reader.Compare(null, text);
-        var removed = _reader.Compare(text, null);
+        var added = Compare(null, text);
+        var removed = Compare(text, null);
 
         Assert.All(added, change => Assert.Equal(PackageLockChangeKind.Added, change.Kind));
         Assert.All(removed, change => Assert.Equal(PackageLockChangeKind.Removed, change.Kind));
         Assert.Equal(2, added.Count);
         Assert.Equal(2, removed.Count);
-        Assert.Empty(_reader.Compare(null, null));
+        Assert.Empty(Compare(null, null));
     }
 
     [Fact]
@@ -138,7 +143,7 @@ public sealed class NpmPackageLockReaderTests
         var before = Lock("\"node_modules/linked\": { \"resolved\": \"packages/linked\", \"link\": true }");
         var after = Lock("\"node_modules/linked\": { \"resolved\": \"packages/other\", \"link\": true }");
 
-        var change = Assert.Single(_reader.Compare(before, after));
+        var change = Assert.Single(Compare(before, after));
 
         Assert.Equal(new PackageLockChange("linked", PackageLockChangeKind.SourceChanged, null, null), change);
     }
@@ -148,7 +153,7 @@ public sealed class NpmPackageLockReaderTests
     {
         var after = Lock(2, Package("node_modules/a", "1.0.0"));
 
-        Assert.Equal([new PackageLockChange("a", PackageLockChangeKind.Added, null, "1.0.0")], _reader.Compare(null, after));
+        Assert.Equal([new PackageLockChange("a", PackageLockChangeKind.Added, null, "1.0.0")], Compare(null, after));
     }
 
     [Fact]
@@ -156,7 +161,7 @@ public sealed class NpmPackageLockReaderTests
     {
         var text = Lock(Package("node_modules/a", "1.0.0"), Package("node_modules/a", "2.0.0"));
 
-        var change = Assert.Single(_reader.Compare(null, text));
+        var change = Assert.Single(Compare(null, text));
 
         Assert.Equal("a", change.Name);
         Assert.Equal("2.0.0", change.NewVersion);
@@ -170,7 +175,7 @@ public sealed class NpmPackageLockReaderTests
             Package("node_modules/x/node_modules/dep", "1.0.0", "https://r/dep.tgz", "sha512-evil"),
             Package("x/node_modules/dep", "1.0.0", "https://r/dep.tgz", "sha512-good"));
 
-        var changes = _reader.Compare(before, after);
+        var changes = Compare(before, after);
 
         Assert.Contains(new PackageLockChange("node_modules/x/node_modules/dep", PackageLockChangeKind.SourceChanged, "1.0.0", "1.0.0"), changes);
         Assert.Contains(new PackageLockChange("x/node_modules/dep", PackageLockChangeKind.Added, null, "1.0.0"), changes);
@@ -183,7 +188,7 @@ public sealed class NpmPackageLockReaderTests
         var before = Lock(Package("node_modules/a/node_modules/dep", "1.0.0"));
         var after = Lock(Package("a/node_modules/dep", "1.0.0"));
 
-        var changes = _reader.Compare(before, after);
+        var changes = Compare(before, after);
 
         Assert.Contains(new PackageLockChange("node_modules/a/node_modules/dep", PackageLockChangeKind.Removed, "1.0.0", null), changes);
         Assert.Contains(new PackageLockChange("a/node_modules/dep", PackageLockChangeKind.Added, null, "1.0.0"), changes);
@@ -195,7 +200,7 @@ public sealed class NpmPackageLockReaderTests
     {
         var after = Lock(Package("node_modules/x/node_modules/dep", "1.0.0"));
 
-        var change = Assert.Single(_reader.Compare(null, after));
+        var change = Assert.Single(Compare(null, after));
 
         Assert.Equal("x/node_modules/dep", change.Name);
     }
@@ -228,21 +233,34 @@ public sealed class NpmPackageLockReaderTests
     [InlineData("""{ "lockfileVersion": 3, "packages": { "node_modules/a": { "version": "1.0.0\u202e" } } }""")]
     public void Odd_characters_in_a_name_or_version_are_refused_without_a_crash(string text)
     {
-        var error = Assert.Throws<InvalidInputException>(() => _reader.Compare(null, text));
+        var problem = Problem(null, text);
 
-        Assert.DoesNotContain('\n', error.Message);
+        Assert.DoesNotContain('\n', problem);
     }
 
     [Theory]
     [MemberData(nameof(Unreadable))]
     public void Unreadable_lock_is_refused_with_a_one_line_reason(string text, string reason)
     {
-        var after = Assert.Throws<InvalidInputException>(() => _reader.Compare(null, text));
-        var before = Assert.Throws<InvalidInputException>(() => _reader.Compare(text, null));
+        var after = Problem(null, text);
+        var before = Problem(text, null);
 
-        Assert.Equal(reason, after.Message);
-        Assert.Equal(reason, before.Message);
-        Assert.DoesNotContain('\n', after.Message);
+        Assert.Equal(reason, after);
+        Assert.Equal(reason, before);
+        Assert.DoesNotContain('\n', after);
+    }
+
+    [Fact]
+    public void Unreadable_package_lock_is_a_case_not_a_throw()
+    {
+        var readable = Lock(Package("node_modules/a", "1.0.0"));
+
+        var summary = _reader.Compare(readable, "not json");
+
+        Assert.Equal(new PackageLockSummary.Unreadable("it is not valid JSON"), summary);
+        Assert.Equal(
+            new PackageLockSummary.Unreadable("it is not an npm lock file, the document is not an object"),
+            _reader.Compare("[]", "not json"));
     }
 
     [Fact]
@@ -250,9 +268,9 @@ public sealed class NpmPackageLockReaderTests
     {
         var text = new string('[', 5000) + new string(']', 5000);
 
-        var error = Assert.Throws<InvalidInputException>(() => _reader.Compare(null, text));
+        var problem = Problem(null, text);
 
-        Assert.Equal("it is not valid JSON", error.Message);
+        Assert.Equal("it is not valid JSON", problem);
     }
 
     [Fact]
@@ -260,9 +278,9 @@ public sealed class NpmPackageLockReaderTests
     {
         var text = Lock(Package("node_modules/" + new string('a', 500), "1.0.0"));
 
-        var error = Assert.Throws<InvalidInputException>(() => _reader.Compare(null, text));
+        var problem = Problem(null, text);
 
-        Assert.Equal("it is not an npm lock file, a package name or version is longer than 300 characters", error.Message);
+        Assert.Equal("it is not an npm lock file, a package name or version is longer than 300 characters", problem);
     }
 
     [Fact]
@@ -270,8 +288,8 @@ public sealed class NpmPackageLockReaderTests
     {
         var text = new string(' ', NpmPackageLockReader.MaxChars + 1);
 
-        var error = Assert.Throws<InvalidInputException>(() => _reader.Compare(null, text));
+        var problem = Problem(null, text);
 
-        Assert.Equal("it is longer than 16000000 characters", error.Message);
+        Assert.Equal("it is longer than 16000000 characters", problem);
     }
 }

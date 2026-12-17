@@ -291,6 +291,65 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
+    public async Task Implement_with_an_oversized_prompt_requeues_with_a_delay()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme()
+            .WithHarnessFile("prompts/task.md", SampleRun.TaskTemplate + new string('x', PromptTemplate.MaxPromptBytes));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-oversized");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Queued, state);
+        var reason = await fixture.Scalar<string>("select status_reason from tasks");
+        Assert.StartsWith(
+            "orchestrator error before the agent: The rendered implement prompt has ", reason, StringComparison.Ordinal);
+        Assert.EndsWith(" bytes, over the limit of 120000.", reason, StringComparison.Ordinal);
+        Assert.True(await fixture.Scalar<bool>("select available_at > now() + interval '55 seconds' from tasks"));
+        Assert.Empty(fixture.Scenario.Sandbox!.Started);
+        Assert.True(fixture.Scenario.RunsIsEmpty);
+    }
+
+    [Fact]
+    public async Task Review_with_an_oversized_prompt_needs_a_human()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme()
+            .WithHarnessFile("prompts/review.md", SampleRun.ReviewTemplate + new string('x', PromptTemplate.MaxPromptBytes));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("review-oversized");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        var reason = await fixture.Scalar<string>("select status_reason from tasks");
+        Assert.StartsWith(
+            "orchestrator error before review 1: The rendered review prompt has ", reason, StringComparison.Ordinal);
+        Assert.EndsWith(" bytes, over the limit of 120000.", reason, StringComparison.Ordinal);
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'review'"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Fix_with_an_oversized_prompt_needs_a_human()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme()
+            .WithHarnessFile("prompts/fix.md", SampleRun.FixTemplate + new string('x', PromptTemplate.MaxPromptBytes));
+        scenario.Sandbox!.Check("ok", new ScriptedCheck(1, "error CS0103"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("fix-oversized");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        var reason = await fixture.Scalar<string>("select status_reason from tasks");
+        Assert.StartsWith(
+            "orchestrator error before fix round 1: The rendered fix prompt has ", reason, StringComparison.Ordinal);
+        Assert.EndsWith(" bytes, over the limit of 120000.", reason, StringComparison.Ordinal);
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where kind = 'fix'"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
     public async Task Stop_after_the_run_settled_still_writes_the_outcome()
     {
         using var stop = new CancellationTokenSource();
