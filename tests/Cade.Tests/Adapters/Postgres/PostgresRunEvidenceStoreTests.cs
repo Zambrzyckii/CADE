@@ -28,8 +28,9 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
             values ('file', 't1', 't1', 'chore', 'acme/widgets', 'main', 'Fix login page', 'spec');
 
             insert into runs (id, task_id, attempt, kind, base_branch, repo_commit, repo_dirty, harness_tree, harness_dirty,
-                claude_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path)
-            select @id, id, 0, 'review', 'main', 'a1', false, 'h1', false, '2.1.340', 'm', 'i', 'docker', 0, now(), 0, 'reviewed', 'p'
+                agent_cli, agent_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path)
+            select @id, id, 0, 'review', 'main', 'a1', false, 'h1', false, 'Claude Code', '2.1.340', 'm', 'i', 'docker', 0,
+                now(), 0, 'reviewed', 'p'
             from tasks where slug = 't1'
             """,
             new { id = Run.Value },
@@ -144,8 +145,9 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
         await connection.ExecuteAsync(new CommandDefinition(
             """
             insert into runs (id, task_id, attempt, kind, base_branch, repo_commit, repo_dirty, harness_tree, harness_dirty,
-                claude_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path, result)
-            select @id, id, @attempt, @kind, 'main', 'a1', false, 'h1', false, '2.1.340', 'm', 'i', 'docker', 0,
+                agent_cli, agent_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path,
+                result)
+            select @id, id, @attempt, @kind, 'main', 'a1', false, 'h1', false, 'Claude Code', '2.1.340', 'm', 'i', 'docker', 0,
                 @startedAt::timestamptz, 0, 'committed', 'p', @result::jsonb
             from tasks where slug = 't1'
             """,

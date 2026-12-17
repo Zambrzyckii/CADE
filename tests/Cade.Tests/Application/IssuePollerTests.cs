@@ -376,8 +376,9 @@ public sealed class IssuePollerTests : IAsyncLifetime
         _fixture.Execute(
             """
             insert into runs (id, task_id, attempt, kind, base_branch, repo_commit, repo_dirty, harness_tree, harness_dirty,
-                claude_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path, result)
-            select @run, id, @attempt, 'implement', 'main', 'a1', false, 'h1', false, '2.1.340', 'm', 'i',
+                agent_cli, agent_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path,
+                result)
+            select @run, id, @attempt, 'implement', 'main', 'a1', false, 'h1', false, 'Claude Code', '2.1.340', 'm', 'i',
                 'docker', 0, now(), 0, 'committed', 'p', @result::jsonb
             from tasks where slug = @slug
             """,

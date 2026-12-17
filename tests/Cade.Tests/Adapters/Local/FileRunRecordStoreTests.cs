@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Cade.Adapters.Local.Runs;
 using Cade.Domain.Runs;
 
@@ -9,7 +10,7 @@ public sealed class FileRunRecordStoreTests : IDisposable
     private static readonly string[] FieldNames =
     [
         "runId", "kind", "taskId", "repo", "baseBranch", "baseCommit", "repoCommit", "repoDirty", "harnessTree",
-        "harnessDirty", "claudeVersion", "model", "imageId", "runtime", "sessionId", "subtype", "isError", "numTurns",
+        "harnessDirty", "agentCli", "agentVersion", "model", "imageId", "runtime", "sessionId", "subtype", "isError", "numTurns",
         "totalCostUsd", "toolCalls", "exitCode", "startedAt", "duration", "outcome", "error"
     ];
 
@@ -36,7 +37,7 @@ public sealed class FileRunRecordStoreTests : IDisposable
         Assert.True(root.GetProperty("repoDirty").GetBoolean());
         Assert.Equal("h1", root.GetProperty("harnessTree").GetString());
         Assert.False(root.GetProperty("harnessDirty").GetBoolean());
-        Assert.Equal("2.1.340", root.GetProperty("claudeVersion").GetString());
+        Assert.Equal("2.1.340", root.GetProperty("agentVersion").GetString());
         Assert.Equal("claude-sonnet-5-5", root.GetProperty("model").GetString());
         Assert.Equal("sha256:abc", root.GetProperty("imageId").GetString());
         Assert.Equal("docker", root.GetProperty("runtime").GetString());
@@ -123,6 +124,23 @@ public sealed class FileRunRecordStoreTests : IDisposable
 
         Assert.Equal(Path.Combine(_runs.Path, record.Identity.Run.Value, "record.json"), path);
         Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task Record_with_claude_version_still_reads()
+    {
+        var record = SampleRun.Record();
+        var json = JsonNode.Parse(await File.ReadAllTextAsync(
+            await _store.SaveAsync(record, CancellationToken.None), TestContext.Current.CancellationToken))!.AsObject();
+        json["claudeVersion"] = json["agentVersion"]!.DeepClone();
+        json.Remove("agentCli");
+        json.Remove("agentVersion");
+
+        var document = RunRecordDocument.Parse(json.ToJsonString());
+
+        Assert.Equal("Claude Code", document.AgentCli);
+        Assert.Equal("2.1.340", document.AgentVersion);
+        Assert.Equal(RunRecordDocument.From(record), document);
     }
 
     private async Task<JsonDocument> SaveAndRead(RunRecord record) =>

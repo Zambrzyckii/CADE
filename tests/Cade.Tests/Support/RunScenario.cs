@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Runtime.Versioning;
-using System.Text.Json;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
@@ -280,9 +279,8 @@ internal sealed class RunScenario : IAsyncDisposable
             ? finished.Report
             : throw new InvalidOperationException("The prompt was over the limit, so no run started.");
 
-        var record = JsonSerializer.Deserialize<RunRecordDocument>(
-            File.ReadAllText(report.RecordLocation ?? throw new InvalidOperationException("The run record was not saved.")),
-            RunRecordDocument.JsonOptions)!;
+        var record = RunRecordDocument.Parse(
+            File.ReadAllText(report.RecordLocation ?? throw new InvalidOperationException("The run record was not saved.")));
         return new ScenarioResult(report.Outcome, record, WorkspaceStateOf(record.RunId), RemoteHasAgentBranch(), report);
     }
 

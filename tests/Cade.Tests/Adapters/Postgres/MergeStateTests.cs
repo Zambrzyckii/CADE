@@ -89,7 +89,7 @@ public sealed class MergeStateTests : IAsyncLifetime
     private Task<string?> MergeStateOf(long id) => Scalar<string>("select merge_state from tasks where id = @id", new { id });
 
     private Task<string?> VerdictOf(long taskId) =>
-        Scalar<string>("select verdict from decisions where task_id = @taskId", new { taskId });
+        Scalar<string>("select decision from decisions where task_id = @taskId", new { taskId });
 
     [Fact]
     public async Task Merge_at_the_pushed_commit_is_merged_as_is()

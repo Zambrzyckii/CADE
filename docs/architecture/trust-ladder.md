@@ -161,18 +161,18 @@ category, the proposal `merge_as_is` or `needs_owner`, and the review run. The e
 | Column | Value |
 |---|---|
 | `proposed_at` | `result->>'recordedAt'` of the review run, the time the verdict was stored. It is not the time of the delivery, so the proposal predates everything the owner does afterwards |
-| `verdict`, `decided_at` | empty until the pull request is merged or closed. The merge observer then sets them, see [Task queue](task-queue.md#dependencies-and-merges) |
+| `decision`, `decided_at` | empty until the pull request is merged or closed. The merge observer then sets them, see [Task queue](task-queue.md#dependencies-and-merges) |
 
 The proposal is written with the delivery or not at all. A lost lease writes no row and no action. A review run without
-`recordedAt` throws and rolls the delivery back. A task has one open `merge` row, meaning one without a verdict. While its pull request is open,
+`recordedAt` throws and rolls the delivery back. A task has one open `merge` row, meaning one whose `decision` is null. While its pull request is open,
 `tasks.merge_state` is `open`, the first proposal stands and a later delivery writes no second row, because the owner's
-verdict will be compared with that pull request. When the task has a decision without a verdict and no open pull request,
+decision will be compared with that pull request. When the task has an open decision and no open pull request,
 an earlier delivery failed before the pull request existed. The row is then rewritten in the same transaction with the new
-category, proposal, review run and `proposed_at`, so the verdict is never compared with the code of a failed attempt. The database column rules are in
+category, proposal, review run and `proposed_at`, so the decision is never compared with the code of a failed attempt. The database column rules are in
 [Database](database.md#decisions).
 
 A continuation after `/fix` writes no decision and sets no proposal, because a proposal made after the owner's request would
-not be independent of it. The first proposal stays, and the owner's decision is read from it. The verdict is `merged_as_is`
+not be independent of it. The first proposal stays, and the owner's decision is read from it. The decision is `merged_as_is`
 only when the merged head equals the last commit CADE pushed and no `fix` command was applied after the proposal and written before the merge. A merge
 after a `/fix` that was written before the merge is `merged_after_changes`, whatever the head is, see [Task queue](task-queue.md#dependencies-and-merges).
 A closed pull request is `closed` after a `/fix` as well. The gate still runs on a continuation, so a workflow change added by the agent is held. Only the agent's own changes are held, because CADE pushes nothing else, and a workflow file that the owner committed to the branch does not hold the pull request. It still counts for the category, so the pull request gets `workflows-or-ci`. `PolicyGate.Evaluate` takes the agent's changes as an optional last argument for this. The gate labels and the gate comment
@@ -215,8 +215,8 @@ and the labels are constants in code, so no file can turn them off.
 | A gate action fails for good, for example a comment that holds a secret or the CADE marker | the task goes to `needs_human`, as any failed delivery action does, see [Outbox](outbox.md#retries-and-failure). The push and the pull request already happened, so the pull request stays open with the task in `needs_human` |
 | The review run has no `recordedAt` | `DeliverAsync` throws `InvalidOperationException` and the task stays `gated`, so the pipeline ends the attempt in `needs_human` with the message |
 | The lease is lost during the delivery | no decision and no action is written, and the pipeline returns `null` |
-| The task has a merge decision without a verdict and its pull request is open | the delivery writes no second decision |
-| The task has a merge decision without a verdict and no open pull request | the delivery rewrites that row with its own proposal, and still leaves one row |
+| The task has an open merge decision and its pull request is open | the delivery writes no second decision |
+| The task has an open merge decision and no open pull request | the delivery rewrites that row with its own proposal, and still leaves one row |
 | The comment about a held patch would be refused, for example because the patch holds the CADE marker | the task still waits in `awaiting_decision`, and the comment says `The patch could not be shown, <reason>.` in place of the patch, with the opening and the closing line |
 
 ## Tests
@@ -228,7 +228,7 @@ and the labels are constants in code, so no file can turn them off.
 | `HarnessAutonomyPolicyTests` | `Ask` for each never-alone category, `docs` and `code` |
 | `DeliveryDecisionTests` | the decision with the delivery or not at all, the proposal time, no second decision while the pull request is open, the rewrite of a stale proposal, a delivery without a proposal and the rollback without a verdict |
 | `TaskPipelineTests` | the labels, the comment and the decision of a routine delivery and of a fired rule, a held workflow change of an issue task and of a file task, a renamed workflow, a workflow added by a fix round, the redacted patch, a hold comment that is refused or that needs unreadable secrets, the review run of the proposal and an invalid policy |
-| `MergeStateTests` and `MergeObserverTests` | the `remove_labels` action of a finished pull request, written once and for a merge and a close only, and the verdict of a merge after a `/fix` command |
+| `MergeStateTests` and `MergeObserverTests` | the `remove_labels` action of a finished pull request, written once and for a merge and a close only, and the decision of a merge after a `/fix` command |
 | `PolicyFilesTests` | the routine category without a condition is refused |
 | `EnumNamesTests` | the round trip and the spelling of `MergeRecommendationNames`, and that the verdict schema offers exactly the names of `ReviewApprovalNames` and `MergeRecommendationNames` |
 

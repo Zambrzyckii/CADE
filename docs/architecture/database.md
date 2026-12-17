@@ -9,7 +9,7 @@ migrator, the task queue, the repository lock, the run record store and the run 
 writes `tasks` and `task_dependencies` and writes `outbox_actions`, see [Task queue](task-queue.md). The run record
 store writes `runs`, see [Run records](run-records.md#runs-table), and the run evidence store adds to `runs.result`, see
 [Result document](#result-document). `DeliverAsync` of the task queue inserts the rows of `decisions` and the merge observer
-sets their verdict, see [Trust ladder](trust-ladder.md#shadow-decisions).
+sets their decision, see [Trust ladder](trust-ladder.md#shadow-decisions).
 
 ## How it works
 
@@ -68,12 +68,14 @@ a wrong password, passes unchanged.
 
 ### Schema
 
-The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by three migrations.
+The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by four migrations.
 `0002_review_outcome.sql` adds `reviewed` to the `check` constraint `runs_outcome_check` of `runs.outcome`.
 `0003_intake.sql` adds the tables `issues` and `owner_commands`, the columns `tasks.labels` and `tasks.state_since`,
 and the actions of an issue and the type `remove_labels` in `outbox_actions`.
 `0004_retried_at.sql` adds the column `tasks.retried_at`, the time of the last explicit retry, `/retry` of the owner or
 `cade retry` of the operator. A closed pull request is started afresh only when it is later than `tasks.merge_changed_at`. The two sides come from the same clock for the owner's command, which is GitHub's. `merge_changed_at` falls back to the database's `now()` when GitHub reports no merge or close time.
+`0005_names_and_outcomes.sql` adds `branch_moved` to `runs_outcome_check`, renames `runs.claude_version` to
+`agent_version`, adds `runs.agent_cli` and changes `decisions` as the table below shows, see also [Migrations](#migrations).
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -178,11 +180,11 @@ each run.
 | `kind` | `implement`, `review` or `fix` |
 | `base_branch`, `base_commit` | The branch and the commit the run started from. The commit is null when the failure came before the workspace existed |
 | `repo_commit`, `repo_dirty`, `harness_tree`, `harness_dirty` | The version of CADE and of the harness |
-| `claude_version`, `model`, `image_id`, `runtime` | The versions of the parts that took part |
+| `agent_cli`, `agent_version`, `model`, `image_id`, `runtime` | The name of the agent CLI, `Claude Code` so far, and the versions of the parts that took part |
 | `session_id`, `subtype`, `is_error`, `num_turns`, `total_cost_usd`, `exit_code` | The telemetry of the agent. Each is null when the agent never started or reported none |
 | `tool_calls` | The number of tool calls in the transcript |
 | `started_at`, `duration_ms` | When the run started and how long it took |
-| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled` or `reviewed`. `RunOutcomeNames` writes every `RunOutcome` |
+| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled` or `reviewed`. The check also accepts `branch_moved`, which no `RunOutcome` has at this commit. `RunOutcomeNames` writes every `RunOutcome` |
 | `error` | The error messages, or null |
 | `record_path` | Where `record.json` is |
 | `result` | A JSON document for a result that does not fit a column, null until something is stored. `PostgresRunEvidenceStore` writes it, see [Result document](#result-document) |
@@ -258,14 +260,14 @@ The owner's decisions, kept so that CADE's proposal can be compared with what th
 | Column | Meaning |
 |---|---|
 | `id`, `task_id` | The key and the task |
-| `action` | `merge`, `approve_split`, `file_finding` or `set_priority` |
+| `action` | `merge`, the only value the check `decisions_action_check` allows |
 | `category` | The class of change the decision is about |
 | `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal, `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery leaves it while the pull request is open and rewrites it when no pull request is open. `proposal` and `proposed_at` are set together |
-| `verdict`, `decided_at` | The owner's result, `merged_as_is`, `merged_after_changes` or `closed`, and when. Set together. A verdict never comes before its proposal. The merge observer sets both on every `merge` decision of a task without a verdict, when the pull request of the task is merged or closed |
-| `outcome`, `outcome_at`, `outcome_reason` | What happened to the merged change later, `reverted` or `edited_after_merge`. A later stage fills them |
+| `decision`, `decided_at` | The owner's result, `merged_as_is`, `merged_after_changes` or `closed`, and when. The check `decisions_decision_check` lists the three values. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed |
 | `created_at` | Row time, set by the database |
+| `reviewed_sha` | The commit the review run of the proposal reviewed, or null. `0005_names_and_outcomes.sql` fills it for each open decision from `result->>'commit'` of its proposal run and leaves it null for a decided row. No code writes or reads it at this commit |
 
-The partial index `decisions_open` covers decisions without a verdict.
+The unique partial index `decisions_open` on `(task_id, action)` covers rows whose `decision` is null, so a task has at most one open decision of each action.
 
 ### Migrations
 
@@ -281,6 +283,14 @@ and its `MigrateAsync` works in one transaction.
 
 A migration that fails rolls the whole transaction back. A migration that was applied is never edited, a change is a new
 file with the next number.
+
+`0005_names_and_outcomes.sql` starts with three guards that raise before it changes anything. They refuse a `decisions`
+row with an action other than `merge`, a row with a value in `outcome`, `outcome_at` or `outcome_reason`, and two open
+decisions of one task and action. When a guard raises, the transaction rolls back and the database stays at
+`0004_retried_at.sql`. `cade worker`, `cade enqueue` and `cade retry` each migrate before they touch the queue, so the
+command prints the Postgres error on stderr, which holds the guard's message, for example
+`migration 0005: decisions holds an action other than merge`. It also logs the error through `CommandFailed` and exits
+with code 3.
 
 Migrations are the one place where SQL is not a raw string literal next to the method that runs it. Every other
 statement is written in the adapter's code, in a raw string literal beside the method. The reason is readability.
@@ -354,7 +364,7 @@ documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 | `PostgresConnectionsTests` | a transient `NpgsqlException` and a `PostgresException` for too many connections become a `TransientException` with the message and the Npgsql exception inside, and a wrong password passes unchanged. It fakes each exception and needs no database |
 | `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |
 | `StateSinceTests` | each of the ten statements sets `state_since`, and the renewal of a lease keeps it |
-| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a verdict before its proposal |
+| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql` fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
 `IntakeSchemaTests`, `StateSinceTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The

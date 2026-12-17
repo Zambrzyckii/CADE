@@ -18,10 +18,10 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
             """
             insert into runs (
                 id, task_id, attempt, kind, base_branch, base_commit, repo_commit, repo_dirty, harness_tree, harness_dirty,
-                claude_version, model, image_id, runtime, session_id, subtype, is_error, num_turns, total_cost_usd,
+                agent_cli, agent_version, model, image_id, runtime, session_id, subtype, is_error, num_turns, total_cost_usd,
                 tool_calls, exit_code, started_at, duration_ms, outcome, error, record_path)
             select @id, t.id, t.attempt, @kind, @baseBranch, @baseCommit, @repoCommit, @repoDirty, @harnessTree, @harnessDirty,
-                @claudeVersion, @model, @imageId, @runtime, @sessionId, @subtype, @isError, @numTurns, @totalCostUsd,
+                @agentCli, @agentVersion, @model, @imageId, @runtime, @sessionId, @subtype, @isError, @numTurns, @totalCostUsd,
                 @toolCalls, @exitCode, @startedAt, @durationMs, @outcome, @error, @recordPath
             from tasks t
             where t.slug = @slug
@@ -37,7 +37,8 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
                 repoDirty = provenance.HarnessVersion.RepositoryTree.State == WorkingTreeState.Dirty,
                 harnessTree = provenance.HarnessVersion.HarnessTree.Sha,
                 harnessDirty = provenance.HarnessVersion.HarnessTree.State == WorkingTreeState.Dirty,
-                claudeVersion = provenance.AgentVersion.Version,
+                agentCli = provenance.AgentVersion.CliName,
+                agentVersion = provenance.AgentVersion.Version,
                 model = provenance.Model,
                 imageId = provenance.ImageId,
                 runtime = provenance.Runtime,

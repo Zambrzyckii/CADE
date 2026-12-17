@@ -76,7 +76,7 @@ public sealed class PostgresRunRecordStoreTests : IAsyncLifetime
         Assert.True(row.RepoDirty);
         Assert.Equal("h1", row.HarnessTree);
         Assert.False(row.HarnessDirty);
-        Assert.Equal("2.1.340", row.ClaudeVersion);
+        Assert.Equal("2.1.340", row.AgentVersion);
         Assert.Equal("claude-sonnet-5-5", row.Model);
         Assert.Equal("sha256:abc", row.ImageId);
         Assert.Equal("docker", row.Runtime);
@@ -142,8 +142,10 @@ public sealed class PostgresRunRecordStoreTests : IAsyncLifetime
                 new CommandDefinition(
                     """
                     insert into runs (id, task_id, attempt, kind, base_branch, repo_commit, repo_dirty, harness_tree, harness_dirty,
-                        claude_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path)
-                    select @id, id, 0, 'implement', 'main', 'a1', false, 'h1', false, '2.1.340', 'm', 'i', 'docker', 0, now(), 0, @outcome, 'p'
+                        agent_cli, agent_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome,
+                        record_path)
+                    select @id, id, 0, 'implement', 'main', 'a1', false, 'h1', false, 'Claude Code', '2.1.340', 'm', 'i',
+                        'docker', 0, now(), 0, @outcome, 'p'
                     from tasks where slug = 't1'
                     """,
                     new { id = $"run-{outcome}", outcome = RunOutcomeNames.Name(outcome) },
@@ -175,7 +177,7 @@ public sealed class PostgresRunRecordStoreTests : IAsyncLifetime
 
         public bool HarnessDirty { get; set; }
 
-        public string ClaudeVersion { get; set; } = "";
+        public string AgentVersion { get; set; } = "";
 
         public string Model { get; set; } = "";
 

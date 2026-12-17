@@ -372,27 +372,27 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             return [];
         }
 
-        var verdict = state.State == PullRequestState.Closed ? DecisionClosed
+        var decision = state.State == PullRequestState.Closed ? DecisionClosed
             : finished.PushedSha == state.HeadCommit.Value ? DecisionMergedAsIs
             : DecisionMergedAfterChanges;
         await connection.ExecuteAsync(new CommandDefinition(
             """
             update decisions d
             set decided_at = now(),
-                verdict = case
-                    when @verdict = @mergedAsIs and exists (
+                decision = case
+                    when @decision = @mergedAsIs and exists (
                         select 1 from owner_commands c
                         where c.task_id = d.task_id and c.command = 'fix' and c.applied_at > coalesce(d.proposed_at, '-infinity')
                           and c.commented_at < coalesce(@changedAt, now()))
                     then @mergedAfterChanges
-                    else @verdict
+                    else @decision
                 end
-            where d.task_id = @taskId and d.action = 'merge' and d.verdict is null
+            where d.task_id = @taskId and d.action = 'merge' and d.decision is null
             """,
             new
             {
                 taskId,
-                verdict,
+                decision,
                 mergedAsIs = DecisionMergedAsIs,
                 mergedAfterChanges = DecisionMergedAfterChanges,
                 changedAt = state.ChangedAt?.ToUniversalTime(),
@@ -668,7 +668,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         }
     }
 
-    // A task keeps one merge decision without a verdict. While the pull request is open the first proposal stands, because the owner's decision
+    // A task keeps one merge decision without a decision.
+    // While the pull request is open the first proposal stands, because the owner's decision
     // will compare it with that pull request. When the task has an open decision and no open pull request, an earlier
     // delivery failed before the pull request existed, so the row is rewritten with this attempt's proposal. The proposal
     // time is the time the review run recorded its verdict, read here and not taken from the delivery.
@@ -677,7 +678,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     {
         var state = await connection.QuerySingleAsync<ProposalState>(new CommandDefinition(
             """
-            select exists (select 1 from decisions where task_id = @taskId and action = 'merge' and verdict is null) as HasOpenDecision,
+            select exists (select 1 from decisions where task_id = @taskId and action = 'merge' and decision is null)
+                       as HasOpenDecision,
                    coalesce((select merge_state = @open from tasks where id = @taskId), false) as PullRequestOpen
             """,
             new { taskId, open = PullRequestStateNames.Name(PullRequestState.Open) },
@@ -702,7 +704,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                   set category = @category, proposal = @recommendation, proposal_run_id = run.id,
                       proposed_at = (run.result->>'recordedAt')::timestamptz
                   from runs run
-                  where d.task_id = @taskId and d.action = 'merge' and d.verdict is null
+                  where d.task_id = @taskId and d.action = 'merge' and d.decision is null
                     and run.id = @run and run.result->>'recordedAt' is not null
                   """
                 : """

@@ -277,9 +277,9 @@ GitHub reports and the time of the change, and a list of `NewOutboxAction`. It r
    or to `now()` when GitHub reports none. A task that is no longer open matches no row, and the method returns an empty
    list. The first recorded state therefore stands, and recording a state twice, or a second observer recording the
    same one, changes nothing the second time.
-3. Every decision of the task with the action `merge` and no verdict gets its verdict and `decided_at` set to `now()`.
+3. Every decision of the task with the action `merge` and a null `decision` gets its `decision` and `decided_at` set to `now()`.
 
-   | Pull request | Verdict |
+   | Pull request | Decision |
    |---|---|
    | merged, the head equals `pushed_sha` and no `fix` command matches the third row | `merged_as_is` |
    | merged, and the head differs from `pushed_sha` | `merged_after_changes` |
@@ -293,10 +293,10 @@ GitHub reports and the time of the change, and a list of `NewOutboxAction`. It r
 5. For a closed pull request, every task in `queued` that depends on this one goes to `needs_human` with the reason
    `dependency <task id> was closed without merge`. The method returns the ids of those tasks.
 
-The verdict compares the head with `pushed_sha` because the owner may push commits to the branch before the merge, and
+The decision compares the head with `pushed_sha` because the owner may push commits to the branch before the merge, and
 GitHub refuses an approval from the author of the pull request. A `/fix` is the other sign of changes. After it CADE
 pushes a new commit and `pushed_sha` moves to it, so a merge at the head would read as merged as is although the owner
-asked for changes. The verdict therefore also looks for a `fix` command that the queue applied after the decision was
+asked for changes. The decision therefore also looks for a `fix` command that the queue applied after the decision was
 proposed and that was written before the merge. One that was applied before the proposal does not count. The time of the
 merge is the one step 2 writes to `merge_changed_at`, so a `/fix` that the owner writes after the merge, before the
 observer's next poll, is still applied as a command but does not turn a merge as is into a merge after changes. A continuation writes no second decision, so the
@@ -333,7 +333,7 @@ lease, the `MergeProposal` of the attempt, which is null when the stage made non
    recommendation as `merge_as_is` or `needs_owner` (`MergeRecommendationNames`), the review run as `proposal_run_id` and
    `proposed_at` taken from `result->>'recordedAt'` of that run, read in SQL. A review run without `recordedAt` throws
    `InvalidOperationException` with `Review run <id> has no recorded verdict.` and the whole transaction rolls back. A task
-   keeps one open `merge` row, meaning one without a verdict. While `merge_state` is `open` and a decision without a verdict exists, nothing is written. When
+   keeps one open `merge` row, meaning one whose `decision` is null. While `merge_state` is `open` and such a row exists, nothing is written. When
    such a decision exists and the pull request is not open, the row is updated with the new category, proposal, review run
    and `proposed_at`, so a retry after a failed delivery replaces the stale proposal.
 3. It writes the actions with the same insert as `TransitionAsync`.
@@ -433,8 +433,8 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | A dependency or the parent does not exist | `InvalidInputException`, nothing is inserted |
 | A pull request state is recorded for a task that is no longer `open` | Nothing is written and the result is an empty list, so the first recorded state stands |
 | The review run of a proposal has no `recordedAt` | `DeliverAsync` throws `InvalidOperationException`, the task stays `gated` and nothing is written |
-| The task has a merge decision without a verdict and its pull request is open | `DeliverAsync` delivers and writes no second decision |
-| The task has a merge decision without a verdict and no open pull request | `DeliverAsync` rewrites that row with the new proposal |
+| The task has an open merge decision and its pull request is open | `DeliverAsync` delivers and writes no second decision |
+| The task has an open merge decision and no open pull request | `DeliverAsync` rewrites that row with the new proposal |
 | The id of a new task is already used by a task with another source or external id | `InvalidInputException` with `Task <id> already exists for another issue or file.`, and nothing is inserted |
 | A file task has the id of an issue task | `InvalidInputException`, and nothing is inserted |
 | An issue task has no issue number, an id of another form or an external id that is not the repository and the number | `ArgumentException` |

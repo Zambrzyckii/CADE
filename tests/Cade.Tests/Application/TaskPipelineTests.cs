@@ -1452,7 +1452,7 @@ public sealed class TaskPipelineTests
 
         await fixture.Execute(
             """
-            insert into decisions (task_id, action, category, proposal, proposed_at, verdict, decided_at)
+            insert into decisions (task_id, action, category, proposal, proposed_at, decision, decided_at)
             select id, 'merge', 'change', 'merge_as_is', now() - interval '1 hour',
                    case when @mergeState = 'open' then null else 'closed' end,
                    case when @mergeState = 'open' then null else now() end
@@ -1491,7 +1491,8 @@ public sealed class TaskPipelineTests
         var draft = Assert.IsType<OpenPullRequestPayload>(actions[1].Payload).Draft;
         await publisher.PublishAsync(draft, scenario.Services.GetRequiredService<ISecretStore>().Read(), Ct);
         Assert.Single(scenario.Host.Created);
-        Assert.Equal("closed,merge_as_is", string.Join(',', await fixture.Strings("select coalesce(verdict, proposal) from decisions order by id")));
+        Assert.Equal("closed,merge_as_is", string.Join(',', await fixture.Strings(
+            "select coalesce(decision, proposal) from decisions order by id")));
         Assert.Equal(2, await fixture.Scalar<int>("select count(*)::int from decisions"));
         Assert.Contains("A fake-change.txt (+1 -0)", draft.Body, StringComparison.Ordinal);
         Assert.DoesNotContain("pushed.txt", draft.Body, StringComparison.Ordinal);
@@ -1560,7 +1561,7 @@ public sealed class TaskPipelineTests
         Assert.Equal([AgentLabels.AwaitingOwner, AgentLabels.Routine], scenario.Host.LabelsOf(7).Order());
         Assert.DoesNotContain("The reviewer proposes", Assert.IsType<PostCommentPayload>(actions[4].Payload).Body, StringComparison.Ordinal);
         Assert.Equal(1, await fixture.Scalar<int>("select count(*)::int from decisions"));
-        Assert.True(await fixture.Scalar<bool>("select proposal_run_id is null and verdict is null from decisions"));
+        Assert.True(await fixture.Scalar<bool>("select proposal_run_id is null and decision is null from decisions"));
     }
 
     [Fact]

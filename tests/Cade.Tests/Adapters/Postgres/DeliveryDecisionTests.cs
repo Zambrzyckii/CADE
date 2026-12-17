@@ -60,8 +60,9 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
     private async Task InsertReviewRunAsync(string result) => await Execute(
         """
         insert into runs (id, task_id, attempt, kind, base_branch, repo_commit, repo_dirty, harness_tree, harness_dirty,
-            claude_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path, result)
-        values (@id, @_taskId, 1, 'review', 'main', 'a1', false, 'h1', false, '2.1.340', 'm', 'i', 'docker', 0,
+            agent_cli, agent_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path,
+            result)
+        values (@id, @_taskId, 1, 'review', 'main', 'a1', false, 'h1', false, 'Claude Code', '2.1.340', 'm', 'i', 'docker', 0,
             now(), 0, 'reviewed', 'p', @result::jsonb)
         """,
         new { id = ReviewRun.Value, _taskId, result });
@@ -96,7 +97,7 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
         Assert.Equal(
             "merge,docs,merge_as_is," + ReviewRun.Value,
             await Scalar<string>("select action || ',' || category || ',' || proposal || ',' || proposal_run_id from decisions"));
-        Assert.Null(await Scalar<string>("select verdict from decisions"));
+        Assert.Null(await Scalar<string>("select decision from decisions"));
         Assert.Equal("add_labels,post_comment", await Scalar<string>("select string_agg(type, ',' order by seq) from outbox_actions"));
         Assert.Equal(
             $"task/{_taskId}/attempt/1/add_labels/gate,task/{_taskId}/attempt/1/post_comment/gate",
@@ -132,8 +133,10 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
         await Execute(
             """
             insert into runs (id, task_id, attempt, kind, base_branch, repo_commit, repo_dirty, harness_tree, harness_dirty,
-                claude_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path, result)
-            values ('old-run', @_taskId, 1, 'review', 'main', 'a1', false, 'h1', false, '2.1.340', 'm', 'i', 'docker', 0,
+                agent_cli, agent_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path,
+                result)
+            values ('old-run', @_taskId, 1, 'review', 'main', 'a1', false, 'h1', false, 'Claude Code', '2.1.340', 'm', 'i',
+                'docker', 0,
                 now(), 0, 'reviewed', 'p', '{ "recordedAt": "2026-12-11T09:30:00Z" }'::jsonb)
             """,
             new { _taskId });
@@ -166,7 +169,7 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
             "docs,merge_as_is," + ReviewRun.Value,
             await Scalar<string>("select category || ',' || proposal || ',' || proposal_run_id from decisions"));
         Assert.True(await Scalar<bool>("select proposed_at = '2026-12-12T09:30:00Z'::timestamptz from decisions"));
-        Assert.Null(await Scalar<string>("select verdict from decisions"));
+        Assert.Null(await Scalar<string>("select decision from decisions"));
         Assert.Equal("delivering", await Scalar<string>("select status from tasks"));
         Assert.Equal(2, await Count("outbox_actions"));
     }

@@ -128,15 +128,18 @@ indented, and an enum is written as its name, for example `"outcome": "NoChanges
 the order of the file, under the names of the properties of `RunRecordDocument`. The first letter is lower case in
 the file.
 
-Four changes of `record.json` need a reader of the file to change.
+Five changes of `record.json` need a reader of the file to change.
 
 - The field `kind`, written right after `runId`, is new.
 - The outcome `Committed` replaces the earlier outcome of a run that opened a pull request. The run now ends after the
   secret scan, and the push and the pull request are outbox actions of the task, see
   [Task pipeline](task-pipeline.md).
-- The field `pullRequest` is gone, so the file has 25 fields.
+- The field `pullRequest` is gone.
 - The outcome `Reviewed` is new. `record.json` writes it by name, `"outcome": "Reviewed"`, so a reader that rejects an
   unknown outcome must accept it.
+- The fields `agentCli` and `agentVersion` replace `claudeVersion`, so the file has 26 fields.
+  `RunRecordDocument.Parse(json)` still reads an older file with `claudeVersion` and no `agentVersion`, as the CLI
+  `Claude Code` with that version.
 
 | Field | Taken from | Meaning |
 |---|---|---|
@@ -150,7 +153,8 @@ Four changes of `record.json` need a reader of the file to change.
 | `RepoDirty` | `Provenance.HarnessVersion.RepositoryTree.State` | Whether the CADE repository had uncommitted changes |
 | `HarnessTree` | `Provenance.HarnessVersion.HarnessTree.Sha` | The tree hash of `harness/` |
 | `HarnessDirty` | `Provenance.HarnessVersion.HarnessTree.State` | Whether `harness/` had uncommitted changes |
-| `ClaudeVersion` | `Provenance.AgentVersion.Version` | The Claude Code version |
+| `AgentCli` | `Provenance.AgentVersion.CliName` | The name of the agent CLI, `Claude Code` so far |
+| `AgentVersion` | `Provenance.AgentVersion.Version` | The version of the agent CLI |
 | `Model` | `Provenance.Model` | The model name |
 | `ImageId` | `Provenance.ImageId` | The id of the sandbox image |
 | `Runtime` | `Provenance.Runtime` | The sandbox runtime that ran the agent |
@@ -254,7 +258,7 @@ in `Committed` is stored as `committed`, and the outcome `Reviewed` is stored as
 column `result` of the row, see [Database](database.md#result-document).
 
 The table is the source of truth for queries and the files stay for the operator. The agent fingerprint has no column
-of its own. It is derived from `claude_version` and `model` of each `runs` row.
+of its own. It is derived from `agent_cli`, `agent_version` and `model` of each `runs` row.
 
 ### Outcomes
 
@@ -300,7 +304,7 @@ and `RunDirectoryLayout.StderrFile`, and the directory is `RunDirectoryLayout.Di
 files flush after each line.
 
 A run that fails in the input checks (secrets file, task file, harness files and the git repository that holds them, git identity, image id) creates no directory and no
-record. In the record, `Runtime` is `docker`, `ClaudeVersion` is the version from the init line or else the tag of
+record. In the record, `Runtime` is `docker`, `AgentVersion` is the version from the init line or else the tag of
 the image, or the whole image reference when it has no tag, and `Model` is the model from the init line or else the
 configured one. `Duration` is the time of the
 whole run, and `BaseCommit` is empty when the failure came before the workspace existed.
@@ -402,7 +406,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Verifier_run_id_carries_its_sequence` | sequence 2 gives `t1-20261212120000-verify-2` and sequence 0 throws `ArgumentOutOfRangeException` |
 | `Success_and_retention_are_opposite` | for each of the eight outcomes, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `ArchivesWorkspace` is its opposite |
 | `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other seven outcomes |
-| `Record_is_written_with_the_documented_field_names` | `record.json` has the 25 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |
+| `Record_is_written_with_the_documented_field_names` | `record.json` has the 26 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |
 | `Record_names_its_kind` | `record.json` has `"kind": "Implement"` right after `runId` |
 | `Outcome_is_written_as_a_string` | `record.json` has `"outcome": "NoChanges"` |
 | `Reviewed_outcome_is_written_by_name` | `record.json` has `"outcome": "Reviewed"` |
@@ -410,6 +414,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `No_errors_write_null` | an empty error list writes `null` |
 | `Missing_agent_writes_nulls_and_zero_tool_calls` | without a base commit and without telemetry, `baseCommit` is an empty string, the session and result fields and the exit code are `null` and `toolCalls` is 0 |
 | `Save_returns_the_record_path` | `SaveAsync` returns `<runs>/<runId>/record.json` and the file exists |
+| `Record_with_claude_version_still_reads` | a saved record rewritten with `claudeVersion` in place of `agentCli` and `agentVersion` reads back through `RunRecordDocument.Parse` as `Claude Code` with that version, equal to the record |
 | `Body_has_task_text_and_run_table` | the body starts with `## Task`, holds the task text and has the table rows, with the cost as `0.12` under the `pl-PL` culture |
 | `Missing_cost_shows_not_reported` | a result line without a cost shows `not reported` |
 | `Body_follows_the_pull_request_template` | the `## ` lines of the body equal those of `harness/templates/pull_request_template.md`, in order |
