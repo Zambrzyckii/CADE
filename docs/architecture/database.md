@@ -118,9 +118,9 @@ with a lease by its end time, and `tasks_open_pull_requests` covers rows with an
 ##### State since
 
 `state_since` is set by the column default when a row is inserted. Every statement that assigns `status` also assigns
-`state_since = now()`. There are eleven of them. In `PostgresTaskQueue` they are the claim, `TransitionAsync` (the statement that
+`state_since = now()`. There are ten of them. In `PostgresTaskQueue` they are the claim, `TransitionAsync` (the statement that
 `DeliverAsync` runs too),
-`RequeueAsync`, `RequeueStoppedAsync`, `ReapAsync`, `RetryAsync`,
+`RequeueAsync`, `ReapAsync`, `RetryAsync`,
 `ParkBlockedTasksAsync`, `CloseAsync` and `ApplyCommandAsync`. In `PostgresOutboxClaim` they are `CompleteAsync`, which
 delivers the task, and `WriteFailureAsync`, which sends it to `needs_human`. `FailAsync` and the store that cannot read
 a payload both reach `WriteFailureAsync`, so one assignment covers both paths. `RenewAsync` and the update of the
@@ -128,8 +128,8 @@ finished task in `RecordPullRequestStateAsync` change no status and keep the val
 
 There is no trigger. A trigger would set the column whatever statement ran, but the rule of this adapter is that the SQL
 that changes a row stays in a raw string beside the method that runs it, so a reader sees the whole effect there.
-The price is that a new statement that sets `status` must set `state_since` too. `StateSinceTests` drives nine of the
-eleven to catch one that does not, and `IssueTaskQueueTests` checks the time that `CloseAsync` and `ApplyCommandAsync` set.
+The price is that a new statement that sets `status` must set `state_since` too. `StateSinceTests` drives eight of the
+ten to catch one that does not, and `IssueTaskQueueTests` checks the time that `CloseAsync` and `ApplyCommandAsync` set.
 
 #### `task_dependencies`
 
@@ -363,7 +363,7 @@ documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 | `RunEvidenceCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
 | `PostgresConnectionsTests` | a transient `NpgsqlException` and a `PostgresException` for too many connections become a `TransientException` with the message and the Npgsql exception inside, and a wrong password passes unchanged. It fakes each exception and needs no database |
 | `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |
-| `StateSinceTests` | each of the nine statements sets `state_since`, and the renewal of a lease keeps it |
+| `StateSinceTests` | each of the eight statements sets `state_since`, with the requeue driven once with a spent and once with an unspent attempt, and the renewal of a lease keeps it |
 | `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql` fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 

@@ -21,21 +21,22 @@ public sealed class RunningStage(
         var task = attempt.Task;
         if (attempt.Start is AttemptStart.Refused refused)
         {
-            return StageResult.To(TaskState.NeedsHuman, refused.Reason);
+            return new StageResult.Transition(TaskState.NeedsHuman, refused.Reason);
         }
 
         var ran = await runs.RunAsync(RequestFor(attempt), ct);
         if (ran is not RunServiceResult.Finished { Report: var report })
         {
             return ran is RunServiceResult.OversizedPrompt oversized
-                ? StageResult.Retry(
-                    $"orchestrator error before the agent: {oversized.Problem}", ImplementTransitions.ErrorRetryDelay)
+                ? new StageResult.Requeue(
+                    $"orchestrator error before the agent: {oversized.Problem}", ImplementTransitions.ErrorRetryDelay,
+                    SpendsAttempt: true)
                 : throw new InvalidOperationException($"Unknown run service result {ran.GetType().Name}.");
         }
 
         attempt.Implement = report;
-        var result = await AskedAsync(attempt, report, ct) ?? ImplementTransitions.For(report);
-        if (attempt.Start is AttemptStart.ContinuePullRequest && result.Next == TaskState.Verifying)
+        var result = await AskedAsync(attempt, report, ct);
+        if (attempt.Start is AttemptStart.ContinuePullRequest && result is StageResult.Transition { Next: TaskState.Verifying })
         {
             var workspace = report.Workspace ?? throw new InvalidOperationException("The continuation run left no workspace.");
             attempt.PullRequestBase = git.MergeBase(workspace, task.BaseBranch);
@@ -61,20 +62,21 @@ public sealed class RunningStage(
     }
 
     // Only a run that finished cleanly with a saved record can ask, so a failed or timed out run keeps its failure. The
-    // question reaches GitHub only through the outbox, where PostCommentHandler checks it again.
-    private async Task<StageResult?> AskedAsync(Attempt attempt, RunReport report, CancellationToken ct)
+    // question reaches GitHub only through the outbox, where PostCommentHandler checks it again. When the run did not ask,
+    // ImplementTransitions.For gives the result.
+    private async Task<StageResult> AskedAsync(Attempt attempt, RunReport report, CancellationToken ct)
     {
         if (report.RecordLocation is null
             || report.Outcome is not (RunOutcome.Committed or RunOutcome.NoChanges)
             || handoffs.ReadQuestion(report.Record.Identity.Run) is not { } question)
         {
-            return null;
+            return ImplementTransitions.For(report);
         }
 
         var loaded = secrets.Read();
         if (CommentChecks.Check(QuestionComment.For(question), loaded) is { } refusal)
         {
-            return StageResult.To(
+            return new StageResult.Transition(
                 TaskState.NeedsHuman,
                 refusal.Secret is { } held
                     ? $"the agent's question was refused, it held a secret ({held.Label})"
@@ -85,20 +87,19 @@ public sealed class RunningStage(
         await results.SaveQuestionAsync(report.Record.Identity.Run, question, ct);
         if (attempt.Task.Issue is not { } number)
         {
-            return StageResult.To(TaskState.NeedsHuman, $"agent asked a question: {FirstLine(question)}");
+            return new StageResult.Transition(TaskState.NeedsHuman, $"agent asked a question: {FirstLine(question)}");
         }
 
         var (repository, target) = (attempt.Task.Repository, IssueTarget.Issue(number));
-        return StageResult.To(TaskState.AwaitingAnswer, "agent asked a question") with
-        {
-            Actions =
+        return new StageResult.Transition(
+            TaskState.AwaitingAnswer,
+            "agent asked a question",
             [
                 new NewOutboxAction(
                     OutboxActionType.PostComment, new PostCommentPayload(repository, target, QuestionComment.For(question)), QuestionPurpose),
                 new NewOutboxAction(
                     OutboxActionType.AddLabels, new AddLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]), QuestionPurpose),
-            ],
-        };
+            ]);
     }
 
     private static string FirstLine(string question)

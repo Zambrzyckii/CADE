@@ -32,7 +32,8 @@ public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecr
             && await queue.MergeStateOfAsync(task.Id, ct) is { } current and not PullRequestState.Open)
         {
             var finished = current == PullRequestState.Merged ? "merged" : "closed";
-            return StageResult.To(TaskState.NeedsHuman, $"pull request #{continued.Number} was {finished} while CADE worked on it");
+            return new StageResult.Transition(
+                TaskState.NeedsHuman, $"pull request #{continued.Number} was {finished} while CADE worked on it");
         }
 
         GateResult gate;
@@ -49,7 +50,8 @@ public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecr
         }
         catch (InvalidInputException error)
         {
-            return StageResult.To(TaskState.NeedsHuman, $"orchestrator error before the policy gate: {error.Message}");
+            return new StageResult.Transition(
+                TaskState.NeedsHuman, $"orchestrator error before the policy gate: {error.Message}");
         }
 
         attempt.Gate = gate;
@@ -64,21 +66,21 @@ public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecr
             ? "no rule fired"
             : string.Create(CultureInfo.InvariantCulture, $"{gate.Fired.Count} rules fired");
         attempt.Notes.Add(StageNote.Trusted("Policy gate", $"{gate.Category}, {fired}, level {level}"));
-        return StageResult.To(TaskState.Delivering);
+        return new StageResult.Deliver();
     }
 
-    private StageResult Held(QueuedTask task, GateResult gate)
+    private StageResult.Transition Held(QueuedTask task, GateResult gate)
     {
         if (task.Issue is not { } number)
         {
-            return StageResult.To(TaskState.NeedsHuman, "the change touches workflow files, CADE never pushes them");
+            return new StageResult.Transition(TaskState.NeedsHuman, "the change touches workflow files, CADE never pushes them");
         }
 
         var target = IssueTarget.Issue(number);
         var comment = HoldComment(gate.HeldWorkflows);
-        return StageResult.To(TaskState.AwaitingDecision, "workflow change held") with
-        {
-            Actions =
+        return new StageResult.Transition(
+            TaskState.AwaitingDecision,
+            "workflow change held",
             [
                 new NewOutboxAction(
                     OutboxActionType.AddLabels,
@@ -88,8 +90,7 @@ public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecr
                     OutboxActionType.PostComment,
                     new PostCommentPayload(task.Repository, target, comment),
                     HoldPurpose),
-            ],
-        };
+            ]);
     }
 
     // The secrets are loaded once. The patch is redacted with them and the comment is then checked as PostCommentHandler will

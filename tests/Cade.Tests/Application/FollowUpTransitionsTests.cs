@@ -28,7 +28,7 @@ public sealed class FollowUpTransitionsTests
     [MemberData(nameof(Rows))]
     public void Report_maps_to_the_next_state(RunOutcome outcome, bool recordSaved, TaskState? next, string? reason, int delaySeconds)
     {
-        var result = FollowUpTransitions.FailureOf(ReportOf(outcome, recordSaved), Label);
+        _ = FollowUpTransitions.TryFail(ReportOf(outcome, recordSaved), Label, out var result);
 
         if (next is null)
         {
@@ -37,17 +37,18 @@ public sealed class FollowUpTransitionsTests
         }
 
         Assert.NotNull(result);
-        Assert.Equal(next, result.Next);
-        Assert.Equal(reason, result.Reason);
-        Assert.Equal(TimeSpan.FromSeconds(delaySeconds), result.RetryDelay);
+        var shape = Shape(result);
+        Assert.Equal(next, shape.Next);
+        Assert.Equal(reason, shape.Reason);
+        Assert.Equal(TimeSpan.FromSeconds(delaySeconds), shape.Delay);
     }
 
     [Fact]
-    public void Cancelled_run_returns_the_shared_cancelled_result()
+    public void Cancelled_run_returns_the_cancelled_result()
     {
-        var result = FollowUpTransitions.FailureOf(ReportOf(RunOutcome.Cancelled, recordSaved: true), "review 2");
+        _ = FollowUpTransitions.TryFail(ReportOf(RunOutcome.Cancelled, recordSaved: true), "review 2", out var result);
 
-        Assert.Same(StageResult.Cancelled, result);
+        Assert.IsType<StageResult.Cancelled>(result);
     }
 
     [Fact]
@@ -55,9 +56,9 @@ public sealed class FollowUpTransitionsTests
     {
         var report = SampleRun.Report(RunOutcome.AgentFailed, SampleRun.Agent(), true, "the reviewer returned no verdict");
 
-        var result = FollowUpTransitions.FailureOf(report, "review 1");
+        _ = FollowUpTransitions.TryFail(report, "review 1", out var result);
 
-        Assert.Equal("review 1 failed (the reviewer returned no verdict)", result?.Reason);
+        Assert.Equal("review 1 failed (the reviewer returned no verdict)", (result as StageResult.Transition)?.Reason);
     }
 
     [Fact]
@@ -65,9 +66,9 @@ public sealed class FollowUpTransitionsTests
     {
         var agent = SampleRun.Agent() with { Finished = null, ExitCode = 137 };
 
-        var result = FollowUpTransitions.FailureOf(SampleRun.Report(RunOutcome.AgentFailed, agent), Label);
+        _ = FollowUpTransitions.TryFail(SampleRun.Report(RunOutcome.AgentFailed, agent), Label, out var result);
 
-        Assert.Equal("fix round 1 failed (exit 137)", result?.Reason);
+        Assert.Equal("fix round 1 failed (exit 137)", (result as StageResult.Transition)?.Reason);
     }
 
     private static RunReport ReportOf(RunOutcome outcome, bool recordSaved)
@@ -96,4 +97,12 @@ public sealed class FollowUpTransitionsTests
 
         return SampleRun.Report(outcome, agent, recordSaved, [.. errors]);
     }
+
+    // A requeue goes to queued, and only a requeue has a delay.
+    private static (TaskState Next, string? Reason, TimeSpan Delay) Shape(StageResult result) => result switch
+    {
+        StageResult.Transition transition => (transition.Next, transition.Reason, TimeSpan.Zero),
+        StageResult.Requeue requeue => (TaskState.Queued, requeue.Reason, requeue.Delay),
+        _ => throw new InvalidOperationException($"Unknown stage result {result.GetType().Name}."),
+    };
 }

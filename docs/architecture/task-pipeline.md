@@ -44,20 +44,23 @@ flowchart TD
 which `TaskState.IsLeased` tests.
 
 1. It takes the stage whose `State` is the state. A leased state with no stage throws `InvalidOperationException`.
-2. It runs the stage and gets a `StageResult` with the next state, a reason and a retry delay. It redacts the reason
-   with `ISecretStore` before it writes it. The exception is a stop, which writes the constant reason
+2. It runs the stage and gets a `StageResult`, which is one of the cases `Transition`, `Requeue`, `Deliver` and
+   `Cancelled`. It redacts the reason with `ISecretStore` before it writes it. The exception is a stop, which writes the constant reason
    `attempt cancelled` as it is. That holds for a stage that returns `StageResult.Cancelled` (step 3) and for an
    `OperationCanceledException` that reaches the pipeline while the token is cancelled.
-3. When the result equals `StageResult.Cancelled` and the token is cancelled, it calls `ITaskQueue.RequeueStoppedAsync`.
-   Any other result with the next state `queued` calls `ITaskQueue.RequeueAsync`. Both return the state the queue reports.
-4. Otherwise the transition to `delivering` calls `ITaskQueue.DeliverAsync` with the proposal of the attempt and the
-   actions of `DeliveryActions.For`, and every other transition calls `ITaskQueue.TransitionAsync` with
-   `StageResult.Actions`, which is empty unless the stage wrote some, see [Questions](#questions) and
-   [The gated stage](#the-gated-stage).
+3. It switches on the case. A `Cancelled` result while the token is not cancelled calls `ITaskQueue.RequeueAsync` with
+   `spendsAttempt` true, so a stage that returns it for its own reason spends the attempt like any other retry. Every
+   other `Requeue` calls `ITaskQueue.RequeueAsync` with its `Delay` and its `SpendsAttempt`. That includes `Cancelled`
+   under a stop, whose `SpendsAttempt` is false. Each call returns the state the queue reports.
+4. `Deliver` calls `ITaskQueue.DeliverAsync` with the proposal of the attempt and the
+   actions of `DeliveryActions.For`, and `Transition` calls `ITaskQueue.TransitionAsync` with its
+   `Actions`, which is empty unless the stage wrote some, see [Questions](#questions) and
+   [The gated stage](#the-gated-stage). Any other case throws `InvalidOperationException`.
 
-A result that holds actions and has the next state `queued` or `delivering` throws `InvalidOperationException` before any
-write, because `RequeueAsync` takes no actions and the delivery actions come from `DeliveryActions.For` only. The
-exception goes to the handler of the pipeline, so the task ends in `needs_human` with `orchestrator error: <message>`.
+The constructor of `Transition` throws `ArgumentException` for the next state `queued` or `delivering`, because those
+states have cases of their own, so only a transition carries actions. A stage builds its result while it runs, so the
+exception goes to the handler of the pipeline, and after the agent started the task ends in `needs_human` with
+`orchestrator error: <message>`.
 
 It returns the state it left the task in, or `null` when the lease was lost. Claiming the task and keeping its lease
 alive belong to the caller, not to the pipeline. `QueueWorker` claims, starts a `LeaseKeeper` and passes the token of
@@ -95,10 +98,13 @@ it holds the `RunReport` of the running stage, the list of `StageNote` values an
 | `Gate`, `Proposal` | the `GateResult` and the `MergeProposal` that `GatedStage` sets. `DeliveryActions.For` reads `Gate`, and `DeliverAsync` reads `Proposal` |
 | `RequiredImplement`, `RequiredLatestRun`, `RequiredCommit`, `RequiredFixBrief`, `RequiredChanges`, `RequiredOwnChanges`, `RequiredVerification`, `RequiredVerdict`, `RequiredReviewRun`, `RequiredGate` | the fact without `null`, for a stage that needs it. Each throws `InvalidOperationException` with `The attempt has no <fact>, an earlier stage must record it.` when the fact is missing. `RequiredCommit` is the commit of `LatestRun` |
 
-`AgentStarted` is true when the record of the implement report has an agent result. `StageResult.To(next, reason)`
-moves on, and `StageResult.Retry(reason, delay)` asks for the task to be queued again. A result can also carry
-`Actions`, a list of `NewOutboxAction` that the pipeline writes in the same transaction as the transition. `StageResult.Cancelled` is
-the retry with the reason `attempt cancelled` and no delay. The pipeline turns it into a stop that spends no attempt when its
+`AgentStarted` is true when the record of the implement report has an agent result. `StageResult` is an abstract record
+with nested cases. `StageResult.Transition(Next, Reason, Actions)`
+moves on, and `StageResult.Requeue(Reason, Delay, SpendsAttempt)` asks for the task to be queued again. The
+`Actions` of a transition are a list of `NewOutboxAction` that the pipeline writes in the same transaction as the
+transition, and a transition built from the next state and a reason alone has none. `StageResult.Deliver` moves the
+task from `gated` to `delivering`. `StageResult.Cancelled` is
+the requeue with the reason `attempt cancelled`, no delay and `SpendsAttempt` false. The pipeline turns it into a stop that spends no attempt when its
 token is cancelled, see [Cancellation and lost leases](#cancellation-and-lost-leases).
 
 The notes reach the pull request body. `DeliveryActions.For` passes `LadderNotes.For(attempt)` followed by `attempt.Notes`
@@ -157,7 +163,7 @@ only after `RunService` returned for the run that wrote it, see [Harness](harnes
 | `ReviewingStage` | builds `ReviewDiff.Prepare` from `Changes`, the ignored globs of the size limit and the `review` rules of `verifiers.json`, with a summary of each covered package lock file that it reads with `IWorkspaceGit.ReadFile` at the base and the head commit and compares with `IPackageLockReader`, ends the attempt in `needs_human` without a review when the diff had to be cut, counts the review, reads the handoff of the head run, runs `RunService` with a review request, redacts the verdict with `ISecretStore` (reasons, finding texts and paths), stores it with `IRunEvidenceStore.SaveVerdictAsync`, keeps it on the attempt and applies `FixPolicy.AfterReview` |
 | `FixingStage` | counts the fix round, reads the handoff of the head run, runs `RunService` with a fix request that holds the head workspace, the head commit and the brief, adds the committed report to `Fixes`, releases the git directory of the superseded head and clears the brief. The run sequence is the round, or the round plus one on a continuation, see [Continuing a pull request](#continuing-a-pull-request) |
 
-`FollowUpTransitions.FailureOf(report, label)` wins in the reviewing and fixing stages. The label is `review <n>` or `fix round <n>`.
+`FollowUpTransitions.TryFail(report, label, out failure)` wins in the reviewing and fixing stages. The label is `review <n>` or `fix round <n>`.
 A run that did not commit, or a review run with no verdict, therefore ends the attempt in `needs_human` or requeues it
 after a cancel, and spends no further fix round. An `InvalidInputException` from the preparation of the run, for example a
 missing harness file, gives `needs_human` with `orchestrator error before review <n>: <message>` or
@@ -171,7 +177,7 @@ the attempt in the pipeline handler. When it is no `EnvironmentException`, that 
 `FixPolicy` in `src/Cade.Application/Tasks/FixPolicy.cs` holds the rule. `FixPolicy.MaxRounds` is 2, and one fix round
 count serves both reasons, so a failed rung and a reviewer request share the two rounds. `AfterVerification` returns a
 `FixPolicyResult`, which is `StartFix` with the brief and whether the round answers the size limit, or `Stop` with the
-`StageResult`. The stage moves to `fixing` on `StartFix` and to the state of the `StageResult` on `Stop`. The first
+`StageResult`. The stage moves to `fixing` on `StartFix` and returns the `StageResult` of `Stop`, a `Transition`. The first
 matching row wins.
 
 | Report | Next state | Reason |
@@ -414,13 +420,15 @@ The caller of `RunAsync` owns the token of the attempt and cancels it to stop th
 shuts down or when the keeper finds the lease lost.
 
 - A cancel during the run makes `RunService` finish it as `Cancelled`. The stage returns `StageResult.Cancelled`, and the
-  pipeline sees the cancelled token and requeues the attempt with `ITaskQueue.RequeueStoppedAsync` and the reason
+  pipeline sees the cancelled token and requeues the attempt with `ITaskQueue.RequeueAsync`, `spendsAttempt` false and the reason
   `attempt cancelled`. This holds for an implement, a fix and a review run. The workspace is archived, so the work is not lost.
 - A cancel outside the run, for example between two stages, ends in the same requeue through the
   `OperationCanceledException` handler of the pipeline.
-- `RequeueStoppedAsync` raises `max_attempt` by one, so a stop spends no attempt and never ends in `needs_human`, even on
-  the last attempt. A `Cancelled` result while the token is not cancelled goes through `RequeueAsync` and counts, like any
-  other retry. A lease that expires after a crash or `kill -9` is taken by the reaper and counts.
+- `RequeueAsync` with `spendsAttempt` false raises `max_attempt` by one, so a stop spends no attempt and never ends in `needs_human`, even on
+  the last attempt. A `Cancelled` result while the token is not cancelled goes through `RequeueAsync` with `spendsAttempt`
+  true and counts, like any other retry. The pipeline tells a `Cancelled` result by its case, so a `Requeue` with the
+  reason `attempt cancelled` follows its own `SpendsAttempt` even under a stop. A lease that expires after a crash or
+  `kill -9` is taken by the reaper and counts.
 - Every write to the queue uses `CancellationToken.None`. The attempt is still handed back after a cancel, and an
   outcome the run already settled is written even when the stop arrives after the run finished, so such a run is never
   requeued by a stop. Only the stage itself observes the token.
@@ -543,7 +551,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Other_workspace_failure_of_a_continuation_still_retries` | a failure that is no refusal still requeues the task |
 | `Continuation_that_lost_the_last_pushed_commit_needs_a_human_naming_both_commits` | a git adapter that denies the ancestry ends the attempt in `needs_human` with both commits and no action |
 | `Question_in_a_continuation_takes_the_same_path_as_in_a_first_run` and `Continuation_without_changes_needs_a_human` | a question of a continuation is stored and ends a file task in `needs_human`, and a continuation without changes gives `agent made no changes` |
-| `Actions_on_a_requeue_are_refused` and `Actions_on_a_delivery_result_are_refused` | a stage result for `queued` or `delivering` with actions ends in `needs_human` with `orchestrator error: ...` and no outbox row |
+| `Actions_on_a_requeue_are_refused` and `Actions_on_a_delivery_result_are_refused` | a verifying stage that builds a `Transition` to `queued` or `delivering` with actions while it runs ends the task in `needs_human` with `orchestrator error: ...` and no outbox row |
 | `Agent_without_changes_ends_in_needs_human` | `agent made no changes`, no action, and no folder, git directory or archive |
 | `Failed_agent_ends_in_needs_human_with_an_archived_workspace` | the reason starts with `agent failed`, the workspace is archived, the git directory is gone and the run row is `agent_failed` |
 | `Hanging_agent_times_out_into_needs_human` | `agent timed out` and an archived workspace |
@@ -553,6 +561,11 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Stop_on_the_last_attempt_requeues_instead_of_parking` | with `max_attempt` 1 a stop queues the task with `max_attempt` 2 and the reason `attempt cancelled` |
 | `Stop_reported_by_a_later_step_spends_no_attempt` | a verifying stage that cancels the token and returns `StageResult.Cancelled` queues the task with `max_attempt` 4 |
 | `Cancelled_result_without_a_stop_still_counts` | the same result without a cancelled token queues the task through `RequeueAsync` with `max_attempt` 3 |
+| `Transition_takes_its_path` | a `Transition` to `needs_human` with one action stores the state, the reason and the action |
+| `Requeue_takes_its_path` | a `Requeue` with a delay of 60 seconds that spends the attempt queues the task with its reason, `available_at` more than 55 seconds ahead and `max_attempt` 3 |
+| `Deliver_takes_its_path` | the `Deliver` of the gated stage leaves the task in `delivering` without a lease, with the push and the pull request as the first actions and the git directory kept |
+| `Cancelled_takes_its_path` | with `max_attempt` 1 a first stage that cancels the token and returns `StageResult.Cancelled` queues the task at once with `max_attempt` 2 and the reason `attempt cancelled` |
+| `Stop_does_not_spend_the_attempt` | with `max_attempt` 1 a first stage that throws `OperationCanceledException` under a stop queues the task on attempt 1 with `max_attempt` 2 and the reason `attempt cancelled` |
 | `Error_before_the_agent_requeues_with_a_delay` | a failed workspace creation requeues the task with `available_at` more than 55 seconds ahead and a run row `orchestrator_error` |
 | `Error_before_the_agent_at_the_limit_goes_to_needs_human` | with `max_attempt` 1 the reason ends with `, no attempts left` |
 | `Missing_project_harness_requeues_before_any_sandbox` | an unknown project requeues the task, no sandbox starts and no run directory exists |

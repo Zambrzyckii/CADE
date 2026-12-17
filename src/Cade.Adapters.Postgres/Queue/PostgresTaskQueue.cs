@@ -220,7 +220,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         await transaction.CommitAsync(ct);
     }
 
-    public async Task<TaskState> RequeueAsync(Lease lease, TaskState from, string reason, TimeSpan delay, CancellationToken ct)
+    public async Task<TaskState> RequeueAsync(
+        Lease lease, TaskState from, string reason, TimeSpan delay, bool spendsAttempt, CancellationToken ct)
     {
         TaskTransitions.Ensure(from, TaskState.Queued);
         TaskTransitions.Ensure(from, TaskState.NeedsHuman);
@@ -228,9 +229,10 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         var status = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
             """
             update tasks
-            set status = case when attempt >= max_attempt then 'needs_human' else 'queued' end,
-                status_reason = case when attempt >= max_attempt then @reason || ', no attempts left' else @reason end,
-                available_at = case when attempt >= max_attempt then available_at else now() + @delay end,
+            set status = case when attempt >= max_attempt + @grant then 'needs_human' else 'queued' end,
+                status_reason = case when attempt >= max_attempt + @grant then @reason || ', no attempts left' else @reason end,
+                available_at = case when attempt >= max_attempt + @grant then available_at else now() + @delay end,
+                max_attempt = max_attempt + @grant,
                 lease_owner = null, lease_expires_at = null, state_since = now(), updated_at = now()
             where id = @taskId and attempt = @attempt and lease_owner = @owner and status = @from
             returning status
@@ -243,30 +245,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 from = TaskStateNames.Name(from),
                 reason,
                 delay,
-            },
-            cancellationToken: ct));
-        return status is null ? throw new LeaseLostException(lease) : StoredState(key: KeyOf(lease.TaskId), status: status);
-    }
-
-    public async Task<TaskState> RequeueStoppedAsync(Lease lease, TaskState from, string reason, CancellationToken ct)
-    {
-        TaskTransitions.Ensure(from, TaskState.Queued);
-        await using var connection = await db.OpenAsync(ct);
-        var status = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
-            """
-            update tasks
-            set status = 'queued', status_reason = @reason, available_at = now(), max_attempt = max_attempt + 1,
-                lease_owner = null, lease_expires_at = null, state_since = now(), updated_at = now()
-            where id = @taskId and attempt = @attempt and lease_owner = @owner and status = @from
-            returning status
-            """,
-            new
-            {
-                taskId = lease.TaskId,
-                attempt = lease.Attempt,
-                owner = lease.Holder,
-                from = TaskStateNames.Name(from),
-                reason,
+                grant = spendsAttempt ? 0 : 1,
             },
             cancellationToken: ct));
         return status is null ? throw new LeaseLostException(lease) : StoredState(key: KeyOf(lease.TaskId), status: status);

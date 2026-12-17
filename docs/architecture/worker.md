@@ -76,7 +76,7 @@ held until it expires.
 
 A stop cancels the token of every attempt. The pipeline hands the task back as `queued` with the reason
 `attempt cancelled`, unless the run had already settled an outcome, which is written as usual. The pipeline uses
-`ITaskQueue.RequeueStoppedAsync`, which raises `max_attempt` by one, so a stop spends no attempt and never sends the task
+`ITaskQueue.RequeueAsync` with `spendsAttempt` false, which raises `max_attempt` by one, so a stop spends no attempt and never sends the task
 to `needs_human`. A lease that expires after a crash or `kill -9` still counts as an attempt, because the reaper cannot
 tell it from any other expiry. Every slot returns once its attempt is handed back.
 

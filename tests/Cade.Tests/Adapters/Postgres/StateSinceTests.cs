@@ -132,7 +132,8 @@ public sealed class StateSinceTests : IAsyncLifetime
         var claim = await ClaimedAsync();
         await MakeStale();
 
-        var state = await _queue.RequeueAsync(claim.Lease, TaskState.Running, "retry later", TimeSpan.Zero, Ct);
+        var state = await _queue.RequeueAsync(
+            claim.Lease, TaskState.Running, "retry later", TimeSpan.Zero, spendsAttempt: true, Ct);
 
         Assert.Equal(TaskState.Queued, state);
         await AssertFresh();
@@ -144,7 +145,7 @@ public sealed class StateSinceTests : IAsyncLifetime
         var claim = await ClaimedAsync();
         await MakeStale();
 
-        await _queue.RequeueStoppedAsync(claim.Lease, TaskState.Running, "worker stopped", Ct);
+        await _queue.RequeueAsync(claim.Lease, TaskState.Running, "worker stopped", TimeSpan.Zero, spendsAttempt: false, Ct);
 
         await AssertFresh();
     }

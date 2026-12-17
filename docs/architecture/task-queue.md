@@ -24,8 +24,7 @@ A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval
 | `RenewAsync` | extends a lease |
 | `TransitionAsync` | moves a leased task to another state and writes outbox actions |
 | `DeliverAsync` | moves a task from `gated` to `delivering`, writes the delivery actions and the merge decision in one transaction |
-| `RequeueAsync` | returns a leased task to the queue, or to `needs_human` at the attempt limit |
-| `RequeueStoppedAsync` | returns a leased task to the queue after a graceful stop and spends no attempt |
+| `RequeueAsync` | returns a leased task to the queue, or to `needs_human` at the attempt limit. With `spendsAttempt` false it spends no attempt |
 | `ReapAsync` | takes back every task whose lease expired |
 | `RetryAsync` | moves a `needs_human` task back to `queued` |
 | `StateOfAsync` | reads the state of a task by its id |
@@ -222,26 +221,27 @@ port. The adapter owns the transaction, and the port only states the guarantee, 
 ### Requeue and the attempt limit
 
 `RequeueAsync` returns a leased task to the queue. It is fenced like every worker write, and it checks both `from` to `queued` and `from` to `needs_human` against the transition table.
+It is one `update` with the parameter `@grant`, which is 0 when `spendsAttempt` is true and 1 when it is false. The
+statement sets `max_attempt` to `max_attempt + @grant` and compares `attempt` with `max_attempt + @grant`.
 
 | Situation | New state | `status_reason` | `available_at` |
 |---|---|---|---|
-| `attempt` is below `max_attempt` | `queued` | the given reason | `now()` plus the delay |
-| `attempt` has reached `max_attempt` | `needs_human` | the reason plus `, no attempts left` | unchanged |
+| `attempt` is below `max_attempt + @grant` | `queued` | the given reason | `now()` plus the delay |
+| `attempt` has reached `max_attempt + @grant` | `needs_human` | the reason plus `, no attempts left` | unchanged |
 
 Both cases clear the lease. The method returns the new state. `max_attempt` is 3 for a new task, so a task that is
-requeued after every claim goes to `needs_human` at its third attempt.
+requeued with a spent attempt after every claim goes to `needs_human` at its third attempt.
 
-`RequeueStoppedAsync` hands a task back after a graceful stop of the worker. It is fenced the same way and checks `from`
-to `queued` against the transition table. One `update` sets the state to `queued`, writes the reason, sets `available_at`
-to now, clears the lease and raises `max_attempt` by one. The claim already raised `attempt`, so the raise gives the attempt
-back and the stop spends none. The task never goes to `needs_human`, even on its last attempt. The method returns
-`queued` and throws `LeaseLostException` when the lease is no longer held. A lease that expires after a crash or `kill -9`
+A graceful stop of the worker hands the task back with `spendsAttempt` false and no delay. The claim already raised
+`attempt`, so the raise of `max_attempt` gives the attempt
+back and the stop spends none. A claimed task has an `attempt` of at most `max_attempt`, so the stop never sends it to
+`needs_human`, even on its last attempt. The method throws `LeaseLostException` when the lease is no longer held. A lease that expires after a crash or `kill -9`
 still goes through `ReapAsync` and counts as an attempt, because the queue cannot tell it from any other expiry.
 
 ### Reaper
 
 `ReapAsync` looks at every task in a leased state whose `lease_expires_at` is in the past. It applies the same limit as
-`RequeueAsync` without the fence, because the owner is gone. Below the limit the task becomes `queued` with the reason
+`RequeueAsync` with a spent attempt, without the fence, because the owner is gone. Below the limit the task becomes `queued` with the reason
 `lease expired` and `available_at` set to now. At the limit it becomes `needs_human` with
 `lease expired, no attempts left`. `attempt` is unchanged and the lease is cleared. The method returns one `ReapedTask`
 per task, with the id and the new state.
@@ -459,7 +459,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 
 | Class | What it covers |
 |---|---|
-| `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the stopped requeue that raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry and the database accepting every state name |
+| `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the requeue without a spent attempt that keeps the attempt budget after a delay, raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry and the database accepting every state name |
 | `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another holder, the proposal time that is the verdict time and not the delivery time, no second decision for an open pull request and a standing proposal whose proposal time and reviewed commit stay, the rewrite of a stale proposal with no pull request and with a closed one, no decision without a proposal, the rollback for a review run without a verdict, and the reviewed commit written with the proposal and compared with the merged head, so that an owner push followed by a continuation without a `fix` command is merged after changes, and a `/fix` without a new commit and a plain merge are merged as is |
 | `MergeStateTests` | a merge at the reviewed commit after a `fix` command is merged as is, a `fix` command written after the merge keeps `merged_as_is` (`Fix_command_written_after_the_merge_keeps_merged_as_is`), a merge with only `answer`, `retry` or an earlier `fix` command stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one after which `ParkBlockedTasksAsync` sends its queued dependents, a retried dependent and a task enqueued after the close to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, and the state, the attempt and `state_since` that each delivery carries |
 | `IssueTaskQueueTests` | an issue task with its issue row and labels, the lowercase repository, a second enqueue, an issue row recorded earlier, the reserved id of a file task, the refused issue task without a number or with another id, a slug held by another task, the claim of the issue and the labels, the continuation of an open pull request, the refusal of a merged and a closed one, the fresh start after a retry and the latest command, the request of a fix and of a retry with and without text, closing from each state and the refusal in the others, an answer, a retry and a fix that queue the task with three more attempts, the same comment applied once, commands for another state or attempt, the actions written with the transition and not written when the command is refused, the list of issue tasks with the failure report of the current attempt and waiting period, and the merge state |

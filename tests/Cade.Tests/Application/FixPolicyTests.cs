@@ -34,8 +34,8 @@ public sealed class FixPolicyTests
 
         var stop = decision as FixPolicyResult.Stop;
         var fix = decision as FixPolicyResult.StartFix;
-        Assert.Equal(next, stop?.Result.Next ?? TaskState.Fixing);
-        Assert.Equal(reason, stop?.Result.Reason);
+        Assert.Equal(next, (stop?.Result as StageResult.Transition)?.Next ?? TaskState.Fixing);
+        Assert.Equal(reason, (stop?.Result as StageResult.Transition)?.Reason);
         Assert.Equal(next == TaskState.Fixing, fix is not null);
         Assert.Equal(failedRungs == "Size limit" && next == TaskState.Fixing, fix?.UsesSizeRound ?? false);
     }
@@ -46,7 +46,7 @@ public sealed class FixPolicyTests
         var decision = FixPolicy.AfterReview(Verdict(ReviewApproval.Approve), 2);
 
         var stop = Assert.IsType<FixPolicyResult.Stop>(decision);
-        Assert.Equal(TaskState.Gated, stop.Result.Next);
+        Assert.Equal(TaskState.Gated, Assert.IsType<StageResult.Transition>(stop.Result).Next);
     }
 
     [Fact]
@@ -64,9 +64,9 @@ public sealed class FixPolicyTests
     {
         var decision = FixPolicy.AfterReview(Verdict(ReviewApproval.RequestChanges, "Add the missing test", "Rename it"), 2);
 
-        var stop = Assert.IsType<FixPolicyResult.Stop>(decision);
-        Assert.Equal(TaskState.NeedsHuman, stop.Result.Next);
-        Assert.Equal("reviewer requested changes after 2 fix rounds: Add the missing test", stop.Result.Reason);
+        var stop = Assert.IsType<StageResult.Transition>(Assert.IsType<FixPolicyResult.Stop>(decision).Result);
+        Assert.Equal(TaskState.NeedsHuman, stop.Next);
+        Assert.Equal("reviewer requested changes after 2 fix rounds: Add the missing test", stop.Reason);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class FixPolicyTests
         var decision = FixPolicy.AfterReview(Verdict(ReviewApproval.RequestChanges, long_), FixPolicy.MaxRounds);
 
         const string prefix = "reviewer requested changes after 2 fix rounds: ";
-        var reason = Assert.IsType<FixPolicyResult.Stop>(decision).Result.Reason!;
+        var reason = Assert.IsType<StageResult.Transition>(Assert.IsType<FixPolicyResult.Stop>(decision).Result).Reason!;
         Assert.StartsWith(prefix + "first line  second line xxx", reason);
         Assert.DoesNotContain('\n', reason);
         Assert.DoesNotContain('\r', reason);
@@ -95,9 +95,9 @@ public sealed class FixPolicyTests
         var fix = Assert.IsType<FixPolicyResult.StartFix>(start);
         Assert.Equal(FixBriefs.For(failed), fix.Brief);
         Assert.True(fix.UsesSizeRound);
-        var stopped = Assert.IsType<FixPolicyResult.Stop>(stop);
-        Assert.Equal(TaskState.Reviewing, stopped.Result.Next);
-        Assert.Null(stopped.Result.Reason);
+        var stopped = Assert.IsType<StageResult.Transition>(Assert.IsType<FixPolicyResult.Stop>(stop).Result);
+        Assert.Equal(TaskState.Reviewing, stopped.Next);
+        Assert.Null(stopped.Reason);
     }
 
     private static VerificationReport ReportOf(string failedRungs)

@@ -31,7 +31,7 @@ public sealed class VerifyingStage(
         {
             if (!git.IsAncestor(workspace, continued.LastPushed, commit))
             {
-                return StageResult.To(
+                return new StageResult.Transition(
                     TaskState.NeedsHuman,
                     $"the branch no longer holds the last pushed commit {continued.LastPushed.Value}, the run ended at {commit.Value}");
             }
@@ -68,7 +68,7 @@ public sealed class VerifyingStage(
             case FixPolicyResult.StartFix fix:
                 attempt.FixBrief = fix.Brief;
                 attempt.SizeRoundUsed |= fix.UsesSizeRound;
-                return StageResult.To(TaskState.Fixing);
+                return new StageResult.Transition(TaskState.Fixing);
             case FixPolicyResult.Stop stop:
                 attempt.FixBrief = null;
                 return stop.Result;

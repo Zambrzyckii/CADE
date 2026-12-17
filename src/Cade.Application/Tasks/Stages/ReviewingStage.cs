@@ -28,7 +28,7 @@ public sealed class ReviewingStage(
         var diff = ReviewDiff.Prepare(changes, project.SizeLimit.Ignored, project.Review, ReadPackageLocks(attempt, head, commit, changes, project));
         if (diff.Cut)
         {
-            return StageResult.To(
+            return new StageResult.Transition(
                 TaskState.NeedsHuman,
                 string.Create(CultureInfo.InvariantCulture, $"the review diff is over {ReviewDiff.MaxBytes} bytes, CADE did not ask the reviewer"));
         }
@@ -48,17 +48,19 @@ public sealed class ReviewingStage(
         }
         catch (InvalidInputException error)
         {
-            return StageResult.To(TaskState.NeedsHuman, $"orchestrator error before review {review}: {error.Message}");
+            return new StageResult.Transition(
+                TaskState.NeedsHuman, $"orchestrator error before review {review}: {error.Message}");
         }
 
         if (ran is not RunServiceResult.Finished { Report: var report })
         {
             return ran is RunServiceResult.OversizedPrompt oversized
-                ? StageResult.To(TaskState.NeedsHuman, $"orchestrator error before review {review}: {oversized.Problem}")
+                ? new StageResult.Transition(
+                    TaskState.NeedsHuman, $"orchestrator error before review {review}: {oversized.Problem}")
                 : throw new InvalidOperationException($"Unknown run service result {ran.GetType().Name}.");
         }
 
-        if (FollowUpTransitions.FailureOf(report, $"review {review}") is { } failure)
+        if (FollowUpTransitions.TryFail(report, $"review {review}", out var failure))
         {
             return failure;
         }
@@ -74,7 +76,7 @@ public sealed class ReviewingStage(
         {
             case FixPolicyResult.StartFix fix:
                 attempt.FixBrief = fix.Brief;
-                return StageResult.To(TaskState.Fixing);
+                return new StageResult.Transition(TaskState.Fixing);
             case FixPolicyResult.Stop stop:
                 attempt.FixBrief = null;
                 return stop.Result;

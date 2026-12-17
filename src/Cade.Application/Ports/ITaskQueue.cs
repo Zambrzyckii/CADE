@@ -37,12 +37,11 @@ public interface ITaskQueue
         Lease lease, TaskState from, TaskState to, string? reason, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 
     // Below the attempt limit the task is queued again after the delay. At the limit it goes to needs_human.
+    // With spendsAttempt false the same update raises max_attempt by one and tests the raised limit, so the attempt is not
+    // spent and a claimed task, whose attempt is at most max_attempt, is queued again.
     // Returns the new state. Throws LeaseLostException when the lease is no longer held.
-    Task<TaskState> RequeueAsync(Lease lease, TaskState from, string reason, TimeSpan delay, CancellationToken ct);
-
-    // Queues the task again at once after a graceful stop and raises max_attempt by one in the same update, so the stop
-    // spends no attempt and never sends the task to needs_human. Throws LeaseLostException when the lease is no longer held.
-    Task<TaskState> RequeueStoppedAsync(Lease lease, TaskState from, string reason, CancellationToken ct);
+    Task<TaskState> RequeueAsync(
+        Lease lease, TaskState from, string reason, TimeSpan delay, bool spendsAttempt, CancellationToken ct);
 
     // Takes every task whose lease has expired. The attempt is unchanged and the lease is cleared.
     Task<IReadOnlyList<ReapedTask>> ReapAsync(CancellationToken ct);

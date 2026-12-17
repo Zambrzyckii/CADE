@@ -317,7 +317,7 @@ public sealed class CommandLineTests : IDisposable
         public TaskState State => TaskState.Running;
 
         public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct) =>
-            Task.FromResult(StageResult.To(TaskState.NeedsHuman, "scope test"));
+            Task.FromResult<StageResult>(new StageResult.Transition(TaskState.NeedsHuman, "scope test"));
     }
 
     [Fact]

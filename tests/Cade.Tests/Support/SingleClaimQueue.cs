@@ -38,10 +38,8 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
 
     public Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct) => throw new NotSupportedException();
 
-    public Task<TaskState> RequeueAsync(Lease lease, TaskState from, string reason, TimeSpan delay, CancellationToken ct) =>
-        throw new NotSupportedException();
-
-    public Task<TaskState> RequeueStoppedAsync(Lease lease, TaskState from, string reason, CancellationToken ct) =>
+    public Task<TaskState> RequeueAsync(
+        Lease lease, TaskState from, string reason, TimeSpan delay, bool spendsAttempt, CancellationToken ct) =>
         throw new NotSupportedException();
 
     public Task<IReadOnlyList<ReapedTask>> ReapAsync(CancellationToken ct) => throw new NotSupportedException();

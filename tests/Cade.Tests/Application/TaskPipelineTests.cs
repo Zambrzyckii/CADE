@@ -197,7 +197,7 @@ public sealed class TaskPipelineTests
             {
                 services.RemoveAll<ITaskStage>();
                 services.AddSingleton<ITaskStage>(provider => ActivatorUtilities.CreateInstance<RunningStage>(provider));
-                services.AddSingleton<ITaskStage>(new ResultStep(TaskState.Verifying, StageResult.Cancelled, stop));
+                services.AddSingleton<ITaskStage>(new ResultStep(TaskState.Verifying, new StageResult.Cancelled(), stop));
             });
         var claim = await fixture.EnqueueAndClaimAsync("pipeline-stop-later");
 
@@ -220,7 +220,7 @@ public sealed class TaskPipelineTests
             {
                 services.RemoveAll<ITaskStage>();
                 services.AddSingleton<ITaskStage>(provider => ActivatorUtilities.CreateInstance<RunningStage>(provider));
-                services.AddSingleton<ITaskStage>(new ResultStep(TaskState.Verifying, StageResult.Cancelled));
+                services.AddSingleton<ITaskStage>(new ResultStep(TaskState.Verifying, new StageResult.Cancelled()));
             });
         var claim = await fixture.EnqueueAndClaimAsync("pipeline-no-stop");
 
@@ -229,6 +229,117 @@ public sealed class TaskPipelineTests
         Assert.Equal(TaskState.Queued, state);
         Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
         Assert.Equal(3, await fixture.Scalar<int>("select max_attempt from tasks"));
+        Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Transition_takes_its_path()
+    {
+        var action = new NewOutboxAction(
+            OutboxActionType.AddLabels,
+            new AddLabelsPayload(RepositoryId.Parse("test/sample"), IssueTarget.Issue(1), [AgentLabels.AwaitingOwner]));
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess(),
+            services =>
+            {
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(
+                    new ResultStep(TaskState.Running, new StageResult.Transition(TaskState.NeedsHuman, "handed over", [action])));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-transition");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal("needs_human", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal("handed over", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Equal(OutboxActionType.AddLabels, Assert.Single(await fixture.ActionsAsync()).Type);
+    }
+
+    [Fact]
+    public async Task Requeue_takes_its_path()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess(),
+            services =>
+            {
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(
+                    new ResultStep(
+                        TaskState.Running, new StageResult.Requeue("try again", TimeSpan.FromSeconds(60), SpendsAttempt: true)));
+            });
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-requeue");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal("try again", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Equal(3, await fixture.Scalar<int>("select max_attempt from tasks"));
+        Assert.True(await fixture.Scalar<bool>("select available_at > now() + interval '55 seconds' from tasks"));
+    }
+
+    [Fact]
+    public async Task Deliver_takes_its_path()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(RunScenario.InProcess().AgentEditsTheReadme());
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-deliver");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Delivering, state);
+        Assert.Equal("delivering", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Null(await fixture.Scalar<string>("select lease_owner from tasks"));
+        var actions = await fixture.ActionsAsync();
+        Assert.Equal(OutboxActionType.PushBranch, actions[0].Type);
+        Assert.Equal(OutboxActionType.OpenPullRequest, actions[1].Type);
+        Assert.False(fixture.Scenario.GitDirectoriesAreEmpty);
+    }
+
+    [Fact]
+    public async Task Cancelled_takes_its_path()
+    {
+        using var stop = new CancellationTokenSource();
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess(),
+            services =>
+            {
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(new ResultStep(TaskState.Running, new StageResult.Cancelled(), stop));
+            });
+        await fixture.EnqueueAsync("pipeline-cancelled");
+        await fixture.Execute("update tasks set max_attempt = 1");
+        var claim = await fixture.ClaimAsync();
+
+        var state = await fixture.Pipeline.RunAsync(claim, stop.Token);
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(2, await fixture.Scalar<int>("select max_attempt from tasks"));
+        Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.True(await fixture.Scalar<bool>("select available_at <= now() from tasks"));
+    }
+
+    [Fact]
+    public async Task Stop_does_not_spend_the_attempt()
+    {
+        using var stop = new CancellationTokenSource();
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess(),
+            services =>
+            {
+                services.RemoveAll<ITaskStage>();
+                services.AddSingleton<ITaskStage>(new StoppingStep(TaskState.Running, stop));
+            });
+        await fixture.EnqueueAsync("pipeline-stop-budget");
+        await fixture.Execute("update tasks set max_attempt = 1");
+        var claim = await fixture.ClaimAsync();
+
+        var state = await fixture.Pipeline.RunAsync(claim, stop.Token);
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal(1, await fixture.Scalar<int>("select attempt from tasks"));
+        Assert.Equal(2, await fixture.Scalar<int>("select max_attempt from tasks"));
         Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
     }
 
@@ -730,7 +841,7 @@ public sealed class TaskPipelineTests
                 services.AddSingleton<ITaskStage>(
                     new ResultStep(
                         TaskState.Verifying,
-                        StageResult.To(
+                        new StageResult.Transition(
                             TaskState.NeedsHuman, $"reviewer requested changes after 2 fix rounds: rotate {RunScenario.GitHubToken}")));
             });
         var claim = await fixture.EnqueueAndClaimAsync("pipeline-reason");
@@ -851,7 +962,8 @@ public sealed class TaskPipelineTests
             services =>
             {
                 services.RemoveAll<ITaskStage>();
-                services.AddSingleton<ITaskStage>(new ResultStep(TaskState.Running, StageResult.To(TaskState.NeedsHuman, "any reason")));
+                services.AddSingleton<ITaskStage>(
+                    new ResultStep(TaskState.Running, new StageResult.Transition(TaskState.NeedsHuman, "any reason")));
                 services.RemoveAll<ISecretStore>();
                 services.AddSingleton<ISecretStore>(new UnreadableSecretStore());
             });
@@ -873,7 +985,7 @@ public sealed class TaskPipelineTests
             services =>
             {
                 services.RemoveAll<ITaskStage>();
-                services.AddSingleton<ITaskStage>(new ResultStep(TaskState.Running, StageResult.Cancelled, stop));
+                services.AddSingleton<ITaskStage>(new ResultStep(TaskState.Running, new StageResult.Cancelled(), stop));
                 services.RemoveAll<ISecretStore>();
                 services.AddSingleton<ISecretStore>(new UnreadableSecretStore());
             });
@@ -1383,7 +1495,8 @@ public sealed class TaskPipelineTests
                 services.RemoveAll<ITaskStage>();
                 services.AddSingleton<ITaskStage>(provider => ActivatorUtilities.CreateInstance<RunningStage>(provider));
                 services.AddSingleton<ITaskStage>(
-                    new ResultStep(TaskState.Verifying, StageResult.Retry("try again", TimeSpan.Zero) with { Actions = [action] }));
+                    new BuildingStep(
+                        TaskState.Verifying, () => new StageResult.Transition(TaskState.Queued, "try again", [action])));
             });
         var claim = await fixture.EnqueueAndClaimAsync("pipeline-requeue-actions");
 
@@ -1405,7 +1518,8 @@ public sealed class TaskPipelineTests
                 services.RemoveAll<ITaskStage>();
                 services.AddSingleton<ITaskStage>(provider => ActivatorUtilities.CreateInstance<RunningStage>(provider));
                 services.AddSingleton<ITaskStage>(
-                    new ResultStep(TaskState.Verifying, StageResult.To(TaskState.Delivering) with { Actions = [action] }));
+                    new BuildingStep(
+                        TaskState.Verifying, () => new StageResult.Transition(TaskState.Delivering, null, [action])));
             });
         var claim = await fixture.EnqueueAndClaimAsync("pipeline-delivery-actions");
 
@@ -2006,6 +2120,14 @@ public sealed class TaskPipelineTests
             stop?.Cancel();
             return Task.FromResult(result);
         }
+    }
+
+    // Builds its result while it runs, so an exception of the constructor reaches the pipeline like one of a real stage.
+    private sealed class BuildingStep(TaskState handles, Func<StageResult> build) : ITaskStage
+    {
+        public TaskState State => handles;
+
+        public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct) => Task.FromResult(build());
     }
 
     private sealed class StoppingStep(TaskState handles, CancellationTokenSource stop) : ITaskStage

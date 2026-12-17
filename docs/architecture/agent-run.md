@@ -364,8 +364,9 @@ the init line does not show the model of the agent.
 
 ### Outcomes of follow-up runs
 
-`FollowUpTransitions.FailureOf(report, label)` turns the report of a fix or review run into the next state of the task. The
-label is `fix round <n>` or `review <n>`. It returns `null` for `Committed` and `Reviewed`. No row retries, because the
+`FollowUpTransitions.TryFail(report, label, out failure)` turns the report of a fix or review run into the next state of the task. The
+label is `fix round <n>` or `review <n>`. It returns false for `Committed` and `Reviewed`, and true with the `StageResult` of every
+other row in `failure`. No row retries, because the
 attempt's agent has already started. A cancel is the only row that queues the task again. `BranchMoved` throws
 `InvalidOperationException`, because a fix run starts from an earlier workspace and a review run creates none, so no
 follow-up run can end with it.
@@ -446,7 +447,7 @@ It passes `RunContext.Profile`, built from the `Cade:Agent` instance of `AgentPr
 | The image is missing | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
 | The run network cannot be created, for example because the proxy container does not exist | `RunAsync` throws before anything starts. The exception reaches the caller, and the run network is not left behind. |
 | A sidecar is not ready, or its image is missing | `RunAsync` throws before the sandbox starts. The sidecars that were started and the run network are removed first, see [Sandbox runtime](sandbox-runtime.md#sidecars). |
-| A review run returns no verdict | The run ends with `AgentFailed` and the error `the reviewer returned no verdict`. `FollowUpTransitions.FailureOf` maps that to `needs_human`, because a fix run would have nothing to fix. |
+| A review run returns no verdict | The run ends with `AgentFailed` and the error `the reviewer returned no verdict`. `FollowUpTransitions.TryFail` maps that to `needs_human`, because a fix run would have nothing to fix. |
 | The removal of the run network fails | It is logged as a warning that names the network and is not thrown. The next startup sweep removes the network. |
 
 ## Tests
@@ -517,7 +518,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Review_and_fix_run_ids_carry_kind_and_sequence` | the ids end in `-review-1` and `-fix-2`, and a sequence below 1 throws |
 | `Runs_of_one_attempt_differ_under_a_fixed_clock` | an implement, two verifier, two review and two fix runs at one instant give seven distinct ids |
 | `Report_maps_to_the_next_state` | the nine rows of the table above, `Committed` and `Reviewed` giving no failure |
-| `Cancelled_run_returns_the_shared_cancelled_result` | the cancel row returns `StageResult.Cancelled` itself |
+| `Cancelled_run_returns_the_cancelled_result` | the cancel row returns the case `StageResult.Cancelled` |
 | `Failed_review_names_its_first_error` | a review without a verdict gives `review 1 failed (the reviewer returned no verdict)` |
 | `Failed_run_without_an_error_or_a_result_names_its_exit_code` | without an error and a result line the reason ends in `exit 137` |
 

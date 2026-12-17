@@ -35,17 +35,19 @@ public sealed class FixingStage(RunService runs, IHandoffStore handoffs, IWorksp
         }
         catch (InvalidInputException error)
         {
-            return StageResult.To(TaskState.NeedsHuman, $"orchestrator error before fix round {round}: {error.Message}");
+            return new StageResult.Transition(
+                TaskState.NeedsHuman, $"orchestrator error before fix round {round}: {error.Message}");
         }
 
         if (ran is not RunServiceResult.Finished { Report: var report })
         {
             return ran is RunServiceResult.OversizedPrompt oversized
-                ? StageResult.To(TaskState.NeedsHuman, $"orchestrator error before fix round {round}: {oversized.Problem}")
+                ? new StageResult.Transition(
+                    TaskState.NeedsHuman, $"orchestrator error before fix round {round}: {oversized.Problem}")
                 : throw new InvalidOperationException($"Unknown run service result {ran.GetType().Name}.");
         }
 
-        if (FollowUpTransitions.FailureOf(report, $"fix round {round}") is { } failure)
+        if (FollowUpTransitions.TryFail(report, $"fix round {round}", out var failure))
         {
             if (report is { Outcome: RunOutcome.Committed, Workspace: { } fixWorkspace })
             {
@@ -58,7 +60,7 @@ public sealed class FixingStage(RunService runs, IHandoffStore handoffs, IWorksp
         attempt.Fixes.Add(report);
         attempt.FixBrief = null;
         ReleaseQuietly(workspace);
-        return StageResult.To(TaskState.Verifying);
+        return new StageResult.Transition(TaskState.Verifying);
     }
 
     private void ReleaseQuietly(Workspace workspace)

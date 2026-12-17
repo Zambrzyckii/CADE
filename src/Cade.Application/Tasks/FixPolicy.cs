@@ -15,7 +15,7 @@ public static class FixPolicy
     {
         if (report.Passed)
         {
-            return new FixPolicyResult.Stop(StageResult.To(TaskState.Reviewing));
+            return new FixPolicyResult.Stop(new StageResult.Transition(TaskState.Reviewing));
         }
 
         var first = report.Failures[0];
@@ -35,7 +35,7 @@ public static class FixPolicy
     {
         if (verdict.Approval == ReviewApproval.Approve)
         {
-            return new FixPolicyResult.Stop(StageResult.To(TaskState.Gated));
+            return new FixPolicyResult.Stop(new StageResult.Transition(TaskState.Gated));
         }
 
         return fixRounds >= MaxRounds
@@ -43,7 +43,7 @@ public static class FixPolicy
             : new FixPolicyResult.StartFix(FixBriefs.For(verdict), false);
     }
 
-    private static FixPolicyResult.Stop Stop(string reason) => new(StageResult.To(TaskState.NeedsHuman, reason));
+    private static FixPolicyResult.Stop Stop(string reason) => new(new StageResult.Transition(TaskState.NeedsHuman, reason));
 
     private static string OneLine(string text)
     {
