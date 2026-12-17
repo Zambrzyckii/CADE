@@ -102,7 +102,7 @@ public sealed class ReviewingStage(
         {
             try
             {
-                var before = git.ReadFile(workspace, attempt.BaseCommit, file.OldPath ?? file.Path);
+                var before = git.ReadFile(workspace, attempt.BaseCommit, file.Rename?.OldPath ?? file.Path);
                 var after = git.ReadFile(workspace, commit, file.Path);
                 summaries[file.Path] = locks.Compare(before, after);
             }

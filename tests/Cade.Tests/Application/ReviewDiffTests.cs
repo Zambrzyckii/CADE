@@ -7,7 +7,7 @@ namespace Cade.Tests.Application;
 public sealed class ReviewDiffTests
 {
     private static FileChange Change(string path, string patch) =>
-        new(path, null, ChangeKind.Modified, false, [], [], patch);
+        new(Path: path, Kind: ChangeKind.Modified, Rename: null, IsBinary: false, AddedLines: [], RemovedLines: [], Patch: patch);
 
     private static PathGlob[] Globs(params string[] patterns) => patterns.Select(PathGlob.Parse).ToArray();
 
@@ -56,9 +56,11 @@ public sealed class ReviewDiffTests
         var changes = new ChangeSet(
         [
             new FileChange(
-                "src/Data/Migrations/Moved.cs", "src/Orders/Moved.cs", ChangeKind.Renamed, false, [], [], "diff moved\n+code\n"),
+                Path: "src/Data/Migrations/Moved.cs", Kind: ChangeKind.Renamed, Rename: new Rename("src/Orders/Moved.cs"),
+                IsBinary: false, AddedLines: [], RemovedLines: [], Patch: "diff moved\n+code\n"),
             new FileChange(
-                "src/Data/Migrations/New.cs", "src/Data/Migrations/Old.cs", ChangeKind.Renamed, false, [], [], "diff regenerated\n+gen\n"),
+                Path: "src/Data/Migrations/New.cs", Kind: ChangeKind.Renamed, Rename: new Rename("src/Data/Migrations/Old.cs"),
+                IsBinary: false, AddedLines: [], RemovedLines: [], Patch: "diff regenerated\n+gen\n"),
         ]);
 
         var diff = ReviewDiff.Build(changes, Globs("src/Data/Migrations/**"));
@@ -137,9 +139,13 @@ public sealed class ReviewDiffTests
         var changes = new ChangeSet(
         [
             new FileChange(
-                "src/Data/Migrations/B.Designer.cs", "src/Data/Migrations/A.Designer.cs", ChangeKind.Renamed, false, [], [], "diff both\n+gen\n"),
+                Path: "src/Data/Migrations/B.Designer.cs", Kind: ChangeKind.Renamed,
+                Rename: new Rename("src/Data/Migrations/A.Designer.cs"), IsBinary: false, AddedLines: [], RemovedLines: [],
+                Patch: "diff both\n+gen\n"),
             new FileChange(
-                "src/Data/Migrations/C.cs", "src/Data/Migrations/C.Designer.cs", ChangeKind.Renamed, false, [], [], "diff handwritten\n+code\n"),
+                Path: "src/Data/Migrations/C.cs", Kind: ChangeKind.Renamed,
+                Rename: new Rename("src/Data/Migrations/C.Designer.cs"), IsBinary: false, AddedLines: [], RemovedLines: [],
+                Patch: "diff handwritten\n+code\n"),
         ]);
 
         var diff = ReviewDiff.Build(changes, ClaushhIgnored, ClaushhRules, new Dictionary<string, PackageLockSummary>());

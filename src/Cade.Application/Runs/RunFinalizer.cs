@@ -22,22 +22,23 @@ public sealed class RunFinalizer(
             new RunResult(outcome, [.. run.Errors.Select(secrets.Redact)], run.StartedAt, duration));
 
         // A cancelled run must still leave its record. A save failure must not hide the run from the pipeline.
-        string? location = null;
+        SaveResult save;
         try
         {
-            location = await records.SaveAsync(record, CancellationToken.None);
+            save = new SaveResult.Saved(await records.SaveAsync(record, CancellationToken.None));
         }
         catch (Exception exception)
         {
             Log.RunRecordNotSaved(logger, secrets.Redact(exception.ToString()));
             var error = $"could not save the run record: {secrets.Redact(exception.Message)}";
             record = record with { Result = record.Result with { Errors = [.. record.Result.Errors, error] } };
+            save = new SaveResult.NotSaved(error);
         }
 
         return new RunReport(
             Outcome: outcome,
             Record: record,
-            RecordLocation: location,
+            Save: save,
             Workspace: run.Workspace,
             Commit: run.Commit,
             ArchiveResult: archiveResult);

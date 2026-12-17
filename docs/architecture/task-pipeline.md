@@ -253,7 +253,7 @@ matches wins. The errors of the run were redacted by `RunFinalizer` before they 
 
 | Report | Next state | Reason |
 |---|---|---|
-| any outcome, with `RecordLocation` `null` | `needs_human` | the last error of the run, which is `could not save the run record: <message>` |
+| any outcome, with `Save` `NotSaved` | `needs_human` | the `Reason` of `NotSaved`, which is the last error of the run, `could not save the run record: <message>` |
 | `Committed` | `verifying` | none, unless the run left a question, see [Questions](#questions) |
 | `NoChanges` | `needs_human` | `agent made no changes`, unless the run left a question, see [Questions](#questions) |
 | `AgentFailed` | `needs_human` | `agent failed (<subtype>)`, or `agent failed (exit <code>)` when the agent sent no result line |
@@ -278,7 +278,7 @@ before the agent, although the container may have run.
 The agent may stop to ask the owner a question. The implement prompt tells it to write `/handoff/question.md`, which is
 `SandboxLayout.QuestionFile`, leave the workspace unchanged and stop, see [Harness](harness.md#the-handoff).
 `RunningStage` reads the file with `IHandoffStore.ReadQuestion` after `RunService` returned, so the sandbox of the run is
-gone. The stage looks for a question only when the report has a record location and the outcome is `Committed` or
+gone. The stage looks for a question only when the report holds `SaveResult.Saved` and the outcome is `Committed` or
 `NoChanges`. A run that failed, timed out, found a secret in its commit or ended in an error keeps its own reason, even
 when it left a question file. The question is trimmed and cut at 4 KiB, see [Harness](harness.md#the-handoff).
 
@@ -325,7 +325,9 @@ does any workspace work.
 | closed without merge, and an explicit retry came after the close | `Fresh`, a fresh start from the base branch, a plain implement run with a new pull request |
 | closed without merge, and no retry came after the close | `Refused`, so `needs_human` with `pull request #<n> was closed before CADE continued it`, and no run |
 
-A task without a pull request number, a pushed commit or a merge state starts `Fresh`.
+A task with neither a pull request number nor a merge state starts `Fresh`, also when it has a pushed commit. A row
+with only one of the two, or with both and no pushed commit, makes the claim throw `StoredDataException`, see
+[Task queue](task-queue.md#claim).
 
 An explicit retry is the owner's `/retry` or the operator's `cade retry`. Both set `tasks.retried_at` in the statement that
 moves the task out of `needs_human`. A `/retry` stamps it with the time of the comment, which is GitHub's clock, and
@@ -464,7 +466,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | The reviewer returns no verdict | `needs_human` with `review <n> failed (...)` and no fix round |
 | The message of an exception or the reason of a stage result holds a secret value | `TaskPipeline` replaces every secret of `ISecretStore.Read` with `***` before it writes the reason or logs it. A reason of the reviewing or fixing stages can hold text that the agent influenced, such as the first reason of the reviewer. `ReviewingStage` redacts the whole verdict first, because `FixPolicy` cuts a reason to 200 characters and a cut can leave a prefix of a secret that no later redaction finds |
 | The secrets cannot be loaded to redact a message | the reason of an exception holds only its type name, and the reason of a stage result is replaced by `reason redacted because the secrets could not be loaded`, so no unredacted text reaches the database. `ReviewingStage` replaces every reason, finding text and finding path of the verdict the same way, and `VerifyingStage` replaces every summary, detail and fired entry of the report. The reason `attempt cancelled` of a stop is a constant and is written as it is |
-| `RunFinalizer` cannot save the run record | the report has no record location and the task goes to `needs_human` with `could not save the run record: <message>`. The git directory is released, and no action is written |
+| `RunFinalizer` cannot save the run record | the report holds `SaveResult.NotSaved` and the task goes to `needs_human` with its reason `could not save the run record: <message>`. The git directory is released, and no action is written |
 | The preparation of the implement run throws, for example `InvalidInputException` for a missing harness file, or its prompt is over the byte limit | the task is requeued after 60 seconds with the redacted message, and no sandbox starts and no run directory exists |
 | The review diff has to be cut at `ReviewDiff.MaxBytes` | `ReviewingStage` starts no review run and counts no review. The task goes to `needs_human` with `the review diff is over 60000 bytes, CADE did not ask the reviewer`, with no action and no decision |
 | The preparation of a fix run or a review run throws `InvalidInputException`, or its prompt is over the byte limit | `FixingStage` and `ReviewingStage` end the attempt in `needs_human` with `orchestrator error before fix round <n>: <message>` or `orchestrator error before review <n>: <message>`, because the agent has started |
@@ -492,6 +494,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 |---|---|
 | `Report_maps_to_the_next_state` | the nine rows of the outcome table other than `BranchMoved`, each with its next state, reason and delay |
 | `Failed_agent_without_a_result_names_its_exit_code` | `agent failed (exit <code>)` when the agent sent no result line |
+| `Unsaved_record_needs_a_human_with_the_last_error` | a committed run whose record was not saved goes to `needs_human` with the reason of `NotSaved`, the last error of the record |
 | `Fake_success_reaches_delivering_with_push_and_pull_request_actions` | the task is `delivering` with no lease, `seq` 1 pushes the commit that is at the agent branch of the git directory, `seq` 2 opens a pull request whose body holds the task, the run id, the runtime, the ladder rows and the policy gate note, `seq` 3 to 5 are the gate actions, the implement and review rows exist, the workspace folder is gone and the git directory stays |
 | `Issue_task_delivers_a_body_that_closes_its_issue` | the body of an issue task starts with `Closes #12`, names the issue, holds no text of the issue and lists the changed file between the fence lines |
 | `Passing_ladder_and_approving_review_reach_delivering` | the implement row holds `verification` passed, the review row holds the verdict with its `recordedAt`, and the body holds the rows of the ladder, the review and `Fix rounds` 0 |

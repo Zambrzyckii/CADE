@@ -11,7 +11,9 @@ internal static class LadderSamples
     public static FileChange Change(
         string path, ChangeKind kind = ChangeKind.Modified, string[]? added = null, string[]? removed = null,
         string? oldPath = null, bool binary = false) =>
-        new(path, oldPath, kind, binary, added ?? [], removed ?? [], string.Empty);
+        new(
+            Path: path, Kind: kind, Rename: oldPath is null ? null : new Rename(oldPath), IsBinary: binary,
+            AddedLines: added ?? [], RemovedLines: removed ?? [], Patch: string.Empty);
 
     public static CheckResult Check(
         string name, CheckStatus status = CheckStatus.Passed, long? exit = 0, string output = "", CheckRung rung = CheckRung.Checks) =>

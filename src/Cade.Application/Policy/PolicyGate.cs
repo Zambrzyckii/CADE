@@ -75,7 +75,8 @@ public static class PolicyGate
     private static int LinesOf(IReadOnlyList<FileChange> files, IReadOnlyList<PathGlob> sizeIgnored) =>
         files.Where(change => !change.IsCoveredBy(sizeIgnored) && !change.IsBinary).Sum(change => change.AddedLines.Count + change.RemovedLines.Count);
 
-    private static bool IsWorkflow(FileChange change) => IsWorkflowPath(change.Path) || (change.OldPath is not null && IsWorkflowPath(change.OldPath));
+    private static bool IsWorkflow(FileChange change) =>
+        IsWorkflowPath(change.Path) || (change.Rename is not null && IsWorkflowPath(change.Rename.OldPath));
 
     private static bool IsWorkflowPath(string path) =>
         path.StartsWith(WorkflowPrefix, StringComparison.OrdinalIgnoreCase)
@@ -83,5 +84,5 @@ public static class PolicyGate
         || path.Equals(GitHubFolder, StringComparison.OrdinalIgnoreCase);
 
     private static string PathMatching(FileChange change, Func<string, bool> matches) =>
-        matches(change.Path) || change.OldPath is null ? change.Path : change.OldPath;
+        matches(change.Path) || change.Rename is null ? change.Path : change.Rename.OldPath;
 }

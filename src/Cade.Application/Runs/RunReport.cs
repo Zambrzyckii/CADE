@@ -5,5 +5,5 @@ using Cade.Domain.Workspaces;
 namespace Cade.Application.Runs;
 
 public sealed record RunReport(
-    RunOutcome Outcome, RunRecord Record, string? RecordLocation, Workspace? Workspace, CommitId? Commit,
+    RunOutcome Outcome, RunRecord Record, SaveResult Save, Workspace? Workspace, CommitId? Commit,
     ArchiveResult? ArchiveResult);

@@ -91,7 +91,9 @@ public sealed class PullRequestBodyTests
         PullRequestBody.Build(issue is null ? Task : IssueTask, issue, changes, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
 
     private static FileChange Change(string path, ChangeKind kind = ChangeKind.Modified, string? oldPath = null, bool binary = false) =>
-        new(path, oldPath, kind, binary, ["a", "b"], ["c"], "");
+        new(
+            Path: path, Kind: kind, Rename: oldPath is null ? null : new Rename(oldPath), IsBinary: binary,
+            AddedLines: ["a", "b"], RemovedLines: ["c"], Patch: "");
 
     private static string TemplateHeadings() => string.Join(
         '\n',

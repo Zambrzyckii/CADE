@@ -237,6 +237,38 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         Assert.Equal("task-b", claim.Task.Spec.Id.Value);
     }
 
+    [Theory]
+    [InlineData(7, null, HeadSha, "its pull_request_number 7 has no merge_state")]
+    [InlineData(7, "open", null, "its pull_request_number 7 has no pushed_sha")]
+    [InlineData(null, "open", HeadSha, "its merge_state 'open' has no pull_request_number")]
+    public async Task Partial_pull_request_row_is_stored_data(int? number, string? mergeState, string? pushed, string reason)
+    {
+        await Add("sample");
+        await Execute(
+            """
+            update tasks
+            set pull_request_number = @number, pull_request_url = @url, merge_state = @mergeState, pushed_sha = @pushed
+            """,
+            new { number, url = number is null ? null : $"https://example.invalid/pr/{number}", mergeState, pushed });
+
+        var error = await Assert.ThrowsAsync<StoredDataException>(() => _queue.ClaimAsync("w1", LeaseDuration, Ct));
+
+        Assert.Equal("tasks", error.Table);
+        Assert.Equal("sample", error.Key);
+        Assert.Equal($"The tasks row sample cannot be read, {reason}.", error.Message);
+    }
+
+    [Fact]
+    public async Task Pushed_commit_without_a_pull_request_starts_fresh()
+    {
+        await Add("sample");
+        await Execute("update tasks set pushed_sha = @pushed", new { pushed = HeadSha });
+
+        var claim = await ClaimAsync();
+
+        Assert.IsType<AttemptStart.Fresh>(claim.Task.Start);
+    }
+
     [Fact]
     public async Task Concurrent_claims_never_return_the_same_task()
     {

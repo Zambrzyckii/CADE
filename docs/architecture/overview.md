@@ -139,7 +139,8 @@ of the code.
    and throws `InvalidOperationException`.
 5. `RunFinalizer` archives or deletes the workspace, deletes the git directory unless the outcome is `Committed`,
    redacts the errors, saves the record as `record.json` through `IRunRecordStore` and returns a `RunReport` with the
-   outcome, the record, the path of the record, the workspace, the commit and the archived workspace.
+   outcome, the record, `SaveResult.Saved` with the location of the record or `SaveResult.NotSaved` with the reason,
+   the workspace, the commit and the archived workspace.
 
 | Step | Ports it uses | Ends the run with |
 |---|---|---|
@@ -300,7 +301,7 @@ log scopes, so a line shows the task, the attempt and during a run the run id.
 | The secrets file is invalid, the git identity is missing, or Docker cannot name the image, at the start of an attempt | `RunPreparation` throws before the run id exists, and `TaskPipeline` queues the task again after 60 seconds, see [Task pipeline](task-pipeline.md#failure-modes). No container, run id or record exists |
 | Any other exception of a step, such as a failed mirror fetch | The record has `OrchestratorError` and the message, with both tokens replaced by `***`. The workspace is archived once it exists. |
 | Ctrl+C, SIGTERM or SIGQUIT while the worker runs | `ConsoleLifetime` cancels the `ApplicationStopping` token, which stops every slot. The attempt is cancelled through the token of its lease keeper, `RunPipeline` checks it before each step, and `SandboxSession` removes the container when the agent is running. The mirror fetch and the clone observe the token while data is transferred, and each checks it before it starts. The commit and the secret scan take no token, so a cancel during them takes effect before the next step. A step that has already finished the run keeps its outcome, so a cancel that arrives after the agent exited with `TimedOut`, `AgentFailed`, `NoChanges` or `SecretDetected` changes nothing. A cancelled run has the outcome `Cancelled` with no error text, its workspace is archived and the task returns to `queued` without spending an attempt, see [Worker](worker.md#slots-and-leases) |
-| `IRunRecordStore.SaveAsync` throws (for example `IOException` or `UnauthorizedAccessException`) after the run started | `RunFinalizer` catches it and returns a report with no record location and the error `could not save the run record: <message>`. The task goes to `needs_human` with that reason, although a container may have run. `record.json` is missing, so check `<DataRoot>/runs/<runId>/` |
+| `IRunRecordStore.SaveAsync` throws (for example `IOException` or `UnauthorizedAccessException`) after the run started | `RunFinalizer` catches it, adds the error `could not save the run record: <message>` to the record and returns a report with `SaveResult.NotSaved` and that text as its reason. The task goes to `needs_human` with that reason, although a container may have run. `record.json` is missing, so check `<DataRoot>/runs/<runId>/` |
 
 ## Tests
 
@@ -317,6 +318,7 @@ the real `RunService`, the real Local adapters and a `ScriptedSandboxRuntime`, s
 | `Invalid_secrets_fail_before_any_container_starts` | a secrets file without `CADE_GITHUB_TOKEN` throws, no container starts and `<DataRoot>/runs` stays empty |
 | `Missing_project_harness_fails_before_any_container_starts` | a repository whose project has no `CLAUDE.md` throws with the same result |
 | `Fix_request_renders_the_fix_template`, `Review_request_renders_the_review_template_with_the_review_skill` | `RunPreparation` renders the template of the request with its input |
+| `Continuation_without_a_request_renders_as_today` | a continuation whose request is null renders the same prompt as one with an empty request, the owner's ask for a new attempt |
 | `Broken_template_fails_before_the_run_exists`, `Prompt_over_the_argument_limit_fails_before_the_run_exists` | an unknown placeholder throws `InvalidInputException` and a prompt over 120 000 bytes gives `RunPreparationResult.OversizedPrompt`, no container starts and `<DataRoot>/runs` stays empty |
 | `Implement_kind_definition`, `Fix_kind_definition_serves_fix_and_continue`, `Review_kind_definition` | the registered definition that serves each request records `Implement`, `Fix` or `Review`, names the `Cade:Agent` or `Cade:Review` profile, builds from those options an `AgentProfile` that asks for a verdict only in a review run, gives the `PromptKind` of the request and holds its steps. A `FixRequest` and a `ContinueRequest` resolve to one `FixKind`, which holds the step list of `ImplementKind` itself |
 | `A_run_whose_agent_edits_the_readme_commits_it_and_keeps_its_git_directory` | the outcome is `Committed`, no draft goes out, the remote has no agent branch, the git directory of the run holds `agent/<id>` with one commit over the base commit by the given author, the saved record reads back equal to `record.json` at the returned path, the transcript has 5 lines and the workspace is gone |

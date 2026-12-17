@@ -279,8 +279,10 @@ internal sealed class RunScenario : IAsyncDisposable
             ? finished.Report
             : throw new InvalidOperationException("The prompt was over the limit, so no run started.");
 
-        var record = RunRecordDocument.Parse(
-            File.ReadAllText(report.RecordLocation ?? throw new InvalidOperationException("The run record was not saved.")));
+        var record = RunRecordDocument.Parse(File.ReadAllText(
+            report.Save is SaveResult.Saved saved
+                ? saved.Location
+                : throw new InvalidOperationException("The run record was not saved.")));
         return new ScenarioResult(report.Outcome, record, WorkspaceStateOf(record.RunId), RemoteHasAgentBranch(), report);
     }
 

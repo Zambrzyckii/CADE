@@ -18,7 +18,7 @@ public static class FixBriefs
     public static string For(ReviewVerdict verdict) =>
         Cut("## Review\n\nThe reviewer asked for these changes.\n\n" + string.Join('\n', verdict.Reasons.Select(reason => "- " + reason)));
 
-    public static string ForOwnerRequest(string request)
+    public static string ForOwnerRequest(string? request)
     {
         if (string.IsNullOrWhiteSpace(request))
         {

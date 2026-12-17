@@ -9,9 +9,11 @@ public static class FollowUpTransitions
 {
     public static bool TryFail(RunReport report, string label, [NotNullWhen(true)] out StageResult? failure)
     {
-        if (report.RecordLocation is null)
+        if (report.Save is not SaveResult.Saved)
         {
-            failure = new StageResult.Transition(TaskState.NeedsHuman, report.Record.Result.Errors[^1]);
+            failure = report.Save is SaveResult.NotSaved notSaved
+                ? new StageResult.Transition(TaskState.NeedsHuman, notSaved.Reason)
+                : throw new InvalidOperationException($"Unknown save result {report.Save.GetType().Name}.");
             return true;
         }
 

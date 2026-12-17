@@ -118,8 +118,8 @@ public static class PullRequestBody
             ? "(binary)"
             : string.Create(CultureInfo.InvariantCulture, $"(+{file.AddedLines.Count} -{file.RemovedLines.Count})");
         var path = OneLine(file.Path);
-        return file.OldPath is { } old && file.Kind == ChangeKind.Renamed
-            ? $"{letter} {path} {counts} from {OneLine(old)}"
+        return file.Rename is { } rename
+            ? $"{letter} {path} {counts} from {OneLine(rename.OldPath)}"
             : $"{letter} {path} {counts}";
     }
 

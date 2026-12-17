@@ -327,8 +327,9 @@ git directory holds, such as the base and the tip of a continued workspace, whic
 two trees with `SimilarityOptions.Renames` passed explicitly, so rename detection never depends on a config.
 
 1. `CommitComparer.Compare` looks up both commits, so a missing one throws `InvalidOperationException`.
-2. It diffs the two trees as a `Patch`. Each entry becomes a `FileChange` with the new `Path`, the `OldPath` for a
-   rename and `null` otherwise, and the `ChangeKind`. The domain `ChangeKind` has four values. A type change reads as
+2. It diffs the two trees as a `Patch`. Each entry becomes a `FileChange` with the new `Path`, the `ChangeKind`, and a
+   `Rename` holding the `OldPath` for a rename and `null` otherwise. `FileChange` throws `ArgumentException` when the
+   `Rename` and the kind disagree. The domain `ChangeKind` has four values. A type change reads as
    `Modified` and a copy as `Added`. The file is aliased in `CommitComparer`, because `LibGit2Sharp.ChangeKind` has the
    same name.
 3. `Patch` is the unified diff of that one file, as libgit2 wrote it and uncut. `AddedLines` and `RemovedLines` are the
@@ -677,6 +678,7 @@ the "everything else" category of [Testing](testing.md).
 | `Token_value_in_a_new_file_is_found`, `Sk_ant_pattern_in_a_modified_file_is_found`, `Token_value_in_a_file_name_is_found`, `Token_value_in_a_directory_name_is_found`, `Clean_commit_returns_null` | the scan cases of [Run records](run-records.md#secret-scan) on the git directory |
 | `FindSecret_finds_a_token_in_the_old_path_of_a_renamed_file` | a token in the old path of a renamed file is found without any config |
 | `Compare_lists_every_kind_of_change` | an added, a modified, a deleted and a renamed file give four entries in path order, and the rename has its old path |
+| `Renamed_file_carries_its_old_path` | a file that is renamed and edited is `Renamed`, carries the `Rename` of its old path and has its added line |
 | `Lines_are_the_added_and_removed_lines` | `one`, `two` to `one`, `three` gives the added line `three` and the removed line `two` |
 | `Binary_file_has_no_lines` | a file with a NUL byte has `IsBinary` set and empty line lists |
 | `Compare_spans_several_commits` | two commits after the base give the files of both |

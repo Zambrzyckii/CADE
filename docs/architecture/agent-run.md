@@ -521,6 +521,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Cancelled_run_returns_the_cancelled_result` | the cancel row returns the case `StageResult.Cancelled` |
 | `Failed_review_names_its_first_error` | a review without a verdict gives `review 1 failed (the reviewer returned no verdict)` |
 | `Failed_run_without_an_error_or_a_result_names_its_exit_code` | without an error and a result line the reason ends in `exit 137` |
+| `Saved_record_continues` | a committed run whose record was saved gives no failure, although the record holds an error |
 
 `tests/Cade.Tests/Application/RunScenarioTests.cs` runs the whole run service in process, over `ScriptedSandboxRuntime`.
 The runtime takes its scenarios in order, the last one repeating, and answers a command that holds `--json-schema` with

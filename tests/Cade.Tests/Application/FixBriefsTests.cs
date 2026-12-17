@@ -104,7 +104,13 @@ public sealed class FixBriefsTests
     public void Largest_prompts_fit_the_argument_limit()
     {
         var diff = ReviewDiff.Build(
-            new ChangeSet([new FileChange("a.cs", null, ChangeKind.Modified, false, [], [], WholeFile("diff", ReviewDiff.MaxBytes * 2))]), []);
+            new ChangeSet(
+            [
+                new FileChange(
+                    Path: "a.cs", Kind: ChangeKind.Modified, Rename: null, IsBinary: false, AddedLines: [], RemovedLines: [],
+                    Patch: WholeFile("diff", ReviewDiff.MaxBytes * 2)),
+            ]),
+            []);
         var handoff = new string('h', 32 * 1024) + "\n[handoff truncated at 32 KiB]";
         var body = "# Update the readme file\n\n## Goal\n" + new string('g', 4096 - 70) + "\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
         var task = TaskSpec.Parse(TaskId.Parse("largest-task"), body, "largest");

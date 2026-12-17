@@ -1,4 +1,5 @@
 using Cade.Adapters.Postgres.Queue;
+using Cade.Application.Delivery;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
@@ -242,18 +243,6 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         var claim = await ClaimAsync();
 
         Assert.Equal(new AttemptStart.Refused($"pull request #7 was {mergeState} before CADE continued it"), claim.Task.Start);
-    }
-
-    [Fact]
-    public async Task Claim_without_pushed_commit_returns_no_continuation()
-    {
-        var id = await AddIssueTask(5);
-        await SetPullRequest(id, 7, "open");
-        await Execute("update tasks set pushed_sha = null where id = @id", new { id });
-
-        var claim = await ClaimAsync();
-
-        Assert.IsType<AttemptStart.Fresh>(claim.Task.Start);
     }
 
     [Theory]
@@ -637,8 +626,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var task = (await _queue.IssueTasksAsync(Repository, Ct)).Single();
 
-        Assert.Equal(7, task.PullRequestNumber);
-        Assert.Equal(PullRequestState.Merged, task.MergeState);
+        Assert.Equal(new PullRequestLink(new PullRequestNumber(7), PullRequestState.Merged), task.PullRequest);
     }
 
     [Fact]

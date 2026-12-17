@@ -67,7 +67,7 @@ public sealed class RunningStage(
     // ImplementTransitions.For gives the result.
     private async Task<StageResult> AskedAsync(Attempt attempt, RunReport report, CancellationToken ct)
     {
-        if (report.RecordLocation is null
+        if (report.Save is not SaveResult.Saved
             || report.Outcome is not (RunOutcome.Committed or RunOutcome.NoChanges)
             || handoffs.ReadQuestion(report.Record.Identity.Run) is not { } question)
         {

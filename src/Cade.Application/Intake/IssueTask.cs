@@ -1,3 +1,4 @@
+using Cade.Application.Delivery;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 
@@ -12,6 +13,5 @@ public sealed record IssueTask(
     int Attempt,
     DateTimeOffset StateSince,
     string? StateReason,
-    int? PullRequestNumber,
-    PullRequestState? MergeState,
+    PullRequestLink? PullRequest,
     bool FailureReported);

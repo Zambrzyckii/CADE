@@ -275,8 +275,7 @@ public sealed class IssuePoller(
     private static IssueNumber? ListeningNumber(IssueTask task) => task.State switch
     {
         TaskState.AwaitingAnswer or TaskState.NeedsHuman => task.Issue,
-        TaskState.Delivered when task is { MergeState: PullRequestState.Open, PullRequestNumber: { } pullRequest } =>
-            IssueNumber.Of(new PullRequestNumber(pullRequest)),
+        TaskState.Delivered when task.PullRequest is { State: PullRequestState.Open } link => IssueNumber.Of(link.Number),
         _ => null,
     };
 

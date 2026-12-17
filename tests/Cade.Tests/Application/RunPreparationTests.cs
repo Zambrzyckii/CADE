@@ -87,6 +87,19 @@ public sealed class RunPreparationTests
     }
 
     [Fact]
+    public async Task Continuation_without_a_request_renders_as_today()
+    {
+        await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
+
+        var withoutRequest = await Prepare(scenario, ContinueRequest(null));
+        var emptyRequest = await Prepare(scenario, ContinueRequest(""));
+
+        Assert.Equal(emptyRequest.Prompt, withoutRequest.Prompt);
+        Assert.Contains(
+            "The owner asked for a new attempt on the open pull request.", withoutRequest.Prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Fix_failure_holding_a_secret_is_redacted_in_the_prompt()
     {
         await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
@@ -182,7 +195,7 @@ public sealed class RunPreparationTests
         Assert.Equal(PromptTemplate.MaxPromptBytes, System.Text.Encoding.UTF8.GetByteCount(prepared.Prompt));
     }
 
-    private static ContinueRequest ContinueRequest(string request)
+    private static ContinueRequest ContinueRequest(string? request)
     {
         var (spec, repository, baseBranch) = Request();
         return new ContinueRequest(

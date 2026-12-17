@@ -91,7 +91,13 @@ internal static class SampleRun
         new(Identity(), Provenance(), Agent(), Result(outcome, errors));
 
     public static RunReport Report(RunOutcome outcome, AgentTelemetry? agent, bool recordSaved = true, params string[] errors) =>
-        new(outcome, Record(outcome, errors) with { Telemetry = agent }, recordSaved ? "/tmp/cade-sample/record.json" : null, null, null, null);
+        new(
+            Outcome: outcome,
+            Record: Record(outcome, errors) with { Telemetry = agent },
+            Save: recordSaved ? new SaveResult.Saved("/tmp/cade-sample/record.json") : new SaveResult.NotSaved(errors[^1]),
+            Workspace: null,
+            Commit: null,
+            ArchiveResult: null);
 
     public static TaskSpec Task() => TaskSpec.Parse(
         TaskId.Parse("t1"), "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "sample");

@@ -94,9 +94,10 @@ both cases. The issue poller calls it for every owner issue that has no task, be
 
 `IssueTasksAsync` returns one `IssueTask` per `issues` row of the repository that has a task, ordered by issue number.
 It includes closed tasks. The repository is compared in lowercase. Each entry holds the `TaskKey`, the slug, the `IssueKey` of the
-`issues` row, the issue number, the state, the attempt, `state_since`, the state reason, the pull request number and the
-merge state. `FailureReported` is true when an outbox row exists with the key of a comment with the purpose
-`FailureComment.PurposeFor(StateSince)` for the task and its current attempt, which `OutboxKeys.For` builds. The purpose
+`issues` row, the issue number, the state, the attempt, `state_since`, the state reason and the pull request as a
+`PullRequestLink` of its number and merge state, or null when the task has neither. A row with only one of
+`pull_request_number` and `merge_state` throws `StoredDataException`. `FailureReported` is true when an outbox row
+exists with the key of a comment with the purpose `FailureComment.PurposeFor(StateSince)` for the task and its current attempt, which `OutboxKeys.For` builds. The purpose
 is `failure-report-` and the Unix seconds of `state_since`, so a report of an earlier waiting period at the same attempt
 does not count. The issue poller writes the report with the same purpose, see [Intake](intake.md#failure-reports). The
 method reads those keys with one query for the whole list. The issue poller reads it at the start of the pass for each
@@ -151,18 +152,20 @@ and the owner.
 The `QueuedTask` of an issue task carries `Issue`, the issue number, and `Labels`. A file task has no issue and no labels.
 
 `QueuedTask.Start` is the `AttemptStart` of the attempt, and it is `Fresh` unless the queue sets another. When the task has `pull_request_number`,
-`pushed_sha` and `merge_state`, whatever the merge state is, `ClaimAsync` parses them and passes these facts to `AttemptStart.For`,
-and the start is `Fresh` otherwise.
+`pushed_sha` and `merge_state`, whatever the merge state is, `ClaimAsync` parses them and passes these facts to `AttemptStart.For`.
+A task with neither `pull_request_number` nor `merge_state` starts `Fresh`, also when it has `pushed_sha`, which a push
+whose pull request never opened leaves. A row with only one of the two, or with both and no `pushed_sha`, is a partial
+pull request row, and `ClaimAsync` throws `StoredDataException` for it as for any other column that does not parse.
 
 | Fact | Value |
 |---|---|
-| `number` | `pull_request_number` |
+| `link` | the `PullRequestLink` of `pull_request_number` and `merge_state` |
 | `lastPushed` | `pushed_sha`, the last commit CADE pushed |
 | `request` | the text of the latest applied `fix` command, or of a later applied `retry` command whose text is not empty, else null. An `answer` never counts |
-| `state` | `merge_state` |
 | `retriedAfterFinish` | true when `retried_at` is later than `merge_changed_at`, so an explicit retry came after the pull request was merged or closed. `cade retry` sets `retried_at` to the database time and `/retry` to the time of its comment, an answer or a fix does not |
 
-`AttemptStart.For` decides once. An open pull request is `ContinuePullRequest` with `Number`, `LastPushed` and `Request`, which is an empty string when the request is null.
+`AttemptStart.For` decides once. An open pull request is `ContinuePullRequest` with `Number`, `LastPushed` and `Request`,
+which stays null when the request is null. `FixBriefs.ForOwnerRequest` renders a null request as it renders an empty one.
 A merged pull request, and a closed one without a later retry, is `Refused` with its reason, and a closed one after a retry is `Fresh`. Commands are
 ordered by `applied_at` and then by the comment id, so the order is the same when two rows share a time. `RunningStage` returns the reason of a `Refused` start, see [Task pipeline](task-pipeline.md#continuing-a-pull-request).
 
@@ -465,10 +468,10 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 
 | Class | What it covers |
 |---|---|
-| `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the requeue without a spent attempt that keeps the attempt budget after a delay, raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry, the `TransitionResult` of each case of close, retry and an owner command, and the database accepting every state name |
+| `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, the three partial pull request rows that the claim refuses as stored data, a pushed commit without a pull request that starts fresh, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the requeue without a spent attempt that keeps the attempt budget after a delay, raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry, the `TransitionResult` of each case of close, retry and an owner command, and the database accepting every state name |
 | `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another holder, the proposal time that is the verdict time and not the delivery time, no second decision for an open pull request and a standing proposal whose proposal time and reviewed commit stay, the rewrite of a stale proposal with no pull request and with a closed one, no decision without a proposal, the rollback for a review run without a verdict, and the reviewed commit written with the proposal and compared with the merged head, so that an owner push followed by a continuation without a `fix` command is merged after changes, and a `/fix` without a new commit and a plain merge are merged as is |
 | `MergeStateTests` | a merge at the reviewed commit after a `fix` command is merged as is, a `fix` command written after the merge keeps `merged_as_is` (`Fix_command_written_after_the_merge_keeps_merged_as_is`), a merge with only `answer`, `retry` or an earlier `fix` command stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one after which `ParkBlockedTasksAsync` sends its queued dependents, a retried dependent and a task enqueued after the close to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, and the state, the attempt and `state_since` that each delivery carries |
-| `IssueTaskQueueTests` | an issue task with its issue row and labels, the lowercase repository, a second enqueue, an issue row recorded earlier, the reserved id of a file task, a slug held by another task, the claim of the issue and the labels, the continuation of an open pull request, the refusal of a merged and a closed one, the fresh start after a retry and the latest command, the request of a fix and of a retry with and without text, closing from each state and the refusal in the others, an answer, a retry and a fix that queue the task with three more attempts, the same comment applied once, commands for another state or attempt, the actions written with the transition and not written when the command is refused, the list of issue tasks with the failure report of the current attempt and waiting period, and the merge state |
+| `IssueTaskQueueTests` | an issue task with its issue row and labels, the lowercase repository, a second enqueue, an issue row recorded earlier, the reserved id of a file task, a slug held by another task, the claim of the issue and the labels, the continuation of an open pull request, the refusal of a merged and a closed one, the fresh start after a retry and the latest command, the request of a fix and of a retry with and without text, closing from each state and the refusal in the others, an answer, a retry and a fix that queue the task with three more attempts, the same comment applied once, commands for another state or attempt, the actions written with the transition and not written when the command is refused, the list of issue tasks with the failure report of the current attempt and waiting period, and the pull request link of number and merge state |
 | `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |
 | `MirrorLockedWorkspaceStoreTests` | `CreateAsync` runs inside the lock, the lock is released when it throws, and `CheckOutAsync`, `Archive`, `DeleteWorkspace`, `DeleteGitDirectory` and `Sweep` skip the lock |
 | `DecorationExtensionsTests` | a decorator over a type registration and over a factory registration, and the error for a missing registration |

@@ -275,7 +275,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   There is no row in `runs`, and `record.json` exists unless the write of the file itself failed.
 - Cause: the failed write of the record after the run (`IRunRecordStore.SaveAsync`). `PostgresRunRecordStore` writes
   `record.json` first and the `runs` row second. A container may have run.
-  `RunFinalizer` caught the exception, and `ImplementTransitions` sends a report without a record location to `needs_human`.
+  `RunFinalizer` caught the exception, and `ImplementTransitions` sends a report with `SaveResult.NotSaved` to `needs_human`
+  with its reason.
 - Fix: check that the data root is writable and that the database is up. A `Committed` run has no workspace, because
   `RunFinalizer` deletes it before `IRunRecordStore.SaveAsync` runs, unless the delete failed, and the pipeline releases
   its git directory. `transcript.jsonl` and `stderr.log` were written during the run, so `<DataRoot>/runs/<runId>/` may still

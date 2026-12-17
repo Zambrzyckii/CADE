@@ -119,8 +119,8 @@ the run has by then.
 where an operator finds it. `FileRunRecordStore` in `src/Cade.Adapters.Local/Runs/` creates the run directory when
 needed, writes `record.json` in it and returns the path. The directory comes from `RunDirectoryLayout.DirectoryFor`
 and the file name is `RunDirectoryLayout.RecordFile`. `RunFinalizer` saves with `CancellationToken.None`, so a cancelled
-run still leaves its record. When `RunFinalizer` could not save the record, the report has no record location and
-the task goes to `needs_human`.
+run still leaves its record. When `RunFinalizer` could not save the record, the report holds `SaveResult.NotSaved` with
+the reason, and the task goes to `needs_human`.
 
 `RunRecordDocument` in the same folder holds one flat property for each field of
 the file, and `RunRecordDocument.From(record)` maps the four parts onto them. The JSON uses camelCase names and is
@@ -234,10 +234,11 @@ So `["first.", "second"]` is written as `first. Also second`.
 2. It builds the `RunProvenance` with `ProvenanceFactory` and the `RunResult` with the redacted errors.
 3. It saves the `RunRecord` with `CancellationToken.None`. An exception from the store is caught and logged with the
    secrets replaced. The finalizer adds `could not save the run record: <message>`, redacted, to the errors of the
-   record in the report and leaves the record location `null`.
-4. It returns a `RunReport` with the outcome, the `RunRecord`, the path of the record or `null`, the `Workspace`, the
-   `CommitId` of the run and the `ArchiveResult`, `Archived` or `NotArchived`. The archive result is `null` when the
-   workspace was deleted or never existed. A workspace whose delete failed is archived, so the report carries it.
+   record in the report and gives the same text as the reason of `SaveResult.NotSaved`.
+4. It returns a `RunReport` with the outcome, the `RunRecord`, the `SaveResult`, which is `Saved` with the path of the
+   record or `NotSaved` with the reason, the `Workspace`, the `CommitId` of the run and the `ArchiveResult`, `Archived`
+   or `NotArchived`. The archive result is `null` when the workspace was deleted or never existed. A workspace whose
+   delete failed is archived, so the report carries it.
    `TaskPipeline` reads the workspace and the commit from the report to write the delivery actions.
 
 ### Runs table
@@ -375,7 +376,7 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 | The harness folder is outside a repository, the repository has no commit, or the folder is not committed | `IHarness.ReadVersion` throws `InvalidInputException` |
 | No `tasks` row has the slug of the run | `PostgresRunRecordStore.SaveAsync` throws `InvalidOperationException` with `No task <slug> exists for run <run id>.` after `record.json` was written |
 | The insert into `runs` fails, for example because the database is down | `SaveAsync` throws the Npgsql exception after `record.json` was written |
-| The run directory or `record.json` cannot be written, or the insert into `runs` fails | The store throws, `RunFinalizer` catches it and returns a report with no record location and the error `could not save the run record: <message>`. The task goes to `needs_human` with that reason |
+| The run directory or `record.json` cannot be written, or the insert into `runs` fails | The store throws, `RunFinalizer` catches it, adds the error `could not save the run record: <message>` to the record and returns a report with `SaveResult.NotSaved` and that text as its reason. The task goes to `needs_human` with that reason |
 | `record.json` already exists in the run directory | `SaveAsync` overwrites it |
 | The workspace location is not a direct child of `<DataRoot>/workspaces/` | `FindSecret` throws `UntrustedWorkspaceException` before it opens anything |
 | The commit or the base commit is not in the git directory | `FindSecret` throws `InvalidOperationException` |

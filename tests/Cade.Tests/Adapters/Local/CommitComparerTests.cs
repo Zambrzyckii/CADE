@@ -65,7 +65,20 @@ public sealed class CommitComparerTests : IDisposable
         Assert.Equal(
             [ChangeKind.Modified, ChangeKind.Added, ChangeKind.Deleted, ChangeKind.Renamed],
             changes.Files.Select(f => f.Kind));
-        Assert.Equal([null, null, null, "c.txt"], changes.Files.Select(f => f.OldPath));
+        Assert.Equal([null, null, null, "c.txt"], changes.Files.Select(f => f.Rename?.OldPath));
+    }
+
+    [Fact]
+    public void Renamed_file_carries_its_old_path()
+    {
+        File.Move(FullPath("c.txt"), FullPath("d.txt"));
+        File.AppendAllText(FullPath("d.txt"), "seven\n");
+
+        var change = CompareFromBase(Commit()).Files.Single();
+
+        Assert.Equal(ChangeKind.Renamed, change.Kind);
+        Assert.Equal(new Rename("c.txt"), change.Rename);
+        Assert.Equal(["seven"], change.AddedLines);
     }
 
     [Fact]
@@ -130,7 +143,7 @@ public sealed class CommitComparerTests : IDisposable
         var change = CompareFromBase(Commit()).Files.Single();
 
         Assert.Equal(ChangeKind.Renamed, change.Kind);
-        Assert.Equal("c.txt", change.OldPath);
+        Assert.Equal("c.txt", change.Rename?.OldPath);
     }
 
     [Fact]

@@ -51,6 +51,17 @@ public sealed class ImplementTransitionsTests
         Assert.Equal("agent failed (exit 137)", Assert.IsType<StageResult.Transition>(result).Reason);
     }
 
+    [Fact]
+    public void Unsaved_record_needs_a_human_with_the_last_error()
+    {
+        var report = SampleRun.Report(
+            RunOutcome.Committed, SampleRun.Agent(), recordSaved: false, "mirror fetch failed", SaveFailure);
+
+        var result = Assert.IsType<StageResult.Transition>(ImplementTransitions.For(report));
+
+        Assert.Equal((TaskState.NeedsHuman, SaveFailure), (result.Next, result.Reason));
+    }
+
     private static RunReport ReportOf(RunOutcome outcome, bool agentRan, bool recordSaved)
     {
         var errors = new List<string>();

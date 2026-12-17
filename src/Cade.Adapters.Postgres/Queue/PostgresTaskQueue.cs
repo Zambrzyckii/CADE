@@ -140,14 +140,18 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         var id = StoredSlug(row.Slug);
         var spec = Stored(
             key: row.Slug, column: "spec", parse: () => TaskSpec.Parse(id, row.Spec, $"Task {row.Slug} in the database"));
-        var start = row is { PullRequestNumber: { } number, PushedSha: { } pushed, MergeState: { } mergeState }
-            ? AttemptStart.For(
-                number,
-                Stored(key: row.Slug, column: "pushed_sha", parse: () => CommitId.Parse(pushed)),
+        // A row without a pull request starts fresh, also with the pushed commit of a push whose pull request never opened.
+        var link = StoredLink(key: row.Slug, number: row.PullRequestNumber, mergeState: row.MergeState);
+        var start = link is null
+            ? new AttemptStart.Fresh()
+            : AttemptStart.For(
+                link,
+                row.PushedSha is { } pushed
+                    ? Stored(key: row.Slug, column: "pushed_sha", parse: () => CommitId.Parse(pushed))
+                    : throw new StoredDataException(
+                        table: TasksTable, key: row.Slug, reason: $"its pull_request_number {link.Number} has no pushed_sha"),
                 row.Request,
-                StoredMergeState(key: row.Slug, mergeState: mergeState),
-                row.RetriedAfterFinish)
-            : new AttemptStart.Fresh();
+                row.RetriedAfterFinish);
         var task = new QueuedTask(
             new TaskKey(row.Id), spec, Stored(key: row.Slug, column: "repo", parse: () => RepositoryId.Parse(row.Repo)),
             Stored(key: row.Slug, column: "base_branch", parse: () => BranchName.Parse(row.BaseBranch)))
@@ -423,8 +427,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             Attempt: row.Attempt,
             StateSince: ToUtc(row.StateSince),
             StateReason: row.StatusReason,
-            PullRequestNumber: row.PullRequestNumber,
-            MergeState: row.MergeState is null ? null : StoredMergeState(key: row.Slug, mergeState: row.MergeState),
+            PullRequest: StoredLink(key: row.Slug, number: row.PullRequestNumber, mergeState: row.MergeState),
             FailureReported: reported.Contains(keys[row.TaskId])))];
     }
 
@@ -569,6 +572,18 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         PullRequestStateNames.TryParse(mergeState, out var state)
             ? state
             : throw Unknown(key: key, column: "merge_state", value: mergeState);
+
+    // The outbox writes the number and the merge state in one statement, so a row with one of them only is corrupt.
+    private static PullRequestLink? StoredLink(string key, int? number, string? mergeState) => (number, mergeState) switch
+    {
+        (null, null) => null,
+        ({ } known, { } state) =>
+            new PullRequestLink(new PullRequestNumber(known), StoredMergeState(key: key, mergeState: state)),
+        ({ } known, null) => throw new StoredDataException(
+            table: TasksTable, key: key, reason: $"its pull_request_number {known} has no merge_state"),
+        (null, { } state) => throw new StoredDataException(
+            table: TasksTable, key: key, reason: $"its merge_state '{state}' has no pull_request_number"),
+    };
 
     private static TaskKind StoredKind(string key, string kind) =>
         TaskKindNames.TryParse(kind, out var parsed)

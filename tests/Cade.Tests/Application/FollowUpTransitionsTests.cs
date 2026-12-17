@@ -71,6 +71,16 @@ public sealed class FollowUpTransitionsTests
         Assert.Equal("fix round 1 failed (exit 137)", (result as StageResult.Transition)?.Reason);
     }
 
+    [Fact]
+    public void Saved_record_continues()
+    {
+        var report = SampleRun.Report(
+            RunOutcome.Committed, SampleRun.Agent(), recordSaved: true, "could not delete the git directory: busy");
+
+        Assert.False(FollowUpTransitions.TryFail(report, Label, out var result));
+        Assert.Null(result);
+    }
+
     private static RunReport ReportOf(RunOutcome outcome, bool recordSaved)
     {
         var errors = new List<string>();

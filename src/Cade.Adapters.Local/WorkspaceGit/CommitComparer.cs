@@ -65,14 +65,18 @@ internal static class CommitComparer
     private static FileChange ToFileChange(PatchEntryChanges entry)
     {
         var kind = KindOf(entry.Status);
-        var oldPath = kind == ChangeKind.Renamed ? entry.OldPath : null;
+        var rename = kind == ChangeKind.Renamed ? new Rename(entry.OldPath) : null;
         if (entry.IsBinaryComparison)
         {
-            return new FileChange(entry.Path, oldPath, kind, true, [], [], entry.Patch);
+            return new FileChange(
+                Path: entry.Path, Kind: kind, Rename: rename, IsBinary: true, AddedLines: [], RemovedLines: [],
+                Patch: entry.Patch);
         }
 
         var (added, removed) = ChangedLines(entry.Patch);
-        return new FileChange(entry.Path, oldPath, kind, false, added, removed, entry.Patch);
+        return new FileChange(
+            Path: entry.Path, Kind: kind, Rename: rename, IsBinary: false, AddedLines: added, RemovedLines: removed,
+            Patch: entry.Patch);
     }
 
     private static ChangeKind KindOf(LibGit2Sharp.ChangeKind status) => status switch

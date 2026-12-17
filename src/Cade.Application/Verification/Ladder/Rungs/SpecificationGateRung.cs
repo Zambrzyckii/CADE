@@ -149,7 +149,7 @@ public sealed class SpecificationGateRung : ILadderRung
     private static bool IsDriver(SpecificationRules rules, string path) => rules.Driver.MatchesAny(path);
 
     private static IEnumerable<string> ChangedPaths(IEnumerable<FileChange> files) =>
-        files.SelectMany(file => file.OldPath is null ? [file.Path] : new[] { file.Path, file.OldPath }).Distinct();
+        files.SelectMany(file => file.Rename is null ? [file.Path] : new[] { file.Path, file.Rename.OldPath }).Distinct();
 
     private static string Lines(IReadOnlyList<PendingScenario> lines) => ItemList.Format([.. lines.Select(line => line.ToString())]);
 

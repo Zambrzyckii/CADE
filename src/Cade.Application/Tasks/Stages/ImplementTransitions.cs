@@ -10,9 +10,11 @@ public static class ImplementTransitions
 
     public static StageResult For(RunReport report)
     {
-        if (report.RecordLocation is null)
+        if (report.Save is not SaveResult.Saved)
         {
-            return new StageResult.Transition(TaskState.NeedsHuman, report.Record.Result.Errors[^1]);
+            return report.Save is SaveResult.NotSaved notSaved
+                ? new StageResult.Transition(TaskState.NeedsHuman, notSaved.Reason)
+                : throw new InvalidOperationException($"Unknown save result {report.Save.GetType().Name}.");
         }
 
         return report.Outcome switch
