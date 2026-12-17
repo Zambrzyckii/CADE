@@ -2,9 +2,11 @@ using Cade.Domain.Repositories;
 
 namespace Cade.Application.Outbox;
 
-public sealed record OutboxResult(PullRequestRef? PullRequest)
+public abstract record OutboxResult
 {
-    public static OutboxResult None { get; } = new((PullRequestRef?)null);
+    public sealed record PullRequestOpened(PullRequestRef PullRequest) : OutboxResult;
 
-    public long? CommentId { get; init; }
+    public sealed record CommentPosted(long CommentId) : OutboxResult;
+
+    public sealed record Done : OutboxResult;
 }

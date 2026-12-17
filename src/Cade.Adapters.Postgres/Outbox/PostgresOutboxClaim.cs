@@ -13,9 +13,14 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
 
     public async Task<IReadOnlyList<PushBranchPayload>> CompleteAsync(OutboxResult result, CancellationToken ct)
     {
-        var pullRequest = action.Payload is OpenPullRequestPayload
-            ? result.PullRequest ?? throw new InvalidOperationException("An open_pull_request action must return the pull request.")
-            : null;
+        PullRequestRef? pullRequest = (action.Payload, result) switch
+        {
+            (OpenPullRequestPayload, OutboxResult.PullRequestOpened opened) => opened.PullRequest,
+            (OpenPullRequestPayload, _) =>
+                throw new InvalidOperationException("An open_pull_request action must return the pull request."),
+            _ => null,
+        };
+        long? commentId = result is OutboxResult.CommentPosted posted ? posted.CommentId : null;
 
         await connection.ExecuteAsync(new CommandDefinition(
             """
@@ -23,7 +28,7 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
             set status = 'done', attempts = attempts + 1, last_error = null, result = @result::jsonb, updated_at = now()
             where id = @id
             """,
-            new { id = action.Id, result = ResultJson(pullRequest, result.CommentId) },
+            new { id = action.Id, result = ResultJson(pullRequest, commentId) },
             transaction,
             cancellationToken: ct));
 

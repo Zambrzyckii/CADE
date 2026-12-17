@@ -13,6 +13,6 @@ public sealed class AddLabelsHandler(IRepositoryHost host, IssueTargetResolver t
         WritableLabels.Require(payload.Labels);
         var number = await targets.NumberOfAsync(payload.Repository, payload.Target, secrets, ct);
         await host.AddLabelsAsync(payload.Repository, number, payload.Labels, secrets, ct);
-        return OutboxResult.None;
+        return new OutboxResult.Done();
     }
 }

@@ -15,7 +15,7 @@ public static class FixPolicy
     {
         if (report.Passed)
         {
-            return new FixPolicyResult(StageResult.To(TaskState.Reviewing), null, false);
+            return new FixPolicyResult.Stop(StageResult.To(TaskState.Reviewing));
         }
 
         var first = report.Failures[0];
@@ -28,22 +28,22 @@ public static class FixPolicy
 
         return fixRounds >= MaxRounds
             ? Stop($"verification failed after {MaxRounds} fix rounds: {first.Rung}: {first.Summary}")
-            : new FixPolicyResult(StageResult.To(TaskState.Fixing), FixBriefs.For(report), sizeFailed);
+            : new FixPolicyResult.StartFix(FixBriefs.For(report), sizeFailed);
     }
 
     public static FixPolicyResult AfterReview(ReviewVerdict verdict, int fixRounds)
     {
         if (verdict.Approval == ReviewApproval.Approve)
         {
-            return new FixPolicyResult(StageResult.To(TaskState.Gated), null, false);
+            return new FixPolicyResult.Stop(StageResult.To(TaskState.Gated));
         }
 
         return fixRounds >= MaxRounds
             ? Stop($"reviewer requested changes after {MaxRounds} fix rounds: {OneLine(verdict.Reasons[0])}")
-            : new FixPolicyResult(StageResult.To(TaskState.Fixing), FixBriefs.For(verdict), false);
+            : new FixPolicyResult.StartFix(FixBriefs.For(verdict), false);
     }
 
-    private static FixPolicyResult Stop(string reason) => new(StageResult.To(TaskState.NeedsHuman, reason), null, false);
+    private static FixPolicyResult.Stop Stop(string reason) => new(StageResult.To(TaskState.NeedsHuman, reason));
 
     private static string OneLine(string text)
     {

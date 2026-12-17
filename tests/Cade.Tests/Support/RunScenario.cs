@@ -424,7 +424,7 @@ internal sealed class RunScenario : IAsyncDisposable
         public ArchiveResult Archive(Workspace workspace) =>
             archiveFailure is null
                 ? inner.Archive(workspace)
-                : new ArchiveResult(workspace.Location, null, archiveFailure);
+                : new ArchiveResult.NotArchived(workspace.Location, archiveFailure);
 
         public void DeleteWorkspace(Workspace workspace)
         {

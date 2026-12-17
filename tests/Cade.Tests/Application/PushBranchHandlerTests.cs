@@ -56,7 +56,7 @@ public sealed class PushBranchHandlerTests : IDisposable
 
         var result = await _handler.ExecuteAsync(ActionFor(workspace.Location, workspace, commit), Secrets, Ct);
 
-        Assert.Equal(OutboxResult.None, result);
+        Assert.Equal(new OutboxResult.Done(), result);
         using var remote = new Repository(_remote.Path);
         Assert.Equal(commit.Value, remote.Refs["refs/heads/agent/t1"].TargetIdentifier);
     }

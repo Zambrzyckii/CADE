@@ -117,7 +117,7 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
             Assert.Equal(1, first!.Action.Seq);
             await using var blocked = await _store.ClaimNextAsync(Ct);
             Assert.Null(blocked);
-            await first.CompleteAsync(OutboxResult.None, Ct);
+            await first.CompleteAsync(new OutboxResult.Done(), Ct);
         }
 
         await using var next = await _store.ClaimNextAsync(Ct);
@@ -188,7 +188,7 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
             Assert.Null(claim!.Action.TaskId);
             Assert.Null(claim.Action.Attempt);
             Assert.Equal(issue, claim.Action.IssueId);
-            await claim.CompleteAsync(OutboxResult.None, Ct);
+            await claim.CompleteAsync(new OutboxResult.Done(), Ct);
         }
 
         Assert.Equal("done", await StatusOfIssueAction(issue, 1));

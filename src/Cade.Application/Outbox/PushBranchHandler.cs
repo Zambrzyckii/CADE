@@ -27,6 +27,6 @@ public sealed class PushBranchHandler(IWorkspaceGit git, IRepositoryHost host) :
             throw new OutboxRefusedException(refused.Message);
         }
 
-        return OutboxResult.None;
+        return new OutboxResult.Done();
     }
 }

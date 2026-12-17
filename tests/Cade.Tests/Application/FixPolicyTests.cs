@@ -32,10 +32,12 @@ public sealed class FixPolicyTests
     {
         var decision = FixPolicy.AfterVerification(ReportOf(failedRungs), fixRounds, sizeRoundUsed);
 
-        Assert.Equal(next, decision.Result.Next);
-        Assert.Equal(reason, decision.Result.Reason);
-        Assert.Equal(next == TaskState.Fixing, decision.Brief is not null);
-        Assert.Equal(failedRungs == "Size limit" && next == TaskState.Fixing, decision.UsesSizeRound);
+        var stop = decision as FixPolicyResult.Stop;
+        var fix = decision as FixPolicyResult.StartFix;
+        Assert.Equal(next, stop?.Result.Next ?? TaskState.Fixing);
+        Assert.Equal(reason, stop?.Result.Reason);
+        Assert.Equal(next == TaskState.Fixing, fix is not null);
+        Assert.Equal(failedRungs == "Size limit" && next == TaskState.Fixing, fix?.UsesSizeRound ?? false);
     }
 
     [Fact]
@@ -43,8 +45,8 @@ public sealed class FixPolicyTests
     {
         var decision = FixPolicy.AfterReview(Verdict(ReviewApproval.Approve), 2);
 
-        Assert.Equal(TaskState.Gated, decision.Result.Next);
-        Assert.Null(decision.Brief);
+        var stop = Assert.IsType<FixPolicyResult.Stop>(decision);
+        Assert.Equal(TaskState.Gated, stop.Result.Next);
     }
 
     [Fact]
@@ -52,9 +54,9 @@ public sealed class FixPolicyTests
     {
         var decision = FixPolicy.AfterReview(Verdict(ReviewApproval.RequestChanges, "Add the missing test"), 1);
 
-        Assert.Equal(TaskState.Fixing, decision.Result.Next);
-        Assert.Equal("## Review\n\nThe reviewer asked for these changes.\n\n- Add the missing test", decision.Brief);
-        Assert.False(decision.UsesSizeRound);
+        var fix = Assert.IsType<FixPolicyResult.StartFix>(decision);
+        Assert.Equal("## Review\n\nThe reviewer asked for these changes.\n\n- Add the missing test", fix.Brief);
+        Assert.False(fix.UsesSizeRound);
     }
 
     [Fact]
@@ -62,9 +64,9 @@ public sealed class FixPolicyTests
     {
         var decision = FixPolicy.AfterReview(Verdict(ReviewApproval.RequestChanges, "Add the missing test", "Rename it"), 2);
 
-        Assert.Equal(TaskState.NeedsHuman, decision.Result.Next);
-        Assert.Equal("reviewer requested changes after 2 fix rounds: Add the missing test", decision.Result.Reason);
-        Assert.Null(decision.Brief);
+        var stop = Assert.IsType<FixPolicyResult.Stop>(decision);
+        Assert.Equal(TaskState.NeedsHuman, stop.Result.Next);
+        Assert.Equal("reviewer requested changes after 2 fix rounds: Add the missing test", stop.Result.Reason);
     }
 
     [Fact]
@@ -75,11 +77,27 @@ public sealed class FixPolicyTests
         var decision = FixPolicy.AfterReview(Verdict(ReviewApproval.RequestChanges, long_), FixPolicy.MaxRounds);
 
         const string prefix = "reviewer requested changes after 2 fix rounds: ";
-        var reason = decision.Result.Reason!;
+        var reason = Assert.IsType<FixPolicyResult.Stop>(decision).Result.Reason!;
         Assert.StartsWith(prefix + "first line  second line xxx", reason);
         Assert.DoesNotContain('\n', reason);
         Assert.DoesNotContain('\r', reason);
         Assert.Equal(prefix.Length + 200, reason.Length);
+    }
+
+    [Fact]
+    public void Fix_policy_result_starts_or_stops()
+    {
+        var failed = ReportOf("Size limit");
+
+        var start = FixPolicy.AfterVerification(failed, 0, false);
+        var stop = FixPolicy.AfterVerification(ReportOf("none"), 0, false);
+
+        var fix = Assert.IsType<FixPolicyResult.StartFix>(start);
+        Assert.Equal(FixBriefs.For(failed), fix.Brief);
+        Assert.True(fix.UsesSizeRound);
+        var stopped = Assert.IsType<FixPolicyResult.Stop>(stop);
+        Assert.Equal(TaskState.Reviewing, stopped.Result.Next);
+        Assert.Null(stopped.Result.Reason);
     }
 
     private static VerificationReport ReportOf(string failedRungs)

@@ -66,13 +66,16 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
                 try
                 {
                     var archiveResult = WorkspaceArchiver.Archive(layout, WorkspaceLocation.Parse(folder));
-                    if (archiveResult.Archive is not null)
+                    switch (archiveResult)
                     {
-                        archived++;
-                    }
-                    else
-                    {
-                        failures.Add($"{folder}: {archiveResult.Failure}");
+                        case ArchiveResult.Archived:
+                            archived++;
+                            break;
+                        case ArchiveResult.NotArchived notArchived:
+                            failures.Add($"{folder}: {notArchived.Failure}");
+                            break;
+                        default:
+                            throw new InvalidOperationException($"Unknown archive result {archiveResult.GetType().Name}.");
                     }
                 }
                 catch (Exception exception)

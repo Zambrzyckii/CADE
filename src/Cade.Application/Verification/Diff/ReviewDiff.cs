@@ -78,14 +78,15 @@ public static class ReviewDiff
     private static List<string> LockBlock(string path, PackageLockSummary? summary)
     {
         var header = "Package lock " + path + ":";
-        if (summary is null || summary.Problem is not null || summary.Changes is null)
+        if (summary is not PackageLockSummary.Compared { Changes: var changes })
         {
-            return [$"{header} could not be read, {summary?.Problem ?? "no summary was built"}"];
+            var problem = summary is PackageLockSummary.Unreadable unreadable ? unreadable.Problem : "no summary was built";
+            return [$"{header} could not be read, {problem}"];
         }
 
         var lines = new List<string> { header };
-        lines.AddRange(InOrder(summary.Changes.Where(change => change.Kind == PackageLockChangeKind.SourceChanged)).Select(Describe));
-        var others = InOrder(summary.Changes.Where(change => change.Kind != PackageLockChangeKind.SourceChanged)).ToArray();
+        lines.AddRange(InOrder(changes.Where(change => change.Kind == PackageLockChangeKind.SourceChanged)).Select(Describe));
+        var others = InOrder(changes.Where(change => change.Kind != PackageLockChangeKind.SourceChanged)).ToArray();
         lines.AddRange(others.Take(MaxLockLines).Select(Describe));
         if (others.Length > MaxLockLines)
         {

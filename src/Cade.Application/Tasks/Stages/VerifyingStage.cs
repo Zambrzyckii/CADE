@@ -54,9 +54,18 @@ public sealed class VerifyingStage(
         attempt.AgentChanges = agentChanges;
         attempt.Verification = report;
         var decision = FixPolicy.AfterVerification(report, attempt.FixRounds, attempt.SizeRoundUsed);
-        attempt.FixBrief = decision.Brief;
-        attempt.SizeRoundUsed |= decision.UsesSizeRound;
-        return decision.Result;
+        switch (decision)
+        {
+            case FixPolicyResult.StartFix fix:
+                attempt.FixBrief = fix.Brief;
+                attempt.SizeRoundUsed |= fix.UsesSizeRound;
+                return StageResult.To(TaskState.Fixing);
+            case FixPolicyResult.Stop stop:
+                attempt.FixBrief = null;
+                return stop.Result;
+            default:
+                throw new InvalidOperationException($"Unknown fix policy result {decision.GetType().Name}.");
+        }
     }
 
     // A binary pending file at the head is the agent's doing, so it reads as no regular file and the gate fails it. A broken

@@ -440,9 +440,9 @@ flowchart TD
 `ReviewDiff.Build(changes, leftOut, rules, locks)` in `src/Cade.Application/Verification/Diff/ReviewDiff.cs` turns the
 `ChangeSet` of a change, see [Git delivery](git-delivery.md#change-sets), into the text that the reviewer reads. `leftOut`
 is `sizeLimit.ignored`, `rules` is the `review` object of `verifiers.json` and `locks` holds one `PackageLockSummary` for
-each lock file. The prompt travels as one argument of `claude -p` and Linux refuses a single argument over 128 KiB, so the
-text has a byte cap, `ReviewDiff.MaxBytes` of 60 000. `ReviewDiff` is pure. `ReviewingStage` reads the lock files and hands
-the summaries in.
+each lock file, `Compared` with its changes or `Unreadable` with the problem. The prompt travels as one argument of
+`claude -p` and Linux refuses a single argument over 128 KiB, so the text has a byte cap, `ReviewDiff.MaxBytes` of
+60 000. `ReviewDiff` is pure. `ReviewingStage` reads the lock files and hands the summaries in.
 
 The layout of this text is a contract of the review prompt. It changed when the `review` object was added. A lock file
 that `packageLocks` covers no longer appears on the `Left out` line, a migration that `shownInFull` covers is shown, and
@@ -547,7 +547,7 @@ because the agent has started by then, see [Task pipeline](task-pipeline.md#stag
 | Class | Covers |
 |---|---|
 | `PathGlobTests` | The matching rules and the rejected patterns |
-| `ReviewDiffTests` | The patches in path order, the left out files that are named and not shown, a renamed file that is left out only when both its paths match, a migration that is shown in full while its generated companions stay out, the package lock blocks before the patches, with source changes first and outside the 200 line cap, its header-only block, its `could not be read` line and the `Cut` flag at, below and above the byte limit, the lock files that `PackageLocksOf` selects, empty rules that keep the old output, and the cut at the byte limit with multi-byte lines |
+| `ReviewDiffTests` | The patches in path order, the left out files that are named and not shown, a renamed file that is left out only when both its paths match, a migration that is shown in full while its generated companions stay out, the package lock blocks before the patches, with source changes first and outside the 200 line cap, its header-only block, its `could not be read` line, a `Compared` and an `Unreadable` summary side by side and the `Cut` flag at, below and above the byte limit, the lock files that `PackageLocksOf` selects, empty rules that keep the old output, and the cut at the byte limit with multi-byte lines |
 | `NpmPackageLockReaderTests` | Added, removed, version changed and source changed packages, nested and scoped names, a decoy key that cannot hide a swapped source, the skipped root and workspace folder keys, a workspace dependency, a missing side, lockfile version 2, and every refused text with its one-line reason |
 | `ProjectFilesTests` | Reading both files, and every rule above through `GitHarness`, including an unknown key and a `null` entry in lists of both files, and the optional `review` object with its lists, its invalid patterns and its `null` entries |
 | `SharedValuesTests` | The Claushh files are valid, with its three `review` lists, its sidecar uses the shared Postgres image and a sidecar variable cannot take the name of an environment variable that `ClaudeCodeCli` sets, the token excluded |

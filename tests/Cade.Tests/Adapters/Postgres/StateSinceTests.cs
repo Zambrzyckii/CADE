@@ -187,7 +187,7 @@ public sealed class StateSinceTests : IAsyncLifetime
 
         await using (var outbox = await _store.ClaimNextAsync(Ct))
         {
-            await outbox!.CompleteAsync(OutboxResult.None, Ct);
+            await outbox!.CompleteAsync(new OutboxResult.Done(), Ct);
         }
 
         Assert.Equal("delivered", await Scalar<string>("select status from tasks"));

@@ -159,8 +159,8 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         var archiveResult = _store.Archive(ws);
 
         var archive = Path.Combine(_data.Path, "kept", $"{TestStorage.DefaultRun.Value}.tar");
-        Assert.Equal(archive, archiveResult.Archive);
-        Assert.Null(archiveResult.Failure);
+        var archived = Assert.IsType<ArchiveResult.Archived>(archiveResult);
+        Assert.Equal(archive, archived.Archive);
         Assert.Equal(ws.Location, archiveResult.Workspace);
         Assert.False(Directory.Exists(ws.Location.Value));
         var names = ReadArchive(archive).Select(entry => entry.Name).ToList();
@@ -176,7 +176,8 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
         var archiveResult = _store.Archive(ws);
 
-        var link = Assert.Single(ReadArchive(archiveResult.Archive!), entry => entry.Name == "l");
+        var archived = Assert.IsType<ArchiveResult.Archived>(archiveResult);
+        var link = Assert.Single(ReadArchive(archived.Archive), entry => entry.Name == "l");
         Assert.Equal(TarEntryType.SymbolicLink, link.EntryType);
         Assert.Equal("/etc/hostname", link.LinkName);
     }
@@ -195,9 +196,9 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
         var archiveResult = _store.Archive(ws);
 
-        Assert.Null(archiveResult.Failure);
+        var archived = Assert.IsType<ArchiveResult.Archived>(archiveResult);
         Assert.False(Directory.Exists(ws.Location.Value));
-        var names = ReadArchive(archiveResult.Archive!).Select(entry => entry.Name).ToList();
+        var names = ReadArchive(archived.Archive).Select(entry => entry.Name).ToList();
         Assert.Contains("locked/inner.txt", names);
         Assert.Contains("private.txt", names);
     }
@@ -211,9 +212,9 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
         var archiveResult = _store.Archive(ws);
 
-        Assert.Null(archiveResult.Failure);
+        var archived = Assert.IsType<ArchiveResult.Archived>(archiveResult);
         Assert.False(Directory.Exists(ws.Location.Value));
-        var names = ReadArchive(archiveResult.Archive!).Select(entry => entry.Name).ToList();
+        var names = ReadArchive(archived.Archive).Select(entry => entry.Name).ToList();
         Assert.Contains("README.md", names);
         Assert.DoesNotContain("s.sock", names);
     }
@@ -226,8 +227,8 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
         var archiveResult = WorkspaceArchiver.Archive(_layout, ws.Location, stream => new FailingStream(stream, 64 * 1024));
 
-        Assert.Null(archiveResult.Archive);
-        Assert.Contains("No space left on device", archiveResult.Failure);
+        var notArchived = Assert.IsType<ArchiveResult.NotArchived>(archiveResult);
+        Assert.Contains("No space left on device", notArchived.Failure);
         Assert.True(Directory.Exists(ws.Location.Value));
         Assert.False(File.Exists(Path.Combine(_layout.Archives, $"{TestStorage.DefaultRun.Value}.tar")));
     }
@@ -242,8 +243,24 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
         var archiveResult = _store.Archive(missing);
 
-        Assert.Null(archiveResult.Archive);
-        Assert.NotNull(archiveResult.Failure);
+        var notArchived = Assert.IsType<ArchiveResult.NotArchived>(archiveResult);
+        Assert.NotNull(notArchived.Failure);
+    }
+
+    [Fact]
+    public async Task Archive_result_is_archived_or_not_archived()
+    {
+        var ws = await CreateWorkspace();
+
+        var first = _store.Archive(ws);
+        var second = _store.Archive(ws);
+
+        var archived = Assert.IsType<ArchiveResult.Archived>(first);
+        Assert.Equal(ws.Location, archived.Workspace);
+        Assert.Equal(Path.Combine(_data.Path, "kept", $"{TestStorage.DefaultRun.Value}.tar"), archived.Archive);
+        var notArchived = Assert.IsType<ArchiveResult.NotArchived>(second);
+        Assert.Equal(ws.Location, notArchived.Workspace);
+        Assert.Contains("does not exist", notArchived.Failure);
     }
 
     [Fact]

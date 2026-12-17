@@ -74,7 +74,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
             7));
 
     private static FakeHandler Succeeding(OutboxActionType type, OutboxResult? result = null) =>
-        new(type, (_, _) => Task.FromResult(result ?? OutboxResult.None));
+        new(type, (_, _) => Task.FromResult(result ?? new OutboxResult.Done()));
 
     private static FakeHandler Failing(OutboxActionType type, string message) =>
         new(type, (_, _) => Task.FromException<OutboxResult>(new InvalidOperationException(message)));
@@ -139,7 +139,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         await DeliveringTaskAsync(PushAction(), PullRequestAction());
         var push = Succeeding(OutboxActionType.PushBranch);
-        var pullRequest = Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest));
+        var pullRequest = Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult.PullRequestOpened(SeventhPullRequest));
 
         var ran = await DispatcherWith(push, pullRequest).DispatchOnceAsync(Ct);
 
@@ -157,7 +157,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         await DeliveringTaskAsync(PushAction(), PullRequestAction());
         await Execute("update outbox_actions set available_at = now() + interval '1 hour' where seq = 1");
-        var pullRequest = Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest));
+        var pullRequest = Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult.PullRequestOpened(SeventhPullRequest));
 
         var ran = await DispatcherWith(Succeeding(OutboxActionType.PushBranch), pullRequest).DispatchOnceAsync(Ct);
 
@@ -170,7 +170,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         await DeliveringTaskAsync(UpdateOnlyPullRequestAction());
         await Execute("update tasks set pull_request_number = 7, pull_request_url = 'https://example.invalid/pr/7', merge_state = 'closed'");
-        var dispatcher = DispatcherWith(Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest)));
+        var dispatcher = DispatcherWith(
+            Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult.PullRequestOpened(SeventhPullRequest)));
 
         await dispatcher.DispatchOnceAsync(Ct);
 
@@ -184,7 +185,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         await DeliveringTaskAsync(PullRequestAction());
         await Execute("update tasks set merge_state = 'closed'");
-        var dispatcher = DispatcherWith(Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest)));
+        var dispatcher = DispatcherWith(
+            Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult.PullRequestOpened(SeventhPullRequest)));
 
         await dispatcher.DispatchOnceAsync(Ct);
 
@@ -196,7 +198,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         await DeliveringTaskAsync(PushAction(), PullRequestAction());
         var dispatcher = DispatcherWith(
-            Succeeding(OutboxActionType.PushBranch), Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest)));
+            Succeeding(OutboxActionType.PushBranch),
+            Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult.PullRequestOpened(SeventhPullRequest)));
 
         await dispatcher.DispatchOnceAsync(Ct);
         Assert.Equal("delivering", await TaskStatus());
@@ -219,11 +222,11 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
             async (_, _) =>
             {
                 await Execute("update tasks set attempt = attempt + 1");
-                return OutboxResult.None;
+                return new OutboxResult.Done();
             });
         var pullRequest = new FakeHandler(
             OutboxActionType.OpenPullRequest,
-            (_, _) => Task.FromResult(new OutboxResult(SeventhPullRequest)));
+            (_, _) => Task.FromResult<OutboxResult>(new OutboxResult.PullRequestOpened(SeventhPullRequest)));
         var dispatcher = DispatcherWith(push, pullRequest);
 
         await dispatcher.DispatchOnceAsync(Ct);
@@ -242,7 +245,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         await DeliveringTaskAsync(PushAction("/data/workspaces/sample-run"), PullRequestAction());
         var dispatcher = DispatcherWith(
-            Succeeding(OutboxActionType.PushBranch), Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest)));
+            Succeeding(OutboxActionType.PushBranch),
+            Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult.PullRequestOpened(SeventhPullRequest)));
 
         await dispatcher.DispatchOnceAsync(Ct);
         Assert.Empty(_workspaces.Released);
@@ -351,7 +355,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         var first = DispatcherWith(handler).DispatchOnceAsync(Ct);
         await WaitUntil(() => handler.Calls == 1);
         var secondRan = await DispatcherWith(handler).DispatchOnceAsync(Ct);
-        release.SetResult(OutboxResult.None);
+        release.SetResult(new OutboxResult.Done());
 
         Assert.False(secondRan);
         Assert.True(await first);
@@ -366,7 +370,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         var handler = new FakeHandler(OutboxActionType.PushBranch, async (_, ct) =>
         {
             await Task.Delay(Timeout.Infinite, ct);
-            return OutboxResult.None;
+            return new OutboxResult.Done();
         });
 
         var dispatch = DispatcherWith(handler).DispatchOnceAsync(cancellation.Token);
@@ -471,6 +475,32 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
 
         Assert.Equal("done", await ActionStatus(1));
         Assert.Equal("1", await Scalar<string>("select result->>'commentId' from outbox_actions"));
+        Assert.Equal("delivered", await TaskStatus());
+    }
+
+    [Fact]
+    public async Task Outbox_result_cases_complete_the_claim()
+    {
+        var comment = new NewOutboxAction(
+            OutboxActionType.PostComment,
+            new PostCommentPayload(Repository, IssueTarget.Issue(5), "Hello"));
+        await DeliveringTaskAsync(PushAction(), PullRequestAction(), comment);
+        var dispatcher = DispatcherWith(
+            Succeeding(OutboxActionType.PushBranch, new OutboxResult.Done()),
+            Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult.PullRequestOpened(SeventhPullRequest)),
+            Succeeding(OutboxActionType.PostComment, new OutboxResult.CommentPosted(11)));
+
+        await dispatcher.DispatchOnceAsync(Ct);
+        await dispatcher.DispatchOnceAsync(Ct);
+        await dispatcher.DispatchOnceAsync(Ct);
+
+        const string sameResult = "select result = @expected::jsonb from outbox_actions where seq = @seq";
+        Assert.True(await Scalar<bool>(sameResult, new { expected = "{}", seq = 1 }));
+        Assert.True(await Scalar<bool>(
+            sameResult, new { expected = """{"pullRequest":{"number":7,"url":"https://example.invalid/pr/7"}}""", seq = 2 }));
+        Assert.True(await Scalar<bool>(sameResult, new { expected = """{"commentId":11}""", seq = 3 }));
+        Assert.Equal(HeadSha, await Scalar<string>("select pushed_sha from tasks"));
+        Assert.Equal(7, await Scalar<int>("select pull_request_number from tasks"));
         Assert.Equal("delivered", await TaskStatus());
     }
 

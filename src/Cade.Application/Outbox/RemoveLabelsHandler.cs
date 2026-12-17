@@ -17,6 +17,6 @@ public sealed class RemoveLabelsHandler(IRepositoryHost host, IssueTargetResolve
             await host.RemoveLabelAsync(payload.Repository, number, label, secrets, ct);
         }
 
-        return OutboxResult.None;
+        return new OutboxResult.Done();
     }
 }

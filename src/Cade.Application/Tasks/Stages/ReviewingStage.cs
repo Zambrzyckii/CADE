@@ -63,8 +63,17 @@ public sealed class ReviewingStage(
         attempt.Verdict = verdict;
         attempt.ReviewRun = report.Record.Identity.Run;
         var decision = FixPolicy.AfterReview(verdict, attempt.FixRounds);
-        attempt.FixBrief = decision.Brief;
-        return decision.Result;
+        switch (decision)
+        {
+            case FixPolicyResult.StartFix fix:
+                attempt.FixBrief = fix.Brief;
+                return StageResult.To(TaskState.Fixing);
+            case FixPolicyResult.Stop stop:
+                attempt.FixBrief = null;
+                return stop.Result;
+            default:
+                throw new InvalidOperationException($"Unknown fix policy result {decision.GetType().Name}.");
+        }
     }
 
     // The lock text is agent written. A lock file that cannot be read becomes a one line note in the diff and never ends the stage.
@@ -86,11 +95,11 @@ public sealed class ReviewingStage(
             {
                 var before = git.ReadFile(workspace, attempt.BaseCommit, file.OldPath ?? file.Path);
                 var after = git.ReadFile(workspace, commit, file.Path);
-                summaries[file.Path] = PackageLockSummary.Of(locks.Compare(before, after));
+                summaries[file.Path] = new PackageLockSummary.Compared(locks.Compare(before, after));
             }
             catch (InvalidInputException error)
             {
-                summaries[file.Path] = PackageLockSummary.Unreadable(OneLine(error.Message));
+                summaries[file.Path] = new PackageLockSummary.Unreadable(OneLine(error.Message));
             }
         }
 

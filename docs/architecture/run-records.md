@@ -226,9 +226,9 @@ So `["first.", "second"]` is written as `first. Also second`.
    secrets replaced. The finalizer adds `could not save the run record: <message>`, redacted, to the errors of the
    record in the report and leaves the record location `null`.
 4. It returns a `RunReport` with the outcome, the `RunRecord`, the path of the record or `null`, the `Workspace`, the
-   `CommitId` of the run and the `ArchiveResult`. The archive result is `null` when the workspace was deleted
-   or never existed. A workspace whose delete failed is archived, so the report carries it. `TaskPipeline` reads the
-   workspace and the commit from the report to write the delivery actions.
+   `CommitId` of the run and the `ArchiveResult`, `Archived` or `NotArchived`. The archive result is `null` when the
+   workspace was deleted or never existed. A workspace whose delete failed is archived, so the report carries it.
+   `TaskPipeline` reads the workspace and the commit from the report to write the delivery actions.
 
 ### Runs table
 

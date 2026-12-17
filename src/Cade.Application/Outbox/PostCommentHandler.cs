@@ -20,6 +20,6 @@ public sealed class PostCommentHandler(IRepositoryHost host, IssueTargetResolver
         var existing = await host.FindCommentAsync(payload.Repository, number, marker, secrets, ct);
         var id = existing
             ?? await host.CreateCommentAsync(payload.Repository, number, $"{payload.Body}\n\n{marker}", secrets, ct);
-        return OutboxResult.None with { CommentId = id };
+        return new OutboxResult.CommentPosted(id);
     }
 }

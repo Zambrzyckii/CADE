@@ -96,7 +96,7 @@ public sealed class MirrorLockedWorkspaceStoreTests
         public ArchiveResult Archive(Workspace workspace)
         {
             events.Add("retain");
-            return new ArchiveResult(workspace.Location, "/kept/sample.tar", null);
+            return new ArchiveResult.Archived(workspace.Location, "/kept/sample.tar");
         }
 
         public void DeleteWorkspace(Workspace workspace) => events.Add("discard");

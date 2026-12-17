@@ -156,8 +156,9 @@ started, see [The error handler](#the-error-handler).
 
 `FixPolicy` in `src/Cade.Application/Tasks/FixPolicy.cs` holds the rule. `FixPolicy.MaxRounds` is 2, and one fix round
 count serves both reasons, so a failed rung and a reviewer request share the two rounds. `AfterVerification` returns a
-`FixPolicyResult` with the `StageResult`, the brief and whether the round answers the size limit. The first matching row
-wins.
+`FixPolicyResult`, which is `StartFix` with the brief and whether the round answers the size limit, or `Stop` with the
+`StageResult`. The stage moves to `fixing` on `StartFix` and to the state of the `StageResult` on `Stop`. The first
+matching row wins.
 
 | Report | Next state | Reason |
 |---|---|---|
@@ -549,6 +550,6 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Body_names_the_runtime` and `Body_lists_step_notes_after_the_record` | the runtime row and the note rows of the pull request body |
 | `Note_with_a_pipe_cannot_break_the_table` | a `\|` and a line break in a trusted note give one row of the table |
 | `Plain_step_note_renders_quoted` | a note built with the constructor shows its result as a code span, see [Run records](run-records.md#tests) for the other cases of `PullRequestBodyTests` |
-| `FixPolicyTests` | the seven rows of the verification policy, the approval, the request for changes with and without rounds left, and the one line reason |
+| `FixPolicyTests` | the seven rows of the verification policy, the approval, the request for changes with and without rounds left, the one line reason, and a result that starts a fix or stops |
 | `FixBriefsTests` | the failed rungs in order, the reasons of the reviewer, the quoted owner request with an empty one, the cut at the limit and the two largest prompts below the argument limit |
 | `LadderNotesTests` | the notes in order, the count of findings and the names of the fix runs |

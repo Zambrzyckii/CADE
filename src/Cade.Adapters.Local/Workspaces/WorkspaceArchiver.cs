@@ -29,11 +29,11 @@ internal static class WorkspaceArchiver
             AllowOwnerAccess(new DirectoryInfo(folder));
             WriteAtomically(folder, archive, wrap);
             Directory.Delete(folder, recursive: true);
-            return new ArchiveResult(workspace, archive, null);
+            return new ArchiveResult.Archived(workspace, archive);
         }
         catch (Exception exception)
         {
-            return new ArchiveResult(workspace, null, exception.Message);
+            return new ArchiveResult.NotArchived(workspace, exception.Message);
         }
     }
 

@@ -50,7 +50,7 @@ public sealed class IssueActionHandlerTests
         var result = await _comments.ExecuteAsync(Comment(IssueTarget.Issue(4), "Hello"), Secrets, Ct);
 
         Assert.Equal(["Hello\n\n<!-- cade key=task/1/attempt/1/post_comment/question -->"], _host.Comments(4));
-        Assert.Equal(1, result.CommentId);
+        Assert.Equal(1, Assert.IsType<OutboxResult.CommentPosted>(result).CommentId);
     }
 
     [Fact]
@@ -62,8 +62,8 @@ public sealed class IssueActionHandlerTests
         var second = await _comments.ExecuteAsync(action, Secrets, Ct);
 
         Assert.Single(_host.Comments(4));
-        Assert.NotNull(first.CommentId);
-        Assert.Equal(first.CommentId, second.CommentId);
+        Assert.IsType<OutboxResult.CommentPosted>(first);
+        Assert.Equal(first, second);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class IssueActionHandlerTests
         var result = await _comments.ExecuteAsync(Comment(IssueTarget.Issue(4), "Hello"), Secrets, Ct);
 
         Assert.Equal(["Hello\n\n<!-- cade key=task/1/attempt/1/post_comment/question -->"], _host.Comments(4));
-        Assert.NotEqual(50, result.CommentId);
+        Assert.NotEqual(50, Assert.IsType<OutboxResult.CommentPosted>(result).CommentId);
     }
 
     [Fact]

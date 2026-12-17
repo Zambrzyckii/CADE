@@ -144,8 +144,8 @@ for a workspace whose delete failed. A tar file runs no code, so the owner can l
 command ever reading the agent's `.git`. The archive holds the agent's `.git` as plain files, so extracting it and running
 git in the extracted folder would run whatever the agent wrote into `.git/config`. Never do that.
 
-`WorkspaceArchiver.Archive` does the work and returns an `ArchiveResult`. Exactly one of its `Archive` and `Failure` is
-set.
+`WorkspaceArchiver.Archive` does the work and returns an `ArchiveResult`, which is `Archived` with the `Archive` path or
+`NotArchived` with the `Failure` message. Both cases carry the `Workspace`.
 
 1. The folder must exist, otherwise `Failure` says so.
 2. The agent runs as the host user, so it can remove access to its own files. Before it reads anything, the archive code
@@ -712,12 +712,13 @@ the "everything else" category of [Testing](testing.md).
 | `Archive_stores_symlinks_without_following_them` | a link to `/etc/hostname` is a symbolic link entry |
 | `Archive_works_after_the_agent_removed_permissions` | a folder and a file with mode 000 are archived |
 | `Retain_of_a_missing_folder_reports_a_failure` | no archive and a failure message |
+| `Archive_result_is_archived_or_not_archived` | the first archive of a workspace is `Archived` with its workspace and tar path, and a second one is `NotArchived` with its workspace and the message that the folder does not exist |
 | `Release_removes_only_the_git_directory` | the git directory is gone, the folder stays, and a second call does not throw |
 | `Discard_keeps_the_git_directory` | the folder is gone, the git directory stays |
 | `Sweep_archives_every_workspace_and_keeps_named_git_directories` | two archives, the kept git directory stays and two are removed |
 | `Sweep_archives_the_good_folder_and_names_the_one_that_cannot_be_archived` | one folder is archived, the other stays and `Failures` has one line that starts with its path |
 | `Sweep_goes_on_after_a_git_directory_that_cannot_be_deleted` | the git directory that cannot be deleted is named in `Failures` and the next one is still removed |
-| `Archive_leaves_out_a_unix_socket_and_still_removes_the_folder` | a bound Unix socket is not in the tar, `Failure` is `null` and the folder is gone |
+| `Archive_leaves_out_a_unix_socket_and_still_removes_the_folder` | a bound Unix socket is not in the tar, the result is `Archived` and the folder is gone |
 | `Archive_that_fails_in_the_middle_of_an_entry_reports_a_failure_and_keeps_the_folder` | a write error after some bytes of a large file gives a `Failure`, leaves the folder and leaves no `.tar` |
 | `Sweep_of_an_empty_data_root_reports_nothing` | the report is zero, zero and no failures |
 | `Git_directory_of_a_location_outside_the_workspaces_is_refused` | `UntrustedWorkspaceException` from `DeleteGitDirectory` and `GitDirFor` |
