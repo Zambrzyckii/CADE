@@ -82,8 +82,8 @@ it holds the `RunReport` of the running stage, the list of `StageNote` values an
 |---|---|
 | `Fixes` | the reports of the committed fix runs, in order |
 | `LatestRun` | the last of `Fixes`, or the implement report when there is none. It is the run whose commit is verified, reviewed and delivered |
-| `Continues` | the `ContinuedPullRequest` of the task when its pull request is open, otherwise `null`. A pull request that was closed and is started afresh after a retry is a plain attempt |
-| `AgentChanges` | on a continuation, the change from `StartCommit` to the head, set by `VerifyingStage`. The size limit, the integrity rules and the workflow hold read it |
+| `Start` | the `AttemptStart` of the task, decided when the task was claimed, see [Continuing a pull request](#continuing-a-pull-request). Only `ContinuePullRequest` makes the attempt a continuation. `NextSequence(kind, round)` is the run sequence of a round, the round plus one for a fix round of a continuation, and `MakesProposal` is false on a continuation |
+| `OwnChanges` | what the agent changed in this attempt, set by `VerifyingStage` next to `Changes`. On a continuation it is the change from `StartCommit` to the head, otherwise it is the same `ChangeSet` as `Changes`. The size limit, the integrity rules and the workflow hold read it |
 | `StartCommit` | the base commit of the workspace of the implement run. On a continuation that is the branch tip, with the owner's commits. It throws `InvalidOperationException` when there is no implement workspace |
 | `PullRequestBase` | the merge base of the branch and the base branch, set by `RunningStage` after a continuation committed |
 | `BaseCommit` | `PullRequestBase` when it is set, otherwise `StartCommit`. Every comparison of the ladder, the reviewer and the pull request body starts here |
@@ -93,6 +93,7 @@ it holds the `RunReport` of the running stage, the list of `StageNote` values an
 | `Changes`, `Verification`, `Verdict` | the `ChangeSet` of the last verification, its `VerificationReport` and the last `ReviewVerdict` |
 | `ReviewRun` | the id of the review run that produced `Verdict`, set by `ReviewingStage` after it saved the verdict |
 | `Gate`, `Proposal` | the `GateResult` and the `MergeProposal` that `GatedStage` sets. `DeliveryActions.For` reads `Gate`, and `DeliverAsync` reads `Proposal` |
+| `RequiredImplement`, `RequiredLatestRun`, `RequiredCommit`, `RequiredFixBrief`, `RequiredChanges`, `RequiredOwnChanges`, `RequiredVerification`, `RequiredVerdict`, `RequiredReviewRun`, `RequiredGate` | the fact without `null`, for a stage that needs it. Each throws `InvalidOperationException` with `The attempt has no <fact>, an earlier stage must record it.` when the fact is missing. `RequiredCommit` is the commit of `LatestRun` |
 
 `AgentStarted` is true when the record of the implement report has an agent result. `StageResult.To(next, reason)`
 moves on, and `StageResult.Retry(reason, delay)` asks for the task to be queued again. A result can also carry
@@ -201,8 +202,8 @@ a `|` becomes `¦` and a line break becomes a space. It escapes `|` as `\|` in t
 
 ### The gated stage
 
-`GatedStage` in `src/Cade.Application/Tasks/Stages/GatedStage.cs` handles `gated`. It needs `Changes`, `Verification`,
-`Verdict` and `ReviewRun` on the attempt and throws `InvalidOperationException` when one is missing. It reads
+`GatedStage` in `src/Cade.Application/Tasks/Stages/GatedStage.cs` handles `gated`. It needs `Changes`, `OwnChanges`, `Verification`,
+`Verdict` and `ReviewRun` on the attempt and reads them through their `Required*` accessors, which throw `InvalidOperationException` when one is missing. It reads
 `IHarness.ReadPolicy` and the ignored globs of `IHarness.ReadVerification`, and it evaluates `PolicyGate.Evaluate`. The rules
 and the labels are on [Trust ladder](trust-ladder.md).
 
@@ -306,20 +307,23 @@ that committed and then asked is released like any other end that is not `delive
 ### Continuing a pull request
 
 An owner's `/fix` moves a delivered task back to `queued` with its pull request still open. `ITaskQueue.ClaimAsync` then
-returns a `QueuedTask` whose `PullRequest` holds the number, the last pushed commit, the request text and the state of the
-pull request. The attempt that follows is a continuation. `RunningStage` decides the state of the pull request before it
+reads the number, the last pushed commit, the request text and the state of the
+pull request, and `AttemptStart.For` decides the `Start` of the `QueuedTask` from them. An attempt whose start is
+`ContinuePullRequest` is a continuation. `RunningStage` returns the reason of a `Refused` start before it
 does any workspace work.
 
 | Pull request | Result |
 |---|---|
-| open | the attempt continues from it |
-| merged | `needs_human` with `pull request #<n> was merged before CADE continued it`, and no run |
-| closed without merge, and an explicit retry came after the close | a fresh start from the base branch, a plain implement run with a new pull request |
-| closed without merge, and no retry came after the close | `needs_human` with `pull request #<n> was closed before CADE continued it`, and no run |
+| open | `ContinuePullRequest`, the attempt continues from it |
+| merged | `Refused`, so `needs_human` with `pull request #<n> was merged before CADE continued it`, and no run |
+| closed without merge, and an explicit retry came after the close | `Fresh`, a fresh start from the base branch, a plain implement run with a new pull request |
+| closed without merge, and no retry came after the close | `Refused`, so `needs_human` with `pull request #<n> was closed before CADE continued it`, and no run |
+
+A task without a pull request number, a pushed commit or a merge state starts `Fresh`.
 
 An explicit retry is the owner's `/retry` or the operator's `cade retry`. Both set `tasks.retried_at` in the statement that
 moves the task out of `needs_human`. A `/retry` stamps it with the time of the comment, which is GitHub's clock, and
-`cade retry` stamps it with the database clock. The claim reports `RetriedAfterFinish`, which is true when `retried_at` is
+`cade retry` stamps it with the database clock. The claim passes `AttemptStart.For` the flag `retriedAfterFinish`, true when `retried_at` is
 later than `merge_changed_at`, the time GitHub reports for the close. A `/retry` and a close are therefore compared on one
 clock, regardless of which event the worker saw first. A later answer or `/fix` does not change it, so an answer to a
 question of the fresh attempt continues that attempt. A retry before the close, or none, leaves the task in `needs_human`.
@@ -343,7 +347,7 @@ The comparisons use two starting points.
 | Used by | Compared from |
 |---|---|
 | the review diff, the package lock summary, the pull request body, the specification gate and the categories of the policy gate | `Attempt.BaseCommit`, which is the merge base of the branch and the base branch, the diff GitHub shows |
-| the size limit, the integrity rules and the workflow hold of the policy gate | `Attempt.StartCommit`, the branch tip at the start of the attempt, through `Attempt.AgentChanges` and `LadderEvidence.AgentChanges`, so the owner's commits do not count against the agent |
+| the size limit, the integrity rules and the workflow hold of the policy gate | `Attempt.StartCommit`, the branch tip at the start of the attempt, through `Attempt.OwnChanges` and `LadderEvidence.OwnChanges`, so the owner's commits do not count against the agent |
 
 `VerifyingStage` also asks `IWorkspaceGit.IsAncestor` whether the head commit holds the last pushed commit. When it does not,
 the attempt ends in `needs_human` with `the branch no longer holds the last pushed commit <sha>, the run ended at <sha>`,
@@ -572,3 +576,4 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `FixPolicyTests` | the seven rows of the verification policy, the approval, the request for changes with and without rounds left, the one line reason, and a result that starts a fix or stops |
 | `FixBriefsTests` | the failed rungs in order, the reasons of the reviewer, the quoted owner request with an empty one, the cut at the limit and the two largest prompts below the argument limit |
 | `LadderNotesTests` | the notes in order, the count of findings and the names of the fix runs |
+| `AttemptTests` | each of the ten `Required*` accessors of `Attempt` throws `InvalidOperationException` naming its missing fact, `RequiredCommit` for a latest run without a commit |

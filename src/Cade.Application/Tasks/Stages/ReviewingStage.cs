@@ -19,9 +19,9 @@ public sealed class ReviewingStage(
 
     public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
-        var head = attempt.LatestRun ?? throw new InvalidOperationException("The attempt has no run to review.");
+        var head = attempt.RequiredLatestRun;
         var commit = head.Commit ?? throw new InvalidOperationException("The head run made no commit to review.");
-        var changes = attempt.Changes ?? throw new InvalidOperationException("The attempt has no verified change set to review.");
+        var changes = attempt.RequiredChanges;
         var task = attempt.Task;
 
         var project = harness.ReadVerification(task.Repository);

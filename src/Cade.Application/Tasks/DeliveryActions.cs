@@ -1,6 +1,7 @@
 using Cade.Application.Delivery;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
+using Cade.Application.Queue;
 using Cade.Domain.Repositories;
 
 namespace Cade.Application.Tasks;
@@ -11,15 +12,18 @@ public static class DeliveryActions
 
     public static IReadOnlyList<NewOutboxAction> For(Attempt attempt)
     {
-        var implement = attempt.Implement ?? throw Missing("run report");
-        var head = attempt.LatestRun ?? throw Missing("run report");
-        var workspace = head.Workspace ?? throw Missing("workspace");
-        var commit = head.Commit ?? throw Missing("commit");
+        var implement = attempt.RequiredImplement;
+        var head = attempt.RequiredLatestRun;
+        var workspace = head.Workspace ?? throw new InvalidOperationException(
+            "The attempt has no workspace to deliver. The running stage must record it.");
+        var commit = attempt.RequiredCommit;
         var record = implement.Record;
-        var agent = record.Telemetry ?? throw Missing("agent result");
-        var gate = attempt.Gate ?? throw Missing("gate result");
+        var agent = record.Telemetry ?? throw new InvalidOperationException(
+            "The attempt has no agent result to deliver. The running stage must record it.");
+        var gate = attempt.RequiredGate;
 
         var (spec, repository) = (attempt.Task.Spec, attempt.Task.Repository);
+        var continued = attempt.Start as AttemptStart.ContinuePullRequest;
         var body = PullRequestBody.Build(
             spec, attempt.Task.Issue, attempt.Changes, record.Identity with { BaseCommit = attempt.BaseCommit }, record.Provenance, agent,
             [.. LadderNotes.For(attempt), .. attempt.Notes]);
@@ -30,13 +34,13 @@ public static class DeliveryActions
             new NewOutboxAction(
                 OutboxActionType.PushBranch,
                 new PushBranchPayload(
-                    repository, workspace.Location, workspace.Branch, workspace.BaseCommit, commit, attempt.Continues is not null)),
+                    repository, workspace.Location, workspace.Branch, workspace.BaseCommit, commit, continued is not null)),
             new NewOutboxAction(
                 OutboxActionType.OpenPullRequest,
                 new OpenPullRequestPayload(
                     new PullRequestDraft(repository, workspace.Branch, attempt.Task.BaseBranch, spec.Title, body),
-                    attempt.Continues is not null,
-                    attempt.Continues?.Number)),
+                    continued is not null,
+                    continued?.Number)),
             new NewOutboxAction(
                 OutboxActionType.AddLabels, new AddLabelsPayload(repository, pullRequest, [decided, AgentLabels.AwaitingOwner]), GatePurpose),
             new NewOutboxAction(OutboxActionType.RemoveLabels, new RemoveLabelsPayload(repository, pullRequest, [other]), GatePurpose),
@@ -46,7 +50,4 @@ public static class DeliveryActions
                 GatePurpose),
         ];
     }
-
-    private static InvalidOperationException Missing(string fact) =>
-        new($"The attempt has no {fact} to deliver. The running stage must record it.");
 }

@@ -14,10 +14,10 @@ public sealed class FixingStage(RunService runs, IHandoffStore handoffs, IWorksp
 
     public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
-        var head = attempt.LatestRun ?? throw new InvalidOperationException("The attempt has no run to fix.");
+        var head = attempt.RequiredLatestRun;
         var workspace = head.Workspace ?? throw new InvalidOperationException("The head run left no workspace to continue from.");
         var commit = head.Commit ?? throw new InvalidOperationException("The head run made no commit to continue from.");
-        var brief = attempt.FixBrief ?? throw new InvalidOperationException("The fixing stage needs a fix brief.");
+        var brief = attempt.RequiredFixBrief;
         var task = attempt.Task;
 
         var round = ++attempt.FixRounds;
@@ -26,7 +26,7 @@ public sealed class FixingStage(RunService runs, IHandoffStore handoffs, IWorksp
             task.Repository,
             task.BaseBranch,
             new FixInput(Source: workspace, Commit: commit, Failure: brief, Handoff: handoffs.Read(head.Record.Identity.Run)),
-            Round: attempt.Continues is null ? round : round + 1);
+            Round: attempt.NextSequence(RunKind.Fix, round));
 
         RunServiceResult ran;
         try

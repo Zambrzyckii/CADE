@@ -29,15 +29,15 @@ flowchart TD
     G --> I[push, pull request, labels, gate comment]
 ```
 
-`PolicyGate.Evaluate(task, labels, changes, report, policy, sizeIgnored)` is a pure function. It reads the task, the
-labels that the issue carried when CADE took it in, the `ChangeSet`, the `VerificationReport` and the `ProjectPolicy`,
+`PolicyGate.Evaluate(task, labels, changes, ownChanges, report, policy, sizeIgnored)` is a pure function. It reads the task, the
+labels that the issue carried when CADE took it in, the `ChangeSet`, the `ChangeSet` of the agent's own changes, the `VerificationReport` and the `ProjectPolicy`,
 and it returns a `GateResult` with three parts.
 
 | Part | Meaning |
 |---|---|
 | `Category` | The one category of the pull request |
 | `Fired` | Every rule that fired, as a list of `FiredRule` with a category and a detail |
-| `HeldWorkflows` | The changes whose path or old path starts with `PolicyGate.WorkflowPrefix`, `.github/workflows/`, or equals `.github/workflows` or `.github`, in any letter case |
+| `HeldWorkflows` | The changes of `ownChanges` whose path or old path starts with `PolicyGate.WorkflowPrefix`, `.github/workflows/`, or equals `.github/workflows` or `.github`, in any letter case |
 
 `IsRoutine` is true when nothing fired, and `HoldsWorkflows` is true when `HeldWorkflows` is not empty. The gate reads the whole
 `ChangeSet` for the never-alone rules. `sizeIgnored`, which is `SizeLimit.Ignored` of the project, is used only when a
@@ -175,7 +175,7 @@ A continuation after `/fix` writes no decision and sets no proposal, because a p
 not be independent of it. The first proposal stays, and the owner's decision is read from it. The decision is `merged_as_is`
 only when the merged head equals the last commit CADE pushed and no `fix` command was applied after the proposal and written before the merge. A merge
 after a `/fix` that was written before the merge is `merged_after_changes`, whatever the head is, see [Task queue](task-queue.md#dependencies-and-merges).
-A closed pull request is `closed` after a `/fix` as well. The gate still runs on a continuation, so a workflow change added by the agent is held. Only the agent's own changes are held, because CADE pushes nothing else, and a workflow file that the owner committed to the branch does not hold the pull request. It still counts for the category, so the pull request gets `workflows-or-ci`. `PolicyGate.Evaluate` takes the agent's changes as an optional last argument for this. The gate labels and the gate comment
+A closed pull request is `closed` after a `/fix` as well. The gate still runs on a continuation, so a workflow change added by the agent is held. Only the agent's own changes are held, because CADE pushes nothing else, and a workflow file that the owner committed to the branch does not hold the pull request. It still counts for the category, so the pull request gets `workflows-or-ci`. `PolicyGate.Evaluate` takes the agent's own changes as its `ownChanges` argument for this. The gate labels and the gate comment
 are written again for the new attempt, without the proposal sentence.
 
 On a continuation the integrity rules and the size limit judge only what the agent changed in this attempt, from the branch

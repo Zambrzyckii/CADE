@@ -137,7 +137,7 @@ public sealed class SizeLimitRungTests
         var owner = Many("src", 10, 20).ToArray();
         var agent = Files("src/Agent.cs", 5);
 
-        var result = _rung.Evaluate(Evidence(Project, [.. owner, agent], agentChanges: [agent]));
+        var result = _rung.Evaluate(Evidence(Project, [.. owner, agent], ownChanges: [agent]));
 
         Assert.Equal(RungStatus.Passed, result.Status);
         Assert.Equal("1 production files and 5 lines, 0 test files and 0 lines", result.Summary);
@@ -148,7 +148,7 @@ public sealed class SizeLimitRungTests
     {
         var agent = Many("src", 7, 10).ToArray();
 
-        var result = _rung.Evaluate(Evidence(Project, [Files("src/Owner.cs", 1), .. agent], agentChanges: agent));
+        var result = _rung.Evaluate(Evidence(Project, [Files("src/Owner.cs", 1), .. agent], ownChanges: agent));
 
         Assert.Equal(RungStatus.Failed, result.Status);
     }

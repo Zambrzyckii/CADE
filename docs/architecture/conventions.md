@@ -74,7 +74,7 @@ type exists today.
 | `Ensure*` | Checks a condition and throws |
 | `Try*` | Returns a bool with an out value, never `null!` |
 | `Apply*` | Performs an owner command or a repair |
-| `Required*` | A non-null accessor over an optional phase fact (`Attempt.RequiredChanges`), the only place that says "the attempt has no X" |
+| `Required*` | A non-null accessor on `Attempt` over an optional phase fact of the attempt (`Attempt.RequiredChanges`). It throws `InvalidOperationException` with the one message `The attempt has no <fact>, an earlier stage must record it.` |
 | `RunAsync` | The main entry of a unit of work (pipeline, step, stage, runner, loop, CLI command) |
 | `ExecuteAsync` | An outbox handler performing its action |
 | `For` | A static factory that builds the thing for one input (`OutboxPurpose.For`, `SandboxName.For`) |

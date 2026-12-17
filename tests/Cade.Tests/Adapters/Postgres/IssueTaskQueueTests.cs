@@ -229,7 +229,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         Assert.Equal(5, claim.Task.Issue);
         Assert.Equal(AgentAndBug, claim.Task.Labels);
-        Assert.Null(claim.Task.PullRequest);
+        Assert.IsType<AttemptStart.Fresh>(claim.Task.Start);
     }
 
     [Fact]
@@ -243,7 +243,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         Assert.Null(claim.Task.Issue);
         Assert.Empty(claim.Task.Labels);
-        Assert.Null(claim.Task.PullRequest);
+        Assert.IsType<AttemptStart.Fresh>(claim.Task.Start);
     }
 
     [Fact]
@@ -255,22 +255,20 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var claim = await ClaimAsync();
 
-        Assert.Equal(
-            new ContinuedPullRequest(7, CommitId.Parse(Sha), "Shorter please", PullRequestState.Open, false),
-            claim.Task.PullRequest);
+        Assert.Equal(new AttemptStart.ContinuePullRequest(7, CommitId.Parse(Sha), "Shorter please"), claim.Task.Start);
     }
 
     [Theory]
-    [InlineData("merged", PullRequestState.Merged)]
-    [InlineData("closed", PullRequestState.Closed)]
-    public async Task Claim_returns_a_finished_pull_request_with_its_state(string mergeState, PullRequestState expected)
+    [InlineData("merged")]
+    [InlineData("closed")]
+    public async Task Claim_returns_a_finished_pull_request_with_its_state(string mergeState)
     {
         var id = await AddIssueTask(5);
         await SetPullRequest(id, 7, mergeState);
 
         var claim = await ClaimAsync();
 
-        Assert.Equal(new ContinuedPullRequest(7, CommitId.Parse(Sha), "", expected, false), claim.Task.PullRequest);
+        Assert.Equal(new AttemptStart.Refused($"pull request #7 was {mergeState} before CADE continued it"), claim.Task.Start);
     }
 
     [Fact]
@@ -282,7 +280,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var claim = await ClaimAsync();
 
-        Assert.Null(claim.Task.PullRequest);
+        Assert.IsType<AttemptStart.Fresh>(claim.Task.Start);
     }
 
     [Theory]
@@ -298,7 +296,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var claim = await ClaimAsync();
 
-        Assert.Equal(expected, claim.Task.PullRequest!.RetriedAfterFinish);
+        Assert.Equal(expected, claim.Task.Start is AttemptStart.Fresh);
     }
 
     [Fact]
@@ -311,7 +309,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var claim = await ClaimAsync();
 
-        Assert.Equal("Shorter please", claim.Task.PullRequest!.Request);
+        Assert.Equal("Shorter please", Assert.IsType<AttemptStart.ContinuePullRequest>(claim.Task.Start).Request);
     }
 
     [Fact]
@@ -345,7 +343,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var claim = await ClaimAsync();
 
-        Assert.Equal(startsAfresh, claim.Task.PullRequest!.RetriedAfterFinish);
+        Assert.Equal(startsAfresh, claim.Task.Start is AttemptStart.Fresh);
     }
 
     [Fact]
@@ -376,13 +374,13 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
     public async Task Continuation_request_prefers_a_later_retry_with_text()
     {
         var id = await AddIssueTask(5);
-        await SetPullRequest(id, 7, "closed");
+        await SetPullRequest(id, 7, "open");
         await InsertCommand(id, 51, "fix", "Shorter please", 10);
         await InsertCommand(id, 52, "retry", "Start again with tests.", 5);
 
         var claim = await ClaimAsync();
 
-        Assert.Equal("Start again with tests.", claim.Task.PullRequest!.Request);
+        Assert.Equal("Start again with tests.", Assert.IsType<AttemptStart.ContinuePullRequest>(claim.Task.Start).Request);
     }
 
     [Fact]
@@ -395,7 +393,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
 
         var claim = await ClaimAsync();
 
-        Assert.Equal("Shorter please", claim.Task.PullRequest!.Request);
+        Assert.Equal("Shorter please", Assert.IsType<AttemptStart.ContinuePullRequest>(claim.Task.Start).Request);
     }
 
     [Fact]

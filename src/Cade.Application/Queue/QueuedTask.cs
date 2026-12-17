@@ -9,5 +9,5 @@ public sealed record QueuedTask(long Id, TaskSpec Spec, RepositoryId Repository,
 
     public IReadOnlyList<string> Labels { get; init; } = [];
 
-    public ContinuedPullRequest? PullRequest { get; init; }
+    public AttemptStart Start { get; init; } = new AttemptStart.Fresh();
 }

@@ -155,21 +155,21 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         var id = StoredSlug(row.Slug);
         var spec = Stored(
             key: row.Slug, column: "spec", parse: () => TaskSpec.Parse(id, row.Spec, $"Task {row.Slug} in the database"));
-        var continued = row is { PullRequestNumber: { } number, PushedSha: { } pushed, MergeState: { } mergeState }
-            ? new ContinuedPullRequest(
+        var start = row is { PullRequestNumber: { } number, PushedSha: { } pushed, MergeState: { } mergeState }
+            ? AttemptStart.For(
                 number,
                 Stored(key: row.Slug, column: "pushed_sha", parse: () => CommitId.Parse(pushed)),
-                row.Request ?? "",
+                row.Request,
                 StoredMergeState(key: row.Slug, mergeState: mergeState),
                 row.RetriedAfterFinish)
-            : null;
+            : new AttemptStart.Fresh();
         var task = new QueuedTask(
             row.Id, spec, Stored(key: row.Slug, column: "repo", parse: () => RepositoryId.Parse(row.Repo)),
             Stored(key: row.Slug, column: "base_branch", parse: () => BranchName.Parse(row.BaseBranch)))
         {
             Issue = row.Issue,
             Labels = row.Labels,
-            PullRequest = continued,
+            Start = start,
         };
         return new Claim(task, new Lease(row.Id, row.Attempt, holder));
     }

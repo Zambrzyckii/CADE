@@ -215,9 +215,9 @@ container that ran past its timeout.
 
 `VerificationLadder` in `src/Cade.Application/Verification/Ladder/` evaluates the rungs over one `LadderEvidence` and returns a
 `VerificationReport`. The evidence holds the task, the `VerificationRules`, the `ChangeSet` from the base commit to the
-head commit, the `CheckResult` list of a verifier run and the pending scenario text at the base and at the head. On a
-continued pull request it also holds `AgentChanges`, the change from the branch tip at the start of the attempt, and
-`OwnChanges` is `AgentChanges`, or `Changes` when `AgentChanges` is not set. The integrity and the size limit rungs read `OwnChanges`
+head commit, `OwnChanges`, the `CheckResult` list of a verifier run and the pending scenario text at the base and at the head. On a
+continued pull request `OwnChanges` is the change from the branch tip at the start of the attempt, and
+otherwise it is the same `ChangeSet` as `Changes`. The integrity and the size limit rungs read `OwnChanges`
 and every other rung reads `Changes`, so the owner's own commits never count against the agent. A rung
 is an `ILadderRung`, a pure policy with a `Name` and an `Evaluate` method. It never throws for evidence that it does not
 use. A new rung is one class and one registration line in `AddCadeApplication`.
@@ -428,7 +428,7 @@ flowchart TD
 
 | Part | Rule |
 |---|---|
-| Evidence | The `ChangeSet` is `IWorkspaceGit.Compare(head workspace, Attempt.BaseCommit, head commit)`. On a continuation `Attempt.BaseCommit` is the merge base of the branch and the base branch, and `AgentChanges` is the comparison from `Attempt.StartCommit`. The stage first checks with `IWorkspaceGit.IsAncestor` that the head holds the last pushed commit, see [Task pipeline](task-pipeline.md#continuing-a-pull-request). The pending scenarios file is read with `IWorkspaceGit.ReadFile` at both commits when `verifiers.json` has a `specification`. The checks are the `CheckResult` list of the verifier run |
+| Evidence | The `ChangeSet` is `IWorkspaceGit.Compare(head workspace, Attempt.BaseCommit, head commit)`. On a continuation `Attempt.BaseCommit` is the merge base of the branch and the base branch, and `OwnChanges` is the comparison from `Attempt.StartCommit`. Otherwise `OwnChanges` is the `ChangeSet` itself. The stage first checks with `IWorkspaceGit.IsAncestor` that the head holds the last pushed commit, see [Task pipeline](task-pipeline.md#continuing-a-pull-request). The pending scenarios file is read with `IWorkspaceGit.ReadFile` at both commits when `verifiers.json` has a `specification`. The checks are the `CheckResult` list of the verifier run |
 | Redaction | `VerifyingStage` redacts the report with `VerificationReport.Redacted` right after the ladder returns it, before anything uses it. The summary, the details and every fired entry go through `SecretSet.Redact`, which replaces the known secret values and the token patterns of `SecretPatterns` with `***`, see [Run records](run-records.md#redaction). The names, statuses and the verifier run id stay. When the secrets cannot be loaded, `SecretRedaction.For` replaces each of those texts with `reason redacted because the secrets could not be loaded`, which is one line without `|` |
 | Where the report goes | `IRunEvidenceStore.SaveVerificationAsync` writes the redacted report it into `runs.result` of the head run, the implement run or the last fix run, under `verification`. The verifier run has no row of its own |
 | Where the verdict goes | `IRunEvidenceStore.SaveVerdictAsync` writes it into `runs.result` of the review run, with the commit and the database time |

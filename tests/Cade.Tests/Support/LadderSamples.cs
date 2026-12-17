@@ -19,11 +19,14 @@ internal static class LadderSamples
 
     public static LadderEvidence Evidence(
         VerificationRules? project = null, IEnumerable<FileChange>? changes = null, IEnumerable<CheckResult>? checks = null,
-        TaskSpec? task = null, string? pendingAtBase = null, string? pendingAtHead = null, IEnumerable<FileChange>? agentChanges = null) =>
+        TaskSpec? task = null, string? pendingAtBase = null, string? pendingAtHead = null,
+        IEnumerable<FileChange>? ownChanges = null) =>
         new(
-            task ?? SampleRun.Task(), project ?? SampleRun.Verification(), new ChangeSet([.. changes ?? []]), [.. checks ?? []],
-            pendingAtBase, pendingAtHead)
-        {
-            AgentChanges = agentChanges is null ? null : new ChangeSet([.. agentChanges]),
-        };
+            Spec: task ?? SampleRun.Task(),
+            Project: project ?? SampleRun.Verification(),
+            Changes: new ChangeSet([.. changes ?? []]),
+            OwnChanges: new ChangeSet([.. ownChanges ?? changes ?? []]),
+            Checks: [.. checks ?? []],
+            PendingAtBase: pendingAtBase,
+            PendingAtHead: pendingAtHead);
 }

@@ -21,13 +21,14 @@ public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecr
 
     public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
-        var changes = attempt.Changes ?? throw Missing("verified change set");
-        var report = attempt.Verification ?? throw Missing("verification report");
-        var verdict = attempt.Verdict ?? throw Missing("review verdict");
-        var reviewRun = attempt.ReviewRun ?? throw Missing("review run");
+        var changes = attempt.RequiredChanges;
+        var ownChanges = attempt.RequiredOwnChanges;
+        var report = attempt.RequiredVerification;
+        var verdict = attempt.RequiredVerdict;
+        var reviewRun = attempt.RequiredReviewRun;
         var task = attempt.Task;
 
-        if (attempt.Continues is { } continued
+        if (attempt.Start is AttemptStart.ContinuePullRequest continued
             && await queue.MergeStateOfAsync(task.Id, ct) is { } current and not PullRequestState.Open)
         {
             var finished = current == PullRequestState.Merged ? "merged" : "closed";
@@ -38,8 +39,13 @@ public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecr
         try
         {
             gate = PolicyGate.Evaluate(
-                task.Spec, task.Labels, changes, report, harness.ReadPolicy(task.Repository),
-                harness.ReadVerification(task.Repository).SizeLimit.Ignored, attempt.AgentChanges);
+                task: task.Spec,
+                labels: task.Labels,
+                changes: changes,
+                ownChanges: ownChanges,
+                report: report,
+                policy: harness.ReadPolicy(task.Repository),
+                sizeIgnored: harness.ReadVerification(task.Repository).SizeLimit.Ignored);
         }
         catch (InvalidInputException error)
         {
@@ -53,7 +59,7 @@ public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecr
         }
 
         var level = autonomy.LevelFor(task.Repository, AutonomyAction.Merge, gate.Category);
-        attempt.Proposal = attempt.Continues is null ? new MergeProposal(gate.Category, verdict.Recommendation, reviewRun) : null;
+        attempt.Proposal = attempt.MakesProposal ? new MergeProposal(gate.Category, verdict.Recommendation, reviewRun) : null;
         var fired = gate.IsRoutine
             ? "no rule fired"
             : string.Create(CultureInfo.InvariantCulture, $"{gate.Fired.Count} rules fired");
@@ -103,7 +109,4 @@ public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecr
         var comment = WorkflowHoldComment.For([.. held.Select(change => change with { Patch = loaded.Redact(change.Patch) })]);
         return CommentChecks.Check(comment, loaded) is { } refusal ? WorkflowHoldComment.Withheld(refusal.Reason) : comment;
     }
-
-    private static InvalidOperationException Missing(string fact) =>
-        new($"The attempt has no {fact} for the policy gate. The earlier stages must record it.");
 }

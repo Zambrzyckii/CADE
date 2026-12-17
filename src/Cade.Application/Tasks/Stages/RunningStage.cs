@@ -3,7 +3,6 @@ using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Runs;
-using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
@@ -20,9 +19,9 @@ public sealed class RunningStage(
     public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
         var task = attempt.Task;
-        if (Refusal(task) is { } refusal)
+        if (attempt.Start is AttemptStart.Refused refused)
         {
-            return refusal;
+            return StageResult.To(TaskState.NeedsHuman, refused.Reason);
         }
 
         var ran = await runs.RunAsync(RequestFor(attempt), ct);
@@ -36,7 +35,7 @@ public sealed class RunningStage(
 
         attempt.Implement = report;
         var result = await AskedAsync(attempt, report, ct) ?? ImplementTransitions.For(report);
-        if (attempt.Continues is not null && result.Next == TaskState.Verifying)
+        if (attempt.Start is AttemptStart.ContinuePullRequest && result.Next == TaskState.Verifying)
         {
             var workspace = report.Workspace ?? throw new InvalidOperationException("The continuation run left no workspace.");
             attempt.PullRequestBase = git.MergeBase(workspace, task.BaseBranch);
@@ -45,31 +44,20 @@ public sealed class RunningStage(
         return result;
     }
 
-    // The pull request is read when the task is claimed. Only an open one is continued, and a closed one is started afresh
-    // when an explicit retry, /retry or cade retry, came after it was closed.
-    private static StageResult? Refusal(QueuedTask task) => task.PullRequest switch
-    {
-        { State: PullRequestState.Merged } merged =>
-            StageResult.To(TaskState.NeedsHuman, $"pull request #{merged.Number} was merged before CADE continued it"),
-        { State: PullRequestState.Closed, RetriedAfterFinish: false } closed =>
-            StageResult.To(TaskState.NeedsHuman, $"pull request #{closed.Number} was closed before CADE continued it"),
-        _ => null,
-    };
-
     private static RunRequest RequestFor(Attempt attempt)
     {
         var task = attempt.Task;
-        if (attempt.Continues is not { } continued)
+        return attempt.Start switch
         {
-            return new ImplementRequest(task.Spec, task.Repository, task.BaseBranch);
-        }
-
-        return new ContinueRequest(
-            task.Spec,
-            task.Repository,
-            task.BaseBranch,
-            new ContinueInput(continued.LastPushed, FixBriefs.ForOwnerRequest(continued.Request)),
-            Round: 1);
+            AttemptStart.Fresh => new ImplementRequest(task.Spec, task.Repository, task.BaseBranch),
+            AttemptStart.ContinuePullRequest continued => new ContinueRequest(
+                task.Spec,
+                task.Repository,
+                task.BaseBranch,
+                new ContinueInput(continued.LastPushed, FixBriefs.ForOwnerRequest(continued.Request)),
+                Round: 1),
+            _ => throw new InvalidOperationException($"Unknown attempt start {attempt.Start.GetType().Name}."),
+        };
     }
 
     // Only a run that finished cleanly with a saved record can ask, so a failed or timed out run keeps its failure. The

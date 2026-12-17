@@ -135,7 +135,7 @@ public sealed class IntegrityRungTests
         var owner = Change("tests/OldTests.cs", ChangeKind.Deleted);
         var agent = Change("src/Orders.cs", added: ["x"]);
 
-        var result = _rung.Evaluate(Evidence(Project, [owner, agent], agentChanges: [agent]));
+        var result = _rung.Evaluate(Evidence(Project, [owner, agent], ownChanges: [agent]));
 
         Assert.Equal(new RungResult("Integrity", RungStatus.Passed, "no rule fired", null, []), result);
     }
@@ -146,7 +146,7 @@ public sealed class IntegrityRungTests
         var owner = Change("src/Orders.cs", added: ["x"]);
         var agent = Change("tests/OldTests.cs", ChangeKind.Deleted);
 
-        var result = _rung.Evaluate(Evidence(Project, [owner, agent], agentChanges: [agent]));
+        var result = _rung.Evaluate(Evidence(Project, [owner, agent], ownChanges: [agent]));
 
         Assert.Equal(["deleted-test-file (tests/OldTests.cs)"], result.Fired);
     }
