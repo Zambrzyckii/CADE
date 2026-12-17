@@ -353,8 +353,9 @@ and no sidecar. It still has the run network, the proxy and the read-only harnes
 | Finished cleanly without a verdict, or with one that breaks the schema | `AgentFailed`, with the error `the reviewer returned no verdict` |
 | Finished cleanly with a verdict | `Reviewed`, a success that keeps no workspace and no git directory |
 
-The verdict is in `AgentTelemetry.Verdict`. `ProvenanceFactory` stores the model of `ReviewOptions` as the model of a
-review run when the session reported none, so a review run that fails before the init line does not show the model of the agent.
+The verdict is in `AgentTelemetry.Verdict`. `ProvenanceFactory` stores the model of the `Cade:Review` profile of
+`AgentProfileOptions` as the model of a review run when the session reported none, so a review run that fails before
+the init line does not show the model of the agent.
 
 ### Outcomes of follow-up runs
 
@@ -374,8 +375,11 @@ attempt's agent has already started. A cancel is the only row that queues the ta
 
 ## Configuration
 
-`AgentOptions` holds the agent settings that are the same for every run of an agent. `ToProfile` turns them into an
-`AgentProfile` that does not ask for a verdict.
+`AgentProfileOptions` in `src/Cade.Application/Agents/` holds the settings that are the same for every run of one
+agent profile. It is bound twice as named options, under `Cade:Agent` for the agent and under `Cade:Review` for the
+reviewer, and the options name of each profile is its section, held by `AgentProfileOptions.AgentSectionName` and
+`ReviewSectionName`. A reader resolves a profile with `IOptionsMonitor<AgentProfileOptions>.Get(<section>)`.
+`RunAgentStep` turns the `Cade:Agent` profile into an `AgentProfile` that does not ask for a verdict.
 
 | Field | Meaning |
 |---|---|
@@ -384,8 +388,8 @@ attempt's agent has already started. A cancel is the only row that queues the ta
 | `MaxBudgetUsd` | Value of `--max-budget-usd` |
 | `TimeoutSeconds` | Seconds after which the run is stopped. The default in `appsettings.json` is 2400, so that one full `cade-check` and the work of the agent fit in one session |
 
-`ReviewOptions` in `src/Cade.Application/Agents/` holds the same four settings for the reviewer, under `Cade:Review`.
-`ToProfile` turns them into an `AgentProfile` that asks for a verdict, which adds `--json-schema` to the command.
+The `Cade:Review` profile holds the same four settings for the reviewer. `RunReviewerStep` turns it into an
+`AgentProfile` that asks for a verdict, which adds `--json-schema` to the command.
 
 | Field | Default in `appsettings.json` |
 |---|---|
@@ -401,8 +405,8 @@ The reviewer reads one diff and has no files to explore, so it gets 15 turns and
 | Field | Meaning |
 |---|---|
 | `Image` | Sandbox image reference |
-| `MemoryBytes` | Memory limit in bytes, returned by `ToLimits` |
-| `Cpus` | CPU limit, returned by `ToLimits` |
+| `MemoryBytes` | Memory limit in bytes, passed as `ResourceLimits.MemoryBytes` |
+| `Cpus` | CPU limit, passed as `ResourceLimits.Cpus` |
 
 The runner starts the image of `AgentRunRequest.Image` and does not read `SandboxOptions.Image`. The proxy URL belongs to
 `DockerSandboxOptions`, and the network comes from the run environment, see [Sandbox runtime](sandbox-runtime.md).
@@ -412,11 +416,13 @@ The runner starts the image of `AgentRunRequest.Image` and does not read `Sandbo
 `SecretSet`), `Image` (an `ImageReference`), `Profile` (an `AgentProfile`), `Project` (the project name, which becomes
 `CADE_PROJECT`), `Sidecars` (the `SidecarDefinition` list of the project) and `Handoff` (a `HandoffLocation`, or `null`).
 `RunAgentStep` takes the project from the `PreparedRun`, from its `VerificationRules`, and the sidecars from its `Sidecars`.
-It takes the profile from `AgentOptions.ToProfile` and creates the handoff folder. `RunReviewerStep` takes the profile
-from `ReviewOptions.ToProfile` and passes no workspace, no handoff and no sidecar.
+It builds the `AgentProfile` from the `Cade:Agent` instance of `AgentProfileOptions` and creates the handoff folder.
+`RunReviewerStep` builds it from the `Cade:Review` instance and passes no workspace, no handoff and no sidecar.
 
-`RunAgentStep` calls the `AgentRunner` that `AddCadeApplication` registers. `AddCadeApplication` binds `AgentOptions` to
-`Cade:Agent`, `ReviewOptions` to `Cade:Review` and `SandboxOptions` to `Cade:Sandbox`, and validates all three when the host starts. The runs root of the output store is `StorageLayout.Runs`, the harness is the
+`RunAgentStep` calls the `AgentRunner` that `AddCadeApplication` registers. `AddCadeApplication` binds
+`AgentProfileOptions` to `Cade:Agent` and to `Cade:Review` and `SandboxOptions` to `Cade:Sandbox`, each through
+`AddValidatedOptions`, and validates all three sections when the host starts. The runs root of the output store is
+`StorageLayout.Runs`, the harness is the
 `Harness` of the `PreparedRun` and the secrets are the set that `ISecretStore.Read` returned.
 
 ## Failure modes

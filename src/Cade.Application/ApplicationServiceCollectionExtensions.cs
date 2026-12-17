@@ -15,14 +15,12 @@ using Cade.Application.Verification.Checks;
 using Cade.Application.Verification.Ladder;
 using Cade.Application.Verification.Ladder.Rungs;
 using Cade.Application.Workspaces;
-using Cade.Domain.Errors;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Options;
 
 namespace Cade.Application;
 
@@ -30,26 +28,11 @@ public static class ApplicationServiceCollectionExtensions
 {
     public static IServiceCollection AddCadeApplication(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddOptions<AgentOptions>()
-            .Bind(configuration.GetSection(AgentOptions.SectionName))
-            .Validate(options => !string.IsNullOrWhiteSpace(options.Model), $"{AgentOptions.SectionName}:Model must not be empty.")
-            .Validate(options => options.MaxTurns >= 1, $"{AgentOptions.SectionName}:MaxTurns must be at least 1.")
-            .Validate(options => options.MaxBudgetUsd > 0, $"{AgentOptions.SectionName}:MaxBudgetUsd must be above 0.")
-            .Validate(options => options.TimeoutSeconds >= 1, $"{AgentOptions.SectionName}:TimeoutSeconds must be at least 1.")
-            .ValidateOnStart();
-        services.AddOptions<ReviewOptions>()
-            .Bind(configuration.GetSection(ReviewOptions.SectionName))
-            .Validate(options => !string.IsNullOrWhiteSpace(options.Model), $"{ReviewOptions.SectionName}:Model must not be empty.")
-            .Validate(options => options.MaxTurns >= 1, $"{ReviewOptions.SectionName}:MaxTurns must be at least 1.")
-            .Validate(options => options.MaxBudgetUsd > 0, $"{ReviewOptions.SectionName}:MaxBudgetUsd must be above 0.")
-            .Validate(options => options.TimeoutSeconds >= 1, $"{ReviewOptions.SectionName}:TimeoutSeconds must be at least 1.")
-            .ValidateOnStart();
-        services.AddOptions<SandboxOptions>()
-            .Bind(configuration.GetSection(SandboxOptions.SectionName))
-            .Validate(options => IsImageReference(options.Image), $"{SandboxOptions.SectionName}:Image must be a valid image reference.")
-            .Validate(options => options.MemoryBytes > 0, $"{SandboxOptions.SectionName}:MemoryBytes must be above 0.")
-            .Validate(options => options.Cpus > 0, $"{SandboxOptions.SectionName}:Cpus must be above 0.")
-            .ValidateOnStart();
+        services.AddValidatedOptions<AgentProfileOptions, AgentProfileOptionsValidator>(
+            configuration, AgentProfileOptions.AgentSectionName, named: true);
+        services.AddValidatedOptions<AgentProfileOptions, AgentProfileOptionsValidator>(
+            configuration, AgentProfileOptions.ReviewSectionName, named: true);
+        services.AddValidatedOptions<SandboxOptions, SandboxOptionsValidator>(configuration, SandboxOptions.SectionName);
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<SandboxSession>();
@@ -113,18 +96,7 @@ public static class ApplicationServiceCollectionExtensions
 
     public static IServiceCollection AddCadeQueue(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddOptions<QueueOptions>()
-            .Bind(configuration.GetSection(QueueOptions.SectionName))
-            .Validate(options => options.Concurrency >= 1, AtLeastOne(nameof(QueueOptions.Concurrency)))
-            .Validate(options => options.LeaseSeconds >= 1, AtLeastOne(nameof(QueueOptions.LeaseSeconds)))
-            .Validate(options => options.RenewSeconds >= 1, AtLeastOne(nameof(QueueOptions.RenewSeconds)))
-            .Validate(options => options.ReaperPollSeconds >= 1, AtLeastOne(nameof(QueueOptions.ReaperPollSeconds)))
-            .Validate(options => options.PollSeconds >= 1, AtLeastOne(nameof(QueueOptions.PollSeconds)))
-            .Validate(options => options.MergePollSeconds >= 1, AtLeastOne(nameof(QueueOptions.MergePollSeconds)))
-            .Validate(
-                options => options.RenewSeconds < options.LeaseSeconds,
-                $"{QueueOptions.SectionName}:{nameof(QueueOptions.RenewSeconds)} must be below {nameof(QueueOptions.LeaseSeconds)}.")
-            .ValidateOnStart();
+        services.AddValidatedOptions<QueueOptions, QueueOptionsValidator>(configuration, QueueOptions.SectionName);
 
         services.AddSingleton<QueueWorker>();
         services.AddSingleton<Reaper>();
@@ -135,10 +107,7 @@ public static class ApplicationServiceCollectionExtensions
 
     public static IServiceCollection AddCadeIntake(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddOptions<IntakeOptions>()
-            .Bind(configuration.GetSection(IntakeOptions.SectionName))
-            .ValidateOnStart();
-        services.AddSingleton<IValidateOptions<IntakeOptions>, IntakeOptionsValidator>();
+        services.AddValidatedOptions<IntakeOptions, IntakeOptionsValidator>(configuration, IntakeOptions.SectionName);
         services.AddSingleton<IssuePoller>();
         return services;
     }
@@ -149,19 +118,4 @@ public static class ApplicationServiceCollectionExtensions
 
     public static IServiceCollection AddRequiredSecret(this IServiceCollection services, SecretKey key) =>
         services.AddSingleton(new RequiredSecret(key));
-
-    private static string AtLeastOne(string name) => $"{QueueOptions.SectionName}:{name} must be at least 1.";
-
-    private static bool IsImageReference(string value)
-    {
-        try
-        {
-            ImageReference.Parse(value);
-            return true;
-        }
-        catch (InvalidInputException)
-        {
-            return false;
-        }
-    }
 }

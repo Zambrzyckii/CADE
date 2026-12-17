@@ -6,11 +6,15 @@ using Microsoft.Extensions.Options;
 
 namespace Cade.Application.Runs.Steps;
 
-public sealed class RunAgentStep(AgentRunner agents, IHandoffStore handoffs, IOptions<AgentOptions> options) : IRunStep
+public sealed class RunAgentStep(
+    AgentRunner agents, IHandoffStore handoffs, IOptionsMonitor<AgentProfileOptions> profiles) : IRunStep
 {
     public async Task<StepResult> RunAsync(RunContext context, CancellationToken ct)
     {
         var (run, prepared) = (context.Run, context.Prepared);
+        var options = profiles.Get(AgentProfileOptions.AgentSectionName);
+        var profile = new AgentProfile(
+            options.Model, options.MaxTurns, options.MaxBudgetUsd, TimeSpan.FromSeconds(options.TimeoutSeconds), false);
         var agent = await agents.RunAsync(
             new AgentRunRequest(
                 run.Id,
@@ -19,7 +23,7 @@ public sealed class RunAgentStep(AgentRunner agents, IHandoffStore handoffs, IOp
                 prepared.Harness,
                 prepared.Secrets,
                 prepared.Image.Reference,
-                options.Value.ToProfile(),
+                profile,
                 prepared.VerificationRules.Project,
                 prepared.Sidecars,
                 handoffs.Create(run.Id)),

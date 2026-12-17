@@ -108,7 +108,8 @@ see [Task pipeline](task-pipeline.md#run-step-lists).
 `ProvenanceFactory.For(prepared, telemetry, kind)` builds the `RunProvenance`. `AgentVersion` holds the name of the agent CLI,
 `Claude Code`, taken from `IAgentCli.Name`, and a version. The version is the one in the init line of the session when
 it reports one. Otherwise it is the tag of the image reference, or the whole reference when it has no tag. The model is
-the one in the init line, or else `ReviewOptions.Model` for a review run and `AgentOptions.Model` for every other kind. The runtime name is `ISandboxRuntime.Name` and the image id is
+the one in the init line, or else the `Model` of the `Cade:Review` instance of `AgentProfileOptions` for a review run and
+of its `Cade:Agent` instance for every other kind. The runtime name is `ISandboxRuntime.Name` and the image id is
 the one that `RunPreparation` resolved. `RunFinalizer` builds the record when the outcome is known, from the telemetry
 the run has by then.
 
@@ -450,8 +451,8 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Agent_version_comes_from_the_session` | the version in the init line wins over the image tag |
 | `Agent_version_falls_back_to_the_image_tag` | with no telemetry, or telemetry without a session, the tag of the image is used |
 | `Agent_version_without_a_tag_is_the_image_reference` | an image reference with no tag gives the whole reference |
-| `Model_falls_back_to_the_configured_model` | without a session the model of an implement run is `AgentOptions.Model` |
-| `Review_run_falls_back_to_the_review_model` | without a session the model of a review run is `ReviewOptions.Model`, and a fix run keeps `AgentOptions.Model` |
+| `Model_falls_back_to_the_configured_model` | without a session the model of an implement run is the `Model` of the `Cade:Agent` instance of `AgentProfileOptions` |
+| `Review_run_falls_back_to_the_review_model` | without a session the model of a review run is the `Model` of the `Cade:Review` instance of `AgentProfileOptions`, and a fix run keeps the one of `Cade:Agent` |
 | `A_run_whose_workspace_cannot_be_created_records_the_error_without_the_token` | the error of the record holds `***` where the message held the GitHub token |
 | `A_run_whose_workspace_cannot_be_archived_records_why` | the archive failure is appended to the earlier error as `<error>. Also could not archive the workspace: <message>` |
 | `A_run_whose_git_directory_cannot_be_deleted_keeps_its_outcome_and_records_why` | for a run with `NoChanges`, the outcome is kept and the error is `could not delete the git directory: <message>` |

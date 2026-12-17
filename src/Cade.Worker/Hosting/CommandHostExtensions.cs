@@ -15,7 +15,6 @@ internal static class CommandHostExtensions
 {
     private const string LoggingSection = "Logging";
     private const string SettingsFile = "appsettings.json";
-    private const string UnconvertibleValue = "Failed to convert configuration value";
 
     public static HostApplicationBuilder AddCommand(this HostApplicationBuilder builder, string[] args)
     {
@@ -101,11 +100,6 @@ internal static class CommandHostExtensions
                 output.Error.WriteLine(inner.Message);
             }
 
-            return (int)ExitCode.Error;
-        }
-        catch (InvalidOperationException exception) when (exception.Message.StartsWith(UnconvertibleValue, StringComparison.Ordinal))
-        {
-            output.Error.WriteLine(exception.Message);
             return (int)ExitCode.Error;
         }
         catch (Exception exception)

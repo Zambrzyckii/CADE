@@ -61,7 +61,7 @@ public sealed class VerifierRunner(
             new SandboxCommand([SandboxLayout.CheckCommand, check.Name], variables),
             checkout.Location,
             harness.Location,
-            sandbox.Value.ToLimits(),
+            new ResourceLimits(sandbox.Value.MemoryBytes, sandbox.Value.Cpus),
             network,
             SandboxRole.Verifier);
         var tail = new OutputTail(MaxOutputBytes);

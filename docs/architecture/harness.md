@@ -311,7 +311,7 @@ harness only through it.
 without a project throws `InvalidInputException`, see [Router](#router).
 
 `GitHarness` in `src/Cade.Adapters.Local/Harness/` implements it on top of a `HarnessLayout`. `HarnessLayout` is built
-from the harness folder, which `AddGitHarness` resolves from `Cade:Harness:Path` with `HarnessOptions.ResolvePath` against the
+from the harness folder, which `AddGitHarness` resolves from `Cade:Harness:Path` with `HarnessLayout.ResolvePath` against the
 current directory, and from a `ProjectRouter` for the same folder. It is the one place that knows the layout of the folder.
 
 | Member | Path |

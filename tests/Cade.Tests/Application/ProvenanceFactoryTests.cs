@@ -2,6 +2,7 @@ using Cade.Adapters.ClaudeCode;
 using Cade.Application.Agents;
 using Cade.Application.Runs;
 using Cade.Domain.Runs;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Cade.Tests.Application;
@@ -11,8 +12,11 @@ public sealed class ProvenanceFactoryTests
     private readonly ProvenanceFactory _factory = new(
         new ClaudeCodeCli(),
         new SpyRuntime(),
-        Options.Create(new AgentOptions { Model = "configured-model" }),
-        Options.Create(new ReviewOptions { Model = "review-model" }));
+        new ServiceCollection()
+            .Configure<AgentProfileOptions>(AgentProfileOptions.AgentSectionName, options => options.Model = "configured-model")
+            .Configure<AgentProfileOptions>(AgentProfileOptions.ReviewSectionName, options => options.Model = "review-model")
+            .BuildServiceProvider()
+            .GetRequiredService<IOptionsMonitor<AgentProfileOptions>>());
 
     [Fact]
     public void Agent_version_comes_from_the_session()

@@ -58,7 +58,7 @@ type exists today.
 | `Layout`, `Location` | Where files live on disk or in the container, and a validated path that always comes from `Parse` |
 | `Kind` | A closed enum of what a thing is for (`TaskKind`, `RunKind`, `PromptKind`, `ChangeKind`) |
 | `Mode` | A closed enum of how one action is performed (`PushMode`) |
-| `Options` | A bound configuration section, a pure DTO with `SectionName` and compact properties, validated by an `IValidateOptions<T>` class beside it |
+| `Options` | A bound configuration section, a pure DTO with `SectionName` and compact properties, validated by an `IValidateOptions<T>` class beside it. `AgentProfileOptions` serves two sections as named options, so it has `AgentSectionName` and `ReviewSectionName` in place of `SectionName` |
 | `New*` | A record not yet stored (`NewTask`, `NewOutboxAction`) |
 | `Open*` | An adjective, a thing that is still open (`OpenDelivery`). The verb forms `OpenPullRequest*` stay because `open_pull_request` is persisted |
 | `Key` against `Id` | `Key` is the database row key (`TaskKey`, `IssueKey`). `Id` is the domain identifier (`TaskId` slug, `RunId`, `CommitId`, `RepositoryId`) |

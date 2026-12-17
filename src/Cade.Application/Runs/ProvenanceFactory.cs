@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 namespace Cade.Application.Runs;
 
 public sealed class ProvenanceFactory(
-    IAgentCli cli, ISandboxRuntime runtime, IOptions<AgentOptions> agent, IOptions<ReviewOptions> review)
+    IAgentCli cli, ISandboxRuntime runtime, IOptionsMonitor<AgentProfileOptions> profiles)
 {
     public RunProvenance For(PreparedRun prepared, AgentTelemetry? telemetry, RunKind kind) => new(
         prepared.HarnessVersion,
@@ -16,5 +16,6 @@ public sealed class ProvenanceFactory(
         new AgentVersion(
             cli.Name,
             telemetry?.Session?.CliVersion ?? prepared.Image.Reference.Tag ?? prepared.Image.Reference.Value),
-        telemetry?.Session?.Model ?? (kind == RunKind.Review ? review.Value.Model : agent.Value.Model));
+        telemetry?.Session?.Model ?? profiles.Get(
+            kind == RunKind.Review ? AgentProfileOptions.ReviewSectionName : AgentProfileOptions.AgentSectionName).Model);
 }

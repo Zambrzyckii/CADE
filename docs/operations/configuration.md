@@ -2,8 +2,9 @@
 
 This page lists every setting of the worker, where the worker reads settings from, how the data and secrets paths are
 resolved, and the format of the secrets file. The settings are in `src/Cade.Worker/appsettings.json` under the section
-`Cade`, one nested section for each module. Each section is bound to one options class that has a `SectionName`
-constant. Creating the secrets is described in [Setup](setup.md).
+`Cade`, one nested section for each module. Each section is bound to one options class that names it in a constant,
+`SectionName`, or `AgentSectionName` and `ReviewSectionName` for the two sections of `AgentProfileOptions`. Creating the
+secrets is described in [Setup](setup.md).
 
 ## Settings
 
@@ -68,7 +69,7 @@ Each module reads its own section, through an extension method on `IServiceColle
 
 | Extension | Project | Section |
 |---|---|---|
-| `AddCadeApplication` | `Cade.Application` | `Cade:Agent`, `Cade:Sandbox` |
+| `AddCadeApplication` | `Cade.Application` | `Cade:Agent`, `Cade:Review`, `Cade:Sandbox` |
 | `AddCadeQueue` | `Cade.Application` | `Cade:Queue` |
 | `AddCadeIntake` | `Cade.Application` | `Cade:Intake` |
 | `AddDockerSandbox` | `Cade.Adapters.Docker` | `Cade:Docker` |
@@ -88,11 +89,14 @@ output `Cade:Agent:MaxTurns must be at least 1.; Cade:Agent:MaxBudgetUsd must be
 rule gets its own line.
 
 A value that cannot be converted to the type of its option, such as `abc` for `Cade:Agent:MaxTurns`, never reaches
-these rules. The command still exits with code 3 and creates no run directory. It prints the message of the binder as one
-line, `Failed to convert configuration value 'abc' at 'Cade:Agent:MaxTurns' to type 'System.Int32'.`, and no stack trace.
-The rule messages of other options are not printed in that case. The binder has no exception type of its own, so
-`CommandHostExtensions` recognises the message by its start, and `Unconvertible_value_prints_one_line_and_exits_3` pins that
-start.
+these rules. The command still exits with code 3 and creates no run directory. It prints one line, the message of the
+binder followed by the section that cannot be read,
+`Failed to convert configuration value 'abc' at 'Cade:Agent:MaxTurns' to type 'System.Int32'. Cade:Agent cannot be read.`,
+and no stack trace. The rule messages of other options are not printed in that case. Every module registers its options
+with `AddValidatedOptions` in `src/Cade.Application/Composition/OptionsExtensions.cs`, which binds the section when the
+options are first read and turns the binder's `InvalidOperationException` into an `InvalidInputException`, so the
+command host prints it like any other input error. `Unconvertible_value_prints_one_line_and_exits_3` pins the start of
+the line and `Unconvertible_value_names_its_section` the whole line.
 
 | Key | Rule |
 |---|---|
@@ -109,6 +113,7 @@ start.
 | `Cade:Sandbox:Cpus` | above 0 |
 | `Cade:Docker:ProxyUrl` | an absolute `http` URL |
 | `Cade:Docker:ProxyContainer` | not empty |
+| `Cade:Storage:DataRoot`, `SecretsFile`, `PostgresEnvFile` | empty, or an absolute path |
 | `Cade:Harness:Path` | not empty |
 | `Cade:GitHub:CloneUrlTemplate` | contains `{0}` |
 | `Cade:GitHub:ApiBaseUrl` | an absolute `https` URL |
@@ -117,7 +122,8 @@ start.
 | `Cade:Intake:Repositories` | each `Repository` is `<owner>/<name>`, each `BaseBranch` has no whitespace or control character, and no repository is listed twice, whatever the letter case |
 | `Cade:Postgres:ConnectionString` | not empty, a valid Npgsql connection string, and without a password |
 
-`Cade:Storage` has no rule, because an empty value selects the default path.
+An empty `Cade:Storage` value selects the default path, see [Paths](#paths), so only a value that is set must be
+absolute. `Cade:Harness:Path` may be relative.
 
 ## Retired keys
 
@@ -151,8 +157,8 @@ come after the lines of renamed keys.
 
 `StorageLayout.Resolve(options, environment)` in `Cade.Adapters.Local` turns a `StorageOptions` into the paths the
 worker uses. It reads the environment from the dictionary it is given, so a test never depends on the process
-environment. An empty environment variable counts as unset. `HarnessOptions.ResolvePath(currentDirectory)` in the same
-project resolves the harness path.
+environment. An empty environment variable counts as unset. `HarnessLayout.ResolvePath(options, currentDirectory)` in the
+same project resolves the harness path.
 
 | Path | Rule |
 |---|---|
@@ -263,8 +269,10 @@ A missing file makes every `docker compose up` fail with `env file ... not found
 | Class | What it covers |
 |---|---|
 | `StorageLayoutTests` | the defaults from `HOME`, the XDG variables, explicit options and the error for a missing `HOME`, all with a fake environment dictionary |
-| `HarnessOptionsTests` | the relative harness path made absolute against a given current directory |
+| `HarnessOptionsTests` | the relative harness path made absolute against a given current directory, and the rule of `Cade:Harness:Path`, which refuses an empty path and accepts a relative one |
+| `StorageOptionsTests` | the rule of `Cade:Storage`, a set path that is not absolute fails, and an empty or absolute one passes |
+| `AgentProfileOptionsTests`, `SandboxOptionsTests`, `PostgresOptionsTests`, `GitHubOptionsTests`, `DockerSandboxOptionsTests` | each validator class alone, with the exact messages of its broken rules. The messages of a profile start with its section, which is also its options name |
 | `SecretsFileStoreTests` | the file format, the failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
-| `OptionsValidationTests` | one row for each rule of the validation table, which must exit with code 3 and name the key, and the case of several bad values |
+| `OptionsValidationTests` | a table of bad values, which covers every rule of `Cade:Agent`, `Cade:Review`, `Cade:Sandbox`, `Cade:Docker`, `Cade:Harness` and `Cade:GitHub`, two `Cade:Queue` values below 1 and an empty `Cade:Postgres:ConnectionString`, each of which must exit with code 3 and name the key, the case of several bad values, and a value that cannot be converted, whose line names its section |
 | `IntakeOptionsTests` | the three rules of `Cade:Intake`, a poll interval below 30, a repository that is not `<owner>/<name>` and a repository listed twice, each with exit code 3 |
 | `CommandLineTests` | the retired-key checks, a value that cannot be converted, a malformed or unreadable `appsettings.json`, the console scopes, printed by the real console logger under the shipped `appsettings.json`, and the two configuration sources |

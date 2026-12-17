@@ -1,13 +1,12 @@
 namespace Cade.Application.Agents;
 
-public sealed class ReviewOptions
+public sealed class AgentProfileOptions
 {
-    public const string SectionName = "Cade:Review";
+    public const string AgentSectionName = "Cade:Agent";
+    public const string ReviewSectionName = "Cade:Review";
 
     public string Model { get; set; } = "";
     public int MaxTurns { get; set; }
     public decimal MaxBudgetUsd { get; set; }
     public int TimeoutSeconds { get; set; }
-
-    public AgentProfile ToProfile() => new(Model, MaxTurns, MaxBudgetUsd, TimeSpan.FromSeconds(TimeoutSeconds), true);
 }

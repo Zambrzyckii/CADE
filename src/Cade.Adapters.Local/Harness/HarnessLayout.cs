@@ -6,6 +6,9 @@ namespace Cade.Adapters.Local.Harness;
 
 internal sealed class HarnessLayout(string root, ProjectRouter router)
 {
+    public static string ResolvePath(HarnessOptions options, string currentDirectory) =>
+        Path.GetFullPath(options.Path, currentDirectory);
+
     public string Root { get; } = root;
 
     public string PromptTemplateFile(RunKind kind) => Path.Combine(Root, "prompts", kind switch

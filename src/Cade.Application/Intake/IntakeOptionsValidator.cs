@@ -6,12 +6,15 @@ namespace Cade.Application.Intake;
 
 internal sealed class IntakeOptionsValidator : IValidateOptions<IntakeOptions>
 {
+    private const int MinimumPollSeconds = 30;
+
     public ValidateOptionsResult Validate(string? name, IntakeOptions options)
     {
         var failures = new List<string>();
-        if (options.PollSeconds < IntakeOptions.MinimumPollSeconds)
+        if (options.PollSeconds < MinimumPollSeconds)
         {
-            failures.Add($"{IntakeOptions.SectionName}:{nameof(IntakeOptions.PollSeconds)} must be at least {IntakeOptions.MinimumPollSeconds}.");
+            failures.Add(
+                $"{IntakeOptions.SectionName}:{nameof(IntakeOptions.PollSeconds)} must be at least {MinimumPollSeconds}.");
         }
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
