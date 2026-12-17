@@ -55,6 +55,8 @@ so the folder name no longer has to equal the repository name.
 
 `ProjectRouter` in `src/Cade.Adapters.Local/Harness/` reads the file on every call. The file is small, and a change to
 the harness between two runs must count. The lookup ignores letter case, so `zambrzyckii/claushh` finds the entry above.
+`IHarness.ProjectOf` returns the project of a listed repository as a `ProjectName`, the value record in
+`src/Cade.Domain/Harness/ProjectName.cs` that parses through the rule of `Slug`.
 A repository that is not listed has no project, and `IHarness.ProjectOf` returns `null` for it. Every other member that
 reads a project file throws `InvalidInputException` with `Repository '<owner/name>' has no project in
 harness/projects.json.` This replaces the missing `CLAUDE.md` error that an unlisted repository gave before the router. A missing file is `Harness file '<path>' does not exist.` Every other problem is
@@ -304,7 +306,7 @@ harness only through it.
 | `ReadReviewSkill(repository)` | The text of `projects/<project>/review-skill.md` |
 | `ReadVerification(repository)` | The `VerificationRules` read from `projects/<project>/verifiers.json` |
 | `ReadSidecars(repository)` | The `SidecarDefinition` list read from `projects/<project>/sidecars.json`, empty when the file does not exist |
-| `ProjectOf(repository)` | The project that `projects.json` gives for the repository, compared ignoring letter case, or `null` |
+| `ProjectOf(repository)` | The `ProjectName` that `projects.json` gives for the repository, compared ignoring letter case, or `null` |
 | `ReadPolicy(repository)` | The `ProjectPolicy` read from `projects/<project>/policy.json` |
 
 `<project>` is the project of the router. Every member that reads a project file resolves it first, and a repository

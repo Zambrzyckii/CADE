@@ -10,7 +10,7 @@ namespace Cade.Application.Delivery;
 public sealed class MergeObserver(
     ITaskQueue queue, IOutboxStore outbox, IRepositoryHost host, ISecretStore secrets, ILogger<MergeObserver> logger)
 {
-    private const string FinishedPurpose = "finished";
+    internal static readonly OutboxPurpose FinishedPurpose = OutboxPurpose.For("finished");
 
     public async Task<int> ObserveOnceAsync(CancellationToken ct)
     {

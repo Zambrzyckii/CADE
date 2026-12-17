@@ -162,8 +162,8 @@ become `the parent must be '#<number>', '- #<number>' or a task id` and
 ### Issue task ids
 
 `IssueTaskIds` in `src/Cade.Domain/Tasks/IssueTaskIds.cs` builds and reads the id of an issue task. `For` joins a project
-and an issue number with the marker `-issue-` and throws `ArgumentException` when the project is not a valid task id or
-the number is below 1. `TryRead` splits an id at the last marker. It succeeds when the part before it is a valid task id
+and an issue number with the marker `-issue-` and throws `InvalidInputException` when the project does not follow the rule of `Slug` or
+the number is below 1. `TryRead` splits an id at the last marker. It succeeds when the part before it follows the rule of `Slug`
 and the part after it is a number of 1 to 9 digits without a leading zero.
 `ReservedMessage` gives `Task id '<id>' is reserved for issue tasks.` for an id that `TryRead` accepts and `null` for any other id. `cade enqueue` uses it to refuse such an id in a task file.
 

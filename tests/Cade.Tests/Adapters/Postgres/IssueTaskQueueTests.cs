@@ -67,7 +67,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         "update tasks set status = @status, attempt = @attempt, max_attempt = 3, state_since = now() - interval '1 hour' where id = @id",
         new { id, status, attempt });
 
-    private async Task<string> ReportPurpose(long id) =>
+    private async Task<OutboxPurpose> ReportPurpose(long id) =>
         FailureComment.PurposeFor(DateTimeOffset.FromUnixTimeSeconds(
             await Scalar<long>("select floor(extract(epoch from state_since))::bigint from tasks where id = @id", new { id })));
 
@@ -539,7 +539,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         var action = new PurposedOutboxAction(
             OutboxActionType.RemoveLabels,
             new RemoveLabelsPayload(Repository, IssueTarget.Issue(5), [AgentLabels.AwaitingOwner]),
-            "command-100");
+            OutboxPurpose.For("command-100"));
 
         await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Answer), "\nAnswer\n", [action], Ct);
 
@@ -557,7 +557,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         var action = new PurposedOutboxAction(
             OutboxActionType.RemoveLabels,
             new RemoveLabelsPayload(Repository, IssueTarget.Issue(5), [AgentLabels.AwaitingOwner]),
-            "command-100");
+            OutboxPurpose.For("command-100"));
 
         await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Retry), "\nHint\n", [action], Ct);
 

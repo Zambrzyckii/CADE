@@ -32,7 +32,7 @@ see [Task pipeline](task-pipeline.md#delivery-actions). `OutboxDispatcherService
 ### Payloads
 
 Each type has a payload record in the same folder, and `open_pull_request` has two. A stage creates a `NewOutboxAction` with the type, the payload and an
-optional purpose. The payload is an `object` there, and the type says how to read it.
+optional `OutboxPurpose`. The payload is an `object` there, and the type says how to read it.
 
 | Record | Fields |
 |---|---|
@@ -98,11 +98,11 @@ The issue poller calls `EnqueueForIssueAsync` for the comments and labels that b
 callers log at Debug as `OutboxWriteSkipped`. A `TaskKey` with no row is a bug of the caller and throws
 `InvalidOperationException`. The lock serializes writers,
 so two writers for one task never take the same `seq`. A write outside a lease has no lease to order it, so the
-row lock does that work. Each action is a `PurposedOutboxAction`, so its purpose cannot be missing, and an invalid one throws `ArgumentException` before any
+row lock does that work. Each action is a `PurposedOutboxAction`, so its purpose cannot be missing, and `OutboxPurpose.For` throws `ArgumentException` for an invalid one before any
 row is written.
 
 `OutboxKeys.ForIssue` builds `issue/<issue key>/<key name>/<purpose>` from an `IssueKey`, for example `issue/7/post_comment/no-project`. The
-purpose is required and follows the rule of `TaskId`.
+purpose is required and follows the rule of `Slug`.
 
 The claim treats an issue like a task. Its `not exists` clause is `(b.task_id = a.task_id or b.issue_id = a.issue_id)`, so
 the actions of one issue run in `seq` order. `PostgresOutboxClaim.CompleteAsync` changes a task only when the action has
@@ -111,8 +111,11 @@ one. A failed action of an issue is marked `failed` and nothing else changes. It
 ### Idempotency keys
 
 `OutboxKeys.For(task, attempt, type, purpose)` builds `task/<task key>/attempt/<attempt>/<key name>` from a `TaskKey`, and adds
-`/<purpose>` when a purpose is given. The purpose follows the rule of `TaskId`, lowercase words joined by `-`, and
-anything else throws `ArgumentException`. The task key is the number of the task row and not the slug.
+`/<purpose>` when a purpose is given. The purpose is an `OutboxPurpose`, and only `OutboxPurpose.For(kind, parts)` builds
+one. It joins the kind and the parts with `-`, writes numbers in the invariant culture and throws `ArgumentException`
+when the text does not follow the rule of `Slug`, lowercase words joined by `-`. Every purpose builder, such as
+`FailureComment.PurposeFor`, and every fixed purpose, such as `gate`, goes through it. The task key is the number of
+the task row and not the slug.
 
 | Type | Example key |
 |---|---|
@@ -301,7 +304,7 @@ changed. A `failed` action of an issue ends nothing else.
 
 | Class | What it covers |
 |---|---|
-| `OutboxKeysTests` | the key with and without a purpose, the refusal of an invalid purpose, the key of an issue and its required purpose, and the marker text |
+| `OutboxKeysTests` | the key with and without a purpose, the refusal of a purpose that breaks the grammar by `OutboxPurpose.For`, the key of an issue, the unchanged key of every purpose builder and fixed purpose, and the marker text |
 | `OutboxPayloadCodecTests` | the round trip of a push, a pull request, a comment and a remove labels payload, a fast forward push, a push without the flag read as `Force`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly` read as `OpenPullRequestPayload`, a tampered branch, a missing field, a `null` document, an unknown payload type and the refusal of the label `agent` |
 | `OutboxIssueActionsTests` | against `cade-postgres`. Issue actions are written once per key and run in `seq` order, task actions outside a lease need the expected state and follow the highest `seq`, concurrent writers never share a `seq`, an issue action completes without touching a task, and a failed issue action skips nothing else |
 | `PostgresOutboxStoreTests` | against `cade-postgres` with the Postgres trait. A task write for a task that moved on returns `TaskMovedOn` with the current state and writes nothing |

@@ -40,7 +40,8 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static PurposedOutboxAction Comment(string purpose) =>
-        new(OutboxActionType.PostComment, new PostCommentPayload(Repository, IssueTarget.Issue(5), "Body"), purpose);
+        new(OutboxActionType.PostComment, new PostCommentPayload(Repository, IssueTarget.Issue(5), "Body"),
+            OutboxPurpose.For(purpose));
 
     private static NewOutboxAction PushAction() => new(
         OutboxActionType.PushBranch,

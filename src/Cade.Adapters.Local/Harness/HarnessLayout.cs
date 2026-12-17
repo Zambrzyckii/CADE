@@ -1,5 +1,6 @@
 using Cade.Application.Prompts;
 using Cade.Domain.Errors;
+using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
 
 namespace Cade.Adapters.Local.Harness;
@@ -26,10 +27,10 @@ internal sealed class HarnessLayout(string root, ProjectRouter router)
     public string ReviewSkillFile(RepositoryId repository) =>
         Path.Combine(Root, "projects", ProjectName(repository), "review-skill.md");
 
-    public string? ProjectOf(RepositoryId repository) => router.ProjectOf(repository);
+    public ProjectName? ProjectOf(RepositoryId repository) => router.ProjectOf(repository);
 
     public string ProjectName(RepositoryId repository) =>
-        ProjectOf(repository)
+        ProjectOf(repository)?.Value
         ?? throw new InvalidInputException($"Repository '{repository}' has no project in harness/{ProjectRouter.FileName}.");
 
     public string PolicyFile(RepositoryId repository) => Path.Combine(Root, "projects", ProjectName(repository), "policy.json");

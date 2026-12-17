@@ -8,7 +8,7 @@ namespace Cade.Application.Tasks;
 
 public static class DeliveryActions
 {
-    private const string GatePurpose = "gate";
+    internal static readonly OutboxPurpose GatePurpose = OutboxPurpose.For("gate");
 
     public static IReadOnlyList<NewOutboxAction> For(Attempt attempt)
     {

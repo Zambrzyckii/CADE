@@ -15,7 +15,7 @@ namespace Cade.Application.Tasks.Stages;
 
 public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecretStore secrets, ITaskQueue queue) : ITaskStage
 {
-    private const string HoldPurpose = "workflow-hold";
+    internal static readonly OutboxPurpose HoldPurpose = OutboxPurpose.For("workflow-hold");
 
     public TaskState State => TaskState.Gated;
 

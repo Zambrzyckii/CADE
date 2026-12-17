@@ -11,8 +11,9 @@ namespace Cade.Application.Tasks.Stages;
 public sealed class RunningStage(
     RunService runs, IHandoffStore handoffs, IRunEvidenceStore results, ISecretStore secrets, IWorkspaceGit git) : ITaskStage
 {
-    private const string QuestionPurpose = "question";
     private const int MaxFirstLineLength = 200;
+
+    internal static readonly OutboxPurpose QuestionPurpose = OutboxPurpose.For("question");
 
     public TaskState State => TaskState.Running;
 

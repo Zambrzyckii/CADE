@@ -1,4 +1,3 @@
-using System.Globalization;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
@@ -22,12 +21,13 @@ public sealed class IssuePoller(
     ISecretStore secrets,
     ILogger<IssuePoller> logger)
 {
-    private const string NoProjectPurpose = "no-project";
-    private const string ReadyPurpose = "ready";
-    private const string ClearNeedsSpecPurpose = "clear-needs-spec";
     private const string QuestionNotRecorded = "The question was not recorded.";
     private const string RetryWrongPlace = "/retry works on the issue of a task that needs you";
     private const string FixWrongPlace = "/fix works on CADE's pull request while it is open";
+
+    internal static readonly OutboxPurpose NoProjectPurpose = OutboxPurpose.For("no-project");
+    internal static readonly OutboxPurpose ReadyPurpose = OutboxPurpose.For("ready");
+    internal static readonly OutboxPurpose ClearNeedsSpecPurpose = OutboxPurpose.For("clear-needs-spec");
 
     private HostUser? _owner;
 
@@ -374,8 +374,7 @@ public sealed class IssuePoller(
             ct);
     }
 
-    private static string CommandPurpose(string prefix, long commentId) =>
-        string.Create(CultureInfo.InvariantCulture, $"{prefix}-{commentId}");
+    internal static OutboxPurpose CommandPurpose(string prefix, long commentId) => OutboxPurpose.For(prefix, commentId);
 
     private async Task GuardedAsync(RepositoryId repository, IssueTask task, SecretSet loaded, Func<Task> step, CancellationToken ct)
     {
@@ -405,7 +404,7 @@ public sealed class IssuePoller(
             return false;
         }
 
-        var id = IssueTaskIds.For(project, issue.Number);
+        var id = IssueTaskIds.For(project.Value, issue.Number);
         var markdown = $"# {issue.Title}\n\n{issue.Body}";
         var problems = TaskSpec.Problems(id, markdown);
         if (problems.Count == 0)
@@ -487,6 +486,6 @@ public sealed class IssuePoller(
         return closed;
     }
 
-    private static PurposedOutboxAction Comment(RepositoryId repository, int number, string body, string purpose) =>
+    private static PurposedOutboxAction Comment(RepositoryId repository, int number, string body, OutboxPurpose purpose) =>
         new(OutboxActionType.PostComment, new PostCommentPayload(repository, IssueTarget.Issue(number), body), purpose);
 }

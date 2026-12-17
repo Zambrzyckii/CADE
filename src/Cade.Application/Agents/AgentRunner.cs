@@ -15,7 +15,7 @@ public sealed class AgentRunner(
         var command = cli.BuildCommand(request.Profile.ToInvocation(request.Prompt), request.Secrets);
         var spec = new SandboxSpec(
             SandboxName.For(request.Run), request.Run, request.Image,
-            command with { Environment = WithRunVariables(command.Environment, environment, request.Project) },
+            command with { Environment = WithRunVariables(command.Environment, environment, request.Project.Value) },
             request.Workspace, request.Harness, new ResourceLimits(sandbox.Value.MemoryBytes, sandbox.Value.Cpus),
             environment.Network, SandboxRole.Agent, request.Handoff);
         var events = new AgentEventAccumulator();

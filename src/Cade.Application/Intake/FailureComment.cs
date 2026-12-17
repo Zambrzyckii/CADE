@@ -1,5 +1,5 @@
-using System.Globalization;
 using System.Text;
+using Cade.Application.Outbox;
 using Cade.Domain.Reviews;
 
 namespace Cade.Application.Intake;
@@ -17,8 +17,8 @@ public static class FailureComment
 
     // The purpose of the report and of its label for the waiting period that began at stateSince. The queue builds the
     // key of FailureReported from it too, so the poller and the queue agree on one key.
-    public static string PurposeFor(DateTimeOffset stateSince) =>
-        string.Create(CultureInfo.InvariantCulture, $"{Purpose}-{stateSince.ToUnixTimeSeconds()}");
+    public static OutboxPurpose PurposeFor(DateTimeOffset stateSince) =>
+        OutboxPurpose.For(Purpose, stateSince.ToUnixTimeSeconds());
 
     // The comment for an issue task in needs_human, at most CommentText.MaxBytes. When the parts together are too long,
     // every cut part gets half the limit again, down to SmallestLimit. When they still do not fit, the evidence is left

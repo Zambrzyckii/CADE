@@ -96,7 +96,7 @@ segment or a `..` segment, or has `**` inside a longer segment. The message is `
 | A pattern is invalid | The `PathGlob` message |
 | A list holds `null` | `<list> must not hold null`, where `<list>` is the key such as `verifiers`, `testFiles` or `skipMarkers` |
 
-The check name follows the rule of `TaskId`, with the extra limit of 40 characters.
+The check name follows the rule of `Slug`, with the extra limit of 40 characters.
 
 #### `sidecars.json`
 

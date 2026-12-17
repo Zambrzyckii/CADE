@@ -23,7 +23,7 @@ public interface IHarness
 
     IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository);
 
-    string? ProjectOf(RepositoryId repository);
+    ProjectName? ProjectOf(RepositoryId repository);
 
     ProjectPolicy ReadPolicy(RepositoryId repository);
 }

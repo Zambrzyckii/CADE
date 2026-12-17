@@ -51,7 +51,7 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
         return File.Exists(path) ? ProjectFiles.ParseSidecars(path, ReadFile(path)) : [];
     }
 
-    public string? ProjectOf(RepositoryId repository) => layout.ProjectOf(repository);
+    public ProjectName? ProjectOf(RepositoryId repository) => layout.ProjectOf(repository);
 
     public ProjectPolicy ReadPolicy(RepositoryId repository)
     {

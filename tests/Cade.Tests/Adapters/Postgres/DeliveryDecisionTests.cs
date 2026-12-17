@@ -57,8 +57,10 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
 
     private static NewOutboxAction[] Actions() =>
     [
-        new(OutboxActionType.AddLabels, new AddLabelsPayload(Repository, IssueTarget.Issue(3), [AgentLabels.Routine]), "gate"),
-        new(OutboxActionType.PostComment, new PostCommentPayload(Repository, IssueTarget.Issue(3), "gate text"), "gate"),
+        new(OutboxActionType.AddLabels, new AddLabelsPayload(Repository, IssueTarget.Issue(3), [AgentLabels.Routine]),
+            OutboxPurpose.For("gate")),
+        new(OutboxActionType.PostComment, new PostCommentPayload(Repository, IssueTarget.Issue(3), "gate text"),
+            OutboxPurpose.For("gate")),
     ];
 
     private async Task InsertReviewRunAsync(string result) => await Execute(

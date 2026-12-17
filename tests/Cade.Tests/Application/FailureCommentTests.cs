@@ -198,8 +198,8 @@ public sealed class FailureCommentTests
     {
         var since = new DateTimeOffset(2026, 12, 14, 10, 0, 0, 900, TimeSpan.FromHours(1));
 
-        Assert.Equal($"failure-report-{since.ToUnixTimeSeconds()}", FailureComment.PurposeFor(since));
-        Assert.True(TaskId.TryParse(FailureComment.PurposeFor(since), out _));
+        Assert.Equal($"failure-report-{since.ToUnixTimeSeconds()}", FailureComment.PurposeFor(since).Value);
+        Assert.True(TaskId.TryParse(FailureComment.PurposeFor(since).Value, out _));
     }
 
     private static bool InsideFence(string text, int lineIndex)

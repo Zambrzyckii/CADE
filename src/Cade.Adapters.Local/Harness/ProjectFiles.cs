@@ -7,6 +7,7 @@ using Cade.Application.Verification.Changes;
 using Cade.Application.Verification.Checks;
 using Cade.Application.Verification.Diff;
 using Cade.Application.Verification.Ladder;
+using Cade.Domain;
 using Cade.Domain.Errors;
 using Cade.Domain.Tasks;
 
@@ -71,7 +72,7 @@ internal static class ProjectFiles
         var routine = RoutineCategories(path, document.Routine);
 
         var fallback = document.DefaultCategory;
-        if (!TaskId.TryParse(fallback, out _) || NeverAloneCategory.All.Contains(fallback))
+        if (!Slug.TryParse(fallback, out _) || NeverAloneCategory.All.Contains(fallback))
         {
             throw Invalid(path, $"defaultCategory '{fallback}' must be lowercase words joined by '-' and not a never-alone name");
         }
@@ -89,7 +90,7 @@ internal static class ProjectFiles
         foreach (var sidecar in document.Sidecars)
         {
             var name = sidecar.Name;
-            if (!TaskId.TryParse(name, out _))
+            if (!Slug.TryParse(name, out _))
             {
                 throw Invalid(path, $"sidecar name '{name}' must be lowercase words joined by '-'");
             }
@@ -188,7 +189,7 @@ internal static class ProjectFiles
         foreach (var category in documents)
         {
             var name = category.Name;
-            if (!TaskId.TryParse(name, out _))
+            if (!Slug.TryParse(name, out _))
             {
                 throw Invalid(path, $"routine category '{name}' must be lowercase words joined by '-'");
             }
@@ -266,7 +267,7 @@ internal static class ProjectFiles
         var checks = new List<CheckCommand>();
         foreach (var check in documents)
         {
-            if (!TaskId.TryParse(check.Name, out _) || check.Name.Length > MaxCheckNameLength)
+            if (!Slug.TryParse(check.Name, out _) || check.Name.Length > MaxCheckNameLength)
             {
                 throw Invalid(path, $"check name '{check.Name}' must be lowercase words joined by '-' and at most {MaxCheckNameLength} characters");
             }

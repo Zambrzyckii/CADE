@@ -159,7 +159,7 @@ public sealed class SharedValuesTests
 
         var project = new ProjectRouter(root).ProjectOf(RepositoryId.Parse("Zambrzyckii/Claushh"));
 
-        Assert.Equal("claushh", project);
+        Assert.Equal("claushh", project?.Value);
     }
 
     [Fact]

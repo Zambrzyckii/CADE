@@ -308,7 +308,7 @@ public sealed class MergeStateTests : IAsyncLifetime
     private static NewOutboxAction Finished(int pullRequest) => new(
         OutboxActionType.RemoveLabels,
         new RemoveLabelsPayload(Repository, IssueTarget.Issue(pullRequest), [AgentLabels.AwaitingOwner]),
-        "finished");
+        OutboxPurpose.For("finished"));
 
     [Fact]
     public async Task Finished_pull_request_loses_the_awaiting_owner_label()
