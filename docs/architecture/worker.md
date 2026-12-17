@@ -110,12 +110,13 @@ handlers allow, see [Outbox](outbox.md).
    the same `PullRequest.Get` returns.
 3. For `Merged` and `Closed` it calls `ITaskQueue.RecordPullRequestStateAsync` with one `remove_labels` action for
    `agent:awaiting-owner` on the pull request, purpose `finished`, so a finished pull request loses the label, and logs
-   one line. For each dependent
-   that the close sent to `needs_human` it logs a line too. `Open` does not change the merge state, and the next pass asks
+   one line. Recording a close moves no dependent. Step 4 parks the dependents.
+   `Open` does not change the merge state, and the next pass asks
    again. It repairs the label `agent:awaiting-owner` of the open pull request, see below.
-4. It calls `ITaskQueue.ParkBlockedTasksAsync`, also when no delivery is open, and logs a line for every task that
-   it moves to `needs_human` because a task it depends on has a pull request closed without merge. This catches a
-   dependent that `cade retry` queued again or that was enqueued after the close was recorded.
+4. It calls `ITaskQueue.ParkBlockedTasksAsync` once, also when no delivery is open, and logs a line for every task that
+   it moves to `needs_human` because a task it depends on has a pull request closed without merge. This is the one path
+   that parks a dependent and logs it. It takes a dependent that was `queued` when step 3 recorded the close in the same
+   pass, and it catches a dependent that `cade retry` queued again or that was enqueued after the close was recorded.
 
 The repair of the label uses what the pass has already read. `OpenDeliveriesAsync` returns the state, the attempt and the
 `state_since` of each task, and the state of the pull request holds its labels. The observer skips a task in a leased state

@@ -228,10 +228,13 @@ public sealed class StateSinceTests : IAsyncLifetime
         await QueuedAsync("task-b", "task-a");
         await MakeStale();
 
-        var moved = await _queue.RecordPullRequestStateAsync(
+        await _queue.RecordPullRequestStateAsync(
             dependency, new PullRequestSnapshot(PullRequestState.Closed, CommitId.Parse(BaseSha), null), [], Ct);
+        var parked = await _queue.ParkBlockedTasksAsync(Ct);
 
-        Assert.Equal(["task-b"], moved.Select(task => task.Value));
+        var blocked = Assert.Single(parked);
+        Assert.Equal("task-b", blocked.Task.Value);
+        Assert.Equal("task-a", blocked.Dependency.Value);
         await AssertFresh("task-b");
         Assert.True(await SecondsInState("task-a") > 3000);
     }

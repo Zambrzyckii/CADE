@@ -44,13 +44,9 @@ public sealed class MergeObserver(
                     continue;
                 }
 
-                var moved = await queue.RecordPullRequestStateAsync(delivery.TaskId, state, [FinishedActionFor(delivery)], ct);
+                await queue.RecordPullRequestStateAsync(delivery.TaskId, state, [FinishedActionFor(delivery)], ct);
                 recorded++;
                 Log.PullRequestFinished(logger, delivery.PullRequestNumber, delivery.Task.Value, state.State);
-                foreach (var dependent in moved)
-                {
-                    Log.DependentNeedsHuman(logger, dependent.Value, delivery.Task.Value);
-                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

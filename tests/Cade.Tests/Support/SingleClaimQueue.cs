@@ -52,7 +52,7 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
 
     public Task<IReadOnlyList<OpenDelivery>> OpenDeliveriesAsync(CancellationToken ct) => throw new NotSupportedException();
 
-    public Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(
+    public Task RecordPullRequestStateAsync(
         long taskId, PullRequestSnapshot state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
         throw new NotSupportedException();
 

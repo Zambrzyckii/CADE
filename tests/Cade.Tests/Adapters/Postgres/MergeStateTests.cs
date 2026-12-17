@@ -97,9 +97,8 @@ public sealed class MergeStateTests : IAsyncLifetime
         var id = await DeliveredAsync("sample", 1);
         await OpenDecisionAsync(id);
 
-        var moved = await _queue.RecordPullRequestStateAsync(id, Merged(), [], Ct);
+        await _queue.RecordPullRequestStateAsync(id, Merged(), [], Ct);
 
-        Assert.Empty(moved);
         Assert.Equal("merged", await MergeStateOf(id));
         Assert.Equal(PushedSha, await Scalar<string>("select merged_sha from tasks where id = @id", new { id }));
         Assert.Equal(Changed.UtcDateTime, await Scalar<DateTime>("select merge_changed_at from tasks where id = @id", new { id }));
@@ -226,9 +225,12 @@ public sealed class MergeStateTests : IAsyncLifetime
         var b = await QueuedAsync("task-b", "task-a");
         var other = await QueuedAsync("task-c");
 
-        var moved = await _queue.RecordPullRequestStateAsync(a, Closed(), [], Ct);
+        await _queue.RecordPullRequestStateAsync(a, Closed(), [], Ct);
+        var parked = await _queue.ParkBlockedTasksAsync(Ct);
 
-        Assert.Equal(["task-b"], moved.Select(task => task.Value));
+        var blocked = Assert.Single(parked);
+        Assert.Equal("task-b", blocked.Task.Value);
+        Assert.Equal("task-a", blocked.Dependency.Value);
         Assert.Equal("needs_human", await Scalar<string>("select status from tasks where id = @b", new { b }));
         Assert.Equal(
             "dependency task-a was closed without merge",
@@ -242,6 +244,7 @@ public sealed class MergeStateTests : IAsyncLifetime
         var a = await DeliveredAsync("task-a", 1);
         await QueuedAsync("task-b", "task-a");
         await _queue.RecordPullRequestStateAsync(a, Closed(), [], Ct);
+        await _queue.ParkBlockedTasksAsync(Ct);
         await _queue.RetryAsync(TaskId.Parse("task-b"), Ct);
         Assert.Equal("queued", await Scalar<string>("select status from tasks where slug = 'task-b'"));
 
@@ -293,9 +296,9 @@ public sealed class MergeStateTests : IAsyncLifetime
         var id = await DeliveredAsync("sample", 1);
         await OpenDecisionAsync(id);
 
-        var moved = await _queue.RecordPullRequestStateAsync(id, new PullRequestSnapshot(PullRequestState.Open, CommitId.Parse(OwnerSha), null), [], Ct);
+        await _queue.RecordPullRequestStateAsync(
+            id, new PullRequestSnapshot(PullRequestState.Open, CommitId.Parse(OwnerSha), null), [], Ct);
 
-        Assert.Empty(moved);
         Assert.Equal("open", await MergeStateOf(id));
         Assert.Null(await Scalar<string>("select merged_sha from tasks where id = @id", new { id }));
         Assert.Null(await Scalar<DateTime?>("select merge_changed_at from tasks where id = @id", new { id }));
@@ -332,9 +335,9 @@ public sealed class MergeStateTests : IAsyncLifetime
         await OpenDecisionAsync(a);
         await _queue.RecordPullRequestStateAsync(a, Merged(), [], Ct);
 
-        var moved = await _queue.RecordPullRequestStateAsync(a, Closed(), [], Ct);
+        await _queue.RecordPullRequestStateAsync(a, Closed(), [], Ct);
+        await _queue.ParkBlockedTasksAsync(Ct);
 
-        Assert.Empty(moved);
         Assert.Equal("merged", await MergeStateOf(a));
         Assert.Equal("merged_as_is", await VerdictOf(a));
         Assert.Equal("queued", await Scalar<string>("select status from tasks where slug = 'task-b'"));

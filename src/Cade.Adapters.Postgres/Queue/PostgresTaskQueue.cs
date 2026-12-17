@@ -339,23 +339,23 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             StateSince: ToUtc(row.StateSince)))];
     }
 
-    public async Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(
+    public async Task RecordPullRequestStateAsync(
         long taskId, PullRequestSnapshot state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
     {
         if (state.State == PullRequestState.Open)
         {
-            return [];
+            return;
         }
 
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        var finished = await connection.QuerySingleOrDefaultAsync<FinishedRow>(new CommandDefinition(
+        var attempt = await connection.QuerySingleOrDefaultAsync<int?>(new CommandDefinition(
             """
             update tasks
             set merge_state = @state, merged_sha = @mergedSha, merge_changed_at = coalesce(@changedAt, now()), updated_at = now()
             where id = @taskId and merge_state = @open
-            returning slug, pushed_sha, attempt
+            returning attempt
             """,
             new
             {
@@ -367,9 +367,9 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             },
             transaction,
             cancellationToken: ct));
-        if (finished is null)
+        if (attempt is null)
         {
-            return [];
+            return;
         }
 
         await connection.ExecuteAsync(new CommandDefinition(
@@ -394,28 +394,9 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             },
             transaction,
             cancellationToken: ct));
-        await InsertActionsAsync(connection, transaction, taskId, finished.Attempt, actions, ct);
-
-        IReadOnlyList<TaskId> moved = [];
-        if (state.State == PullRequestState.Closed)
-        {
-            TaskTransitions.Ensure(TaskState.Queued, TaskState.NeedsHuman);
-            var slugs = await connection.QueryAsync<string>(new CommandDefinition(
-                """
-                update tasks
-                set status = 'needs_human', status_reason = 'dependency ' || @slug || ' was closed without merge',
-                    state_since = now(), updated_at = now()
-                where status = 'queued' and id in (select task_id from task_dependencies where depends_on_id = @taskId)
-                returning slug
-                """,
-                new { taskId, slug = finished.Slug },
-                transaction,
-                cancellationToken: ct));
-            moved = [.. slugs.Select(StoredSlug)];
-        }
+        await InsertActionsAsync(connection, transaction, taskId, attempt.Value, actions, ct);
 
         await transaction.CommitAsync(ct);
-        return moved;
     }
 
     public async Task<IReadOnlyList<BlockedTask>> ParkBlockedTasksAsync(CancellationToken ct)
@@ -867,15 +848,6 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         public int Attempt { get; set; }
 
         public DateTime StateSince { get; set; }
-    }
-
-    private sealed class FinishedRow
-    {
-        public string Slug { get; set; } = "";
-
-        public string? PushedSha { get; set; }
-
-        public int Attempt { get; set; }
     }
 
     private sealed class BlockedRow

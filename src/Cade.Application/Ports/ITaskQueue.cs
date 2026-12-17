@@ -71,14 +71,16 @@ public interface ITaskQueue
     // when merged) and merge_changed_at. Every merge decision of the task whose decision is null gets merged_as_is when the
     // head equals its reviewed_sha, the commit the review of the proposal saw, merged_after_changes when it differs or
     // reviewed_sha is null, closed when the pull request closed, and decided_at.
-    // Closed also moves every queued task that depends on this one to needs_human. Returns the ids of the moved tasks.
+    // Closed moves no task that depends on this one. ParkBlockedTasksAsync moves the queued dependents to needs_human.
     // For Merged and Closed the actions are written in the same transaction with the task's current attempt. For Open, and
     // for a state that was already recorded, none is written.
-    Task<IReadOnlyList<TaskId>> RecordPullRequestStateAsync(
+    Task RecordPullRequestStateAsync(
         long taskId, PullRequestSnapshot state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 
     // Moves every queued task that has a dependency whose pull request was closed to needs_human, with the reason naming
-    // that dependency. It catches a task that was retried or enqueued after the close was recorded. Returns the moved tasks.
+    // that dependency. It is the one path that parks dependents, and the merge observer calls it once per observation pass.
+    // It takes the dependents that were queued at the close and catches a task that was retried or enqueued after the close
+    // was recorded. Returns the moved tasks.
     Task<IReadOnlyList<BlockedTask>> ParkBlockedTasksAsync(CancellationToken ct);
 
     // Every issue task of the repository, closed ones included, ordered by issue number.

@@ -203,6 +203,22 @@ public sealed class MergeObserverTests : IAsyncLifetime
         Assert.Equal("needs_human", await Scalar("select status from tasks where slug = 'task-b'"));
     }
 
+    [Fact]
+    public async Task Dependents_are_parked_once()
+    {
+        await DeliveredAsync("task-a", 1);
+        await QueuedAsync("task-b", "task-a");
+        _host.SetState(1, new PullRequestSnapshot(PullRequestState.Closed, CommitId.Parse(PushedSha), Changed));
+
+        await _observer.ObserveOnceAsync(Ct);
+
+        Assert.Equal("needs_human", await Scalar("select status from tasks where slug = 'task-b'"));
+        var entry = Assert.Single(
+            _logger.Entries, entry => entry.Message.Contains("task-b", StringComparison.Ordinal));
+        Assert.Contains("task-a", entry.Message);
+        Assert.Empty(await _queue.ParkBlockedTasksAsync(Ct));
+    }
+
     private static PullRequestSnapshot OpenWith(params string[] labels) =>
         new(PullRequestState.Open, CommitId.Parse(PushedSha), null) { Labels = labels };
 
