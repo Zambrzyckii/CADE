@@ -16,14 +16,14 @@ public interface IOutboxStore
 
     // Actions of an issue row. One transaction that locks the issues row with select ... for update and gives each new
     // row the next seq after the issue's highest. Keys OutboxKeys.ForIssue, ON CONFLICT (idempotency_key) DO NOTHING.
-    // Returns how many rows it inserted. Throws ArgumentException, and writes nothing, when an action has no purpose.
-    Task<int> EnqueueForIssueAsync(long issueId, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
+    // Returns how many rows it inserted.
+    Task<int> EnqueueForIssueAsync(long issueId, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct);
 
     // Actions of a task, written without a lease. One transaction that locks the task row with select ... for update,
     // inserts nothing unless the task is in expected at attempt, and gives each new row the next seq after the task's
     // highest. Keys OutboxKeys.For(taskId, attempt, type, purpose), ON CONFLICT DO NOTHING. Returns Written with how many rows it
-    // inserted, or TaskMovedOn with the current state when the task moved on. Throws ArgumentException, and writes nothing,
-    // when an action has no purpose, and InvalidOperationException when no task has the id.
+    // inserted, or TaskMovedOn with the current state when the task moved on. Throws InvalidOperationException
+    // when no task has the id.
     Task<OutboxWriteResult> EnqueueForTaskAsync(
-        long taskId, int attempt, TaskState expected, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
+        long taskId, int attempt, TaskState expected, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct);
 }

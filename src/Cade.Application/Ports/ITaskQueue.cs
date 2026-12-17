@@ -13,11 +13,10 @@ public interface ITaskQueue
     // Inserts the task, its parent and its dependencies in one transaction. A task that already exists for the same
     // source and external id comes back with Created false and nothing is written. Throws InvalidInputException when a
     // dependency or the parent is unknown or a feature depends on no spec task, and then nothing is inserted.
-    // A GitHubIssue task needs IssueNumber and an id that IssueTaskIds.TryRead accepts, else ArgumentException. The
+    // NewTask checks the id and the external id of a GitHubIssue task at construction. The
     // external id and the issues row use the lowercase repository. The same transaction creates the issues row of the
-    // repository and the number when it is missing and sets its task_id. The labels are stored. The external id must be the
-    // lowercase repository, '#' and IssueNumber, else ArgumentException. An issues row that belongs to another task throws
-    // InvalidInputException and nothing is inserted.
+    // repository and the number when it is missing and sets its task_id. The labels are stored. An issues row that belongs to
+    // another task throws InvalidInputException and nothing is inserted.
     // A file task with an id that IssueTaskIds.TryRead accepts throws InvalidInputException (IssueTaskIds.ReservedMessage).
     // A slug that another task already holds throws InvalidInputException "Task <id> already exists for another issue or file.".
     Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct);
@@ -99,10 +98,9 @@ public interface ITaskQueue
     // which is awaiting_answer for an answer, needs_human for a retry and delivered with an open pull request for a fix.
     // Otherwise nothing is written and the result is NotApplicable. Applying appends the appendix to the spec, queues the
     // task with three more attempts and writes the actions, all together, and the result is Applied from the state it read
-    // to queued. AlreadyThere and NotApplicable carry the current state. Every action needs a purpose, else
-    // ArgumentException, so its key cannot collide with an action of the pipeline.
+    // to queued. AlreadyThere and NotApplicable carry the current state.
     Task<TransitionResult> ApplyCommandAsync(
-        OwnerCommand command, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
+        OwnerCommand command, string appendix, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct);
 
     // The merge state of the task, or null when it has no pull request.
     Task<PullRequestState?> MergeStateOfAsync(long taskId, CancellationToken ct);

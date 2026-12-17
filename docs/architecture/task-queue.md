@@ -40,8 +40,8 @@ A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval
 ### Enqueue
 
 `EnqueueAsync` takes a `NewTask` with the source, the external id, the parsed `TaskSpec`, the repository, the base
-branch and the priority. A task from an issue also carries `IssueNumber` and `Labels`, see [Issue tasks](#issue-tasks).
-Two checks run before any SQL, see below. Then it runs in one transaction.
+branch and the priority. A task from an issue is built by `NewTask.ForIssue` and also carries `IssueNumber` and `Labels`, see [Issue tasks](#issue-tasks).
+One check runs before any SQL, see below. Then it runs in one transaction.
 
 1. It inserts the row with `on conflict (source, external_id) do nothing returning id`. The `slug` column gets the task
    id of the spec, and the `spec` column gets the whole task text.
@@ -69,12 +69,16 @@ claim waits for the merge, so this check closes the rule at the door. Every way 
 
 ### Issue tasks
 
-A task whose source is `github_issue` comes from an issue of the owner. Its `NewTask` must carry `IssueNumber` and an id
-that `IssueTaskIds.TryRead` accepts. Otherwise `EnqueueAsync` throws `ArgumentException`, because the caller has a bug.
+A task whose source is `github_issue` comes from an issue of the owner. The constructor of `NewTask` throws
+`ArgumentException`, because the caller has a bug, when the id of such a task is not one that `IssueTaskIds.TryRead`
+accepts, or when its external id is not the lowercase repository, `#` and the number of that id. `IssueNumber` is read
+from that id.
+`NewTask.ForIssue` builds the task from the repository and the issue number with priority 0. The source, the external id,
+the spec and the repository have a private `init`, so a copy made with `with` cannot break the checks of the constructor.
 
 Repository names are case-insensitive on GitHub, so the queue stores the repository of an issue in lowercase. The
-external id is `<owner>/<name>#<number>` in lowercase, and the queue lowercases the id it is given before it looks for
-an existing task. After that the id must equal the lowercase repository, `#` and `IssueNumber`, else `EnqueueAsync` throws
+external id is `<owner>/<name>#<number>` in lowercase, which `NewTask.ForIssue` builds, and the queue looks for
+an existing task by that id. Any other external id of an issue task makes the constructor of `NewTask` throw
 `ArgumentException`. `issues.repo` is lowercase as well. `tasks.repo` keeps the case of the `RepositoryId`, because the git
 remote is built from it. A task enqueued twice with a different case of the repository is one task.
 
@@ -388,8 +392,8 @@ flowchart TD
 6. It commits and returns `Applied` from the state it read to `queued`.
 
 Every action needs a purpose, because a key without one could equal the key of an action of the pipeline in the same
-attempt, and `on conflict do nothing` would drop the reply. A missing purpose throws `ArgumentException` before the
-transaction starts. A task id that does not exist is a bug of the caller and surfaces as the foreign key error of `owner_commands`.
+attempt, and `on conflict do nothing` would drop the reply. So the method takes `PurposedOutboxAction`, whose purpose
+cannot be missing. A task id that does not exist is a bug of the caller and surfaces as the foreign key error of `owner_commands`.
 
 The table `owner_commands` is the only record that a comment was used. It also tells the claim which request the next
 attempt continues, see [Claim](#claim).
@@ -449,9 +453,8 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | The task has an open merge decision and no open pull request | `DeliverAsync` rewrites that row with the new proposal |
 | The id of a new task is already used by a task with another source or external id | `InvalidInputException` with `Task <id> already exists for another issue or file.`, and nothing is inserted |
 | A file task has the id of an issue task | `InvalidInputException`, and nothing is inserted |
-| An issue task has no issue number, an id of another form or an external id that is not the repository and the number | `ArgumentException` |
+| An issue task has an id of another form or an external id that is not the lowercase repository and the number of its id | The constructor of `NewTask` throws `ArgumentException`, before the queue is called |
 | The issue of a new issue task already belongs to another task | `InvalidInputException`, and nothing is inserted |
-| A command action has no purpose | `ArgumentException`, and nothing is written |
 | An owner command is for another attempt or another state | `ApplyCommandAsync` returns `NotApplicable`, and nothing is written |
 | The same comment is applied twice | The second call returns `AlreadyThere`, and nothing is written |
 | A task is closed while a worker holds it | `CloseAsync` returns `NotApplicable` with the state and the task keeps its state |
@@ -465,11 +468,12 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the requeue without a spent attempt that keeps the attempt budget after a delay, raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry, the `TransitionResult` of each case of close, retry and an owner command, and the database accepting every state name |
 | `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another holder, the proposal time that is the verdict time and not the delivery time, no second decision for an open pull request and a standing proposal whose proposal time and reviewed commit stay, the rewrite of a stale proposal with no pull request and with a closed one, no decision without a proposal, the rollback for a review run without a verdict, and the reviewed commit written with the proposal and compared with the merged head, so that an owner push followed by a continuation without a `fix` command is merged after changes, and a `/fix` without a new commit and a plain merge are merged as is |
 | `MergeStateTests` | a merge at the reviewed commit after a `fix` command is merged as is, a `fix` command written after the merge keeps `merged_as_is` (`Fix_command_written_after_the_merge_keeps_merged_as_is`), a merge with only `answer`, `retry` or an earlier `fix` command stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one after which `ParkBlockedTasksAsync` sends its queued dependents, a retried dependent and a task enqueued after the close to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, and the state, the attempt and `state_since` that each delivery carries |
-| `IssueTaskQueueTests` | an issue task with its issue row and labels, the lowercase repository, a second enqueue, an issue row recorded earlier, the reserved id of a file task, the refused issue task without a number or with another id, a slug held by another task, the claim of the issue and the labels, the continuation of an open pull request, the refusal of a merged and a closed one, the fresh start after a retry and the latest command, the request of a fix and of a retry with and without text, closing from each state and the refusal in the others, an answer, a retry and a fix that queue the task with three more attempts, the same comment applied once, commands for another state or attempt, the actions written with the transition and not written when the command is refused, the list of issue tasks with the failure report of the current attempt and waiting period, and the merge state |
+| `IssueTaskQueueTests` | an issue task with its issue row and labels, the lowercase repository, a second enqueue, an issue row recorded earlier, the reserved id of a file task, a slug held by another task, the claim of the issue and the labels, the continuation of an open pull request, the refusal of a merged and a closed one, the fresh start after a retry and the latest command, the request of a fix and of a retry with and without text, closing from each state and the refusal in the others, an answer, a retry and a fix that queue the task with three more attempts, the same comment applied once, commands for another state or attempt, the actions written with the transition and not written when the command is refused, the list of issue tasks with the failure report of the current attempt and waiting period, and the merge state |
 | `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |
 | `MirrorLockedWorkspaceStoreTests` | `CreateAsync` runs inside the lock, the lock is released when it throws, and `CheckOutAsync`, `Archive`, `DeleteWorkspace`, `DeleteGitDirectory` and `Sweep` skip the lock |
 | `DecorationExtensionsTests` | a decorator over a type registration and over a factory registration, and the error for a missing registration |
 | `EnumNamesTests` | the round trip and the spelling of `TaskSourceNames`, `PullRequestStateNames`, `OwnerCommandKindNames` and `MergeRecommendationNames` next to the other name tables |
 | `AttemptStartTests` | the continuation of an open pull request, the refusal of a merged one and of a closed one without a retry with their reasons, and the fresh start of a closed one after a retry and of a task without a pull request |
+| `NewTaskTests` | the refused issue task whose id is not an issue task id or names another number, or whose external id names another number or repository, and the lowercase external id and the issue number of a mixed-case repository |
 
 The first five classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md).

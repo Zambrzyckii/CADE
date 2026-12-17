@@ -157,7 +157,7 @@ no task on every pass. The list already holds the body, so the check costs no ex
 The task id of an issue is `<project>-issue-<number>`, built by `IssueTaskIds.For`, for example `claushh-issue-12`. The
 branch is `agent/<task id>`. The router gives one project per repository, so the id is unique across repositories without
 the login of the owner. The external id is `<owner>/<name>#<number>` with the repository in lowercase, because the queue
-stores the repository of an issue in lowercase, and the poller builds the id the same way. A task enqueued for
+stores the repository of an issue in lowercase, and `NewTask.ForIssue` builds the id the same way. A task enqueued for
 `Zambrzyckii/Claushh#12` and for `zambrzyckii/claushh#12` is one task.
 
 In an issue task, a line `- #12` under `Depends on` and `#12`, `- #12` or a task id as the first line of `Parent` mean

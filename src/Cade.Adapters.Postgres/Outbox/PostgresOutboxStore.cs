@@ -84,10 +84,10 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         return [.. locations.Select(WorkspaceLocation.Parse)];
     }
 
-    public async Task<int> EnqueueForIssueAsync(long issueId, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
+    public async Task<int> EnqueueForIssueAsync(long issueId, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct)
     {
         var keys = actions
-            .Select(action => OutboxKeys.ForIssue(issueId, action.Type, action.Purpose ?? ""))
+            .Select(action => OutboxKeys.ForIssue(issueId, action.Type, action.Purpose))
             .ToList();
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
@@ -121,12 +121,10 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
     }
 
     public async Task<OutboxWriteResult> EnqueueForTaskAsync(
-        long taskId, int attempt, TaskState expected, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
+        long taskId, int attempt, TaskState expected, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct)
     {
         var keys = actions
-            .Select(action => OutboxKeys.For(
-                taskId, attempt, action.Type,
-                action.Purpose ?? throw new ArgumentException("An outbox action written outside a lease needs a purpose.", nameof(actions))))
+            .Select(action => OutboxKeys.For(taskId, attempt, action.Type, action.Purpose))
             .ToList();
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);

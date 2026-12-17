@@ -78,13 +78,13 @@ public sealed class MergeObserver(
 
         var carries = state.Labels.Contains(AgentLabels.AwaitingOwner);
         var target = IssueTarget.Issue(delivery.PullRequestNumber);
-        NewOutboxAction? repair = (delivery.State, carries) switch
+        PurposedOutboxAction? repair = (delivery.State, carries) switch
         {
-            (TaskState.Delivered, false) => new NewOutboxAction(
+            (TaskState.Delivered, false) => new PurposedOutboxAction(
                 OutboxActionType.AddLabels,
                 new AddLabelsPayload(delivery.Repository, target, [AgentLabels.AwaitingOwner]),
                 LabelRepair.Purpose("restore-pr", delivery.StateSince)),
-            (not TaskState.Delivered, true) => new NewOutboxAction(
+            (not TaskState.Delivered, true) => new PurposedOutboxAction(
                 OutboxActionType.RemoveLabels,
                 new RemoveLabelsPayload(delivery.Repository, target, [AgentLabels.AwaitingOwner]),
                 LabelRepair.Purpose("clear-pr", delivery.StateSince)),

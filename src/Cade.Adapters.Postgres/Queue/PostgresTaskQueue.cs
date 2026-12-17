@@ -33,19 +33,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         string? issueRepo = null;
         if (task.Source == TaskSource.GitHubIssue)
         {
-            if (task.IssueNumber is null || !IssueTaskIds.TryRead(spec.Id, out _, out _))
-            {
-                throw new ArgumentException($"An issue task needs an issue number and an issue task id, got '{spec.Id}'.", nameof(task));
-            }
-
             issueRepo = LowercaseRepository(task.Repository);
-            externalId = externalId.ToLowerInvariant();
-            if (externalId != string.Create(CultureInfo.InvariantCulture, $"{issueRepo}#{task.IssueNumber}"))
-            {
-                throw new ArgumentException(
-                    $"The external id '{task.ExternalId}' of an issue task must be the repository and the issue number, '{issueRepo}#{task.IssueNumber}'.",
-                    nameof(task));
-            }
         }
         else if (IssueTaskIds.ReservedMessage(spec.Id) is { } reserved)
         {
@@ -487,13 +475,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     }
 
     public async Task<TransitionResult> ApplyCommandAsync(
-        OwnerCommand command, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
+        OwnerCommand command, string appendix, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct)
     {
-        if (actions.Any(action => action.Purpose is null))
-        {
-            throw new ArgumentException("An outbox action written with a command needs a purpose.", nameof(actions));
-        }
-
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
@@ -551,7 +534,9 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             },
             transaction,
             cancellationToken: ct));
-        await InsertActionsAsync(connection, transaction, command.TaskId, command.Attempt, actions, ct);
+        await InsertActionsAsync(
+            connection, transaction, command.TaskId, command.Attempt,
+            [.. actions.Select(action => new NewOutboxAction(action.Type, action.Payload, action.Purpose))], ct);
 
         await transaction.CommitAsync(ct);
         return new TransitionResult.Applied(From: state, To: TaskState.Queued);

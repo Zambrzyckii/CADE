@@ -39,7 +39,7 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static NewOutboxAction Comment(string? purpose) =>
+    private static PurposedOutboxAction Comment(string purpose) =>
         new(OutboxActionType.PostComment, new PostCommentPayload(Repository, IssueTarget.Issue(5), "Body"), purpose);
 
     private static NewOutboxAction PushAction() => new(
@@ -126,16 +126,6 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
 
         await using var next = await _store.ClaimNextAsync(Ct);
         Assert.Equal(2, next!.Action.Seq);
-    }
-
-    [Fact]
-    public async Task Action_without_a_purpose_is_a_bug()
-    {
-        var issue = await InsertIssue(5);
-
-        await Assert.ThrowsAsync<ArgumentException>(() => _store.EnqueueForIssueAsync(issue, [Comment("fine"), Comment(null)], Ct));
-
-        Assert.Equal(0, await Scalar<long>("select count(*) from outbox_actions"));
     }
 
     [Fact]

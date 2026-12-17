@@ -141,11 +141,11 @@ public sealed class IssuePoller(
                         task,
                         TaskState.NeedsHuman,
                         [
-                            new NewOutboxAction(
+                            new PurposedOutboxAction(
                                 OutboxActionType.PostComment,
                                 new PostCommentPayload(repository, target, FailureComment.For(task.StateReason, evidence)),
                                 purpose),
-                            new NewOutboxAction(
+                            new PurposedOutboxAction(
                                 OutboxActionType.AddLabels, new AddLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]), purpose),
                         ],
                         ct);
@@ -170,7 +170,7 @@ public sealed class IssuePoller(
     }
 
     private async Task WriteTaskActionsAsync(
-        IssueTask task, TaskState expected, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
+        IssueTask task, TaskState expected, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct)
     {
         var written = await outbox.EnqueueForTaskAsync(task.TaskId, task.Attempt, expected, actions, ct);
         if (written is OutboxWriteResult.TaskMovedOn moved)
@@ -201,23 +201,23 @@ public sealed class IssuePoller(
         }
     }
 
-    private static List<NewOutboxAction> RepairsFor(RepositoryId repository, IssueTask task, IReadOnlyList<string> labels)
+    private static List<PurposedOutboxAction> RepairsFor(RepositoryId repository, IssueTask task, IReadOnlyList<string> labels)
     {
-        var actions = new List<NewOutboxAction>();
+        var actions = new List<PurposedOutboxAction>();
         var target = IssueTarget.Issue(task.Issue);
         var carriesAwaiting = labels.Contains(AgentLabels.AwaitingOwner);
         var waits = task.State is TaskState.AwaitingAnswer or TaskState.AwaitingDecision
             || (task.State == TaskState.NeedsHuman && task.FailureReported);
         if (waits && !carriesAwaiting)
         {
-            actions.Add(new NewOutboxAction(
+            actions.Add(new PurposedOutboxAction(
                 OutboxActionType.AddLabels,
                 new AddLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]),
                 LabelRepair.Purpose("restore", task.StateSince)));
         }
         else if (!waits && task.State != TaskState.NeedsHuman && carriesAwaiting)
         {
-            actions.Add(new NewOutboxAction(
+            actions.Add(new PurposedOutboxAction(
                 OutboxActionType.RemoveLabels,
                 new RemoveLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]),
                 LabelRepair.Purpose("clear", task.StateSince)));
@@ -225,7 +225,7 @@ public sealed class IssuePoller(
 
         if (labels.Contains(AgentLabels.NeedsSpec))
         {
-            actions.Add(new NewOutboxAction(
+            actions.Add(new PurposedOutboxAction(
                 OutboxActionType.RemoveLabels,
                 new RemoveLabelsPayload(repository, target, [AgentLabels.NeedsSpec]),
                 ClearNeedsSpecPurpose));
@@ -334,9 +334,9 @@ public sealed class IssuePoller(
             new OwnerCommand(task.TaskId, task.Attempt, comment.Id, kind, text, comment.CreatedAt),
             appendix,
             [
-                new NewOutboxAction(
+                new PurposedOutboxAction(
                     OutboxActionType.RemoveLabels, new RemoveLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]), purpose),
-                new NewOutboxAction(
+                new PurposedOutboxAction(
                     OutboxActionType.PostComment, new PostCommentPayload(repository, target, acknowledgement), purpose),
             ],
             ct);
@@ -404,12 +404,7 @@ public sealed class IssuePoller(
             try
             {
                 var spec = TaskSpec.Parse(id, markdown, id.Value);
-                var task = new NewTask(
-                    TaskSource.GitHubIssue, ExternalId(repository, issue.Number), spec, repository, baseBranch, 0)
-                {
-                    IssueNumber = issue.Number,
-                    Labels = issue.Labels,
-                };
+                var task = NewTask.ForIssue(repository, issue.Number, spec, baseBranch, issue.Labels);
                 var result = await queue.EnqueueAsync(task, ct);
                 if (result.Created)
                 {
@@ -430,7 +425,7 @@ public sealed class IssuePoller(
             row,
             [
                 Comment(repository, issue.Number, ReadinessComment.For(problems), purpose),
-                new NewOutboxAction(
+                new PurposedOutboxAction(
                     OutboxActionType.AddLabels,
                     new AddLabelsPayload(repository, IssueTarget.Issue(issue.Number), [AgentLabels.NeedsSpec]),
                     purpose),
@@ -445,7 +440,7 @@ public sealed class IssuePoller(
             ? outbox.EnqueueForIssueAsync(
                 row,
                 [
-                    new NewOutboxAction(
+                    new PurposedOutboxAction(
                         OutboxActionType.RemoveLabels,
                         new RemoveLabelsPayload(repository, IssueTarget.Issue(issue.Number), [AgentLabels.NeedsSpec]),
                         ReadyPurpose),
@@ -483,9 +478,6 @@ public sealed class IssuePoller(
         return closed;
     }
 
-    private static string ExternalId(RepositoryId repository, int number) =>
-        string.Create(CultureInfo.InvariantCulture, $"{repository.ToString().ToLowerInvariant()}#{number}");
-
-    private static NewOutboxAction Comment(RepositoryId repository, int number, string body, string purpose) =>
+    private static PurposedOutboxAction Comment(RepositoryId repository, int number, string body, string purpose) =>
         new(OutboxActionType.PostComment, new PostCommentPayload(repository, IssueTarget.Issue(number), body), purpose);
 }

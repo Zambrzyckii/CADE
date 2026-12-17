@@ -41,20 +41,18 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
     private static string Markdown(string kind = "chore") =>
         $"# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\n{kind}\n";
 
-    private static NewTask IssueTask(int number, string externalId, string[]? labels = null, string kind = "chore", string project = "sample")
+    private static NewTask IssueTask(
+        int number, string[]? labels = null, string kind = "chore", string project = "sample", RepositoryId? repository = null)
     {
         var id = IssueTaskIds.For(project, number);
-        return new NewTask(
-            TaskSource.GitHubIssue, externalId, TaskSpec.Parse(id, Markdown(kind), id.Value), Repository, BranchName.Parse("main"), 0)
-        {
-            IssueNumber = number,
-            Labels = labels ?? [AgentLabels.Start],
-        };
+        return NewTask.ForIssue(
+            repository ?? Repository, number, TaskSpec.Parse(id, Markdown(kind), id.Value), BranchName.Parse("main"),
+            labels ?? [AgentLabels.Start]);
     }
 
     private async Task<long> AddIssueTask(int number, string[]? labels = null, string kind = "chore")
     {
-        var result = await _queue.EnqueueAsync(IssueTask(number, $"test/sample#{number}", labels, kind), Ct);
+        var result = await _queue.EnqueueAsync(IssueTask(number, labels, kind), Ct);
         return result.TaskId;
     }
 
@@ -114,8 +112,8 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
     [Fact]
     public async Task Issue_enqueue_twice_creates_one_task()
     {
-        var first = await _queue.EnqueueAsync(IssueTask(5, "test/sample#5"), Ct);
-        var second = await _queue.EnqueueAsync(IssueTask(5, "test/sample#5"), Ct);
+        var first = await _queue.EnqueueAsync(IssueTask(5), Ct);
+        var second = await _queue.EnqueueAsync(IssueTask(5), Ct);
 
         Assert.True(first.Created);
         Assert.False(second.Created);
@@ -127,7 +125,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
     [Fact]
     public async Task Repository_is_lowercased_in_the_external_id_and_the_issue_row()
     {
-        var mixed = IssueTask(5, "Test/Sample#5") with { Repository = RepositoryId.Parse("Test/Sample") };
+        var mixed = IssueTask(5, repository: RepositoryId.Parse("Test/Sample"));
 
         var first = await _queue.EnqueueAsync(mixed, Ct);
         var second = await _queue.EnqueueAsync(mixed, Ct);
@@ -164,45 +162,15 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Issue_task_without_an_issue_number_is_a_bug()
-    {
-        var task = IssueTask(5, "test/sample#5") with { IssueNumber = null };
-
-        await Assert.ThrowsAsync<ArgumentException>(() => _queue.EnqueueAsync(task, Ct));
-    }
-
-    [Fact]
-    public async Task Issue_task_with_an_id_of_another_form_is_a_bug()
-    {
-        var id = TaskId.Parse("sample");
-        var task = new NewTask(
-            TaskSource.GitHubIssue, "test/sample#5", TaskSpec.Parse(id, Markdown(), id.Value), Repository, BranchName.Parse("main"), 0)
-        {
-            IssueNumber = 5,
-        };
-
-        await Assert.ThrowsAsync<ArgumentException>(() => _queue.EnqueueAsync(task, Ct));
-    }
-
-    [Fact]
     public async Task Slug_taken_by_another_task_is_invalid_input()
     {
         await AddIssueTask(5);
-        var other = IssueTask(5, "test/other#5") with { Repository = RepositoryId.Parse("test/other") };
+        var other = IssueTask(5, repository: RepositoryId.Parse("test/other"));
 
         var error = await Assert.ThrowsAsync<InvalidInputException>(() => _queue.EnqueueAsync(other, Ct));
 
         Assert.Equal("Task sample-issue-5 already exists for another issue or file.", error.Message);
         Assert.Equal(1, await Scalar<int>("select count(*) from tasks"));
-    }
-
-    [Fact]
-    public async Task External_id_that_is_not_the_repository_and_the_number_is_a_bug()
-    {
-        await Assert.ThrowsAsync<ArgumentException>(() => _queue.EnqueueAsync(IssueTask(5, "test/sample#6"), Ct));
-        await Assert.ThrowsAsync<ArgumentException>(() => _queue.EnqueueAsync(IssueTask(5, "test/other#5"), Ct));
-
-        Assert.Equal(0, await Scalar<int>("select count(*) from tasks"));
     }
 
     [Fact]
@@ -213,7 +181,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
             new NewTask(TaskSource.File, "other", TaskSpec.Parse(file, Markdown(), "other"), Repository, BranchName.Parse("main"), 0), Ct);
         await Execute("insert into issues (repo, number, task_id) values ('test/sample', 5, @id)", new { id = fileTask.TaskId });
 
-        var error = await Assert.ThrowsAsync<InvalidInputException>(() => _queue.EnqueueAsync(IssueTask(5, "test/sample#5"), Ct));
+        var error = await Assert.ThrowsAsync<InvalidInputException>(() => _queue.EnqueueAsync(IssueTask(5), Ct));
 
         Assert.Equal("Issue test/sample#5 already belongs to another task.", error.Message);
         Assert.Equal(1, await Scalar<int>("select count(*) from tasks"));
@@ -562,7 +530,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
             values (@id, 1, 1, 'post_comment', 'task/1/attempt/1/post_comment', '{}'::jsonb)
             """,
             new { id });
-        var action = new NewOutboxAction(
+        var action = new PurposedOutboxAction(
             OutboxActionType.RemoveLabels,
             new RemoveLabelsPayload(Repository, IssueTarget.Issue(5), [AgentLabels.AwaitingOwner]),
             "command-100");
@@ -576,26 +544,11 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Command_action_without_a_purpose_is_a_bug()
-    {
-        var id = await AddIssueTask(5);
-        await SetState(id, "awaiting_answer");
-        var action = new NewOutboxAction(
-            OutboxActionType.RemoveLabels, new RemoveLabelsPayload(Repository, IssueTarget.Issue(5), [AgentLabels.AwaitingOwner]));
-
-        await Assert.ThrowsAsync<ArgumentException>(
-            () => _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Answer), "\nAnswer\n", [action], Ct));
-
-        Assert.Equal("awaiting_answer", await Scalar<string>("select status from tasks where id = @id", new { id }));
-        Assert.Equal(0, await Scalar<int>("select count(*) from owner_commands"));
-    }
-
-    [Fact]
     public async Task Command_actions_are_not_written_when_the_command_is_not_applicable()
     {
         var id = await AddIssueTask(5);
         await SetState(id, "awaiting_answer");
-        var action = new NewOutboxAction(
+        var action = new PurposedOutboxAction(
             OutboxActionType.RemoveLabels,
             new RemoveLabelsPayload(Repository, IssueTarget.Issue(5), [AgentLabels.AwaitingOwner]),
             "command-100");

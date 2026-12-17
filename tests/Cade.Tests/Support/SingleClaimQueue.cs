@@ -64,7 +64,7 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
     public Task<TransitionResult> CloseAsync(long taskId, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<TransitionResult> ApplyCommandAsync(
-        OwnerCommand command, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
+        OwnerCommand command, string appendix, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct) =>
         throw new NotSupportedException();
 
     public Task<PullRequestState?> MergeStateOfAsync(long taskId, CancellationToken ct) => throw new NotSupportedException();

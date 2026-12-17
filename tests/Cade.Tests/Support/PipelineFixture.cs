@@ -80,13 +80,9 @@ internal sealed class PipelineFixture : IAsyncDisposable
     {
         var slug = IssueTaskIds.For("sample", number);
         return Queue.EnqueueAsync(
-            new NewTask(
-                TaskSource.GitHubIssue, $"test/sample#{number}", TaskSpec.Parse(slug, markdown, slug.Value),
-                RepositoryId.Parse("test/sample"), BranchName.Parse("main"), 0)
-            {
-                IssueNumber = number,
-                Labels = labels,
-            },
+            NewTask.ForIssue(
+                RepositoryId.Parse("test/sample"), number, TaskSpec.Parse(slug, markdown, slug.Value),
+                BranchName.Parse("main"), labels),
             Ct);
     }
 

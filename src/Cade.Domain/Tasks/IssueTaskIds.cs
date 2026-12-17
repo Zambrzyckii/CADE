@@ -7,7 +7,7 @@ public static class IssueTaskIds
 {
     public const string Marker = "-issue-";
 
-    private const int MaxNumberDigits = 9;
+    internal const int MaxNumberDigits = 9;
 
     public static TaskId For(string project, int number)
     {

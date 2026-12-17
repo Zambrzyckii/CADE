@@ -59,7 +59,7 @@ public sealed class PostgresOutboxStoreTests : IAsyncLifetime
             ?? throw new InvalidOperationException("Nothing was claimed.");
         await _queue.TransitionAsync(claim.Lease, TaskState.Running, TaskState.NeedsHuman, "stopped", [], Ct);
         await _queue.RetryAsync(TaskId.Parse("sample"), Ct);
-        var report = new NewOutboxAction(
+        var report = new PurposedOutboxAction(
             OutboxActionType.PostComment, new PostCommentPayload(Repository, IssueTarget.Issue(5), "Body"), "report");
 
         var written = await _store.EnqueueForTaskAsync(enqueued.TaskId, claim.Lease.Attempt, TaskState.NeedsHuman, [report], Ct);

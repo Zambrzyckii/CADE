@@ -16,7 +16,6 @@ public sealed record TaskSpec(
     private const string KindName = "Kind";
     private const string ParentName = "Parent";
     private const string DependsOnName = "Depends on";
-    private const int MaxReferenceDigits = 9;
 
     private static readonly string[] HeadingMarkers = ["## ", "### "];
     private static readonly string[] KnownSections = [Goal, AcceptanceCriteria, KindName, ParentName, DependsOnName];
@@ -185,7 +184,7 @@ public sealed record TaskSpec(
         if (issueProject is not null && text.StartsWith(IssueReferenceMarker, StringComparison.Ordinal))
         {
             var digits = text[IssueReferenceMarker.Length..];
-            return digits.Length is > 0 and <= MaxReferenceDigits
+            return digits.Length is > 0 and <= IssueTaskIds.MaxNumberDigits
                 && digits[0] != '0'
                 && digits.All(char.IsAsciiDigit)
                     ? IssueTaskIds.For(issueProject, int.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture))
