@@ -84,7 +84,7 @@ public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecr
             [
                 new NewOutboxAction(
                     OutboxActionType.AddLabels,
-                    new AddLabelsPayload(task.Repository, target, [AgentLabels.NeedsDecision, AgentLabels.AwaitingOwner]),
+                    new AddLabelsPayload(task.Repository, target, [WritableLabel.NeedsDecision, WritableLabel.AwaitingOwner]),
                     HoldPurpose),
                 new NewOutboxAction(
                     OutboxActionType.PostComment,

@@ -1,3 +1,4 @@
+using Cade.Application.Ports;
 using Cade.Application.Verification;
 using Cade.Application.Verification.Changes;
 using Cade.Application.Verification.Checks;
@@ -21,7 +22,7 @@ internal static class LadderSamples
 
     public static LadderEvidence Evidence(
         VerificationRules? project = null, IEnumerable<FileChange>? changes = null, IEnumerable<CheckResult>? checks = null,
-        TaskSpec? task = null, string? pendingAtBase = null, string? pendingAtHead = null,
+        TaskSpec? task = null, FileAtCommit? pendingAtBase = null, FileAtCommit? pendingAtHead = null,
         IEnumerable<FileChange>? ownChanges = null) =>
         new(
             Spec: task ?? SampleRun.Task(),

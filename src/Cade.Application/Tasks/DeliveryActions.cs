@@ -29,7 +29,9 @@ public static class DeliveryActions
             record.Provenance, agent, [.. LadderNotes.For(attempt), .. attempt.Notes]);
         var draft = new PullRequestDraft(repository, workspace.Branch, attempt.Task.BaseBranch, spec.Title, body);
         var pullRequest = IssueTarget.PullRequestFor(workspace.Branch);
-        var (decided, other) = gate.IsRoutine ? (AgentLabels.Routine, AgentLabels.NeedsDecision) : (AgentLabels.NeedsDecision, AgentLabels.Routine);
+        var (decided, other) = gate.IsRoutine
+            ? (WritableLabel.Routine, WritableLabel.NeedsDecision)
+            : (WritableLabel.NeedsDecision, WritableLabel.Routine);
         return
         [
             new NewOutboxAction(
@@ -47,7 +49,9 @@ public static class DeliveryActions
                     ? new OpenPullRequestPayload(draft)
                     : new UpdatePullRequestPayload(draft, continued.Number.Value)),
             new NewOutboxAction(
-                OutboxActionType.AddLabels, new AddLabelsPayload(repository, pullRequest, [decided, AgentLabels.AwaitingOwner]), GatePurpose),
+                OutboxActionType.AddLabels,
+                new AddLabelsPayload(repository, pullRequest, [decided, WritableLabel.AwaitingOwner]),
+                GatePurpose),
             new NewOutboxAction(OutboxActionType.RemoveLabels, new RemoveLabelsPayload(repository, pullRequest, [other]), GatePurpose),
             new NewOutboxAction(
                 OutboxActionType.PostComment,

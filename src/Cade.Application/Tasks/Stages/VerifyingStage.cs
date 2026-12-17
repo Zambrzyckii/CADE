@@ -4,9 +4,7 @@ using Cade.Application.Verification.Changes;
 using Cade.Application.Verification.Checks;
 using Cade.Application.Verification.Ladder;
 using Cade.Domain.Errors;
-using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
-using Cade.Domain.Workspaces;
 
 namespace Cade.Application.Tasks.Stages;
 
@@ -43,7 +41,12 @@ public sealed class VerifyingStage(
         var ownChanges = agentChanges ?? changes;
         var pending = project.Specification?.PendingFile;
         var pendingAtBase = pending is null ? null : git.ReadFile(workspace, attempt.BaseCommit, pending);
-        var pendingAtHead = pending is null ? null : ReadPendingAtHead(workspace, commit, pending);
+        if (pendingAtBase is FileAtCommit.Binary)
+        {
+            throw new InvalidInputException($"File '{pending}' at commit '{attempt.BaseCommit.Value}' is binary.");
+        }
+
+        var pendingAtHead = pending is null ? null : git.ReadFile(workspace, commit, pending);
 
         attempt.Verifications++;
         var run = await verifiers.RunAsync(new VerifierRunRequest(task, workspace, commit, project, sidecars, attempt.Verifications), ct);
@@ -74,20 +77,6 @@ public sealed class VerifyingStage(
                 return stop.Result;
             default:
                 throw new InvalidOperationException($"Unknown fix policy result {decision.GetType().Name}.");
-        }
-    }
-
-    // A binary pending file at the head is the agent's doing, so it reads as no regular file and the gate fails it. A broken
-    // file at the base is not, and ReadFile keeps throwing for it.
-    private string? ReadPendingAtHead(Workspace workspace, CommitId commit, string pending)
-    {
-        try
-        {
-            return git.ReadFile(workspace, commit, pending);
-        }
-        catch (InvalidInputException)
-        {
-            return null;
         }
     }
 }

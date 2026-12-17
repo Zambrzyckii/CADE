@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
@@ -29,8 +28,10 @@ internal static class OutboxPayloadCodec
             FastForwardOnly: p.Mode == PushMode.FastForward)),
         OpenPullRequestPayload p => Write(ToDto(p.Draft, updateOnly: false, number: null)),
         UpdatePullRequestPayload p => Write(ToDto(p.Draft, updateOnly: true, number: p.Number)),
-        AddLabelsPayload p => Write(new LabelsDto(p.Repository.ToString(), ToDto(p.Target), [.. p.Labels])),
-        RemoveLabelsPayload p => Write(new LabelsDto(p.Repository.ToString(), ToDto(p.Target), [.. p.Labels])),
+        AddLabelsPayload p => Write(
+            new LabelsDto(p.Repository.ToString(), ToDto(p.Target), [.. p.Labels.Select(label => label.Value)])),
+        RemoveLabelsPayload p => Write(
+            new LabelsDto(p.Repository.ToString(), ToDto(p.Target), [.. p.Labels.Select(label => label.Value)])),
         PostCommentPayload p => Write(new CommentDto(p.Repository.ToString(), ToDto(p.Target), p.Body)),
         _ => throw new InvalidOperationException($"Outbox payload type {payload.GetType().FullName} is not supported."),
     };
@@ -79,11 +80,15 @@ internal static class OutboxPayloadCodec
             case OutboxActionType.AddLabels:
                 var labels = Read<LabelsDto>(key: key, json: json);
                 return new AddLabelsPayload(
-                    RepositoryId.Parse(labels.Repository), FromDto(key, labels.Target), WritableLabels(key, labels.Labels));
+                    RepositoryId.Parse(labels.Repository),
+                    FromDto(key, labels.Target),
+                    [.. labels.Labels.Select(WritableLabel.Parse)]);
             case OutboxActionType.RemoveLabels:
                 var removed = Read<LabelsDto>(key: key, json: json);
                 return new RemoveLabelsPayload(
-                    RepositoryId.Parse(removed.Repository), FromDto(key, removed.Target), WritableLabels(key, removed.Labels));
+                    RepositoryId.Parse(removed.Repository),
+                    FromDto(key, removed.Target),
+                    [.. removed.Labels.Select(WritableLabel.Parse)]);
             case OutboxActionType.PostComment:
                 var comment = Read<CommentDto>(key: key, json: json);
                 return new PostCommentPayload(RepositoryId.Parse(comment.Repository), FromDto(key, comment.Target), comment.Body);
@@ -97,16 +102,6 @@ internal static class OutboxPayloadCodec
     private static T Read<T>(string key, string json) =>
         JsonSerializer.Deserialize<T>(json, Options)
             ?? throw new StoredDataException(table: Table, key: key, reason: "its payload is a null document");
-
-    private static string[] WritableLabels(string key, string[] labels)
-    {
-        foreach (var label in labels.Where(label => !AgentLabels.Writable.Contains(label)))
-        {
-            throw new StoredDataException(table: Table, key: key, reason: $"its payload label '{label}' is not one CADE writes");
-        }
-
-        return labels;
-    }
 
     private static PullRequestDto ToDto(PullRequestDraft draft, bool updateOnly, int? number) => new(
         Repository: draft.Repository.ToString(),

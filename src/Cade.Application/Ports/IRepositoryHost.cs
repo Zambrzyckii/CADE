@@ -1,4 +1,5 @@
 using Cade.Application.Delivery;
+using Cade.Application.Outbox;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
@@ -14,8 +15,9 @@ public interface IRepositoryHost
 
     RemoteTarget PushTarget(RepositoryId repository, SecretSet secrets);
 
-    // Looks the pull request up by the head and the base of the draft.
-    Task<ExistingPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct);
+    // The open pull request from the head, into baseBranch when one is given, or null.
+    Task<ExistingPullRequest?> FindOpenPullRequestAsync(
+        RepositoryId repository, AgentBranch head, BranchName? baseBranch, SecretSet secrets, CancellationToken ct);
 
     Task<PullRequestRef> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct);
 
@@ -26,8 +28,9 @@ public interface IRepositoryHost
     Task<PullRequestSnapshot> PullRequestSnapshotAsync(
         RepositoryId repository, PullRequestNumber number, SecretSet secrets, CancellationToken ct);
 
-    // The account the token acts as.
-    Task<HostUser> TokenUserAsync(SecretSet secrets, CancellationToken ct);
+    // The account the token acts as. The host caches it per token. Two first calls at the same time may both read it,
+    // which is harmless because the values are equal, and a failed read stores nothing.
+    Task<HostUser> IdentityAsync(SecretSet secrets, CancellationToken ct);
 
     // The open issues with the label that the creator opened, every page, oldest first. Pull requests come back too,
     // marked by IsPullRequest.
@@ -50,11 +53,11 @@ public interface IRepositoryHost
         RepositoryId repository, IssueNumber number, string body, SecretSet secrets, CancellationToken ct);
 
     Task AddLabelsAsync(
-        RepositoryId repository, IssueNumber number, IReadOnlyList<string> labels, SecretSet secrets, CancellationToken ct);
+        RepositoryId repository, IssueNumber number, IReadOnlyList<WritableLabel> labels, SecretSet secrets,
+        CancellationToken ct);
 
-    // A label that is not on the issue counts as removed, so a 404 is success.
-    Task RemoveLabelAsync(RepositoryId repository, IssueNumber number, string label, SecretSet secrets, CancellationToken ct);
-
-    // The number of the open pull request from the head, or null.
-    Task<int?> FindOpenPullRequestNumberAsync(RepositoryId repository, AgentBranch head, SecretSet secrets, CancellationToken ct);
+    // Removes the labels one at a time, in order. A label that is not on the issue counts as removed, so a 404 is success.
+    Task RemoveLabelsAsync(
+        RepositoryId repository, IssueNumber number, IReadOnlyList<WritableLabel> labels, SecretSet secrets,
+        CancellationToken ct);
 }

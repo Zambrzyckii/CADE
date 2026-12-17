@@ -1,5 +1,6 @@
 using Cade.Adapters.GitHub;
 using Cade.Application.Delivery;
+using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
@@ -56,7 +57,7 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
 
     public void FailIssueRead(int number, string message) => _issueReadFailures[number] = message;
 
-    // Makes the named member of this class throw InvalidOperationException for the repository. TokenUserAsync has no
+    // Makes the named member of this class throw InvalidOperationException for the repository. IdentityAsync has no
     // repository, so it takes null.
     public void Fail(string member, RepositoryId? repository, string message) => _memberFailures[(member, repository?.ToString())] = message;
 
@@ -88,10 +89,15 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     public string? BodyOf(AgentBranch head) =>
         _open.FirstOrDefault(entry => entry.Key.Head == head.Value).Value?.Body;
 
-    public Task<ExistingPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
-    {
-        return Task.FromResult(_open.GetValueOrDefault((draft.Head.Value, draft.Base.Value)));
-    }
+    public Task<ExistingPullRequest?> FindOpenPullRequestAsync(
+        RepositoryId repository, AgentBranch head, BranchName? baseBranch, SecretSet secrets, CancellationToken ct) =>
+        Enter(
+            nameof(FindOpenPullRequestAsync),
+            repository,
+            () => _open
+                .Where(entry => entry.Key.Head == head.Value && (baseBranch is null || entry.Key.Base == baseBranch.Value))
+                .Select(entry => entry.Value)
+                .FirstOrDefault(found => _states.GetValueOrDefault(found.Ref.Number)?.State is null or PullRequestState.Open));
 
     public Task<PullRequestRef> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
     {
@@ -129,8 +135,8 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
             _states.GetValueOrDefault(number.Value) ?? new PullRequestSnapshot(PullRequestState.Open, OpenHead, null));
     }
 
-    public Task<HostUser> TokenUserAsync(SecretSet secrets, CancellationToken ct) =>
-        Enter(nameof(TokenUserAsync), null, () => TokenUser);
+    public Task<HostUser> IdentityAsync(SecretSet secrets, CancellationToken ct) =>
+        Enter(nameof(IdentityAsync), null, () => TokenUser);
 
     public Task<IReadOnlyList<IssueSnapshot>> ListOpenIssuesAsync(
         RepositoryId repository, string label, HostUser creator, SecretSet secrets, CancellationToken ct) =>
@@ -200,7 +206,8 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
             });
 
     public Task AddLabelsAsync(
-        RepositoryId repository, IssueNumber number, IReadOnlyList<string> labels, SecretSet secrets, CancellationToken ct) =>
+        RepositoryId repository, IssueNumber number, IReadOnlyList<WritableLabel> labels, SecretSet secrets,
+        CancellationToken ct) =>
         Enter(
             nameof(AddLabelsAsync),
             repository,
@@ -211,25 +218,25 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
                     _labels[number.Value] = current = [];
                 }
 
-                current.AddRange(labels.Where(label => !current.Contains(label)));
+                current.AddRange(labels.Select(label => label.Value).Where(label => !current.Contains(label)));
                 return 0;
             });
 
-    public Task RemoveLabelAsync(
-        RepositoryId repository, IssueNumber number, string label, SecretSet secrets, CancellationToken ct) =>
-        Enter(nameof(RemoveLabelAsync), repository, () => _labels.GetValueOrDefault(number.Value)?.Remove(label) ?? false);
-
-    public Task<int?> FindOpenPullRequestNumberAsync(
-        RepositoryId repository, AgentBranch head, SecretSet secrets, CancellationToken ct) =>
+    public Task RemoveLabelsAsync(
+        RepositoryId repository, IssueNumber number, IReadOnlyList<WritableLabel> labels, SecretSet secrets,
+        CancellationToken ct) =>
         Enter(
-            nameof(FindOpenPullRequestNumberAsync),
+            nameof(RemoveLabelsAsync),
             repository,
-            () => _open
-                .Where(entry => entry.Key.Head == head.Value)
-                .Select(entry => entry.Value.Ref.Number)
-                .Where(number => _states.GetValueOrDefault(number)?.State is null or PullRequestState.Open)
-                .Select(number => (int?)number)
-                .FirstOrDefault());
+            () =>
+            {
+                foreach (var label in labels)
+                {
+                    _labels.GetValueOrDefault(number.Value)?.Remove(label.Value);
+                }
+
+                return 0;
+            });
 
     private List<IssueCommentSnapshot> CommentsOf(int number)
     {

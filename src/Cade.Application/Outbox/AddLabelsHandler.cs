@@ -10,7 +10,6 @@ public sealed class AddLabelsHandler(IRepositoryHost host, IssueTargetResolver t
     public async Task<OutboxResult> ExecuteAsync(OutboxAction action, SecretSet secrets, CancellationToken ct)
     {
         var payload = (AddLabelsPayload)action.Payload;
-        WritableLabels.Require(payload.Labels);
         var number = await targets.NumberOfAsync(payload.Repository, payload.Target, secrets, ct);
         await host.AddLabelsAsync(payload.Repository, number, payload.Labels, secrets, ct);
         return new OutboxResult.Done();

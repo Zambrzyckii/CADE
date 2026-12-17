@@ -3,6 +3,7 @@ using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Local.Workspaces;
 using Cade.Application.Delivery;
 using Cade.Application.Outbox;
+using Cade.Application.Ports;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
@@ -581,5 +582,67 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
             () => _git.PushBranchAsync(workspace, commit, Target(remote.Path), PushMode.FastForward, CancellationToken.None));
 
         Assert.StartsWith("The remote rejected the push (", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Read_file_text()
+    {
+        Directory.CreateDirectory(FullPath("dir"));
+        var commit = CommitFile("dir/a.txt", "zażółć\n");
+
+        Assert.Equal(new FileAtCommit.Text("zażółć\n"), _git.ReadFile(_workspace, commit, "dir/a.txt"));
+    }
+
+    [Fact]
+    public void Read_file_missing()
+    {
+        Directory.CreateDirectory(FullPath("dir"));
+        var commit = CommitFile("dir/a.txt", "a");
+
+        Assert.IsType<FileAtCommit.Missing>(_git.ReadFile(_workspace, commit, "nothing.txt"));
+        Assert.IsType<FileAtCommit.Missing>(_git.ReadFile(_workspace, commit, "dir/nothing.txt"));
+        Assert.IsType<FileAtCommit.Missing>(_git.ReadFile(_workspace, commit, "absent/nothing.txt"));
+        Assert.IsType<FileAtCommit.Missing>(_git.ReadFile(_workspace, _workspace.BaseCommit, "dir/a.txt"));
+    }
+
+    [Fact]
+    public void Read_file_not_regular()
+    {
+        Directory.CreateDirectory(FullPath("dir"));
+        File.WriteAllText(FullPath("dir/a.txt"), "a");
+        File.CreateSymbolicLink(FullPath("link"), "dir/a.txt");
+        File.CreateSymbolicLink(FullPath("folder-link"), "dir");
+        var commit = Commit()!;
+        CommitId withSubmodule;
+        using (var repo = OpenGitDirectory())
+        {
+            var parent = repo.Lookup<Commit>(commit.Value);
+            var tree = TreeDefinition.From(parent.Tree).AddGitLink("sub", new ObjectId(new string('a', 40)));
+            var added = repo.ObjectDatabase.CreateCommit(
+                author: Identity,
+                committer: Identity,
+                message: "Add a submodule",
+                tree: repo.ObjectDatabase.CreateTree(tree),
+                parents: [parent],
+                prettifyMessage: false);
+            withSubmodule = CommitId.Parse(added.Sha);
+        }
+
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, commit, "dir"));
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, commit, "link"));
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, withSubmodule, "sub"));
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, commit, "dir/a.txt/inner.txt"));
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, commit, "link/inner.txt"));
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, commit, "folder-link/a.txt"));
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, withSubmodule, "sub/inner.txt"));
+    }
+
+    [Fact]
+    public void Read_file_binary()
+    {
+        File.WriteAllBytes(FullPath("image.bin"), [1, 0, 2]);
+        var commit = Commit()!;
+
+        Assert.IsType<FileAtCommit.Binary>(_git.ReadFile(_workspace, commit, "image.bin"));
     }
 }

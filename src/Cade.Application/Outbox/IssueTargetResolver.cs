@@ -17,8 +17,8 @@ public sealed class IssueTargetResolver(IRepositoryHost host)
 
         var head = target.PullRequestHead
             ?? throw new InvalidOperationException("The target names neither an issue nor a pull request.");
-        var pullRequest = await host.FindOpenPullRequestNumberAsync(repository, head, secrets, ct)
+        var pullRequest = await host.FindOpenPullRequestAsync(repository, head, baseBranch: null, secrets, ct)
             ?? throw new StateChangedException($"No open pull request has the head {head.Value}.");
-        return IssueNumber.Of(new PullRequestNumber(pullRequest));
+        return IssueNumber.Of(new PullRequestNumber(pullRequest.Ref.Number));
     }
 }

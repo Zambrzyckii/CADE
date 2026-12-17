@@ -104,7 +104,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.Contains("```text\n- the task needs a section 'Acceptance criteria'", comment.Body);
         var label = Assert.IsType<AddLabelsPayload>(actions[1].Payload);
         Assert.Equal(IssueTarget.Issue(5), label.Target);
-        Assert.Equal([AgentLabels.NeedsSpec], label.Labels);
+        Assert.Equal([WritableLabel.NeedsSpec], label.Labels);
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
             actions.Select(action => action.Type));
         var removal = Assert.IsType<RemoveLabelsPayload>(actions[2].Payload);
         Assert.Equal(IssueTarget.Issue(5), removal.Target);
-        Assert.Equal([AgentLabels.NeedsSpec], removal.Labels);
+        Assert.Equal([WritableLabel.NeedsSpec], removal.Labels);
         await poller.PollOnceAsync(Ct);
         await poller.PollOnceAsync(Ct);
         var after = await _fixture.ActionsAsync();
@@ -352,18 +352,6 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.Equal("sample-issue-5", await _fixture.Scalar<string>("select slug from tasks"));
     }
 
-    [Fact]
-    public async Task Owner_is_read_once_per_process()
-    {
-        _fixture.Scenario.Host.AddIssue(Issue(5));
-        var poller = PollerFor(Sample);
-
-        await poller.PollOnceAsync(Ct);
-        await poller.PollOnceAsync(Ct);
-
-        Assert.Equal(1, _fixture.Scenario.Host.Calls("TokenUserAsync"));
-    }
-
     private const string Since = "2026-12-14 10:00:00+00";
     private static readonly long SinceEpoch = DateTimeOffset.Parse(Since, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeSeconds();
 
@@ -480,7 +468,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
         var action = Assert.Single(await _fixture.ActionsAsync());
         var payload = Assert.IsType<AddLabelsPayload>(action.Payload);
         Assert.Equal(IssueTarget.Issue(5), payload.Target);
-        Assert.Equal([AgentLabels.AwaitingOwner], payload.Labels);
+        Assert.Equal([WritableLabel.AwaitingOwner], payload.Labels);
         Assert.Equal(
             $"task/{await TaskIdAsync()}/attempt/1/add_labels/restore-{SinceEpoch}",
             await _fixture.Scalar<string>("select idempotency_key from outbox_actions"));
@@ -540,7 +528,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
         var action = Assert.Single(await _fixture.ActionsAsync());
         var payload = Assert.IsType<RemoveLabelsPayload>(action.Payload);
         Assert.Equal(IssueTarget.Issue(5), payload.Target);
-        Assert.Equal([AgentLabels.AwaitingOwner], payload.Labels);
+        Assert.Equal([WritableLabel.AwaitingOwner], payload.Labels);
         Assert.Equal(
             $"task/{await TaskIdAsync()}/attempt/1/remove_labels/clear-{SinceEpoch}",
             await _fixture.Scalar<string>("select idempotency_key from outbox_actions"));
@@ -587,7 +575,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
 
         var action = Assert.Single(await _fixture.ActionsAsync());
         var payload = Assert.IsType<RemoveLabelsPayload>(action.Payload);
-        Assert.Equal([AgentLabels.NeedsSpec], payload.Labels);
+        Assert.Equal([WritableLabel.NeedsSpec], payload.Labels);
         Assert.Equal(
             $"task/{await TaskIdAsync()}/attempt/0/remove_labels/clear-needs-spec",
             await _fixture.Scalar<string>("select idempotency_key from outbox_actions"));
@@ -743,7 +731,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
             actions.Select(action => action.Key).Order());
         var removal = Assert.IsType<RemoveLabelsPayload>(actions.Single(action => action.Type == OutboxActionType.RemoveLabels).Payload);
         Assert.Equal(IssueTarget.Issue(5), removal.Target);
-        Assert.Equal([AgentLabels.AwaitingOwner], removal.Labels);
+        Assert.Equal([WritableLabel.AwaitingOwner], removal.Labels);
         var reply = Assert.IsType<PostCommentPayload>(actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
         Assert.Equal(IssueTarget.Issue(5), reply.Target);
         Assert.Equal(CommandReplies.AnswerTaken, reply.Body);
@@ -878,7 +866,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
         var actions = await CommandActionsAsync();
         var removal = Assert.IsType<RemoveLabelsPayload>(actions.Single(action => action.Type == OutboxActionType.RemoveLabels).Payload);
         Assert.Equal(IssueTarget.Issue(7), removal.Target);
-        Assert.Equal([AgentLabels.AwaitingOwner], removal.Labels);
+        Assert.Equal([WritableLabel.AwaitingOwner], removal.Labels);
         var reply = Assert.IsType<PostCommentPayload>(actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
         Assert.Equal(IssueTarget.Issue(7), reply.Target);
         Assert.Equal(CommandReplies.FixTaken, reply.Body);

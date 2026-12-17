@@ -65,7 +65,7 @@ public sealed class MergeObserver(
     private static NewOutboxAction FinishedActionFor(OpenDelivery delivery) => new(
         OutboxActionType.RemoveLabels,
         new RemoveLabelsPayload(
-            delivery.Repository, IssueTarget.Issue(delivery.PullRequestNumber.Value), [AgentLabels.AwaitingOwner]),
+            delivery.Repository, IssueTarget.Issue(delivery.PullRequestNumber.Value), [WritableLabel.AwaitingOwner]),
         FinishedPurpose);
 
     // The labels come from the read above and the state from the delivery list, so the outbox call checks the state again
@@ -84,11 +84,11 @@ public sealed class MergeObserver(
         {
             (TaskState.Delivered, false) => new PurposedOutboxAction(
                 OutboxActionType.AddLabels,
-                new AddLabelsPayload(delivery.Repository, target, [AgentLabels.AwaitingOwner]),
+                new AddLabelsPayload(delivery.Repository, target, [WritableLabel.AwaitingOwner]),
                 LabelRepair.Purpose("restore-pr", delivery.StateSince)),
             (not TaskState.Delivered, true) => new PurposedOutboxAction(
                 OutboxActionType.RemoveLabels,
-                new RemoveLabelsPayload(delivery.Repository, target, [AgentLabels.AwaitingOwner]),
+                new RemoveLabelsPayload(delivery.Repository, target, [WritableLabel.AwaitingOwner]),
                 LabelRepair.Purpose("clear-pr", delivery.StateSince)),
             _ => null,
         };

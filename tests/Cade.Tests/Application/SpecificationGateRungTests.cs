@@ -1,3 +1,4 @@
+using Cade.Application.Ports;
 using Cade.Application.Verification;
 using Cade.Application.Verification.Changes;
 using Cade.Application.Verification.Ladder;
@@ -34,7 +35,10 @@ public sealed class SpecificationGateRungTests
 
     private RungResult Evaluate(
         TaskSpec task, string? atBase, string? atHead, VerificationRules? project = null, params FileChange[] changes) =>
-        _rung.Evaluate(Evidence(project ?? Project, changes, task: task, pendingAtBase: atBase, pendingAtHead: atHead));
+        _rung.Evaluate(Evidence(
+            project ?? Project, changes, task: task, pendingAtBase: Read(atBase), pendingAtHead: Read(atHead)));
+
+    private static FileAtCommit Read(string? text) => text is null ? new FileAtCommit.Missing() : new FileAtCommit.Text(text);
 
     private static FileChange Scenarios(
         string path = "tests/Scenarios/DocumentScenarios.cs", ChangeKind kind = ChangeKind.Added, string[]? removed = null,
@@ -211,9 +215,9 @@ public sealed class SpecificationGateRungTests
     [Fact]
     public void Feature_replacing_the_pending_file_with_a_link_fails()
     {
-        var result = Evaluate(
-            Task("approve-documents", TaskKind.Feature, Spec), Lines($"{Spec} Alice_adds_a_document"), null, null,
-            Change(Pending));
+        var result = _rung.Evaluate(Evidence(
+            Project, [Change(Pending)], task: Task("approve-documents", TaskKind.Feature, Spec),
+            pendingAtBase: Read(Lines($"{Spec} Alice_adds_a_document")), pendingAtHead: new FileAtCommit.NotRegular()));
 
         AssertFailed(result, $"the pending scenarios file is invalid: {Pending} is not a regular file at the head commit");
     }
@@ -221,9 +225,10 @@ public sealed class SpecificationGateRungTests
     [Fact]
     public void Feature_replacing_a_folder_of_the_pending_file_with_a_link_fails()
     {
-        var result = Evaluate(
-            Task("approve-documents", TaskKind.Feature, Spec), Lines($"{Spec} Alice_adds_a_document"), null, null,
-            Change(Pending, ChangeKind.Deleted), Change("tests/Scenarios", ChangeKind.Added));
+        var result = _rung.Evaluate(Evidence(
+            Project, [Change(Pending, ChangeKind.Deleted), Change("tests/Scenarios", ChangeKind.Added)],
+            task: Task("approve-documents", TaskKind.Feature, Spec),
+            pendingAtBase: Read(Lines($"{Spec} Alice_adds_a_document")), pendingAtHead: new FileAtCommit.NotRegular()));
 
         AssertFailed(result, $"the pending scenarios file is invalid: {Pending} is not a regular file at the head commit");
     }

@@ -527,7 +527,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
             new { id });
         var action = new PurposedOutboxAction(
             OutboxActionType.RemoveLabels,
-            new RemoveLabelsPayload(Repository, IssueTarget.Issue(5), [AgentLabels.AwaitingOwner]),
+            new RemoveLabelsPayload(Repository, IssueTarget.Issue(5), [WritableLabel.AwaitingOwner]),
             OutboxPurpose.For("command-100"));
 
         await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Answer), "\nAnswer\n", [action], Ct);
@@ -545,7 +545,7 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         await SetState(id, "awaiting_answer");
         var action = new PurposedOutboxAction(
             OutboxActionType.RemoveLabels,
-            new RemoveLabelsPayload(Repository, IssueTarget.Issue(5), [AgentLabels.AwaitingOwner]),
+            new RemoveLabelsPayload(Repository, IssueTarget.Issue(5), [WritableLabel.AwaitingOwner]),
             OutboxPurpose.For("command-100"));
 
         await _queue.ApplyCommandAsync(Command(id, OwnerCommandKind.Retry), "\nHint\n", [action], Ct);

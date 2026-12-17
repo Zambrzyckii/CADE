@@ -237,7 +237,7 @@ public sealed class TaskPipelineTests
     {
         var action = new NewOutboxAction(
             OutboxActionType.AddLabels,
-            new AddLabelsPayload(RepositoryId.Parse("test/sample"), IssueTarget.Issue(1), [AgentLabels.AwaitingOwner]));
+            new AddLabelsPayload(RepositoryId.Parse("test/sample"), IssueTarget.Issue(1), [WritableLabel.AwaitingOwner]));
         await using var fixture = await PipelineFixture.CreateAsync(
             RunScenario.InProcess(),
             services =>
@@ -1026,7 +1026,7 @@ public sealed class TaskPipelineTests
         Assert.Equal(QuestionComment.For(ScriptedSandboxRuntime.QuestionText.Trim()), comment.Body);
         var labels = Assert.IsType<AddLabelsPayload>(actions[1].Payload);
         Assert.Equal(7, labels.Target.IssueNumber);
-        Assert.Equal([AgentLabels.AwaitingOwner], labels.Labels);
+        Assert.Equal([WritableLabel.AwaitingOwner], labels.Labels);
         var keys = await fixture.Strings("select idempotency_key from outbox_actions order by seq");
         Assert.Equal(
             [
@@ -1197,10 +1197,10 @@ public sealed class TaskPipelineTests
             actions.Select(action => action.Type));
         var add = Assert.IsType<AddLabelsPayload>(actions[2].Payload);
         Assert.Equal("agent/gate-routine", add.Target.PullRequestHead!.Value);
-        Assert.Equal([AgentLabels.Routine, AgentLabels.AwaitingOwner], add.Labels);
+        Assert.Equal([WritableLabel.Routine, WritableLabel.AwaitingOwner], add.Labels);
         var remove = Assert.IsType<RemoveLabelsPayload>(actions[3].Payload);
         Assert.Equal("agent/gate-routine", remove.Target.PullRequestHead!.Value);
-        Assert.Equal([AgentLabels.NeedsDecision], remove.Labels);
+        Assert.Equal([WritableLabel.NeedsDecision], remove.Labels);
         var comment = Assert.IsType<PostCommentPayload>(actions[4].Payload);
         Assert.Equal("agent/gate-routine", comment.Target.PullRequestHead!.Value);
         Assert.StartsWith("CADE put this pull request in the category change.\n\nNo rule of the policy gate fired.", comment.Body);
@@ -1233,8 +1233,10 @@ public sealed class TaskPipelineTests
 
         Assert.Equal(TaskState.Delivering, state);
         var actions = await fixture.ActionsAsync();
-        Assert.Equal([AgentLabels.NeedsDecision, AgentLabels.AwaitingOwner], Assert.IsType<AddLabelsPayload>(actions[2].Payload).Labels);
-        Assert.Equal([AgentLabels.Routine], Assert.IsType<RemoveLabelsPayload>(actions[3].Payload).Labels);
+        Assert.Equal(
+            [WritableLabel.NeedsDecision, WritableLabel.AwaitingOwner],
+            Assert.IsType<AddLabelsPayload>(actions[2].Payload).Labels);
+        Assert.Equal([WritableLabel.Routine], Assert.IsType<RemoveLabelsPayload>(actions[3].Payload).Labels);
         var comment = Assert.IsType<PostCommentPayload>(actions[4].Payload).Body;
         Assert.StartsWith("CADE put this pull request in the category deleted-files-or-public-api.", comment);
         Assert.Contains(
@@ -1272,7 +1274,7 @@ public sealed class TaskPipelineTests
         Assert.Equal([OutboxActionType.AddLabels, OutboxActionType.PostComment], actions.Select(action => action.Type));
         var labels = Assert.IsType<AddLabelsPayload>(actions[0].Payload);
         Assert.Equal(issue, labels.Target.IssueNumber);
-        Assert.Equal([AgentLabels.NeedsDecision, AgentLabels.AwaitingOwner], labels.Labels);
+        Assert.Equal([WritableLabel.NeedsDecision, WritableLabel.AwaitingOwner], labels.Labels);
         Assert.Equal(issue, Assert.IsType<PostCommentPayload>(actions[1].Payload).Target.IssueNumber);
         Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from decisions"));
         Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from outbox_actions where type in ('push_branch', 'open_pull_request')"));
@@ -1490,7 +1492,9 @@ public sealed class TaskPipelineTests
     [Fact]
     public async Task Actions_on_a_requeue_are_refused()
     {
-        var action = new NewOutboxAction(OutboxActionType.AddLabels, new AddLabelsPayload(RepositoryId.Parse("test/sample"), IssueTarget.Issue(1), ["x"]));
+        var action = new NewOutboxAction(
+            OutboxActionType.AddLabels,
+            new AddLabelsPayload(RepositoryId.Parse("test/sample"), IssueTarget.Issue(1), [WritableLabel.AwaitingOwner]));
         await using var fixture = await PipelineFixture.CreateAsync(
             RunScenario.InProcess().AgentEditsTheReadme(),
             services =>
@@ -1513,7 +1517,9 @@ public sealed class TaskPipelineTests
     [Fact]
     public async Task Actions_on_a_delivery_result_are_refused()
     {
-        var action = new NewOutboxAction(OutboxActionType.AddLabels, new AddLabelsPayload(RepositoryId.Parse("test/sample"), IssueTarget.Issue(1), ["x"]));
+        var action = new NewOutboxAction(
+            OutboxActionType.AddLabels,
+            new AddLabelsPayload(RepositoryId.Parse("test/sample"), IssueTarget.Issue(1), [WritableLabel.AwaitingOwner]));
         await using var fixture = await PipelineFixture.CreateAsync(
             RunScenario.InProcess().AgentEditsTheReadme(),
             services =>
@@ -2068,7 +2074,8 @@ public sealed class TaskPipelineTests
 
         public ChangeSet Compare(Workspace workspace, CommitId from, CommitId to) => inner.Compare(workspace, from, to);
 
-        public string? ReadFile(Workspace workspace, CommitId commit, string path) => inner.ReadFile(workspace, commit, path);
+        public FileAtCommit ReadFile(Workspace workspace, CommitId commit, string path) =>
+            inner.ReadFile(workspace, commit, path);
     }
 
     private sealed class CancellingAfterSaveStore(IRunRecordStore inner, CancellationTokenSource stop) : IRunRecordStore

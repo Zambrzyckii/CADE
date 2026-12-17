@@ -1,10 +1,13 @@
+using System.Web;
 using Cade.Adapters.GitHub;
 using Cade.Application.Delivery;
+using Cade.Application.Outbox;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Tests.Support;
+using Microsoft.Extensions.Options;
 
 namespace Cade.Tests.Application;
 
@@ -81,5 +84,28 @@ public sealed class PullRequestPublisherTests
         Assert.Equal(first, second);
         Assert.Single(_host.Created);
         Assert.Equal("second", _host.BodyOf(other.Head));
+    }
+
+    [Fact]
+    public async Task One_finder_serves_publisher_and_resolver()
+    {
+        await using var server = StubGitHubServer.Start();
+        server.Answer(
+            "GET",
+            "/repos/test/sample/pulls",
+            200,
+            """[{"number":9,"html_url":"https://example.invalid/pull/9","body":"first"}]""");
+        var host = new GitHubRepositoryHost(Options.Create(new GitHubOptions { ApiBaseUrl = server.BaseAddress.ToString() }));
+        var draft = Draft("first");
+
+        var published = await new PullRequestPublisher(host).OpenAsync(draft, Secrets, Ct);
+        var resolved = await new IssueTargetResolver(host).NumberOfAsync(
+            draft.Repository, IssueTarget.PullRequestFor(draft.Head), Secrets, Ct);
+
+        Assert.Equal(new PullRequestRef(9, new Uri("https://example.invalid/pull/9")), published);
+        Assert.Equal(new IssueNumber(9), resolved);
+        var queries = server.Requests.Select(request => HttpUtility.ParseQueryString(request.Query)).ToList();
+        Assert.Equal(["test:agent/sample", "test:agent/sample"], queries.Select(query => query["head"]));
+        Assert.Equal(["main", null], queries.Select(query => query["base"]));
     }
 }

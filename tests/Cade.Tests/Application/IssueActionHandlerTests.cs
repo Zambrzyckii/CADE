@@ -40,7 +40,7 @@ public sealed class IssueActionHandlerTests
         Id: 1, TaskKey: new TaskKey(1), Attempt: 1, Seq: 1, Type: OutboxActionType.PostComment, IdempotencyKey: key,
         Payload: new PostCommentPayload(Repository, target, body), Tries: 0, MaxTries: 5, IssueKey: null);
 
-    private static OutboxAction Labels(OutboxActionType type, IssueTarget target, params string[] labels) => new(
+    private static OutboxAction Labels(OutboxActionType type, IssueTarget target, params WritableLabel[] labels) => new(
         Id: 1, TaskKey: new TaskKey(1), Attempt: 1, Seq: 1, Type: type, IdempotencyKey: $"task/1/attempt/1/{type.KeyName}",
         Payload: type == OutboxActionType.AddLabels
             ? new AddLabelsPayload(Repository, target, labels)
@@ -154,29 +154,15 @@ public sealed class IssueActionHandlerTests
     public async Task Labels_are_added_and_removed()
     {
         await _add.ExecuteAsync(
-            Labels(OutboxActionType.AddLabels, IssueTarget.Issue(4), AgentLabels.Routine, AgentLabels.AwaitingOwner), Secrets, Ct);
+            Labels(OutboxActionType.AddLabels, IssueTarget.Issue(4), WritableLabel.Routine, WritableLabel.AwaitingOwner),
+            Secrets,
+            Ct);
         Assert.Equal([AgentLabels.Routine, AgentLabels.AwaitingOwner], _host.LabelsOf(4));
 
         await _remove.ExecuteAsync(
-            Labels(OutboxActionType.RemoveLabels, IssueTarget.Issue(4), AgentLabels.AwaitingOwner), Secrets, Ct);
+            Labels(OutboxActionType.RemoveLabels, IssueTarget.Issue(4), WritableLabel.AwaitingOwner), Secrets, Ct);
 
         Assert.Equal([AgentLabels.Routine], _host.LabelsOf(4));
-        Assert.Equal(1, _host.Calls(nameof(Cade.Application.Ports.IRepositoryHost.RemoveLabelAsync)));
-    }
-
-    [Fact]
-    public async Task Start_label_is_refused()
-    {
-        await _add.ExecuteAsync(Labels(OutboxActionType.AddLabels, IssueTarget.Issue(4), AgentLabels.Routine), Secrets, Ct);
-
-        var added = await Assert.ThrowsAsync<OutboxRefusedException>(
-            () => _add.ExecuteAsync(
-                Labels(OutboxActionType.AddLabels, IssueTarget.Issue(4), AgentLabels.Routine, AgentLabels.Start), Secrets, Ct));
-        var removed = await Assert.ThrowsAsync<OutboxRefusedException>(
-            () => _remove.ExecuteAsync(Labels(OutboxActionType.RemoveLabels, IssueTarget.Issue(4), AgentLabels.Start), Secrets, Ct));
-
-        Assert.Equal("CADE never adds or removes the label 'agent'.", added.Message);
-        Assert.Equal(added.Message, removed.Message);
-        Assert.Equal([AgentLabels.Routine], _host.LabelsOf(4));
+        Assert.Equal(1, _host.Calls(nameof(Cade.Application.Ports.IRepositoryHost.RemoveLabelsAsync)));
     }
 }

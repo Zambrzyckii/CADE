@@ -317,8 +317,9 @@ depends on that spec. It adds the production code, and its only change to the sp
 of its spec, which turns the scenarios on. A feature that could edit a scenario or the driver could make its own
 verification pass by weakening the test, so the gate forbids it.
 
-The gate reads two texts of the evidence, `PendingAtBase` and `PendingAtHead`, which are the pending file at the
-attempt's base commit and at its head commit. The base text is parsed with `PendingScenarios.Parse` and the head text with
+The gate reads two files of the evidence, `PendingAtBase` and `PendingAtHead`, which are the `FileAtCommit` reads of the
+pending file at the attempt's base commit and at its head commit, and `null` when the project has no pending file. The
+base text is parsed with `PendingScenarios.Parse` and the head text with
 `PendingScenarios.TryParse`, see the next section, and both are compared as sets of `(task, scenario)` entries. A missing
 file is an empty set. In the table, S is the `scenarios` patterns, D is the `driver` patterns and P is the `pendingFile`
 path of `specification`. A changed path is the path of a
@@ -339,14 +340,19 @@ renamed file are not added scenarios, so a fix may not do any of them.
 The gate parses the base file first. A parse error there throws `InvalidInputException` to the caller and is never a
 `Failed` result, because the base file belongs to the owner's branch and no fix round can repair it.
 
-The head text is `null` when the file is missing and also when the path holds a symbolic link, a folder or a submodule,
-because `ReadFile` returns `null` for all of them. `VerifyingStage` also reads a binary head file as `null`, because it catches the
-`InvalidInputException` that `ReadFile` throws for a binary blob. A binary file at the base is not caught and ends the
-attempt, as a parse error at the base does. A link would let a task move its pending lines into another file and keep
-the driver skipping them. So when the head text is `null` and a change that is not a deletion has the pending file or one of
-its folders as its path, the gate fails with `the pending scenarios file is invalid: <P> is not a regular file at the head
-commit`. This rule applies to every task kind and comes before the table. A deleted pending file is fine and reads as an
-empty set.
+`IWorkspaceGit.ReadFile` gives one case of `FileAtCommit` for each commit, see
+[Git delivery](git-delivery.md#change-sets).
+
+| Case | At the base | At the head |
+|---|---|---|
+| `Text` | parsed with `Parse` | parsed with `TryParse` |
+| `Missing` | an empty set | an empty set, so a deleted pending file is fine |
+| `NotRegular` | an empty set | the gate fails with `the pending scenarios file is invalid: <P> is not a regular file at the head commit` |
+| `Binary` | `VerifyingStage` throws `InvalidInputException` `File '<P>' at commit '<base>' is binary.` before it runs the checks, which ends the attempt as a parse error at the base does | the gate fails with the same text as `NotRegular` |
+
+A link would let a task move its pending lines into another file and keep the driver skipping them. A folder at P, or a
+file or a link where a folder of P should be, leaves no pending file to read. At the head the gate fails both, whatever
+the change set holds. This rule applies to every task kind and comes before the table.
 
 The head file is agent written, so a head file that does not parse is no usable output and not an exception. `TryParse`
 returns its problem, and the gate fails with `the pending scenarios file is invalid: ` and that problem.
@@ -435,7 +441,7 @@ flowchart TD
 | Rounds | `FixPolicy.MaxRounds` is 2 for the whole attempt. A failed rung and a request for changes draw from the same two rounds |
 | Size limit | A failed `Size limit` rung gets one fix round that asks for a smaller change. When the change is over the limit again, the task goes to `needs_human` with a suggestion to split it. This happens even with a round left |
 | No verdict | A review run with no valid verdict is a reviewer failure. The task goes to `needs_human` with `review <n> failed (...)` and no fix round is spent |
-| Pending file at the base | An unparseable pending file at the base commit makes `SpecificationGateRung` throw. The stage lets the exception end the attempt in `needs_human` without a fix round |
+| Pending file at the base | An unparseable pending file at the base commit makes `SpecificationGateRung` throw, and a binary one makes `VerifyingStage` throw before the checks run. The stage lets the exception end the attempt in `needs_human` without a fix round |
 | Fix brief | `FixBriefs.For` lists every failed rung, led by the first, or the reasons of the reviewer, see [Task pipeline](task-pipeline.md#fix-policy) |
 | Delivery | The push carries the commit of the head run. The body shows one row for each rung, the review, the fix rounds and the policy gate, see [Run records](run-records.md#pull-request-body). The gate reads the same `Changes`, `Verification` and `Verdict`, see [Trust ladder](trust-ladder.md) |
 
@@ -497,8 +503,8 @@ the header line only. A lock file that could not be read gets the single line
 `Package lock <path>: could not be read, <reason>`, and so does a covered lock file that has no summary.
 
 `ReviewingStage` reads the lock file text with `IWorkspaceGit.ReadFile` at `Attempt.BaseCommit`, under the old path of a
-renamed file, and at the head commit. A file that does not exist there reads as `null`, which the reader treats as a lock
-file with no packages. It passes both texts to `IPackageLockReader.Compare`. The only implementation is
+renamed file, and at the head commit. `Text` gives its content. `Missing` and `NotRegular` give `null`, which the reader
+treats as a lock file with no packages. It passes both texts to `IPackageLockReader.Compare`. The only implementation is
 `NpmPackageLockReader` in `src/Cade.Adapters.Local/PackageLocks/`.
 
 | Rule of `NpmPackageLockReader` | Detail |
@@ -510,8 +516,9 @@ file with no packages. It passes both texts to `IPackageLockReader.Compare`. The
 | Refused text | The text is not JSON, is not an object, has no `lockfileVersion` of 2 or 3 or no `packages` object, has an entry or a `version`, `resolved` or `integrity` of the wrong type, or has a name or a version that is empty or holds a space, a control character or an invalid character |
 
 A refused text is no usable output, so the reader returns `PackageLockSummary.Unreadable` with a one-line reason and throws
-nothing. A binary lock file makes `ReadFile` throw `InvalidInputException`, which `ReviewingStage` catches and turns into
-`Unreadable` with the message on one line. Either case becomes the `could not be read` line and the review goes on. The
+nothing. A binary lock file reads as `Binary`, which `ReviewingStage` turns into `Unreadable` with
+`File '<path>' at commit '<sha>' is binary.` on one line, the base side first. Either case becomes the `could not be read`
+line and the review goes on. The
 lock file text is agent written and reaches the reviewer model only, so the refusals keep a forged name or version
 from adding lines to the summary. A missing commit or a head run
 without a workspace is not a fault of the text and ends the attempt in `needs_human` like any other orchestrator error.

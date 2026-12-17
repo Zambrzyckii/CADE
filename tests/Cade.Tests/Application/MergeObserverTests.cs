@@ -257,7 +257,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
             OutboxPayloadCodec.Deserialize(
                 action.Key, OutboxActionType.AddLabels, (await Scalar("select payload::text from outbox_actions"))!));
         Assert.Equal(IssueTarget.Issue(1), payload.Target);
-        Assert.Equal([AgentLabels.AwaitingOwner], payload.Labels);
+        Assert.Equal([WritableLabel.AwaitingOwner], payload.Labels);
         Assert.Equal(Repository, payload.Repository);
     }
 
@@ -290,7 +290,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
             OutboxPayloadCodec.Deserialize(
                 action.Key, OutboxActionType.RemoveLabels, (await Scalar("select payload::text from outbox_actions"))!));
         Assert.Equal(IssueTarget.Issue(1), payload.Target);
-        Assert.Equal([AgentLabels.AwaitingOwner], payload.Labels);
+        Assert.Equal([WritableLabel.AwaitingOwner], payload.Labels);
     }
 
     [Theory]

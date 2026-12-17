@@ -1,5 +1,4 @@
 using Cade.Adapters.Postgres.Queue;
-using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Policy;
 using Cade.Application.Queue;
@@ -58,7 +57,7 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
 
     private static NewOutboxAction[] Actions() =>
     [
-        new(OutboxActionType.AddLabels, new AddLabelsPayload(Repository, IssueTarget.Issue(3), [AgentLabels.Routine]),
+        new(OutboxActionType.AddLabels, new AddLabelsPayload(Repository, IssueTarget.Issue(3), [WritableLabel.Routine]),
             OutboxPurpose.For("gate")),
         new(OutboxActionType.PostComment, new PostCommentPayload(Repository, IssueTarget.Issue(3), "gate text"),
             OutboxPurpose.For("gate")),

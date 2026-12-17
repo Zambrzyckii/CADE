@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using System.Web;
 using Cade.Adapters.GitHub;
+using Cade.Application.Outbox;
 using Cade.Domain.Errors;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
@@ -36,7 +37,7 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
     {
         _server.Answer("GET", "/user", 200, """{"id":42,"login":"owner"}""");
 
-        var user = await _host.TokenUserAsync(Secrets, TestContext.Current.CancellationToken);
+        var user = await _host.IdentityAsync(Secrets, TestContext.Current.CancellationToken);
 
         Assert.Equal(Owner, user);
         var request = Assert.Single(_server.Requests);
@@ -224,7 +225,7 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
         await _host.AddLabelsAsync(
             Repository,
             new IssueNumber(5),
-            ["agent:routine", "agent:awaiting-owner"],
+            [WritableLabel.Routine, WritableLabel.AwaitingOwner],
             Secrets,
             TestContext.Current.CancellationToken);
 
@@ -239,8 +240,8 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
     {
         _server.Answer("DELETE", "/repos/test/sample/issues/5/labels/agent:awaiting-owner", 404, """{"message":"Label does not exist"}""");
 
-        await _host.RemoveLabelAsync(
-            Repository, new IssueNumber(5), "agent:awaiting-owner", Secrets, TestContext.Current.CancellationToken);
+        await _host.RemoveLabelsAsync(
+            Repository, new IssueNumber(5), [WritableLabel.AwaitingOwner], Secrets, TestContext.Current.CancellationToken);
 
         var request = Assert.Single(_server.Requests);
         Assert.Equal("DELETE", request.Method);
@@ -256,10 +257,10 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
             200,
             """[{"number":9,"state":"open","html_url":"https://example.invalid/pull/9"}]""");
 
-        var number = await _host.FindOpenPullRequestNumberAsync(
-            Repository, AgentBranch.Parse("agent/t1"), Secrets, TestContext.Current.CancellationToken);
+        var found = await _host.FindOpenPullRequestAsync(
+            Repository, AgentBranch.Parse("agent/t1"), baseBranch: null, Secrets, TestContext.Current.CancellationToken);
 
-        Assert.Equal(9, number);
+        Assert.Equal(9, found?.Ref.Number);
         var query = QueryOf(Assert.Single(_server.Requests));
         Assert.Equal("test:agent/t1", query["head"]);
         Assert.Equal("open", query["state"]);

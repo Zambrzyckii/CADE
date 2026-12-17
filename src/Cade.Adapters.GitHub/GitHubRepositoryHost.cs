@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using Cade.Application.Delivery;
+using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
@@ -14,7 +15,7 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
 {
     private const int PageSize = 100;
 
-    private readonly ConcurrentDictionary<string, long> _tokenUserIds = new();
+    private readonly ConcurrentDictionary<string, HostUser> _identities = new();
 
     public RemoteUrl CloneUrl(RepositoryId repository) =>
         RemoteUrl.Parse(string.Format(CultureInfo.InvariantCulture, options.Value.CloneUrlTemplate, repository.ToString()));
@@ -22,19 +23,14 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
     public RemoteTarget PushTarget(RepositoryId repository, SecretSet secrets) =>
         new(CloneUrl(repository), new RemoteCredentials(repository.Owner, secrets.Get(GitHubSecretKeys.Token)));
 
-    public async Task<ExistingPullRequest?> FindOpenPullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
+    public async Task<ExistingPullRequest?> FindOpenPullRequestAsync(
+        RepositoryId repository, AgentBranch head, BranchName? baseBranch, SecretSet secrets, CancellationToken ct)
     {
-        var existing = await OpenPullRequestsAsync(draft.Repository, draft.Head, draft.Base, secrets, ct);
+        var existing = await OpenPullRequestsAsync(repository, head, baseBranch, secrets, ct);
         return existing.Count > 0
-            ? new ExistingPullRequest(new PullRequestRef(existing[0].Number, new Uri(existing[0].HtmlUrl)), existing[0].Body ?? "")
+            ? new ExistingPullRequest(
+                new PullRequestRef(existing[0].Number, new Uri(existing[0].HtmlUrl)), existing[0].Body ?? "")
             : null;
-    }
-
-    public async Task<int?> FindOpenPullRequestNumberAsync(
-        RepositoryId repository, AgentBranch head, SecretSet secrets, CancellationToken ct)
-    {
-        var existing = await OpenPullRequestsAsync(repository, head, null, secrets, ct);
-        return existing.Count > 0 ? existing[0].Number : null;
     }
 
     public async Task<PullRequestRef> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
@@ -81,10 +77,18 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
             : new PullRequestSnapshot(PullRequestState.Open, head, null) { Labels = labels };
     }
 
-    public async Task<HostUser> TokenUserAsync(SecretSet secrets, CancellationToken ct)
+    public async Task<HostUser> IdentityAsync(SecretSet secrets, CancellationToken ct)
     {
+        var token = secrets.Get(GitHubSecretKeys.Token).Value;
+        if (_identities.TryGetValue(token, out var identity))
+        {
+            return identity;
+        }
+
         var user = await GitHubCalls.Guard(() => ClientFor(secrets).User.Current().WaitAsync(ct), "the user of the token", ct);
-        return new HostUser(user.Id, user.Login);
+        identity = new HostUser(user.Id, user.Login);
+        _identities[token] = identity;
+        return identity;
     }
 
     public async Task<IReadOnlyList<IssueSnapshot>> ListOpenIssuesAsync(
@@ -163,50 +167,42 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
     }
 
     public async Task AddLabelsAsync(
-        RepositoryId repository, IssueNumber number, IReadOnlyList<string> labels, SecretSet secrets, CancellationToken ct)
+        RepositoryId repository, IssueNumber number, IReadOnlyList<WritableLabel> labels, SecretSet secrets, CancellationToken ct)
     {
         await GitHubCalls.Guard(
             () => ClientFor(secrets).Issue.Labels
-                .AddToIssue(repository.Owner, repository.Name, number.Value, labels.ToArray())
+                .AddToIssue(repository.Owner, repository.Name, number.Value, labels.Select(label => label.Value).ToArray())
                 .WaitAsync(ct),
             Subject(repository, number.Value),
             ct);
     }
 
     // Only a 404 counts as removed. A 410 is a refusal like any other, so the lookup overload of the guard does not fit.
-    public async Task RemoveLabelAsync(
-        RepositoryId repository, IssueNumber number, string label, SecretSet secrets, CancellationToken ct)
+    public async Task RemoveLabelsAsync(
+        RepositoryId repository, IssueNumber number, IReadOnlyList<WritableLabel> labels, SecretSet secrets, CancellationToken ct)
     {
-        await GitHubCalls.Guard(
-            async () =>
-            {
-                try
-                {
-                    return await ClientFor(secrets).Issue.Labels
-                        .RemoveFromIssue(repository.Owner, repository.Name, number.Value, label)
-                        .WaitAsync(ct);
-                }
-                catch (NotFoundException)
-                {
-                    return [];
-                }
-            },
-            Subject(repository, number.Value),
-            ct);
-    }
-
-    private async Task<long> TokenUserIdAsync(SecretSet secrets, CancellationToken ct)
-    {
-        var token = secrets.Get(GitHubSecretKeys.Token).Value;
-        if (_tokenUserIds.TryGetValue(token, out var id))
+        foreach (var label in labels)
         {
-            return id;
+            await GitHubCalls.Guard(
+                async () =>
+                {
+                    try
+                    {
+                        return await ClientFor(secrets).Issue.Labels
+                            .RemoveFromIssue(repository.Owner, repository.Name, number.Value, label.Value)
+                            .WaitAsync(ct);
+                    }
+                    catch (NotFoundException)
+                    {
+                        return [];
+                    }
+                },
+                Subject(repository, number.Value),
+                ct);
         }
-
-        id = (await TokenUserAsync(secrets, ct)).Id;
-        _tokenUserIds[token] = id;
-        return id;
     }
+
+    private async Task<long> TokenUserIdAsync(SecretSet secrets, CancellationToken ct) => (await IdentityAsync(secrets, ct)).Id;
 
     private static IssueSnapshot ToSnapshot(Issue issue) =>
         new(

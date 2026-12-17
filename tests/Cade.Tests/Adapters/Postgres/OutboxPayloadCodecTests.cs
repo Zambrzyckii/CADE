@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Cade.Adapters.Postgres.Outbox;
-using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
@@ -106,7 +105,7 @@ public sealed class OutboxPayloadCodecTests
     public void Remove_labels_payload_round_trips()
     {
         var payload = new RemoveLabelsPayload(
-            Repository, IssueTarget.Issue(12), [AgentLabels.NeedsSpec, AgentLabels.AwaitingOwner]);
+            Repository, IssueTarget.Issue(12), [WritableLabel.NeedsSpec, WritableLabel.AwaitingOwner]);
 
         var json = OutboxPayloadCodec.Serialize(payload);
 
@@ -168,7 +167,9 @@ public sealed class OutboxPayloadCodecTests
         Assert.Equal("outbox_actions", error.Table);
         Assert.Equal(Key, error.Key);
         Assert.Equal(
-            "The outbox_actions row key-1 cannot be read, its payload label 'agent' is not one CADE writes.", error.Message);
+            "The outbox_actions row key-1 cannot be read, its payload is invalid: "
+            + "Label 'agent' is invalid, it is not one CADE writes.",
+            error.Message);
     }
 
     [Fact]

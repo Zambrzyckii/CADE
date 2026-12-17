@@ -1,5 +1,4 @@
 using Cade.Adapters.Postgres.Queue;
-using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
@@ -307,7 +306,7 @@ public sealed class MergeStateTests : IAsyncLifetime
 
     private static NewOutboxAction Finished(int pullRequest) => new(
         OutboxActionType.RemoveLabels,
-        new RemoveLabelsPayload(Repository, IssueTarget.Issue(pullRequest), [AgentLabels.AwaitingOwner]),
+        new RemoveLabelsPayload(Repository, IssueTarget.Issue(pullRequest), [WritableLabel.AwaitingOwner]),
         OutboxPurpose.For("finished"));
 
     [Fact]

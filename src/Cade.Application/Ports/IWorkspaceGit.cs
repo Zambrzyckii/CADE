@@ -31,7 +31,6 @@ public interface IWorkspaceGit
     // Both commits must be in the git directory.
     ChangeSet Compare(Workspace workspace, CommitId from, CommitId to);
 
-    // The UTF-8 text of path at commit, or null when the commit has no such file or the entry is not a regular file.
-    // InvalidInputException for a binary blob. The commit must be in the git directory.
-    string? ReadFile(Workspace workspace, CommitId commit, string path);
+    // What sits at path in commit, as one case of FileAtCommit. The commit must be in the git directory.
+    FileAtCommit ReadFile(Workspace workspace, CommitId commit, string path);
 }

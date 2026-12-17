@@ -1,4 +1,5 @@
 using System.Globalization;
+using Cade.Application.Ports;
 using Cade.Application.Verification.Changes;
 using Cade.Domain.Tasks;
 
@@ -18,14 +19,14 @@ public sealed class SpecificationGateRung : ILadderRung
             return new RungResult(Name, RungStatus.Skipped, "not configured for this project", null, []);
         }
 
-        var atBase = PendingScenarios.Parse(evidence.PendingAtBase, rules.PendingFile);
+        var atBase = PendingScenarios.Parse(TextAtBase(evidence.PendingAtBase), rules.PendingFile);
         var files = evidence.Changes.Files;
-        if (evidence.PendingAtHead is null && ReplacesPendingFile(rules, files))
+        if (evidence.PendingAtHead is FileAtCommit.NotRegular or FileAtCommit.Binary)
         {
             return Fail($"the pending scenarios file is invalid: {rules.PendingFile} is not a regular file at the head commit");
         }
 
-        if (!PendingScenarios.TryParse(evidence.PendingAtHead, rules.PendingFile, out var head, out var problem))
+        if (!PendingScenarios.TryParse(TextAtHead(evidence.PendingAtHead), rules.PendingFile, out var head, out var problem))
         {
             return Fail("the pending scenarios file is invalid: " + problem);
         }
@@ -40,11 +41,27 @@ public sealed class SpecificationGateRung : ILadderRung
         };
     }
 
-    // ReadFile gives null for a link as well as for a missing file. A change that is not a deletion and sits at the pending
-    // file or at one of its folders is a file or a link where the pending file should be, so the head is not simply empty.
-    private static bool ReplacesPendingFile(SpecificationRules rules, IReadOnlyList<FileChange> files) =>
-        files.Any(file => file.Kind != ChangeKind.Deleted
-            && (file.Path == rules.PendingFile || rules.PendingFile.StartsWith(file.Path + "/", StringComparison.Ordinal)));
+    // A missing file and one that is not regular have no lines. The verifying stage throws for a binary file at the base
+    // before the gate runs.
+    private static string? TextAtBase(FileAtCommit? file) => file switch
+    {
+        FileAtCommit.Text text => text.Content,
+        FileAtCommit.Missing or FileAtCommit.NotRegular => null,
+        FileAtCommit.Binary => throw new InvalidOperationException("A binary pending file at the base commit reached the gate."),
+        null => throw new InvalidOperationException("The evidence holds no read of the pending file at the base commit."),
+        _ => throw new InvalidOperationException($"Unknown file at commit {file.GetType().Name}."),
+    };
+
+    // A file that is not regular or is binary at the head fails the gate before its text is read.
+    private static string? TextAtHead(FileAtCommit? file) => file switch
+    {
+        FileAtCommit.Text text => text.Content,
+        FileAtCommit.Missing => null,
+        FileAtCommit.NotRegular or FileAtCommit.Binary => throw new InvalidOperationException(
+            "A pending file at the head commit that is not regular text got past the check that fails the gate."),
+        null => throw new InvalidOperationException("The evidence holds no read of the pending file at the head commit."),
+        _ => throw new InvalidOperationException($"Unknown file at commit {file.GetType().Name}."),
+    };
 
     private RungResult Spec(
         TaskSpec task, SpecificationRules rules, IReadOnlyList<FileChange> files, IReadOnlyList<PendingScenario> atBase,

@@ -100,20 +100,34 @@ public sealed class ReviewingStage(
         var workspace = head.Workspace ?? throw new InvalidOperationException("The head run left no workspace to read the lock files from.");
         foreach (var file in files)
         {
-            try
+            var beforePath = file.Rename?.OldPath ?? file.Path;
+            var before = git.ReadFile(workspace, attempt.BaseCommit, beforePath);
+            if (before is FileAtCommit.Binary)
             {
-                var before = git.ReadFile(workspace, attempt.BaseCommit, file.Rename?.OldPath ?? file.Path);
-                var after = git.ReadFile(workspace, commit, file.Path);
-                summaries[file.Path] = locks.Compare(before, after);
+                summaries[file.Path] = BinaryLock(beforePath, attempt.BaseCommit);
+                continue;
             }
-            catch (InvalidInputException error)
-            {
-                summaries[file.Path] = new PackageLockSummary.Unreadable(OneLine(error.Message));
-            }
+
+            var after = git.ReadFile(workspace, commit, file.Path);
+            summaries[file.Path] = after is FileAtCommit.Binary
+                ? BinaryLock(file.Path, commit)
+                : locks.Compare(LockText(before), LockText(after));
         }
 
         return summaries;
     }
+
+    private static PackageLockSummary.Unreadable BinaryLock(string path, CommitId commit) =>
+        new(OneLine($"File '{path}' at commit '{commit.Value}' is binary."));
+
+    // Binary is matched before the text is read. A missing file and one that is not regular have no text.
+    private static string? LockText(FileAtCommit file) => file switch
+    {
+        FileAtCommit.Text text => text.Content,
+        FileAtCommit.Missing or FileAtCommit.NotRegular => null,
+        FileAtCommit.Binary => throw new InvalidOperationException("A binary lock file got past the binary check."),
+        _ => throw new InvalidOperationException($"Unknown file at commit {file.GetType().Name}."),
+    };
 
     private static string OneLine(string message) => new([.. message.Select(character => char.IsControl(character) ? ' ' : character)]);
 

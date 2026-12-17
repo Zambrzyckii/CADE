@@ -337,12 +337,22 @@ two trees with `SimilarityOptions.Renames` passed explicitly, so rename detectio
    A binary file has `IsBinary` set, empty lists and a patch without hunks.
 4. `ChangeSet.Files` is in ordinal path order.
 
-`CommitComparer.ReadFile` looks up the commit and reads the entry at `path`. It returns `null` when there is no entry or
-the entry is not a regular file, which means its mode is neither `NonExecutableFile` nor `ExecutableFile`. A folder, a
-symbolic link and a submodule therefore read as `null`. A symbolic link is stored as a blob that holds its target path, so
-reading it would return the path of the target as if it were the content of the file. It throws
-`InvalidInputException` when the blob is binary, because a binary file is bad input from the agent and not a fault of the
-git directory. Otherwise it returns the content decoded as UTF-8.
+`CommitComparer.ReadFile` looks up the commit, reads the entry at `path` and returns one case of `FileAtCommit` in
+`src/Cade.Application/Ports/FileAtCommit.cs`. A regular file is an entry whose mode is `NonExecutableFile` or
+`ExecutableFile`.
+
+| Case | When |
+|---|---|
+| `Text(Content)` | a regular file that git does not count as binary. `Content` is the blob decoded as UTF-8 |
+| `Binary` | a regular file whose blob git counts as binary |
+| `NotRegular` | a folder, a symbolic link or a submodule sits at `path`, or a file, a link or a submodule sits where one of its folders should be |
+| `Missing` | nothing sits at `path`, and every folder on the way is a folder or absent |
+
+A symbolic link is stored as a blob that holds its target path, so reading it would return the path of the target as if
+it were the content of the file. LibGit2Sharp's `Tree[path]` answers `null` both when nothing sits at the path and when
+something other than a folder sits where one of its folders should be. On `null`, `ReadFile` therefore walks the folders
+of the path from the root. An absent folder gives `Missing`, and an entry that is not a folder gives `NotRegular`.
+`ReadFile` throws for none of these cases, so the caller decides what a file that is not text means.
 
 ### Push
 
@@ -401,7 +411,7 @@ the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/
 |---|---|
 | `CloneUrl(repository)` | formats `GitHubOptions.CloneUrlTemplate` with `CultureInfo.InvariantCulture`, where `{0}` is `<owner>/<name>`, and returns a `RemoteUrl`. `CreateWorkspaceStep` puts it in the `WorkspaceRequest`, so the mirror fetches from it |
 | `PushTarget(repository, secrets)` | returns a `RemoteTarget` with the clone URL and a `RemoteCredentials`. The user name is the repository owner and the password is `secrets.Get(GitHubSecretKeys.Token)` |
-| `FindOpenPullRequestAsync(draft, secrets, ct)` | returns the open pull request with the head and the base of the draft as an `ExistingPullRequest`, or `null` |
+| `FindOpenPullRequestAsync(repository, head, baseBranch, secrets, ct)` | returns the open pull request from the head, into `baseBranch` when one is given, as an `ExistingPullRequest`, or `null`. `PullRequestPublisher` passes the head and the base of the draft, and `IssueTargetResolver` passes no base |
 | `CreatePullRequestAsync(draft, secrets, ct)` | creates the pull request and returns its `PullRequestRef` |
 | `UpdatePullRequestBodyAsync(repository, number, body, secrets, ct)` | replaces the body of the pull request |
 | `PullRequestSnapshotAsync(repository, number, secrets, ct)` | reads the pull request by its number and returns a `PullRequestSnapshot`, see below |
@@ -470,10 +480,9 @@ Each pull request call builds a new Octokit `GitHubClient` with the `cade` produ
 `GitHubCalls.Guard`, see [Failures of GitHub](#failures-of-github).
 
 1. `FindOpenPullRequestAsync` lists open pull requests with `PullRequest.GetAllForRepository(owner, name, request)`.
-   The request filters on state `Open`, on the head `<owner>:<head>` and on the base branch. It returns the number, the
-   `HtmlUrl` and the body of the first one, with a missing body as an empty text, or `null` when the list is empty.
-   `FindOpenPullRequestNumberAsync` builds its request in the same private method, without the base branch, see
-   [Issues, comments and labels](#issues-comments-and-labels).
+   The request filters on state `Open`, on the head `<owner>:<head>` and, when `baseBranch` is given, on the base branch.
+   It returns the number, the `HtmlUrl` and the body of the first one, with a missing body as an empty text, or `null`
+   when the list is empty.
 2. `CreatePullRequestAsync` calls `PullRequest.Create(owner, name, new NewPullRequest(title, head, base) { Body = body })`
    and returns the number and the `HtmlUrl` of the new pull request.
 3. `UpdatePullRequestBodyAsync` calls `PullRequest.Update(owner, name, number, new PullRequestUpdate { Body = body })`.
@@ -514,7 +523,7 @@ fails the action at once, and the task ends in `needs_human` with the pull reque
 
 ### Issues, comments and labels
 
-Nine more members of `IRepositoryHost` read and write issues. The records are in `src/Cade.Domain/Issues/`.
+Eight more members of `IRepositoryHost` read and write issues. The records are in `src/Cade.Domain/Issues/`.
 `HostUser` is the numeric user id and the login. `IssueSnapshot` is the number, the title, the body, the `IssueState`
 (`Open` or `Closed`), the author, the label names and `IsPullRequest`. `IssueCommentSnapshot` is the comment id, the author,
 the body and the creation time. A missing body is an empty text. No Octokit type crosses the port.
@@ -524,17 +533,16 @@ Each member builds its client as the pull request members do. Every list reads e
 
 | Member | Octokit call | What it returns |
 |---|---|---|
-| `TokenUserAsync(secrets, ct)` | `User.Current()` | the `HostUser` that the token acts as |
+| `IdentityAsync(secrets, ct)` | `User.Current()` | the `HostUser` that the token acts as. The adapter reads it once per token, or again when two first reads run at the same time, and keeps it for the lifetime of the adapter |
 | `ListOpenIssuesAsync(repository, label, creator, secrets, ct)` | `Issue.GetAllForRepository(owner, name, request, options)` with state `Open`, the label, `Creator` set to the login of `creator`, sorted by creation time ascending | the issues, with `IsPullRequest` true for an item that holds a `pull_request` object, because the issues API also returns pull requests |
 | `FindIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)` | the issue, or `null` when GitHub answers 404 or 410 |
 | `ListCommentsAsync(repository, number, since, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, request, options)` with `Since` set | the comments ordered by creation time. `Since` filters on the update time, so an edited old comment comes back and the caller reads the creation time |
-| `FindCommentAsync(repository, number, marker, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, options)` | the id of the first comment of the token's own user whose body contains the marker, or `null`. The user id comes from `User.Current()` once per token, or again when two first lookups run at the same time, and is kept for the lifetime of the adapter, so a comment of another user with the marker never counts |
+| `FindCommentAsync(repository, number, marker, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, options)` | the id of the first comment of the token's own user whose body contains the marker, or `null`. The user id is the `Id` of `IdentityAsync`, so a comment of another user with the marker never counts |
 | `CreateCommentAsync(repository, number, body, secrets, ct)` | `Issue.Comment.Create(owner, name, number, body)` | the id of the new comment |
-| `AddLabelsAsync(repository, number, labels, secrets, ct)` | `Issue.Labels.AddToIssue(owner, name, number, labels)` | nothing. All names go in one request |
-| `RemoveLabelAsync(repository, number, label, secrets, ct)` | `Issue.Labels.RemoveFromIssue(owner, name, number, label)` | nothing |
-| `FindOpenPullRequestNumberAsync(repository, head, secrets, ct)` | `PullRequest.GetAllForRepository(owner, name, request)` with state `Open` and the head `<owner>:<head>` | the number of the first pull request, or `null` |
+| `AddLabelsAsync(repository, number, labels, secrets, ct)` | `Issue.Labels.AddToIssue(owner, name, number, names)` with the `Value` of each `WritableLabel` | nothing. All names go in one request |
+| `RemoveLabelsAsync(repository, number, labels, secrets, ct)` | `Issue.Labels.RemoveFromIssue(owner, name, number, name)` once for each `WritableLabel`, in order | nothing |
 
-A 404 is mapped in two places only, and `FindIssueAsync` also maps a 410, which GitHub answers for a deleted issue and for which Octokit has no exception type of its own. `FindIssueAsync` returns `null` for both, and `RemoveLabelAsync` treats a 404 as success,
+A 404 is mapped in two places only, and `FindIssueAsync` also maps a 410, which GitHub answers for a deleted issue and for which Octokit has no exception type of its own. `FindIssueAsync` returns `null` for both, and `RemoveLabelsAsync` treats a 404 as success,
 because a label that is not on the issue is already removed. Every other failure becomes a CADE exception, see
 [Failures of GitHub](#failures-of-github).
 
@@ -548,7 +556,7 @@ neither.
 `GitHubCalls.Guard` in `src/Cade.Adapters.GitHub/GitHubCalls.cs` runs every Octokit call of `GitHubRepositoryHost`, so no
 Octokit type crosses the port. It turns a failure into one category of the [error model](conventions.md#the-error-model)
 and keeps the Octokit exception as the inner exception. The subject of the message is `<owner>/<name>#<number>` for a call
-about one issue or pull request, `<owner>/<name>` for a list or a create, and `the user of the token` for `TokenUserAsync`.
+about one issue or pull request, `<owner>/<name>` for a list or a create, and `the user of the token` for `IdentityAsync`.
 
 | Failure | Category | Message |
 |---|---|---|
@@ -561,7 +569,7 @@ about one issue or pull request, `<owner>/<name>` for a list or a create, and `t
 | Any other `ApiException` | `StateChangedException` | `GitHub refused the call for <subject> with <status>: <message of GitHub>` |
 
 A cancel of the caller passes unchanged. `FindIssueAsync` passes `missing: null` to the lookup form of the guard, which
-returns that value for a 404 or a 410. `RemoveLabelAsync` catches the 404 inside the guarded call, so a 410 there stays a
+returns that value for a 404 or a 410. `RemoveLabelsAsync` catches the 404 inside each guarded call, so a 410 there stays a
 `StateChangedException`. The task pipeline requeues a `TransientException` and sends the other two categories to
 `needs_human`, and the outbox dispatcher retries a `TransientException` and fails the other two at once, see
 [Outbox](outbox.md#retries-and-failure). The merge observer and the intake log the message of the guard.
@@ -631,7 +639,7 @@ and pushes the branch again in its `PushMode`.
 | The agent branch and the base branch share no history | `MergeBase` throws `StateChangedException` and the attempt ends in `needs_human` with its message |
 | GitHub limits the rate, answers 5xx, cannot be reached or times out | the call throws `TransientException`, see [Failures of GitHub](#failures-of-github) |
 | GitHub refuses the token with 401 or 403 | the call throws `UnavailableException` |
-| GitHub answers 404, 410 or any 4xx other than 401, 403 and 429 to a command | the call throws `StateChangedException` whose message names the subject of the call, which is `<owner>/<name>#<number>` for one issue or pull request, `<owner>/<name>` for a list or a create and `the user of the token` for `TokenUserAsync` |
+| GitHub answers 404, 410 or any 4xx other than 401, 403 and 429 to a command | the call throws `StateChangedException` whose message names the subject of the call, which is `<owner>/<name>#<number>` for one issue or pull request, `<owner>/<name>` for a list or a create and `the user of the token` for `IdentityAsync` |
 | An open pull request with the head and the base already exists | `PullRequestPublisher` leaves it open and replaces its body when the body differs. No second pull request is created |
 | The pull request of a continuation was closed after the gate read `merge_state` | `PullRequestPublisher.UpdateAsync` finds no open pull request, throws `StateChangedException` and creates nothing |
 | A branch is not `agent/` followed by a task id | `AgentBranch.Parse` throws `InvalidInputException`, so no such `Workspace` exists to push. The refspec of the push cannot carry a second ref |
@@ -685,8 +693,12 @@ the "everything else" category of [Testing](testing.md).
 | `Each_file_carries_its_own_patch` | the patch of one file holds its own added line and no line of another file |
 | `Agent_config_does_not_change_the_comparison` | `diff.renames` set to false in the agent's `.git/config` still gives a rename |
 | `Compare_throws_when_a_commit_is_missing` | a missing `from` or `to` commit throws `InvalidOperationException` |
-| `Read_file_returns_text_or_null` | a file gives its text, a missing path and a folder give `null`, and a binary file throws `InvalidInputException` and a missing commit throws `InvalidOperationException` |
-| `Read_file_returns_null_for_a_symbolic_link` | a symbolic link committed under the name of a file gives `null`, and a regular file next to it still gives its text |
+| `Read_file_gives_each_case_and_throws_for_a_missing_commit` | a file gives `Text` with its content, a missing path gives `Missing`, a folder gives `NotRegular`, a binary file gives `Binary`, and a missing commit throws `InvalidOperationException` |
+| `Read_file_gives_not_regular_for_a_changed_symbolic_link` | a symbolic link committed under the name of a file is in the change set and gives `NotRegular`, and a regular file next to it still gives its text |
+| `Read_file_text` | a file in a folder gives `Text` with its UTF-8 content |
+| `Read_file_missing` | a path with no entry, one under an existing folder, one under an absent folder and a file read at a commit before it was added give `Missing` |
+| `Read_file_not_regular` | a folder, a symbolic link and a submodule at the path, and a file, a link to a file or a link to a folder where a folder of the path should be, give `NotRegular` |
+| `Read_file_binary` | a file with a NUL byte gives `Binary` |
 | `Push_sends_the_expected_commit` | the remote branch equals the commit |
 | `Push_refuses_a_branch_that_is_not_at_the_expected_commit` | a push of another commit throws `StateChangedException` and the remote stays empty |
 | `Push_twice_from_the_same_git_directory_succeeds` | a second push of the same commit leaves the remote branch at that commit |
@@ -749,8 +761,8 @@ the "everything else" category of [Testing](testing.md).
 | `Other_git_failure_passes_unchanged` | any other `LibGit2SharpException` is rethrown as it is |
 
 `tests/Cade.Tests/Adapters/GitHub/GitHubRepositoryHostTests.cs` needs no network. The three cases of the pull request state
-answer from a `StubGitHubServer` on the loopback address, whose `BaseAddress` the test gives to `GitHubOptions.ApiBaseUrl`,
-see [Testing](testing.md#support-classes).
+and the identity case answer from a `StubGitHubServer` on the loopback address, whose `BaseAddress` the test gives to
+`GitHubOptions.ApiBaseUrl`, see [Testing](testing.md#support-classes).
 
 | Test | What it proves |
 |---|---|
@@ -760,8 +772,9 @@ see [Testing](testing.md#support-classes).
 | `Merged_pull_request_reads_as_merged` | a closed and merged pull request gives `Merged`, its head and its merge time |
 | `Pull_request_closed_without_merge_reads_as_closed` | a closed pull request that was not merged gives `Closed` and its close time |
 | `Open_pull_request_reads_as_open_with_no_change_time` | an open pull request gives `Open` and no time |
+| `Identity_is_read_once_per_token` | two `IdentityAsync` calls and a `FindCommentAsync` with one token and an `IdentityAsync` with another token send two requests to `GET /user` |
 
-`tests/Cade.Tests/Adapters/GitHub/GitHubIssueApiTests.cs` runs the nine issue members and the labels of a pull request state against a `StubGitHubServer` with the
+`tests/Cade.Tests/Adapters/GitHub/GitHubIssueApiTests.cs` runs the eight issue members, `FindOpenPullRequestAsync` without a base and the labels of a pull request state against a `StubGitHubServer` with the
 fake token `test-github-token` and the repository `test/sample`.
 
 | Test | What it proves |
@@ -795,8 +808,9 @@ fake token `test-github-token` and the repository `test/sample`.
 | `Lookup_translates_every_other_failure` | a 502 on a lookup still gives `TransientException` |
 | `Cancellation_of_the_caller_passes_unchanged` | a `TaskCanceledException` while the token is cancelled is rethrown as it is |
 
-The calls that create and update a pull request and the one that finds it with a base branch have no automated test of their own. The choice among them is tested in
-`tests/Cade.Tests/Application/PullRequestPublisherTests.cs` against `FakeRepositoryHost`.
+The calls that create and update a pull request have no automated test of their own. The choice among them is tested in
+`tests/Cade.Tests/Application/PullRequestPublisherTests.cs` against `FakeRepositoryHost`, and
+`One_finder_serves_publisher_and_resolver` runs the finder of `GitHubRepositoryHost` against a `StubGitHubServer`.
 
 | Test | What it proves |
 |---|---|
@@ -805,5 +819,6 @@ The calls that create and update a pull request and the one that finds it with a
 | `Same_body_is_not_updated_again` | a second publish with the same body updates nothing |
 | `Update_only_without_an_open_pull_request_is_refused_and_creates_nothing` | `UpdateAsync` with no open pull request throws `StateChangedException` that names the number and creates nothing |
 | `Update_only_with_an_open_pull_request_updates_the_body` | an update-only publish of an open pull request replaces the body |
+| `One_finder_serves_publisher_and_resolver` | the publisher and `IssueTargetResolver` find pull request 9 through the one `FindOpenPullRequestAsync`, the publisher's query holds the head and `base=main`, and the resolver's holds the head and no base |
 
 `PushBranchHandlerTests` in `tests/Cade.Tests/Application/` pushes through the real local adapter, see [Outbox](outbox.md#tests).

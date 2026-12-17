@@ -26,7 +26,7 @@ sequenceDiagram
     participant O as IOutboxStore
     participant R as IRunEvidenceStore
     S->>P: PollOnceAsync, every PollSeconds
-    P->>G: the token's user, once per process
+    P->>G: the token's user, which the host reads once per token
     loop each configured repository
         P->>G: list open issues with the label agent by the owner
         P->>Q: IssueTasksAsync
@@ -62,9 +62,10 @@ sequenceDiagram
     end
 ```
 
-One pass reads the secrets once. It then reads the user of the token once per process, and logs
-`Intake acts for <login> (<id>)` the first time. A failed read is not kept, so the next pass tries again, and it fails the
-whole pass. Then it handles the repositories of `Cade:Intake:Repositories` in the order of the configuration. The pass
+One pass reads the secrets once. It then asks `IRepositoryHost.IdentityAsync` for the user of the token, which the host
+reads from GitHub once per token and keeps. The poller logs `Intake acts for <login> (<id>)` on the first pass and again
+only when the user differs from the one it logged last. A failed read is not kept, so the next pass tries again, and it
+fails the whole pass. Then it handles the repositories of `Cade:Intake:Repositories` in the order of the configuration. The pass
 returns an `IntakeReport` with four counts, summed over the repositories that finished.
 
 | Count | Meaning |
@@ -97,7 +98,7 @@ That issue counts in `Issues` and in no other count. The report, the repair and 
 
 ### Who counts as the owner
 
-The owner is the user of CADE's own token, read with `IRepositoryHost.TokenUserAsync` once per worker process. The
+The owner is the user of CADE's own token, read with `IRepositoryHost.IdentityAsync` at each pass. The
 poller compares the author of an issue with that user by the numeric user id, never by the login. The list request also
 filters on the login of the owner, and the poller checks the id again for every issue, because the filter is the host's
 and the check is CADE's.
@@ -114,7 +115,8 @@ row and no outbox action.
 | An issue by another author, even one whose login equals the owner's login | The id differs |
 | A pull request that carries the label `agent` | The issues API returns pull requests too, and `IssueSnapshot.IsPullRequest` marks them |
 
-CADE never adds or removes the label `agent` itself. The label handlers and the payload codec refuse it, see
+CADE never adds or removes the label `agent` itself. A label payload holds `WritableLabel` values, whose `Parse` refuses
+`agent`, so no code builds such a payload and the payload codec refuses a stored one, see
 [Outbox](outbox.md#labels-cade-writes).
 
 ### Router
@@ -539,7 +541,6 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `Issue_without_the_label_keeps_its_task` | an open issue without the label changes nothing |
 | `Reopened_issue_of_a_closed_task_gives_no_new_task` | the closed task stays the only task |
 | `Failing_repository_does_not_stop_the_others` | a repository whose list throws is skipped and the next one is ingested |
-| `Owner_is_read_once_per_process` | two passes call `TokenUserAsync` once |
 | `Needs_human_task_gets_one_failure_report_per_attempt` | two passes write one comment with the key of the attempt and the epoch, and a second failure at attempt 2 writes a second one |
 | `Failure_report_follows_a_closed_dependency` | a task in `needs_human` at attempt 0 with no run gets its report with the reason |
 | `Failure_report_carries_the_evidence_of_the_attempt` | a failed rung and the run id of the attempt appear in the comment |

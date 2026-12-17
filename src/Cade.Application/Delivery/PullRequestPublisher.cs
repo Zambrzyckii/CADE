@@ -9,7 +9,7 @@ public sealed class PullRequestPublisher(IRepositoryHost host)
 {
     public async Task<PullRequestRef> OpenAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
     {
-        var existing = await host.FindOpenPullRequestAsync(draft, secrets, ct);
+        var existing = await host.FindOpenPullRequestAsync(draft.Repository, draft.Head, draft.Base, secrets, ct);
         if (existing is null)
         {
             return await host.CreatePullRequestAsync(draft, secrets, ct);
@@ -22,7 +22,7 @@ public sealed class PullRequestPublisher(IRepositoryHost host)
     // decision behind it.
     public async Task<PullRequestRef> UpdateAsync(PullRequestDraft draft, int number, SecretSet secrets, CancellationToken ct)
     {
-        var existing = await host.FindOpenPullRequestAsync(draft, secrets, ct)
+        var existing = await host.FindOpenPullRequestAsync(draft.Repository, draft.Head, draft.Base, secrets, ct)
             ?? throw new StateChangedException($"pull request #{number} is no longer open, CADE did not open a new one");
         return await RefreshBodyAsync(draft, existing, secrets, ct);
     }

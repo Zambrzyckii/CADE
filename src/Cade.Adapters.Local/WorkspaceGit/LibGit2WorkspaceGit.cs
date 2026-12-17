@@ -58,7 +58,7 @@ internal sealed class LibGit2WorkspaceGit(StorageLayout layout) : IWorkspaceGit
             return CommitComparer.Compare(owned, from, to);
         });
 
-    public string? ReadFile(Workspace workspace, CommitId commit, string path) =>
+    public FileAtCommit ReadFile(Workspace workspace, CommitId commit, string path) =>
         GitCall.Run(() =>
         {
             using var owned = OwnedGitDirectory.OpenBare(layout, workspace);

@@ -29,7 +29,7 @@ public sealed class IssuePoller(
     internal static readonly OutboxPurpose ReadyPurpose = OutboxPurpose.For("ready");
     internal static readonly OutboxPurpose ClearNeedsSpecPurpose = OutboxPurpose.For("clear-needs-spec");
 
-    private HostUser? _owner;
+    private HostUser? _loggedOwner;
 
     // One pass over every configured repository, in configuration order. A repository that fails is logged with its
     // redacted message and the pass goes on, so the report sums the repositories that finished.
@@ -63,16 +63,17 @@ public sealed class IssuePoller(
         return total;
     }
 
+    // The host caches the identity per token. The log names it on the first pass and again only when it changes.
     private async Task<HostUser> OwnerAsync(SecretSet loaded, CancellationToken ct)
     {
-        if (_owner is not null)
+        var user = await host.IdentityAsync(loaded, ct);
+        if (user != _loggedOwner)
         {
-            return _owner;
+            Log.IntakeActsFor(logger, user.Login, user.Id);
+            _loggedOwner = user;
         }
 
-        var user = await host.TokenUserAsync(loaded, ct);
-        Log.IntakeActsFor(logger, user.Login, user.Id);
-        return _owner = user;
+        return user;
     }
 
     private async Task<IntakeReport> PollRepositoryAsync(
@@ -146,7 +147,9 @@ public sealed class IssuePoller(
                                 new PostCommentPayload(repository, target, FailureComment.For(task.StateReason, evidence)),
                                 purpose),
                             new PurposedOutboxAction(
-                                OutboxActionType.AddLabels, new AddLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]), purpose),
+                                OutboxActionType.AddLabels,
+                                new AddLabelsPayload(repository, target, [WritableLabel.AwaitingOwner]),
+                                purpose),
                         ],
                         ct);
                 },
@@ -212,14 +215,14 @@ public sealed class IssuePoller(
         {
             actions.Add(new PurposedOutboxAction(
                 OutboxActionType.AddLabels,
-                new AddLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]),
+                new AddLabelsPayload(repository, target, [WritableLabel.AwaitingOwner]),
                 LabelRepair.Purpose("restore", task.StateSince)));
         }
         else if (!waits && task.State != TaskState.NeedsHuman && carriesAwaiting)
         {
             actions.Add(new PurposedOutboxAction(
                 OutboxActionType.RemoveLabels,
-                new RemoveLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]),
+                new RemoveLabelsPayload(repository, target, [WritableLabel.AwaitingOwner]),
                 LabelRepair.Purpose("clear", task.StateSince)));
         }
 
@@ -227,7 +230,7 @@ public sealed class IssuePoller(
         {
             actions.Add(new PurposedOutboxAction(
                 OutboxActionType.RemoveLabels,
-                new RemoveLabelsPayload(repository, target, [AgentLabels.NeedsSpec]),
+                new RemoveLabelsPayload(repository, target, [WritableLabel.NeedsSpec]),
                 ClearNeedsSpecPurpose));
         }
 
@@ -342,7 +345,9 @@ public sealed class IssuePoller(
             appendix,
             [
                 new PurposedOutboxAction(
-                    OutboxActionType.RemoveLabels, new RemoveLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]), purpose),
+                    OutboxActionType.RemoveLabels,
+                    new RemoveLabelsPayload(repository, target, [WritableLabel.AwaitingOwner]),
+                    purpose),
                 new PurposedOutboxAction(
                     OutboxActionType.PostComment, new PostCommentPayload(repository, target, acknowledgement), purpose),
             ],
@@ -434,7 +439,7 @@ public sealed class IssuePoller(
                 Comment(repository, issue.Number, ReadinessComment.For(problems), purpose),
                 new PurposedOutboxAction(
                     OutboxActionType.AddLabels,
-                    new AddLabelsPayload(repository, IssueTarget.Issue(issue.Number), [AgentLabels.NeedsSpec]),
+                    new AddLabelsPayload(repository, IssueTarget.Issue(issue.Number), [WritableLabel.NeedsSpec]),
                     purpose),
             ],
             ct);
@@ -449,7 +454,7 @@ public sealed class IssuePoller(
                 [
                     new PurposedOutboxAction(
                         OutboxActionType.RemoveLabels,
-                        new RemoveLabelsPayload(repository, IssueTarget.Issue(issue.Number), [AgentLabels.NeedsSpec]),
+                        new RemoveLabelsPayload(repository, IssueTarget.Issue(issue.Number), [WritableLabel.NeedsSpec]),
                         ReadyPurpose),
                 ],
                 ct)

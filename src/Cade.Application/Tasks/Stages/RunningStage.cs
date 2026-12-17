@@ -99,7 +99,9 @@ public sealed class RunningStage(
                 new NewOutboxAction(
                     OutboxActionType.PostComment, new PostCommentPayload(repository, target, QuestionComment.For(question)), QuestionPurpose),
                 new NewOutboxAction(
-                    OutboxActionType.AddLabels, new AddLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]), QuestionPurpose),
+                    OutboxActionType.AddLabels,
+                    new AddLabelsPayload(repository, target, [WritableLabel.AwaitingOwner]),
+                    QuestionPurpose),
             ]);
     }
 
