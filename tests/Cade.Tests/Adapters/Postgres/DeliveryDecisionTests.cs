@@ -16,9 +16,13 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
 {
     private const string TaskFile = "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
     private const string Worker = "w1";
+    private const string ReviewedSha = "0123456789abcdef0123456789abcdef01234567";
+    private const string ContinuedSha = "89abcdef0123456789abcdef0123456789abcdef";
+    private const string EarlierSha = "fedcba9876543210fedcba9876543210fedcba98";
 
     private static readonly RepositoryId Repository = RepositoryId.Parse("test/sample");
     private static readonly RunId ReviewRun = RunId.For(TaskId.Parse("sample"), new DateTimeOffset(2026, 12, 12, 9, 0, 0, TimeSpan.Zero), RunKind.Review, 1);
+    private static readonly DateTimeOffset MergedAt = new(2026, 12, 12, 11, 0, 0, TimeSpan.Zero);
 
     private PostgresTestDatabase _database = null!;
     private PostgresTaskQueue _queue = null!;
@@ -195,5 +199,97 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
         Assert.Equal("gated", await Scalar<string>("select status from tasks"));
         Assert.Equal(0, await Count("decisions"));
         Assert.Equal(0, await Count("outbox_actions"));
+    }
+
+    private async Task DeliverReviewedCommitAsync()
+    {
+        await Execute(
+            "update runs set result = result || jsonb_build_object('commit', @ReviewedSha) where id = @id",
+            new { id = ReviewRun.Value, ReviewedSha });
+        await _queue.DeliverAsync(Lease(), Proposal(), [], Ct);
+        await Execute(
+            """
+            update tasks
+            set status = 'delivered', pushed_sha = @ReviewedSha, pull_request_number = 7,
+                pull_request_url = 'https://example.invalid/pr/7', merge_state = 'open'
+            where id = @_taskId
+            """,
+            new { ReviewedSha, _taskId });
+    }
+
+    private Task CommandAsync(string command) => Execute(
+        """
+        insert into owner_commands (comment_id, task_id, attempt, command, argument, commented_at, applied_at)
+        values (100, @_taskId, 1, @command, 'Use a shorter name.', '2026-12-12T10:00:00Z', '2026-12-12T10:01:00Z')
+        """,
+        new { _taskId, command });
+
+    private async Task MergeAtAsync(string head) => await _queue.RecordPullRequestStateAsync(
+        _taskId, new PullRequestSnapshot(PullRequestState.Merged, CommitId.Parse(head), MergedAt), [], Ct);
+
+    [Fact]
+    public async Task Owner_push_without_fix_is_merged_after_changes()
+    {
+        await DeliverReviewedCommitAsync();
+        // The owner pushed a commit, and a /retry with text continued the pull request on top of it.
+        await CommandAsync("retry");
+        await Execute("update tasks set pushed_sha = @ContinuedSha where id = @_taskId", new { ContinuedSha, _taskId });
+
+        await MergeAtAsync(ContinuedSha);
+
+        Assert.Equal("merged_after_changes", await Scalar<string>("select decision from decisions"));
+    }
+
+    [Fact]
+    public async Task Fix_without_a_new_commit_is_merged_as_is()
+    {
+        await DeliverReviewedCommitAsync();
+        await CommandAsync("fix");
+
+        await MergeAtAsync(ReviewedSha);
+
+        Assert.Equal("merged_as_is", await Scalar<string>("select decision from decisions"));
+    }
+
+    [Fact]
+    public async Task Plain_merge_is_merged_as_is()
+    {
+        await DeliverReviewedCommitAsync();
+
+        await MergeAtAsync(ReviewedSha);
+
+        Assert.Equal(ReviewedSha, await Scalar<string>("select reviewed_sha from decisions"));
+        Assert.Equal("merged_as_is", await Scalar<string>("select decision from decisions"));
+    }
+
+    [Fact]
+    public async Task Replaced_proposal_carries_the_reviewed_commit()
+    {
+        var earlierRun = RunId.For(
+            TaskId.Parse("sample"), new DateTimeOffset(2026, 12, 11, 9, 0, 0, TimeSpan.Zero), RunKind.Review, 1);
+        await Execute(
+            """
+            insert into runs (id, task_id, attempt, kind, base_branch, repo_commit, repo_dirty, harness_tree, harness_dirty,
+                agent_cli, agent_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path,
+                result)
+            values (@id, @_taskId, 1, 'review', 'main', 'a1', false, 'h1', false, 'Claude Code', '2.1.340', 'm', 'i',
+                'docker', 0,
+                now(), 0, 'reviewed', 'p', jsonb_build_object('recordedAt', '2026-12-11T09:30:00Z', 'commit', @EarlierSha))
+            """,
+            new { id = earlierRun.Value, _taskId, EarlierSha });
+        await _queue.DeliverAsync(Lease(), Proposal() with { ReviewRun = earlierRun }, [], Ct);
+        // The first delivery failed before the pull request existed, and a later attempt reached the gate again.
+        await Execute(
+            """
+            update tasks set status = 'gated', lease_owner = @Worker, lease_expires_at = now() + interval '1 minute'
+            where id = @_taskId
+            """,
+            new { Worker, _taskId });
+
+        await DeliverReviewedCommitAsync();
+        await MergeAtAsync(ReviewedSha);
+
+        Assert.Equal(ReviewedSha, await Scalar<string>("select reviewed_sha from decisions"));
+        Assert.Equal("merged_as_is", await Scalar<string>("select decision from decisions"));
     }
 }

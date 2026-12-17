@@ -168,13 +168,14 @@ The proposal is written with the delivery or not at all. A lost lease writes no 
 `tasks.merge_state` is `open`, the first proposal stands and a later delivery writes no second row, because the owner's
 decision will be compared with that pull request. When the task has an open decision and no open pull request,
 an earlier delivery failed before the pull request existed. The row is then rewritten in the same transaction with the new
-category, proposal, review run and `proposed_at`, so the decision is never compared with the code of a failed attempt. The database column rules are in
+category, proposal, review run, `proposed_at` and `reviewed_sha`, so the decision is never compared with the code of a failed attempt. The database column rules are in
 [Database](database.md#decisions).
 
 A continuation after `/fix` writes no decision and sets no proposal, because a proposal made after the owner's request would
 not be independent of it. The first proposal stays, and the owner's decision is read from it. The decision is `merged_as_is`
-only when the merged head equals the last commit CADE pushed and no `fix` command was applied after the proposal and written before the merge. A merge
-after a `/fix` that was written before the merge is `merged_after_changes`, whatever the head is, see [Task queue](task-queue.md#dependencies-and-merges).
+only when the merged head equals `reviewed_sha`, the commit the review of that proposal saw. A merge
+after a continuation pushed a new commit is `merged_after_changes`, and one after a `/fix` whose run made no new commit
+is `merged_as_is` when the owner pushed no commit either, see [Task queue](task-queue.md#dependencies-and-merges).
 A closed pull request is `closed` after a `/fix` as well. The gate still runs on a continuation, so a workflow change added by the agent is held. Only the agent's own changes are held, because CADE pushes nothing else, and a workflow file that the owner committed to the branch does not hold the pull request. It still counts for the category, so the pull request gets `workflows-or-ci`. `PolicyGate.Evaluate` takes the agent's own changes as its `ownChanges` argument for this. The gate labels and the gate comment
 are written again for the new attempt, without the proposal sentence.
 
@@ -226,7 +227,7 @@ and the labels are constants in code, so no file can turn them off.
 | `PolicyGateTests` | the default category, every condition of a routine category, `maxLines` with ignored and binary files, a never-alone rule that wins over a routine one and that still sees an ignored path, the order of the categories, a held workflow file in any letter case and renamed into or out of the folder, a symlink at `.github/workflows` or at `.github`, the folder path in any letter case and a rename out of `.github`, other `.github` files that fire without a hold, a deleted file, fired integrity entries, a spec task and the cut path list |
 | `GateCommentTests` | the paths only inside the fence, a fence longer than a backtick run, the routine comment, the named proposal, the byte limit, the patch only inside the fence of the hold comment and its cut |
 | `HarnessAutonomyPolicyTests` | `Ask` for each never-alone category, `docs` and `code` |
-| `DeliveryDecisionTests` | the decision with the delivery or not at all, the proposal time, no second decision while the pull request is open, the rewrite of a stale proposal, a delivery without a proposal and the rollback without a verdict |
+| `DeliveryDecisionTests` | the decision with the delivery or not at all, the proposal time, no second decision while the pull request is open, the rewrite of a stale proposal, a delivery without a proposal, the rollback without a verdict and the merge decision by the reviewed commit |
 | `TaskPipelineTests` | the labels, the comment and the decision of a routine delivery and of a fired rule, a held workflow change of an issue task and of a file task, a renamed workflow, a workflow added by a fix round, the redacted patch, a hold comment that is refused or that needs unreadable secrets, the review run of the proposal and an invalid policy |
 | `MergeStateTests` and `MergeObserverTests` | the `remove_labels` action of a finished pull request, written once and for a merge and a close only, and the decision of a merge after a `/fix` command |
 | `PolicyFilesTests` | the routine category without a condition is refused |

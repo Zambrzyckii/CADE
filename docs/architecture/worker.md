@@ -142,7 +142,7 @@ such as unreadable secrets or an unreachable database, ends the pass. The servic
 `The merge observer loop failed and goes on` and waits `MergePollSeconds` before the next pass. A stop ends the pass
 at once and is not logged.
 
-What the queue writes for each result, and why a merge counts as "merged as is" only when the head equals the last pushed
+What the queue writes for each result, and why a merge counts as "merged as is" only when the head equals the reviewed
 commit, is in [Task queue](task-queue.md#dependencies-and-merges). The delay of a minute costs nothing, because a merge
 is a human action.
 

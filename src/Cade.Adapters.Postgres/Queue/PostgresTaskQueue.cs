@@ -372,30 +372,25 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             return [];
         }
 
-        var decision = state.State == PullRequestState.Closed ? DecisionClosed
-            : finished.PushedSha == state.HeadCommit.Value ? DecisionMergedAsIs
-            : DecisionMergedAfterChanges;
         await connection.ExecuteAsync(new CommandDefinition(
             """
             update decisions d
             set decided_at = now(),
                 decision = case
-                    when @decision = @mergedAsIs and exists (
-                        select 1 from owner_commands c
-                        where c.task_id = d.task_id and c.command = 'fix' and c.applied_at > coalesce(d.proposed_at, '-infinity')
-                          and c.commented_at < coalesce(@changedAt, now()))
-                    then @mergedAfterChanges
-                    else @decision
+                    when @pullRequestClosed then @closed
+                    when d.reviewed_sha = @head then @mergedAsIs
+                    else @mergedAfterChanges
                 end
             where d.task_id = @taskId and d.action = 'merge' and d.decision is null
             """,
             new
             {
                 taskId,
-                decision,
+                pullRequestClosed = state.State == PullRequestState.Closed,
+                head = state.HeadCommit.Value,
+                closed = DecisionClosed,
                 mergedAsIs = DecisionMergedAsIs,
                 mergedAfterChanges = DecisionMergedAfterChanges,
-                changedAt = state.ChangedAt?.ToUniversalTime(),
             },
             transaction,
             cancellationToken: ct));
@@ -702,14 +697,15 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 ? """
                   update decisions d
                   set category = @category, proposal = @recommendation, proposal_run_id = run.id,
-                      proposed_at = (run.result->>'recordedAt')::timestamptz
+                      proposed_at = (run.result->>'recordedAt')::timestamptz, reviewed_sha = run.result->>'commit'
                   from runs run
                   where d.task_id = @taskId and d.action = 'merge' and d.decision is null
                     and run.id = @run and run.result->>'recordedAt' is not null
                   """
                 : """
-                  insert into decisions (task_id, action, category, proposal, proposal_run_id, proposed_at)
-                  select @taskId, 'merge', @category, @recommendation, run.id, (run.result->>'recordedAt')::timestamptz
+                  insert into decisions (task_id, action, category, proposal, proposal_run_id, proposed_at, reviewed_sha)
+                  select @taskId, 'merge', @category, @recommendation, run.id, (run.result->>'recordedAt')::timestamptz,
+                      run.result->>'commit'
                   from runs run
                   where run.id = @run and run.result->>'recordedAt' is not null
                   """,

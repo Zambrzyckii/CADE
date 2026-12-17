@@ -69,10 +69,10 @@ public sealed class MergeStateTests : IAsyncLifetime
 
     private Task OpenDecisionAsync(long taskId) => Execute(
         """
-        insert into decisions (task_id, action, category, proposal, proposed_at)
-        values (@taskId, 'merge', 'docs', 'merge_as_is', now() - interval '1 minute')
+        insert into decisions (task_id, action, category, proposal, proposed_at, reviewed_sha)
+        values (@taskId, 'merge', 'docs', 'merge_as_is', now() - interval '1 minute', @reviewedSha)
         """,
-        new { taskId });
+        new { taskId, reviewedSha = PushedSha });
 
     private async Task<T?> Scalar<T>(string sql, object? parameters = null)
     {
@@ -129,7 +129,7 @@ public sealed class MergeStateTests : IAsyncLifetime
         new { taskId, commentId, command, appliedAt, commentedAt = (commentedAt ?? Changed.AddMinutes(-5)).UtcDateTime });
 
     [Fact]
-    public async Task Merge_after_a_fix_command_is_merged_after_changes()
+    public async Task Merge_after_a_fix_command_at_the_reviewed_commit_is_merged_as_is()
     {
         var id = await DeliveredAsync("sample", 1);
         await OpenDecisionAsync(id);
@@ -138,7 +138,7 @@ public sealed class MergeStateTests : IAsyncLifetime
         await _queue.RecordPullRequestStateAsync(id, Merged(), [], Ct);
 
         Assert.Equal(PushedSha, await Scalar<string>("select merged_sha from tasks where id = @id", new { id }));
-        Assert.Equal("merged_after_changes", await VerdictOf(id));
+        Assert.Equal("merged_as_is", await VerdictOf(id));
     }
 
     [Fact]

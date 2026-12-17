@@ -57,7 +57,8 @@ public interface ITaskQueue
 
     // Moves the task from gated to delivering and writes the actions in one transaction, as TransitionAsync does. When the
     // proposal is set, the same transaction writes the merge decision (task_id, action merge, category, proposal,
-    // proposal_run_id), with proposed_at taken from result->>'recordedAt' of the review run, read in SQL. A task with no
+    // proposal_run_id), with proposed_at taken from result->>'recordedAt' and reviewed_sha from result->>'commit' of the
+    // review run, read in SQL. A task with no
     // merge decision without a verdict gets a new one. An open decision is replaced in place when the pull request is no
     // longer open (merge_state is not open), because the proposal is stale then, and it is left as it is while merge_state is
     // open. A review run without recordedAt throws InvalidOperationException "Review run <id> has no
@@ -67,11 +68,9 @@ public interface ITaskQueue
 
     // Writes one finished state of a pull request in one transaction. Open changes nothing, and so does a task whose
     // merge_state is no longer open, so a state is recorded once. Merged or Closed sets merge_state, merged_sha (the head
-    // when merged) and merge_changed_at. Every merge decision of the task without a verdict gets merged_as_is when the
-    // head equals pushed_sha, merged_after_changes when it differs, closed when the pull request closed, and decided_at.
-    // A merged pull request with an equal head is still merged_after_changes when an owner fix command of the task was
-    // applied after proposed_at and commented before the time GitHub reports for the merge (now() when it reports none). A
-    // fix commented after that time does not count.
+    // when merged) and merge_changed_at. Every merge decision of the task whose decision is null gets merged_as_is when the
+    // head equals its reviewed_sha, the commit the review of the proposal saw, merged_after_changes when it differs or
+    // reviewed_sha is null, closed when the pull request closed, and decided_at.
     // Closed also moves every queued task that depends on this one to needs_human. Returns the ids of the moved tasks.
     // For Merged and Closed the actions are written in the same transaction with the task's current attempt. For Open, and
     // for a state that was already recorded, none is written.

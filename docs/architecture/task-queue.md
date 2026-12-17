@@ -282,9 +282,8 @@ GitHub reports and the time of the change, and a list of `NewOutboxAction`. It r
 
    | Pull request | Decision |
    |---|---|
-   | merged, the head equals `pushed_sha` and no `fix` command matches the third row | `merged_as_is` |
-   | merged, and the head differs from `pushed_sha` | `merged_after_changes` |
-   | merged, and an `owner_commands` row of the task with the command `fix` has `applied_at` after the `proposed_at` of the decision and `commented_at` before the time of the merge | `merged_after_changes` |
+   | merged, and the head equals `reviewed_sha` of the decision | `merged_as_is` |
+   | merged, and the head differs from `reviewed_sha` or `reviewed_sha` is null | `merged_after_changes` |
    | closed without a merge | `closed` |
 
 4. It writes the actions with the task's current attempt, with the same insert as `TransitionAsync`. The merge observer
@@ -294,14 +293,15 @@ GitHub reports and the time of the change, and a list of `NewOutboxAction`. It r
 5. For a closed pull request, every task in `queued` that depends on this one goes to `needs_human` with the reason
    `dependency <task id> was closed without merge`. The method returns the ids of those tasks.
 
-The decision compares the head with `pushed_sha` because the owner may push commits to the branch before the merge, and
-GitHub refuses an approval from the author of the pull request. A `/fix` is the other sign of changes. After it CADE
-pushes a new commit and `pushed_sha` moves to it, so a merge at the head would read as merged as is although the owner
-asked for changes. The decision therefore also looks for a `fix` command that the queue applied after the decision was
-proposed and that was written before the merge. One that was applied before the proposal does not count. The time of the
-merge is the one step 2 writes to `merge_changed_at`, so a `/fix` that the owner writes after the merge, before the
-observer's next poll, is still applied as a command but does not turn a merge as is into a merge after changes. A continuation writes no second decision, so the
-proposal stays the one of the first delivery. The decision is updated in one statement, and `answer` and `retry` commands
+The decision compares the head with `reviewed_sha`, the commit that the review of the proposal saw, because the owner may
+push commits to the branch before the merge, and
+GitHub refuses an approval from the author of the pull request. `DeliverAsync` writes `reviewed_sha` with the proposal,
+see [Delivering](#delivering). A continuation that pushes a new commit on top of the branch moves `pushed_sha` but not
+`reviewed_sha`, so a merge at its head is merged after changes. A `/fix` whose run made no new commit, when the owner
+pushed no commit either, leaves the head at the reviewed commit, and that merge is merged as is. A null `reviewed_sha`
+counts as merged after changes, see
+[Database](database.md#decisions). A continuation writes no second decision, so the
+proposal stays the one of the first delivery. The decision is updated in one statement, and owner commands
 play no part. CADE acts with the owner's token, so review
 states carry no signal. The state of the task itself stays `delivered`. Only `merge_state` changes.
 
@@ -331,12 +331,13 @@ lease, the `MergeProposal` of the attempt, which is null when the stage made non
 1. It runs the update of `TransitionAsync` for `gated` to `delivering`, fenced by the attempt, the lease holder and the
    state. No row changed means `LeaseLostException`, and nothing else is written.
 2. When the proposal is set, it inserts one `decisions` row with the action `merge`, the category of the proposal, the
-   recommendation as `merge_as_is` or `needs_owner` (`MergeRecommendationNames`), the review run as `proposal_run_id` and
-   `proposed_at` taken from `result->>'recordedAt'` of that run, read in SQL. A review run without `recordedAt` throws
+   recommendation as `merge_as_is` or `needs_owner` (`MergeRecommendationNames`), the review run as `proposal_run_id`,
+   `proposed_at` taken from `result->>'recordedAt'` of that run and `reviewed_sha` taken from its `result->>'commit'`,
+   the commit the review saw, both read in SQL. A review run without `recordedAt` throws
    `InvalidOperationException` with `Review run <id> has no recorded verdict.` and the whole transaction rolls back. A task
    keeps one open `merge` row, meaning one whose `decision` is null. While `merge_state` is `open` and such a row exists, nothing is written. When
-   such a decision exists and the pull request is not open, the row is updated with the new category, proposal, review run
-   and `proposed_at`, so a retry after a failed delivery replaces the stale proposal.
+   such a decision exists and the pull request is not open, the row is updated with the new category, proposal, review run,
+   `proposed_at` and `reviewed_sha`, so a retry after a failed delivery replaces the stale proposal.
 3. It writes the actions with the same insert as `TransitionAsync`.
 
 A lost lease therefore leaves no orphan decision, see [Trust ladder](trust-ladder.md#shadow-decisions). The pipeline passes
@@ -452,8 +453,8 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | Class | What it covers |
 |---|---|
 | `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the stopped requeue that raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry and the database accepting every state name |
-| `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another holder, the proposal time that is the verdict time and not the delivery time, no second decision for an open pull request, the rewrite of a stale proposal, no decision without a proposal, and the rollback for a review run without a verdict |
-| `MergeStateTests` | a merge at the pushed head after a `fix` command is merged after changes, a `fix` command written after the merge keeps `merged_as_is` (`Fix_command_written_after_the_merge_keeps_merged_as_is`), a merge with only `answer`, `retry` or an earlier `fix` command stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one that sends its queued dependents to `needs_human`, a retried dependent and a task enqueued after the close that `ParkBlockedTasksAsync` sends to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, and the state, the attempt and `state_since` that each delivery carries |
+| `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another holder, the proposal time that is the verdict time and not the delivery time, no second decision for an open pull request, the rewrite of a stale proposal, no decision without a proposal, the rollback for a review run without a verdict, and the reviewed commit written with the proposal and compared with the merged head, so that an owner push followed by a continuation without a `fix` command is merged after changes, and a `/fix` without a new commit and a plain merge are merged as is |
+| `MergeStateTests` | a merge at the reviewed commit after a `fix` command is merged as is, a `fix` command written after the merge keeps `merged_as_is` (`Fix_command_written_after_the_merge_keeps_merged_as_is`), a merge with only `answer`, `retry` or an earlier `fix` command stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one that sends its queued dependents to `needs_human`, a retried dependent and a task enqueued after the close that `ParkBlockedTasksAsync` sends to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, and the state, the attempt and `state_since` that each delivery carries |
 | `IssueTaskQueueTests` | an issue task with its issue row and labels, the lowercase repository, a second enqueue, an issue row recorded earlier, the reserved id of a file task, the refused issue task without a number or with another id, a slug held by another task, the claim of the issue and the labels, the continuation of an open pull request, the refusal of a merged and a closed one, the fresh start after a retry and the latest command, the request of a fix and of a retry with and without text, closing from each state and the refusal in the others, an answer, a retry and a fix that queue the task with three more attempts, the same comment applied once, commands for another state or attempt, the actions written with the transition and not written when the command is refused, the list of issue tasks with the failure report of the current attempt and waiting period, and the merge state |
 | `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |
 | `MirrorLockedWorkspaceStoreTests` | `CreateAsync` runs inside the lock, the lock is released when it throws, and `CheckOutAsync`, `Archive`, `DeleteWorkspace`, `DeleteGitDirectory` and `Sweep` skip the lock |

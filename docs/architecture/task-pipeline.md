@@ -363,7 +363,7 @@ owner pushed while the run was going. It writes an `UpdatePullRequestPayload` wi
 action in the same case, so that action never creates a pull request. The action finds the open pull request by its head and base
 and replaces its body, see [Pull request body](git-delivery.md#pull-request-body). `GatedStage` sets no proposal, so
 `DeliverAsync` writes no second `decisions` row, and the gate labels and the gate comment are written again with the
-purpose keys of the new attempt. A merge after a `/fix` is recorded as merged after changes, see
+purpose keys of the new attempt. A merge after the continuation pushed a commit is recorded as merged after changes, see
 [Task queue](task-queue.md#dependencies-and-merges).
 
 ### Delivery actions
