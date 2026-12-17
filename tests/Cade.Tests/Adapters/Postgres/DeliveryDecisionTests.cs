@@ -179,6 +179,48 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Proposal_is_rewritten_when_the_pull_request_is_closed()
+    {
+        await InsertOldRunAndDecisionAsync();
+        await Execute("update tasks set merge_state = 'closed' where id = @_taskId", new { _taskId });
+        await Execute(
+            "update runs set result = result || jsonb_build_object('commit', @ReviewedSha) where id = @id",
+            new { id = ReviewRun.Value, ReviewedSha });
+
+        await _queue.DeliverAsync(Lease(), Proposal(), Actions(), Ct);
+
+        Assert.Equal(1, await Count("decisions"));
+        Assert.Equal(
+            "docs,merge_as_is," + ReviewRun.Value,
+            await Scalar<string>("select category || ',' || proposal || ',' || proposal_run_id from decisions"));
+        Assert.True(await Scalar<bool>("select proposed_at = '2026-12-12T09:30:00Z'::timestamptz from decisions"));
+        Assert.Equal(ReviewedSha, await Scalar<string>("select reviewed_sha from decisions"));
+        Assert.Null(await Scalar<string>("select decision from decisions"));
+    }
+
+    [Fact]
+    public async Task Proposal_stands_while_the_pull_request_is_open()
+    {
+        await InsertOldRunAndDecisionAsync();
+        await Execute("update decisions set reviewed_sha = @EarlierSha", new { EarlierSha });
+        await Execute("update tasks set merge_state = 'open' where id = @_taskId", new { _taskId });
+        await Execute(
+            "update runs set result = result || jsonb_build_object('commit', @ReviewedSha) where id = @id",
+            new { id = ReviewRun.Value, ReviewedSha });
+        var proposedAt = await Scalar<DateTime>("select proposed_at from decisions");
+
+        await _queue.DeliverAsync(Lease(), Proposal(), Actions(), Ct);
+
+        Assert.Equal(1, await Count("decisions"));
+        Assert.Equal(
+            "code,needs_owner,old-run",
+            await Scalar<string>("select category || ',' || proposal || ',' || proposal_run_id from decisions"));
+        Assert.Equal(proposedAt, await Scalar<DateTime>("select proposed_at from decisions"));
+        Assert.Equal(EarlierSha, await Scalar<string>("select reviewed_sha from decisions"));
+        Assert.Null(await Scalar<string>("select decision from decisions"));
+    }
+
+    [Fact]
     public async Task Delivery_without_a_proposal_writes_no_decision()
     {
         await _queue.DeliverAsync(Lease(), null, Actions(), Ct);
