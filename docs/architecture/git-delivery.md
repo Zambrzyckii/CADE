@@ -49,8 +49,8 @@ names its base branch explicitly.
 ### Workspace
 
 `GitWorkspaceStore` implements `IWorkspaceStore`, the port that `Cade.Application` defines for workspaces.
-`CreateAsync(request, ct)` takes a `WorkspaceRequest` with the run id, the repository, the clone URL, the base branch
-and the `AgentBranch`. It updates the mirror and then calls `WorkspaceCloner.Clone`, which gives each run its own
+`CreateAsync(request, ct)` takes a `WorkspaceRequest` with the run id, the repository, the clone URL, the base branch,
+the `AgentBranch` and the `WorkspaceOrigin`. It updates the mirror and then, for the origin `FromBase`, calls `WorkspaceCloner.Clone`, which gives each run its own
 directory, `<DataRoot>/workspaces/<runId>` (`StorageLayout.WorkspaceFor(run)`). The git work runs on a thread-pool
 thread. The method checks its cancellation token before the mirror and before the clone, and both steps stop when it is
 cancelled, see [Cancellation](#cancellation). `Clone` throws `InvalidOperationException` when the
@@ -115,23 +115,23 @@ directory of its own, so `DeleteGitDirectory` on it does nothing and `DeleteWork
 
 ### Continued workspaces
 
-`CreateAsync` with `WorkspaceRequest.Start` makes a workspace that continues from an earlier commit instead of starting
-at the base. `WorkspaceStart` holds the `Workspace` of the earlier run (`Source`) and the commit (`Commit`). A fix run
+`CreateAsync` with the origin `WorkspaceOrigin.FromWorkspace` makes a workspace that continues from an earlier commit instead of starting
+at the base. `FromWorkspace` holds the `Workspace` of the earlier run (`Source`) and the commit (`Commit`). A fix run
 uses this to add its own commit on top of the commit that was verified.
 
 1. The mirror is updated as for any run, because the new git directory still fetches the base branch from it.
 2. `WorkspaceCloner.CloneCommit` clones the workspace folder from the git directory of `Source`, exactly as for a
-   checkout, and removes `origin`. Its tip must equal `Start.Commit`, and the folder is deleted when it does not.
+   checkout, and removes `origin`. Its tip must equal `Commit`, and the folder is deleted when it does not.
    The branch of the request is checked out. It is created when the clone has no branch of that name, which is the case
    when the new run uses another `AgentBranch` than `Source`.
 3. `OwnedGitDirectory.Create` makes the new git directory and fetches `+refs/heads/<base>:refs/heads/<base>` from the
    mirror as before. It then fetches `+refs/heads/<source branch>:refs/heads/<branch of the request>` from
    `"file://" + <git directory of Source>`, removes the temporary remote and throws `InvalidOperationException` unless the
-   git directory holds `Start.Commit`. The existence check comes after both fetches, because `Start.Commit` exists
+   git directory holds `Commit`. The existence check comes after both fetches, because `Commit` exists
    only in the git directory of `Source`.
 
-The returned `Workspace` has `Start.Commit` as its `BaseCommit`. `CommitChanges` therefore folds the files of the
-workspace into a commit whose only parent is `Start.Commit`, whose parent chain reaches the base, and `PushBranchAsync`
+The returned `Workspace` has `Commit` as its `BaseCommit`. `CommitChanges` therefore folds the files of the
+workspace into a commit whose only parent is `Commit`, whose parent chain reaches the base, and `PushBranchAsync`
 pushes all of it. Only the git directory of `Source` has to exist. Its workspace folder may be discarded first. The
 git directory of `Source` stays until `DeleteGitDirectory` is called on `Source`.
 
@@ -280,9 +280,9 @@ part in it.
 
 ### Continued pull requests
 
-`CreateAsync` with `WorkspaceRequest.PullRequest` makes the workspace of an owner's `/fix` on an open CADE pull request.
-`PullRequestStart` holds the commit CADE pushed last (`LastPushed`). A request with both `Start` and `PullRequest` throws
-`ArgumentException` when it is built, because a workspace has one starting point.
+`CreateAsync` with the origin `WorkspaceOrigin.FromBranch` makes the workspace of an owner's `/fix` on an open CADE pull request.
+`FromBranch` holds the commit CADE pushed last (`LastPushed`), and the branch it starts from is the `AgentBranch` of the
+request. A request has exactly one origin, so a workspace has one starting point.
 
 1. The mirror is updated as for any run. It holds `refs/heads/agent/<task>` as GitHub has it now, including commits the
    owner pushed to the branch after CADE's last push.
@@ -577,7 +577,7 @@ work of `GitWorkspaceStore.CreateAsync` and `CheckOutAsync`, so every LibGit2Sha
 The adapter throws `StateChangedException` itself for the facts it checks. They are a branch that is not at the commit
 to push, a missing branch or no merge base in `MergeBase`, and the two refusals of a continued pull request.
 `CreateWorkspaceStep` turns a `StateChangedException` from the workspace of a continued pull request into
-`WorkspaceRefusal`. A push that the remote rejects stays a `PushRejectedException`.
+the run outcome `BranchMoved`. A push that the remote rejects stays a `PushRejectedException`.
 
 ## Cancellation
 
@@ -603,9 +603,9 @@ and forces the branch again.
 | `<DataRoot>/workspaces/<runId>` already exists | `CreateAsync` throws `InvalidOperationException` before it clones |
 | `<DataRoot>/gitdirs/<runId>.git` already exists | `CreateAsync` throws `InvalidOperationException` after the clone |
 | The git directory lacks the base commit after the fetch | `CreateAsync` throws `InvalidOperationException` |
-| `CheckOutAsync` or `CreateAsync` with `Start` names a commit that the agent branch of the source git directory is not at | the clone is deleted again and the call throws `InvalidOperationException`, so no folder is left under `<DataRoot>/workspaces/` |
+| `CheckOutAsync` or `CreateAsync` with `FromWorkspace` names a commit that the agent branch of the source git directory is not at | the clone is deleted again and the call throws `InvalidOperationException`, so no folder is left under `<DataRoot>/workspaces/` |
 | The agent leaves a file in its workspace that it never committed | a checkout and a continued workspace do not have it, because both are cloned from the git directory and never read the folder |
-| The git directory of the source is gone | `CheckOutAsync` and `CreateAsync` with `Start` fail in the clone |
+| The git directory of the source is gone | `CheckOutAsync` and `CreateAsync` with `FromWorkspace` fail in the clone |
 | The agent replaces `.git` with a file or a symlink, sets `core.worktree`, adds alternates or `commondir`, or links an entry inside `.git` | nothing, because no member of `IWorkspaceGit` opens that `.git`. The commit, the scan and the push work on the real files and the git directory |
 | `CommitChanges` finds no difference from the base commit | it returns `null` |
 | The agent commits, deletes `agent/<taskId>` or checks out another branch in its own `.git` | `CommitChanges` ignores it and commits the files once on the base commit |
@@ -698,7 +698,9 @@ the "everything else" category of [Testing](testing.md).
 | `Branch_without_the_last_pushed_commit_is_refused` | a branch moved off the base gives `StateChangedException` with the commit and leaves no folder and no git directory |
 | `Last_pushed_commit_unknown_to_the_mirror_is_refused` | a commit the mirror does not have gives the same refusal |
 | `Missing_branch_is_refused` | a branch the remote does not have gives `StateChangedException` and leaves no folder |
-| `Start_and_pull_request_together_is_a_bug` | a request with both starting points throws `ArgumentException` |
+| `Workspace_from_base` | the origin `FromBase` starts at the base branch while the source also has the agent branch, and the git directory holds the base branch and no agent branch |
+| `Workspace_from_an_earlier_workspace` | the origin `FromWorkspace` starts at the earlier commit, and the git directory holds the agent branch at that commit and the base branch |
+| `Workspace_from_the_pull_request_branch` | the origin `FromBranch` starts at the branch tip, and the git directory holds the agent branch at that tip and the base branch |
 | `Merge_base_is_where_the_branch_left_the_base` | with the base branch moved on, the merge base is the commit the branch left |
 | `Merge_base_follows_a_merge_of_the_base_into_the_branch` | after a merge of the base branch into the branch, the merge base is the merged base commit |
 | `Merge_base_of_unrelated_histories_is_refused` | `StateChangedException` with the two branch names |

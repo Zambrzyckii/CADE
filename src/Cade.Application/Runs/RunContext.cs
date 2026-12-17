@@ -7,9 +7,6 @@ namespace Cade.Application.Runs;
 
 public sealed record RunContext(Run Run, PreparedRun Prepared, RunRequest Request, AgentProfile Profile)
 {
-    // Set when a continuation's workspace was refused, so the task stage can tell a refusal from a transient failure.
-    public string? WorkspaceRefusal { get; set; }
-
     public Workspace Workspace => Run.Workspace ?? throw Missing("workspace");
 
     public AgentTelemetry Telemetry => Run.Telemetry ?? throw Missing("agent result");

@@ -128,7 +128,7 @@ indented, and an enum is written as its name, for example `"outcome": "NoChanges
 the order of the file, under the names of the properties of `RunRecordDocument`. The first letter is lower case in
 the file.
 
-Five changes of `record.json` need a reader of the file to change.
+Six changes of `record.json` need a reader of the file to change.
 
 - The field `kind`, written right after `runId`, is new.
 - The outcome `Committed` replaces the earlier outcome of a run that opened a pull request. The run now ends after the
@@ -137,6 +137,7 @@ Five changes of `record.json` need a reader of the file to change.
 - The field `pullRequest` is gone.
 - The outcome `Reviewed` is new. `record.json` writes it by name, `"outcome": "Reviewed"`, so a reader that rejects an
   unknown outcome must accept it.
+- The outcome `BranchMoved` is new and is written by name as well, `"outcome": "BranchMoved"`.
 - The fields `agentCli` and `agentVersion` replace `claudeVersion`, so the file has 26 fields.
   `RunRecordDocument.Parse(json)` still reads an older file with `claudeVersion` and no `agentVersion`, as the CLI
   `Claude Code` with that version.
@@ -175,13 +176,15 @@ Five changes of `record.json` need a reader of the file to change.
 
 #### Errors
 
-`Run.Errors` is a list that becomes `RunResult.Errors`. It gets its entries from five places, and a sixth entry exists
+`Run.Errors` is a list that becomes `RunResult.Errors`. It gets its entries from seven places, and an eighth entry exists
 only in the report.
 
 | Entry | Added by |
 |---|---|
 | the message of an exception | `RunService`, when the pipeline throws anything but a cancel. It adds the raw message and finishes the run with `OrchestratorError` |
+| the refusal of the workspace of a continuation, such as `The branch <branch> no longer holds the last pushed commit <sha>.` | `CreateWorkspaceStep`, when a `StateChangedException` refuses the origin `FromBranch`. It finishes the run with `BranchMoved` |
 | `secret found in commit: <label>` | `ScanCommitStep`, when it finishes the run with `SecretDetected` |
+| `the reviewer returned no verdict` | `RunReviewerStep`, when the reviewer finished cleanly without a verdict. It finishes the run with `AgentFailed` |
 | `could not archive the workspace: <message>` | `RunFinalizer`, for a workspace to be archived that could not be written to its archive. The folder stays on disk. It comes after the entries that are already there |
 | `could not delete the workspace: <message>` | `RunFinalizer`, for a workspace that could not be removed. The outcome stays as it was, and the workspace is archived, so an archive failure can follow this entry |
 | `could not delete the git directory: <message>` | `RunFinalizer`, when `IWorkspaceStore.DeleteGitDirectory` throws. The outcome stays as it was |
@@ -272,6 +275,7 @@ of its own. It is derived from `agent_cli`, `agent_version` and `model` of each 
 | `SecretDetected` | The commit holds a secret value or an `sk-ant-` string, so nothing was pushed. `Error` names the label of the secret and never its value |
 | `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
 | `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. `RunReviewerStep` writes it |
+| `BranchMoved` | The branch of a continued pull request is gone or no longer holds the commit CADE pushed last, so no workspace was created and the agent did not run. `CreateWorkspaceStep` writes it, and `Error` is the refusal of the workspace |
 
 `RunOutcomes` in `src/Cade.Domain/Runs/RunOutcomes.cs` adds three extension members. `IsSuccess` is true for
 `Committed`, `NoChanges` and `Reviewed`, `ArchivesWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
@@ -404,8 +408,8 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Parse_refuses_text_that_is_not_a_run_id` | an empty text, a capital letter, a space and a backtick throw `InvalidInputException` |
 | `Run_id_grammar` | an implement, a review, a fix and a verifier run id and the run id of a task whose id ends in `review-2` come back unchanged, and `foo`, `task-2026`, a kind without a sequence, sequence 0 and a sequence with a leading zero throw `InvalidInputException` with the rule |
 | `Verifier_run_id_carries_its_sequence` | sequence 2 gives `t1-20261212120000-verify-2` and sequence 0 throws `ArgumentOutOfRangeException` |
-| `Success_and_retention_are_opposite` | for each of the eight outcomes, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `ArchivesWorkspace` is its opposite |
-| `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other seven outcomes |
+| `Success_and_retention_are_opposite` | for each outcome except `BranchMoved`, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `ArchivesWorkspace` is its opposite |
+| `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other outcomes except `BranchMoved` |
 | `Record_is_written_with_the_documented_field_names` | `record.json` has the 26 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |
 | `Record_names_its_kind` | `record.json` has `"kind": "Implement"` right after `runId` |
 | `Outcome_is_written_as_a_string` | `record.json` has `"outcome": "NoChanges"` |

@@ -1781,7 +1781,7 @@ public sealed class TaskPipelineTests
         Assert.Equal(TaskState.NeedsHuman, state);
         Assert.Equal("The branch agent/continue-gone does not exist on the remote.", await fixture.Scalar<string>("select status_reason from tasks"));
         Assert.Empty(scenario.Sandbox!.Started);
-        Assert.Equal("orchestrator_error", await fixture.Scalar<string>("select outcome from runs"));
+        Assert.Equal("branch_moved", await fixture.Scalar<string>("select outcome from runs"));
         Assert.True(scenario.GitDirectoriesAreEmpty);
     }
 
@@ -1804,6 +1804,28 @@ public sealed class TaskPipelineTests
             await fixture.Scalar<string>("select status_reason from tasks"));
         Assert.Empty(scenario.Sandbox!.Started);
         Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
+    public async Task Moved_branch_records_branch_moved()
+    {
+        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var (claim, pushed) = await ClaimContinuationAsync(fixture, "continue-moved");
+        using (var remote = new Repository(scenario.Remote.Path))
+        {
+            scenario.Remote.CommitToBranch(
+                "agent/continue-moved", "other.txt", "moved", "Moved", from: remote.Branches["main"].Tip.Sha);
+        }
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal("needs_human", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(
+            $"The branch agent/continue-moved no longer holds the last pushed commit {pushed}.",
+            await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Equal("branch_moved", await fixture.Scalar<string>("select outcome from runs"));
     }
 
     [Fact]

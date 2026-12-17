@@ -305,7 +305,7 @@ so the prompt takes that text and the fix run never reads the handoff store. `Fi
 | Step | What it does for a fix run |
 |---|---|
 | `RunPreparation` | Renders `fix.md` with a `FixPrompt`, which adds `{{failure}}` and `{{handoff}}` to the task values |
-| `CreateWorkspaceStep` | Passes `WorkspaceStart(fix.Source, fix.Commit)` in the `WorkspaceRequest`. The store clones the new workspace from the orchestrator git directory of the head run, at its agent branch, and checks that it is at the head commit |
+| `CreateWorkspaceStep` | Passes the origin `WorkspaceOrigin.FromWorkspace(fix.Source, fix.Commit)` in the `WorkspaceRequest`. The store clones the new workspace from the orchestrator git directory of the head run, at its agent branch, and checks that it is at the head commit |
 | `RunAgentStep` | Runs the agent with the agent profile, a new handoff folder and the sidecars of the project, as for an implement run |
 | `CommitChangesStep` | Commits what the agent changed. The parent of the new commit is the head commit, because the workspace starts there |
 | `ScanCommitStep` | Scans the commit for secrets, as for an implement run |
@@ -321,7 +321,7 @@ the same attempt then has round 2 or 3, see [Task pipeline](task-pipeline.md#con
 | Step | What it does for a continuation |
 |---|---|
 | `RunPreparation` | Renders `continue.md`, read with `IHarness.ReadPromptTemplate(PromptKind.Continue)`, with a `ContinuePrompt` whose request value is the brief, redacted with the secrets, and whose question value is `QuestionOffer.Paragraph`. The paragraph is the one that `task.md` holds, so the agent may ask the owner a question in `/handoff/question.md` |
-| `CreateWorkspaceStep` | Passes `PullRequestStart(continue.LastPushed)` in the `WorkspaceRequest`. The store clones the branch of the pull request from the mirror, see [Git delivery](git-delivery.md#continued-pull-requests). It turns a `StateChangedException` of that start into `WorkspaceRefusal` on the context and ends the run with `OrchestratorError` |
+| `CreateWorkspaceStep` | Passes the origin `WorkspaceOrigin.FromBranch(continue.LastPushed)` in the `WorkspaceRequest`. The store clones the branch of the pull request from the mirror, see [Git delivery](git-delivery.md#continued-pull-requests). It ends the run with `BranchMoved` on a `StateChangedException` of that origin, with the message of the exception as the error of the run |
 | the other steps | As for any fix run. The parent of the new commit is the branch tip |
 
 A ladder fix round does not offer the question paragraph, because `FixingStage` has no path from `fixing` to `awaiting_answer`.
@@ -366,7 +366,9 @@ the init line does not show the model of the agent.
 
 `FollowUpTransitions.FailureOf(report, label)` turns the report of a fix or review run into the next state of the task. The
 label is `fix round <n>` or `review <n>`. It returns `null` for `Committed` and `Reviewed`. No row retries, because the
-attempt's agent has already started. A cancel is the only row that queues the task again.
+attempt's agent has already started. A cancel is the only row that queues the task again. `BranchMoved` throws
+`InvalidOperationException`, because a fix run starts from an earlier workspace and a review run creates none, so no
+follow-up run can end with it.
 
 | Report | Next state | Reason |
 |---|---|---|

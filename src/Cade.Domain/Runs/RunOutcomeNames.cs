@@ -12,6 +12,7 @@ public static class RunOutcomeNames
         [RunOutcome.SecretDetected] = "secret_detected",
         [RunOutcome.Cancelled] = "cancelled",
         [RunOutcome.Reviewed] = "reviewed",
+        [RunOutcome.BranchMoved] = "branch_moved",
     });
 
     public static string Name(RunOutcome outcome) => Table.Name(outcome);

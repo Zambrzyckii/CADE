@@ -23,6 +23,8 @@ public static class FollowUpTransitions
             RunOutcome.OrchestratorError =>
                 StageResult.To(TaskState.NeedsHuman, $"orchestrator error in {label}: {RunReportText.FirstError(report.Record)}"),
             RunOutcome.Cancelled => StageResult.Cancelled,
+            // Fix runs start FromWorkspace and review runs create no workspace, so no follow-up run can end with BranchMoved.
+            RunOutcome.BranchMoved => throw new InvalidOperationException($"A follow-up run cannot end with {report.Outcome}."),
             _ => throw new ArgumentOutOfRangeException(nameof(report), report.Outcome, null),
         };
     }

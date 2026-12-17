@@ -25,7 +25,7 @@ flowchart TD
     G -->|DeliverAsync with DeliveryActions.For| D[delivering, push, pull request and gate actions and the proposal written]
     G -->|workflow change of an issue task| Y[awaiting_decision, labels and patch comment written]
     R -->|question of an issue task| A[awaiting_answer, comment and label written]
-    R -. NoChanges, AgentFailed, TimedOut, SecretDetected, error after the agent .-> H[needs_human]
+    R -. NoChanges, AgentFailed, TimedOut, SecretDetected, BranchMoved, error after the agent .-> H[needs_human]
     R -. question of a file task, question with a secret .-> H
     G -. workflow change of a file task, invalid policy .-> H
     V -. no rounds left, size rung failed again after the size round, error .-> H
@@ -127,14 +127,14 @@ The steps of `ImplementKind` are these.
 
 | Order | Step | Ends the run with |
 |---|---|---|
-| 1 | `CreateWorkspaceStep` | nothing |
+| 1 | `CreateWorkspaceStep` | `BranchMoved` when the branch of a continued pull request is gone or no longer holds the last pushed commit |
 | 2 | `RunAgentStep` | `TimedOut`, or `AgentFailed` when the agent did not finish cleanly |
 | 3 | `CommitChangesStep` | `NoChanges` when the tree equals the base |
 | 4 | `ScanCommitStep` | `SecretDetected` |
 | 5 | `FinishCommittedStep` | `Committed` |
 
 `FixKind` takes the very list of `ImplementKind`, so a fix run has the same five steps. `CreateWorkspaceStep` starts the
-workspace at the head commit of the attempt for a `FixRequest`, and at the branch of the open pull request for a
+workspace with the origin `WorkspaceOrigin.FromWorkspace` at the head commit of the attempt for a `FixRequest`, and with `FromBranch` at the branch of the open pull request for a
 `ContinueRequest`, see [Agent run](agent-run.md#fix-runs). The review list has one step,
 `RunReviewerStep`, which ends the run with `TimedOut`, `AgentFailed` or `Reviewed`, see [Agent run](agent-run.md#review-runs).
 
@@ -255,6 +255,7 @@ matches wins. The errors of the run were redacted by `RunFinalizer` before they 
 | `OrchestratorError`, the agent never ran | `queued` after 60 seconds | `orchestrator error before the agent: <first error>` |
 | `OrchestratorError`, the agent ran | `needs_human` | `orchestrator error: <first error>` |
 | `Cancelled` | `queued` at once | `attempt cancelled` |
+| `BranchMoved` | `needs_human` | the first error of the run, the refusal of the workspace of a continuation |
 
 Only a cancel or an error before the agent started returns the task to the queue by itself, because a run after the
 agent started has cost money and may have changed files. The queue sends a requeued task to `needs_human` with the suffix `, no attempts left`
@@ -330,11 +331,11 @@ report of the attempt, so the question path, `ImplementTransitions` and the deli
 When the run committed and the stage moves on to `verifying`, `RunningStage` sets `Attempt.PullRequestBase` to
 `IWorkspaceGit.MergeBase` of the workspace and the base branch.
 
-The workspace starts at the branch as the mirror holds it, see [Git delivery](git-delivery.md#continued-pull-requests).
-Two refusals of that start, a branch that does not exist and a branch that no longer holds the last pushed commit, set
-`WorkspaceRefusal` on the `RunContext` in `CreateWorkspaceStep` and on the `RunReport`. `RunningStage` ends the attempt in
-`needs_human` with the refusal text and no retry delay, because a retry cannot change either. The run record still shows
-an `orchestrator_error` outcome. Any other failure before the agent keeps the retry of the first row of the
+The workspace starts at the branch as the mirror holds it, with the origin `WorkspaceOrigin.FromBranch`, see [Git delivery](git-delivery.md#continued-pull-requests).
+Two refusals of that start, a branch that does not exist and a branch that no longer holds the last pushed commit, make
+`CreateWorkspaceStep` end the run with `BranchMoved` and the refusal as its error. `ImplementTransitions` ends the attempt in
+`needs_human` with the refusal text and no retry delay, because a retry cannot change either. The run record shows
+the outcome `branch_moved`. Any other failure before the agent keeps the retry of the first row of the
 [failure modes](#failure-modes).
 
 The comparisons use two starting points.
@@ -459,7 +460,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | The agent writes a question that holds a secret | `needs_human` with `the agent's question was refused, it held a secret (<label>)`. No comment, no label and no stored question |
 | The agent writes a question that holds the CADE marker | `needs_human` with `the agent's question was refused, it contains a CADE marker`. No comment, no label and no stored question |
 | A continuation finds its pull request merged or closed before the start | `needs_human` with `pull request #<n> was merged before CADE continued it` or `... was closed before CADE continued it`, and no run, workspace or sandbox. After `/retry` a closed pull request starts afresh from the base branch |
-| The branch of a continued pull request is gone or no longer holds the last pushed commit | `needs_human` with the refusal of the workspace and no retry delay. The run record is an `orchestrator_error` and no git directory is left |
+| The branch of a continued pull request is gone or no longer holds the last pushed commit | `needs_human` with the refusal of the workspace and no retry delay. The run record is a `branch_moved` and no git directory is left |
 | The head of a continuation does not hold the last pushed commit | `needs_human` naming both commits, and no check or review runs |
 | The pull request is merged or closed while a continuation runs | `needs_human` at the gate with `pull request #<n> was merged while CADE worked on it`, and nothing is pushed |
 | The remote branch of a continuation gained a commit during the run | the fast-forward push is refused, the action fails at once and the task goes to `needs_human` with the failure report, see [Outbox](outbox.md#retries-and-failure) |
@@ -477,7 +478,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 
 | Test | What it proves |
 |---|---|
-| `Report_maps_to_the_next_state` | the nine rows of the outcome table, each with its next state, reason and delay |
+| `Report_maps_to_the_next_state` | the nine rows of the outcome table other than `BranchMoved`, each with its next state, reason and delay |
 | `Failed_agent_without_a_result_names_its_exit_code` | `agent failed (exit <code>)` when the agent sent no result line |
 | `Fake_success_reaches_delivering_with_push_and_pull_request_actions` | the task is `delivering` with no lease, `seq` 1 pushes the commit that is at the agent branch of the git directory, `seq` 2 opens a pull request whose body holds the task, the run id, the runtime, the ladder rows and the policy gate note, `seq` 3 to 5 are the gate actions, the implement and review rows exist, the workspace folder is gone and the git directory stays |
 | `Issue_task_delivers_a_body_that_closes_its_issue` | the body of an issue task starts with `Closes #12`, names the issue, holds no text of the issue and lists the changed file between the fence lines |
@@ -534,6 +535,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Owner_workflow_commit_does_not_hold_a_continuation` and `Continuation_that_adds_a_workflow_is_held` | an owner's workflow commit on the branch gives the category `workflows-or-ci` and a delivery, and a workflow change by the agent is held |
 | `Retry_after_a_closed_pull_request_starts_from_the_base_branch` | the run is an implement run from the base branch, the push is not fast-forward only, a new pull request is created and a second `decisions` row follows the closed one |
 | `Missing_branch_of_an_open_pull_request_needs_a_human_without_a_retry` and `Rewritten_branch_of_an_open_pull_request_needs_a_human_naming_the_commit` | the two refusals of the workspace end in `needs_human` with their text, no sandbox starts and no git directory is left |
+| `Moved_branch_records_branch_moved` | a branch rewritten off the base ends the task in `needs_human` with the refusal naming the last pushed commit, and the run row is `branch_moved` |
 | `Other_workspace_failure_of_a_continuation_still_retries` | a failure that is no refusal still requeues the task |
 | `Continuation_that_lost_the_last_pushed_commit_needs_a_human_naming_both_commits` | a git adapter that denies the ancestry ends the attempt in `needs_human` with both commits and no action |
 | `Question_in_a_continuation_takes_the_same_path_as_in_a_first_run` and `Continuation_without_changes_needs_a_human` | a question of a continuation is stored and ends a file task in `needs_human`, and a continuation without changes gives `agent made no changes` |

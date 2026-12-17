@@ -21,11 +21,12 @@ public sealed class MirrorLockedWorkspaceStoreTests
         CommitId.Parse("0123456789abcdef0123456789abcdef01234567"));
 
     private static WorkspaceRequest Request() => new(
-        RunId.For(TaskId.Parse("sample-task"), DateTimeOffset.UnixEpoch),
-        Repository,
-        RemoteUrl.Parse("https://example.test/test/sample.git"),
-        BranchName.Parse("main"),
-        AgentBranch.Parse("agent/sample-task"));
+        Run: RunId.For(TaskId.Parse("sample-task"), DateTimeOffset.UnixEpoch),
+        Repository: Repository,
+        CloneUrl: RemoteUrl.Parse("https://example.test/test/sample.git"),
+        BaseBranch: BranchName.Parse("main"),
+        Branch: AgentBranch.Parse("agent/sample-task"),
+        Origin: new WorkspaceOrigin.FromBase());
 
     [Fact]
     public async Task Create_runs_inside_the_lock()

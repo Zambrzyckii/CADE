@@ -102,6 +102,7 @@ flowchart TD
     S2 --> S3[CommitChangesStep]
     S3 --> S4[ScanCommitStep]
     S4 --> S5[FinishCommittedStep]
+    S1 -. BranchMoved .-> F
     S2 -. TimedOut or AgentFailed .-> F
     S3 -. NoChanges .-> F
     S4 -. SecretDetected .-> F
@@ -142,7 +143,7 @@ of the code.
 
 | Step | Ports it uses | Ends the run with |
 |---|---|---|
-| `CreateWorkspaceStep` | `IRepositoryHost.CloneUrl`, `IWorkspaceStore.CreateAsync` | nothing, it attaches the workspace to the run |
+| `CreateWorkspaceStep` | `IRepositoryHost.CloneUrl`, `IWorkspaceStore.CreateAsync` | nothing, it attaches the workspace to the run. A continuation whose branch moved ends with `BranchMoved` |
 | `RunAgentStep` | `AgentRunner`, `IHandoffStore.Create` | `TimedOut`, or `AgentFailed` when the agent did not finish cleanly |
 | `CommitChangesStep` | `IWorkspaceGit.CommitChanges` with `PreparedRun.Author`, `TimeProvider` | `NoChanges` when the tree equals the base |
 | `ScanCommitStep` | `SecretScanPolicy.NeedlesFor`, `IWorkspaceGit.FindSecret` | `SecretDetected` with `secret found in commit: <label>` |

@@ -51,7 +51,9 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     }
 
     private Task<Workspace> Continue(Workspace source, CommitId commit) =>
-        _store.CreateAsync(TestStorage.RequestFor(_source.Path, NextRun, new WorkspaceStart(source, commit)), CancellationToken.None);
+        _store.CreateAsync(
+            TestStorage.RequestFor(_source.Path, NextRun, new WorkspaceOrigin.FromWorkspace(source, commit)),
+            CancellationToken.None);
 
     private static List<TarEntry> ReadArchive(string archive)
     {
@@ -504,7 +506,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
     private Task<Workspace> StartAtPullRequest(string lastPushed, RunId? run = null) =>
         _store.CreateAsync(
-            TestStorage.RequestFor(_source.Path, run, pullRequest: new PullRequestStart(CommitId.Parse(lastPushed))),
+            TestStorage.RequestFor(_source.Path, run, new WorkspaceOrigin.FromBranch(CommitId.Parse(lastPushed))),
             CancellationToken.None);
 
     [Fact]
@@ -578,12 +580,52 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task Start_and_pull_request_together_is_a_bug()
+    public async Task Workspace_from_base()
+    {
+        _source.CommitToBranch("agent/t1", "a.txt", "agent work", "Agent work");
+
+        var workspace = await _store.CreateAsync(
+            TestStorage.RequestFor(_source.Path, origin: new WorkspaceOrigin.FromBase()), CancellationToken.None);
+
+        var main = _source.BranchTip("main");
+        Assert.Equal(main, workspace.BaseCommit.Value);
+        Assert.False(File.Exists(Path.Combine(workspace.Location.Value, "a.txt")));
+        using var gitDirectory = new Repository(_layout.GitDirFor(workspace.Location));
+        Assert.Equal(main, gitDirectory.Branches["main"].Tip.Sha);
+        Assert.Null(gitDirectory.Branches["agent/t1"]);
+    }
+
+    [Fact]
+    public async Task Workspace_from_an_earlier_workspace()
     {
         var earlier = await CreateWorkspace();
+        var commit = CommitFile(earlier, "a.txt", "earlier work");
 
-        Assert.Throws<ArgumentException>(() => TestStorage.RequestFor(
-            _source.Path, NextRun, new WorkspaceStart(earlier, earlier.BaseCommit), new PullRequestStart(earlier.BaseCommit)));
+        var workspace = await _store.CreateAsync(
+            TestStorage.RequestFor(_source.Path, NextRun, new WorkspaceOrigin.FromWorkspace(earlier, commit)),
+            CancellationToken.None);
+
+        Assert.Equal(commit, workspace.BaseCommit);
+        Assert.Equal("earlier work", File.ReadAllText(Path.Combine(workspace.Location.Value, "a.txt")));
+        using var gitDirectory = new Repository(_layout.GitDirFor(workspace.Location));
+        Assert.Equal(commit.Value, gitDirectory.Branches["agent/t1"].Tip.Sha);
+        Assert.Equal(earlier.BaseCommit.Value, gitDirectory.Branches["main"].Tip.Sha);
+    }
+
+    [Fact]
+    public async Task Workspace_from_the_pull_request_branch()
+    {
+        var pushed = _source.CommitToBranch("agent/t1", "a.txt", "agent work", "Agent work");
+
+        var workspace = await _store.CreateAsync(
+            TestStorage.RequestFor(_source.Path, origin: new WorkspaceOrigin.FromBranch(CommitId.Parse(pushed))),
+            CancellationToken.None);
+
+        Assert.Equal(pushed, workspace.BaseCommit.Value);
+        Assert.Equal("agent work", File.ReadAllText(Path.Combine(workspace.Location.Value, "a.txt")));
+        using var gitDirectory = new Repository(_layout.GitDirFor(workspace.Location));
+        Assert.Equal(pushed, gitDirectory.Branches["agent/t1"].Tip.Sha);
+        Assert.Equal(_source.BranchTip("main"), gitDirectory.Branches["main"].Tip.Sha);
     }
 
     private sealed class FailingStream(Stream inner, int limit) : Stream

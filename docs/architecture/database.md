@@ -184,7 +184,7 @@ each run.
 | `session_id`, `subtype`, `is_error`, `num_turns`, `total_cost_usd`, `exit_code` | The telemetry of the agent. Each is null when the agent never started or reported none |
 | `tool_calls` | The number of tool calls in the transcript |
 | `started_at`, `duration_ms` | When the run started and how long it took |
-| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled` or `reviewed`. The check also accepts `branch_moved`, which no `RunOutcome` has at this commit. `RunOutcomeNames` writes every `RunOutcome` |
+| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled`, `reviewed` or `branch_moved`. `RunOutcomeNames` writes every `RunOutcome` |
 | `error` | The error messages, or null |
 | `record_path` | Where `record.json` is |
 | `result` | A JSON document for a result that does not fit a column, null until something is stored. `PostgresRunEvidenceStore` writes it, see [Result document](#result-document) |

@@ -539,8 +539,12 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
         using var remote = TempRepo.Create(bare: true);
         var run = RunId.For(TaskId.Parse("fast-forward-fix"), new DateTimeOffset(2026, 12, 10, 8, 9, 12, TimeSpan.Zero));
         var request = new Cade.Application.Workspaces.WorkspaceRequest(
-            run, RepositoryId.Parse("acme/widgets"), RemoteUrl.Parse(_source.Path), BranchName.Parse("main"),
-            AgentBranch.Parse("agent/fast-forward-fix"));
+            Run: run,
+            Repository: RepositoryId.Parse("acme/widgets"),
+            CloneUrl: RemoteUrl.Parse(_source.Path),
+            BaseBranch: BranchName.Parse("main"),
+            Branch: AgentBranch.Parse("agent/fast-forward-fix"),
+            Origin: new Cade.Application.Workspaces.WorkspaceOrigin.FromBase());
         var workspace = await new GitWorkspaceStore(_layout).CreateAsync(request, CancellationToken.None);
         File.WriteAllText(Path.Combine(workspace.Location.Value, "a.txt"), "a");
         var commit = _git.CommitChanges(workspace, Title, Author, When)!;

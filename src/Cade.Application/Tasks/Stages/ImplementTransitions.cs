@@ -26,6 +26,7 @@ public static class ImplementTransitions
                 StageResult.Retry($"orchestrator error before the agent: {RunReportText.FirstError(report.Record)}", ErrorRetryDelay),
             RunOutcome.OrchestratorError => StageResult.To(TaskState.NeedsHuman, $"orchestrator error: {RunReportText.FirstError(report.Record)}"),
             RunOutcome.Cancelled => StageResult.Cancelled,
+            RunOutcome.BranchMoved => StageResult.To(TaskState.NeedsHuman, RunReportText.FirstError(report.Record)),
             _ => throw new ArgumentOutOfRangeException(nameof(report), report.Outcome, null),
         };
     }

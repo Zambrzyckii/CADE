@@ -35,11 +35,6 @@ public sealed class RunningStage(
         }
 
         attempt.Implement = report;
-        if (report.WorkspaceRefusal is { } refused)
-        {
-            return StageResult.To(TaskState.NeedsHuman, refused);
-        }
-
         var result = await AskedAsync(attempt, report, ct) ?? ImplementTransitions.For(report);
         if (attempt.Continues is not null && result.Next == TaskState.Verifying)
         {

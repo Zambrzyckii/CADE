@@ -340,7 +340,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   comment and the close by the time GitHub gives, so the order does not depend on when the worker saw either. `cade retry`
   counts by the time of the command. A merged one needs no action. For a
   refused push the owner's commit is on the branch, so write `/retry`, which continues from the branch with his commit. The
-  run record of a refused workspace has the outcome `orchestrator_error` and no agent. See [Task pipeline](../architecture/task-pipeline.md#continuing-a-pull-request) and
+  run record of a refused workspace has the outcome `branch_moved` and no agent. See [Task pipeline](../architecture/task-pipeline.md#continuing-a-pull-request) and
   [Git delivery](../architecture/git-delivery.md#continued-pull-requests).
 
 ### An action failed with "Comment refused"

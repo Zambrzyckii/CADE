@@ -34,7 +34,13 @@ public sealed class RunFinalizer(
             record = record with { Result = record.Result with { Errors = [.. record.Result.Errors, error] } };
         }
 
-        return new RunReport(outcome, record, location, run.Workspace, run.Commit, archiveResult) { WorkspaceRefusal = context.WorkspaceRefusal };
+        return new RunReport(
+            Outcome: outcome,
+            Record: record,
+            RecordLocation: location,
+            Workspace: run.Workspace,
+            Commit: run.Commit,
+            ArchiveResult: archiveResult);
     }
 
     private ArchiveResult? Settle(Run run, RunOutcome outcome)
