@@ -66,13 +66,15 @@ public sealed class RunningStage(
         var task = attempt.Task;
         if (attempt.Continues is not { } continued)
         {
-            return new RunRequest(RunKind.Implement, task.Spec, task.Repository, task.BaseBranch);
+            return new ImplementRequest(task.Spec, task.Repository, task.BaseBranch);
         }
 
-        return new RunRequest(RunKind.Fix, task.Spec, task.Repository, task.BaseBranch)
-        {
-            Continue = new ContinueInput(continued.LastPushed, FixBriefs.ForOwnerRequest(continued.Request)),
-        };
+        return new ContinueRequest(
+            task.Spec,
+            task.Repository,
+            task.BaseBranch,
+            new ContinueInput(continued.LastPushed, FixBriefs.ForOwnerRequest(continued.Request)),
+            Round: 1);
     }
 
     // Only a run that finished cleanly with a saved record can ask, so a failed or timed out run keeps its failure. The

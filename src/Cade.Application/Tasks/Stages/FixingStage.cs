@@ -21,11 +21,12 @@ public sealed class FixingStage(RunService runs, IHandoffStore handoffs, IWorksp
         var task = attempt.Task;
 
         var round = ++attempt.FixRounds;
-        var request = new RunRequest(RunKind.Fix, task.Spec, task.Repository, task.BaseBranch)
-        {
-            Fix = new FixInput(workspace, commit, brief, handoffs.Read(head.Record.Identity.Run)),
-            Sequence = attempt.Continues is null ? round : round + 1,
-        };
+        var request = new FixRequest(
+            task.Spec,
+            task.Repository,
+            task.BaseBranch,
+            new FixInput(Source: workspace, Commit: commit, Failure: brief, Handoff: handoffs.Read(head.Record.Identity.Run)),
+            Round: attempt.Continues is null ? round : round + 1);
 
         RunServiceResult ran;
         try

@@ -246,21 +246,29 @@ internal sealed class RunScenario : IAsyncDisposable
         return File.Exists(Path.Combine(_layout.Archives, run + ".tar")) ? WorkspaceState.Archived : WorkspaceState.Deleted;
     }
 
-    public Task<ScenarioResult> RunTaskAsync(CancellationToken ct = default) => RunAsync(TaskRequest(RunKind.Implement), ct);
+    public Task<ScenarioResult> RunTaskAsync(CancellationToken ct = default) => RunAsync(TaskRequest(), ct);
 
-    public RunRequest FixRequest(ScenarioResult head, string failure, string? handoff, int sequence = 1) =>
-        TaskRequest(RunKind.Fix) with
-        {
-            Fix = new FixInput(
-                head.Report.Workspace ?? throw new InvalidOperationException("The run left no workspace."),
-                head.Report.Commit ?? throw new InvalidOperationException("The run made no commit."),
-                failure,
-                handoff),
-            Sequence = sequence
-        };
+    public RunRequest FixRequest(ScenarioResult head, string failure, string? handoff, int sequence = 1)
+    {
+        var (spec, repository, baseBranch) = TaskRequest();
+        return new FixRequest(
+            spec,
+            repository,
+            baseBranch,
+            new FixInput(
+                Source: head.Report.Workspace ?? throw new InvalidOperationException("The run left no workspace."),
+                Commit: head.Report.Commit ?? throw new InvalidOperationException("The run made no commit."),
+                Failure: failure,
+                Handoff: handoff),
+            Round: sequence);
+    }
 
-    public RunRequest ReviewRequest(CommitId commit, string diff, string? handoff, int sequence = 1) =>
-        TaskRequest(RunKind.Review) with { Review = new ReviewInput(commit, diff, handoff), Sequence = sequence };
+    public RunRequest ReviewRequest(CommitId commit, string diff, string? handoff, int sequence = 1)
+    {
+        var (spec, repository, baseBranch) = TaskRequest();
+        return new ReviewRequest(
+            spec, repository, baseBranch, new ReviewInput(Commit: commit, Diff: diff, Handoff: handoff), Round: sequence);
+    }
 
     public async Task<ScenarioResult> RunAsync(RunRequest request, CancellationToken ct = default)
     {
@@ -292,8 +300,7 @@ internal sealed class RunScenario : IAsyncDisposable
         _data.Dispose();
     }
 
-    private RunRequest TaskRequest(RunKind kind) => new(
-        kind,
+    private ImplementRequest TaskRequest() => new(
         TaskSpec.Parse(TaskId.Parse(TaskName), ValidTask, "scenario task"),
         RepositoryId.Parse(_repository),
         BranchName.Parse("main"));

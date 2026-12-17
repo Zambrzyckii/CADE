@@ -1,6 +1,6 @@
+using Cade.Application.Prompts;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
-using Cade.Domain.Runs;
 
 namespace Cade.Adapters.Local.Harness;
 
@@ -11,15 +11,14 @@ internal sealed class HarnessLayout(string root, ProjectRouter router)
 
     public string Root { get; } = root;
 
-    public string PromptTemplateFile(RunKind kind) => Path.Combine(Root, "prompts", kind switch
+    public string PromptTemplateFile(PromptKind kind) => Path.Combine(Root, "prompts", kind switch
     {
-        RunKind.Implement => "task.md",
-        RunKind.Fix => "fix.md",
-        RunKind.Review => "review.md",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown run kind.")
+        PromptKind.Implement => "task.md",
+        PromptKind.Fix => "fix.md",
+        PromptKind.Continue => "continue.md",
+        PromptKind.Review => "review.md",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown prompt kind.")
     });
-
-    public string ContinuationTemplateFile => Path.Combine(Root, "prompts", "continue.md");
 
     public string ProjectInstructionsFile(RepositoryId repository) =>
         Path.Combine(Root, "projects", ProjectName(repository), "CLAUDE.md");

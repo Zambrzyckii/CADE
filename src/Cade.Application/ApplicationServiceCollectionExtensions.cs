@@ -6,6 +6,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Runs;
+using Cade.Application.Runs.Kinds;
 using Cade.Application.Runs.Steps;
 using Cade.Application.Sandbox;
 using Cade.Application.Secrets;
@@ -15,7 +16,6 @@ using Cade.Application.Verification.Checks;
 using Cade.Application.Verification.Ladder;
 using Cade.Application.Verification.Ladder.Rungs;
 using Cade.Application.Workspaces;
-using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Microsoft.Extensions.Configuration;
@@ -64,25 +64,9 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<ScanCommitStep>();
         services.AddSingleton<FinishCommittedStep>();
         services.AddSingleton<RunReviewerStep>();
-        services.AddSingleton(provider => new RunStepList(
-            RunKind.Implement,
-            [
-                provider.GetRequiredService<CreateWorkspaceStep>(),
-                provider.GetRequiredService<RunAgentStep>(),
-                provider.GetRequiredService<CommitChangesStep>(),
-                provider.GetRequiredService<ScanCommitStep>(),
-                provider.GetRequiredService<FinishCommittedStep>(),
-            ]));
-        services.AddSingleton(provider => new RunStepList(
-            RunKind.Fix,
-            [
-                provider.GetRequiredService<CreateWorkspaceStep>(),
-                provider.GetRequiredService<RunAgentStep>(),
-                provider.GetRequiredService<CommitChangesStep>(),
-                provider.GetRequiredService<ScanCommitStep>(),
-                provider.GetRequiredService<FinishCommittedStep>(),
-            ]));
-        services.AddSingleton(provider => new RunStepList(RunKind.Review, [provider.GetRequiredService<RunReviewerStep>()]));
+        services.AddRunKind<ImplementKind>();
+        services.AddRunKind<FixKind>();
+        services.AddRunKind<ReviewKind>();
 
         services.AddSingleton<ITaskStage, RunningStage>();
         services.AddSingleton<ITaskStage, VerifyingStage>();
@@ -118,4 +102,13 @@ public static class ApplicationServiceCollectionExtensions
 
     public static IServiceCollection AddRequiredSecret(this IServiceCollection services, SecretKey key) =>
         services.AddSingleton(new RequiredSecret(key));
+
+    // The definition is registered as itself, so that FixKind can take the steps of ImplementKind, and as one of the
+    // definitions that RunPreparation, RunService, RunPipeline and ProvenanceFactory resolve a request against.
+    private static IServiceCollection AddRunKind<TKind>(this IServiceCollection services) where TKind : RunKindDefinition
+    {
+        services.AddSingleton<TKind>();
+        services.AddSingleton<RunKindDefinition>(provider => provider.GetRequiredService<TKind>());
+        return services;
+    }
 }

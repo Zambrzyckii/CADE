@@ -12,6 +12,6 @@ public sealed record ReviewPrompt(TaskSpec Spec, string ReviewSkill, string Diff
         [TaskPrompt.TaskPlaceholder] = Spec.Body,
         [ReviewSkillPlaceholder] = ReviewSkill,
         [DiffPlaceholder] = Diff,
-        [FixPrompt.HandoffPlaceholder] = Handoff ?? FixPrompt.NoHandoff
+        [EarlierHandoff.Placeholder] = Handoff ?? EarlierHandoff.None
     };
 }

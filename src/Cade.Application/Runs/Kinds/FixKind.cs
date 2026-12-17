@@ -1,0 +1,33 @@
+using Cade.Application.Agents;
+using Cade.Application.Prompts;
+using Cade.Domain.Runs;
+using Cade.Domain.Secrets;
+
+namespace Cade.Application.Runs.Kinds;
+
+// Serves both the fix of an attempt and the continuation of an open pull request. Both record RunKind.Fix and make their
+// commit with the steps of an implement run.
+public sealed class FixKind(ImplementKind implement)
+    : RunKindDefinition(RunKind.Fix, AgentProfileOptions.AgentSectionName, requestsVerdict: false, implement.Steps)
+{
+    public override bool Serves(RunRequest request) => request is FixRequest or ContinueRequest;
+
+    public override PromptKind PromptKindFor(RunRequest request) => request switch
+    {
+        FixRequest => PromptKind.Fix,
+        ContinueRequest => PromptKind.Continue,
+        _ => throw Unserved(request),
+    };
+
+    public override IPromptValues PromptValuesFor(RunRequest request, ProjectInstructions instructions, SecretSet secrets) =>
+        request switch
+        {
+            FixRequest { Fix: var fix } => new FixPrompt(
+                Prompt: TaskPromptFor(request, instructions),
+                Failure: secrets.Redact(fix.Failure),
+                Handoff: Redacted(secrets, fix.Handoff)),
+            ContinueRequest { Continue: var continued } =>
+                new ContinuePrompt(TaskPromptFor(request, instructions), secrets.Redact(continued.Brief)),
+            _ => throw Unserved(request),
+        };
+}

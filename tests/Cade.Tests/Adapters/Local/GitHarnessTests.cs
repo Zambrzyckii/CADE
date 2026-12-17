@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using Cade.Adapters.Local.Harness;
+using Cade.Application.Prompts;
 using Cade.Domain.Errors;
 using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
-using Cade.Domain.Runs;
 
 namespace Cade.Tests.Adapters.Local;
 
@@ -121,9 +121,9 @@ public sealed class GitHarnessTests : IDisposable
         _repo.Commit("harness/prompts/fix.md", "fix prompt", "Add fix prompt");
         _repo.Commit("harness/prompts/review.md", "review prompt", "Add review prompt");
 
-        Assert.Equal("prompt", Harness.ReadPromptTemplate(RunKind.Implement).Text);
-        Assert.Equal("fix prompt", Harness.ReadPromptTemplate(RunKind.Fix).Text);
-        Assert.Equal("review prompt", Harness.ReadPromptTemplate(RunKind.Review).Text);
+        Assert.Equal("prompt", Harness.ReadPromptTemplate(PromptKind.Implement).Text);
+        Assert.Equal("fix prompt", Harness.ReadPromptTemplate(PromptKind.Fix).Text);
+        Assert.Equal("review prompt", Harness.ReadPromptTemplate(PromptKind.Review).Text);
     }
 
     [Fact]
@@ -131,13 +131,13 @@ public sealed class GitHarnessTests : IDisposable
     {
         _repo.Commit("harness/prompts/continue.md", "continue prompt", "Add continue prompt");
 
-        Assert.Equal("continue prompt", Harness.ReadContinuationTemplate().Text);
+        Assert.Equal("continue prompt", Harness.ReadPromptTemplate(PromptKind.Continue).Text);
     }
 
     [Fact]
     public void Missing_continuation_template_names_its_path()
     {
-        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadContinuationTemplate());
+        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadPromptTemplate(PromptKind.Continue));
 
         Assert.Equal($"Harness file '{Path.Combine(HarnessPath, "prompts", "continue.md")}' does not exist.", error.Message);
     }
@@ -145,7 +145,7 @@ public sealed class GitHarnessTests : IDisposable
     [Fact]
     public void Missing_template_names_its_path()
     {
-        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadPromptTemplate(RunKind.Review));
+        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadPromptTemplate(PromptKind.Review));
 
         Assert.Equal($"Harness file '{Path.Combine(HarnessPath, "prompts", "review.md")}' does not exist.", error.Message);
     }

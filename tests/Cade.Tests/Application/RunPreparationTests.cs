@@ -1,12 +1,16 @@
 using System.Runtime.Versioning;
+using Cade.Application.Agents;
 using Cade.Application.Prompts;
 using Cade.Application.Runs;
+using Cade.Application.Runs.Kinds;
+using Cade.Application.Runs.Steps;
 using Cade.Application.Tasks;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Cade.Tests.Application;
 
@@ -102,14 +106,14 @@ public sealed class RunPreparationTests
 
         var prepared = await Prepare(scenario, FixRequest("backend-tests failed", null));
 
-        Assert.EndsWith("HANDOFF " + FixPrompt.NoHandoff, prepared.Prompt, StringComparison.Ordinal);
+        Assert.EndsWith("HANDOFF " + EarlierHandoff.None, prepared.Prompt, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task Review_request_renders_the_review_template_with_the_review_skill()
     {
         await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
-        var request = Request(RunKind.Review) with { Review = new ReviewInput(Commit(), "+added line", "I changed the readme.") };
+        var request = ReviewRequest("+added line", "I changed the readme.");
 
         var prepared = await Prepare(scenario, request);
 
@@ -122,31 +126,11 @@ public sealed class RunPreparationTests
     public async Task Implement_request_renders_the_task_template()
     {
         await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
-        var request = Request(RunKind.Implement);
+        var request = Request();
 
         var prepared = await Prepare(scenario, request);
 
         Assert.Equal($"test/sample agent/{RunScenario.TaskName} Sample.\n {request.Spec.Body}", prepared.Prompt);
-    }
-
-    [Fact]
-    public async Task Fix_request_without_fix_input_is_a_bug()
-    {
-        await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Prepare(scenario, Request(RunKind.Fix)));
-
-        Assert.Equal(0, _runtime.StartCalls);
-    }
-
-    [Fact]
-    public async Task Review_request_without_review_input_is_a_bug()
-    {
-        await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Prepare(scenario, Request(RunKind.Review)));
-
-        Assert.Equal(0, _runtime.StartCalls);
     }
 
     [Fact]
@@ -198,8 +182,12 @@ public sealed class RunPreparationTests
         Assert.Equal(PromptTemplate.MaxPromptBytes, System.Text.Encoding.UTF8.GetByteCount(prepared.Prompt));
     }
 
-    private static RunRequest ContinueRequest(string request) =>
-        Request(RunKind.Fix) with { Continue = new ContinueInput(Commit(), FixBriefs.ForOwnerRequest(request)) };
+    private static ContinueRequest ContinueRequest(string request)
+    {
+        var (spec, repository, baseBranch) = Request();
+        return new ContinueRequest(
+            spec, repository, baseBranch, new ContinueInput(Commit(), FixBriefs.ForOwnerRequest(request)), Round: 1);
+    }
 
     [Fact]
     public async Task Continuation_renders_the_fix_prompt_with_the_owner_request()
@@ -227,37 +215,91 @@ public sealed class RunPreparationTests
     }
 
     [Fact]
-    public async Task Continue_without_a_fix_kind_is_a_bug()
+    public async Task Implement_kind_definition()
     {
-        await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
-        var request = Request(RunKind.Implement) with { Continue = new ContinueInput(Commit(), "brief") };
+        await using var scenario = RunScenario.InProcess();
+        var request = Request();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Prepare(scenario, request));
+        var implement = RunKindDefinition.For(scenario.Services.GetServices<RunKindDefinition>(), request);
+        var options = scenario.Services.GetRequiredService<IOptionsMonitor<AgentProfileOptions>>().Get(implement.OptionsName);
 
-        Assert.Equal(0, _runtime.StartCalls);
+        Assert.IsType<ImplementKind>(implement);
+        Assert.Equal(RunKind.Implement, implement.Kind);
+        Assert.Equal(AgentProfileOptions.AgentSectionName, implement.OptionsName);
+        Assert.Equal(
+            new AgentProfile("claude-sonnet-5-5", 30, 2m, TimeSpan.FromSeconds(60), false), implement.ProfileFrom(options));
+        Assert.Equal(PromptKind.Implement, implement.PromptKindFor(request));
+        Assert.Equal(
+            [
+                typeof(CreateWorkspaceStep), typeof(RunAgentStep), typeof(CommitChangesStep), typeof(ScanCommitStep),
+                typeof(FinishCommittedStep)
+            ],
+            implement.Steps.Select(step => step.GetType()));
     }
 
     [Fact]
-    public async Task Fix_and_continue_together_is_a_bug()
+    public async Task Fix_kind_definition_serves_fix_and_continue()
     {
-        await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
-        var request = FixRequest("backend-tests failed", null) with { Continue = new ContinueInput(Commit(), "brief") };
+        await using var scenario = RunScenario.InProcess();
+        var kinds = scenario.Services.GetServices<RunKindDefinition>().ToList();
+        var (fix, continued) = (FixRequest("backend-tests failed", null), ContinueRequest("Use a shorter name."));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Prepare(scenario, request));
+        var definition = RunKindDefinition.For(kinds, fix);
+        var options = scenario.Services.GetRequiredService<IOptionsMonitor<AgentProfileOptions>>().Get(definition.OptionsName);
 
-        Assert.Equal(0, _runtime.StartCalls);
+        Assert.IsType<FixKind>(definition);
+        Assert.Same(definition, RunKindDefinition.For(kinds, continued));
+        Assert.Equal(RunKind.Fix, definition.Kind);
+        Assert.Equal(AgentProfileOptions.AgentSectionName, definition.OptionsName);
+        Assert.Equal(
+            new AgentProfile("claude-sonnet-5-5", 30, 2m, TimeSpan.FromSeconds(60), false), definition.ProfileFrom(options));
+        Assert.Equal(PromptKind.Fix, definition.PromptKindFor(fix));
+        Assert.Equal(PromptKind.Continue, definition.PromptKindFor(continued));
+        Assert.Same(RunKindDefinition.For(kinds, Request()).Steps, definition.Steps);
+    }
+
+    [Fact]
+    public async Task Review_kind_definition()
+    {
+        await using var scenario = RunScenario.InProcess();
+        var request = ReviewRequest("+added line", null);
+
+        var review = RunKindDefinition.For(scenario.Services.GetServices<RunKindDefinition>(), request);
+        var options = scenario.Services.GetRequiredService<IOptionsMonitor<AgentProfileOptions>>().Get(review.OptionsName);
+
+        Assert.IsType<ReviewKind>(review);
+        Assert.Equal(RunKind.Review, review.Kind);
+        Assert.Equal(AgentProfileOptions.ReviewSectionName, review.OptionsName);
+        Assert.Equal(
+            new AgentProfile("claude-sonnet-5-5", 15, 1m, TimeSpan.FromSeconds(600), true), review.ProfileFrom(options));
+        Assert.Equal(PromptKind.Review, review.PromptKindFor(request));
+        Assert.Equal([typeof(RunReviewerStep)], review.Steps.Select(step => step.GetType()));
     }
 
     private static CommitId Commit() => CommitId.Parse(SampleRun.BaseCommit);
 
-    private static RunRequest Request(RunKind kind) => new(
-        kind,
+    private static ImplementRequest Request() => new(
         TaskSpec.Parse(TaskId.Parse(RunScenario.TaskName), RunScenario.ValidTask, "scenario task"),
         RepositoryId.Parse("test/sample"),
         BranchName.Parse("main"));
 
-    private static RunRequest FixRequest(string failure, string? handoff) =>
-        Request(RunKind.Fix) with { Fix = new FixInput(SampleRun.Workspace(), Commit(), failure, handoff) };
+    private static FixRequest FixRequest(string failure, string? handoff)
+    {
+        var (spec, repository, baseBranch) = Request();
+        return new FixRequest(
+            spec,
+            repository,
+            baseBranch,
+            new FixInput(Source: SampleRun.Workspace(), Commit: Commit(), Failure: failure, Handoff: handoff),
+            Round: 1);
+    }
+
+    private static ReviewRequest ReviewRequest(string diff, string? handoff)
+    {
+        var (spec, repository, baseBranch) = Request();
+        return new ReviewRequest(
+            spec, repository, baseBranch, new ReviewInput(Commit: Commit(), Diff: diff, Handoff: handoff), Round: 1);
+    }
 
     private static async Task<PreparedRun> Prepare(RunScenario scenario, RunRequest request) =>
         Assert.IsType<RunPreparationResult.Prepared>(await PrepareAsync(scenario, request)).Run;

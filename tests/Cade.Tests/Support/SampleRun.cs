@@ -1,3 +1,4 @@
+using Cade.Application.Agents;
 using Cade.Application.Runs;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
@@ -101,8 +102,24 @@ internal static class SampleRun
     public static Run NewRun() => Run.Start(
         RunKind.Implement, Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
 
-    public static RunRequest Request(RunKind kind = RunKind.Implement) =>
-        new(kind, Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"));
+    public static RunRequest Request(RunKind kind = RunKind.Implement)
+    {
+        var (repository, main) = (RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"));
+        var commit = CommitId.Parse(BaseCommit);
+        return kind switch
+        {
+            RunKind.Implement => new ImplementRequest(Task(), repository, main),
+            RunKind.Fix => new FixRequest(
+                Task(),
+                repository,
+                main,
+                new FixInput(Source: Workspace(), Commit: commit, Failure: "the build failed", Handoff: null),
+                Round: 1),
+            RunKind.Review => new ReviewRequest(
+                Task(), repository, main, new ReviewInput(Commit: commit, Diff: "the diff", Handoff: null), Round: 1),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown run kind."),
+        };
+    }
 
     public static PreparedRun Prepared(string image = TestImages.Sandbox) => new(
         new SecretSet([]),
@@ -113,6 +130,8 @@ internal static class SampleRun
         new CommitAuthor("Owner", "owner@example.invalid"),
         Verification(),
         []);
+
+    public static AgentProfile Profile() => new("claude-sonnet-5-5", 30, 2m, TimeSpan.FromSeconds(60), false);
 
     public static VerificationRules Verification() => new(
         "widgets",

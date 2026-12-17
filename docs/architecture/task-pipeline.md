@@ -69,7 +69,7 @@ the keeper, see [Worker](worker.md#slots-and-leases).
 
 | State | Stage | What it does | Next state |
 |---|---|---|---|
-| `running` | `RunningStage` | runs `RunService` with a `RunKind.Implement` request for the task, or with a fix request that continues the open pull request, see [Continuing a pull request](#continuing-a-pull-request). It keeps the `RunReport` on the attempt and reads the question file of the run | `awaiting_answer` or `needs_human` for a question, see [Questions](#questions), otherwise by `ImplementTransitions.For`, see below |
+| `running` | `RunningStage` | runs `RunService` with an `ImplementRequest` for the task, or with a `ContinueRequest` that continues the open pull request, see [Continuing a pull request](#continuing-a-pull-request). It keeps the `RunReport` on the attempt and reads the question file of the run | `awaiting_answer` or `needs_human` for a question, see [Questions](#questions), otherwise by `ImplementTransitions.For`, see below |
 | `verifying` | `VerifyingStage` | compares the base commit with the head commit, runs the project checks in a verifier run, evaluates the ladder and stores the report. On a continuation it first checks that the head holds the last pushed commit | by `FixPolicy.AfterVerification`, or `needs_human` when the head does not hold it |
 | `reviewing` | `ReviewingStage` | runs a review run over the diff and the handoff and stores the verdict | by `FixPolicy.AfterReview` |
 | `fixing` | `FixingStage` | runs a fix run that continues from the head commit with the fix brief | `verifying`, `needs_human` when the run did not commit, or `queued` after a cancel |
@@ -87,7 +87,7 @@ it holds the `RunReport` of the running stage, the list of `StageNote` values an
 | `StartCommit` | the base commit of the workspace of the implement run. On a continuation that is the branch tip, with the owner's commits. It throws `InvalidOperationException` when there is no implement workspace |
 | `PullRequestBase` | the merge base of the branch and the base branch, set by `RunningStage` after a continuation committed |
 | `BaseCommit` | `PullRequestBase` when it is set, otherwise `StartCommit`. Every comparison of the ladder, the reviewer and the pull request body starts here |
-| `FixRounds`, `Verifications`, `Reviews` | how many fix runs, verifier runs and review runs the attempt started. They give the `Sequence` of the next run of that kind |
+| `FixRounds`, `Verifications`, `Reviews` | how many fix runs, verifier runs and review runs the attempt started. They give the `Round` of the next `FixRequest` and `ReviewRequest` and the `Sequence` of the next verifier run |
 | `SizeRoundUsed` | true after a fix round that was started because of the size limit |
 | `FixBrief` | the text for the next fix run, set by the stage that decided on the round and cleared by `FixingStage` |
 | `Changes`, `Verification`, `Verdict` | the `ChangeSet` of the last verification, its `VerificationReport` and the last `ReviewVerdict` |
@@ -113,8 +113,17 @@ problem as the message. The pipeline therefore logs no `Attempt of task <id> fai
 
 ### Run step lists
 
-`RunPipeline` runs the steps of one run. It takes every `RunStepList` and runs the one whose `Kind` is the `RunKind` of
-the run. `AddCadeApplication` registers three lists, for `RunKind.Implement`, `RunKind.Fix` and `RunKind.Review`.
+`RunPipeline` runs the steps of one run. It takes every `RunKindDefinition`, resolves the one that serves the request of
+the run with `RunKindDefinition.For` and runs its `Steps`. `AddCadeApplication` registers three definitions from
+`src/Cade.Application/Runs/Kinds`, one `AddRunKind<T>` line each.
+
+| Definition | Serves | Records | Profile | Prompt kind | Steps |
+|---|---|---|---|---|---|
+| `ImplementKind` | `ImplementRequest` | `RunKind.Implement` | `Cade:Agent` | `Implement` | the five below |
+| `FixKind` | `FixRequest`, `ContinueRequest` | `RunKind.Fix` | `Cade:Agent` | `Fix`, `Continue` | the list of `ImplementKind` |
+| `ReviewKind` | `ReviewRequest` | `RunKind.Review` | `Cade:Review` | `Review` | `RunReviewerStep` |
+
+The steps of `ImplementKind` are these.
 
 | Order | Step | Ends the run with |
 |---|---|---|
@@ -124,14 +133,15 @@ the run. `AddCadeApplication` registers three lists, for `RunKind.Implement`, `R
 | 4 | `ScanCommitStep` | `SecretDetected` |
 | 5 | `FinishCommittedStep` | `Committed` |
 
-The fix list has the same five steps as the implement list. `CreateWorkspaceStep` starts the workspace at the head commit
-of the attempt when the request holds a `FixInput`, and at the branch of the open pull request when it holds a
-`ContinueInput`, see [Agent run](agent-run.md#fix-runs). The review list has one step,
+`FixKind` takes the very list of `ImplementKind`, so a fix run has the same five steps. `CreateWorkspaceStep` starts the
+workspace at the head commit of the attempt for a `FixRequest`, and at the branch of the open pull request for a
+`ContinueRequest`, see [Agent run](agent-run.md#fix-runs). The review list has one step,
 `RunReviewerStep`, which ends the run with `TimedOut`, `AgentFailed` or `Reviewed`, see [Agent run](agent-run.md#review-runs).
 
-A run kind with no list throws `InvalidOperationException` with `No step list is registered for run kind <kind>.`
-`RunService` turns that into `OrchestratorError`. Each list is built once, so a new run kind adds a list and an
-`ITaskStage` without a change to `RunPipeline`. The last step of a list must finish the run, as before.
+A request that no registered definition serves is a bug. `RunKindDefinition.For` throws `InvalidOperationException` with
+`No run kind definition is registered for <request type>.`, and `RunPreparation` resolves the definition before the run
+exists. Each definition is built once, so a new run kind adds a request case, a definition and an `ITaskStage` without a
+change to `RunPipeline`. The last step of a list must finish the run, as before.
 
 ### Verifying, reviewing and fixing
 
@@ -313,7 +323,8 @@ later than `merge_changed_at`, the time GitHub reports for the close. A `/retry`
 clock, regardless of which event the worker saw first. A later answer or `/fix` does not change it, so an answer to a
 question of the fresh attempt continues that attempt. A retry before the close, or none, leaves the task in `needs_human`.
 
-A continuation runs `RunService` with a `RunKind.Fix` request, sequence 1, that holds a `ContinueInput` with the last pushed
+A continuation runs `RunService` with a `ContinueRequest` of round 1, which `FixKind` serves and records as `RunKind.Fix`,
+and which holds a `ContinueInput` with the last pushed
 commit and `FixBriefs.ForOwnerRequest` of the owner's text. The run id ends in `-fix-1`. The report is kept as the implement
 report of the attempt, so the question path, `ImplementTransitions` and the delivery read it as they read any implement run.
 When the run committed and the stage moves on to `verifying`, `RunningStage` sets `Attempt.PullRequestBase` to
@@ -551,8 +562,8 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Unavailable_before_the_agent_needs_a_human` | an `UnavailableException` from the first stage gives `needs_human` with the message while attempts are left |
 | `Environment_failure_takes_its_category_path` | a failing first stage requeues a `TransientException` and gives `needs_human` with the message for a `StateChangedException`, an `UnavailableException` and a `StoredDataException` |
 | `Fake_agent_in_docker_reaches_delivering` | the same success path against the containers, with five actions, a verifier run and a review run, the implement row holding `verification` passed, and no container or network of the run left. It needs the fake Claude image and the proxy container |
-| `Steps_of_the_run_kind_run_in_order` and `Missing_step_list_throws` | `RunPipeline` runs the list of the run kind and throws `No step list is registered for run kind Fix.` when there is none |
-| `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers the fix list with the same five steps as the implement list and the review list with `RunReviewerStep` only |
+| `Steps_of_the_run_kind_run_in_order` and `Missing_step_list_throws` | `RunPipeline` runs the steps of the definition that serves the request and throws `No run kind definition is registered for FixRequest.` when there is none |
+| `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers three definitions, the fix definition with the same five steps as the implement definition and the review definition with `RunReviewerStep` only |
 | `Body_names_the_runtime` and `Body_lists_step_notes_after_the_record` | the runtime row and the note rows of the pull request body |
 | `Note_with_a_pipe_cannot_break_the_table` | a `\|` and a line break in a trusted note give one row of the table |
 | `Plain_step_note_renders_quoted` | a note built with the constructor shows its result as a code span, see [Run records](run-records.md#tests) for the other cases of `PullRequestBodyTests` |

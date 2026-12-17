@@ -116,21 +116,26 @@ flowchart TD
 `RunPreparation` checks the rest. Nothing is created before all of them pass. The numbers in the list below are the order
 of the code.
 
-1. `RunningStage` builds the `RunRequest` from the claimed task. `cade enqueue` read the task file with `TaskFile.Read`
+1. `RunningStage` builds an `ImplementRequest` from the claimed task, or a `ContinueRequest` when the task continues an
+   open pull request. `cade enqueue` read the task file with `TaskFile.Read`
    and parsed the repository and the base branch when the task was queued, so a run reads no task file.
 2. `RunPreparation.PrepareAsync` loads the secrets file, loads `harness/projects/<project>/CLAUDE.md`,
-   `verifiers.json` and `sidecars.json` of the same folder, the prompt template of the run kind and, for a review, `review-skill.md`, renders the prompt, reads the harness version, reads the commit author through `ICommitAuthorSource` and
+   `verifiers.json` and `sidecars.json` of the same folder, resolves the `RunKindDefinition` that serves the request, loads
+   the prompt template of its `PromptKind` and, for a review, `review-skill.md`, renders the prompt, reads the harness
+   version, reads the commit author through `ICommitAuthorSource` and
    asks the sandbox runtime for the image id. A failure here throws and leaves no run id, no run directory and no
    record, so a missing git identity fails before a container starts. A prompt over the byte limit stops right after the
    render with the same result but without an exception, as `RunPreparationResult.OversizedPrompt`, which `RunService`
    passes on as `RunServiceResult.OversizedPrompt`. Otherwise it returns `RunPreparationResult.Prepared` with a
    `PreparedRun`, which holds the author, the verification files and the sidecars.
 3. `RunService` creates the `Run` with `Run.Start`, which builds the run id from the task id and the time of its
-   `TimeProvider`. It opens a log scope with the run id and the task id.
-4. `RunPipeline` picks the `RunStepList` of the run kind, checks the cancellation token before each step, runs the steps in
+   `TimeProvider`. The `RunKind` of the run is the one that the definition records, and the `RunContext` carries the
+   `AgentProfile` that `ProfileFrom` of the definition builds. It opens a log scope with the run id and the task id.
+4. `RunPipeline` picks the `Steps` of the same definition, checks the cancellation token before each step, runs the steps in
    order and stops at the first one that finishes the run. Each step records its facts
    on the `Run` and returns `StepResult.Continue` or `StepResult.Finish(outcome)`. The order is written in one place,
-   `AddCadeApplication`. A list of steps that ends without an outcome is a bug and throws `InvalidOperationException`.
+   the definition of the kind in `src/Cade.Application/Runs/Kinds`. A list of steps that ends without an outcome is a bug
+   and throws `InvalidOperationException`.
 5. `RunFinalizer` archives or deletes the workspace, deletes the git directory unless the outcome is `Committed`,
    redacts the errors, saves the record as `record.json` through `IRunRecordStore` and returns a `RunReport` with the
    outcome, the record, the path of the record, the workspace, the commit and the archived workspace.
@@ -310,9 +315,9 @@ the real `RunService`, the real Local adapters and a `ScriptedSandboxRuntime`, s
 |---|---|
 | `Invalid_secrets_fail_before_any_container_starts` | a secrets file without `CADE_GITHUB_TOKEN` throws, no container starts and `<DataRoot>/runs` stays empty |
 | `Missing_project_harness_fails_before_any_container_starts` | a repository whose project has no `CLAUDE.md` throws with the same result |
-| `Fix_request_renders_the_fix_template`, `Review_request_renders_the_review_template_with_the_review_skill` | `RunPreparation` renders the template of the run kind with the input of the request |
+| `Fix_request_renders_the_fix_template`, `Review_request_renders_the_review_template_with_the_review_skill` | `RunPreparation` renders the template of the request with its input |
 | `Broken_template_fails_before_the_run_exists`, `Prompt_over_the_argument_limit_fails_before_the_run_exists` | an unknown placeholder throws `InvalidInputException` and a prompt over 120 000 bytes gives `RunPreparationResult.OversizedPrompt`, no container starts and `<DataRoot>/runs` stays empty |
-| `Fix_request_without_fix_input_is_a_bug`, `Review_request_without_review_input_is_a_bug` | a fix or review request without its input throws `InvalidOperationException` |
+| `Implement_kind_definition`, `Fix_kind_definition_serves_fix_and_continue`, `Review_kind_definition` | the registered definition that serves each request records `Implement`, `Fix` or `Review`, names the `Cade:Agent` or `Cade:Review` profile, builds from those options an `AgentProfile` that asks for a verdict only in a review run, gives the `PromptKind` of the request and holds its steps. A `FixRequest` and a `ContinueRequest` resolve to one `FixKind`, which holds the step list of `ImplementKind` itself |
 | `A_run_whose_agent_edits_the_readme_commits_it_and_keeps_its_git_directory` | the outcome is `Committed`, no draft goes out, the remote has no agent branch, the git directory of the run holds `agent/<id>` with one commit over the base commit by the given author, the saved record reads back equal to `record.json` at the returned path, the transcript has 5 lines and the workspace is gone |
 | `A_run_starts_its_sandbox_on_its_own_network_and_removes_it` | the started spec has the run network of the run and the role `Agent`, and the events are `create-network`, `start`, `remove` and `remove-network` in that order |
 | `A_run_mounts_its_handoff_folder_and_keeps_what_the_agent_wrote` | the started spec mounts `<DataRoot>/runs/<runId>/handoff`, and `IHandoffStore.Read` returns the handoff that the scripted agent wrote there |

@@ -7,7 +7,6 @@ using Cade.Application.Verification.Diff;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
-using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks.Stages;
@@ -35,11 +34,12 @@ public sealed class ReviewingStage(
         }
 
         var review = ++attempt.Reviews;
-        var request = new RunRequest(RunKind.Review, task.Spec, task.Repository, task.BaseBranch)
-        {
-            Review = new ReviewInput(commit, diff.Text, handoffs.Read(head.Record.Identity.Run)),
-            Sequence = review,
-        };
+        var request = new ReviewRequest(
+            task.Spec,
+            task.Repository,
+            task.BaseBranch,
+            new ReviewInput(Commit: commit, Diff: diff.Text, Handoff: handoffs.Read(head.Record.Identity.Run)),
+            Round: review);
 
         RunServiceResult ran;
         try

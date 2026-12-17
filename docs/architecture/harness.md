@@ -142,8 +142,9 @@ The Claushh file has six never-alone rules, two routine categories and the defau
 
 ### Prompt templates
 
-There is one template for each `RunKind`. `IHarness.ReadPromptTemplate(kind)` reads `prompts/task.md` for `Implement`,
-`prompts/fix.md` for `Fix` and `prompts/review.md` for `Review`. Each placeholder is `{{name}}`, and the template and
+There is one template for each `PromptKind`. `IHarness.ReadPromptTemplate(kind)` reads `prompts/task.md` for `Implement`,
+`prompts/fix.md` for `Fix`, `prompts/continue.md` for `Continue` and `prompts/review.md` for `Review`. The
+`RunKindDefinition` that serves a request gives its prompt kind. Each placeholder is `{{name}}`, and the template and
 its values must agree, see [Agent run](agent-run.md#prompt).
 
 | Template | Run kind | Placeholders | Values come from |
@@ -156,7 +157,7 @@ its values must agree, see [Agent run](agent-run.md#prompt).
 `task.md`, `fix.md` and `continue.md` tell the agent to run `/harness/bin/cade-check` and to write `/handoff/handoff.md` before it
 finishes. `fix.md` also shows the failure and the handoff of the earlier run. The `failure` value is a failed check or the reasons of
 the reviewer, and `fix.md` tells the agent to keep the change as it is. When the earlier run wrote no handoff, the value
-is `FixPrompt.NoHandoff`. `continue.md` is the template of a fix run that continues an open pull request. It shows the
+is `EarlierHandoff.None`. `continue.md` is the template of a fix run that continues an open pull request. It shows the
 request of the owner in the `request` value, which `FixBriefs.ForOwnerRequest` builds, and says nothing of failed checks or of
 keeping the change small, because the owner may ask for more.
 
@@ -298,8 +299,7 @@ harness only through it.
 |---|---|
 | `Location` | The `HarnessLocation`, the host folder of the harness |
 | `ReadVersion()` | The `HarnessVersion` stamp, see below |
-| `ReadPromptTemplate(kind)` | The `PromptTemplate` of the run kind, read from `prompts/task.md`, `prompts/fix.md` or `prompts/review.md` |
-| `ReadContinuationTemplate()` | The `PromptTemplate` of a continuation, read from `prompts/continue.md` |
+| `ReadPromptTemplate(kind)` | The `PromptTemplate` of the `PromptKind`, read from `prompts/task.md`, `prompts/fix.md`, `prompts/continue.md` or `prompts/review.md` |
 | `ReadProjectInstructions(repository)` | The `ProjectInstructions` read from `projects/<project>/CLAUDE.md` |
 | `ReadReviewSkill(repository)` | The text of `projects/<project>/review-skill.md` |
 | `ReadVerification(repository)` | The `VerificationRules` read from `projects/<project>/verifiers.json` |
@@ -317,8 +317,7 @@ current directory, and from a `ProjectRouter` for the same folder. It is the one
 | Member | Path |
 |---|---|
 | `Root` | The harness folder |
-| `PromptTemplateFile(kind)` | `<root>/prompts/task.md`, `fix.md` or `review.md` |
-| `ContinuationTemplateFile` | `<root>/prompts/continue.md` |
+| `PromptTemplateFile(kind)` | `<root>/prompts/task.md`, `fix.md`, `continue.md` or `review.md`, one switch over `PromptKind` |
 | `ReviewSkillFile(repository)` | `<root>/projects/<name>/review-skill.md` |
 | `ProjectInstructionsFile(repository)` | `<root>/projects/<name>/CLAUDE.md`, where `<name>` is the project of the router |
 | `VerificationFile(repository)` | `<root>/projects/<name>/verifiers.json` |
@@ -340,8 +339,9 @@ delivery, see [Trust ladder](trust-ladder.md#autonomy-levels).
 ### How the pipeline uses the harness
 
 `RunningStage` of the task pipeline starts `RunService`, and `RunPreparation` reads the project instructions, the
-verification file, the sidecar file, the template of the run kind, the review skill of a review run and the version
-through `IHarness` before the run id exists. It renders the prompt, and the `PreparedRun` carries the prompt, the
+verification file, the sidecar file, the template of the `PromptKind` of the request and the version through `IHarness`
+before the run id exists, and `ReviewKind` reads the review skill of a review run. `RunPreparation` renders the prompt,
+and the `PreparedRun` carries the prompt, the
 verification and the sidecars. The project instructions, the verification file and the template must
 exist, and the sidecar file is optional. The router must name the repository. A prompt over
 `PromptTemplate.MaxPromptBytes`, 120 000 bytes in UTF-8, does not throw. `RunPreparation` returns
@@ -352,7 +352,9 @@ argument of `claude -p`, and Linux refuses a single argument over 128 KiB. A mis
 throws `InvalidInputException` with `Harness file '<path>' is invalid, <rule>.`, see
 [Verification ladder](verification-ladder.md#project-files). The pipeline
 requeues the task after 60 seconds with `orchestrator error before the agent: <message>`, see
-[Task pipeline](task-pipeline.md#stages). Fixing the file lets the next attempt run. `cade enqueue` reads the same files before it inserts a task. It also reads `policy.json`, the three templates and the
+[Task pipeline](task-pipeline.md#stages). Fixing the file lets the next attempt run. `cade enqueue` reads the same files
+before it inserts a task. It also reads `policy.json`, the template of each `PromptKind` in the order `Implement`, `Fix`,
+`Continue` and `Review`, and the
 review skill, so a missing or broken file is found there, and the command exits with 3. A repository without a project
 fails there with the message of the router, and a task id of the form `<project>-issue-<number>` is refused before any
 harness file is read. It does not render a template, so a template with an

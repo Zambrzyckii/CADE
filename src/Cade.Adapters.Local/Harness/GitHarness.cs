@@ -6,7 +6,6 @@ using Cade.Application.Verification;
 using Cade.Domain.Errors;
 using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
-using Cade.Domain.Runs;
 using LibGit2Sharp;
 
 namespace Cade.Adapters.Local.Harness;
@@ -33,9 +32,7 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
         return new HarnessVersion(new TreeVersion(tip.Sha, repositoryState), new TreeVersion(harnessTree, harnessState));
     }
 
-    public PromptTemplate ReadPromptTemplate(RunKind kind) => new(ReadFile(layout.PromptTemplateFile(kind)));
-
-    public PromptTemplate ReadContinuationTemplate() => new(ReadFile(layout.ContinuationTemplateFile));
+    public PromptTemplate ReadPromptTemplate(PromptKind kind) => new(ReadFile(layout.PromptTemplateFile(kind)));
 
     public ProjectInstructions ReadProjectInstructions(RepositoryId repository) =>
         new(ReadFile(layout.ProjectInstructionsFile(repository)));

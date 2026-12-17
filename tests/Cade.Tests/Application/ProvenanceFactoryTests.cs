@@ -16,12 +16,17 @@ public sealed class ProvenanceFactoryTests
             .Configure<AgentProfileOptions>(AgentProfileOptions.AgentSectionName, options => options.Model = "configured-model")
             .Configure<AgentProfileOptions>(AgentProfileOptions.ReviewSectionName, options => options.Model = "review-model")
             .BuildServiceProvider()
-            .GetRequiredService<IOptionsMonitor<AgentProfileOptions>>());
+            .GetRequiredService<IOptionsMonitor<AgentProfileOptions>>(),
+        [
+            new StubRunKind(RunKind.Implement, []),
+            new StubRunKind(RunKind.Fix, []),
+            new StubRunKind(RunKind.Review, [], AgentProfileOptions.ReviewSectionName),
+        ]);
 
     [Fact]
     public void Agent_version_comes_from_the_session()
     {
-        var provenance = _factory.For(SampleRun.Prepared("cade/sandbox:9.9.9"), SampleRun.Agent(), RunKind.Implement);
+        var provenance = _factory.For(SampleRun.Prepared("cade/sandbox:9.9.9"), SampleRun.Agent(), SampleRun.Request());
 
         Assert.Equal("Claude Code", provenance.AgentVersion.CliName);
         Assert.Equal("2.1.340", provenance.AgentVersion.Version);
@@ -35,14 +40,17 @@ public sealed class ProvenanceFactoryTests
     {
         var withoutSession = SampleRun.Agent() with { Session = null };
 
-        Assert.Equal("9.9.9", _factory.For(SampleRun.Prepared("cade/sandbox:9.9.9"), null, RunKind.Implement).AgentVersion.Version);
-        Assert.Equal("9.9.9", _factory.For(SampleRun.Prepared("cade/sandbox:9.9.9"), withoutSession, RunKind.Implement).AgentVersion.Version);
+        Assert.Equal(
+            "9.9.9", _factory.For(SampleRun.Prepared("cade/sandbox:9.9.9"), null, SampleRun.Request()).AgentVersion.Version);
+        Assert.Equal(
+            "9.9.9",
+            _factory.For(SampleRun.Prepared("cade/sandbox:9.9.9"), withoutSession, SampleRun.Request()).AgentVersion.Version);
     }
 
     [Fact]
     public void Agent_version_without_a_tag_is_the_image_reference()
     {
-        var provenance = _factory.For(SampleRun.Prepared("localhost:5000/cade/sandbox"), null, RunKind.Implement);
+        var provenance = _factory.For(SampleRun.Prepared("localhost:5000/cade/sandbox"), null, SampleRun.Request());
 
         Assert.Equal("localhost:5000/cade/sandbox", provenance.AgentVersion.Version);
     }
@@ -52,9 +60,9 @@ public sealed class ProvenanceFactoryTests
     {
         var withoutSession = SampleRun.Agent() with { Session = null };
 
-        Assert.Equal("configured-model", _factory.For(SampleRun.Prepared(), null, RunKind.Implement).Model);
-        Assert.Equal("configured-model", _factory.For(SampleRun.Prepared(), withoutSession, RunKind.Implement).Model);
-        Assert.Equal("claude-sonnet-5-5", _factory.For(SampleRun.Prepared(), SampleRun.Agent(), RunKind.Implement).Model);
+        Assert.Equal("configured-model", _factory.For(SampleRun.Prepared(), null, SampleRun.Request()).Model);
+        Assert.Equal("configured-model", _factory.For(SampleRun.Prepared(), withoutSession, SampleRun.Request()).Model);
+        Assert.Equal("claude-sonnet-5-5", _factory.For(SampleRun.Prepared(), SampleRun.Agent(), SampleRun.Request()).Model);
     }
 
     [Fact]
@@ -62,9 +70,11 @@ public sealed class ProvenanceFactoryTests
     {
         var withoutSession = SampleRun.Agent() with { Session = null };
 
-        Assert.Equal("review-model", _factory.For(SampleRun.Prepared(), null, RunKind.Review).Model);
-        Assert.Equal("review-model", _factory.For(SampleRun.Prepared(), withoutSession, RunKind.Review).Model);
-        Assert.Equal("configured-model", _factory.For(SampleRun.Prepared(), withoutSession, RunKind.Fix).Model);
-        Assert.Equal("claude-sonnet-5-5", _factory.For(SampleRun.Prepared(), SampleRun.Agent(), RunKind.Review).Model);
+        Assert.Equal("review-model", _factory.For(SampleRun.Prepared(), null, SampleRun.Request(RunKind.Review)).Model);
+        Assert.Equal("review-model", _factory.For(SampleRun.Prepared(), withoutSession, SampleRun.Request(RunKind.Review)).Model);
+        Assert.Equal(
+            "configured-model", _factory.For(SampleRun.Prepared(), withoutSession, SampleRun.Request(RunKind.Fix)).Model);
+        Assert.Equal(
+            "claude-sonnet-5-5", _factory.For(SampleRun.Prepared(), SampleRun.Agent(), SampleRun.Request(RunKind.Review)).Model);
     }
 }

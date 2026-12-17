@@ -25,7 +25,8 @@ the id with the time that `RunService` reads from its `TimeProvider`. The run id
 the clock stands still. An implement run keeps the format above and accepts only sequence 1. A review run is
 `<taskId>-<UTC yyyyMMddHHmmss>-review-<sequence>` and a fix run `<taskId>-<UTC yyyyMMddHHmmss>-fix-<sequence>`, for
 example `t1-20261210080910-fix-2`. The sequence counts the runs of that kind within the attempt from 1, and a smaller one
-throws `ArgumentOutOfRangeException`. `RunRequest.Sequence` carries it into `Run.Start`, whose `sequence` defaults to 1.
+throws `ArgumentOutOfRangeException`. `RunService` passes the `Round` of a `FixRequest`, `ContinueRequest` or
+`ReviewRequest` to `Run.Start` as the sequence, and 1 for an `ImplementRequest`.
 This is an addition to the contract of the run id. The record of a review or fix run has the `kind` `Review` or `Fix`
 and its own run directory.
 
@@ -99,13 +100,14 @@ marked, and its tree hash does not describe what actually ran.
 | `Telemetry` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
 | `Result` | `RunResult` | the `RunOutcome`, the list of error messages, the start time and the duration |
 
-`RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review` or `Fix`. `RunRequest.Kind` carries it into
-`RunService`, which passes it to `Run.Start`, and `Run.Identity` returns it. `RunningStage` passes
-`RunKind.Implement`. A fix run continues from the head commit of an attempt and a review run has no workspace, see
-[Agent run](agent-run.md#fix-runs). `RunPipeline` runs the step list registered for the kind,
+`RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review` or `Fix`. `RunService` takes it from the
+`RunKindDefinition` that serves the request and passes it to `Run.Start`, and `Run.Identity` returns it. An
+`ImplementRequest` records `Implement`, a `FixRequest` and a `ContinueRequest` record `Fix`, and a `ReviewRequest` records
+`Review`. A fix run continues from the head commit of an attempt and a review run has no workspace, see
+[Agent run](agent-run.md#fix-runs). `RunPipeline` runs the steps of the same definition,
 see [Task pipeline](task-pipeline.md#run-step-lists).
 
-`ProvenanceFactory.For(prepared, telemetry, kind)` builds the `RunProvenance`. `AgentVersion` holds the name of the agent CLI,
+`ProvenanceFactory.For(prepared, telemetry, request)` builds the `RunProvenance`. `AgentVersion` holds the name of the agent CLI,
 `Claude Code`, taken from `IAgentCli.Name`, and a version. The version is the one in the init line of the session when
 it reports one. Otherwise it is the tag of the image reference, or the whole reference when it has no tag. The model is
 the one in the init line, or else the `Model` of the `Cade:Review` instance of `AgentProfileOptions` for a review run and

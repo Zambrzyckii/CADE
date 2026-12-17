@@ -23,10 +23,16 @@ feature. It also holds the queue records and `LeaseLostException` in `Queue/`, `
 `OwnerCommandKindNames` in `Intake/`, the agent runner, the sandbox
 session and spec, the delivery types with the secret scan policy and the pull request body, and the prompt template. It
 also holds the run flow, which is `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`,
-the types they pass around (`RunRequest`, `PreparedRun`, `RunPreparationResult`, `RunServiceResult`, `RunContext`,
-`RunReport` and `StepResult`), the six steps
-that implement `IRunStep` and `RunStepList`, which names the steps of one `RunKind`. The step order is written in one
-place, the list in `AddCadeApplication`, and a new step is one class and one line there. The task pipeline is in
+the types they pass around (`RunRequest` with its cases `ImplementRequest`, `FixRequest`, `ContinueRequest` and
+`ReviewRequest`, `PreparedRun`, `RunPreparationResult`, `RunServiceResult`, `RunContext`,
+`RunReport` and `StepResult`), and the six steps
+that implement `IRunStep`. The folder `Runs/Kinds/` holds `RunKindDefinition` and one definition for each kind,
+`ImplementKind`, `FixKind` and `ReviewKind`. A definition says which requests it serves, the `RunKind` its run records,
+the name of its `AgentProfileOptions` and the `AgentProfile` that `ProfileFrom` builds from them, its `PromptKind` and
+prompt values, and its steps. `FixKind` serves both the `FixRequest` and the `ContinueRequest` and holds the step list
+of `ImplementKind`. The step order of a kind is written in one place, its definition. A new step is one class, one
+`AddSingleton` line in `AddCadeApplication`, and a constructor parameter and a list entry in the definition that runs it.
+`AddCadeApplication` registers each definition with one `AddRunKind<T>` line. The task pipeline is in
 `Tasks/`. It holds `TaskPipeline`, `ITaskStage` with the running, verifying, reviewing and fixing stages and the pass-through stage of the gate in `Tasks/Stages/`, `Attempt`, `FixPolicy`, `FixBriefs`, `LadderNotes` and
 `DeliveryActions`, see [Task pipeline](task-pipeline.md). `AddCadeApplication` also registers `TimeProvider.System` when nothing else is registered,
 and `AddRequiredSecret` registers the secret keys that the secrets file must hold. `SecretStores` holds the service key

@@ -1,0 +1,28 @@
+using Cade.Application.Agents;
+using Cade.Application.Prompts;
+using Cade.Application.Runs.Steps;
+using Cade.Domain.Runs;
+using Cade.Domain.Secrets;
+
+namespace Cade.Application.Runs.Kinds;
+
+public sealed class ImplementKind(
+    CreateWorkspaceStep workspace, RunAgentStep agent, CommitChangesStep commit, ScanCommitStep scan, FinishCommittedStep finish)
+    : RunKindDefinition(
+        RunKind.Implement, AgentProfileOptions.AgentSectionName, requestsVerdict: false, [workspace, agent, commit, scan, finish])
+{
+    public override bool Serves(RunRequest request) => request is ImplementRequest;
+
+    public override PromptKind PromptKindFor(RunRequest request) => request switch
+    {
+        ImplementRequest => PromptKind.Implement,
+        _ => throw Unserved(request),
+    };
+
+    public override IPromptValues PromptValuesFor(RunRequest request, ProjectInstructions instructions, SecretSet secrets) =>
+        request switch
+        {
+            ImplementRequest => TaskPromptFor(request, instructions),
+            _ => throw Unserved(request),
+        };
+}

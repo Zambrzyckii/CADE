@@ -12,8 +12,10 @@ public sealed class CreateWorkspaceStep(IWorkspaceStore workspaces, IRepositoryH
     {
         var run = context.Run;
         var request = context.Request;
-        var start = request.Fix is { } fix ? new WorkspaceStart(fix.Source, fix.Commit) : null;
-        var pullRequest = request.Continue is { } continued ? new PullRequestStart(continued.LastPushed) : null;
+        var start = request is FixRequest { Fix: var fix } ? new WorkspaceStart(fix.Source, fix.Commit) : null;
+        var pullRequest = request is ContinueRequest { Continue: var continued }
+            ? new PullRequestStart(continued.LastPushed)
+            : null;
         Workspace workspace;
         try
         {
