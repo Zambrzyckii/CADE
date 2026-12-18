@@ -101,19 +101,19 @@ handlers allow, see [Outbox](outbox.md).
 
 `MergeObserverService` calls `MergeObserver.ObserveOnceAsync` every `MergePollSeconds`. A pass does these steps.
 
-1. It reads `ITaskQueue.OpenDeliveriesAsync`, the tasks whose pull request is open. With none, the pass skips steps 2
+1. It reads `IDeliveryLedger.OpenDeliveriesAsync`, the tasks whose pull request is open. With none, the pass skips steps 2
    and 3 and does not load the secrets.
 2. For each delivery it asks `IRepositoryHost.PullRequestSnapshotAsync` for the state of the pull request. The GitHub
    adapter reads the pull request with Octokit inside `GitHubCalls.Guard`, see
    [Git delivery](git-delivery.md#failures-of-github). It returns `Merged` when GitHub says it is merged, `Closed` when it is
    closed without a merge, and `Open` otherwise. The state also holds the names of the labels of the pull request, which
    the same `PullRequest.Get` returns.
-3. For `Merged` and `Closed` it calls `ITaskQueue.RecordPullRequestStateAsync` with one `remove_labels` action for
+3. For `Merged` and `Closed` it calls `IDeliveryLedger.RecordPullRequestStateAsync` with one `remove_labels` action for
    `agent:awaiting-owner` on the pull request, purpose `finished`, so a finished pull request loses the label, and logs
    one line. Recording a close moves no dependent. Step 4 parks the dependents.
    `Open` does not change the merge state, and the next pass asks
    again. It repairs the label `agent:awaiting-owner` of the open pull request, see below.
-4. It calls `ITaskQueue.ParkBlockedTasksAsync` once, also when no delivery is open, and logs a line for every task that
+4. It calls `IDeliveryLedger.ParkBlockedTasksAsync` once, also when no delivery is open, and logs a line for every task that
    it moves to `needs_human` because a task it depends on has a pull request closed without merge. This is the one path
    that parks a dependent and logs it. It takes a dependent that was `queued` when step 3 recorded the close in the same
    pass, and it catches a dependent that `cade retry` queued again or that was enqueued after the close was recorded.
@@ -143,7 +143,7 @@ such as unreadable secrets or an unreachable database, ends the pass. The servic
 `The merge observer loop failed and goes on` and waits `MergePollSeconds` before the next pass. A stop ends the pass
 at once and is not logged.
 
-What the queue writes for each result, and why a merge counts as "merged as is" only when the head equals the reviewed
+What the delivery ledger writes for each result, and why a merge counts as "merged as is" only when the head equals the reviewed
 commit, is in [Task queue](task-queue.md#dependencies-and-merges). The delay of a minute costs nothing, because a merge
 is a human action.
 

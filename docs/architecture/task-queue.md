@@ -4,38 +4,46 @@
 
 The task queue is the part of CADE that decides which task a worker runs next, who holds it and what happens when the
 holder disappears. It is the port `ITaskQueue` in `src/Cade.Application/Ports/ITaskQueue.cs` and its Postgres
-implementation `PostgresTaskQueue` in `src/Cade.Adapters.Postgres/Queue/`. The queue also owns the rule that a task state
-change and its outbox actions are written together. This page describes the queue operations, the lease and its fence,
-and the repository lock that keeps two workers from fetching one mirror at once. The loops that call the queue are in
+implementation `PostgresTaskQueue` in `src/Cade.Adapters.Postgres/Queue/`. Two more ports work on the same `tasks` rows.
+`IDeliveryLedger` in `src/Cade.Application/Ports/IDeliveryLedger.cs` lists the tasks whose pull request is open, records
+how a pull request finished, parks the dependents of a closed one and reads the merge state of a task, for the merge
+observer and `GatedStage`. `PostgresDeliveryLedger` in `src/Cade.Adapters.Postgres/Delivery/` implements it.
+`IIssueLedger` in `src/Cade.Application/Ports/IIssueLedger.cs` lists the issue tasks, records issues, closes the task of
+a closed issue and applies owner commands, for the issue poller. `PostgresIssueLedger` in
+`src/Cade.Adapters.Postgres/Intake/` implements it. The three classes share the static helper `TaskSql` in
+`src/Cade.Adapters.Postgres/Queue/TaskSql.cs`, which holds the readers of stored values and the insert of outbox actions.
+The queue and the ledgers own the rule that a task state change and its outbox actions are written together. This page
+describes the operations of the three ports, the lease and its fence, and the repository lock that keeps two workers
+from fetching one mirror at once. The loops that call the queue are in
 [Worker](worker.md). Each slot claims and runs tasks, a keeper renews the lease, the reaper loop calls `ReapAsync` and the
 merge observer records the state of open pull requests. The issue poller enqueues the tasks of the owner's issues, closes the tasks of closed issues and writes the failure report
 and the label repair of a task as outbox actions, see [Intake](intake.md).
 
 ## How it works
 
-Every operation is a SQL statement or a short transaction in `PostgresTaskQueue`. The queue uses the clock of Postgres
+Every operation is a SQL statement or a short transaction in `PostgresTaskQueue`, `PostgresDeliveryLedger` or
+`PostgresIssueLedger`. They use the clock of Postgres
 (`now()`) for leases, availability and backoff, never the clock of the application, so every worker agrees on one time.
 A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval`.
 
-| Operation | What it does |
-|---|---|
-| `EnqueueAsync` | inserts a task with its parent and dependencies |
-| `ClaimAsync` | takes the next claimable task and leases it |
-| `RenewAsync` | extends a lease |
-| `TransitionAsync` | moves a leased task to another state and writes outbox actions |
-| `DeliverAsync` | moves a task from `gated` to `delivering`, writes the delivery actions and the merge decision in one transaction |
-| `RequeueAsync` | returns a leased task to the queue, or to `needs_human` at the attempt limit. With `spendsAttempt` false it spends no attempt |
-| `ReapAsync` | takes back every task whose lease expired |
-| `RetryAsync` | moves a `needs_human` task back to `queued` |
-| `StateOfAsync` | reads the state of a task by its id |
-| `OpenDeliveriesAsync` | lists the tasks whose pull request is open |
-| `RecordPullRequestStateAsync` | records that a pull request was merged or closed and writes the actions that go with it |
-| `ParkBlockedTasksAsync` | moves every queued task with a closed dependency to `needs_human` |
-| `IssueTasksAsync` | lists the issue tasks of a repository, closed ones included |
-| `RecordIssueAsync` | returns the `issues` row of a repository and an issue number, and inserts it when missing |
-| `CloseAsync` | closes the task of a closed issue when its state allows it |
-| `ApplyCommandAsync` | applies one owner command and queues the task again, in one transaction |
-| `MergeStateOfAsync` | reads `merge_state` of a task |
+| Port | Operation | What it does |
+|---|---|---|
+| `ITaskQueue` | `EnqueueAsync` | inserts a task with its parent and dependencies |
+| `ITaskQueue` | `ClaimAsync` | takes the next claimable task and leases it |
+| `ITaskQueue` | `RenewAsync` | extends a lease |
+| `ITaskQueue` | `TransitionAsync` | moves a leased task to another state and writes outbox actions |
+| `ITaskQueue` | `DeliverAsync` | moves a task from `gated` to `delivering`, writes the delivery actions and the merge decision in one transaction |
+| `ITaskQueue` | `RequeueAsync` | returns a leased task to the queue, or to `needs_human` at the attempt limit. With `spendsAttempt` false it spends no attempt |
+| `ITaskQueue` | `ReapAsync` | takes back every task whose lease expired |
+| `ITaskQueue` | `RetryAsync` | moves a `needs_human` task back to `queued` |
+| `IDeliveryLedger` | `OpenDeliveriesAsync` | lists the tasks whose pull request is open |
+| `IDeliveryLedger` | `RecordPullRequestStateAsync` | records that a pull request was merged or closed and writes the actions that go with it |
+| `IDeliveryLedger` | `ParkBlockedTasksAsync` | moves every queued task with a closed dependency to `needs_human` |
+| `IDeliveryLedger` | `MergeStateOfAsync` | reads `merge_state` of a task |
+| `IIssueLedger` | `IssueTasksAsync` | lists the issue tasks of a repository, closed ones included |
+| `IIssueLedger` | `RecordIssueAsync` | returns the `issues` row of a repository and an issue number, and inserts it when missing |
+| `IIssueLedger` | `CloseAsync` | closes the task of a closed issue when its state allows it |
+| `IIssueLedger` | `ApplyCommandAsync` | applies one owner command and queues the task again, in one transaction |
 
 ### Enqueue
 
@@ -262,14 +270,14 @@ lock, then finds the lease cleared and skips the row. The reaper writes no outbo
 `status_reason`, sets `available_at` to now, sets `retried_at` to now (the database time) and sets `max_attempt` to `attempt` plus 3. `attempt` stays where it is, so
 idempotency keys of the new attempts never collide with the old ones, and the task still gets three fresh attempts. The
 `TransitionResult` is `Applied` from `needs_human` to `queued` for a requeued task. Otherwise the method reads the state
-with `StateOfAsync` and returns `NotApplicable` with it, or `Missing` when no task has the
+with the private `StateOfAsync` of `PostgresTaskQueue` and returns `NotApplicable` with it, or `Missing` when no task has the
 id. A task in any other state is left unchanged. The command `cade retry` calls it and turns the result into its three
 answers, see [Setup](../operations/setup.md#retry-a-task).
 
 ### Dependencies and merges
 
 A task waits until every task it depends on is merged. The merge observer reads the pull requests from GitHub and
-records what it finds through three queue operations, see [Worker](worker.md#merge-observer).
+records what it finds through three operations of `IDeliveryLedger`, see [Worker](worker.md#merge-observer).
 
 `OpenDeliveriesAsync` returns one `OpenDelivery` for each task whose `merge_state` is `open`, oldest first. The outbox
 sets that state when it opens the pull request, see [Outbox](outbox.md). An `OpenDelivery` holds the `TaskKey`, the task
@@ -439,7 +447,7 @@ inner service the way the replaced registration said, from its implementation ty
 passes it to the decorator function. It throws `InvalidOperationException` with
 `<service> must be registered before it is decorated.` when no registration exists. `AddMirrorLock` therefore has to run
 after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be registered when the store is first resolved.
-`AddPostgres` registers `ITaskQueue` and `IRepositoryLock` as singletons.
+`AddPostgres` registers `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger` and `IRepositoryLock` as singletons.
 
 ## Failure modes
 
@@ -468,7 +476,8 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 
 | Class | What it covers |
 |---|---|
-| `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, the three partial pull request rows that the claim refuses as stored data, a pushed commit without a pull request that starts fresh, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the requeue without a spent attempt that keeps the attempt budget after a delay, raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry, the `TransitionResult` of each case of close, retry and an owner command, and the database accepting every state name |
+| `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, the three partial pull request rows that the claim refuses as stored data, a pushed commit without a pull request that starts fresh, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the requeue without a spent attempt that keeps the attempt budget after a delay, raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry, the `TransitionResult` of each case of retry, and the database accepting every state name, which retry reads back |
+| `PostgresIssueLedgerTests` | the `TransitionResult` of each case of close and an owner command |
 | `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another holder, the proposal time that is the verdict time and not the delivery time, no second decision for an open pull request and a standing proposal whose proposal time and reviewed commit stay, the rewrite of a stale proposal with no pull request and with a closed one, no decision without a proposal, the rollback for a review run without a verdict, and the reviewed commit written with the proposal and compared with the merged head, so that an owner push followed by a continuation without a `fix` command is merged after changes, and a `/fix` without a new commit and a plain merge are merged as is |
 | `MergeStateTests` | a merge at the reviewed commit after a `fix` command is merged as is, a `fix` command written after the merge keeps `merged_as_is` (`Fix_command_written_after_the_merge_keeps_merged_as_is`), a merge with only `answer`, `retry` or an earlier `fix` command stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one after which `ParkBlockedTasksAsync` sends its queued dependents, a retried dependent and a task enqueued after the close to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, and the state, the attempt and `state_since` that each delivery carries |
 | `IssueTaskQueueTests` | an issue task with its issue row and labels, the lowercase repository, a second enqueue, an issue row recorded earlier, the reserved id of a file task, a slug held by another task, the claim of the issue and the labels, the continuation of an open pull request, the refusal of a merged and a closed one, the fresh start after a retry and the latest command, the request of a fix and of a retry with and without text, closing from each state and the refusal in the others, an answer, a retry and a fix that queue the task with three more attempts, the same comment applied once, commands for another state or attempt, the actions written with the transition and not written when the command is refused, the list of issue tasks with the failure report of the current attempt and waiting period, and the pull request link of number and merge state |
@@ -479,4 +488,4 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | `AttemptStartTests` | the continuation of an open pull request, the refusal of a merged one and of a closed one without a retry with their reasons, and the fresh start of a closed one after a retry and of a task without a pull request |
 | `NewTaskTests` | the refused issue task whose id is not an issue task id or names another number, or whose external id names another number or repository, and the lowercase external id and the issue number of a mixed-case repository |
 
-The first five classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md).
+The first six classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md).

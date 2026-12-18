@@ -16,6 +16,7 @@ public sealed class IssuePoller(
     IRepositoryHost host,
     IHarness harness,
     ITaskQueue queue,
+    IIssueLedger issueLedger,
     IOutboxStore outbox,
     IRunEvidenceStore results,
     ISecretStore secrets,
@@ -82,7 +83,7 @@ public sealed class IssuePoller(
         var repository = RepositoryId.Parse(configured.Repository);
         var baseBranch = BranchName.Parse(configured.BaseBranch);
         var listed = await host.ListOpenIssuesAsync(repository, AgentLabels.Start, owner, loaded, ct);
-        var tasks = await queue.IssueTasksAsync(repository, ct);
+        var tasks = await issueLedger.IssueTasksAsync(repository, ct);
         var numbersWithTask = tasks.Select(task => task.Issue).ToHashSet();
 
         int issues = 0, enqueued = 0, notReady = 0;
@@ -334,7 +335,7 @@ public sealed class IssuePoller(
     {
         var purpose = CommandPurpose("command", comment.Id);
         var target = IssueTarget.Issue(number.Value);
-        var outcome = await queue.ApplyCommandAsync(
+        var outcome = await issueLedger.ApplyCommandAsync(
             new OwnerCommand(
                 TaskKey: task.Key,
                 Attempt: task.Attempt,
@@ -398,7 +399,7 @@ public sealed class IssuePoller(
 
     private async Task<bool> EnqueueIssueAsync(RepositoryId repository, BranchName baseBranch, IssueSnapshot issue, CancellationToken ct)
     {
-        var issueKey = await queue.RecordIssueAsync(repository, new IssueNumber(issue.Number), ct);
+        var issueKey = await issueLedger.RecordIssueAsync(repository, new IssueNumber(issue.Number), ct);
         var project = harness.ProjectOf(repository);
         if (project is null)
         {
@@ -471,7 +472,7 @@ public sealed class IssuePoller(
             {
                 var issue = await host.FindIssueAsync(repository, task.Issue, loaded, ct);
                 if ((issue is null || issue.State == IssueState.Closed)
-                    && await queue.CloseAsync(task.Key, ct) is TransitionResult.Applied)
+                    && await issueLedger.CloseAsync(task.Key, ct) is TransitionResult.Applied)
                 {
                     closed.Add(task.Key);
                     Log.IssueTaskClosed(logger, task.Id.Value, task.Issue.Value, repository);

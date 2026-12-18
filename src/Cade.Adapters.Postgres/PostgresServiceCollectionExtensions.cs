@@ -1,3 +1,5 @@
+using Cade.Adapters.Postgres.Delivery;
+using Cade.Adapters.Postgres.Intake;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Adapters.Postgres.Runs;
@@ -28,6 +30,8 @@ public static class PostgresServiceCollectionExtensions
             provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Postgres).Read()));
         services.AddSingleton<ISchemaMigrator, PostgresSchemaMigrator>();
         services.AddSingleton<ITaskQueue, PostgresTaskQueue>();
+        services.AddSingleton<IDeliveryLedger, PostgresDeliveryLedger>();
+        services.AddSingleton<IIssueLedger, PostgresIssueLedger>();
         services.AddSingleton<IOutboxStore, PostgresOutboxStore>();
         services.AddSingleton<IRepositoryLock, PostgresRepositoryLock>();
         services.AddSingleton<IRunEvidenceStore, PostgresRunEvidenceStore>();

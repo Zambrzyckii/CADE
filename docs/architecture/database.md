@@ -120,8 +120,8 @@ with a lease by its end time, and `tasks_open_pull_requests` covers rows with an
 `state_since` is set by the column default when a row is inserted. Every statement that assigns `status` also assigns
 `state_since = now()`. There are ten of them. In `PostgresTaskQueue` they are the claim, `TransitionAsync` (the statement that
 `DeliverAsync` runs too),
-`RequeueAsync`, `ReapAsync`, `RetryAsync`,
-`ParkBlockedTasksAsync`, `CloseAsync` and `ApplyCommandAsync`. In `PostgresOutboxClaim` they are `CompleteAsync`, which
+`RequeueAsync`, `ReapAsync` and `RetryAsync`. In `PostgresDeliveryLedger` it is `ParkBlockedTasksAsync`, and in
+`PostgresIssueLedger` they are `CloseAsync` and `ApplyCommandAsync`. In `PostgresOutboxClaim` they are `CompleteAsync`, which
 delivers the task, and `WriteFailureAsync`, which sends it to `needs_human`. `FailAsync` and the store that cannot read
 a payload both reach `WriteFailureAsync`, so one assignment covers both paths. `RenewAsync` and the update of the
 finished task in `RecordPullRequestStateAsync` change no status and keep the value.
@@ -139,8 +139,9 @@ index `task_dependencies_target` finds the tasks that wait for a given one.
 #### `issues`
 
 One row per GitHub issue that CADE has seen, so that an action can belong to an issue before a task exists. `PostgresTaskQueue`
-writes it. `EnqueueAsync` inserts the row of a new issue task, or sets `task_id` on a row that has none, and `RecordIssueAsync`
-inserts a row without a task. Both write the repository in lowercase, because GitHub repository names are case-insensitive,
+and `PostgresIssueLedger` write it. `EnqueueAsync` of the queue inserts the row of a new issue task, or sets `task_id` on a row
+that has none, and `RecordIssueAsync` of the issue ledger inserts a row without a task. Both write the repository in
+lowercase, because GitHub repository names are case-insensitive,
 and `IssueTasksAsync` compares in lowercase.
 
 | Column | Meaning |
@@ -321,7 +322,8 @@ the value.
 | accepted by `NpgsqlConnectionStringBuilder` | `Cade:Postgres:ConnectionString is not a valid connection string.` |
 | no password | `Cade:Postgres:ConnectionString must not hold a password, it comes from postgres.env.` |
 
-`AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IOutboxStore`, `IRepositoryLock`, `IRunEvidenceStore` and the data source. `Program.cs` of the Worker calls it
+`AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IOutboxStore`,
+`IRepositoryLock`, `IRunEvidenceStore` and the data source. `Program.cs` of the Worker calls it
 after the other modules.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
@@ -339,7 +341,8 @@ text, for example `The tasks row <slug> cannot be read, its status '<text>' is u
 slug, or its id where the reader holds only the id. The key of an `outbox_actions` row is its idempotency key and the key
 of a `runs` row its run id. `OutboxPayloadCodec`
 writes the `payload` column and reads it back through the `Parse` of each value object, see [Outbox](outbox.md) and
-[Task states](task-states.md). `PostgresTaskQueue` uses the name tables and the codec. `RunEvidenceCodec` writes the two result
+[Task states](task-states.md). `PostgresTaskQueue`, `PostgresDeliveryLedger` and `PostgresIssueLedger` use the name tables,
+and the codec through the insert of outbox actions they share in `TaskSql`. `RunEvidenceCodec` writes the two result
 documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 
 ## Failure modes

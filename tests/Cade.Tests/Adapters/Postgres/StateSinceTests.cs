@@ -1,3 +1,4 @@
+using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
@@ -21,12 +22,14 @@ public sealed class StateSinceTests : IAsyncLifetime
 
     private PostgresTestDatabase _database = null!;
     private PostgresTaskQueue _queue = null!;
+    private PostgresDeliveryLedger _deliveries = null!;
     private PostgresOutboxStore _store = null!;
 
     public async ValueTask InitializeAsync()
     {
         _database = await PostgresTestDatabase.CreateAsync();
         _queue = new PostgresTaskQueue(_database.DataSource);
+        _deliveries = new PostgresDeliveryLedger(_database.DataSource);
         _store = new PostgresOutboxStore(_database.DataSource);
     }
 
@@ -229,9 +232,9 @@ public sealed class StateSinceTests : IAsyncLifetime
         await QueuedAsync("task-b", "task-a");
         await MakeStale();
 
-        await _queue.RecordPullRequestStateAsync(
+        await _deliveries.RecordPullRequestStateAsync(
             new TaskKey(dependency), new PullRequestSnapshot(PullRequestState.Closed, CommitId.Parse(BaseSha), null), [], Ct);
-        var parked = await _queue.ParkBlockedTasksAsync(Ct);
+        var parked = await _deliveries.ParkBlockedTasksAsync(Ct);
 
         var blocked = Assert.Single(parked);
         Assert.Equal("task-b", blocked.Id.Value);
@@ -247,7 +250,7 @@ public sealed class StateSinceTests : IAsyncLifetime
         await QueuedAsync("task-b", "task-a");
         await MakeStale();
 
-        var parked = await _queue.ParkBlockedTasksAsync(Ct);
+        var parked = await _deliveries.ParkBlockedTasksAsync(Ct);
 
         Assert.Single(parked);
         await AssertFresh("task-b");

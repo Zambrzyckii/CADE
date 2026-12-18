@@ -91,10 +91,10 @@ Each state is left by the parts that the table names, see [Worker](worker.md).
 | any leased state | the reaper, when the lease has expired. It moves the task to `queued`, or to `needs_human` at the attempt limit |
 | `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action that fails for good moves it to `needs_human` |
 | `needs_human` | the command `cade retry`, which moves the task back to `queued` through `ITaskQueue.RetryAsync` |
-| `awaiting_answer`, `needs_human`, `delivered` | the issue poller of an issue task, which moves the task back to `queued` through `ITaskQueue.ApplyCommandAsync` when the owner answers, writes `/retry` or writes `/fix`, see [Intake](intake.md#owner-commands) |
-| `queued`, `awaiting_answer`, `awaiting_decision`, `delivered`, `needs_human` | the issue poller of an issue task, which moves the task to `closed` through `ITaskQueue.CloseAsync` when its issue is closed or gone, see [Intake](intake.md#closed-issues) |
+| `awaiting_answer`, `needs_human`, `delivered` | the issue poller of an issue task, which moves the task back to `queued` through `IIssueLedger.ApplyCommandAsync` when the owner answers, writes `/retry` or writes `/fix`, see [Intake](intake.md#owner-commands) |
+| `queued`, `awaiting_answer`, `awaiting_decision`, `delivered`, `needs_human` | the issue poller of an issue task, which moves the task to `closed` through `IIssueLedger.CloseAsync` when its issue is closed or gone, see [Intake](intake.md#closed-issues) |
 
-The queue can move a task out of `awaiting_answer`, `delivered` and `needs_human` with `ApplyCommandAsync` and out of
+The issue ledger can move a task out of `awaiting_answer`, `delivered` and `needs_human` with `ApplyCommandAsync` and out of
 `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` and `needs_human` with `CloseAsync`. The issue poller calls
 both. The issue poller and the merge observer also read the state of a task for their label repairs, and they move none
 by that. They write label and comment actions of the task through
@@ -172,7 +172,8 @@ and the part after it is a number of 1 to 9 digits without a leading zero.
 `TaskStateNames` and `TaskKindNames` beside the enums in `src/Cade.Domain/Tasks/` turn the enums into the snake_case
 text of the `status` and `kind` columns and back, for example `AwaitingDecision` and `awaiting_decision`.
 `TaskStates.Name` returns the same text. `Parse` throws `ArgumentOutOfRangeException` for an unknown name and
-`TryParse` returns `false`. `PostgresTaskQueue` reads the columns through `TryParse` and throws
+`TryParse` returns `false`. `PostgresTaskQueue`, `PostgresDeliveryLedger` and `PostgresIssueLedger` read the columns
+through `TryParse` and throw
 `StoredDataException` that names the table, the row and an unknown value. The enums never cross the database boundary
 any other way, see [Database](database.md).
 

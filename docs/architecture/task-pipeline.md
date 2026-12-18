@@ -228,7 +228,7 @@ them before `WorkflowHoldComment.For` builds the comment, and it checks the comm
 secrets cannot be loaded, the comment is `WorkflowHoldComment.Withheld("the secrets could not be loaded")`, and a refused
 comment becomes `Withheld` with the reason of the refusal. Neither holds a patch.
 
-On a continuation the stage first reads `ITaskQueue.MergeStateOfAsync`. A pull request that is merged or closed now ends the
+On a continuation the stage first reads `IDeliveryLedger.MergeStateOfAsync`. A pull request that is merged or closed now ends the
 attempt in `needs_human` with `pull request #<n> was merged while CADE worked on it` or `... was closed while CADE worked
 on it`, before anything else is decided. Claushh deletes merged branches, so a push would recreate the branch. The
 publisher refuses to open a second pull request on a continuation, see below. A window remains. `merge_state` lags GitHub by up to one poll of the merge

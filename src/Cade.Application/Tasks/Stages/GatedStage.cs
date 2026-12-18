@@ -12,7 +12,8 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks.Stages;
 
-public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecretStore secrets, ITaskQueue queue) : ITaskStage
+public sealed class GatedStage(
+    IHarness harness, IAutonomyPolicy autonomy, ISecretStore secrets, IDeliveryLedger deliveryLedger) : ITaskStage
 {
     internal static readonly OutboxPurpose HoldPurpose = OutboxPurpose.For("workflow-hold");
 
@@ -28,7 +29,7 @@ public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecr
         var task = attempt.Task;
 
         if (attempt.Start is AttemptStart.ContinuePullRequest continued
-            && await queue.MergeStateOfAsync(task.Key, ct) is { } current and not PullRequestState.Open)
+            && await deliveryLedger.MergeStateOfAsync(task.Key, ct) is { } current and not PullRequestState.Open)
         {
             var finished = current == PullRequestState.Merged ? "merged" : "closed";
             return new StageResult.Transition(

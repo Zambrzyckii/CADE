@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Cade.Adapters.GitHub;
+using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Delivery;
@@ -29,13 +30,20 @@ public sealed class MergeObserverTests : IAsyncLifetime
     private readonly CapturingLogger<MergeObserver> _logger = new();
     private PostgresTestDatabase _database = null!;
     private PostgresTaskQueue _queue = null!;
+    private PostgresDeliveryLedger _deliveries = null!;
     private MergeObserver _observer = null!;
 
     public async ValueTask InitializeAsync()
     {
         _database = await PostgresTestDatabase.CreateAsync();
         _queue = new PostgresTaskQueue(_database.DataSource);
-        _observer = new MergeObserver(_queue, new PostgresOutboxStore(_database.DataSource), _host, new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])), _logger);
+        _deliveries = new PostgresDeliveryLedger(_database.DataSource);
+        _observer = new MergeObserver(
+            _deliveries,
+            new PostgresOutboxStore(_database.DataSource),
+            _host,
+            new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
+            _logger);
     }
 
     public async ValueTask DisposeAsync()
@@ -142,7 +150,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
         await using var server = StubGitHubServer.Start();
         var host = new GitHubRepositoryHost(Options.Create(new GitHubOptions { ApiBaseUrl = server.BaseAddress.ToString() }));
         var observer = new MergeObserver(
-            _queue,
+            _deliveries,
             new PostgresOutboxStore(_database.DataSource),
             host,
             new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
@@ -217,7 +225,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
         var entry = Assert.Single(
             _logger.Entries, entry => entry.Message.Contains("task-b", StringComparison.Ordinal));
         Assert.Contains("task-a", entry.Message);
-        Assert.Empty(await _queue.ParkBlockedTasksAsync(Ct));
+        Assert.Empty(await _deliveries.ParkBlockedTasksAsync(Ct));
     }
 
     private static PullRequestSnapshot OpenWith(params string[] labels) =>

@@ -1,9 +1,6 @@
-using Cade.Application.Delivery;
-using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Policy;
 using Cade.Application.Queue;
-using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Ports;
@@ -49,11 +46,6 @@ public interface ITaskQueue
     // and returns NotApplicable with that state, and an id that no task has returns Missing.
     Task<TransitionResult> RetryAsync(TaskId task, CancellationToken ct);
 
-    Task<TaskState?> StateOfAsync(TaskId task, CancellationToken ct);
-
-    // The tasks whose pull request is open, so whose merge_state is open.
-    Task<IReadOnlyList<OpenDelivery>> OpenDeliveriesAsync(CancellationToken ct);
-
     // Moves the task from gated to delivering and writes the actions in one transaction, as TransitionAsync does. When the
     // proposal is set, the same transaction writes the merge decision (task_id, action merge, category, proposal,
     // proposal_run_id), with proposed_at taken from result->>'recordedAt' and reviewed_sha from result->>'commit' of the
@@ -64,44 +56,4 @@ public interface ITaskQueue
     // recorded verdict." and nothing is written. Throws LeaseLostException when the lease is no longer held, and then neither
     // the decision nor an action is written.
     Task DeliverAsync(Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
-
-    // Writes one finished state of a pull request in one transaction. Open changes nothing, and so does a task whose
-    // merge_state is no longer open, so a state is recorded once. Merged or Closed sets merge_state, merged_sha (the head
-    // when merged) and merge_changed_at. Every merge decision of the task whose decision is null gets merged_as_is when the
-    // head equals its reviewed_sha, the commit the review of the proposal saw, merged_after_changes when it differs or
-    // reviewed_sha is null, closed when the pull request closed, and decided_at.
-    // Closed moves no task that depends on this one. ParkBlockedTasksAsync moves the queued dependents to needs_human.
-    // For Merged and Closed the actions are written in the same transaction with the task's current attempt. For Open, and
-    // for a state that was already recorded, none is written.
-    Task RecordPullRequestStateAsync(
-        TaskKey task, PullRequestSnapshot state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
-
-    // Moves every queued task that has a dependency whose pull request was closed to needs_human, with the reason naming
-    // that dependency. It is the one path that parks dependents, and the merge observer calls it once per observation pass.
-    // It takes the dependents that were queued at the close and catches a task that was retried or enqueued after the close
-    // was recorded. Returns the moved tasks.
-    Task<IReadOnlyList<BlockedTask>> ParkBlockedTasksAsync(CancellationToken ct);
-
-    // Every issue task of the repository, closed ones included, ordered by issue number.
-    Task<IReadOnlyList<IssueTask>> IssueTasksAsync(RepositoryId repository, CancellationToken ct);
-
-    // The key of the issues row of the repository and the number, inserted when missing.
-    Task<IssueKey> RecordIssueAsync(RepositoryId repository, IssueNumber number, CancellationToken ct);
-
-    // Moves the task to closed with the reason "issue closed" from queued, awaiting_answer, awaiting_decision, delivered
-    // or needs_human, and returns Applied with the state it closed from. Returns AlreadyThere for a closed task and
-    // NotApplicable with the state in any other state, and changes nothing. Returns Missing when no task has the key.
-    Task<TransitionResult> CloseAsync(TaskKey task, CancellationToken ct);
-
-    // Applies an owner command in one transaction. The comment id is recorded once, so the same comment is
-    // AlreadyThere the second time. The command applies when its attempt is the attempt of the task and the state fits,
-    // which is awaiting_answer for an answer, needs_human for a retry and delivered with an open pull request for a fix.
-    // Otherwise nothing is written and the result is NotApplicable. Applying appends the appendix to the spec, queues the
-    // task with three more attempts and writes the actions, all together, and the result is Applied from the state it read
-    // to queued. AlreadyThere and NotApplicable carry the current state.
-    Task<TransitionResult> ApplyCommandAsync(
-        OwnerCommand command, string appendix, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct);
-
-    // The merge state of the task, or null when it has no pull request.
-    Task<PullRequestState?> MergeStateOfAsync(TaskKey task, CancellationToken ct);
 }

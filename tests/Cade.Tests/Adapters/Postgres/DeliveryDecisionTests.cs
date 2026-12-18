@@ -1,3 +1,4 @@
+using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
 using Cade.Application.Policy;
@@ -26,12 +27,14 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
 
     private PostgresTestDatabase _database = null!;
     private PostgresTaskQueue _queue = null!;
+    private PostgresDeliveryLedger _deliveries = null!;
     private long _taskId;
 
     public async ValueTask InitializeAsync()
     {
         _database = await PostgresTestDatabase.CreateAsync();
         _queue = new PostgresTaskQueue(_database.DataSource);
+        _deliveries = new PostgresDeliveryLedger(_database.DataSource);
         _taskId = (await _queue.EnqueueAsync(
             new NewTask(TaskSource.File, "sample", TaskSpec.Parse(TaskId.Parse("sample"), TaskFile, "sample"), Repository, BranchName.Parse("main"), 0),
             Ct)).Key.Value;
@@ -268,7 +271,7 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
         """,
         new { _taskId, command });
 
-    private async Task MergeAtAsync(string head) => await _queue.RecordPullRequestStateAsync(
+    private async Task MergeAtAsync(string head) => await _deliveries.RecordPullRequestStateAsync(
         new TaskKey(_taskId), new PullRequestSnapshot(PullRequestState.Merged, CommitId.Parse(head), MergedAt), [], Ct);
 
     [Fact]

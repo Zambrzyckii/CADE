@@ -8,14 +8,15 @@ using Microsoft.Extensions.Logging;
 namespace Cade.Application.Delivery;
 
 public sealed class MergeObserver(
-    ITaskQueue queue, IOutboxStore outbox, IRepositoryHost host, ISecretStore secrets, ILogger<MergeObserver> logger)
+    IDeliveryLedger deliveryLedger, IOutboxStore outbox, IRepositoryHost host, ISecretStore secrets,
+    ILogger<MergeObserver> logger)
 {
     internal static readonly OutboxPurpose FinishedPurpose = OutboxPurpose.For("finished");
 
     public async Task<int> ObserveOnceAsync(CancellationToken ct)
     {
         var recorded = await ObserveDeliveriesAsync(ct);
-        foreach (var blocked in await queue.ParkBlockedTasksAsync(ct))
+        foreach (var blocked in await deliveryLedger.ParkBlockedTasksAsync(ct))
         {
             Log.DependentNeedsHuman(logger, blocked.Id.Value, blocked.Dependency.Value);
         }
@@ -25,7 +26,7 @@ public sealed class MergeObserver(
 
     private async Task<int> ObserveDeliveriesAsync(CancellationToken ct)
     {
-        var deliveries = await queue.OpenDeliveriesAsync(ct);
+        var deliveries = await deliveryLedger.OpenDeliveriesAsync(ct);
         if (deliveries.Count == 0)
         {
             return 0;
@@ -44,7 +45,7 @@ public sealed class MergeObserver(
                     continue;
                 }
 
-                await queue.RecordPullRequestStateAsync(delivery.TaskKey, state, [FinishedActionFor(delivery)], ct);
+                await deliveryLedger.RecordPullRequestStateAsync(delivery.TaskKey, state, [FinishedActionFor(delivery)], ct);
                 recorded++;
                 Log.PullRequestFinished(logger, delivery.PullRequestNumber.Value, delivery.Task.Value, state.State);
             }

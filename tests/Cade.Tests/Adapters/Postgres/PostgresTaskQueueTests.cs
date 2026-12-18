@@ -1,6 +1,5 @@
 using System.Globalization;
 using Cade.Adapters.Postgres.Queue;
-using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
 using Cade.Domain.Errors;
@@ -100,14 +99,6 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         OutboxActionType.OpenPullRequest,
         new OpenPullRequestPayload(new PullRequestDraft(
             Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"), "body")));
-
-    private static OwnerCommand AnswerTo(TaskKey task) => new(
-        TaskKey: task,
-        Attempt: 1,
-        CommentId: new CommentId(100),
-        Kind: OwnerCommandKind.Answer,
-        Text: "Use the second option.",
-        CommentedAt: new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero));
 
     [Fact]
     public async Task Enqueue_twice_creates_one_task()
@@ -580,45 +571,6 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Close_applied()
-    {
-        var added = await Add("sample");
-        await Execute("update tasks set status = 'needs_human'");
-
-        var result = await _queue.CloseAsync(added.Key, Ct);
-
-        Assert.Equal(new TransitionResult.Applied(From: TaskState.NeedsHuman, To: TaskState.Closed), result);
-        Assert.Equal("closed", await Scalar<string>("select status from tasks"));
-    }
-
-    [Fact]
-    public async Task Close_already_there()
-    {
-        var added = await Add("sample");
-        await Execute("update tasks set status = 'closed'");
-
-        Assert.Equal(new TransitionResult.AlreadyThere(TaskState.Closed), await _queue.CloseAsync(added.Key, Ct));
-    }
-
-    [Fact]
-    public async Task Close_not_applicable()
-    {
-        var added = await Add("sample");
-        await ClaimAsync();
-
-        Assert.Equal(new TransitionResult.NotApplicable(TaskState.Running), await _queue.CloseAsync(added.Key, Ct));
-        Assert.Equal("running", await Scalar<string>("select status from tasks"));
-    }
-
-    [Fact]
-    public async Task Close_missing()
-    {
-        var added = await Add("sample");
-
-        Assert.Equal(new TransitionResult.Missing(), await _queue.CloseAsync(new TaskKey(added.Key.Value + 1), Ct));
-    }
-
-    [Fact]
     public async Task Retry_applied()
     {
         await Add("sample");
@@ -648,44 +600,6 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Command_applied()
-    {
-        var added = await Add("sample");
-        await Execute("update tasks set status = 'awaiting_answer', attempt = 1");
-
-        var result = await _queue.ApplyCommandAsync(AnswerTo(added.Key), "\nAnswer\n", [], Ct);
-
-        Assert.Equal(new TransitionResult.Applied(From: TaskState.AwaitingAnswer, To: TaskState.Queued), result);
-        Assert.Equal("queued", await Scalar<string>("select status from tasks"));
-    }
-
-    [Fact]
-    public async Task Command_already_there()
-    {
-        var added = await Add("sample");
-        await Execute("update tasks set status = 'awaiting_answer', attempt = 1");
-        await _queue.ApplyCommandAsync(AnswerTo(added.Key), "\nAnswer\n", [], Ct);
-
-        var result = await _queue.ApplyCommandAsync(AnswerTo(added.Key), "\nAnswer\n", [], Ct);
-
-        Assert.Equal(new TransitionResult.AlreadyThere(TaskState.Queued), result);
-        Assert.Equal(1, await Scalar<int>("select count(*) from owner_commands"));
-    }
-
-    [Fact]
-    public async Task Command_not_applicable()
-    {
-        var added = await Add("sample");
-        await Execute("update tasks set status = 'needs_human', attempt = 1");
-
-        var result = await _queue.ApplyCommandAsync(AnswerTo(added.Key), "\nAnswer\n", [], Ct);
-
-        Assert.Equal(new TransitionResult.NotApplicable(TaskState.NeedsHuman), result);
-        Assert.Equal(0, await Scalar<int>("select count(*) from owner_commands"));
-        Assert.Equal("needs_human", await Scalar<string>("select status from tasks"));
-    }
-
-    [Fact]
     public async Task Every_state_name_is_accepted_by_the_database()
     {
         await Add("sample");
@@ -693,7 +607,10 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         foreach (var state in Enum.GetValues<TaskState>())
         {
             await Execute("update tasks set status = @status", new { status = TaskStateNames.Name(state) });
-            Assert.Equal(state, await _queue.StateOfAsync(TaskId.Parse("sample"), Ct));
+            TransitionResult expected = state == TaskState.NeedsHuman
+                ? new TransitionResult.Applied(From: TaskState.NeedsHuman, To: TaskState.Queued)
+                : new TransitionResult.NotApplicable(state);
+            Assert.Equal(expected, await _queue.RetryAsync(TaskId.Parse("sample"), Ct));
         }
     }
 
