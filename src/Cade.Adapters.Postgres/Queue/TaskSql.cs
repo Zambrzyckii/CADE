@@ -5,7 +5,6 @@ using Cade.Application.Outbox;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
-using Dapper;
 using Npgsql;
 
 namespace Cade.Adapters.Postgres.Queue;
@@ -70,7 +69,7 @@ internal static class TaskSql
     {
         foreach (var action in actions)
         {
-            await connection.ExecuteAsync(new CommandDefinition(
+            await connection.ExecuteAsync(
                 """
                 insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload)
                 select @taskId, @attempt, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb
@@ -86,7 +85,7 @@ internal static class TaskSql
                     payload = OutboxPayloadCodec.Serialize(action.Payload),
                 },
                 transaction,
-                cancellationToken: ct));
+                ct);
         }
     }
 }

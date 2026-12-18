@@ -5,7 +5,6 @@ using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
-using Dapper;
 using Npgsql;
 
 namespace Cade.Adapters.Postgres.Intake;
@@ -15,7 +14,7 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
     public async Task<IReadOnlyList<IssueTask>> IssueTasksAsync(RepositoryId repository, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        var rows = (await connection.QueryAsync<IssueTaskRow>(new CommandDefinition(
+        var rows = (await connection.QueryAsync<IssueTaskRow>(
             """
             select t.id as task_id, t.slug, i.id as issue_row, i.number as issue, t.status, t.attempt, t.state_since,
                    t.status_reason, t.pull_request_number, t.merge_state
@@ -24,14 +23,16 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
             order by i.number
             """,
             new { repo = TaskSql.LowercaseRepository(repository) },
-            cancellationToken: ct))).ToList();
+            transaction: null,
+            ct)).ToList();
 
         var keys = rows.ToDictionary(
             row => row.TaskId, row => FailureReportKey(new TaskKey(row.TaskId), row.Attempt, TaskSql.ToUtc(row.StateSince)));
-        var reported = (await connection.QueryAsync<string>(new CommandDefinition(
+        var reported = (await connection.QueryAsync<string>(
             """select idempotency_key from outbox_actions where idempotency_key = any(@keys)""",
             new { keys = keys.Values.ToArray() },
-            cancellationToken: ct))).ToHashSet();
+            transaction: null,
+            ct)).ToHashSet();
 
         return [.. rows.Select(row => new IssueTask(
             Key: new TaskKey(row.TaskId),
@@ -49,25 +50,26 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
     public async Task<IssueKey> RecordIssueAsync(RepositoryId repository, IssueNumber number, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        return new IssueKey(await connection.QuerySingleAsync<long>(new CommandDefinition(
+        return new IssueKey(await connection.QuerySingleAsync<long>(
             """
             insert into issues (repo, number) values (@repo, @number)
             on conflict (repo, number) do update set repo = issues.repo
             returning id
             """,
             new { repo = TaskSql.LowercaseRepository(repository), number },
-            cancellationToken: ct)));
+            transaction: null,
+            ct));
     }
 
     public async Task<TransitionResult> CloseAsync(TaskKey task, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
-        var status = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+        var status = await connection.QuerySingleOrDefaultAsync<string>(
             """select status from tasks where id = @taskId for no key update""",
             new { taskId = task },
             transaction,
-            cancellationToken: ct));
+            ct);
         if (status is null)
         {
             return new TransitionResult.Missing();
@@ -84,7 +86,7 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
             return new TransitionResult.NotApplicable(current);
         }
 
-        await connection.ExecuteAsync(new CommandDefinition(
+        await connection.ExecuteAsync(
             """
             update tasks
             set status = 'closed', status_reason = 'issue closed', state_since = now(), updated_at = now()
@@ -92,7 +94,7 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
             """,
             new { taskId = task },
             transaction,
-            cancellationToken: ct));
+            ct);
         await transaction.CommitAsync(ct);
         return new TransitionResult.Applied(From: current, To: TaskState.Closed);
     }
@@ -103,7 +105,7 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        var recorded = await connection.ExecuteAsync(new CommandDefinition(
+        var recorded = await connection.ExecuteAsync(
             """
             insert into owner_commands (comment_id, task_id, attempt, command, argument, commented_at)
             values (@commentId, @taskId, @attempt, @command, @argument, @commentedAt)
@@ -119,13 +121,13 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
                 commentedAt = command.CommentedAt.ToUniversalTime(),
             },
             transaction,
-            cancellationToken: ct));
+            ct);
 
-        var task = await connection.QuerySingleAsync<CommandTargetRow>(new CommandDefinition(
+        var task = await connection.QuerySingleAsync<CommandTargetRow>(
             """select status, attempt, merge_state from tasks where id = @taskId for no key update""",
             new { taskId = command.TaskKey },
             transaction,
-            cancellationToken: ct));
+            ct);
         var state = TaskSql.StoredState(key: TaskSql.KeyOf(command.TaskKey.Value), status: task.Status);
         if (recorded == 0)
         {
@@ -139,7 +141,7 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
         }
 
         TaskTransitions.Ensure(state, TaskState.Queued);
-        await connection.ExecuteAsync(new CommandDefinition(
+        await connection.ExecuteAsync(
             """
             update tasks
             set spec = spec || @appendix, status = 'queued', state_since = now(), status_reason = null,
@@ -156,7 +158,7 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
                 commentedAt = command.CommentedAt.ToUniversalTime(),
             },
             transaction,
-            cancellationToken: ct));
+            ct);
         await TaskSql.InsertActionsAsync(
             connection, transaction, command.TaskKey, command.Attempt,
             [.. actions.Select(action => new NewOutboxAction(action.Type, action.Payload, action.Purpose))], ct);

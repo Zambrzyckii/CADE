@@ -1,6 +1,5 @@
 using System.Reflection;
 using Cade.Application.Ports;
-using Dapper;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
@@ -17,26 +16,27 @@ internal sealed class PostgresSchemaMigrator(NpgsqlDataSource db, ILogger<Postgr
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        await connection.ExecuteAsync(new CommandDefinition(
-            """select pg_advisory_xact_lock(@key)""", new { key = AdvisoryLockKey }, transaction, cancellationToken: ct));
-        await connection.ExecuteAsync(new CommandDefinition(
+        await connection.ExecuteAsync(
+            """select pg_advisory_xact_lock(@key)""", new { key = AdvisoryLockKey }, transaction, ct);
+        await connection.ExecuteAsync(
             """
             create table if not exists schema_migrations (
                 name text primary key,
                 applied_at timestamptz not null default now()
             )
             """,
-            transaction: transaction,
-            cancellationToken: ct));
-        var known = (await connection.QueryAsync<string>(new CommandDefinition(
-            """select name from schema_migrations""", transaction: transaction, cancellationToken: ct))).ToHashSet(StringComparer.Ordinal);
+            args: null,
+            transaction,
+            ct);
+        var known = (await connection.QueryAsync<string>(
+            """select name from schema_migrations""", args: null, transaction, ct)).ToHashSet(StringComparer.Ordinal);
 
         var applied = new List<string>();
         foreach (var (name, script) in ReadMigrations().Where(migration => !known.Contains(migration.Name)))
         {
-            await connection.ExecuteAsync(new CommandDefinition(script, transaction: transaction, cancellationToken: ct));
-            await connection.ExecuteAsync(new CommandDefinition(
-                """insert into schema_migrations (name) values (@name)""", new { name }, transaction, cancellationToken: ct));
+            await connection.ExecuteAsync(script, args: null, transaction, ct);
+            await connection.ExecuteAsync(
+                """insert into schema_migrations (name) values (@name)""", new { name }, transaction, ct);
             applied.Add(name);
         }
 

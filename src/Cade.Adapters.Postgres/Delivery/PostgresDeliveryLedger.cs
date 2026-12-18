@@ -5,7 +5,6 @@ using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
-using Dapper;
 using Npgsql;
 
 namespace Cade.Adapters.Postgres.Delivery;
@@ -19,7 +18,7 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
     public async Task<IReadOnlyList<OpenDelivery>> OpenDeliveriesAsync(CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        var rows = await connection.QueryAsync<OpenDeliveryRow>(new CommandDefinition(
+        var rows = await connection.QueryAsync<OpenDeliveryRow>(
             """
             select id, slug, repo, pull_request_number, pushed_sha, status, attempt, state_since
             from tasks
@@ -27,7 +26,8 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
             order by id
             """,
             new { open = PullRequestStateNames.Name(PullRequestState.Open) },
-            cancellationToken: ct));
+            transaction: null,
+            ct);
         return [.. rows.Select(row => new OpenDelivery(
             TaskKey: new TaskKey(row.Id),
             Task: TaskSql.StoredSlug(row.Slug),
@@ -50,7 +50,7 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        var attempt = await connection.QuerySingleOrDefaultAsync<int?>(new CommandDefinition(
+        var attempt = await connection.QuerySingleOrDefaultAsync<int?>(
             """
             update tasks
             set merge_state = @state, merged_sha = @mergedSha, merge_changed_at = coalesce(@changedAt, now()), updated_at = now()
@@ -66,13 +66,13 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
                 changedAt = state.ChangedAt?.ToUniversalTime(),
             },
             transaction,
-            cancellationToken: ct));
+            ct);
         if (attempt is null)
         {
             return;
         }
 
-        await connection.ExecuteAsync(new CommandDefinition(
+        await connection.ExecuteAsync(
             """
             update decisions d
             set decided_at = now(),
@@ -93,7 +93,7 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
                 mergedAfterChanges = DecisionMergedAfterChanges,
             },
             transaction,
-            cancellationToken: ct));
+            ct);
         await TaskSql.InsertActionsAsync(connection, transaction, task, attempt.Value, actions, ct);
 
         await transaction.CommitAsync(ct);
@@ -103,7 +103,7 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
     {
         TaskTransitions.Ensure(TaskState.Queued, TaskState.NeedsHuman);
         await using var connection = await db.OpenAsync(ct);
-        var rows = await connection.QueryAsync<BlockedRow>(new CommandDefinition(
+        var rows = await connection.QueryAsync<BlockedRow>(
             """
             update tasks t
             set status = 'needs_human', status_reason = 'dependency ' || b.slug || ' was closed without merge',
@@ -117,7 +117,8 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
             returning t.slug as task_slug, b.slug as dependency_slug
             """,
             new { closed = PullRequestStateNames.Name(PullRequestState.Closed) },
-            cancellationToken: ct));
+            transaction: null,
+            ct);
         return [.. rows.Select(row => new BlockedTask(
             Id: TaskSql.StoredSlug(row.TaskSlug), Dependency: TaskSql.StoredSlug(row.DependencySlug)))];
     }
@@ -125,8 +126,8 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
     public async Task<PullRequestState?> MergeStateOfAsync(TaskKey task, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        var state = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
-            """select merge_state from tasks where id = @taskId""", new { taskId = task }, cancellationToken: ct));
+        var state = await connection.QuerySingleOrDefaultAsync<string>(
+            """select merge_state from tasks where id = @taskId""", new { taskId = task }, transaction: null, ct);
         return state is null ? null : TaskSql.StoredMergeState(key: TaskSql.KeyOf(task.Value), mergeState: state);
     }
 

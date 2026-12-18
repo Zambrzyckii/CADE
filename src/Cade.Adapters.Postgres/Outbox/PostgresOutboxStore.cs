@@ -3,7 +3,6 @@ using Cade.Application.Ports;
 using Cade.Domain.Errors;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
-using Dapper;
 using Npgsql;
 
 namespace Cade.Adapters.Postgres.Outbox;
@@ -19,7 +18,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
             var handedOver = false;
             try
             {
-                var row = await connection.QuerySingleOrDefaultAsync<ActionRow>(new CommandDefinition(
+                var row = await connection.QuerySingleOrDefaultAsync<ActionRow>(
                     """
                     select id, task_id, attempt, issue_id, seq, type, idempotency_key, payload::text as payload, attempts, max_attempts
                     from outbox_actions a
@@ -30,8 +29,9 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
                     limit 1
                     for update skip locked
                     """,
-                    transaction: transaction,
-                    cancellationToken: ct));
+                    args: null,
+                    transaction,
+                    ct);
                 if (row is null)
                 {
                     return null;
@@ -80,14 +80,16 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
     public async Task<IReadOnlyList<WorkspaceLocation>> WorkspacesInUseAsync(CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        var locations = await connection.QueryAsync<string>(new CommandDefinition(
+        var locations = await connection.QueryAsync<string>(
             """
             select distinct a.payload ->> 'workspace'
             from outbox_actions a join tasks t on t.id = a.task_id
             where a.type = 'push_branch' and t.status in ('delivering', 'needs_human')
               and a.payload ->> 'workspace' is not null
             """,
-            cancellationToken: ct));
+            args: null,
+            transaction: null,
+            ct);
         return [.. locations.Select(WorkspaceLocation.Parse)];
     }
 
@@ -99,16 +101,16 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        await connection.ExecuteAsync(new CommandDefinition(
+        await connection.ExecuteAsync(
             """select id from issues where id = @issueId for update""",
             new { issueId = issue },
             transaction,
-            cancellationToken: ct));
+            ct);
 
         var inserted = 0;
         for (var i = 0; i < actions.Count; i++)
         {
-            inserted += await connection.ExecuteAsync(new CommandDefinition(
+            inserted += await connection.ExecuteAsync(
                 """
                 insert into outbox_actions (issue_id, seq, type, idempotency_key, payload)
                 select @issueId, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb
@@ -123,7 +125,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
                     payload = OutboxPayloadCodec.Serialize(actions[i].Payload),
                 },
                 transaction,
-                cancellationToken: ct));
+                ct);
         }
 
         await transaction.CommitAsync(ct);
@@ -139,11 +141,11 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        var current = await connection.QuerySingleOrDefaultAsync<TaskRow>(new CommandDefinition(
+        var current = await connection.QuerySingleOrDefaultAsync<TaskRow>(
             """select attempt, status from tasks where id = @taskId for update""",
             new { taskId = task },
             transaction,
-            cancellationToken: ct));
+            ct);
         if (current is null)
         {
             throw new InvalidOperationException($"Task {task} does not exist, so no outbox action can be written for it.");
@@ -157,7 +159,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         var inserted = 0;
         for (var i = 0; i < actions.Count; i++)
         {
-            inserted += await connection.ExecuteAsync(new CommandDefinition(
+            inserted += await connection.ExecuteAsync(
                 """
                 insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload)
                 select @taskId, @attempt, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb
@@ -173,7 +175,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
                     payload = OutboxPayloadCodec.Serialize(actions[i].Payload),
                 },
                 transaction,
-                cancellationToken: ct));
+                ct);
         }
 
         await transaction.CommitAsync(ct);
