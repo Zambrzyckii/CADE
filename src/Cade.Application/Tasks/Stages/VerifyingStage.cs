@@ -49,7 +49,15 @@ public sealed class VerifyingStage(
         var pendingAtHead = pending is null ? null : git.ReadFile(workspace, commit, pending);
 
         attempt.Verifications++;
-        var run = await verifiers.RunAsync(new VerifierRunRequest(task, workspace, commit, project, sidecars, attempt.Verifications), ct);
+        var run = await verifiers.RunAsync(
+            new VerifierRunRequest(
+                Spec: task,
+                Source: workspace,
+                Commit: commit,
+                Project: project,
+                Sidecars: sidecars,
+                Sequence: attempt.Verifications),
+            ct);
         var evidence = new LadderEvidence(
             Spec: task,
             Project: project,

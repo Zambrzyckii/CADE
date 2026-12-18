@@ -59,15 +59,15 @@ public sealed class RunEnvironment(ISandboxRuntime runtime, ILogger<RunEnvironme
 
     private static SidecarSpec SpecFor(RunId run, RunNetworkName network, SidecarDefinition sidecar, string password) =>
         new(
-            SandboxName.ForSidecar(run, sidecar.Name),
-            run,
-            network,
-            sidecar.Name,
-            sidecar.Image,
-            sidecar.Environment.ToDictionary(entry => entry.Key, entry => WithPassword(entry.Value, password)),
-            sidecar.Ready,
-            sidecar.Tmpfs,
-            sidecar.Limits);
+            Name: SandboxName.ForSidecar(run, sidecar.Name),
+            Run: run,
+            Network: network,
+            Alias: sidecar.Name,
+            Image: sidecar.Image,
+            Environment: sidecar.Environment.ToDictionary(entry => entry.Key, entry => WithPassword(entry.Value, password)),
+            Ready: sidecar.Ready,
+            Tmpfs: sidecar.Tmpfs,
+            Limits: sidecar.Limits);
 
     private static string WithPassword(string value, string password) =>
         value.Replace(SidecarDefinition.PasswordPlaceholder, password, StringComparison.Ordinal);

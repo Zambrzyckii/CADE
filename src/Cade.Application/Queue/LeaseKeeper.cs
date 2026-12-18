@@ -27,7 +27,7 @@ public sealed class LeaseKeeper : IAsyncDisposable
     // because the lease is still held until it expires.
     public static LeaseKeeper Start(
         ITaskQueue queue, Lease lease, TimeSpan duration, TimeSpan every, ILogger logger, CancellationToken stopping) =>
-        new(queue, lease, duration, every, logger, stopping);
+        new(queue: queue, lease: lease, duration: duration, every: every, logger: logger, stopping: stopping);
 
     public async ValueTask DisposeAsync()
     {

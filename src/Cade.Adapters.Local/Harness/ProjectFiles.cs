@@ -53,14 +53,26 @@ internal static class ProjectFiles
         RejectEmptyMarkers(path, "assertionMarkers", integrity.AssertionMarkers);
 
         return new VerificationRules(
-            project,
-            verifiers,
-            architecture,
-            Globs(path, document.TestFiles),
-            new SizeLimit(size.ProductionFiles, size.ProductionLines, size.TestFiles, size.TestLines, Globs(path, size.Ignored)),
-            new IntegrityRules(integrity.TestCaseMarkers, integrity.SkipMarkers, integrity.AssertionMarkers, Globs(path, integrity.ConfigFiles)),
-            document.Specification is null ? null : Specification(path, document.Specification),
-            new ReviewDiffRules(Globs(path, document.Review.ShownInFull), Globs(path, document.Review.NotShown), Globs(path, document.Review.PackageLocks)));
+            Project: project,
+            Checks: verifiers,
+            Architecture: architecture,
+            TestFiles: Globs(path, document.TestFiles),
+            SizeLimit: new SizeLimit(
+                ProductionFiles: size.ProductionFiles,
+                ProductionLines: size.ProductionLines,
+                TestFiles: size.TestFiles,
+                TestLines: size.TestLines,
+                Ignored: Globs(path, size.Ignored)),
+            Integrity: new IntegrityRules(
+                TestCaseMarkers: integrity.TestCaseMarkers,
+                SkipMarkers: integrity.SkipMarkers,
+                AssertionMarkers: integrity.AssertionMarkers,
+                ConfigFiles: Globs(path, integrity.ConfigFiles)),
+            Specification: document.Specification is null ? null : Specification(path, document.Specification),
+            Review: new ReviewDiffRules(
+                ShownInFull: Globs(path, document.Review.ShownInFull),
+                NotShown: Globs(path, document.Review.NotShown),
+                PackageLocks: Globs(path, document.Review.PackageLocks)));
     }
 
     public static ProjectPolicy ParsePolicy(string path, string json)
@@ -132,8 +144,14 @@ internal static class ProjectFiles
             }
 
             sidecars.Add(new SidecarDefinition(
-                name, image, sidecar.Environment, sidecar.Ready, sidecar.Tmpfs,
-                new ResourceLimits(sidecar.MemoryBytes, sidecar.Cpus), variable, sidecar.Connection.Value));
+                Name: name,
+                Image: image,
+                Environment: sidecar.Environment,
+                Ready: sidecar.Ready,
+                Tmpfs: sidecar.Tmpfs,
+                Limits: new ResourceLimits(sidecar.MemoryBytes, sidecar.Cpus),
+                ConnectionVariable: variable,
+                ConnectionValue: sidecar.Connection.Value));
         }
 
         return sidecars;

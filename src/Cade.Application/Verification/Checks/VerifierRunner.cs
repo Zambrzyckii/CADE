@@ -55,15 +55,15 @@ public sealed class VerifierRunner(
         IReadOnlyDictionary<string, string> variables, IRunOutput output, CancellationToken ct)
     {
         var spec = new SandboxSpec(
-            SandboxName.ForCheck(run, check.Name),
-            run,
-            ImageReference.Parse(sandbox.Value.Image),
-            new SandboxCommand([SandboxLayout.CheckCommand, check.Name], variables),
-            checkout.Location,
-            harness.Location,
-            new ResourceLimits(sandbox.Value.MemoryBytes, sandbox.Value.Cpus),
-            network,
-            SandboxRole.Verifier);
+            Name: SandboxName.ForCheck(run, check.Name),
+            Run: run,
+            Image: ImageReference.Parse(sandbox.Value.Image),
+            Command: new SandboxCommand([SandboxLayout.CheckCommand, check.Name], variables),
+            Workspace: checkout.Location,
+            Harness: harness.Location,
+            Limits: new ResourceLimits(sandbox.Value.MemoryBytes, sandbox.Value.Cpus),
+            Network: network,
+            Role: SandboxRole.Verifier);
         var tail = new OutputTail(MaxOutputBytes);
         var exit = await session.RunAsync(
             spec,

@@ -209,13 +209,13 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
 
     private static IssueSnapshot ToSnapshot(Issue issue) =>
         new(
-            issue.Number,
-            issue.Title,
-            issue.Body ?? "",
-            issue.State.Value == ItemState.Closed ? IssueState.Closed : IssueState.Open,
-            new HostUser(issue.User.Id, issue.User.Login),
-            issue.Labels.Select(label => label.Name).ToList(),
-            issue.PullRequest is not null);
+            Number: issue.Number,
+            Title: issue.Title,
+            Body: issue.Body ?? "",
+            State: issue.State.Value == ItemState.Closed ? IssueState.Closed : IssueState.Open,
+            Author: new HostUser(issue.User.Id, issue.User.Login),
+            Labels: issue.Labels.Select(label => label.Name).ToList(),
+            IsPullRequest: issue.PullRequest is not null);
 
     private async Task<IReadOnlyList<PullRequest>> OpenPullRequestsAsync(
         RepositoryId repository, AgentBranch head, BranchName? baseBranch, SecretSet secrets, CancellationToken ct)

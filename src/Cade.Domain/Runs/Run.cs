@@ -44,7 +44,14 @@ public sealed class Run
 
     public IReadOnlyList<string> Errors => _errors;
 
-    public RunIdentity Identity => new(Id, Spec.Id, Repository, BaseBranch, Workspace?.BaseCommit, Kind);
+    public RunIdentity Identity =>
+        new(
+            Run: Id,
+            Task: Spec.Id,
+            Repository: Repository,
+            BaseBranch: BaseBranch,
+            BaseCommit: Workspace?.BaseCommit,
+            Kind: Kind);
 
     public static Run Start(
         RunKind kind, TaskSpec task, RepositoryId repository, BranchName baseBranch, DateTimeOffset startedAt, int sequence = 1) =>

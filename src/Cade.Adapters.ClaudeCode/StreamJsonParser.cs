@@ -78,17 +78,19 @@ internal static class StreamJsonParser
         }
 
         var finished = new SessionFinished(
-            sessionId,
-            subtype,
-            isError,
-            numTurns,
-            TryGet(root, "total_cost_usd", JsonValueKind.Number, out var cost) && cost.TryGetDecimal(out var costUsd)
-                ? costUsd
-                : null,
-            TryGet(root, "duration_ms", JsonValueKind.Number, out var duration) && duration.TryGetInt64(out var durationMs)
-                ? durationMs
-                : null,
-            GetString(root, "stop_reason"));
+            SessionId: sessionId,
+            Subtype: subtype,
+            IsError: isError,
+            NumTurns: numTurns,
+            TotalCostUsd: TryGet(root, "total_cost_usd", JsonValueKind.Number, out var cost)
+                && cost.TryGetDecimal(out var costUsd)
+                    ? costUsd
+                    : null,
+            DurationMs: TryGet(root, "duration_ms", JsonValueKind.Number, out var duration)
+                && duration.TryGetInt64(out var durationMs)
+                    ? durationMs
+                    : null,
+            StopReason: GetString(root, "stop_reason"));
 
         return TryGet(root, "structured_output", JsonValueKind.Object, out var output)
             && VerdictReader.Read(output) is { } verdict

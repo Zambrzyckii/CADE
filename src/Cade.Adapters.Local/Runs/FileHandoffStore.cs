@@ -54,7 +54,13 @@ internal sealed class FileHandoffStore(RunDirectoryLayout layout, ILogger<FileHa
         FileStream stream;
         try
         {
-            stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.None);
+            stream = new FileStream(
+                path: path,
+                mode: FileMode.Open,
+                access: FileAccess.Read,
+                share: FileShare.ReadWrite,
+                bufferSize: 1,
+                options: FileOptions.None);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

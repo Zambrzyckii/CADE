@@ -34,7 +34,15 @@ public sealed class RunPreparation(
         var author = authors.Read();
         var image = await runtime.ResolveImageAsync(ImageReference.Parse(sandbox.Value.Image), ct);
         return new RunPreparationResult.Prepared(
-            new PreparedRun(loaded, prompt, version, harness.Location, image, author, verification, sidecars));
+            new PreparedRun(
+                Secrets: loaded,
+                Prompt: prompt,
+                HarnessVersion: version,
+                Harness: harness.Location,
+                Image: image,
+                Author: author,
+                VerificationRules: verification,
+                Sidecars: sidecars));
     }
 
     private string Render(RunKindDefinition definition, RunRequest request, ProjectInstructions instructions, SecretSet loaded)

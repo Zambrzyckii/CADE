@@ -33,5 +33,11 @@ public sealed class AgentEventAccumulator
     }
 
     public AgentTelemetry ToTelemetry(long? exitCode, Termination termination) =>
-        new(_session, _finished, _toolCalls, exitCode, termination, _verdict);
+        new(
+            Session: _session,
+            Finished: _finished,
+            ToolCalls: _toolCalls,
+            ExitCode: exitCode,
+            Termination: termination,
+            Verdict: _verdict);
 }

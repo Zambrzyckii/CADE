@@ -27,7 +27,13 @@ public sealed record TaskSpec(
 
     public static TaskSpec Parse(TaskId id, string markdown, string source) => Read(id, markdown) switch
     {
-        ValidReading valid => new TaskSpec(id, valid.Title, markdown, valid.Kind, valid.Parent, valid.DependsOn),
+        ValidReading valid => new TaskSpec(
+            Id: id,
+            Title: valid.Title,
+            Body: markdown,
+            Kind: valid.Kind,
+            Parent: valid.Parent,
+            DependsOn: valid.DependsOn),
         InvalidReading invalid => throw new InvalidInputException($"{source} is invalid, {invalid.Problems[0]}."),
         var other => throw new InvalidOperationException($"Unknown task spec reading {other.GetType().Name}."),
     };

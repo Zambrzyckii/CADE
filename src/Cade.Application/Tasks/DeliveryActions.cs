@@ -25,8 +25,13 @@ public static class DeliveryActions
         var (spec, repository) = (attempt.Task.Spec, attempt.Task.Repository);
         var continued = attempt.Start as AttemptStart.ContinuePullRequest;
         var body = PullRequestBody.Build(
-            spec, attempt.Task.Issue?.Value, attempt.Changes, record.Identity with { BaseCommit = attempt.BaseCommit },
-            record.Provenance, agent, [.. LadderNotes.For(attempt), .. attempt.Notes]);
+            task: spec,
+            issue: attempt.Task.Issue?.Value,
+            changes: attempt.Changes,
+            identity: record.Identity with { BaseCommit = attempt.BaseCommit },
+            provenance: record.Provenance,
+            agent: agent,
+            notes: [.. LadderNotes.For(attempt), .. attempt.Notes]);
         var draft = new PullRequestDraft(repository, workspace.Branch, attempt.Task.BaseBranch, spec.Title, body);
         var pullRequest = IssueTarget.PullRequestFor(workspace.Branch);
         var (decided, other) = gate.IsRoutine
