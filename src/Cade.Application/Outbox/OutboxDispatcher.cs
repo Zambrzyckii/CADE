@@ -29,11 +29,17 @@ public sealed class OutboxDispatcher(
             return true;
         }
 
-        var loaded = new SecretSet([]);
+        if (!secrets.TryRead(out var loaded, out var failure))
+        {
+            var error = SecretSet.Empty.Redact(failure);
+            Log.OutboxActionFailed(logger, action.IdempotencyKey, action.Tries + 1, error);
+            await claim.FailAsync(error, OutboxRetryPolicy.RetryAfter(action.Tries, action.MaxTries), ct);
+            return true;
+        }
+
         OutboxResult result;
         try
         {
-            loaded = secrets.Read();
             result = await handler.ExecuteAsync(action, loaded, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

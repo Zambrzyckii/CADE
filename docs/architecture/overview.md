@@ -186,8 +186,11 @@ keys that `AddClaudeCodeAgent` and `AddGitHubDelivery` register with `AddRequire
 as a `SecretSet`. `RunPreparation` loads the set, `RunAgentStep` hands it to `AgentRunner`, and
 `ClaudeCodeCli.BuildCommand` takes the Claude token from it with `ClaudeCodeSecretKeys.OAuthToken`.
 `GitHubRepositoryHost` takes the GitHub token with `GitHubSecretKeys.Token`. The Claude token goes into the sandbox
-environment, the GitHub token is used by the orchestrator only. See [Configuration](../operations/configuration.md) and
-[Setup](../operations/setup.md).
+environment, the GitHub token is used by the orchestrator only. `ISecretStore.TryRead` is the one entry point for a
+caller with a fallback. Those callers are `SecretRedaction.For`, `GatedStage` and `OutboxDispatcher`.
+`SecretsFileStore.TryRead` returns false with the message of a file that is missing, that group or others can access or
+that cannot be read, or of a key that is missing or set twice, and any other exception still throws. See
+[Configuration](../operations/configuration.md) and [Setup](../operations/setup.md).
 
 **Mirror and workspace.** `GitWorkspaceStore` implements the port `IWorkspaceStore`. Its `CreateAsync` keeps a bare
 copy of the target repository up to date through `RepositoryMirror`, clones a per-run workspace from it and creates the orchestrator's own git directory for the run,

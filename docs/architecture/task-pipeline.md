@@ -40,12 +40,14 @@ flowchart TD
     P -. EnvironmentException .-> E[queued for a transient failure, needs_human for the other categories]
 ```
 
-`RunAsync(claim, ct)` creates an `Attempt` and starts in `running`. It repeats these actions while the state is leased,
-which `TaskState.IsLeased` tests.
+`RunAsync(claim, ct)` creates an `Attempt` and builds the redactor of the attempt with `SecretRedaction.For`, which
+loads the secrets once through `ISecretStore.TryRead`. When they cannot be loaded, the redactor replaces every text with
+the fallback `reason redacted because the secrets could not be loaded`. Then it starts in `running` and repeats these
+actions while the state is leased, which `TaskState.IsLeased` tests.
 
 1. It takes the stage whose `State` is the state. A leased state with no stage throws `InvalidOperationException`.
 2. It runs the stage and gets a `StageResult`, which is one of the cases `Transition`, `Requeue`, `Deliver` and
-   `Cancelled`. It redacts the reason with `ISecretStore` before it writes it. The exception is a stop, which writes the constant reason
+   `Cancelled`. It redacts the reason with the redactor of the attempt before it writes it. The exception is a stop, which writes the constant reason
    `attempt cancelled` as it is. That holds for a stage that returns `StageResult.Cancelled` (step 3) and for an
    `OperationCanceledException` that reaches the pipeline while the token is cancelled.
 3. It switches on the case. A `Cancelled` result while the token is not cancelled calls `ITaskQueue.RequeueAsync` with
@@ -221,7 +223,7 @@ and the labels are on [Trust ladder](trust-ladder.md).
 | otherwise | `delivering` | none | through `DeliverAsync`, see [Delivery actions](#delivery-actions) |
 
 A held change leaves no `push_branch` and no `open_pull_request` action. The pipeline releases the git directory of the
-head run, because the state is not `delivering`. The stage loads the secrets once. It redacts the patch of each held change with
+head run, because the state is not `delivering`. The stage loads the secrets once with `ISecretStore.TryRead`. It redacts the patch of each held change with
 them before `WorkflowHoldComment.For` builds the comment, and it checks the comment with `CommentChecks.Check`. When the
 secrets cannot be loaded, the comment is `WorkflowHoldComment.Withheld("the secrets could not be loaded")`, and a refused
 comment becomes `Withheld` with the reason of the refusal. Neither holds a patch.
@@ -441,7 +443,8 @@ shuts down or when the keeper finds the lease lost.
 ### The error handler
 
 Any other exception that leaves a stage or a write reaches the last handler of `RunAsync`. The handler redacts the
-message with `ISecretStore`, logs it and decides by the category of the [error model](conventions.md#the-error-model).
+message with the redactor of the attempt, logs it and decides by the category of the
+[error model](conventions.md#the-error-model).
 
 | Exception | Next state | Reason |
 |---|---|---|
@@ -464,8 +467,8 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | A stage throws an exception that is no `EnvironmentException` after the agent started, such as a verifier infrastructure error or an unparseable pending scenarios file at the base commit | the task goes to `needs_human` with `orchestrator error: <message>` through a fenced transition, and no fix round is spent |
 | The change fails a rung | up to two fix rounds, then `needs_human` with the failure report in the reason, see the fix policy above |
 | The reviewer returns no verdict | `needs_human` with `review <n> failed (...)` and no fix round |
-| The message of an exception or the reason of a stage result holds a secret value | `TaskPipeline` replaces every secret of `ISecretStore.Read` with `***` before it writes the reason or logs it. A reason of the reviewing or fixing stages can hold text that the agent influenced, such as the first reason of the reviewer. `ReviewingStage` redacts the whole verdict first, because `FixPolicy` cuts a reason to 200 characters and a cut can leave a prefix of a secret that no later redaction finds |
-| The secrets cannot be loaded to redact a message | the reason of an exception holds only its type name, and the reason of a stage result is replaced by `reason redacted because the secrets could not be loaded`, so no unredacted text reaches the database. `ReviewingStage` replaces every reason, finding text and finding path of the verdict the same way, and `VerifyingStage` replaces every summary, detail and fired entry of the report. The reason `attempt cancelled` of a stop is a constant and is written as it is |
+| The message of an exception or the reason of a stage result holds a secret value | `TaskPipeline` replaces every secret that the redactor of the attempt loaded with `***` before it writes the reason or logs it. A reason of the reviewing or fixing stages can hold text that the agent influenced, such as the first reason of the reviewer. `ReviewingStage` redacts the whole verdict first, because `FixPolicy` cuts a reason to 200 characters and a cut can leave a prefix of a secret that no later redaction finds |
+| The secrets cannot be loaded when the attempt starts | the redactor of the attempt replaces the message of an exception and the reason of a stage result by `reason redacted because the secrets could not be loaded`, in the reason and in the log, so no unredacted text reaches the database. The first run of the attempt, when the attempt starts one, then fails in its preparation, because `RunPreparation` reads the same file, and the task is requeued after 60 seconds with `orchestrator error before the agent: reason redacted because the secrets could not be loaded`, or goes to `needs_human` at the attempt limit. Secrets that cannot be loaded later in the attempt do not change the redactor, which keeps the secrets it loaded at the start. `ReviewingStage` and `VerifyingStage` load the secrets again when they redact, and when that fails `ReviewingStage` replaces every reason, finding text and finding path of the verdict the same way, and `VerifyingStage` replaces every summary, detail and fired entry of the report. The reason `attempt cancelled` of a stop is a constant and is written as it is |
 | `RunFinalizer` cannot save the run record | the report holds `SaveResult.NotSaved` and the task goes to `needs_human` with its reason `could not save the run record: <message>`. The git directory is released, and no action is written |
 | The preparation of the implement run throws, for example `InvalidInputException` for a missing harness file, or its prompt is over the byte limit | the task is requeued after 60 seconds with the redacted message, and no sandbox starts and no run directory exists |
 | The review diff has to be cut at `ReviewDiff.MaxBytes` | `ReviewingStage` starts no review run and counts no review. The task goes to `needs_human` with `the review diff is over 60000 bytes, CADE did not ask the reviewer`, with no action and no decision |
@@ -517,15 +520,17 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Package_lock_without_a_base_file_is_all_added` | a lock file that the agent adds reads as null at the base and every package is added |
 | `Broken_package_lock_gives_a_note_and_the_review_still_runs` | a lock file that is not JSON gives the `could not be read` line and the task still reaches `delivering` |
 | `Hold_comment_that_would_be_refused_shows_no_patch` | a workflow patch that holds the CADE marker still gives `awaiting_decision`, and the comment says the patch could not be shown |
-| `Hold_comment_shows_no_patch_when_the_secrets_cannot_be_loaded` | a secret store that throws at the gate still gives `awaiting_decision` and the withheld comment |
+| `Hold_comment_shows_no_patch_when_the_secrets_cannot_be_loaded` | a secret store that cannot be read at the gate still gives `awaiting_decision` and the withheld comment |
+| `Unreadable_secrets_withhold_the_hold_comment` | a secrets file that is emptied when the gate starts gives `awaiting_decision` and the withheld comment through `SecretsFileStore.TryRead` |
 | `Invalid_policy_at_the_gate_needs_a_human` | an invalid `policy.json` gives `orchestrator error before the policy gate` and no action |
 | `Fix_run_that_cannot_save_its_record_leaves_no_git_directory` | a fix run that commits but whose record save fails gives `could not save the run record: disk full` and no git directory is left |
 | `Reason_from_a_follow_up_step_is_redacted_before_it_is_stored` | a stage result whose reason holds the GitHub token is stored with `***` |
 | `Reviewer_reason_with_a_token_at_the_cut_is_redacted_before_it_is_cut_and_stored` | a reviewer reason with the GitHub token across character 200 leaves no prefix of 8 characters in the task reason, the stored verdicts or the fix prompts |
-| `Step_reason_is_withheld_when_the_secrets_cannot_be_loaded` | a secret store that throws gives the reason `reason redacted because the secrets could not be loaded` |
-| `Stop_keeps_its_reason_when_the_secrets_cannot_be_loaded` | a stop with a secret store that throws still stores `attempt cancelled` |
+| `Step_reason_is_withheld_when_the_secrets_cannot_be_loaded` | a secret store that cannot be read gives the reason `reason redacted because the secrets could not be loaded` |
+| `Stop_keeps_its_reason_when_the_secrets_cannot_be_loaded` | a stop with a secret store that cannot be read still stores `attempt cancelled` |
+| `Unreadable_secrets_redact_the_reason` | an empty secrets file fails the preparation of the implement run and requeues the task with `orchestrator error before the agent: reason redacted because the secrets could not be loaded`, and no sandbox starts |
 | `Check_output_with_secrets_is_redacted_before_it_is_stored_and_used` | a check output with the GitHub token and a `ghp_` token is stored in `runs.result` and reaches every fix prompt with `***` |
-| `Verification_report_is_replaced_when_the_secrets_cannot_be_loaded_for_it` | a secret store that throws after the first verifier container starts leaves the stored summary and details as `reason redacted because the secrets could not be loaded` |
+| `Verification_report_is_replaced_when_the_secrets_cannot_be_loaded_for_it` | a secret store that cannot be read after the first verifier container starts leaves the stored summary and details as `reason redacted because the secrets could not be loaded` |
 | `Stop_thrown_by_a_step_spends_no_attempt` | a stage that cancels the token and throws `OperationCanceledException` queues the task with `max_attempt` 4 through the handler of the pipeline |
 | `Missing_verdict_ends_in_needs_human_without_a_fix_round` | a review run with no verdict gives `review 1 failed` and no fix run row |
 | `Verifier_infrastructure_error_ends_in_needs_human` | a runtime that throws when a check starts gives `orchestrator error` and no outbox row |

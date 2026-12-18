@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
@@ -328,5 +329,12 @@ public sealed class MergeObserverTests : IAsyncLifetime
     private sealed class SecretStore(SecretSet secrets) : ISecretStore
     {
         public SecretSet Read() => secrets;
+
+        public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
+        {
+            loaded = secrets;
+            failure = null;
+            return true;
+        }
     }
 }

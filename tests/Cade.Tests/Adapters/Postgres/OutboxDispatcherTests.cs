@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local.WorkspaceGit;
@@ -272,6 +273,27 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         Assert.True(await Scalar<bool>("select available_at > now() + interval '5 seconds' from outbox_actions"));
         Assert.Equal("GitHub is down", await Scalar<string>("select last_error from outbox_actions"));
         Assert.Equal("delivering", await TaskStatus());
+    }
+
+    [Fact]
+    public async Task Unreadable_secrets_retry_the_action()
+    {
+        await DeliveringTaskAsync(PushAction());
+        var handler = Succeeding(OutboxActionType.PushBranch);
+        var dispatcher = new OutboxDispatcher(_store, [handler], new UnreadableSecretStore(), _workspaces, _logger);
+
+        var ran = await dispatcher.DispatchOnceAsync(Ct);
+
+        Assert.True(ran);
+        Assert.Equal(0, handler.Calls);
+        Assert.Equal("pending", await ActionStatus(1));
+        Assert.Equal(1, await Scalar<int>("select attempts from outbox_actions"));
+        Assert.True(await Scalar<bool>("select available_at > now() + interval '5 seconds' from outbox_actions"));
+        Assert.Equal("secrets file is gone", await Scalar<string>("select last_error from outbox_actions"));
+        Assert.Equal("delivering", await TaskStatus());
+        Assert.Contains(
+            _logger.Messages,
+            message => message.EndsWith(" failed on attempt 1: secrets file is gone", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -572,6 +594,25 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     private sealed class SecretStore(SecretSet secrets) : ISecretStore
     {
         public SecretSet Read() => secrets;
+
+        public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
+        {
+            loaded = secrets;
+            failure = null;
+            return true;
+        }
+    }
+
+    private sealed class UnreadableSecretStore : ISecretStore
+    {
+        public SecretSet Read() => throw new IOException("secrets file is gone");
+
+        public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
+        {
+            loaded = null;
+            failure = "secrets file is gone";
+            return false;
+        }
     }
 
     private sealed class FakeHandler(OutboxActionType type, Func<OutboxAction, CancellationToken, Task<OutboxResult>> run) : IOutboxHandler

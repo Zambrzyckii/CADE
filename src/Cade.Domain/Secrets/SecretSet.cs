@@ -16,6 +16,8 @@ public sealed record SecretSet
         All = all;
     }
 
+    public static SecretSet Empty { get; } = new([]);
+
     public IReadOnlyList<Secret> All { get; }
 
     public Secret Get(SecretKey key) =>

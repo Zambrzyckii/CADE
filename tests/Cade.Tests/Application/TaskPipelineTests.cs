@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using Cade.Application.Composition;
@@ -998,6 +999,22 @@ public sealed class TaskPipelineTests
         Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
     }
 
+    [Fact]
+    public async Task Unreadable_secrets_redact_the_reason()
+    {
+        await using var fixture = await PipelineFixture.CreateAsync(
+            RunScenario.InProcess().AgentEditsTheReadme().WithSecrets(""));
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-secrets-unreadable");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal(
+            "orchestrator error before the agent: reason redacted because the secrets could not be loaded",
+            await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(fixture.Scenario.Sandbox!.Started);
+    }
+
     private const string Question = "Which database should the report read from?";
 
     private static async Task<Claim> ClaimIssueAsync(PipelineFixture fixture, int number)
@@ -1342,6 +1359,32 @@ public sealed class TaskPipelineTests
         Assert.Equal(
             WorkflowHoldComment.Withheld("the secrets could not be loaded"), Assert.IsType<PostCommentPayload>(actions[1].Payload).Body);
         Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from outbox_actions where type in ('push_branch', 'open_pull_request')"));
+    }
+
+    [Fact]
+    public async Task Unreadable_secrets_withhold_the_hold_comment()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("workflow"));
+        await using var fixture = await PipelineFixture.CreateAsync(
+            scenario,
+            services =>
+            {
+                services.Remove(services.Single(
+                    descriptor => descriptor.ServiceType == typeof(ITaskStage)
+                        && descriptor.ImplementationType == typeof(GatedStage)));
+                services.AddSingleton<ITaskStage>(
+                    provider => new SecretsEmptyingGateStep(ActivatorUtilities.CreateInstance<GatedStage>(provider), scenario));
+            });
+        var claim = await ClaimIssueAsync(fixture, 16);
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.AwaitingDecision, state);
+        var actions = await fixture.ActionsAsync();
+        Assert.Equal([OutboxActionType.AddLabels, OutboxActionType.PostComment], actions.Select(action => action.Type));
+        Assert.Equal(
+            WorkflowHoldComment.Withheld("the secrets could not be loaded"),
+            Assert.IsType<PostCommentPayload>(actions[1].Payload).Body);
     }
 
     [Fact]
@@ -2160,6 +2203,22 @@ public sealed class TaskPipelineTests
                     new Secret(SecretKey.Parse("CLAUDE_CODE_OAUTH_TOKEN"), RunScenario.ClaudeToken),
                     new Secret(SecretKey.Parse("CADE_GITHUB_TOKEN"), RunScenario.GitHubToken)
                 ]);
+
+        public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
+        {
+            try
+            {
+                loaded = Read();
+                failure = null;
+                return true;
+            }
+            catch (IOException exception)
+            {
+                loaded = null;
+                failure = exception.Message;
+                return false;
+            }
+        }
     }
 
     private static string ReviewPromptOf(RunScenario scenario)
@@ -2180,6 +2239,22 @@ public sealed class TaskPipelineTests
                     new Secret(SecretKey.Parse("CLAUDE_CODE_OAUTH_TOKEN"), RunScenario.ClaudeToken),
                     new Secret(SecretKey.Parse("CADE_GITHUB_TOKEN"), RunScenario.GitHubToken)
                 ]);
+
+        public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
+        {
+            try
+            {
+                loaded = Read();
+                failure = null;
+                return true;
+            }
+            catch (IOException exception)
+            {
+                loaded = null;
+                failure = exception.Message;
+                return false;
+            }
+        }
     }
 
     private sealed class UnreadingGateStep(ITaskStage inner, SwitchableSecretStore store) : ITaskStage
@@ -2193,8 +2268,26 @@ public sealed class TaskPipelineTests
         }
     }
 
+    private sealed class SecretsEmptyingGateStep(ITaskStage inner, RunScenario scenario) : ITaskStage
+    {
+        public TaskState State => inner.State;
+
+        public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
+        {
+            scenario.WithSecrets("");
+            return inner.RunAsync(attempt, ct);
+        }
+    }
+
     private sealed class UnreadableSecretStore : ISecretStore
     {
         public SecretSet Read() => throw new IOException("secrets file is gone");
+
+        public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
+        {
+            loaded = null;
+            failure = "secrets file is gone";
+            return false;
+        }
     }
 }

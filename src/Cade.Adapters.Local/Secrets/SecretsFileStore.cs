@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Cade.Application.Ports;
 using Cade.Application.Secrets;
 using Cade.Domain.Errors;
@@ -34,6 +35,22 @@ internal sealed class SecretsFileStore(string path, IEnumerable<RequiredSecret> 
 
         var values = entries.ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
         return new SecretSet(required.Select(item => new Secret(item.Key, Require(values, item.Key))));
+    }
+
+    public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
+    {
+        try
+        {
+            loaded = Read();
+            failure = null;
+            return true;
+        }
+        catch (Exception exception) when (exception is InvalidInputException or IOException or UnauthorizedAccessException)
+        {
+            loaded = null;
+            failure = exception.Message;
+            return false;
+        }
     }
 
     private IReadOnlyList<SecretsFileEntry> ReadEntries()

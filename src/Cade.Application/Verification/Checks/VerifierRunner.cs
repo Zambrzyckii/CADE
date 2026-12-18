@@ -76,7 +76,7 @@ public sealed class VerifierRunner(
                 }
             },
             TimeSpan.FromSeconds(check.TimeoutSeconds) + ContainerGrace,
-            new SecretSet([]),
+            SecretSet.Empty,
             ct);
         var status = exit.Termination == Termination.TimedOut
             ? CheckStatus.TimedOut

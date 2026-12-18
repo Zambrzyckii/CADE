@@ -8,7 +8,6 @@ using Cade.Application.Queue;
 using Cade.Application.Verification.Changes;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
-using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks.Stages;
@@ -93,16 +92,12 @@ public sealed class GatedStage(IHarness harness, IAutonomyPolicy autonomy, ISecr
             ]);
     }
 
-    // The secrets are loaded once. The patch is redacted with them and the comment is then checked as PostCommentHandler will
-    // check it, so a patch that holds the CADE marker or a secret never leaves the task waiting without a comment.
+    // The secrets are loaded once with TryRead, and secrets that cannot be loaded give a comment without the patch. Otherwise
+    // the patch is redacted with them and the comment is then checked as PostCommentHandler will check it, so a patch that holds
+    // the CADE marker or a secret never leaves the task waiting without a comment.
     private string HoldComment(IReadOnlyList<FileChange> held)
     {
-        SecretSet loaded;
-        try
-        {
-            loaded = secrets.Read();
-        }
-        catch (Exception)
+        if (!secrets.TryRead(out var loaded, out _))
         {
             return WorkflowHoldComment.Withheld("the secrets could not be loaded");
         }

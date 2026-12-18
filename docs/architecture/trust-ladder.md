@@ -142,7 +142,7 @@ because the patch holds the paths. The patch is cut to the room that is left, wi
 
 The patch is text that the agent wrote and it reaches an issue comment, so `GatedStage` redacts the patch of each held
 change with the secrets of `ISecretStore` and the token patterns before it builds the comment. `WorkflowHoldComment.For`
-itself does not redact. The stage loads the secrets once, redacts the patches with them and checks the comment with
+itself does not redact. The stage loads the secrets once with `ISecretStore.TryRead`, redacts the patches with them and checks the comment with
 `CommentChecks.Check`, as `PostCommentHandler` will. A refusal gives `WorkflowHoldComment.Withheld(<reason of the refusal>)`
 instead, and secrets that cannot be loaded give `WorkflowHoldComment.Withheld("the secrets could not be loaded")`. A withheld
 comment holds no patch, and no label of a secret check contains a needle of `SecretScanPolicy`, so the handler accepts it.

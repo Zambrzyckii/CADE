@@ -21,6 +21,7 @@ public sealed class TaskPipeline(
     public async Task<TaskState?> RunAsync(Claim claim, CancellationToken ct)
     {
         var attempt = new Attempt(claim);
+        var redact = SecretRedaction.For(secrets, SecretRedaction.WithheldReason);
         var state = TaskState.Running;
         try
         {
@@ -33,11 +34,11 @@ public sealed class TaskPipeline(
                 {
                     case StageResult.Cancelled cancelled when !ct.IsCancellationRequested:
                         return await queue.RequeueAsync(
-                            attempt.Lease, state, Redact(cancelled.Reason), cancelled.Delay, spendsAttempt: true,
+                            attempt.Lease, state, redact(cancelled.Reason), cancelled.Delay, spendsAttempt: true,
                             CancellationToken.None);
                     case StageResult.Requeue requeue:
                         // A stop writes its constant reason as it is, so it stays readable when the secrets cannot be loaded.
-                        var reason = requeue is StageResult.Cancelled ? requeue.Reason : Redact(requeue.Reason);
+                        var reason = requeue is StageResult.Cancelled ? requeue.Reason : redact(requeue.Reason);
                         return await queue.RequeueAsync(
                             attempt.Lease, state, reason, requeue.Delay, requeue.SpendsAttempt, CancellationToken.None);
                     case StageResult.Deliver:
@@ -47,7 +48,7 @@ public sealed class TaskPipeline(
                         break;
                     case StageResult.Transition transition:
                         await queue.TransitionAsync(
-                            attempt.Lease, state, transition.Next, transition.Reason is null ? null : Redact(transition.Reason),
+                            attempt.Lease, state, transition.Next, transition.Reason is null ? null : redact(transition.Reason),
                             transition.Actions, CancellationToken.None);
                         state = transition.Next;
                         break;
@@ -72,7 +73,7 @@ public sealed class TaskPipeline(
         }
         catch (Exception exception)
         {
-            var text = SecretRedaction.For(secrets, exception.GetType().Name)(exception.Message);
+            var text = redact(exception.Message);
             Log.AttemptFailed(logger, attempt.Lease.TaskKey, state, text);
             return await HandBackAsync(attempt, state, () => exception switch
             {
@@ -92,8 +93,6 @@ public sealed class TaskPipeline(
             ReleaseUnlessDelivering(attempt, state);
         }
     }
-
-    private string Redact(string reason) => SecretRedaction.For(secrets, SecretRedaction.WithheldReason)(reason);
 
     private async Task<TaskState?> HandBackAsync(Attempt attempt, TaskState state, Func<Task<TaskState>> write)
     {
