@@ -10,7 +10,7 @@ internal static class CheckRungResult
         var failed = checks.Where(check => check.Status != CheckStatus.Passed).ToArray();
         if (failed.Length == 0)
         {
-            return new RungResult(rung, RungStatus.Passed, "passed: " + string.Join(", ", checks.Select(check => check.Name)), null, []);
+            return RungResult.Passed(rung: rung, summary: "passed: " + string.Join(", ", checks.Select(check => check.Name)));
         }
 
         var summary = "failed: " + string.Join(", ", failed.Select(Describe));

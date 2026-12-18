@@ -58,7 +58,7 @@ public sealed class IntegrityRung : ILadderRung
         }
 
         return fired.Count == 0
-            ? new RungResult(Name, RungStatus.Passed, "no rule fired", null, [])
+            ? RungResult.Passed(rung: Name, summary: "no rule fired")
             : new RungResult(Name, RungStatus.Recorded, "rules fired: " + string.Join(", ", fired), null, fired);
     }
 

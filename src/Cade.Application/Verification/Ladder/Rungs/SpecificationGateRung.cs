@@ -16,19 +16,22 @@ public sealed class SpecificationGateRung : ILadderRung
         var rules = evidence.Project.Specification;
         if (rules is null)
         {
-            return new RungResult(Name, RungStatus.Skipped, "not configured for this project", null, []);
+            return RungResult.Skipped(Name);
         }
 
         var atBase = PendingScenarios.Parse(TextAtBase(evidence.PendingAtBase), rules.PendingFile);
         var files = evidence.Changes.Files;
         if (evidence.PendingAtHead is FileAtCommit.NotRegular or FileAtCommit.Binary)
         {
-            return Fail($"the pending scenarios file is invalid: {rules.PendingFile} is not a regular file at the head commit");
+            return RungResult.Failed(
+                rung: Name,
+                text: $"the pending scenarios file is invalid: {rules.PendingFile} is not a regular file at the head commit",
+                fired: []);
         }
 
         if (!PendingScenarios.TryParse(TextAtHead(evidence.PendingAtHead), rules.PendingFile, out var head, out var problem))
         {
-            return Fail("the pending scenarios file is invalid: " + problem);
+            return RungResult.Failed(rung: Name, text: "the pending scenarios file is invalid: " + problem, fired: []);
         }
 
         return evidence.Spec.Kind switch
@@ -72,25 +75,33 @@ public sealed class SpecificationGateRung : ILadderRung
             .ToArray();
         if (outside.Length > 0)
         {
-            return Fail($"a spec task may change only scenarios, driver code and {rules.PendingFile}: {ItemList.Format(outside)}");
+            return RungResult.Failed(
+                rung: Name,
+                text: $"a spec task may change only scenarios, driver code and {rules.PendingFile}: {ItemList.Format(outside)}",
+                fired: []);
         }
 
         if (!files.Any(file => file.TouchesAny(rules.Scenarios)))
         {
-            return Fail("a spec task must add or change a scenario");
+            return RungResult.Failed(rung: Name, text: "a spec task must add or change a scenario", fired: []);
         }
 
         var removed = atBase.Except(head).ToArray();
         if (removed.Length > 0)
         {
-            return Fail("a spec task may not remove pending lines: " + Lines(removed));
+            return RungResult.Failed(rung: Name, text: "a spec task may not remove pending lines: " + Lines(removed), fired: []);
         }
 
         var added = head.Except(atBase).ToArray();
         var foreign = added.Where(line => line.Task != task.Id).ToArray();
         return foreign.Length > 0
-            ? Fail("a spec task may add pending lines only for itself: " + Lines(foreign))
-            : Pass(string.Create(CultureInfo.InvariantCulture, $"spec task, {added.Length} pending scenarios added"));
+            ? RungResult.Failed(
+                rung: Name,
+                text: "a spec task may add pending lines only for itself: " + Lines(foreign),
+                fired: [])
+            : RungResult.Passed(
+                rung: Name,
+                summary: string.Create(CultureInfo.InvariantCulture, $"spec task, {added.Length} pending scenarios added"));
     }
 
     private RungResult Feature(
@@ -100,7 +111,10 @@ public sealed class SpecificationGateRung : ILadderRung
         var touched = ChangedPaths(files).Where(path => IsScenario(rules, path) || IsDriver(rules, path)).ToArray();
         if (touched.Length > 0)
         {
-            return Fail("a feature task may not change scenarios or driver code: " + ItemList.Format(touched));
+            return RungResult.Failed(
+                rung: Name,
+                text: "a feature task may not change scenarios or driver code: " + ItemList.Format(touched),
+                fired: []);
         }
 
         var released = atBase.Where(line => task.DependsOn.Contains(line.Task)).ToArray();
@@ -108,7 +122,11 @@ public sealed class SpecificationGateRung : ILadderRung
         var unexpected = head.Except(atBase).Concat(atBase.Except(released).Except(head)).ToArray();
         if (missing.Length == 0 && unexpected.Length == 0)
         {
-            return Pass(string.Create(CultureInfo.InvariantCulture, $"feature task, {released.Length} pending scenarios released"));
+            return RungResult.Passed(
+                rung: Name,
+                summary: string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"feature task, {released.Length} pending scenarios released"));
         }
 
         var problems = new List<string>();
@@ -122,8 +140,11 @@ public sealed class SpecificationGateRung : ILadderRung
             problems.Add("unexpected change: " + Lines(unexpected));
         }
 
-        return Fail(
-            "a feature task must remove exactly the pending lines of its spec dependencies " + string.Join(' ', problems.Select(p => $"({p})")));
+        return RungResult.Failed(
+            rung: Name,
+            text: "a feature task must remove exactly the pending lines of its spec dependencies "
+            + string.Join(' ', problems.Select(p => $"({p})")),
+            fired: []);
     }
 
     private RungResult Fix(
@@ -132,7 +153,10 @@ public sealed class SpecificationGateRung : ILadderRung
         var driver = ChangedPaths(files).Where(path => IsDriver(rules, path)).ToArray();
         if (driver.Length > 0)
         {
-            return Fail("a fix task may not change driver code: " + ItemList.Format(driver));
+            return RungResult.Failed(
+                rung: Name,
+                text: "a fix task may not change driver code: " + ItemList.Format(driver),
+                fired: []);
         }
 
         var rewritten = files
@@ -142,20 +166,26 @@ public sealed class SpecificationGateRung : ILadderRung
             .ToArray();
         if (rewritten.Length > 0)
         {
-            return Fail("a fix task may only add scenarios: " + ItemList.Format(rewritten));
+            return RungResult.Failed(
+                rung: Name,
+                text: "a fix task may only add scenarios: " + ItemList.Format(rewritten),
+                fired: []);
         }
 
         return atBase.ToHashSet().SetEquals(head)
-            ? Pass("fix task, scenarios only added")
-            : Fail($"a fix task may not change {rules.PendingFile}");
+            ? RungResult.Passed(rung: Name, summary: "fix task, scenarios only added")
+            : RungResult.Failed(rung: Name, text: $"a fix task may not change {rules.PendingFile}", fired: []);
     }
 
     private RungResult Chore(SpecificationRules rules, IReadOnlyList<FileChange> files)
     {
         var touched = ChangedPaths(files).Where(path => IsScenario(rules, path) || IsDriver(rules, path) || path == rules.PendingFile).ToArray();
         return touched.Length > 0
-            ? Fail($"a chore may not change scenarios, driver code or {rules.PendingFile}: {ItemList.Format(touched)}")
-            : Pass("chore, no scenario changed");
+            ? RungResult.Failed(
+                rung: Name,
+                text: $"a chore may not change scenarios, driver code or {rules.PendingFile}: {ItemList.Format(touched)}",
+                fired: [])
+            : RungResult.Passed(rung: Name, summary: "chore, no scenario changed");
     }
 
     private static bool IsOnlyAdded(FileChange file) =>
@@ -169,8 +199,4 @@ public sealed class SpecificationGateRung : ILadderRung
         files.SelectMany(file => file.Rename is null ? [file.Path] : new[] { file.Path, file.Rename.OldPath }).Distinct();
 
     private static string Lines(IReadOnlyList<PendingScenario> lines) => ItemList.Format([.. lines.Select(line => line.ToString())]);
-
-    private RungResult Pass(string summary) => new(Name, RungStatus.Passed, summary, null, []);
-
-    private RungResult Fail(string text) => new(Name, RungStatus.Failed, text, text, []);
 }

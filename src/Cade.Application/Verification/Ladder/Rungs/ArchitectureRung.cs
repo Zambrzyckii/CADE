@@ -10,6 +10,6 @@ public sealed class ArchitectureRung : ILadderRung
 
     public RungResult Evaluate(LadderEvidence evidence) =>
         evidence.Project.Architecture.Count == 0
-            ? new RungResult(Name, RungStatus.Skipped, "not configured for this project", null, [])
+            ? RungResult.Skipped(Name)
             : CheckRungResult.From(Name, [.. evidence.Checks.Where(check => check.Rung == CheckRung.Architecture)]);
 }
