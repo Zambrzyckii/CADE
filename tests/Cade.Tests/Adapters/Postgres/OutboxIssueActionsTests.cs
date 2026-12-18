@@ -39,24 +39,29 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static NewOutboxAction Comment(string? purpose) =>
-        new(OutboxActionType.PostComment, new PostCommentPayload(Repository, IssueTarget.Issue(5), "Body"), purpose);
+    private static PurposedOutboxAction Comment(string purpose) =>
+        new(OutboxActionType.PostComment, new PostCommentPayload(Repository, IssueTarget.Issue(5), "Body"),
+            OutboxPurpose.For(purpose));
 
     private static NewOutboxAction PushAction() => new(
         OutboxActionType.PushBranch,
         new PushBranchPayload(
-            Repository, WorkspaceLocation.Parse("/data/workspaces/sample"), AgentBranch.Parse("agent/sample"),
-            CommitId.Parse(BaseSha), CommitId.Parse(HeadSha)));
+            Repository: Repository,
+            Workspace: WorkspaceLocation.Parse("/data/workspaces/sample"),
+            Branch: AgentBranch.Parse("agent/sample"),
+            BaseCommit: CommitId.Parse(BaseSha),
+            Commit: CommitId.Parse(HeadSha),
+            Mode: PushMode.Force));
 
     private static NewOutboxAction PullRequestAction() => new(
         OutboxActionType.OpenPullRequest,
         new OpenPullRequestPayload(new PullRequestDraft(
             Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"), "body")));
 
-    private Task<long> InsertIssue(int number) => Scalar<long>(
-        "insert into issues (repo, number) values ('test/sample', @number) returning id", new { number });
+    private async Task<IssueKey> InsertIssue(int number) => new(await Scalar<long>(
+        "insert into issues (repo, number) values ('test/sample', @number) returning id", new { number }));
 
-    private async Task<(long Id, Lease Lease)> NeedsHumanTaskWithActionsAsync(params NewOutboxAction[] actions)
+    private async Task<(TaskKey Key, Lease Lease)> NeedsHumanTaskWithActionsAsync(params NewOutboxAction[] actions)
     {
         var enqueued = await _queue.EnqueueAsync(
             new NewTask(
@@ -64,7 +69,7 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
             Ct);
         var claim = await _queue.ClaimAsync("w1", TimeSpan.FromSeconds(60), Ct) ?? throw new InvalidOperationException("Nothing was claimed.");
         await _queue.TransitionAsync(claim.Lease, TaskState.Running, TaskState.NeedsHuman, "stopped", actions, Ct);
-        return (enqueued.TaskId, claim.Lease);
+        return (enqueued.Key, claim.Lease);
     }
 
     private async Task<T?> Scalar<T>(string sql, object? parameters = null)
@@ -85,8 +90,8 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
         return (await connection.QueryAsync<int>($"select seq from outbox_actions where {where} order by seq", parameters)).ToList();
     }
 
-    private Task<string?> StatusOfIssueAction(long issueId, int seq) => Scalar<string>(
-        "select status from outbox_actions where issue_id = @issueId and seq = @seq", new { issueId, seq });
+    private Task<string?> StatusOfIssueAction(IssueKey issue, int seq) => Scalar<string>(
+        "select status from outbox_actions where issue_id = @issueId and seq = @seq", new { issueId = issue, seq });
 
     [Fact]
     public async Task Issue_actions_are_written_once_per_key()
@@ -117,21 +122,11 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
             Assert.Equal(1, first!.Action.Seq);
             await using var blocked = await _store.ClaimNextAsync(Ct);
             Assert.Null(blocked);
-            await first.CompleteAsync(OutboxResult.None, Ct);
+            await first.CompleteAsync(new OutboxResult.Done(), Ct);
         }
 
         await using var next = await _store.ClaimNextAsync(Ct);
         Assert.Equal(2, next!.Action.Seq);
-    }
-
-    [Fact]
-    public async Task Action_without_a_purpose_is_a_bug()
-    {
-        var issue = await InsertIssue(5);
-
-        await Assert.ThrowsAsync<ArgumentException>(() => _store.EnqueueForIssueAsync(issue, [Comment("fine"), Comment(null)], Ct));
-
-        Assert.Equal(0, await Scalar<long>("select count(*) from outbox_actions"));
     }
 
     [Fact]
@@ -142,9 +137,9 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
                 TaskSource.File, "sample", TaskSpec.Parse(TaskId.Parse("sample"), TaskFile, "sample"), Repository, BranchName.Parse("main"), 0),
             Ct);
 
-        var written = await _store.EnqueueForTaskAsync(enqueued.TaskId, 0, TaskState.NeedsHuman, [Comment("report")], Ct);
+        var written = await _store.EnqueueForTaskAsync(enqueued.Key, 0, TaskState.NeedsHuman, [Comment("report")], Ct);
 
-        Assert.Equal(0, written);
+        Assert.Equal(new OutboxWriteResult.TaskMovedOn(TaskState.Queued), written);
         Assert.Equal(0, await Scalar<long>("select count(*) from outbox_actions"));
     }
 
@@ -155,7 +150,7 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
 
         var written = await _store.EnqueueForTaskAsync(id, lease.Attempt, TaskState.NeedsHuman, [Comment("report")], Ct);
 
-        Assert.Equal(1, written);
+        Assert.Equal(new OutboxWriteResult.Written(1), written);
         Assert.Equal([1, 2, 3], await SeqsAsync("task_id = @id", new { id }));
         Assert.Equal(
             $"task/{id}/attempt/{lease.Attempt}/post_comment/report",
@@ -171,7 +166,7 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
             _store.EnqueueForTaskAsync(id, lease.Attempt, TaskState.NeedsHuman, [Comment("one")], Ct),
             _store.EnqueueForTaskAsync(id, lease.Attempt, TaskState.NeedsHuman, [Comment("two")], Ct));
 
-        Assert.Equal([1, 1], counts);
+        Assert.Equal([new OutboxWriteResult.Written(1), new OutboxWriteResult.Written(1)], counts);
         Assert.Equal([1, 2, 3, 4], await SeqsAsync("task_id = @id", new { id }));
     }
 
@@ -185,10 +180,10 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
 
         await using (var claim = await _store.ClaimNextAsync(Ct))
         {
-            Assert.Null(claim!.Action.TaskId);
+            Assert.Null(claim!.Action.TaskKey);
             Assert.Null(claim.Action.Attempt);
-            Assert.Equal(issue, claim.Action.IssueId);
-            await claim.CompleteAsync(OutboxResult.None, Ct);
+            Assert.Equal(issue, claim.Action.IssueKey);
+            await claim.CompleteAsync(new OutboxResult.Done(), Ct);
         }
 
         Assert.Equal("done", await StatusOfIssueAction(issue, 1));
@@ -206,7 +201,7 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
 
         await using (var claim = await _store.ClaimNextAsync(Ct))
         {
-            Assert.Equal(first, claim!.Action.IssueId);
+            Assert.Equal(first, claim!.Action.IssueKey);
             await claim.FailAsync("GitHub refused", null, Ct);
         }
 

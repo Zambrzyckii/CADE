@@ -13,15 +13,15 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
         var location = await inner.SaveAsync(record, ct);
         var (identity, provenance, agent, result) = (record.Identity, record.Provenance, record.Telemetry, record.Result);
 
-        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var connection = await db.OpenAsync(ct);
         var inserted = await connection.ExecuteAsync(new CommandDefinition(
             """
             insert into runs (
                 id, task_id, attempt, kind, base_branch, base_commit, repo_commit, repo_dirty, harness_tree, harness_dirty,
-                claude_version, model, image_id, runtime, session_id, subtype, is_error, num_turns, total_cost_usd,
+                agent_cli, agent_version, model, image_id, runtime, session_id, subtype, is_error, num_turns, total_cost_usd,
                 tool_calls, exit_code, started_at, duration_ms, outcome, error, record_path)
             select @id, t.id, t.attempt, @kind, @baseBranch, @baseCommit, @repoCommit, @repoDirty, @harnessTree, @harnessDirty,
-                @claudeVersion, @model, @imageId, @runtime, @sessionId, @subtype, @isError, @numTurns, @totalCostUsd,
+                @agentCli, @agentVersion, @model, @imageId, @runtime, @sessionId, @subtype, @isError, @numTurns, @totalCostUsd,
                 @toolCalls, @exitCode, @startedAt, @durationMs, @outcome, @error, @recordPath
             from tasks t
             where t.slug = @slug
@@ -30,14 +30,15 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
             {
                 id = identity.Run.Value,
                 slug = identity.Task.Value,
-                kind = RunKindNames.ToDb(identity.Kind),
+                kind = RunKindNames.Name(identity.Kind),
                 baseBranch = identity.BaseBranch.Value,
                 baseCommit = identity.BaseCommit?.Value,
-                repoCommit = provenance.HarnessVersion.RepositoryTree.Sha,
+                repoCommit = provenance.HarnessVersion.RepositoryTree.Sha.Value,
                 repoDirty = provenance.HarnessVersion.RepositoryTree.State == WorkingTreeState.Dirty,
-                harnessTree = provenance.HarnessVersion.HarnessTree.Sha,
+                harnessTree = provenance.HarnessVersion.HarnessTree.Sha.Value,
                 harnessDirty = provenance.HarnessVersion.HarnessTree.State == WorkingTreeState.Dirty,
-                claudeVersion = provenance.AgentVersion.Version,
+                agentCli = provenance.AgentVersion.CliName,
+                agentVersion = provenance.AgentVersion.Version,
                 model = provenance.Model,
                 imageId = provenance.ImageId,
                 runtime = provenance.Runtime,
@@ -50,7 +51,7 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
                 exitCode = agent?.ExitCode,
                 startedAt = result.StartedAt.ToUniversalTime(),
                 durationMs = (long)result.Duration.TotalMilliseconds,
-                outcome = RunOutcomeNames.ToDb(result.Outcome),
+                outcome = RunOutcomeNames.Name(result.Outcome),
                 error = result.Error,
                 recordPath = location,
             },

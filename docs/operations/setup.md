@@ -384,7 +384,8 @@ The errors that the operator can fix print one line. They are the task file, the
 harness files, the database password file that is missing, unreadable or invalid, a bad configuration value, and a startup
 sweep that failed with a `CadeException`. A secrets file that is missing or invalid, a missing git identity and a sandbox
 image that is not built are not command errors. They fail the preparation of an attempt, and the task shows the message in
-its `status_reason` after it is queued again, see [Troubleshooting](troubleshooting.md#a-command-exits-with-3-before-anything-runs).
+its `status_reason`, after it is queued again or, for the sandbox image, in `needs_human`, see
+[Troubleshooting](troubleshooting.md#a-command-exits-with-3-before-anything-runs).
 Any other exception, such as a Docker daemon that is down, also exits with 3, prints its message and logs its stack trace.
 
 ## Inspect a run

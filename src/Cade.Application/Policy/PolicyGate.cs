@@ -13,15 +13,15 @@ public static class PolicyGate
     public const int MaxPathsShown = ItemList.MaxShown;
 
     // Pure. The never-alone rules read the whole change set. sizeIgnored is only used when a routine category counts lines.
-    // On a continued pull request agentChanges is what the agent changed in this attempt. Only its workflow files are held,
+    // On a continued pull request ownChanges is what the agent changed in this attempt. Only its workflow files are held,
     // because CADE pushes nothing else, and the owner's own workflow commits still count for the category.
     public static GateResult Evaluate(
-        TaskSpec task, IReadOnlyList<string> labels, ChangeSet changes, VerificationReport report, ProjectPolicy policy,
-        IReadOnlyList<PathGlob> sizeIgnored, ChangeSet? agentChanges = null)
+        TaskSpec task, IReadOnlyList<string> labels, ChangeSet changes, ChangeSet ownChanges, VerificationReport report,
+        ProjectPolicy policy, IReadOnlyList<PathGlob> sizeIgnored)
     {
         var files = changes.Files;
         var workflows = files.Where(IsWorkflow).ToArray();
-        var held = (agentChanges ?? changes).Files.Where(IsWorkflow).ToArray();
+        var held = ownChanges.Files.Where(IsWorkflow).ToArray();
         var fired = NeverAloneCategory.All.SelectMany(category => RulesOf(category, task, files, workflows, report, policy)).ToArray();
         var category = fired.Length > 0
             ? fired[0].Category
@@ -58,7 +58,7 @@ public static class PolicyGate
             var touched = files.Where(change => change.TouchesAny(rule.Paths)).ToArray();
             if (touched.Length > 0)
             {
-                var patterns = string.Join(", ", rule.Paths.Select(glob => glob.Pattern));
+                var patterns = string.Join(", ", rule.Paths.Select(glob => glob.Value));
                 yield return new FiredRule(
                     category, $"paths match {patterns}: " + ItemList.Format([.. touched.Select(change => PathMatching(change, rule.Paths.MatchesAny))]));
             }
@@ -75,7 +75,8 @@ public static class PolicyGate
     private static int LinesOf(IReadOnlyList<FileChange> files, IReadOnlyList<PathGlob> sizeIgnored) =>
         files.Where(change => !change.IsCoveredBy(sizeIgnored) && !change.IsBinary).Sum(change => change.AddedLines.Count + change.RemovedLines.Count);
 
-    private static bool IsWorkflow(FileChange change) => IsWorkflowPath(change.Path) || (change.OldPath is not null && IsWorkflowPath(change.OldPath));
+    private static bool IsWorkflow(FileChange change) =>
+        IsWorkflowPath(change.Path) || (change.Rename is not null && IsWorkflowPath(change.Rename.OldPath));
 
     private static bool IsWorkflowPath(string path) =>
         path.StartsWith(WorkflowPrefix, StringComparison.OrdinalIgnoreCase)
@@ -83,5 +84,5 @@ public static class PolicyGate
         || path.Equals(GitHubFolder, StringComparison.OrdinalIgnoreCase);
 
     private static string PathMatching(FileChange change, Func<string, bool> matches) =>
-        matches(change.Path) || change.OldPath is null ? change.Path : change.OldPath;
+        matches(change.Path) || change.Rename is null ? change.Path : change.Rename.OldPath;
 }

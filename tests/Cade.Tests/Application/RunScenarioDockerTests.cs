@@ -1,5 +1,4 @@
 using System.Runtime.Versioning;
-using System.Text.Json;
 using Cade.Adapters.Local.Runs;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
@@ -40,7 +39,7 @@ public sealed class RunScenarioDockerTests
         Assert.Equal(recordFile, scenario.SavedRecordLocation);
         Assert.Equal(
             RunRecordDocument.From(scenario.SavedRecord!),
-            JsonSerializer.Deserialize<RunRecordDocument>(File.ReadAllText(recordFile), RunRecordDocument.JsonOptions));
+            RunRecordDocument.Parse(File.ReadAllText(recordFile)));
         Assert.Equal(5, File.ReadAllLines(Path.Combine(runDirectory, RunDirectoryLayout.TranscriptFile)).Length);
         Assert.Equal(WorkspaceState.Deleted, run.Workspace);
     }

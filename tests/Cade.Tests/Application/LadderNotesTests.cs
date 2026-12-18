@@ -62,7 +62,8 @@ public sealed class LadderNotesTests
 
     private static Attempt AttemptWith(VerificationReport report, ReviewVerdict verdict) =>
         new(new Claim(
-            new QueuedTask(1, SampleRun.Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main")), new Lease(1, 1, "w1")))
+            new QueuedTask(new TaskKey(1), SampleRun.Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main")),
+            new Lease(new TaskKey(1), 1, "w1")))
         {
             Verification = report,
             Verdict = verdict,
@@ -76,7 +77,7 @@ public sealed class LadderNotesTests
         var report = SampleRun.Report(RunOutcome.Committed, SampleRun.Agent());
         var identity = report.Record.Identity with
         {
-            Run = RunId.For(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero), RunKind.Fix, sequence),
+            Run = RunId.For(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero), RunRole.Fix, sequence),
             Kind = RunKind.Fix,
         };
         return report with { Record = report.Record with { Identity = identity } };

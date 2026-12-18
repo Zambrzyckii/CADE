@@ -68,7 +68,7 @@ public sealed class PromptTemplateTests
 
         var result = new PromptTemplate(AllPlaceholders + "\n{{failure}}\n{{handoff}}").Render(prompt);
 
-        Assert.EndsWith(FixPrompt.NoHandoff, result, StringComparison.Ordinal);
+        Assert.EndsWith(EarlierHandoff.None, result, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -88,6 +88,6 @@ public sealed class PromptTemplateTests
 
         var result = new PromptTemplate("{{review_skill}}|{{task}}|{{handoff}}|{{diff}}").Render(prompt);
 
-        Assert.Equal($"Check the criteria.|the task body|{FixPrompt.NoHandoff}|+added line", result);
+        Assert.Equal($"Check the criteria.|the task body|{EarlierHandoff.None}|+added line", result);
     }
 }

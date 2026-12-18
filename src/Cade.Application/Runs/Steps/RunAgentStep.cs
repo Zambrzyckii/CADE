@@ -1,28 +1,28 @@
 using Cade.Application.Agents;
 using Cade.Application.Ports;
 using Cade.Domain.Agents;
+using Cade.Domain.Harness;
 using Cade.Domain.Runs;
-using Microsoft.Extensions.Options;
 
 namespace Cade.Application.Runs.Steps;
 
-public sealed class RunAgentStep(AgentRunner agents, IHandoffStore handoffs, IOptions<AgentOptions> options) : IRunStep
+public sealed class RunAgentStep(AgentRunner agents, IHandoffStore handoffs) : IRunStep
 {
     public async Task<StepResult> RunAsync(RunContext context, CancellationToken ct)
     {
         var (run, prepared) = (context.Run, context.Prepared);
         var agent = await agents.RunAsync(
             new AgentRunRequest(
-                run.Id,
-                prepared.Prompt,
-                context.Workspace.Location,
-                prepared.Harness,
-                prepared.Secrets,
-                prepared.Image.Reference,
-                options.Value.ToProfile(),
-                prepared.VerificationRules.Project,
-                prepared.Sidecars,
-                handoffs.Create(run.Id)),
+                Run: run.Id,
+                Prompt: prepared.Prompt,
+                Workspace: context.Workspace.Location,
+                Harness: prepared.Harness,
+                Secrets: prepared.Secrets,
+                Image: prepared.Image.Reference,
+                Profile: context.Profile,
+                Project: ProjectName.Parse(prepared.VerificationRules.Project),
+                Sidecars: prepared.Sidecars,
+                Handoff: handoffs.Create(run.Id)),
             ct);
         run.RecordTelemetry(agent);
 

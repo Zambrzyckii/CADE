@@ -4,6 +4,7 @@ using Cade.Application.Agents;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
 using Cade.Domain.Agents;
+using Cade.Domain.Harness;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
@@ -176,16 +177,16 @@ public sealed class AgentRunnerTests : IDisposable
 
         return await runner.RunAsync(
             new AgentRunRequest(
-                _run,
-                "Do the thing.",
-                _workspace.Location,
-                new HarnessLocation(_harness.Path),
-                new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-token")]),
-                ImageReference.Parse(TestImages.FakeClaude),
-                new AgentProfile("claude-sonnet-5-5", 30, 2m, timeout ?? TimeSpan.FromSeconds(60), false),
-                "sample",
-                sidecars ?? [],
-                null),
+                Run: _run,
+                Prompt: "Do the thing.",
+                Workspace: _workspace.Location,
+                Harness: HarnessLocation.Parse(_harness.Path),
+                Secrets: new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-token")]),
+                Image: ImageReference.Parse(TestImages.FakeClaude),
+                Profile: new AgentProfile("claude-sonnet-5-5", 30, 2m, timeout ?? TimeSpan.FromSeconds(60), false),
+                Project: ProjectName.Parse("sample"),
+                Sidecars: sidecars ?? [],
+                Handoff: null),
             ct);
     }
 }

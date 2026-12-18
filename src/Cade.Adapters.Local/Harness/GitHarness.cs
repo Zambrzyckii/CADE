@@ -6,14 +6,13 @@ using Cade.Application.Verification;
 using Cade.Domain.Errors;
 using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
-using Cade.Domain.Runs;
 using LibGit2Sharp;
 
 namespace Cade.Adapters.Local.Harness;
 
 internal sealed class GitHarness(HarnessLayout layout) : IHarness
 {
-    public HarnessLocation Location => new(layout.Root);
+    public HarnessLocation Location => HarnessLocation.Parse(layout.Root);
 
     public HarnessVersion ReadVersion()
     {
@@ -30,12 +29,12 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
 
         var repositoryState = StateOf(repo.RetrieveStatus(new StatusOptions()).IsDirty);
         var harnessState = StateOf(repo.RetrieveStatus(new StatusOptions { PathSpec = [relative] }).IsDirty);
-        return new HarnessVersion(new TreeVersion(tip.Sha, repositoryState), new TreeVersion(harnessTree, harnessState));
+        return new HarnessVersion(
+            new TreeVersion(CommitId.Parse(tip.Sha), repositoryState),
+            new TreeVersion(CommitId.Parse(harnessTree), harnessState));
     }
 
-    public PromptTemplate ReadPromptTemplate(RunKind kind) => new(ReadFile(layout.PromptTemplateFile(kind)));
-
-    public PromptTemplate ReadContinuationTemplate() => new(ReadFile(layout.ContinuationTemplateFile));
+    public PromptTemplate ReadPromptTemplate(PromptKind kind) => new(ReadFile(layout.PromptTemplateFile(kind)));
 
     public ProjectInstructions ReadProjectInstructions(RepositoryId repository) =>
         new(ReadFile(layout.ProjectInstructionsFile(repository)));
@@ -54,7 +53,7 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
         return File.Exists(path) ? ProjectFiles.ParseSidecars(path, ReadFile(path)) : [];
     }
 
-    public string? ProjectOf(RepositoryId repository) => layout.ProjectOf(repository);
+    public ProjectName? ProjectOf(RepositoryId repository) => layout.ProjectOf(repository);
 
     public ProjectPolicy ReadPolicy(RepositoryId repository)
     {

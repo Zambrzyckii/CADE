@@ -1,5 +1,4 @@
 using System.Runtime.Versioning;
-using System.Text.Json;
 using Cade.Adapters.Local.Runs;
 using Cade.Application.Ports;
 using Cade.Application.Sandbox;
@@ -61,7 +60,7 @@ public sealed class RunScenarioTests
         Assert.Equal(recordFile, scenario.SavedRecordLocation);
         Assert.Equal(
             RunRecordDocument.From(scenario.SavedRecord!),
-            JsonSerializer.Deserialize<RunRecordDocument>(File.ReadAllText(recordFile), RunRecordDocument.JsonOptions));
+            RunRecordDocument.Parse(File.ReadAllText(recordFile)));
         Assert.Equal(5, File.ReadAllLines(Path.Combine(runDirectory, RunDirectoryLayout.TranscriptFile)).Length);
     }
 

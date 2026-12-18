@@ -17,24 +17,31 @@ public sealed class RunFinalizer(
         var secrets = context.Prepared.Secrets;
         var record = new RunRecord(
             run.Identity,
-            provenance.For(context.Prepared, run.Telemetry, run.Kind),
+            provenance.For(context.Prepared, run.Telemetry, context.Request),
             run.Telemetry,
             new RunResult(outcome, [.. run.Errors.Select(secrets.Redact)], run.StartedAt, duration));
 
         // A cancelled run must still leave its record. A save failure must not hide the run from the pipeline.
-        string? location = null;
+        SaveResult save;
         try
         {
-            location = await records.SaveAsync(record, CancellationToken.None);
+            save = new SaveResult.Saved(await records.SaveAsync(record, CancellationToken.None));
         }
         catch (Exception exception)
         {
             Log.RunRecordNotSaved(logger, secrets.Redact(exception.ToString()));
             var error = $"could not save the run record: {secrets.Redact(exception.Message)}";
             record = record with { Result = record.Result with { Errors = [.. record.Result.Errors, error] } };
+            save = new SaveResult.NotSaved(error);
         }
 
-        return new RunReport(outcome, record, location, run.Workspace, run.Commit, archiveResult) { WorkspaceRefusal = context.WorkspaceRefusal };
+        return new RunReport(
+            Outcome: outcome,
+            Record: record,
+            Save: save,
+            Workspace: run.Workspace,
+            Commit: run.Commit,
+            ArchiveResult: archiveResult);
     }
 
     private ArchiveResult? Settle(Run run, RunOutcome outcome)
@@ -48,10 +55,10 @@ public sealed class RunFinalizer(
         if (outcome.ArchivesWorkspace || !TryDiscard(run, workspace))
         {
             archiveResult = workspaces.Archive(workspace);
-            Log.WorkspaceArchived(logger, archiveResult.Workspace.Value, archiveResult.Archive);
-            if (archiveResult.Failure is { } failure)
+            Log.WorkspaceArchived(logger, archiveResult.Workspace.Value, (archiveResult as ArchiveResult.Archived)?.Archive);
+            if (archiveResult is ArchiveResult.NotArchived notArchived)
             {
-                run.AddError($"could not archive the workspace: {failure}");
+                run.AddError($"could not archive the workspace: {notArchived.Failure}");
             }
         }
 

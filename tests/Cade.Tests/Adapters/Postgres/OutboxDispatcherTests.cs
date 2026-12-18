@@ -1,5 +1,7 @@
+using System.Diagnostics.CodeAnalysis;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.GitHub;
+using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Delivery;
@@ -7,6 +9,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Workspaces;
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
@@ -56,8 +59,12 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     private static NewOutboxAction PushAction(string workspace = "/data/workspaces/sample") => new(
         OutboxActionType.PushBranch,
         new PushBranchPayload(
-            Repository, WorkspaceLocation.Parse(workspace), AgentBranch.Parse("agent/sample"),
-            CommitId.Parse(BaseSha), CommitId.Parse(HeadSha)));
+            Repository: Repository,
+            Workspace: WorkspaceLocation.Parse(workspace),
+            Branch: AgentBranch.Parse("agent/sample"),
+            BaseCommit: CommitId.Parse(BaseSha),
+            Commit: CommitId.Parse(HeadSha),
+            Mode: PushMode.Force));
 
     private static NewOutboxAction PullRequestAction() => new(
         OutboxActionType.OpenPullRequest,
@@ -66,14 +73,13 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
 
     private static NewOutboxAction UpdateOnlyPullRequestAction() => new(
         OutboxActionType.OpenPullRequest,
-        new OpenPullRequestPayload(
+        new UpdatePullRequestPayload(
             new PullRequestDraft(
                 Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"), "body"),
-            true,
             7));
 
     private static FakeHandler Succeeding(OutboxActionType type, OutboxResult? result = null) =>
-        new(type, (_, _) => Task.FromResult(result ?? OutboxResult.None));
+        new(type, (_, _) => Task.FromResult(result ?? new OutboxResult.Done()));
 
     private static FakeHandler Failing(OutboxActionType type, string message) =>
         new(type, (_, _) => Task.FromException<OutboxResult>(new InvalidOperationException(message)));
@@ -92,7 +98,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         if (final == TaskState.NeedsHuman)
         {
             await _queue.TransitionAsync(claim.Lease, TaskState.Running, TaskState.NeedsHuman, "stopped", actions, Ct);
-            return enqueued.TaskId;
+            return enqueued.Key.Value;
         }
 
         var path = new[] { TaskState.Running, TaskState.Verifying, TaskState.Reviewing, TaskState.Gated, TaskState.Delivering };
@@ -102,7 +108,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
             await _queue.TransitionAsync(claim.Lease, path[i], path[i + 1], null, i + 1 == target ? actions : [], Ct);
         }
 
-        return enqueued.TaskId;
+        return enqueued.Key.Value;
     }
 
     private Task<long> DeliveringTaskAsync(params NewOutboxAction[] actions) => TaskAtAsync("sample", TaskState.Delivering, actions);
@@ -138,7 +144,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         await DeliveringTaskAsync(PushAction(), PullRequestAction());
         var push = Succeeding(OutboxActionType.PushBranch);
-        var pullRequest = Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest));
+        var pullRequest = Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult.PullRequestOpened(SeventhPullRequest));
 
         var ran = await DispatcherWith(push, pullRequest).DispatchOnceAsync(Ct);
 
@@ -156,7 +162,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         await DeliveringTaskAsync(PushAction(), PullRequestAction());
         await Execute("update outbox_actions set available_at = now() + interval '1 hour' where seq = 1");
-        var pullRequest = Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest));
+        var pullRequest = Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult.PullRequestOpened(SeventhPullRequest));
 
         var ran = await DispatcherWith(Succeeding(OutboxActionType.PushBranch), pullRequest).DispatchOnceAsync(Ct);
 
@@ -169,7 +175,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         await DeliveringTaskAsync(UpdateOnlyPullRequestAction());
         await Execute("update tasks set pull_request_number = 7, pull_request_url = 'https://example.invalid/pr/7', merge_state = 'closed'");
-        var dispatcher = DispatcherWith(Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest)));
+        var dispatcher = DispatcherWith(
+            Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult.PullRequestOpened(SeventhPullRequest)));
 
         await dispatcher.DispatchOnceAsync(Ct);
 
@@ -183,7 +190,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         await DeliveringTaskAsync(PullRequestAction());
         await Execute("update tasks set merge_state = 'closed'");
-        var dispatcher = DispatcherWith(Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest)));
+        var dispatcher = DispatcherWith(
+            Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult.PullRequestOpened(SeventhPullRequest)));
 
         await dispatcher.DispatchOnceAsync(Ct);
 
@@ -195,7 +203,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         await DeliveringTaskAsync(PushAction(), PullRequestAction());
         var dispatcher = DispatcherWith(
-            Succeeding(OutboxActionType.PushBranch), Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest)));
+            Succeeding(OutboxActionType.PushBranch),
+            Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult.PullRequestOpened(SeventhPullRequest)));
 
         await dispatcher.DispatchOnceAsync(Ct);
         Assert.Equal("delivering", await TaskStatus());
@@ -218,11 +227,11 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
             async (_, _) =>
             {
                 await Execute("update tasks set attempt = attempt + 1");
-                return OutboxResult.None;
+                return new OutboxResult.Done();
             });
         var pullRequest = new FakeHandler(
             OutboxActionType.OpenPullRequest,
-            (_, _) => Task.FromResult(new OutboxResult(SeventhPullRequest)));
+            (_, _) => Task.FromResult<OutboxResult>(new OutboxResult.PullRequestOpened(SeventhPullRequest)));
         var dispatcher = DispatcherWith(push, pullRequest);
 
         await dispatcher.DispatchOnceAsync(Ct);
@@ -241,7 +250,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         await DeliveringTaskAsync(PushAction("/data/workspaces/sample-run"), PullRequestAction());
         var dispatcher = DispatcherWith(
-            Succeeding(OutboxActionType.PushBranch), Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult(SeventhPullRequest)));
+            Succeeding(OutboxActionType.PushBranch),
+            Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult.PullRequestOpened(SeventhPullRequest)));
 
         await dispatcher.DispatchOnceAsync(Ct);
         Assert.Empty(_workspaces.Released);
@@ -263,6 +273,27 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         Assert.True(await Scalar<bool>("select available_at > now() + interval '5 seconds' from outbox_actions"));
         Assert.Equal("GitHub is down", await Scalar<string>("select last_error from outbox_actions"));
         Assert.Equal("delivering", await TaskStatus());
+    }
+
+    [Fact]
+    public async Task Unreadable_secrets_retry_the_action()
+    {
+        await DeliveringTaskAsync(PushAction());
+        var handler = Succeeding(OutboxActionType.PushBranch);
+        var dispatcher = new OutboxDispatcher(_store, [handler], new UnreadableSecretStore(), _workspaces, _logger);
+
+        var ran = await dispatcher.DispatchOnceAsync(Ct);
+
+        Assert.True(ran);
+        Assert.Equal(0, handler.Calls);
+        Assert.Equal("pending", await ActionStatus(1));
+        Assert.Equal(1, await Scalar<int>("select attempts from outbox_actions"));
+        Assert.True(await Scalar<bool>("select available_at > now() + interval '5 seconds' from outbox_actions"));
+        Assert.Equal("secrets file is gone", await Scalar<string>("select last_error from outbox_actions"));
+        Assert.Equal("delivering", await TaskStatus());
+        Assert.Contains(
+            _logger.Messages,
+            message => message.EndsWith(" failed on attempt 1: secrets file is gone", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -350,7 +381,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         var first = DispatcherWith(handler).DispatchOnceAsync(Ct);
         await WaitUntil(() => handler.Calls == 1);
         var secondRan = await DispatcherWith(handler).DispatchOnceAsync(Ct);
-        release.SetResult(OutboxResult.None);
+        release.SetResult(new OutboxResult.Done());
 
         Assert.False(secondRan);
         Assert.True(await first);
@@ -365,7 +396,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         var handler = new FakeHandler(OutboxActionType.PushBranch, async (_, ct) =>
         {
             await Task.Delay(Timeout.Infinite, ct);
-            return OutboxResult.None;
+            return new OutboxResult.Done();
         });
 
         var dispatch = DispatcherWith(handler).DispatchOnceAsync(cancellation.Token);
@@ -415,6 +446,88 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task State_changed_handler_failure_fails_without_retry()
+    {
+        await DeliveringTaskAsync(PushAction(), PullRequestAction());
+        var moved = new FakeHandler(
+            OutboxActionType.PushBranch,
+            (_, _) => Task.FromException<OutboxResult>(
+                new StateChangedException($"Branch 'agent/sample' is not at commit '{HeadSha}'.")));
+
+        var ran = await DispatcherWith(moved).DispatchOnceAsync(Ct);
+
+        Assert.True(ran);
+        Assert.Equal(1, moved.Calls);
+        Assert.Equal("failed", await ActionStatus(1));
+        Assert.Equal(1, await Scalar<int>("select attempts from outbox_actions where seq = 1"));
+        Assert.Equal(
+            $"Branch 'agent/sample' is not at commit '{HeadSha}'.",
+            await Scalar<string>("select last_error from outbox_actions where seq = 1"));
+        Assert.Equal("skipped", await ActionStatus(2));
+        Assert.Equal("needs_human", await TaskStatus());
+        Assert.Contains(_logger.Messages, message => message.Contains(" refused: ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Rejected_forced_push_fails_without_retry()
+    {
+        using var source = TempRepo.Create();
+        using var remote = TempRepo.Create(bare: true);
+        using var data = new TempDir();
+        var git = new LibGit2WorkspaceGit(TestStorage.Under(data.Path));
+        var workspace = TestStorage.CreateWorkspace(data.Path, source.Path);
+        File.WriteAllText(Path.Combine(workspace.Location.Value, "a.txt"), "changed");
+        var author = new CommitAuthor(Name: "Owner", Email: "owner@example.invalid");
+        var commit = git.CommitChanges(workspace, TaskTitle.Parse("Add a file"), author, DateTimeOffset.UnixEpoch)
+            ?? throw new InvalidOperationException("Nothing was committed.");
+        var lockFile = Path.Combine(remote.Path, "refs", "heads", "agent", "t1.lock");
+        Directory.CreateDirectory(Path.GetDirectoryName(lockFile)!);
+        File.WriteAllText(lockFile, "");
+        var forcedPush = new NewOutboxAction(
+            OutboxActionType.PushBranch,
+            new PushBranchPayload(
+                Repository: Repository,
+                Workspace: workspace.Location,
+                Branch: workspace.Branch,
+                BaseCommit: workspace.BaseCommit,
+                Commit: commit,
+                Mode: PushMode.Force));
+        await DeliveringTaskAsync(forcedPush, PullRequestAction());
+        var push = new PushBranchHandler(git, new FakeRepositoryHost(remote.Path));
+
+        var ran = await DispatcherWith(push).DispatchOnceAsync(Ct);
+
+        Assert.True(ran);
+        Assert.Equal("failed", await ActionStatus(1));
+        Assert.Equal(1, await Scalar<int>("select attempts from outbox_actions where seq = 1"));
+        Assert.StartsWith(
+            "The remote rejected the push (", await Scalar<string>("select last_error from outbox_actions where seq = 1"));
+        Assert.Equal("skipped", await ActionStatus(2));
+        Assert.Equal("needs_human", await TaskStatus());
+        using var remoteRepo = new LibGit2Sharp.Repository(remote.Path);
+        Assert.Null(remoteRepo.Refs["refs/heads/agent/t1"]);
+    }
+
+    [Theory]
+    [InlineData(nameof(TransientException), "pending", "delivering")]
+    [InlineData(nameof(StateChangedException), "failed", "needs_human")]
+    [InlineData(nameof(UnavailableException), "failed", "needs_human")]
+    [InlineData(nameof(StoredDataException), "failed", "needs_human")]
+    public async Task Handler_failure_takes_its_category_path(string category, string actionStatus, string taskStatus)
+    {
+        await DeliveringTaskAsync(PushAction());
+        var failure = EnvironmentFailure(category);
+
+        await DispatcherWith(new FakeHandler(OutboxActionType.PushBranch, (_, _) => Task.FromException<OutboxResult>(failure)))
+            .DispatchOnceAsync(Ct);
+
+        Assert.Equal(actionStatus, await ActionStatus(1));
+        Assert.Equal(1, await Scalar<int>("select attempts from outbox_actions"));
+        Assert.Equal(failure.Message, await Scalar<string>("select last_error from outbox_actions"));
+        Assert.Equal(taskStatus, await TaskStatus());
+    }
+
+    [Fact]
     public async Task Comment_id_is_stored_in_the_result()
     {
         var comment = new NewOutboxAction(
@@ -432,6 +545,32 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Outbox_result_cases_complete_the_claim()
+    {
+        var comment = new NewOutboxAction(
+            OutboxActionType.PostComment,
+            new PostCommentPayload(Repository, IssueTarget.Issue(5), "Hello"));
+        await DeliveringTaskAsync(PushAction(), PullRequestAction(), comment);
+        var dispatcher = DispatcherWith(
+            Succeeding(OutboxActionType.PushBranch, new OutboxResult.Done()),
+            Succeeding(OutboxActionType.OpenPullRequest, new OutboxResult.PullRequestOpened(SeventhPullRequest)),
+            Succeeding(OutboxActionType.PostComment, new OutboxResult.CommentPosted(11)));
+
+        await dispatcher.DispatchOnceAsync(Ct);
+        await dispatcher.DispatchOnceAsync(Ct);
+        await dispatcher.DispatchOnceAsync(Ct);
+
+        const string sameResult = "select result = @expected::jsonb from outbox_actions where seq = @seq";
+        Assert.True(await Scalar<bool>(sameResult, new { expected = "{}", seq = 1 }));
+        Assert.True(await Scalar<bool>(
+            sameResult, new { expected = """{"pullRequest":{"number":7,"url":"https://example.invalid/pr/7"}}""", seq = 2 }));
+        Assert.True(await Scalar<bool>(sameResult, new { expected = """{"commentId":11}""", seq = 3 }));
+        Assert.Equal(HeadSha, await Scalar<string>("select pushed_sha from tasks"));
+        Assert.Equal(7, await Scalar<int>("select pull_request_number from tasks"));
+        Assert.Equal("delivered", await TaskStatus());
+    }
+
+    [Fact]
     public async Task Workspaces_in_use_are_those_of_delivering_and_needs_human_tasks()
     {
         await TaskAtAsync("task-a", TaskState.Delivering, PushAction("/data/workspaces/a"));
@@ -443,9 +582,37 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         Assert.Equal(["/data/workspaces/a", "/data/workspaces/b"], inUse.Select(w => w.Value).Order());
     }
 
+    private static EnvironmentException EnvironmentFailure(string category) => category switch
+    {
+        nameof(TransientException) => new TransientException("GitHub answered 503"),
+        nameof(StateChangedException) => new StateChangedException("pull request #7 was closed"),
+        nameof(UnavailableException) => new UnavailableException("the GitHub token was refused"),
+        nameof(StoredDataException) => new StoredDataException("outbox_actions", "1", "its payload is unknown"),
+        _ => throw new ArgumentOutOfRangeException(nameof(category), category, null),
+    };
+
     private sealed class SecretStore(SecretSet secrets) : ISecretStore
     {
         public SecretSet Read() => secrets;
+
+        public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
+        {
+            loaded = secrets;
+            failure = null;
+            return true;
+        }
+    }
+
+    private sealed class UnreadableSecretStore : ISecretStore
+    {
+        public SecretSet Read() => throw new IOException("secrets file is gone");
+
+        public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
+        {
+            loaded = null;
+            failure = "secrets file is gone";
+            return false;
+        }
     }
 
     private sealed class FakeHandler(OutboxActionType type, Func<OutboxAction, CancellationToken, Task<OutboxResult>> run) : IOutboxHandler

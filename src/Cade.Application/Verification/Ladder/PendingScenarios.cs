@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Cade.Domain.Errors;
 using Cade.Domain.Tasks;
@@ -13,12 +14,23 @@ public static class PendingScenarios
 
     // Null text is a missing file and has no lines. A broken rule throws InvalidInputException
     // "<source> line <n> is invalid, <rule>." or "<source> lists scenario '<name>' twice."
-    public static IReadOnlyList<PendingScenario> Parse(string? text, string source)
+    public static IReadOnlyList<PendingScenario> Parse(string? text, string source) =>
+        TryParse(text, source, out var scenarios, out var problem) ? scenarios : throw new InvalidInputException(problem);
+
+    // As Parse, for a file the agent wrote, so a broken rule is the problem with the same text and not an exception.
+    public static bool TryParse(
+        string? text,
+        string source,
+        [NotNullWhen(true)] out IReadOnlyList<PendingScenario>? scenarios,
+        [NotNullWhen(false)] out string? problem)
     {
-        var scenarios = new List<PendingScenario>();
+        scenarios = null;
+        problem = null;
+        var found = new List<PendingScenario>();
         if (text is null)
         {
-            return scenarios;
+            scenarios = found;
+            return true;
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -31,46 +43,67 @@ public static class PendingScenarios
                 continue;
             }
 
-            var scenario = ParseLine(line, source, index + 1);
-            if (!seen.Add(scenario.Scenario))
+            if (!TryParseLine(line, source, index + 1, out var scenario, out problem))
             {
-                throw new InvalidInputException($"{source} lists scenario '{scenario.Scenario}' twice.");
+                return false;
             }
 
-            scenarios.Add(scenario);
+            if (!seen.Add(scenario.Scenario))
+            {
+                problem = $"{source} lists scenario '{scenario.Scenario}' twice.";
+                return false;
+            }
+
+            found.Add(scenario);
         }
 
-        return scenarios;
+        scenarios = found;
+        return true;
     }
 
-    private static PendingScenario ParseLine(string line, string source, int number)
+    private static bool TryParseLine(
+        string line,
+        string source,
+        int number,
+        [NotNullWhen(true)] out PendingScenario? scenario,
+        [NotNullWhen(false)] out string? problem)
     {
+        scenario = null;
+        problem = null;
         var separator = line.IndexOf(Separator);
         if (separator < 0)
         {
-            throw Invalid(source, number, "it must be a task id, one space and a scenario name");
+            problem = Invalid(source, number, "it must be a task id, one space and a scenario name");
+            return false;
         }
 
-        if (!TaskId.TryParse(line[..separator], out var task))
+        if (!TaskId.TryParse(line[..separator], out var task, out _))
         {
-            throw Invalid(source, number, "the task id must be lowercase words joined by '-'");
+            problem = Invalid(source, number, "the task id must be lowercase words joined by '-'");
+            return false;
         }
 
         var name = line[(separator + 1)..];
         if (name.Length is 0 or > MaxScenarioLength)
         {
-            throw Invalid(
+            problem = Invalid(
                 source, number, string.Create(CultureInfo.InvariantCulture, $"the scenario name must have 1 to {MaxScenarioLength} characters"));
+            return false;
         }
 
-        return name.All(IsNameCharacter)
-            ? new PendingScenario(task, name)
-            : throw Invalid(source, number, "the scenario name may hold only ASCII letters, digits, '_' and '.'");
+        if (!name.All(IsNameCharacter))
+        {
+            problem = Invalid(source, number, "the scenario name may hold only ASCII letters, digits, '_' and '.'");
+            return false;
+        }
+
+        scenario = new PendingScenario(task, name);
+        return true;
     }
 
     private static bool IsNameCharacter(char c) =>
         c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '_' or '.';
 
-    private static InvalidInputException Invalid(string source, int number, string rule) =>
-        new(string.Create(CultureInfo.InvariantCulture, $"{source} line {number} is invalid, {rule}."));
+    private static string Invalid(string source, int number, string rule) =>
+        string.Create(CultureInfo.InvariantCulture, $"{source} line {number} is invalid, {rule}.");
 }

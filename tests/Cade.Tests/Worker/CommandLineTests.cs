@@ -275,7 +275,8 @@ public sealed class CommandLineTests : IDisposable
         _fixture.WriteAppsettings(File.ReadAllText(Path.Combine(RepositoryRoot.Path, "src", "Cade.Worker", "appsettings.json")));
         var spec = TaskSpec.Parse(TaskId.Parse("scope-task"), "# Add a scope\n\n## Goal\nShow it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "scope-task");
         var queue = new SingleClaimQueue(new Claim(
-            new QueuedTask(7, spec, RepositoryId.Parse("test/sample"), BranchName.Parse("main")), new Lease(7, 2, "scope-test")));
+            new QueuedTask(new TaskKey(7), spec, RepositoryId.Parse("test/sample"), BranchName.Parse("main")),
+            new Lease(new TaskKey(7), 2, "scope-test")));
         var console = new StringWriter();
         var original = Console.Error;
         Console.SetError(console);
@@ -317,7 +318,7 @@ public sealed class CommandLineTests : IDisposable
         public TaskState State => TaskState.Running;
 
         public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct) =>
-            Task.FromResult(StageResult.To(TaskState.NeedsHuman, "scope test"));
+            Task.FromResult<StageResult>(new StageResult.Transition(TaskState.NeedsHuman, "scope test"));
     }
 
     [Fact]
@@ -347,5 +348,35 @@ public sealed class CommandLineTests : IDisposable
         using var host = _fixture.Build(_fixture.ValidArguments, new CommandOutput(TextWriter.Null, TextWriter.Null));
 
         Assert.IsType<ConsoleLifetime>(host.Services.GetRequiredService<IHostLifetime>());
+    }
+
+    [Fact]
+    public async Task Lease_lost_prints_without_a_stack()
+    {
+        _fixture.Set("Logging:LogLevel:Default", "Information");
+        _fixture.Set("Logging:LogLevel:Microsoft", "Warning");
+        var logs = new CapturingLoggerProvider();
+
+        var result = await _fixture.RunAsync(
+            _fixture.ValidArguments,
+            services =>
+            {
+                services.RemoveAll<ILoggerProvider>();
+                services.AddSingleton<ILoggerProvider>(logs);
+                services.RemoveAll<ISchemaMigrator>()
+                    .AddSingleton<ISchemaMigrator>(
+                        new FailingMigrator(new LeaseLostException(new Lease(new TaskKey(7), 2, "w1"))));
+            });
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Equal("Task 7 attempt 2 is no longer leased by w1." + Environment.NewLine, result.Error);
+        Assert.Equal("", result.Out);
+        Assert.Empty(logs.Entries);
+    }
+
+    private sealed class FailingMigrator(Exception exception) : ISchemaMigrator
+    {
+        public Task<IReadOnlyList<string>> MigrateAsync(CancellationToken ct) =>
+            Task.FromException<IReadOnlyList<string>>(exception);
     }
 }

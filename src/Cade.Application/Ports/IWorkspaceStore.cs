@@ -9,21 +9,22 @@ namespace Cade.Application.Ports;
 public interface IWorkspaceStore
 {
     // Also creates the orchestrator's git directory for the workspace and fetches the base branch into it.
-    // With request.Start, the workspace folder is cloned through file:// from the orchestrator git directory of
-    // Start.Source at its agent branch, origin removed, and must be at Start.Commit. The new git directory fetches the
-    // base from the mirror as before, then the agent branch from the source git directory, and must hold Start.Commit.
-    // The returned Workspace has BaseCommit Start.Commit, so the next commit's parent is Start.Commit.
-    // With request.PullRequest, the workspace folder is cloned from the mirror at refs/heads/<agent branch>, after the mirror
-    // fetch, origin removed. The new git directory fetches the base and the agent branch from the mirror. The branch tip
-    // must contain PullRequest.LastPushed and becomes the BaseCommit of the returned Workspace, so the next commit's parent
-    // is the tip. InvalidInputException "The branch <branch> does not exist on the remote." when the mirror has no such
+    // With WorkspaceOrigin.FromWorkspace, the workspace folder is cloned through file:// from the orchestrator git directory of
+    // Source at its agent branch, origin removed, and must be at Commit. The new git directory fetches the
+    // base from the mirror as before, then the agent branch from the source git directory, and must hold Commit.
+    // The returned Workspace has BaseCommit Commit, so the next commit's parent is Commit.
+    // With WorkspaceOrigin.FromBranch, the workspace folder is cloned from the mirror at refs/heads/<agent branch>, after the
+    // mirror fetch, origin removed. The new git directory fetches the base and the agent branch from the mirror. The branch tip
+    // must contain LastPushed and becomes the BaseCommit of the returned Workspace, so the next commit's parent
+    // is the tip. StateChangedException "The branch <branch> does not exist on the remote." when the mirror has no such
     // branch, and "The branch <branch> no longer holds the last pushed commit <sha>." when the tip does not contain it.
-    // Neither leaves a folder or a git directory behind.
+    // Neither leaves a folder or a git directory behind. Where git itself reports a missing branch, commit or object,
+    // CreateAsync throws StateChangedException too.
     Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct);
 
     // Creates workspaces/<run> with the files of commit, cloned through file:// from the orchestrator git directory of
-    // source at its agent branch, and throws InvalidOperationException unless that branch is at commit. The checkout
-    // gets no orchestrator git directory of its own. DeleteWorkspace deletes it. It never reads the agent's workspace folder.
+    // source at its agent branch, which must be at commit. The checkout gets no orchestrator git directory of its own.
+    // DeleteWorkspace deletes it. It never reads the agent's workspace folder.
     Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct);
 
     // Archives the folder into the kept folder and deletes it. Never throws for a failed archive, it reports it.

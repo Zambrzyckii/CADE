@@ -20,7 +20,7 @@ public sealed class VerifierRunner(
 
     public async Task<VerifierRun> RunAsync(VerifierRunRequest request, CancellationToken ct)
     {
-        var run = RunId.ForVerifier(request.Spec.Id, clock.GetUtcNow(), request.Sequence);
+        var run = RunId.For(request.Spec.Id, clock.GetUtcNow(), RunRole.Verifier, request.Sequence);
         var checkout = await workspaces.CheckOutAsync(request.Source, request.Commit, run, ct);
         try
         {
@@ -61,7 +61,7 @@ public sealed class VerifierRunner(
             new SandboxCommand([SandboxLayout.CheckCommand, check.Name], variables),
             checkout.Location,
             harness.Location,
-            sandbox.Value.ToLimits(),
+            new ResourceLimits(sandbox.Value.MemoryBytes, sandbox.Value.Cpus),
             network,
             SandboxRole.Verifier);
         var tail = new OutputTail(MaxOutputBytes);
@@ -76,7 +76,7 @@ public sealed class VerifierRunner(
                 }
             },
             TimeSpan.FromSeconds(check.TimeoutSeconds) + ContainerGrace,
-            new SecretSet([]),
+            SecretSet.Empty,
             ct);
         var status = exit.Termination == Termination.TimedOut
             ? CheckStatus.TimedOut

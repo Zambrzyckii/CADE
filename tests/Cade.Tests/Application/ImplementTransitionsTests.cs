@@ -1,4 +1,5 @@
 using Cade.Application.Runs;
+using Cade.Application.Tasks;
 using Cade.Application.Tasks.Stages;
 using Cade.Domain.Agents;
 using Cade.Domain.Runs;
@@ -33,11 +34,11 @@ public sealed class ImplementTransitionsTests
     {
         var report = ReportOf(outcome, agentRan, recordSaved);
 
-        var result = ImplementTransitions.For(report);
+        var result = Shape(ImplementTransitions.For(report));
 
         Assert.Equal(next, result.Next);
         Assert.Equal(reason, result.Reason);
-        Assert.Equal(TimeSpan.FromSeconds(delaySeconds), result.RetryDelay);
+        Assert.Equal(TimeSpan.FromSeconds(delaySeconds), result.Delay);
     }
 
     [Fact]
@@ -47,7 +48,18 @@ public sealed class ImplementTransitionsTests
 
         var result = ImplementTransitions.For(SampleRun.Report(RunOutcome.AgentFailed, agent));
 
-        Assert.Equal("agent failed (exit 137)", result.Reason);
+        Assert.Equal("agent failed (exit 137)", Assert.IsType<StageResult.Transition>(result).Reason);
+    }
+
+    [Fact]
+    public void Unsaved_record_needs_a_human_with_the_last_error()
+    {
+        var report = SampleRun.Report(
+            RunOutcome.Committed, SampleRun.Agent(), recordSaved: false, "mirror fetch failed", SaveFailure);
+
+        var result = Assert.IsType<StageResult.Transition>(ImplementTransitions.For(report));
+
+        Assert.Equal((TaskState.NeedsHuman, SaveFailure), (result.Next, result.Reason));
     }
 
     private static RunReport ReportOf(RunOutcome outcome, bool agentRan, bool recordSaved)
@@ -76,4 +88,12 @@ public sealed class ImplementTransitionsTests
 
         return SampleRun.Report(outcome, agentRan ? agent : null, recordSaved, [.. errors]);
     }
+
+    // A requeue goes to queued, and only a requeue has a delay.
+    private static (TaskState Next, string? Reason, TimeSpan Delay) Shape(StageResult result) => result switch
+    {
+        StageResult.Transition transition => (transition.Next, transition.Reason, TimeSpan.Zero),
+        StageResult.Requeue requeue => (TaskState.Queued, requeue.Reason, requeue.Delay),
+        _ => throw new InvalidOperationException($"Unknown stage result {result.GetType().Name}."),
+    };
 }

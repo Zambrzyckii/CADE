@@ -7,7 +7,6 @@ using Cade.Application.Verification.Diff;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
-using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks.Stages;
@@ -20,38 +19,48 @@ public sealed class ReviewingStage(
 
     public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
-        var head = attempt.LatestRun ?? throw new InvalidOperationException("The attempt has no run to review.");
+        var head = attempt.RequiredLatestRun;
         var commit = head.Commit ?? throw new InvalidOperationException("The head run made no commit to review.");
-        var changes = attempt.Changes ?? throw new InvalidOperationException("The attempt has no verified change set to review.");
+        var changes = attempt.RequiredChanges;
         var task = attempt.Task;
 
         var project = harness.ReadVerification(task.Repository);
         var diff = ReviewDiff.Prepare(changes, project.SizeLimit.Ignored, project.Review, ReadPackageLocks(attempt, head, commit, changes, project));
         if (diff.Cut)
         {
-            return StageResult.To(
+            return new StageResult.Transition(
                 TaskState.NeedsHuman,
                 string.Create(CultureInfo.InvariantCulture, $"the review diff is over {ReviewDiff.MaxBytes} bytes, CADE did not ask the reviewer"));
         }
 
         var review = ++attempt.Reviews;
-        var request = new RunRequest(RunKind.Review, task.Spec, task.Repository, task.BaseBranch)
-        {
-            Review = new ReviewInput(commit, diff.Text, handoffs.Read(head.Record.Identity.Run)),
-            Sequence = review,
-        };
+        var request = new ReviewRequest(
+            task.Spec,
+            task.Repository,
+            task.BaseBranch,
+            new ReviewInput(Commit: commit, Diff: diff.Text, Handoff: handoffs.Read(head.Record.Identity.Run)),
+            Round: review);
 
-        RunReport report;
+        RunServiceResult ran;
         try
         {
-            report = await runs.RunAsync(request, ct);
+            ran = await runs.RunAsync(request, ct);
         }
         catch (InvalidInputException error)
         {
-            return StageResult.To(TaskState.NeedsHuman, $"orchestrator error before review {review}: {error.Message}");
+            return new StageResult.Transition(
+                TaskState.NeedsHuman, $"orchestrator error before review {review}: {error.Message}");
         }
 
-        if (FollowUpTransitions.FailureOf(report, $"review {review}") is { } failure)
+        if (ran is not RunServiceResult.Finished { Report: var report })
+        {
+            return ran is RunServiceResult.OversizedPrompt oversized
+                ? new StageResult.Transition(
+                    TaskState.NeedsHuman, $"orchestrator error before review {review}: {oversized.Problem}")
+                : throw new InvalidOperationException($"Unknown run service result {ran.GetType().Name}.");
+        }
+
+        if (FollowUpTransitions.TryFail(report, $"review {review}", out var failure))
         {
             return failure;
         }
@@ -63,8 +72,17 @@ public sealed class ReviewingStage(
         attempt.Verdict = verdict;
         attempt.ReviewRun = report.Record.Identity.Run;
         var decision = FixPolicy.AfterReview(verdict, attempt.FixRounds);
-        attempt.FixBrief = decision.Brief;
-        return decision.Result;
+        switch (decision)
+        {
+            case FixPolicyResult.StartFix fix:
+                attempt.FixBrief = fix.Brief;
+                return new StageResult.Transition(TaskState.Fixing);
+            case FixPolicyResult.Stop stop:
+                attempt.FixBrief = null;
+                return stop.Result;
+            default:
+                throw new InvalidOperationException($"Unknown fix policy result {decision.GetType().Name}.");
+        }
     }
 
     // The lock text is agent written. A lock file that cannot be read becomes a one line note in the diff and never ends the stage.
@@ -82,20 +100,34 @@ public sealed class ReviewingStage(
         var workspace = head.Workspace ?? throw new InvalidOperationException("The head run left no workspace to read the lock files from.");
         foreach (var file in files)
         {
-            try
+            var beforePath = file.Rename?.OldPath ?? file.Path;
+            var before = git.ReadFile(workspace, attempt.BaseCommit, beforePath);
+            if (before is FileAtCommit.Binary)
             {
-                var before = git.ReadFile(workspace, attempt.BaseCommit, file.OldPath ?? file.Path);
-                var after = git.ReadFile(workspace, commit, file.Path);
-                summaries[file.Path] = PackageLockSummary.Of(locks.Compare(before, after));
+                summaries[file.Path] = BinaryLock(beforePath, attempt.BaseCommit);
+                continue;
             }
-            catch (InvalidInputException error)
-            {
-                summaries[file.Path] = PackageLockSummary.Unreadable(OneLine(error.Message));
-            }
+
+            var after = git.ReadFile(workspace, commit, file.Path);
+            summaries[file.Path] = after is FileAtCommit.Binary
+                ? BinaryLock(file.Path, commit)
+                : locks.Compare(LockText(before), LockText(after));
         }
 
         return summaries;
     }
+
+    private static PackageLockSummary.Unreadable BinaryLock(string path, CommitId commit) =>
+        new(OneLine($"File '{path}' at commit '{commit.Value}' is binary."));
+
+    // Binary is matched before the text is read. A missing file and one that is not regular have no text.
+    private static string? LockText(FileAtCommit file) => file switch
+    {
+        FileAtCommit.Text text => text.Content,
+        FileAtCommit.Missing or FileAtCommit.NotRegular => null,
+        FileAtCommit.Binary => throw new InvalidOperationException("A binary lock file got past the binary check."),
+        _ => throw new InvalidOperationException($"Unknown file at commit {file.GetType().Name}."),
+    };
 
     private static string OneLine(string message) => new([.. message.Select(character => char.IsControl(character) ? ' ' : character)]);
 

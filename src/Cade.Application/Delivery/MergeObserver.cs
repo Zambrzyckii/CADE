@@ -8,16 +8,17 @@ using Microsoft.Extensions.Logging;
 namespace Cade.Application.Delivery;
 
 public sealed class MergeObserver(
-    ITaskQueue queue, IOutboxStore outbox, IRepositoryHost host, ISecretStore secrets, ILogger<MergeObserver> logger)
+    IDeliveryLedger deliveryLedger, IOutboxStore outbox, IRepositoryHost host, ISecretStore secrets,
+    ILogger<MergeObserver> logger)
 {
-    private const string FinishedPurpose = "finished";
+    internal static readonly OutboxPurpose FinishedPurpose = OutboxPurpose.For("finished");
 
     public async Task<int> ObserveOnceAsync(CancellationToken ct)
     {
         var recorded = await ObserveDeliveriesAsync(ct);
-        foreach (var blocked in await queue.ParkBlockedTasksAsync(ct))
+        foreach (var blocked in await deliveryLedger.ParkBlockedTasksAsync(ct))
         {
-            Log.DependentNeedsHuman(logger, blocked.Task.Value, blocked.Dependency.Value);
+            Log.DependentNeedsHuman(logger, blocked.Id.Value, blocked.Dependency.Value);
         }
 
         return recorded;
@@ -25,7 +26,7 @@ public sealed class MergeObserver(
 
     private async Task<int> ObserveDeliveriesAsync(CancellationToken ct)
     {
-        var deliveries = await queue.OpenDeliveriesAsync(ct);
+        var deliveries = await deliveryLedger.OpenDeliveriesAsync(ct);
         if (deliveries.Count == 0)
         {
             return 0;
@@ -44,13 +45,9 @@ public sealed class MergeObserver(
                     continue;
                 }
 
-                var moved = await queue.RecordPullRequestStateAsync(delivery.TaskId, state, [FinishedActionFor(delivery)], ct);
+                await deliveryLedger.RecordPullRequestStateAsync(delivery.TaskKey, state, [FinishedActionFor(delivery)], ct);
                 recorded++;
-                Log.PullRequestFinished(logger, delivery.PullRequestNumber, delivery.Task.Value, state.State);
-                foreach (var dependent in moved)
-                {
-                    Log.DependentNeedsHuman(logger, dependent.Value, delivery.Task.Value);
-                }
+                Log.PullRequestFinished(logger, delivery.PullRequestNumber.Value, delivery.Task.Value, state.State);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -58,7 +55,8 @@ public sealed class MergeObserver(
             }
             catch (Exception exception)
             {
-                Log.PullRequestObservationFailed(logger, delivery.PullRequestNumber, delivery.Task.Value, loaded.Redact(exception.Message));
+                Log.PullRequestObservationFailed(
+                    logger, delivery.PullRequestNumber.Value, delivery.Task.Value, loaded.Redact(exception.Message));
             }
         }
 
@@ -67,7 +65,8 @@ public sealed class MergeObserver(
 
     private static NewOutboxAction FinishedActionFor(OpenDelivery delivery) => new(
         OutboxActionType.RemoveLabels,
-        new RemoveLabelsPayload(delivery.Repository, IssueTarget.Issue(delivery.PullRequestNumber), [AgentLabels.AwaitingOwner]),
+        new RemoveLabelsPayload(
+            delivery.Repository, IssueTarget.Issue(delivery.PullRequestNumber.Value), [WritableLabel.AwaitingOwner]),
         FinishedPurpose);
 
     // The labels come from the read above and the state from the delivery list, so the outbox call checks the state again
@@ -81,23 +80,27 @@ public sealed class MergeObserver(
         }
 
         var carries = state.Labels.Contains(AgentLabels.AwaitingOwner);
-        var target = IssueTarget.Issue(delivery.PullRequestNumber);
-        NewOutboxAction? repair = (delivery.State, carries) switch
+        var target = IssueTarget.Issue(delivery.PullRequestNumber.Value);
+        PurposedOutboxAction? repair = (delivery.State, carries) switch
         {
-            (TaskState.Delivered, false) => new NewOutboxAction(
+            (TaskState.Delivered, false) => new PurposedOutboxAction(
                 OutboxActionType.AddLabels,
-                new AddLabelsPayload(delivery.Repository, target, [AgentLabels.AwaitingOwner]),
+                new AddLabelsPayload(delivery.Repository, target, [WritableLabel.AwaitingOwner]),
                 LabelRepair.Purpose("restore-pr", delivery.StateSince)),
-            (not TaskState.Delivered, true) => new NewOutboxAction(
+            (not TaskState.Delivered, true) => new PurposedOutboxAction(
                 OutboxActionType.RemoveLabels,
-                new RemoveLabelsPayload(delivery.Repository, target, [AgentLabels.AwaitingOwner]),
+                new RemoveLabelsPayload(delivery.Repository, target, [WritableLabel.AwaitingOwner]),
                 LabelRepair.Purpose("clear-pr", delivery.StateSince)),
             _ => null,
         };
 
         if (repair is not null)
         {
-            await outbox.EnqueueForTaskAsync(delivery.TaskId, delivery.Attempt, delivery.State, [repair], ct);
+            var written = await outbox.EnqueueForTaskAsync(delivery.TaskKey, delivery.Attempt, delivery.State, [repair], ct);
+            if (written is OutboxWriteResult.TaskMovedOn moved)
+            {
+                Log.OutboxWriteSkipped(logger, delivery.Task.Value, moved.Current);
+            }
         }
     }
 }

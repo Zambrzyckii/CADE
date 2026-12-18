@@ -19,7 +19,7 @@ public sealed class IntegrityRung : ILadderRung
 
         var deleted = tests
             .Where(change => IsDeleted(change, testFiles))
-            .Select(change => change.Kind == ChangeKind.Renamed ? change.OldPath! : change.Path)
+            .Select(change => change.Rename is { } rename ? rename.OldPath : change.Path)
             .ToArray();
         if (deleted.Length > 0)
         {
@@ -48,7 +48,9 @@ public sealed class IntegrityRung : ILadderRung
 
         var config = changes
             .Where(change => change.TouchesAny(rules.ConfigFiles))
-            .Select(change => rules.ConfigFiles.Any(glob => glob.Matches(change.Path)) ? change.Path : change.OldPath!)
+            .Select(change => rules.ConfigFiles.Any(glob => glob.Matches(change.Path)) || change.Rename is not { } rename
+                ? change.Path
+                : rename.OldPath)
             .ToArray();
         if (config.Length > 0)
         {

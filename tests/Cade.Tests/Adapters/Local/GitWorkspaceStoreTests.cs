@@ -6,6 +6,7 @@ using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Local.Workspaces;
 using Cade.Application.Delivery;
+using Cade.Application.Outbox;
 using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
@@ -51,7 +52,9 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     }
 
     private Task<Workspace> Continue(Workspace source, CommitId commit) =>
-        _store.CreateAsync(TestStorage.RequestFor(_source.Path, NextRun, new WorkspaceStart(source, commit)), CancellationToken.None);
+        _store.CreateAsync(
+            TestStorage.RequestFor(_source.Path, NextRun, new WorkspaceOrigin.FromWorkspace(source, commit)),
+            CancellationToken.None);
 
     private static List<TarEntry> ReadArchive(string archive)
     {
@@ -159,8 +162,8 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         var archiveResult = _store.Archive(ws);
 
         var archive = Path.Combine(_data.Path, "kept", $"{TestStorage.DefaultRun.Value}.tar");
-        Assert.Equal(archive, archiveResult.Archive);
-        Assert.Null(archiveResult.Failure);
+        var archived = Assert.IsType<ArchiveResult.Archived>(archiveResult);
+        Assert.Equal(archive, archived.Archive);
         Assert.Equal(ws.Location, archiveResult.Workspace);
         Assert.False(Directory.Exists(ws.Location.Value));
         var names = ReadArchive(archive).Select(entry => entry.Name).ToList();
@@ -176,7 +179,8 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
         var archiveResult = _store.Archive(ws);
 
-        var link = Assert.Single(ReadArchive(archiveResult.Archive!), entry => entry.Name == "l");
+        var archived = Assert.IsType<ArchiveResult.Archived>(archiveResult);
+        var link = Assert.Single(ReadArchive(archived.Archive), entry => entry.Name == "l");
         Assert.Equal(TarEntryType.SymbolicLink, link.EntryType);
         Assert.Equal("/etc/hostname", link.LinkName);
     }
@@ -195,9 +199,9 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
         var archiveResult = _store.Archive(ws);
 
-        Assert.Null(archiveResult.Failure);
+        var archived = Assert.IsType<ArchiveResult.Archived>(archiveResult);
         Assert.False(Directory.Exists(ws.Location.Value));
-        var names = ReadArchive(archiveResult.Archive!).Select(entry => entry.Name).ToList();
+        var names = ReadArchive(archived.Archive).Select(entry => entry.Name).ToList();
         Assert.Contains("locked/inner.txt", names);
         Assert.Contains("private.txt", names);
     }
@@ -211,9 +215,9 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
         var archiveResult = _store.Archive(ws);
 
-        Assert.Null(archiveResult.Failure);
+        var archived = Assert.IsType<ArchiveResult.Archived>(archiveResult);
         Assert.False(Directory.Exists(ws.Location.Value));
-        var names = ReadArchive(archiveResult.Archive!).Select(entry => entry.Name).ToList();
+        var names = ReadArchive(archived.Archive).Select(entry => entry.Name).ToList();
         Assert.Contains("README.md", names);
         Assert.DoesNotContain("s.sock", names);
     }
@@ -226,8 +230,8 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
         var archiveResult = WorkspaceArchiver.Archive(_layout, ws.Location, stream => new FailingStream(stream, 64 * 1024));
 
-        Assert.Null(archiveResult.Archive);
-        Assert.Contains("No space left on device", archiveResult.Failure);
+        var notArchived = Assert.IsType<ArchiveResult.NotArchived>(archiveResult);
+        Assert.Contains("No space left on device", notArchived.Failure);
         Assert.True(Directory.Exists(ws.Location.Value));
         Assert.False(File.Exists(Path.Combine(_layout.Archives, $"{TestStorage.DefaultRun.Value}.tar")));
     }
@@ -242,8 +246,24 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
         var archiveResult = _store.Archive(missing);
 
-        Assert.Null(archiveResult.Archive);
-        Assert.NotNull(archiveResult.Failure);
+        var notArchived = Assert.IsType<ArchiveResult.NotArchived>(archiveResult);
+        Assert.NotNull(notArchived.Failure);
+    }
+
+    [Fact]
+    public async Task Archive_result_is_archived_or_not_archived()
+    {
+        var ws = await CreateWorkspace();
+
+        var first = _store.Archive(ws);
+        var second = _store.Archive(ws);
+
+        var archived = Assert.IsType<ArchiveResult.Archived>(first);
+        Assert.Equal(ws.Location, archived.Workspace);
+        Assert.Equal(Path.Combine(_data.Path, "kept", $"{TestStorage.DefaultRun.Value}.tar"), archived.Archive);
+        var notArchived = Assert.IsType<ArchiveResult.NotArchived>(second);
+        Assert.Equal(ws.Location, notArchived.Workspace);
+        Assert.Contains("does not exist", notArchived.Failure);
     }
 
     [Fact]
@@ -463,7 +483,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         var next = CommitFile(continued, "b.txt", "two");
 
         await new LibGit2WorkspaceGit(_layout).PushBranchAsync(
-            continued, next, new RemoteTarget(RemoteUrl.Parse(remote.Path), null), false, CancellationToken.None);
+            continued, next, new RemoteTarget(RemoteUrl.Parse(remote.Path), null), PushMode.Force, CancellationToken.None);
 
         using var repo = new Repository(remote.Path);
         Assert.Equal(next.Value, repo.Refs["refs/heads/agent/t1"].TargetIdentifier);
@@ -487,7 +507,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
     private Task<Workspace> StartAtPullRequest(string lastPushed, RunId? run = null) =>
         _store.CreateAsync(
-            TestStorage.RequestFor(_source.Path, run, pullRequest: new PullRequestStart(CommitId.Parse(lastPushed))),
+            TestStorage.RequestFor(_source.Path, run, new WorkspaceOrigin.FromBranch(CommitId.Parse(lastPushed))),
             CancellationToken.None);
 
     [Fact]
@@ -533,7 +553,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         await StartAtPullRequest(pushed);
         _source.CommitToBranch("agent/t1", "c.txt", "rewritten", "Rewritten branch", from: _source.BranchTip("main"));
 
-        var error = await Assert.ThrowsAsync<InvalidInputException>(() => StartAtPullRequest(pushed, NextRun));
+        var error = await Assert.ThrowsAsync<StateChangedException>(() => StartAtPullRequest(pushed, NextRun));
 
         Assert.Equal($"The branch agent/t1 no longer holds the last pushed commit {pushed}.", error.Message);
         Assert.False(Directory.Exists(_layout.WorkspaceFor(NextRun)));
@@ -545,7 +565,7 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     {
         _source.CommitToBranch("agent/t1", "a.txt", "agent work", "Agent work");
 
-        var error = await Assert.ThrowsAsync<InvalidInputException>(() => StartAtPullRequest(new string('a', 40)));
+        var error = await Assert.ThrowsAsync<StateChangedException>(() => StartAtPullRequest(new string('a', 40)));
 
         Assert.Equal($"The branch agent/t1 no longer holds the last pushed commit {new string('a', 40)}.", error.Message);
         Assert.False(Directory.Exists(_layout.WorkspaceFor(TestStorage.DefaultRun)));
@@ -554,19 +574,59 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     [Fact]
     public async Task Missing_branch_is_refused()
     {
-        var error = await Assert.ThrowsAsync<InvalidInputException>(() => StartAtPullRequest(new string('a', 40)));
+        var error = await Assert.ThrowsAsync<StateChangedException>(() => StartAtPullRequest(new string('a', 40)));
 
         Assert.Equal("The branch agent/t1 does not exist on the remote.", error.Message);
         Assert.False(Directory.Exists(_layout.WorkspaceFor(TestStorage.DefaultRun)));
     }
 
     [Fact]
-    public async Task Start_and_pull_request_together_is_a_bug()
+    public async Task Workspace_from_base()
+    {
+        _source.CommitToBranch("agent/t1", "a.txt", "agent work", "Agent work");
+
+        var workspace = await _store.CreateAsync(
+            TestStorage.RequestFor(_source.Path, origin: new WorkspaceOrigin.FromBase()), CancellationToken.None);
+
+        var main = _source.BranchTip("main");
+        Assert.Equal(main, workspace.BaseCommit.Value);
+        Assert.False(File.Exists(Path.Combine(workspace.Location.Value, "a.txt")));
+        using var gitDirectory = new Repository(_layout.GitDirFor(workspace.Location));
+        Assert.Equal(main, gitDirectory.Branches["main"].Tip.Sha);
+        Assert.Null(gitDirectory.Branches["agent/t1"]);
+    }
+
+    [Fact]
+    public async Task Workspace_from_an_earlier_workspace()
     {
         var earlier = await CreateWorkspace();
+        var commit = CommitFile(earlier, "a.txt", "earlier work");
 
-        Assert.Throws<ArgumentException>(() => TestStorage.RequestFor(
-            _source.Path, NextRun, new WorkspaceStart(earlier, earlier.BaseCommit), new PullRequestStart(earlier.BaseCommit)));
+        var workspace = await _store.CreateAsync(
+            TestStorage.RequestFor(_source.Path, NextRun, new WorkspaceOrigin.FromWorkspace(earlier, commit)),
+            CancellationToken.None);
+
+        Assert.Equal(commit, workspace.BaseCommit);
+        Assert.Equal("earlier work", File.ReadAllText(Path.Combine(workspace.Location.Value, "a.txt")));
+        using var gitDirectory = new Repository(_layout.GitDirFor(workspace.Location));
+        Assert.Equal(commit.Value, gitDirectory.Branches["agent/t1"].Tip.Sha);
+        Assert.Equal(earlier.BaseCommit.Value, gitDirectory.Branches["main"].Tip.Sha);
+    }
+
+    [Fact]
+    public async Task Workspace_from_the_pull_request_branch()
+    {
+        var pushed = _source.CommitToBranch("agent/t1", "a.txt", "agent work", "Agent work");
+
+        var workspace = await _store.CreateAsync(
+            TestStorage.RequestFor(_source.Path, origin: new WorkspaceOrigin.FromBranch(CommitId.Parse(pushed))),
+            CancellationToken.None);
+
+        Assert.Equal(pushed, workspace.BaseCommit.Value);
+        Assert.Equal("agent work", File.ReadAllText(Path.Combine(workspace.Location.Value, "a.txt")));
+        using var gitDirectory = new Repository(_layout.GitDirFor(workspace.Location));
+        Assert.Equal(pushed, gitDirectory.Branches["agent/t1"].Tip.Sha);
+        Assert.Equal(_source.BranchTip("main"), gitDirectory.Branches["main"].Tip.Sha);
     }
 
     private sealed class FailingStream(Stream inner, int limit) : Stream

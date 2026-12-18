@@ -10,22 +10,29 @@ public static class ImplementTransitions
 
     public static StageResult For(RunReport report)
     {
-        if (report.RecordLocation is null)
+        if (report.Save is not SaveResult.Saved)
         {
-            return StageResult.To(TaskState.NeedsHuman, report.Record.Result.Errors[^1]);
+            return report.Save is SaveResult.NotSaved notSaved
+                ? new StageResult.Transition(TaskState.NeedsHuman, notSaved.Reason)
+                : throw new InvalidOperationException($"Unknown save result {report.Save.GetType().Name}.");
         }
 
         return report.Outcome switch
         {
-            RunOutcome.Committed => StageResult.To(TaskState.Verifying),
-            RunOutcome.NoChanges => StageResult.To(TaskState.NeedsHuman, "agent made no changes"),
-            RunOutcome.AgentFailed => StageResult.To(TaskState.NeedsHuman, $"agent failed ({RunReportText.AgentFailure(report.Record)})"),
-            RunOutcome.TimedOut => StageResult.To(TaskState.NeedsHuman, "agent timed out"),
-            RunOutcome.SecretDetected => StageResult.To(TaskState.NeedsHuman, RunReportText.FirstError(report.Record)),
-            RunOutcome.OrchestratorError when report.Record.Telemetry is null =>
-                StageResult.Retry($"orchestrator error before the agent: {RunReportText.FirstError(report.Record)}", ErrorRetryDelay),
-            RunOutcome.OrchestratorError => StageResult.To(TaskState.NeedsHuman, $"orchestrator error: {RunReportText.FirstError(report.Record)}"),
-            RunOutcome.Cancelled => StageResult.Cancelled,
+            RunOutcome.Committed => new StageResult.Transition(TaskState.Verifying),
+            RunOutcome.NoChanges => new StageResult.Transition(TaskState.NeedsHuman, "agent made no changes"),
+            RunOutcome.AgentFailed => new StageResult.Transition(
+                TaskState.NeedsHuman, $"agent failed ({RunReportText.AgentFailure(report.Record)})"),
+            RunOutcome.TimedOut => new StageResult.Transition(TaskState.NeedsHuman, "agent timed out"),
+            RunOutcome.SecretDetected =>
+                new StageResult.Transition(TaskState.NeedsHuman, RunReportText.FirstError(report.Record)),
+            RunOutcome.OrchestratorError when report.Record.Telemetry is null => new StageResult.Requeue(
+                $"orchestrator error before the agent: {RunReportText.FirstError(report.Record)}", ErrorRetryDelay,
+                SpendsAttempt: true),
+            RunOutcome.OrchestratorError => new StageResult.Transition(
+                TaskState.NeedsHuman, $"orchestrator error: {RunReportText.FirstError(report.Record)}"),
+            RunOutcome.Cancelled => new StageResult.Cancelled(),
+            RunOutcome.BranchMoved => new StageResult.Transition(TaskState.NeedsHuman, RunReportText.FirstError(report.Record)),
             _ => throw new ArgumentOutOfRangeException(nameof(report), report.Outcome, null),
         };
     }

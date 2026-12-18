@@ -208,8 +208,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: found in review. `Network.Push` returned with no exception when the remote refused a ref, for example when
   `refs/heads/agent/<task-id>.lock` existed, so a failed push looked like a successful one.
-- Fix: `BranchPusher` collects the `OnPushStatusError` results and throws `PushRejectedException` naming the ref
-  and the message (`BranchPusher.Push`). Test `Rejected_push_throws`.
+- Fix: `BranchPusher` keeps the `OnPushStatusError` result and throws `PushRejectedException` naming the ref
+  and the message after the push (`BranchPusher.Push`). Test `Rejected_push_throws`.
 
 ### The test for the agent ref guard passes without the guard
 
@@ -233,12 +233,12 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 ### A push is rejected by the remote
 
 - Symptom: the `last_error` of the `push_branch` row in `outbox_actions` starts with `The remote rejected the push (`,
-  followed by each refused reference and the remote's message. The action stays `pending` and is tried again after a
-  backoff. After the fifth failure the action is `failed` and the pull request action of that attempt is `skipped`.
-- Cause: the remote refused the ref and `BranchPusher` threw `PushRejectedException`. One cause is a
-  `refs/heads/agent/<task id>.lock` file in the remote. The pull request was not requested.
-- Fix: remove the cause on the remote. The dispatcher retries the push with backoff, and a push is a force push of one
-  fixed commit, so a retry that succeeds leaves the same branch. See the entry on a failed outbox action below.
+  followed by the refused reference and the remote's message. The action is `failed` at once without a retry, the pull
+  request action of that attempt is `skipped` and the task is in `needs_human`.
+- Cause: the remote refused the ref and `BranchPusher` threw `PushRejectedException`, a `StateChangedException`, which
+  the dispatcher does not retry. One cause is a `refs/heads/agent/<task id>.lock` file in the remote. The pull request
+  was not requested.
+- Fix: remove the cause on the remote, then retry the task. See the entry on a failed outbox action below.
 
 ### The run ends with a secret found message
 
@@ -275,7 +275,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   There is no row in `runs`, and `record.json` exists unless the write of the file itself failed.
 - Cause: the failed write of the record after the run (`IRunRecordStore.SaveAsync`). `PostgresRunRecordStore` writes
   `record.json` first and the `runs` row second. A container may have run.
-  `RunFinalizer` caught the exception, and `ImplementTransitions` sends a report without a record location to `needs_human`.
+  `RunFinalizer` caught the exception, and `ImplementTransitions` sends a report with `SaveResult.NotSaved` to `needs_human`
+  with its reason.
 - Fix: check that the data root is writable and that the database is up. A `Committed` run has no workspace, because
   `RunFinalizer` deletes it before `IRunRecordStore.SaveAsync` runs, unless the delete failed, and the pipeline releases
   its git directory. `transcript.jsonl` and `stderr.log` were written during the run, so `<DataRoot>/runs/<runId>/` may still
@@ -307,9 +308,11 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Symptom: the task is in `needs_human` and `tasks.status_reason` reads `outbox action <key name> failed: <error>`, for
   example `outbox action push_branch failed: <message>`. In `outbox_actions` the action is `failed` with the same error
   in `last_error`, and the later actions of that attempt are `skipped`.
-- Cause: a handler failed five times with backoffs of 10, 20, 40 and 80 seconds, or no handler exists for the type
-  (`no handler for <key name>`), or the payload could not be read (`could not read the payload: <message>`). The
-  dispatcher replaces every loaded secret in the message with `***` before it is stored.
+- Cause: a handler failed five times with backoffs of 10, 20, 40 and 80 seconds, or a handler threw a
+  `StateChangedException`, an `UnavailableException` or a `StoredDataException`, which fails the action at once, or no
+  handler exists for the type (`no handler for <key name>`), or the payload could not be read
+  (`could not read the payload: <message>`). The dispatcher replaces every loaded secret in the message with `***` before
+  it is stored.
 - Fix: read the rows of the task with `select seq, type, status, attempts, last_error from outbox_actions where task_id =
   <id> order by seq`, and remove the cause. `cade retry <task>` moves a `needs_human` task back to `queued`, see
   [Setup](setup.md#retry-a-task). The failed rows stay as history. The git directory of the push is `<DataRoot>/gitdirs/<workspace folder>.git`,
@@ -324,12 +327,12 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   - `The branch agent/<task> no longer holds the last pushed commit <sha>.`
   - `pull request #<n> was merged before CADE continued it` or `pull request #<n> was closed before CADE continued it`
   - `pull request #<n> was merged while CADE worked on it` or `... was closed while CADE worked on it`
-  - `outbox action push_branch failed: The remote refused a push of agent/<task> that is not a fast-forward.`
+  - `outbox action push_branch failed: agent/<task> is not a fast-forward of <sha>`
 - Cause: the first two are the refusals of the workspace. The branch was deleted, or somebody force pushed it so that it no
   longer holds the commit CADE pushed last (`tasks.pushed_sha`). CADE never falls back to a fresh start, because that would
   throw away the owner's commits, and it does not retry, because the same branch gives the same answer. The next two say the
   pull request finished before the run started or while it ran. The last one says the owner pushed to the branch while the
-  run was going, so a fast-forward push would have overwritten his commit.
+  run was going, so the push was not a fast-forward of the remote tip `<sha>`, and CADE refused it before it pushed.
 - Fix: look at the pull request and the branch on GitHub. For a pull request that is open, restore or fix the branch and
   write `/retry` on the issue, or run `cade retry`, which continues from the branch as it is then, with the request of the
   `/retry` when it has text and otherwise the request of the last `/fix`. A pull request that was closed without a merge
@@ -338,7 +341,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   comment and the close by the time GitHub gives, so the order does not depend on when the worker saw either. `cade retry`
   counts by the time of the command. A merged one needs no action. For a
   refused push the owner's commit is on the branch, so write `/retry`, which continues from the branch with his commit. The
-  run record of a refused workspace has the outcome `orchestrator_error` and no agent. See [Task pipeline](../architecture/task-pipeline.md#continuing-a-pull-request) and
+  run record of a refused workspace has the outcome `branch_moved` and no agent. See [Task pipeline](../architecture/task-pipeline.md#continuing-a-pull-request) and
   [Git delivery](../architecture/git-delivery.md#continued-pull-requests).
 
 ### An action failed with "Comment refused"
@@ -430,8 +433,10 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   A database password file that does not exist (`Secrets file '<path>' does not exist.`), is unreadable (`Secrets file
   '<path>' cannot be read: <message>.`) or is open to the group or others stops every command that opens the database. A missing secrets file, a missing git `user.name` or
   `user.email` and a sandbox image that is not built (`Sandbox image '<reference>' is not built. Run
-  scripts/build-sandbox-image.sh.`) do not stop a command. They fail the preparation of an attempt, so the task is queued
-  again after 60 seconds with `orchestrator error before the agent: <message>` as its reason.
+  scripts/build-sandbox-image.sh.`) do not stop a command. They fail the preparation of an attempt. After a missing
+  secrets file or git identity the task is queued again after 60 seconds with `orchestrator error before the agent:
+  <message>` as its reason. After a sandbox image that is not built the task goes to `needs_human` at once with the
+  message as its reason.
 - Fix: rename the variable or correct the value, or fix the input that the message names. The keys and rules are in
   [Configuration](configuration.md#validation), and the retired keys are in
   [Configuration](configuration.md#retired-keys).

@@ -2,4 +2,4 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Queue;
 
-public sealed record ReapedTask(long TaskId, TaskState State);
+public sealed record ReapedTask(TaskKey Key, TaskState State);

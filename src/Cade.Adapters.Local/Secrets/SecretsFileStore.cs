@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Cade.Application.Ports;
 using Cade.Application.Secrets;
 using Cade.Domain.Errors;
@@ -36,6 +37,22 @@ internal sealed class SecretsFileStore(string path, IEnumerable<RequiredSecret> 
         return new SecretSet(required.Select(item => new Secret(item.Key, Require(values, item.Key))));
     }
 
+    public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
+    {
+        try
+        {
+            loaded = Read();
+            failure = null;
+            return true;
+        }
+        catch (Exception exception) when (exception is InvalidInputException or IOException or UnauthorizedAccessException)
+        {
+            loaded = null;
+            failure = exception.Message;
+            return false;
+        }
+    }
+
     private IReadOnlyList<SecretsFileEntry> ReadEntries()
     {
         try
@@ -59,14 +76,14 @@ internal sealed class SecretsFileStore(string path, IEnumerable<RequiredSecret> 
             }
 
             throw new InvalidInputException(
-                required.Any(item => item.Key.Name == entry.Key)
+                required.Any(item => item.Key.Value == entry.Key)
                     ? $"Secrets file '{path}' sets {entry.Key} more than once."
                     : $"Secrets file '{path}' sets the same key on lines {firstLines[entry.Key]} and {entry.Line}.");
         }
     }
 
     private string Require(Dictionary<string, string> values, SecretKey key) =>
-        values.TryGetValue(key.Name, out var value) && value.Length > 0
+        values.TryGetValue(key.Value, out var value) && value.Length > 0
             ? value
-            : throw new InvalidInputException($"Secrets file '{path}' has no value for {key.Name}.");
+            : throw new InvalidInputException($"Secrets file '{path}' has no value for {key.Value}.");
 }

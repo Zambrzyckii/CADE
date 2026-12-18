@@ -1,3 +1,4 @@
+using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
@@ -21,12 +22,14 @@ public sealed class StateSinceTests : IAsyncLifetime
 
     private PostgresTestDatabase _database = null!;
     private PostgresTaskQueue _queue = null!;
+    private PostgresDeliveryLedger _deliveries = null!;
     private PostgresOutboxStore _store = null!;
 
     public async ValueTask InitializeAsync()
     {
         _database = await PostgresTestDatabase.CreateAsync();
         _queue = new PostgresTaskQueue(_database.DataSource);
+        _deliveries = new PostgresDeliveryLedger(_database.DataSource);
         _store = new PostgresOutboxStore(_database.DataSource);
     }
 
@@ -43,8 +46,12 @@ public sealed class StateSinceTests : IAsyncLifetime
     private static NewOutboxAction PushAction() => new(
         OutboxActionType.PushBranch,
         new PushBranchPayload(
-            Repository, WorkspaceLocation.Parse("/data/workspaces/sample"), AgentBranch.Parse("agent/sample"),
-            CommitId.Parse(BaseSha), CommitId.Parse(HeadSha)));
+            Repository: Repository,
+            Workspace: WorkspaceLocation.Parse("/data/workspaces/sample"),
+            Branch: AgentBranch.Parse("agent/sample"),
+            BaseCommit: CommitId.Parse(BaseSha),
+            Commit: CommitId.Parse(HeadSha),
+            Mode: PushMode.Force));
 
     private async Task<long> QueuedAsync(string slug, params string[] dependsOn)
     {
@@ -55,7 +62,7 @@ public sealed class StateSinceTests : IAsyncLifetime
             new NewTask(
                 TaskSource.File, slug, TaskSpec.Parse(TaskId.Parse(slug), markdown, slug), Repository, BranchName.Parse("main"), 0),
             Ct);
-        return enqueued.TaskId;
+        return enqueued.Key.Value;
     }
 
     private async Task<Claim> ClaimedAsync(string slug = "sample")
@@ -128,7 +135,8 @@ public sealed class StateSinceTests : IAsyncLifetime
         var claim = await ClaimedAsync();
         await MakeStale();
 
-        var state = await _queue.RequeueAsync(claim.Lease, TaskState.Running, "retry later", TimeSpan.Zero, Ct);
+        var state = await _queue.RequeueAsync(
+            claim.Lease, TaskState.Running, "retry later", TimeSpan.Zero, spendsAttempt: true, Ct);
 
         Assert.Equal(TaskState.Queued, state);
         await AssertFresh();
@@ -140,7 +148,7 @@ public sealed class StateSinceTests : IAsyncLifetime
         var claim = await ClaimedAsync();
         await MakeStale();
 
-        await _queue.RequeueStoppedAsync(claim.Lease, TaskState.Running, "worker stopped", Ct);
+        await _queue.RequeueAsync(claim.Lease, TaskState.Running, "worker stopped", TimeSpan.Zero, spendsAttempt: false, Ct);
 
         await AssertFresh();
     }
@@ -167,7 +175,7 @@ public sealed class StateSinceTests : IAsyncLifetime
 
         var result = await _queue.RetryAsync(TaskId.Parse("sample"), Ct);
 
-        Assert.True(result.Requeued);
+        Assert.IsType<TransitionResult.Applied>(result);
         await AssertFresh();
     }
 
@@ -187,7 +195,7 @@ public sealed class StateSinceTests : IAsyncLifetime
 
         await using (var outbox = await _store.ClaimNextAsync(Ct))
         {
-            await outbox!.CompleteAsync(OutboxResult.None, Ct);
+            await outbox!.CompleteAsync(new OutboxResult.Done(), Ct);
         }
 
         Assert.Equal("delivered", await Scalar<string>("select status from tasks"));
@@ -224,10 +232,13 @@ public sealed class StateSinceTests : IAsyncLifetime
         await QueuedAsync("task-b", "task-a");
         await MakeStale();
 
-        var moved = await _queue.RecordPullRequestStateAsync(
-            dependency, new PullRequestSnapshot(PullRequestState.Closed, CommitId.Parse(BaseSha), null), [], Ct);
+        await _deliveries.RecordPullRequestStateAsync(
+            new TaskKey(dependency), new PullRequestSnapshot(PullRequestState.Closed, CommitId.Parse(BaseSha), null), [], Ct);
+        var parked = await _deliveries.ParkBlockedTasksAsync(Ct);
 
-        Assert.Equal(["task-b"], moved.Select(task => task.Value));
+        var blocked = Assert.Single(parked);
+        Assert.Equal("task-b", blocked.Id.Value);
+        Assert.Equal("task-a", blocked.Dependency.Value);
         await AssertFresh("task-b");
         Assert.True(await SecondsInState("task-a") > 3000);
     }
@@ -239,7 +250,7 @@ public sealed class StateSinceTests : IAsyncLifetime
         await QueuedAsync("task-b", "task-a");
         await MakeStale();
 
-        var parked = await _queue.ParkBlockedTasksAsync(Ct);
+        var parked = await _deliveries.ParkBlockedTasksAsync(Ct);
 
         Assert.Single(parked);
         await AssertFresh("task-b");

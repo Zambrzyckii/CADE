@@ -1,3 +1,4 @@
+using Cade.Application.Agents;
 using Cade.Application.Runs;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
@@ -67,7 +68,9 @@ internal static class SampleRun
         RunKind.Implement);
 
     public static RunProvenance Provenance() => new(
-        new HarnessVersion(new TreeVersion("a1", WorkingTreeState.Dirty), new TreeVersion("h1", WorkingTreeState.Clean)),
+        new HarnessVersion(
+            new TreeVersion(CommitId.Parse("a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"), WorkingTreeState.Dirty),
+            new TreeVersion(CommitId.Parse("e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"), WorkingTreeState.Clean)),
         "sha256:abc",
         "docker",
         new AgentVersion("Claude Code", "2.1.340"),
@@ -90,7 +93,13 @@ internal static class SampleRun
         new(Identity(), Provenance(), Agent(), Result(outcome, errors));
 
     public static RunReport Report(RunOutcome outcome, AgentTelemetry? agent, bool recordSaved = true, params string[] errors) =>
-        new(outcome, Record(outcome, errors) with { Telemetry = agent }, recordSaved ? "/tmp/cade-sample/record.json" : null, null, null, null);
+        new(
+            Outcome: outcome,
+            Record: Record(outcome, errors) with { Telemetry = agent },
+            Save: recordSaved ? new SaveResult.Saved("/tmp/cade-sample/record.json") : new SaveResult.NotSaved(errors[^1]),
+            Workspace: null,
+            Commit: null,
+            ArchiveResult: null);
 
     public static TaskSpec Task() => TaskSpec.Parse(
         TaskId.Parse("t1"), "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "sample");
@@ -101,18 +110,36 @@ internal static class SampleRun
     public static Run NewRun() => Run.Start(
         RunKind.Implement, Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
 
-    public static RunRequest Request(RunKind kind = RunKind.Implement) =>
-        new(kind, Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"));
+    public static RunRequest Request(RunKind kind = RunKind.Implement)
+    {
+        var (repository, main) = (RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"));
+        var commit = CommitId.Parse(BaseCommit);
+        return kind switch
+        {
+            RunKind.Implement => new ImplementRequest(Task(), repository, main),
+            RunKind.Fix => new FixRequest(
+                Task(),
+                repository,
+                main,
+                new FixInput(Source: Workspace(), Commit: commit, Failure: "the build failed", Handoff: null),
+                Round: 1),
+            RunKind.Review => new ReviewRequest(
+                Task(), repository, main, new ReviewInput(Commit: commit, Diff: "the diff", Handoff: null), Round: 1),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown run kind."),
+        };
+    }
 
     public static PreparedRun Prepared(string image = TestImages.Sandbox) => new(
         new SecretSet([]),
         "Sample prompt.",
         Provenance().HarnessVersion,
-        new HarnessLocation("/tmp/cade-sample-harness"),
+        HarnessLocation.Parse("/tmp/cade-sample-harness"),
         new SandboxImage(ImageReference.Parse(image), "sha256:abc"),
         new CommitAuthor("Owner", "owner@example.invalid"),
         Verification(),
         []);
+
+    public static AgentProfile Profile() => new("claude-sonnet-5-5", 30, 2m, TimeSpan.FromSeconds(60), false);
 
     public static VerificationRules Verification() => new(
         "widgets",

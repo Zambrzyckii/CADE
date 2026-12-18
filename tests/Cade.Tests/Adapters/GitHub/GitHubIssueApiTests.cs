@@ -1,11 +1,12 @@
 using System.Collections.Specialized;
 using System.Web;
 using Cade.Adapters.GitHub;
+using Cade.Application.Outbox;
+using Cade.Domain.Errors;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 using Microsoft.Extensions.Options;
-using Octokit;
 
 namespace Cade.Tests.Adapters.GitHub;
 
@@ -36,7 +37,7 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
     {
         _server.Answer("GET", "/user", 200, """{"id":42,"login":"owner"}""");
 
-        var user = await _host.TokenUserAsync(Secrets, TestContext.Current.CancellationToken);
+        var user = await _host.IdentityAsync(Secrets, TestContext.Current.CancellationToken);
 
         Assert.Equal(Owner, user);
         var request = Assert.Single(_server.Requests);
@@ -91,7 +92,7 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
     [Fact]
     public async Task Missing_issue_reads_as_null()
     {
-        var issue = await _host.FindIssueAsync(Repository, 5, Secrets, TestContext.Current.CancellationToken);
+        var issue = await _host.FindIssueAsync(Repository, new IssueNumber(5), Secrets, TestContext.Current.CancellationToken);
 
         Assert.Null(issue);
         Assert.Equal("/repos/test/sample/issues/5", Assert.Single(_server.Requests).Path);
@@ -102,7 +103,7 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
     {
         _server.Answer("GET", "/repos/test/sample/issues/5", 410, """{"message":"This issue was deleted"}""");
 
-        var issue = await _host.FindIssueAsync(Repository, 5, Secrets, TestContext.Current.CancellationToken);
+        var issue = await _host.FindIssueAsync(Repository, new IssueNumber(5), Secrets, TestContext.Current.CancellationToken);
 
         Assert.Null(issue);
         Assert.Equal("/repos/test/sample/issues/5", Assert.Single(_server.Requests).Path);
@@ -117,7 +118,7 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
             200,
             """{"number":5,"title":"Done","body":"Text","state":"closed","user":{"id":42,"login":"owner"},"labels":[]}""");
 
-        var issue = await _host.FindIssueAsync(Repository, 5, Secrets, TestContext.Current.CancellationToken);
+        var issue = await _host.FindIssueAsync(Repository, new IssueNumber(5), Secrets, TestContext.Current.CancellationToken);
 
         Assert.NotNull(issue);
         Assert.Equal(5, issue.Number);
@@ -141,7 +142,8 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
             """);
         var since = new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero);
 
-        var comments = await _host.ListCommentsAsync(Repository, 5, since, Secrets, TestContext.Current.CancellationToken);
+        var comments = await _host.ListCommentsAsync(
+            Repository, new IssueNumber(5), since, Secrets, TestContext.Current.CancellationToken);
 
         Assert.Equal("2026-12-12T10:00:00Z", QueryOf(Assert.Single(_server.Requests))["since"]);
         Assert.Equal([11L, 12L], comments.Select(comment => comment.Id));
@@ -167,8 +169,8 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
             """);
         var ct = TestContext.Current.CancellationToken;
 
-        var found = await _host.FindCommentAsync(Repository, 5, "<!-- cade key=a -->", Secrets, ct);
-        var missing = await _host.FindCommentAsync(Repository, 5, "<!-- cade key=b -->", Secrets, ct);
+        var found = await _host.FindCommentAsync(Repository, new IssueNumber(5), "<!-- cade key=a -->", Secrets, ct);
+        var missing = await _host.FindCommentAsync(Repository, new IssueNumber(5), "<!-- cade key=b -->", Secrets, ct);
 
         Assert.Equal(12L, found);
         Assert.Null(missing);
@@ -191,8 +193,8 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
             """);
         var ct = TestContext.Current.CancellationToken;
 
-        var own = await _host.FindCommentAsync(Repository, 5, "<!-- cade key=a -->", Secrets, ct);
-        var strangers = await _host.FindCommentAsync(Repository, 5, "<!-- cade key=b -->", Secrets, ct);
+        var own = await _host.FindCommentAsync(Repository, new IssueNumber(5), "<!-- cade key=a -->", Secrets, ct);
+        var strangers = await _host.FindCommentAsync(Repository, new IssueNumber(5), "<!-- cade key=b -->", Secrets, ct);
 
         Assert.Equal(12L, own);
         Assert.Null(strangers);
@@ -208,7 +210,8 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
             201,
             """{"id":77,"body":"Hello there","created_at":"2026-12-12T10:30:00Z","user":{"id":42,"login":"owner"}}""");
 
-        var id = await _host.CreateCommentAsync(Repository, 5, "Hello there", Secrets, TestContext.Current.CancellationToken);
+        var id = await _host.CreateCommentAsync(
+            Repository, new IssueNumber(5), "Hello there", Secrets, TestContext.Current.CancellationToken);
 
         Assert.Equal(77L, id);
         Assert.Contains("Hello there", Assert.Single(_server.Requests).Body);
@@ -220,7 +223,11 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
         _server.Answer("POST", "/repos/test/sample/issues/5/labels", 200, """[{"name":"agent:routine"},{"name":"agent:awaiting-owner"}]""");
 
         await _host.AddLabelsAsync(
-            Repository, 5, ["agent:routine", "agent:awaiting-owner"], Secrets, TestContext.Current.CancellationToken);
+            Repository,
+            new IssueNumber(5),
+            [WritableLabel.Routine, WritableLabel.AwaitingOwner],
+            Secrets,
+            TestContext.Current.CancellationToken);
 
         var request = Assert.Single(_server.Requests);
         Assert.Equal("POST", request.Method);
@@ -233,7 +240,8 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
     {
         _server.Answer("DELETE", "/repos/test/sample/issues/5/labels/agent:awaiting-owner", 404, """{"message":"Label does not exist"}""");
 
-        await _host.RemoveLabelAsync(Repository, 5, "agent:awaiting-owner", Secrets, TestContext.Current.CancellationToken);
+        await _host.RemoveLabelsAsync(
+            Repository, new IssueNumber(5), [WritableLabel.AwaitingOwner], Secrets, TestContext.Current.CancellationToken);
 
         var request = Assert.Single(_server.Requests);
         Assert.Equal("DELETE", request.Method);
@@ -249,10 +257,10 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
             200,
             """[{"number":9,"state":"open","html_url":"https://example.invalid/pull/9"}]""");
 
-        var number = await _host.FindOpenPullRequestNumberAsync(
-            Repository, AgentBranch.Parse("agent/t1"), Secrets, TestContext.Current.CancellationToken);
+        var found = await _host.FindOpenPullRequestAsync(
+            Repository, AgentBranch.Parse("agent/t1"), baseBranch: null, Secrets, TestContext.Current.CancellationToken);
 
-        Assert.Equal(9, number);
+        Assert.Equal(9, found?.Ref.Number);
         var query = QueryOf(Assert.Single(_server.Requests));
         Assert.Equal("test:agent/t1", query["head"]);
         Assert.Equal("open", query["state"]);
@@ -264,7 +272,7 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
     {
         _server.Answer("GET", "/repos/test/sample/issues", 500, """{"message":"Server Error"}""");
 
-        await Assert.ThrowsAnyAsync<ApiException>(
+        await Assert.ThrowsAsync<TransientException>(
             () => _host.ListOpenIssuesAsync(Repository, "agent", Owner, Secrets, TestContext.Current.CancellationToken));
     }
 
@@ -281,7 +289,8 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
              "labels":[{"name":"agent:routine"},{"name":"agent:awaiting-owner"}]}
             """);
 
-        var state = await _host.PullRequestSnapshotAsync(Repository, 9, Secrets, TestContext.Current.CancellationToken);
+        var state = await _host.PullRequestSnapshotAsync(
+            Repository, new PullRequestNumber(9), Secrets, TestContext.Current.CancellationToken);
 
         Assert.Equal(PullRequestState.Open, state.State);
         Assert.Equal(["agent:routine", "agent:awaiting-owner"], state.Labels);
@@ -296,7 +305,8 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
             200,
             """{"number":9,"state":"open","merged":false,"head":{"sha":"0123456789abcdef0123456789abcdef01234567"}}""");
 
-        var state = await _host.PullRequestSnapshotAsync(Repository, 9, Secrets, TestContext.Current.CancellationToken);
+        var state = await _host.PullRequestSnapshotAsync(
+            Repository, new PullRequestNumber(9), Secrets, TestContext.Current.CancellationToken);
 
         Assert.Empty(state.Labels);
     }

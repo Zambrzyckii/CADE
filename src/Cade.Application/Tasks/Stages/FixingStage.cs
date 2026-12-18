@@ -14,30 +14,40 @@ public sealed class FixingStage(RunService runs, IHandoffStore handoffs, IWorksp
 
     public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
-        var head = attempt.LatestRun ?? throw new InvalidOperationException("The attempt has no run to fix.");
+        var head = attempt.RequiredLatestRun;
         var workspace = head.Workspace ?? throw new InvalidOperationException("The head run left no workspace to continue from.");
         var commit = head.Commit ?? throw new InvalidOperationException("The head run made no commit to continue from.");
-        var brief = attempt.FixBrief ?? throw new InvalidOperationException("The fixing stage needs a fix brief.");
+        var brief = attempt.RequiredFixBrief;
         var task = attempt.Task;
 
         var round = ++attempt.FixRounds;
-        var request = new RunRequest(RunKind.Fix, task.Spec, task.Repository, task.BaseBranch)
-        {
-            Fix = new FixInput(workspace, commit, brief, handoffs.Read(head.Record.Identity.Run)),
-            Sequence = attempt.Continues is null ? round : round + 1,
-        };
+        var request = new FixRequest(
+            task.Spec,
+            task.Repository,
+            task.BaseBranch,
+            new FixInput(Source: workspace, Commit: commit, Failure: brief, Handoff: handoffs.Read(head.Record.Identity.Run)),
+            Round: attempt.NextSequence(RunKind.Fix, round));
 
-        RunReport report;
+        RunServiceResult ran;
         try
         {
-            report = await runs.RunAsync(request, ct);
+            ran = await runs.RunAsync(request, ct);
         }
         catch (InvalidInputException error)
         {
-            return StageResult.To(TaskState.NeedsHuman, $"orchestrator error before fix round {round}: {error.Message}");
+            return new StageResult.Transition(
+                TaskState.NeedsHuman, $"orchestrator error before fix round {round}: {error.Message}");
         }
 
-        if (FollowUpTransitions.FailureOf(report, $"fix round {round}") is { } failure)
+        if (ran is not RunServiceResult.Finished { Report: var report })
+        {
+            return ran is RunServiceResult.OversizedPrompt oversized
+                ? new StageResult.Transition(
+                    TaskState.NeedsHuman, $"orchestrator error before fix round {round}: {oversized.Problem}")
+                : throw new InvalidOperationException($"Unknown run service result {ran.GetType().Name}.");
+        }
+
+        if (FollowUpTransitions.TryFail(report, $"fix round {round}", out var failure))
         {
             if (report is { Outcome: RunOutcome.Committed, Workspace: { } fixWorkspace })
             {
@@ -50,7 +60,7 @@ public sealed class FixingStage(RunService runs, IHandoffStore handoffs, IWorksp
         attempt.Fixes.Add(report);
         attempt.FixBrief = null;
         ReleaseQuietly(workspace);
-        return StageResult.To(TaskState.Verifying);
+        return new StageResult.Transition(TaskState.Verifying);
     }
 
     private void ReleaseQuietly(Workspace workspace)

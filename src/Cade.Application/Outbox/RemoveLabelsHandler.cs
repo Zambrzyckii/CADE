@@ -10,13 +10,8 @@ public sealed class RemoveLabelsHandler(IRepositoryHost host, IssueTargetResolve
     public async Task<OutboxResult> ExecuteAsync(OutboxAction action, SecretSet secrets, CancellationToken ct)
     {
         var payload = (RemoveLabelsPayload)action.Payload;
-        WritableLabels.Require(payload.Labels);
         var number = await targets.NumberOfAsync(payload.Repository, payload.Target, secrets, ct);
-        foreach (var label in payload.Labels)
-        {
-            await host.RemoveLabelAsync(payload.Repository, number, label, secrets, ct);
-        }
-
-        return OutboxResult.None;
+        await host.RemoveLabelsAsync(payload.Repository, number, payload.Labels, secrets, ct);
+        return new OutboxResult.Done();
     }
 }

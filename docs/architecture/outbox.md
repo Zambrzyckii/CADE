@@ -26,18 +26,19 @@ see [Task pipeline](task-pipeline.md#delivery-actions). `OutboxDispatcherService
 | `RemoveLabels` | `remove_labels` | removes labels from an issue or a pull request |
 | `PostComment` | `post_comment` | posts a comment on an issue or a pull request |
 
-`OutboxActionTypes.KeyName` gives the key name, which is the spelling in an idempotency key. The database spelling
-in `OutboxActionTypeNames` is the same text, and a test fails when the two differ.
+`OutboxActionTypes.KeyName` gives the key name, which is the spelling in an idempotency key. It returns the name of
+`OutboxActionTypeNames` in `src/Cade.Application/Outbox/`, the table that also spells the type in the database.
 
 ### Payloads
 
-Each type has a payload record in the same folder. A stage creates a `NewOutboxAction` with the type, the payload and an
-optional purpose. The payload is an `object` there, and the type says how to read it.
+Each type has a payload record in the same folder, and `open_pull_request` has two. A stage creates a `NewOutboxAction` with the type, the payload and an
+optional `OutboxPurpose`. The payload is an `object` there, and the type says how to read it.
 
 | Record | Fields |
 |---|---|
-| `PushBranchPayload` | `Repository`, `Workspace` (a `WorkspaceLocation`), `Branch`, `BaseCommit`, `Commit`, `FastForwardOnly` |
-| `OpenPullRequestPayload` | `Draft`, a `PullRequestDraft` with repository, head, base, title and body, `UpdateOnly` and `Number` |
+| `PushBranchPayload` | `Repository`, `Workspace` (a `WorkspaceLocation`), `Branch`, `BaseCommit`, `Commit`, `Mode` (a `PushMode`) |
+| `OpenPullRequestPayload` | `Draft`, a `PullRequestDraft` with repository, head, base, title and body |
+| `UpdatePullRequestPayload` | `Draft` and `Number`, the number of the pull request that a continuation works on |
 | `AddLabelsPayload` | `Repository`, `Target`, `Labels` |
 | `RemoveLabelsPayload` | `Repository`, `Target`, `Labels` |
 | `PostCommentPayload` | `Repository`, `Target`, `Body` without the marker |
@@ -45,14 +46,17 @@ optional purpose. The payload is an `object` there, and the type says how to rea
 `IssueTarget` names where a label or a comment goes. `IssueTarget.Issue(number)` names an issue and
 `IssueTarget.PullRequestFor(head)` names the open pull request of an agent branch, which the handler finds by its head.
 
-`FastForwardOnly` is false by default. It is the flag for a push that must not replace commits on the remote branch.
-`OutboxPayloadCodec` reads a push payload that has no `fastForwardOnly` field as false, so a row written before
-`0003_intake.sql` keeps its meaning. `DeliveryActions.For` sets it on the push of a continuation.
+`PushMode` is `Force` or `FastForward`. `FastForward` is the mode of a push that must not replace commits on the remote branch.
+The stored payload keeps the key `fastForwardOnly`, which is true exactly for `FastForward`.
+`OutboxPayloadCodec` reads a push payload that has no `fastForwardOnly` field as `Force`, so a row written before
+`0003_intake.sql` keeps its meaning. `DeliveryActions.For` gives `FastForward` to the push of a continuation and `Force` to every other push.
 
-`UpdateOnly` is false by default. It is the flag for an `open_pull_request` action that must not create a pull request,
-and `DeliveryActions.For` sets it exactly when it sets `FastForwardOnly` on the push. `Number` is the number of the pull
-request that the continuation works on and is null when `UpdateOnly` is false. `OutboxPayloadCodec` reads a pull request
-payload that has no `updateOnly` or `number` field as false and null, so a stored row keeps its meaning.
+`UpdatePullRequestPayload` is the payload of an `open_pull_request` action that must not create a pull request,
+and `DeliveryActions.For` writes it exactly when it gives the push `FastForward`. Both pull request payloads are stored with the
+keys `updateOnly` and `number`. `OpenPullRequestPayload` writes false and null, and `UpdatePullRequestPayload` writes true and its
+number. `OutboxPayloadCodec` reads a pull request payload that has no `updateOnly` field, or has it false, as `OpenPullRequestPayload`,
+so a stored row keeps its meaning. It reads `updateOnly` true with a number as `UpdatePullRequestPayload`, and `updateOnly` true
+without a number throws `StoredDataException`.
 
 The push payload holds the workspace location and the two commits, not a path to a working tree. The commit is fixed
 when the action is written, so a repeated push sends the same commit, and nothing in the payload changes if the files
@@ -61,40 +65,51 @@ on disk do.
 `OutboxPayloadCodec` in `src/Cade.Adapters.Postgres/Outbox/` turns a payload into the JSON of the `payload` column and back.
 It writes each payload through a private record of strings and numbers in camelCase, so the JSON holds the text of the
 value objects. It reads the JSON back through `Parse` of each value object, so a payload edited by hand in the database
-cannot bypass their rules, and a branch that does not start with `agent/` throws `InvalidInputException`. `Serialize`
-throws `InvalidOperationException` that names the type for any object that is not one of the five payload records, and
-`Deserialize` throws it for a `null` document or a document with a missing field.
+cannot bypass their rules. `Deserialize` takes the idempotency key of the row and throws `StoredDataException` with the
+table `outbox_actions`, that key and the reason for a branch that does not start with `agent/`, a `null` document, a
+document with a missing field or any other value it cannot read. `Serialize` throws `InvalidOperationException` that
+names the type for any object that is not one of the six payload records.
 
 ### Labels CADE writes
 
 `AgentLabels` in `src/Cade.Application/Intake/AgentLabels.cs` names five labels. `AgentLabels.Writable` lists four of
 them, `agent:needs-spec`, `agent:routine`, `agent:needs-decision` and `agent:awaiting-owner`. The fifth, `agent`, is the
-label with which the owner starts work, and CADE never adds or removes it. `OutboxPayloadCodec` enforces this on read.
-Every label of an `add_labels` or `remove_labels` payload must be in `Writable`, else it throws `InvalidInputException`
-with `Outbox payload label '<label>' is not one CADE writes.` So a row edited by hand to carry `agent` is failed at the
-claim like any unreadable payload, and the label stays the owner's alone.
+label with which the owner starts work, and CADE never adds or removes it.
+
+An `add_labels` or `remove_labels` payload holds `WritableLabel` values (`src/Cade.Application/Outbox/WritableLabel.cs`).
+`WritableLabel.Parse` accepts exactly the labels of `Writable` and throws `InvalidInputException`
+`Label '<label>' is invalid, it is not one CADE writes.` for any other. The code that writes labels uses the four
+instances `NeedsSpec`, `Routine`, `NeedsDecision` and `AwaitingOwner`, so no code builds a payload with `agent`.
+`OutboxPayloadCodec` writes the `Value` of each label, so the stored JSON is a list of label names, and parses each
+stored name with `WritableLabel.Parse`. A stored label outside `Writable` throws `StoredDataException` with
+`The outbox_actions row <key> cannot be read, its payload is invalid: Label '<label>' is invalid, it is not one CADE writes.`
+So a row edited by hand to carry `agent` is failed at the claim like any unreadable payload, and the label stays the
+owner's alone.
 
 ### Actions of an issue
 
 An outbox action belongs to exactly one owner, a task or an `issues` row, so CADE can write to an issue before a task
-exists. `OutboxAction` has `long? TaskId`, `int? Attempt` and `long? IssueId`. The table enforces the one owner, see
+exists. `OutboxAction` has `TaskKey? TaskKey`, `int? Attempt` and `IssueKey? IssueKey`. The table enforces the one owner, see
 [Database](database.md#outbox_actions).
 
 | Method of `IOutboxStore` | What it writes |
 |---|---|
-| `EnqueueForIssueAsync(issueId, actions, ct)` | locks the `issues` row with `select ... for update`, then inserts each action with the next `seq` after the highest of that issue. The key is `OutboxKeys.ForIssue(issueId, type, purpose)`, and `on conflict (idempotency_key) do nothing` makes a repeated write a no-op |
-| `EnqueueForTaskAsync(taskId, attempt, expected, actions, ct)` | the same for a task, outside a lease. It locks the `tasks` row, inserts nothing unless the task is in `expected` at `attempt`, and uses `OutboxKeys.For` |
+| `EnqueueForIssueAsync(issue, actions, ct)` | locks the `issues` row of the `IssueKey` `issue` with `select ... for update`, then inserts each action with the next `seq` after the highest of that issue. The key is `OutboxKeys.ForIssue(issue, type, purpose)`, and `on conflict (idempotency_key) do nothing` makes a repeated write a no-op |
+| `EnqueueForTaskAsync(task, attempt, expected, actions, ct)` | the same for a task, outside a lease. It locks the `tasks` row of the `TaskKey` `task`, inserts nothing unless the task is in `expected` at `attempt`, and uses `OutboxKeys.For` |
 
 The issue poller calls `EnqueueForIssueAsync` for the comments and labels that belong to an issue without a task, see
 [Intake](intake.md). It calls `EnqueueForTaskAsync` for the failure report and the label repair of an issue task, see
 [Intake](intake.md#failure-reports), and the merge observer calls it for the label repair of a pull request, see
-[Worker](worker.md#merge-observer). Both return how many rows they inserted. The second returns 0 when the task has moved on. The lock serializes writers,
+[Worker](worker.md#merge-observer). The first returns how many rows it inserted. The second returns an `OutboxWriteResult`,
+`Written` with how many rows it inserted, or `TaskMovedOn` with the current state when the task has moved on, which both
+callers log at Debug as `OutboxWriteSkipped`. A `TaskKey` with no row is a bug of the caller and throws
+`InvalidOperationException`. The lock serializes writers,
 so two writers for one task never take the same `seq`. A write outside a lease has no lease to order it, so the
-row lock does that work. Each action needs a purpose, and a missing or invalid one throws `ArgumentException` before any
+row lock does that work. Each action is a `PurposedOutboxAction`, so its purpose cannot be missing, and `OutboxPurpose.For` throws `ArgumentException` for an invalid one before any
 row is written.
 
-`OutboxKeys.ForIssue` builds `issue/<issue id>/<key name>/<purpose>`, for example `issue/7/post_comment/no-project`. The
-purpose is required and follows the rule of `TaskId`.
+`OutboxKeys.ForIssue` builds `issue/<issue key>/<key name>/<purpose>` from an `IssueKey`, for example `issue/7/post_comment/no-project`. The
+purpose is required and follows the rule of `Slug`.
 
 The claim treats an issue like a task. Its `not exists` clause is `(b.task_id = a.task_id or b.issue_id = a.issue_id)`, so
 the actions of one issue run in `seq` order. `PostgresOutboxClaim.CompleteAsync` changes a task only when the action has
@@ -102,9 +117,12 @@ one. A failed action of an issue is marked `failed` and nothing else changes. It
 
 ### Idempotency keys
 
-`OutboxKeys.For(taskId, attempt, type, purpose)` builds `task/<task key>/attempt/<attempt>/<key name>`, and adds
-`/<purpose>` when a purpose is given. The purpose follows the rule of `TaskId`, lowercase words joined by `-`, and
-anything else throws `ArgumentException`. The task key is the number of the task row and not the slug.
+`OutboxKeys.For(task, attempt, type, purpose)` builds `task/<task key>/attempt/<attempt>/<key name>` from a `TaskKey`, and adds
+`/<purpose>` when a purpose is given. The purpose is an `OutboxPurpose`, and only `OutboxPurpose.For(kind, parts)` builds
+one. It joins the kind and the parts with `-`, writes numbers in the invariant culture and throws `ArgumentException`
+when the text does not follow the rule of `Slug`, lowercase words joined by `-`. Every purpose builder, such as
+`FailureComment.PurposeFor`, and every fixed purpose, such as `gate`, goes through it. The task key is the number of
+the task row and not the slug.
 
 | Type | Example key |
 |---|---|
@@ -132,10 +150,15 @@ in `src/Cade.Adapters.Postgres/Outbox/` implement them.
 1. `IOutboxStore.ClaimNextAsync` begins a transaction and locks one action row with the statement below.
 2. The dispatcher finds the handler of the action type in the handlers that `AddCadeApplication` registered. Without
    one, it fails the action at once with `no handler for <key name>` and no retry.
-3. It loads the secrets and runs the handler while the claim, with its transaction and its row lock, stays open.
-4. When the handler throws `OutboxRefusedException`, the dispatcher redacts the message with `SecretSet.Redact`, logs a
-   warning and fails the action at once with no retry. When it throws anything else, it redacts the message, logs the
-   redacted text and fails the action with the backoff of `OutboxRetryPolicy`.
+3. It loads the secrets with `ISecretStore.TryRead`. When they cannot be loaded, it redacts the failure message with
+   `SecretSet.Empty.Redact`, which replaces the tokens of a known format, logs it like a failed attempt and fails the
+   action with it and the backoff of `OutboxRetryPolicy`, and the handler does not run. Otherwise it runs the handler
+   while the claim, with its transaction and its row lock, stays open.
+4. When the handler throws, the dispatcher redacts the message with `SecretSet.Redact` and decides by the category of the
+   [error model](conventions.md#the-error-model). A `StateChangedException`, an `UnavailableException` or a
+   `StoredDataException`, `OutboxRefusedException` included, is logged as a refusal and fails the action at once with no
+   retry. A `TransientException` and any exception that is no `EnvironmentException` are logged with the redacted text
+   and fail the action with the backoff of `OutboxRetryPolicy`.
 5. When it succeeds, `IOutboxClaim.CompleteAsync` records the result and commits. When that made the task delivered, the
    dispatcher calls `IWorkspaceStore.DeleteGitDirectory` for the workspace of each push of the attempt. A failed release is logged
    and never thrown, because the action is already committed.
@@ -181,7 +204,7 @@ sequenceDiagram
 |---|---|
 | any | `status` is `done`, `attempts` grows by one, `last_error` is cleared and `result` holds `{}`, for a pull request `{"pullRequest":{"number":<n>,"url":"<url>"}}`, and for a comment `{"commentId":<id>}` |
 | `PushBranch` | `tasks.pushed_sha` is the commit of the payload |
-| `OpenPullRequest` | `tasks.pull_request_number`, `tasks.pull_request_url` and `tasks.merge_state` `open`, except for a payload with `UpdateOnly`, which writes none of the three. A handler result without a pull request throws `InvalidOperationException` and rolls the claim back |
+| `OpenPullRequest` | `tasks.pull_request_number`, `tasks.pull_request_url` and `tasks.merge_state` `open` for an `OpenPullRequestPayload`. An `UpdatePullRequestPayload` writes none of the three. A handler result without a pull request throws `InvalidOperationException` for either payload and rolls the claim back |
 | last pending action of a `delivering` task | `tasks.status` becomes `delivered`, `tasks.state_since` is set to `now()`, and `CompleteAsync` returns the push payloads of the attempt that are `done` so the dispatcher can release their git directories |
 
 An action of an issue records only its own `done` status and result. The task rows above are touched only when the
@@ -200,21 +223,21 @@ a crash at any point. `AddCadeApplication` registers one handler for each of the
 
 | Handler | What it does | Why a second run is safe |
 |---|---|---|
-| `PushBranchHandler` | calls `IWorkspaceGit.PushBranchAsync` with a `Workspace` built from the payload, the commit of the payload and `IRepositoryHost.PushTarget`. Returns `OutboxResult.None` | the push is a force push of one fixed commit, so pushing it again leaves the branch where it was. With `FastForwardOnly` it never replaces a remote commit, and a `PushRejectedException` of such a push becomes an `OutboxRefusedException` with the same message, because a retry cannot succeed while the remote holds a commit CADE does not have. A force push that is rejected keeps its `PushRejectedException` and is retried. A workspace outside the data root throws `UntrustedWorkspaceException` before anything is pushed |
-| `OpenPullRequestHandler` | calls `PullRequestPublisher.PublishAsync` with the draft, `UpdateOnly` and `Number` of the payload and returns the `PullRequestRef` | the publisher finds the pull request again, see below. With `UpdateOnly` and no open pull request, the publisher throws an `OutboxRefusedException` and creates nothing, so the action fails at once without a retry |
-| `AddLabelsHandler` | calls `IRepositoryHost.AddLabelsAsync` with the labels of the payload and returns `OutboxResult.None` | adding a label that is already on the issue changes nothing |
-| `RemoveLabelsHandler` | calls `IRepositoryHost.RemoveLabelAsync` once for each label of the payload and returns `OutboxResult.None` | removing a label that is not on the issue counts as removed |
-| `PostCommentHandler` | checks the body, then posts it with the hidden marker of the idempotency key and returns the comment id in `OutboxResult.CommentId` | the marker is searched first, see below |
+| `PushBranchHandler` | calls `IWorkspaceGit.PushBranchAsync` with a `Workspace` built from the payload, the commit and the `PushMode` of the payload and `IRepositoryHost.PushTarget`. Returns `OutboxResult.Done` | the push sends one fixed commit, so pushing it again leaves the branch where it was. With `PushMode.FastForward` it never replaces a remote commit, and a push that is not a fast-forward is refused before it is pushed. Every refusal, in either mode, is a `PushRejectedException`, which is a `StateChangedException`, so the action fails at once without a retry. The handler catches nothing. A workspace outside the data root throws `UntrustedWorkspaceException` before anything is pushed |
+| `OpenPullRequestHandler` | calls `PullRequestPublisher.OpenAsync` with the draft of an `OpenPullRequestPayload`, or `PullRequestPublisher.UpdateAsync` with the draft and the number of an `UpdatePullRequestPayload`, and returns the `PullRequestRef` in `OutboxResult.PullRequestOpened` | the publisher finds the pull request again, see below. When `UpdateAsync` finds no open pull request, it throws a `StateChangedException` and creates nothing, so the action fails at once without a retry |
+| `AddLabelsHandler` | calls `IRepositoryHost.AddLabelsAsync` with the labels of the payload and returns `OutboxResult.Done` | adding a label that is already on the issue changes nothing |
+| `RemoveLabelsHandler` | calls `IRepositoryHost.RemoveLabelsAsync` with the labels of the payload, which removes them one at a time in order, and returns `OutboxResult.Done` | removing a label that is not on the issue counts as removed |
+| `PostCommentHandler` | checks the body, then posts it with the hidden marker of the idempotency key and returns the comment id in `OutboxResult.CommentPosted` | the marker is searched first, see below |
 
 `IssueTargetResolver` in `src/Cade.Application/Outbox/IssueTargetResolver.cs` turns the `IssueTarget` of a label or
-comment payload into a number. An issue target is that number. A pull request target is the open pull request that
-`IRepositoryHost.FindOpenPullRequestNumberAsync` finds for the head branch. When there is none, it throws
-`InvalidOperationException` `No open pull request has the head <branch>.`, which the dispatcher retries, because the
-pull request may not be open yet.
+comment payload into a number. An issue target is that number. A pull request target is the number of the open pull
+request that `IRepositoryHost.FindOpenPullRequestAsync` finds for the head branch with no base branch. When there is none,
+it throws
+`StateChangedException` `No open pull request has the head <branch>.`, which the dispatcher fails at once without a retry,
+like the refusal of `PullRequestPublisher.UpdateAsync`.
 
-Both label handlers throw `OutboxRefusedException` `CADE never adds or removes the label '<label>'.` for a label
-outside `AgentLabels.Writable`, before they call GitHub. The payload codec refuses such a label on read, and the
-handlers hold the same rule for a payload that did not come through the codec.
+The label handlers check no label themselves. A payload holds only `WritableLabel` values, so a label outside
+`AgentLabels.Writable` never reaches them, whether the payload came through the codec or not.
 
 `PostCommentHandler` calls `CommentChecks.Check` (`src/Cade.Application/Outbox/CommentChecks.cs`) for the first three checks, in this order. `RunningStage` calls the same method on the question comment before a task waits for an answer, see [Task pipeline](task-pipeline.md#questions).
 
@@ -248,7 +271,8 @@ final line does not fit the result is empty.
 `PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequestPublisher.cs` is the one policy for a pull request.
 
 1. It asks `IRepositoryHost.FindOpenPullRequestAsync` for an open pull request with the head and the base of the draft.
-2. When there is none, it creates one with `CreatePullRequestAsync` and returns its `PullRequestRef`, the number and the URL.
+2. When there is none, `OpenAsync` creates one with `CreatePullRequestAsync` and returns its `PullRequestRef`, the number and the URL.
+   `UpdateAsync` throws `StateChangedException` instead and creates nothing.
 3. When there is one and its body differs from the body of the draft, it calls `UpdatePullRequestBodyAsync`.
    An equal body is left alone.
 
@@ -257,7 +281,8 @@ request. The repeated action finds it by head and base and does not create a sec
 
 ### Retries and failure
 
-A handler failure is retried with a backoff. `OutboxRetryPolicy.RetryAfter(attemptsBefore, maxAttempts)` returns
+A `TransientException` and any handler failure that is no `EnvironmentException` are retried with a backoff.
+`OutboxRetryPolicy.RetryAfter(attemptsBefore, maxAttempts)` returns
 `10 s * 2^attemptsBefore` while `attemptsBefore + 1 < maxAttempts`, and `null` after that. A new action has
 `max_attempts` 5.
 
@@ -279,23 +304,25 @@ changed. A `failed` action of an issue ends nothing else.
 | The worker stops while a handler runs | the token is cancelled, the claim is disposed and rolls back, and the dispatcher rethrows. The action stays `pending` with no attempt counted. An `OperationCanceledException` that does not come from the token, for example a timeout of the HTTP client, is an ordinary failure |
 | The worker dies while a handler runs | the connection closes and Postgres releases the row lock. The action is claimed again and the handler runs again |
 | There is no handler for the type | the action is `failed` at once with `no handler for <key name>` |
-| A handler throws `OutboxRefusedException` | the action is `failed` at once with the message and no retry, and the dispatcher logs a warning. `attempts` is one more than before. The rules for a task and an issue are the same as for the fifth failure |
+| A handler throws a `StateChangedException`, an `UnavailableException` or a `StoredDataException`, such as `OutboxRefusedException` or `PushRejectedException` | the action is `failed` at once with the message and no retry, and the dispatcher logs a warning. `attempts` is one more than before. The rules for a task and an issue are the same as for the fifth failure |
 | The payload cannot be read | `ClaimNextAsync` does not return the action. In the transaction that read it, it marks the action `failed` with `could not read the payload: <message>`, skips the pending actions of the task and attempt, moves a `delivering` task to `needs_human`, commits and goes on to the next eligible action. Otherwise a hand-edited row would roll back on every poll and block its task with no signal |
 | A handler message contains a token | `SecretSet.Redact` replaces it with `***` before the message reaches `last_error`, the task reason or the log. The log gets the redacted text and never the exception object |
-| The secrets file cannot be loaded | the load runs inside the same handling, so the action fails and retries, with nothing to redact |
+| The secrets file cannot be loaded | `ISecretStore.TryRead` reports it before the handler runs. `SecretSet.Empty.Redact` replaces every token of a known format in the message of the failure with `***` before the message reaches `last_error`, the task reason or the log, and the action fails with it and retries with the backoff of `OutboxRetryPolicy`, as for a handler failure that is no `EnvironmentException`. The fifth failure fails the action for good |
 | The release of a git directory fails after the commit | the dispatcher logs it and returns `true`. The git directory stays on disk |
 
 ## Tests
 
 | Class | What it covers |
 |---|---|
-| `OutboxKeysTests` | the key with and without a purpose, the refusal of an invalid purpose, the key of an issue and its required purpose, and the marker text |
-| `OutboxPayloadCodecTests` | the round trip of a push, a pull request, a comment and a remove labels payload, a fast forward push, a push without the flag read as false, an update-only pull request payload, a pull request payload without `updateOnly` read as a create, a tampered branch, a missing field, a `null` document, an unknown payload type and the refusal of the label `agent` |
-| `OutboxIssueActionsTests` | against `cade-postgres`. Issue actions are written once per key and run in `seq` order, an action without a purpose throws and writes nothing, task actions outside a lease need the expected state and follow the highest `seq`, concurrent writers never share a `seq`, an issue action completes without touching a task, and a failed issue action skips nothing else |
-| `NamesTests` | the round trip and the spelling of the outbox type names |
-| `OutboxDispatcherTests` | against `cade-postgres` with the Postgres trait. A pending action runs once and is marked done, a later action waits for the earlier one, the last action delivers the task and records the pull request and the pushed sha, an update-only completion that leaves a closed `merge_state` closed, a plain completion after a close that sets it back to `open`, an action of an older attempt that changes no column of the task, the git directory is released, a failure backs off, the fifth failure fails the task and skips the rest, a missing handler and an unreadable payload fail at once, an error text and the log never hold a token, a crash after the GitHub call does not repeat the side effect, two dispatchers never run the same action, a cancelled dispatch counts no attempt, a refused action fails without a retry, a comment id is stored in the result, and the workspaces in use are those of `delivering` and `needs_human` tasks |
+| `OutboxKeysTests` | the key with and without a purpose, the refusal of a purpose that breaks the grammar by `OutboxPurpose.For`, the key of an issue, the unchanged key of every purpose builder and fixed purpose, and the marker text |
+| `OutboxPayloadCodecTests` | the round trip of a push, a pull request, a comment and a remove labels payload, a fast forward push, a push without the flag read as `Force`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly` read as `OpenPullRequestPayload`, a tampered branch, a missing field, a `null` document, an unknown payload type and the refusal of the label `agent` |
+| `OutboxIssueActionsTests` | against `cade-postgres`. Issue actions are written once per key and run in `seq` order, task actions outside a lease need the expected state and follow the highest `seq`, concurrent writers never share a `seq`, an issue action completes without touching a task, and a failed issue action skips nothing else |
+| `PostgresOutboxStoreTests` | against `cade-postgres` with the Postgres trait. A task write for a task that moved on returns `TaskMovedOn` with the current state and writes nothing |
+| `EnumNamesTests` | the round trip and the spelling of the outbox type names |
+| `OutboxDispatcherTests` | against `cade-postgres` with the Postgres trait. A pending action runs once and is marked done, a later action waits for the earlier one, the last action delivers the task and records the pull request and the pushed sha, an update-only completion that leaves a closed `merge_state` closed, a plain completion after a close that sets it back to `open`, an action of an older attempt that changes no column of the task, the git directory is released, a failure backs off, unreadable secrets back off without running the handler, the fifth failure fails the task and skips the rest, a missing handler and an unreadable payload fail at once, an error text and the log never hold a token, a crash after the GitHub call does not repeat the side effect, two dispatchers never run the same action, a cancelled dispatch counts no attempt, a refused action and a `StateChangedException` fail without a retry, a forced push that the remote rejects fails without a retry through the real handler, a `TransientException` backs off while the other three categories fail at once, a comment id is stored in the result, `Done`, `PullRequestOpened` and `CommentPosted` each complete the claim with their result document, and the workspaces in use are those of `delivering` and `needs_human` tasks |
 | `OutboxRetryPolicyTests` | the backoff of 10, 20, 40 and 80 seconds and no retry after the fifth failure |
-| `PushBranchHandlerTests` | the handler pushes the commit of the payload to a bare remote, refuses a workspace outside the data root without pushing, turns a refused fast-forward push into `OutboxRefusedException` and keeps the plain failure of a rejected force push |
-| `IssueActionHandlerTests` | the comment carries the key marker, a comment found by its marker is not posted again and returns the same id, a comment with the marker by another user does not count as posted, a body that holds a CADE marker is refused, a pull request target finds the open pull request, a missing pull request is retried, a token, an `sk-ant-` pattern and an oversized body hold the comment back, labels are added and removed, and the label `agent` is refused by both label handlers |
+| `PushBranchHandlerTests` | the handler pushes the commit of the payload to a bare remote, refuses a workspace outside the data root without pushing, lets the `PushRejectedException` of a push that is not a fast-forward through with the text of the ancestry check, and lets the `PushRejectedException` of a rejected force push through |
+| `IssueActionHandlerTests` | the comment carries the key marker, a comment found by its marker is not posted again and returns the same id, a comment with the marker by another user does not count as posted, a body that holds a CADE marker is refused, a pull request target finds the open pull request, a gone pull request target throws `StateChangedException`, a token, an `sk-ant-` pattern and an oversized body hold the comment back, and labels are added and removed |
+| `WritableLabelTests` | `WritableLabel.Parse` refuses the label `agent` with `InvalidInputException` and the rule in the message |
 | `CommentTextTests` | the fence is longer than any backtick run, short text gets three backticks, an inline code span is longer than any backtick run and is padded at a backtick, the fence lines stand alone, a cut keeps whole lines within the limit, and a cut is never longer than the limit for any limit up to 300 bytes |
-| `PullRequestPublisherTests` | the first publish creates the pull request, a second publish with another body updates the body instead of creating one, and the same body is not updated again |
+| `PullRequestPublisherTests` | the first publish creates the pull request, a second publish with another body updates the body instead of creating one, the same body is not updated again, and one finder of `GitHubRepositoryHost` serves the publisher with the base of the draft and `IssueTargetResolver` with no base |

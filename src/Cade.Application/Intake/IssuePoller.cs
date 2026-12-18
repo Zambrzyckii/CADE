@@ -1,4 +1,3 @@
-using System.Globalization;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
@@ -17,19 +16,21 @@ public sealed class IssuePoller(
     IRepositoryHost host,
     IHarness harness,
     ITaskQueue queue,
+    IIssueLedger issueLedger,
     IOutboxStore outbox,
     IRunEvidenceStore results,
     ISecretStore secrets,
     ILogger<IssuePoller> logger)
 {
-    private const string NoProjectPurpose = "no-project";
-    private const string ReadyPurpose = "ready";
-    private const string ClearNeedsSpecPurpose = "clear-needs-spec";
     private const string QuestionNotRecorded = "The question was not recorded.";
     private const string RetryWrongPlace = "/retry works on the issue of a task that needs you";
     private const string FixWrongPlace = "/fix works on CADE's pull request while it is open";
 
-    private HostUser? _owner;
+    internal static readonly OutboxPurpose NoProjectPurpose = OutboxPurpose.For("no-project");
+    internal static readonly OutboxPurpose ReadyPurpose = OutboxPurpose.For("ready");
+    internal static readonly OutboxPurpose ClearNeedsSpecPurpose = OutboxPurpose.For("clear-needs-spec");
+
+    private HostUser? _loggedOwner;
 
     // One pass over every configured repository, in configuration order. A repository that fails is logged with its
     // redacted message and the pass goes on, so the report sums the repositories that finished.
@@ -63,16 +64,17 @@ public sealed class IssuePoller(
         return total;
     }
 
+    // The host caches the identity per token. The log names it on the first pass and again only when it changes.
     private async Task<HostUser> OwnerAsync(SecretSet loaded, CancellationToken ct)
     {
-        if (_owner is not null)
+        var user = await host.IdentityAsync(loaded, ct);
+        if (user != _loggedOwner)
         {
-            return _owner;
+            Log.IntakeActsFor(logger, user.Login, user.Id);
+            _loggedOwner = user;
         }
 
-        var user = await host.TokenUserAsync(loaded, ct);
-        Log.IntakeActsFor(logger, user.Login, user.Id);
-        return _owner = user;
+        return user;
     }
 
     private async Task<IntakeReport> PollRepositoryAsync(
@@ -81,14 +83,14 @@ public sealed class IssuePoller(
         var repository = RepositoryId.Parse(configured.Repository);
         var baseBranch = BranchName.Parse(configured.BaseBranch);
         var listed = await host.ListOpenIssuesAsync(repository, AgentLabels.Start, owner, loaded, ct);
-        var tasks = await queue.IssueTasksAsync(repository, ct);
+        var tasks = await issueLedger.IssueTasksAsync(repository, ct);
         var numbersWithTask = tasks.Select(task => task.Issue).ToHashSet();
 
         int issues = 0, enqueued = 0, notReady = 0;
         foreach (var issue in listed.Where(issue => !issue.IsPullRequest && issue.Author.Id == owner.Id).OrderBy(issue => issue.Number))
         {
             issues++;
-            if (numbersWithTask.Contains(issue.Number))
+            if (numbersWithTask.Contains(new IssueNumber(issue.Number)))
             {
                 continue;
             }
@@ -117,7 +119,7 @@ public sealed class IssuePoller(
         var closedTasks = await CloseTasksOfClosedIssuesAsync(repository, tasks, listed, loaded, ct);
         await ReportFailuresAsync(repository, tasks, loaded, ct);
         await RepairLabelsAsync(repository, tasks, listed, loaded, ct);
-        await ApplyCommentsAsync(repository, tasks.Where(task => !closedTasks.Contains(task.TaskId)).ToList(), owner, loaded, ct);
+        await ApplyCommentsAsync(repository, tasks.Where(task => !closedTasks.Contains(task.Key)).ToList(), owner, loaded, ct);
         return new IntakeReport(issues, enqueued, notReady, closedTasks.Count);
     }
 
@@ -136,18 +138,19 @@ public sealed class IssuePoller(
                 {
                     var evidence = await ReadEvidenceAsync(repository, task, loaded, ct);
                     var purpose = FailureComment.PurposeFor(task.StateSince);
-                    var target = IssueTarget.Issue(task.Issue);
-                    await outbox.EnqueueForTaskAsync(
-                        task.TaskId,
-                        task.Attempt,
+                    var target = IssueTarget.Issue(task.Issue.Value);
+                    await WriteTaskActionsAsync(
+                        task,
                         TaskState.NeedsHuman,
                         [
-                            new NewOutboxAction(
+                            new PurposedOutboxAction(
                                 OutboxActionType.PostComment,
                                 new PostCommentPayload(repository, target, FailureComment.For(task.StateReason, evidence)),
                                 purpose),
-                            new NewOutboxAction(
-                                OutboxActionType.AddLabels, new AddLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]), purpose),
+                            new PurposedOutboxAction(
+                                OutboxActionType.AddLabels,
+                                new AddLabelsPayload(repository, target, [WritableLabel.AwaitingOwner]),
+                                purpose),
                         ],
                         ct);
                 },
@@ -161,12 +164,22 @@ public sealed class IssuePoller(
     {
         try
         {
-            return await results.ReadAttemptAsync(task.TaskId, task.Attempt, ct);
+            return await results.ReadAttemptAsync(task.Key, task.Attempt, ct);
         }
-        catch (InvalidInputException exception)
+        catch (StoredDataException exception)
         {
-            Log.IntakeIssueFailed(logger, task.Issue, repository, loaded.Redact(exception.Message));
+            Log.IntakeIssueFailed(logger, task.Issue.Value, repository, loaded.Redact(exception.Message));
             return new AttemptEvidence([], null, null, null);
+        }
+    }
+
+    private async Task WriteTaskActionsAsync(
+        IssueTask task, TaskState expected, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct)
+    {
+        var written = await outbox.EnqueueForTaskAsync(task.Key, task.Attempt, expected, actions, ct);
+        if (written is OutboxWriteResult.TaskMovedOn moved)
+        {
+            Log.OutboxWriteSkipped(logger, task.Id.Value, moved.Current);
         }
     }
 
@@ -178,7 +191,7 @@ public sealed class IssuePoller(
         var labelsOf = listed.ToDictionary(issue => issue.Number, issue => issue.Labels);
         foreach (var task in tasks.Where(task => task.State != TaskState.Closed && LabelRepair.Applies(task.State)))
         {
-            if (!labelsOf.TryGetValue(task.Issue, out var labels))
+            if (!labelsOf.TryGetValue(task.Issue.Value, out var labels))
             {
                 continue;
             }
@@ -187,38 +200,38 @@ public sealed class IssuePoller(
             if (actions.Count > 0)
             {
                 await GuardedAsync(
-                    repository, task, loaded, () => outbox.EnqueueForTaskAsync(task.TaskId, task.Attempt, task.State, actions, ct), ct);
+                    repository, task, loaded, () => WriteTaskActionsAsync(task, task.State, actions, ct), ct);
             }
         }
     }
 
-    private static List<NewOutboxAction> RepairsFor(RepositoryId repository, IssueTask task, IReadOnlyList<string> labels)
+    private static List<PurposedOutboxAction> RepairsFor(RepositoryId repository, IssueTask task, IReadOnlyList<string> labels)
     {
-        var actions = new List<NewOutboxAction>();
-        var target = IssueTarget.Issue(task.Issue);
+        var actions = new List<PurposedOutboxAction>();
+        var target = IssueTarget.Issue(task.Issue.Value);
         var carriesAwaiting = labels.Contains(AgentLabels.AwaitingOwner);
         var waits = task.State is TaskState.AwaitingAnswer or TaskState.AwaitingDecision
             || (task.State == TaskState.NeedsHuman && task.FailureReported);
         if (waits && !carriesAwaiting)
         {
-            actions.Add(new NewOutboxAction(
+            actions.Add(new PurposedOutboxAction(
                 OutboxActionType.AddLabels,
-                new AddLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]),
+                new AddLabelsPayload(repository, target, [WritableLabel.AwaitingOwner]),
                 LabelRepair.Purpose("restore", task.StateSince)));
         }
         else if (!waits && task.State != TaskState.NeedsHuman && carriesAwaiting)
         {
-            actions.Add(new NewOutboxAction(
+            actions.Add(new PurposedOutboxAction(
                 OutboxActionType.RemoveLabels,
-                new RemoveLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]),
+                new RemoveLabelsPayload(repository, target, [WritableLabel.AwaitingOwner]),
                 LabelRepair.Purpose("clear", task.StateSince)));
         }
 
         if (labels.Contains(AgentLabels.NeedsSpec))
         {
-            actions.Add(new NewOutboxAction(
+            actions.Add(new PurposedOutboxAction(
                 OutboxActionType.RemoveLabels,
-                new RemoveLabelsPayload(repository, target, [AgentLabels.NeedsSpec]),
+                new RemoveLabelsPayload(repository, target, [WritableLabel.NeedsSpec]),
                 ClearNeedsSpecPurpose));
         }
 
@@ -263,16 +276,17 @@ public sealed class IssuePoller(
         }
     }
 
-    private static int? ListeningNumber(IssueTask task) => task.State switch
+    private static IssueNumber? ListeningNumber(IssueTask task) => task.State switch
     {
         TaskState.AwaitingAnswer or TaskState.NeedsHuman => task.Issue,
-        TaskState.Delivered when task.MergeState == PullRequestState.Open => task.PullRequestNumber,
+        TaskState.Delivered when task.PullRequest is { State: PullRequestState.Open } link => IssueNumber.Of(link.Number),
         _ => null,
     };
 
     // Returns true when the comment was applied, which ends the comments of the task for this pass.
     private async Task<bool> HandleCommentAsync(
-        RepositoryId repository, IssueTask task, int number, IssueCommentSnapshot comment, SecretSet loaded, CancellationToken ct)
+        RepositoryId repository, IssueTask task, IssueNumber number, IssueCommentSnapshot comment, SecretSet loaded,
+        CancellationToken ct)
     {
         switch (OwnerComment.Parse(comment.Body))
         {
@@ -316,46 +330,56 @@ public sealed class IssuePoller(
         task.State == TaskState.AwaitingAnswer || comment.Body.TrimStart().StartsWith('/');
 
     private async Task<bool> ApplyAsync(
-        RepositoryId repository, IssueTask task, int number, IssueCommentSnapshot comment, OwnerCommandKind kind,
+        RepositoryId repository, IssueTask task, IssueNumber number, IssueCommentSnapshot comment, OwnerCommandKind kind,
         string text, string appendix, string acknowledgement, CancellationToken ct)
     {
         var purpose = CommandPurpose("command", comment.Id);
-        var target = IssueTarget.Issue(number);
-        var outcome = await queue.ApplyCommandAsync(
-            new OwnerCommand(task.TaskId, task.Attempt, comment.Id, kind, text, comment.CreatedAt),
+        var target = IssueTarget.Issue(number.Value);
+        var result = await issueLedger.ApplyCommandAsync(
+            new OwnerCommand(
+                TaskKey: task.Key,
+                Attempt: task.Attempt,
+                CommentId: new CommentId(comment.Id),
+                Kind: kind,
+                Text: text,
+                CommentedAt: comment.CreatedAt),
             appendix,
             [
-                new NewOutboxAction(
-                    OutboxActionType.RemoveLabels, new RemoveLabelsPayload(repository, target, [AgentLabels.AwaitingOwner]), purpose),
-                new NewOutboxAction(
+                new PurposedOutboxAction(
+                    OutboxActionType.RemoveLabels,
+                    new RemoveLabelsPayload(repository, target, [WritableLabel.AwaitingOwner]),
+                    purpose),
+                new PurposedOutboxAction(
                     OutboxActionType.PostComment, new PostCommentPayload(repository, target, acknowledgement), purpose),
             ],
             ct);
 
-        switch (outcome.Status)
+        switch (result)
         {
-            case CommandStatus.Applied:
-                Log.OwnerCommandApplied(logger, kind, task.Slug.Value, comment.Id);
+            case TransitionResult.Applied:
+                Log.OwnerCommandApplied(logger, kind, task.Id.Value, comment.Id);
                 return true;
-            case CommandStatus.NotApplicable:
-                await IgnoreAsync(repository, task, number, comment, $"the task is now {outcome.State.Name}", ct);
+            case TransitionResult.NotApplicable notApplicable:
+                await IgnoreAsync(repository, task, number, comment, $"the task is now {notApplicable.Current.Name}", ct);
+                return false;
+            case TransitionResult.AlreadyThere:
                 return false;
             default:
-                return false;
+                throw new InvalidOperationException($"Unknown transition result {result.GetType().Name}.");
         }
     }
 
     private async Task IgnoreAsync(
-        RepositoryId repository, IssueTask task, int number, IssueCommentSnapshot comment, string reason, CancellationToken ct)
+        RepositoryId repository, IssueTask task, IssueNumber number, IssueCommentSnapshot comment, string reason,
+        CancellationToken ct)
     {
         await outbox.EnqueueForIssueAsync(
-            task.IssueRow,
-            [Comment(repository, number, CommandReplies.Ignored(reason), CommandPurpose("ignored", comment.Id))],
+            task.IssueKey,
+            [Comment(repository, number.Value, CommandReplies.Ignored(reason), CommandPurpose("ignored", comment.Id))],
             ct);
     }
 
-    private static string CommandPurpose(string prefix, long commentId) =>
-        string.Create(CultureInfo.InvariantCulture, $"{prefix}-{commentId}");
+    internal static OutboxPurpose CommandPurpose(string prefix, long commentId) => OutboxPurpose.For(prefix, commentId);
 
     private async Task GuardedAsync(RepositoryId repository, IssueTask task, SecretSet loaded, Func<Task> step, CancellationToken ct)
     {
@@ -369,23 +393,23 @@ public sealed class IssuePoller(
         }
         catch (Exception exception)
         {
-            Log.IntakeIssueFailed(logger, task.Issue, repository, loaded.Redact(exception.Message));
+            Log.IntakeIssueFailed(logger, task.Issue.Value, repository, loaded.Redact(exception.Message));
         }
     }
 
     private async Task<bool> EnqueueIssueAsync(RepositoryId repository, BranchName baseBranch, IssueSnapshot issue, CancellationToken ct)
     {
-        var row = await queue.RecordIssueAsync(repository, issue.Number, ct);
+        var issueKey = await issueLedger.RecordIssueAsync(repository, new IssueNumber(issue.Number), ct);
         var project = harness.ProjectOf(repository);
         if (project is null)
         {
             await outbox.EnqueueForIssueAsync(
-                row, [Comment(repository, issue.Number, ReadinessComment.NoProject, NoProjectPurpose)], ct);
+                issueKey, [Comment(repository, issue.Number, ReadinessComment.NoProject, NoProjectPurpose)], ct);
             Log.IssueNotReady(logger, issue.Number, repository, 1);
             return false;
         }
 
-        var id = IssueTaskIds.For(project, issue.Number);
+        var id = IssueTaskIds.For(project.Value, issue.Number);
         var markdown = $"# {issue.Title}\n\n{issue.Body}";
         var problems = TaskSpec.Problems(id, markdown);
         if (problems.Count == 0)
@@ -393,17 +417,12 @@ public sealed class IssuePoller(
             try
             {
                 var spec = TaskSpec.Parse(id, markdown, id.Value);
-                var task = new NewTask(
-                    TaskSource.GitHubIssue, ExternalId(repository, issue.Number), spec, repository, baseBranch, 0)
-                {
-                    IssueNumber = issue.Number,
-                    Labels = issue.Labels,
-                };
+                var task = NewTask.ForIssue(repository, issue.Number, spec, baseBranch, issue.Labels);
                 var result = await queue.EnqueueAsync(task, ct);
                 if (result.Created)
                 {
                     Log.IssueTaskCreated(logger, id.Value, issue.Number, repository);
-                    await ClearNeedsSpecAsync(row, repository, issue, ct);
+                    await ClearNeedsSpecAsync(issueKey, repository, issue, ct);
                 }
 
                 return true;
@@ -416,12 +435,12 @@ public sealed class IssuePoller(
 
         var purpose = ReadinessComment.PurposeFor(problems);
         await outbox.EnqueueForIssueAsync(
-            row,
+            issueKey,
             [
                 Comment(repository, issue.Number, ReadinessComment.For(problems), purpose),
-                new NewOutboxAction(
+                new PurposedOutboxAction(
                     OutboxActionType.AddLabels,
-                    new AddLabelsPayload(repository, IssueTarget.Issue(issue.Number), [AgentLabels.NeedsSpec]),
+                    new AddLabelsPayload(repository, IssueTarget.Issue(issue.Number), [WritableLabel.NeedsSpec]),
                     purpose),
             ],
             ct);
@@ -429,33 +448,34 @@ public sealed class IssuePoller(
         return false;
     }
 
-    private Task ClearNeedsSpecAsync(long row, RepositoryId repository, IssueSnapshot issue, CancellationToken ct) =>
+    private Task ClearNeedsSpecAsync(IssueKey issueKey, RepositoryId repository, IssueSnapshot issue, CancellationToken ct) =>
         issue.Labels.Contains(AgentLabels.NeedsSpec)
             ? outbox.EnqueueForIssueAsync(
-                row,
+                issueKey,
                 [
-                    new NewOutboxAction(
+                    new PurposedOutboxAction(
                         OutboxActionType.RemoveLabels,
-                        new RemoveLabelsPayload(repository, IssueTarget.Issue(issue.Number), [AgentLabels.NeedsSpec]),
+                        new RemoveLabelsPayload(repository, IssueTarget.Issue(issue.Number), [WritableLabel.NeedsSpec]),
                         ReadyPurpose),
                 ],
                 ct)
             : Task.CompletedTask;
 
-    private async Task<HashSet<long>> CloseTasksOfClosedIssuesAsync(
+    private async Task<HashSet<TaskKey>> CloseTasksOfClosedIssuesAsync(
         RepositoryId repository, IReadOnlyList<IssueTask> tasks, IReadOnlyList<IssueSnapshot> listed, SecretSet loaded, CancellationToken ct)
     {
         var listedNumbers = listed.Select(issue => issue.Number).ToHashSet();
-        var closed = new HashSet<long>();
-        foreach (var task in tasks.Where(task => task.State != TaskState.Closed && !listedNumbers.Contains(task.Issue)))
+        var closed = new HashSet<TaskKey>();
+        foreach (var task in tasks.Where(task => task.State != TaskState.Closed && !listedNumbers.Contains(task.Issue.Value)))
         {
             try
             {
                 var issue = await host.FindIssueAsync(repository, task.Issue, loaded, ct);
-                if ((issue is null || issue.State == IssueState.Closed) && await queue.CloseAsync(task.TaskId, ct))
+                if ((issue is null || issue.State == IssueState.Closed)
+                    && await issueLedger.CloseAsync(task.Key, ct) is TransitionResult.Applied)
                 {
-                    closed.Add(task.TaskId);
-                    Log.IssueTaskClosed(logger, task.Slug.Value, task.Issue, repository);
+                    closed.Add(task.Key);
+                    Log.IssueTaskClosed(logger, task.Id.Value, task.Issue.Value, repository);
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -464,16 +484,13 @@ public sealed class IssuePoller(
             }
             catch (Exception exception)
             {
-                Log.IntakeIssueFailed(logger, task.Issue, repository, loaded.Redact(exception.Message));
+                Log.IntakeIssueFailed(logger, task.Issue.Value, repository, loaded.Redact(exception.Message));
             }
         }
 
         return closed;
     }
 
-    private static string ExternalId(RepositoryId repository, int number) =>
-        string.Create(CultureInfo.InvariantCulture, $"{repository.ToString().ToLowerInvariant()}#{number}");
-
-    private static NewOutboxAction Comment(RepositoryId repository, int number, string body, string purpose) =>
+    private static PurposedOutboxAction Comment(RepositoryId repository, int number, string body, OutboxPurpose purpose) =>
         new(OutboxActionType.PostComment, new PostCommentPayload(repository, IssueTarget.Issue(number), body), purpose);
 }

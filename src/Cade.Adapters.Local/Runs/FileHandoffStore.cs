@@ -19,7 +19,7 @@ internal sealed class FileHandoffStore(RunDirectoryLayout layout, ILogger<FileHa
     {
         var directory = layout.HandoffDirectory(run);
         Directory.CreateDirectory(directory);
-        return new HandoffLocation(directory);
+        return HandoffLocation.Parse(directory);
     }
 
     public string? Read(RunId run) => ReadEntry(run, FileName, MaxBytes, TruncationNote);

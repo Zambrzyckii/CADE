@@ -91,10 +91,10 @@ Each state is left by the parts that the table names, see [Worker](worker.md).
 | any leased state | the reaper, when the lease has expired. It moves the task to `queued`, or to `needs_human` at the attempt limit |
 | `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action that fails for good moves it to `needs_human` |
 | `needs_human` | the command `cade retry`, which moves the task back to `queued` through `ITaskQueue.RetryAsync` |
-| `awaiting_answer`, `needs_human`, `delivered` | the issue poller of an issue task, which moves the task back to `queued` through `ITaskQueue.ApplyCommandAsync` when the owner answers, writes `/retry` or writes `/fix`, see [Intake](intake.md#owner-commands) |
-| `queued`, `awaiting_answer`, `awaiting_decision`, `delivered`, `needs_human` | the issue poller of an issue task, which moves the task to `closed` through `ITaskQueue.CloseAsync` when its issue is closed or gone, see [Intake](intake.md#closed-issues) |
+| `awaiting_answer`, `needs_human`, `delivered` | the issue poller of an issue task, which moves the task back to `queued` through `IIssueLedger.ApplyCommandAsync` when the owner answers, writes `/retry` or writes `/fix`, see [Intake](intake.md#owner-commands) |
+| `queued`, `awaiting_answer`, `awaiting_decision`, `delivered`, `needs_human` | the issue poller of an issue task, which moves the task to `closed` through `IIssueLedger.CloseAsync` when its issue is closed or gone, see [Intake](intake.md#closed-issues) |
 
-The queue can move a task out of `awaiting_answer`, `delivered` and `needs_human` with `ApplyCommandAsync` and out of
+The issue ledger can move a task out of `awaiting_answer`, `delivered` and `needs_human` with `ApplyCommandAsync` and out of
 `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` and `needs_human` with `CloseAsync`. The issue poller calls
 both. The issue poller and the merge observer also read the state of a task for their label repairs, and they move none
 by that. They write label and comment actions of the task through
@@ -162,17 +162,20 @@ become `the parent must be '#<number>', '- #<number>' or a task id` and
 ### Issue task ids
 
 `IssueTaskIds` in `src/Cade.Domain/Tasks/IssueTaskIds.cs` builds and reads the id of an issue task. `For` joins a project
-and an issue number with the marker `-issue-` and throws `ArgumentException` when the project is not a valid task id or
-the number is below 1. `TryRead` splits an id at the last marker. It succeeds when the part before it is a valid task id
+and an issue number with the marker `-issue-` and throws `InvalidInputException` when the project does not follow the rule of `Slug` or
+the number is below 1. `TryRead` splits an id at the last marker. It succeeds when the part before it follows the rule of `Slug`
 and the part after it is a number of 1 to 9 digits without a leading zero.
 `ReservedMessage` gives `Task id '<id>' is reserved for issue tasks.` for an id that `TryRead` accepts and `null` for any other id. `cade enqueue` uses it to refuse such an id in a task file.
 
 ### Names in the database
 
-`TaskStateNames` and `TaskKindNames` in `src/Cade.Adapters.Postgres/Queue/` turn the enums into the snake_case text of
-the `status` and `kind` columns and back, for example `AwaitingDecision` and `awaiting_decision`. `Parse` throws
-`InvalidOperationException` that names an unknown value. The enums never cross the database boundary any other way, see
-[Database](database.md).
+`TaskStateNames` and `TaskKindNames` beside the enums in `src/Cade.Domain/Tasks/` turn the enums into the snake_case
+text of the `status` and `kind` columns and back, for example `AwaitingDecision` and `awaiting_decision`.
+`TaskStates.Name` returns the same text. `Parse` throws `ArgumentOutOfRangeException` for an unknown name and
+`TryParse` returns `false`. `PostgresTaskQueue`, `PostgresDeliveryLedger` and `PostgresIssueLedger` read the columns
+through `TryParse` and throw
+`StoredDataException` that names the table, the row and an unknown value. The enums never cross the database boundary
+any other way, see [Database](database.md).
 
 ## Tests
 
@@ -183,4 +186,4 @@ the `status` and `kind` columns and back, for example `AwaitingDecision` and `aw
 | `TaskSpecTests` | the kind, parent and dependency rules above, headings of both forms in any letter case or with spaces at their end, `_No response_`, a section that appears twice, issue references, the list of all problems, quoted headings and an appended section that ends `Depends on` |
 | `TaskTitleTests` | the rules of the title, including control and format characters |
 | `IssueTaskIdsTests` | building an issue task id, reading it back, the last marker, ids that are not issue ids, the arguments that throw and the refusal message |
-| `NamesTests` | the round trip and the spelling of the name maps, and that the outbox type names equal the idempotency key names |
+| `EnumNamesTests` | the round trip and the spelling of the name tables, and that the outbox type names equal the idempotency key names |

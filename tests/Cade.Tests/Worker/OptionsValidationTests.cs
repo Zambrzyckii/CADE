@@ -83,7 +83,7 @@ public sealed class OptionsValidationTests : IDisposable
     }
 
     [Fact]
-    public async Task Unconvertible_value_is_reported_alone()
+    public async Task Unconvertible_value_names_its_section()
     {
         _fixture.Set("Logging:LogLevel:Default", "Information");
         _fixture.Set("Logging:LogLevel:Microsoft", "Warning");
@@ -101,7 +101,10 @@ public sealed class OptionsValidationTests : IDisposable
 
         Assert.Equal(3, result.ExitCode);
         var line = Assert.Single(result.Error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
-        Assert.StartsWith("Failed to convert configuration value", line);
+        Assert.Equal(
+            "Failed to convert configuration value 'abc' at 'Cade:Agent:MaxTurns' to type 'System.Int32'."
+            + " Cade:Agent cannot be read.",
+            line);
         Assert.Empty(logs.Entries);
     }
 

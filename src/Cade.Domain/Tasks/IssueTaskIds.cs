@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using Cade.Domain.Errors;
 
 namespace Cade.Domain.Tasks;
 
@@ -7,18 +8,18 @@ public static class IssueTaskIds
 {
     public const string Marker = "-issue-";
 
-    private const int MaxNumberDigits = 9;
+    internal const int MaxNumberDigits = 9;
 
     public static TaskId For(string project, int number)
     {
-        if (!TaskId.TryParse(project, out _))
+        if (!Slug.Follows(project))
         {
-            throw new ArgumentException($"Project '{project}' must be lowercase words joined by '-'.", nameof(project));
+            throw new InvalidInputException($"Project '{project}' is invalid, it must be lowercase words joined by '-'.");
         }
 
         if (number < 1)
         {
-            throw new ArgumentException($"Issue number {number} must be at least 1.", nameof(number));
+            throw new InvalidInputException($"Issue number {number} must be at least 1.");
         }
 
         return TaskId.Parse(project + Marker + number.ToString(CultureInfo.InvariantCulture));
@@ -33,7 +34,7 @@ public static class IssueTaskIds
         number = 0;
         var value = id.Value;
         var marker = value.LastIndexOf(Marker, StringComparison.Ordinal);
-        if (marker <= 0 || !TaskId.TryParse(value[..marker], out _))
+        if (marker <= 0 || !Slug.Follows(value[..marker]))
         {
             return false;
         }

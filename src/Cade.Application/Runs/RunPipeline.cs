@@ -1,17 +1,13 @@
-using Cade.Application.Runs.Steps;
+using Cade.Application.Runs.Kinds;
 using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Runs;
 
-public sealed class RunPipeline(IEnumerable<RunStepList> lists, ILogger<RunPipeline> logger)
+public sealed class RunPipeline(IEnumerable<RunKindDefinition> kinds, ILogger<RunPipeline> logger)
 {
     public async Task RunAsync(RunContext context, CancellationToken ct)
     {
-        var kind = context.Run.Kind;
-        var list = lists.FirstOrDefault(candidate => candidate.Kind == kind)
-            ?? throw new InvalidOperationException($"No step list is registered for run kind {kind}.");
-
-        foreach (var step in list.Steps)
+        foreach (var step in RunKindDefinition.For(kinds, context.Request).Steps)
         {
             ct.ThrowIfCancellationRequested();
             var name = step.GetType().Name;

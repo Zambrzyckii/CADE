@@ -35,4 +35,12 @@ public sealed class TaskIdTests
     {
         Assert.Throws<InvalidInputException>(() => TaskId.Parse("fix-login\n"));
     }
+
+    [Fact]
+    public void TaskId_rejects_uppercase_letters()
+    {
+        var ex = Assert.Throws<InvalidInputException>(() => TaskId.Parse("Fix"));
+
+        Assert.Equal("Task id 'Fix' is invalid, it must be lowercase words joined by '-'.", ex.Message);
+    }
 }

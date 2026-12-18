@@ -16,29 +16,14 @@ public sealed record TaskTitle
 
     public static bool TryParse(string value, [NotNullWhen(true)] out TaskTitle? title, [NotNullWhen(false)] out string? rule)
     {
-        if (value.EnumerateRunes().Any(r => Rune.IsControl(r) || Rune.GetUnicodeCategory(r) == UnicodeCategory.Format))
+        rule = RuleBrokenBy(value);
+        if (rule is not null)
         {
-            return Rejected("the title must not contain control or format characters", out title, out rule);
-        }
-
-        var words = value.Split(' ');
-        if (words.Length is < MinWords or > MaxWords || words.Any(w => w.Length == 0))
-        {
-            return Rejected($"the title must have {MinWords} to {MaxWords} words separated by single spaces", out title, out rule);
-        }
-
-        if (!char.IsUpper(value[0]))
-        {
-            return Rejected("the title must start with an uppercase letter", out title, out rule);
-        }
-
-        if (value.EndsWith('.'))
-        {
-            return Rejected("the title must not end with a period", out title, out rule);
+            title = null;
+            return false;
         }
 
         title = new TaskTitle(value);
-        rule = null;
         return true;
     }
 
@@ -49,10 +34,29 @@ public sealed record TaskTitle
 
     public override string ToString() => Value;
 
-    private static bool Rejected(string reason, out TaskTitle? title, out string? rule)
+    private static string? RuleBrokenBy(string value)
     {
-        title = null;
-        rule = reason;
-        return false;
+        if (value.EnumerateRunes().Any(r => Rune.IsControl(r) || Rune.GetUnicodeCategory(r) == UnicodeCategory.Format))
+        {
+            return "the title must not contain control or format characters";
+        }
+
+        var words = value.Split(' ');
+        if (words.Length is < MinWords or > MaxWords || words.Any(w => w.Length == 0))
+        {
+            return $"the title must have {MinWords} to {MaxWords} words separated by single spaces";
+        }
+
+        if (!char.IsUpper(value[0]))
+        {
+            return "the title must start with an uppercase letter";
+        }
+
+        if (value.EndsWith('.'))
+        {
+            return "the title must not end with a period";
+        }
+
+        return null;
     }
 }

@@ -36,9 +36,18 @@ public sealed class PushBranchHandlerTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static OutboxAction ActionFor(WorkspaceLocation location, Workspace workspace, CommitId commit, bool fastForwardOnly = false) => new(
-        1, 1, 1, 1, OutboxActionType.PushBranch, "task/1/attempt/1/push_branch",
-        new PushBranchPayload(Repository, location, workspace.Branch, workspace.BaseCommit, commit, fastForwardOnly), 0, 5, null);
+    private static OutboxAction ActionFor(
+        WorkspaceLocation location, Workspace workspace, CommitId commit, PushMode mode = PushMode.Force) => new(
+        Id: 1, TaskKey: new TaskKey(1), Attempt: 1, Seq: 1, Type: OutboxActionType.PushBranch,
+        IdempotencyKey: "task/1/attempt/1/push_branch",
+        Payload: new PushBranchPayload(
+            Repository: Repository,
+            Workspace: location,
+            Branch: workspace.Branch,
+            BaseCommit: workspace.BaseCommit,
+            Commit: commit,
+            Mode: mode),
+        Tries: 0, MaxTries: 5, IssueKey: null);
 
     private (Workspace Workspace, CommitId Commit) CommittedWorkspace()
     {
@@ -56,7 +65,7 @@ public sealed class PushBranchHandlerTests : IDisposable
 
         var result = await _handler.ExecuteAsync(ActionFor(workspace.Location, workspace, commit), Secrets, Ct);
 
-        Assert.Equal(OutboxResult.None, result);
+        Assert.Equal(new OutboxResult.Done(), result);
         using var remote = new Repository(_remote.Path);
         Assert.Equal(commit.Value, remote.Refs["refs/heads/agent/t1"].TargetIdentifier);
     }
@@ -84,16 +93,17 @@ public sealed class PushBranchHandlerTests : IDisposable
             source.Network.Push(source.Network.Remotes.Add("target", _remote.Path), "refs/heads/agent/t1:refs/heads/agent/t1");
         }
 
-        var refused = await Assert.ThrowsAsync<OutboxRefusedException>(
-            () => _handler.ExecuteAsync(ActionFor(workspace.Location, workspace, commit, fastForwardOnly: true), Secrets, Ct));
+        var refused = await Assert.ThrowsAsync<PushRejectedException>(
+            () => _handler.ExecuteAsync(
+                ActionFor(workspace.Location, workspace, commit, mode: PushMode.FastForward), Secrets, Ct));
 
-        Assert.Equal("The remote refused a push of agent/t1 that is not a fast-forward.", refused.Message);
+        Assert.Equal($"agent/t1 is not a fast-forward of {owner}", refused.Message);
         using var remote = new Repository(_remote.Path);
         Assert.Equal(owner, remote.Refs["refs/heads/agent/t1"].TargetIdentifier);
     }
 
     [Fact]
-    public async Task Refused_force_push_keeps_its_own_failure_and_may_retry()
+    public async Task Refused_force_push_fails_with_the_push_rejection()
     {
         var (workspace, commit) = CommittedWorkspace();
         var lockFile = Path.Combine(_remote.Path, "refs", "heads", "agent", "t1.lock");

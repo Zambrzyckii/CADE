@@ -96,7 +96,7 @@ segment or a `..` segment, or has `**` inside a longer segment. The message is `
 | A pattern is invalid | The `PathGlob` message |
 | A list holds `null` | `<list> must not hold null`, where `<list>` is the key such as `verifiers`, `testFiles` or `skipMarkers` |
 
-The check name follows the rule of `TaskId`, with the extra limit of 40 characters.
+The check name follows the rule of `Slug`, with the extra limit of 40 characters.
 
 #### `sidecars.json`
 
@@ -197,7 +197,7 @@ sequenceDiagram
 
 | Part | Rule |
 |---|---|
-| Run id | `RunId.ForVerifier(task id, now, sequence)`, which is `<task id>-<UTC yyyyMMddHHmmss>-verify-<sequence>`. A sequence below 1 throws `ArgumentOutOfRangeException`. The run has no row in `runs` and no `record.json` |
+| Run id | `RunId.For(task id, now, RunRole.Verifier, sequence)`, which is `<task id>-<UTC yyyyMMddHHmmss>-verify-<sequence>`. A sequence below 1 throws `ArgumentOutOfRangeException`. The run has no row in `runs` and no `record.json` |
 | Checkout | `IWorkspaceStore.CheckOutAsync` clones the commit from the orchestrator git directory of the head workspace, see [Git delivery](git-delivery.md). The agent's own folder is never read, so a file that the agent left uncommitted is not there |
 | Environment | `RunEnvironment.OpenAsync` creates the run network and starts the sidecars. One environment serves every check of the run |
 | Containers | One container per check, named `cade-run-<run id>-check-<name>` (`SandboxName.ForCheck`), with the role `Verifier`, the checkout at `/workspace`, the harness at `/harness`, the limits of `Cade:Sandbox` and the run network. The command is `/harness/bin/cade-check <name>` and there is no handoff |
@@ -215,9 +215,9 @@ container that ran past its timeout.
 
 `VerificationLadder` in `src/Cade.Application/Verification/Ladder/` evaluates the rungs over one `LadderEvidence` and returns a
 `VerificationReport`. The evidence holds the task, the `VerificationRules`, the `ChangeSet` from the base commit to the
-head commit, the `CheckResult` list of a verifier run and the pending scenario text at the base and at the head. On a
-continued pull request it also holds `AgentChanges`, the change from the branch tip at the start of the attempt, and
-`OwnChanges` is `AgentChanges`, or `Changes` when `AgentChanges` is not set. The integrity and the size limit rungs read `OwnChanges`
+head commit, `OwnChanges`, the `CheckResult` list of a verifier run and the pending scenario text at the base and at the head. On a
+continued pull request `OwnChanges` is the change from the branch tip at the start of the attempt, and
+otherwise it is the same `ChangeSet` as `Changes`. The integrity and the size limit rungs read `OwnChanges`
 and every other rung reads `Changes`, so the owner's own commits never count against the agent. A rung
 is an `ILadderRung`, a pure policy with a `Name` and an `Evaluate` method. It never throws for evidence that it does not
 use. A new rung is one class and one registration line in `AddCadeApplication`.
@@ -317,10 +317,12 @@ depends on that spec. It adds the production code, and its only change to the sp
 of its spec, which turns the scenarios on. A feature that could edit a scenario or the driver could make its own
 verification pass by weakening the test, so the gate forbids it.
 
-The gate reads two texts of the evidence, `PendingAtBase` and `PendingAtHead`, which are the pending file at the
-attempt's base commit and at its head commit. Both are parsed with `PendingScenarios.Parse`, see the next section, and
-compared as sets of `(task, scenario)` entries. A missing file is an empty set. In the table, S is the `scenarios`
-patterns, D is the `driver` patterns and P is the `pendingFile` path of `specification`. A changed path is the path of a
+The gate reads two files of the evidence, `PendingAtBase` and `PendingAtHead`, which are the `FileAtCommit` reads of the
+pending file at the attempt's base commit and at its head commit, and `null` when the project has no pending file. The
+base text is parsed with `PendingScenarios.Parse` and the head text with
+`PendingScenarios.TryParse`, see the next section, and both are compared as sets of `(task, scenario)` entries. A missing
+file is an empty set. In the table, S is the `scenarios` patterns, D is the `driver` patterns and P is the `pendingFile`
+path of `specification`. A changed path is the path of a
 change and, for a renamed file, its old path as well. A feature therefore cannot move a scenario out of S to hide it. P is
 compared as a literal path and never as a pattern.
 
@@ -338,17 +340,22 @@ renamed file are not added scenarios, so a fix may not do any of them.
 The gate parses the base file first. A parse error there throws `InvalidInputException` to the caller and is never a
 `Failed` result, because the base file belongs to the owner's branch and no fix round can repair it.
 
-The head text is `null` when the file is missing and also when the path holds a symbolic link, a folder or a submodule,
-because `ReadFile` returns `null` for all of them. `VerifyingStage` also reads a binary head file as `null`, because it catches the
-`InvalidInputException` that `ReadFile` throws for a binary blob. A binary file at the base is not caught and ends the
-attempt, as a parse error at the base does. A link would let a task move its pending lines into another file and keep
-the driver skipping them. So when the head text is `null` and a change that is not a deletion has the pending file or one of
-its folders as its path, the gate fails with `the pending scenarios file is invalid: <P> is not a regular file at the head
-commit`. This rule applies to every task kind and comes before the table. A deleted pending file is fine and reads as an
-empty set.
+`IWorkspaceGit.ReadFile` gives one case of `FileAtCommit` for each commit, see
+[Git delivery](git-delivery.md#change-sets).
 
-If the head file does not parse, the gate fails with `the pending scenarios file is invalid: ` and the message of the
-parser.
+| Case | At the base | At the head |
+|---|---|---|
+| `Text` | parsed with `Parse` | parsed with `TryParse` |
+| `Missing` | an empty set | an empty set, so a deleted pending file is fine |
+| `NotRegular` | an empty set | the gate fails with `the pending scenarios file is invalid: <P> is not a regular file at the head commit` |
+| `Binary` | `VerifyingStage` throws `InvalidInputException` `File '<P>' at commit '<base>' is binary.` before it runs the checks, which ends the attempt as a parse error at the base does | the gate fails with the same text as `NotRegular` |
+
+A link would let a task move its pending lines into another file and keep the driver skipping them. A folder at P, or a
+file or a link where a folder of P should be, leaves no pending file to read. At the head the gate fails both, whatever
+the change set holds. This rule applies to every task kind and comes before the table.
+
+The head file is agent written, so a head file that does not parse is no usable output and not an exception. `TryParse`
+returns its problem, and the gate fails with `the pending scenarios file is invalid: ` and that problem.
 
 ### Pending scenarios file
 
@@ -363,6 +370,8 @@ add-document-approval Bob_rejects_a_document_without_a_comment
 
 `PendingScenarios.Parse(text, source)` in `src/Cade.Application/Verification/Ladder/PendingScenarios.cs` returns a list of
 `PendingScenario` entries with a `TaskId` and a scenario name. A `null` text is a missing file and has no entries.
+`PendingScenarios.TryParse(text, source, out scenarios, out problem)` applies the same rules and returns `false` with the
+message as `problem` instead of throwing it.
 
 | Rule | Detail |
 |---|---|
@@ -372,9 +381,10 @@ add-document-approval Bob_rejects_a_document_without_a_comment
 | Scenario name | 1 to 200 characters, `PendingScenarios.MaxScenarioLength`, from ASCII letters, digits, `_` and `.` |
 | Unique scenario | A scenario name appears once in the file, whichever task it names |
 
-A broken line throws `InvalidInputException` with `<source> line <n> is invalid, <rule>.`. The number starts at 1 and
-counts comment lines. The message never repeats the line, because an agent wrote it. A repeated name throws
-`<source> lists scenario '<name>' twice.`
+A broken line gives `<source> line <n> is invalid, <rule>.`, which `Parse` throws as `InvalidInputException` for the base
+file and `TryParse` returns as its problem for the head file. The number starts at 1 and counts comment lines. The message
+never repeats the line, because an agent wrote it. A repeated name gives `<source> lists scenario '<name>' twice.` in the
+same way.
 
 ### What a project's scenario driver must do
 
@@ -424,14 +434,14 @@ flowchart TD
 
 | Part | Rule |
 |---|---|
-| Evidence | The `ChangeSet` is `IWorkspaceGit.Compare(head workspace, Attempt.BaseCommit, head commit)`. On a continuation `Attempt.BaseCommit` is the merge base of the branch and the base branch, and `AgentChanges` is the comparison from `Attempt.StartCommit`. The stage first checks with `IWorkspaceGit.IsAncestor` that the head holds the last pushed commit, see [Task pipeline](task-pipeline.md#continuing-a-pull-request). The pending scenarios file is read with `IWorkspaceGit.ReadFile` at both commits when `verifiers.json` has a `specification`. The checks are the `CheckResult` list of the verifier run |
+| Evidence | The `ChangeSet` is `IWorkspaceGit.Compare(head workspace, Attempt.BaseCommit, head commit)`. On a continuation `Attempt.BaseCommit` is the merge base of the branch and the base branch, and `OwnChanges` is the comparison from `Attempt.StartCommit`. Otherwise `OwnChanges` is the `ChangeSet` itself. The stage first checks with `IWorkspaceGit.IsAncestor` that the head holds the last pushed commit, see [Task pipeline](task-pipeline.md#continuing-a-pull-request). The pending scenarios file is read with `IWorkspaceGit.ReadFile` at both commits when `verifiers.json` has a `specification`. The checks are the `CheckResult` list of the verifier run |
 | Redaction | `VerifyingStage` redacts the report with `VerificationReport.Redacted` right after the ladder returns it, before anything uses it. The summary, the details and every fired entry go through `SecretSet.Redact`, which replaces the known secret values and the token patterns of `SecretPatterns` with `***`, see [Run records](run-records.md#redaction). The names, statuses and the verifier run id stay. When the secrets cannot be loaded, `SecretRedaction.For` replaces each of those texts with `reason redacted because the secrets could not be loaded`, which is one line without `|` |
 | Where the report goes | `IRunEvidenceStore.SaveVerificationAsync` writes the redacted report it into `runs.result` of the head run, the implement run or the last fix run, under `verification`. The verifier run has no row of its own |
 | Where the verdict goes | `IRunEvidenceStore.SaveVerdictAsync` writes it into `runs.result` of the review run, with the commit and the database time |
 | Rounds | `FixPolicy.MaxRounds` is 2 for the whole attempt. A failed rung and a request for changes draw from the same two rounds |
 | Size limit | A failed `Size limit` rung gets one fix round that asks for a smaller change. When the change is over the limit again, the task goes to `needs_human` with a suggestion to split it. This happens even with a round left |
 | No verdict | A review run with no valid verdict is a reviewer failure. The task goes to `needs_human` with `review <n> failed (...)` and no fix round is spent |
-| Pending file at the base | An unparseable pending file at the base commit makes `SpecificationGateRung` throw. The stage lets the exception end the attempt in `needs_human` without a fix round |
+| Pending file at the base | An unparseable pending file at the base commit makes `SpecificationGateRung` throw, and a binary one makes `VerifyingStage` throw before the checks run. The stage lets the exception end the attempt in `needs_human` without a fix round |
 | Fix brief | `FixBriefs.For` lists every failed rung, led by the first, or the reasons of the reviewer, see [Task pipeline](task-pipeline.md#fix-policy) |
 | Delivery | The push carries the commit of the head run. The body shows one row for each rung, the review, the fix rounds and the policy gate, see [Run records](run-records.md#pull-request-body). The gate reads the same `Changes`, `Verification` and `Verdict`, see [Trust ladder](trust-ladder.md) |
 
@@ -440,9 +450,9 @@ flowchart TD
 `ReviewDiff.Build(changes, leftOut, rules, locks)` in `src/Cade.Application/Verification/Diff/ReviewDiff.cs` turns the
 `ChangeSet` of a change, see [Git delivery](git-delivery.md#change-sets), into the text that the reviewer reads. `leftOut`
 is `sizeLimit.ignored`, `rules` is the `review` object of `verifiers.json` and `locks` holds one `PackageLockSummary` for
-each lock file. The prompt travels as one argument of `claude -p` and Linux refuses a single argument over 128 KiB, so the
-text has a byte cap, `ReviewDiff.MaxBytes` of 60 000. `ReviewDiff` is pure. `ReviewingStage` reads the lock files and hands
-the summaries in.
+each lock file, `Compared` with its changes or `Unreadable` with the problem. The prompt travels as one argument of
+`claude -p` and Linux refuses a single argument over 128 KiB, so the text has a byte cap, `ReviewDiff.MaxBytes` of
+60 000. `ReviewDiff` is pure. `ReviewingStage` reads the lock files and hands the summaries in.
 
 The layout of this text is a contract of the review prompt. It changed when the `review` object was added. A lock file
 that `packageLocks` covers no longer appears on the `Left out` line, a migration that `shownInFull` covers is shown, and
@@ -493,8 +503,8 @@ the header line only. A lock file that could not be read gets the single line
 `Package lock <path>: could not be read, <reason>`, and so does a covered lock file that has no summary.
 
 `ReviewingStage` reads the lock file text with `IWorkspaceGit.ReadFile` at `Attempt.BaseCommit`, under the old path of a
-renamed file, and at the head commit. A file that does not exist there reads as `null`, which the reader treats as a lock
-file with no packages. It passes both texts to `IPackageLockReader.Compare`. The only implementation is
+renamed file, and at the head commit. `Text` gives its content. `Missing` and `NotRegular` give `null`, which the reader
+treats as a lock file with no packages. It passes both texts to `IPackageLockReader.Compare`. The only implementation is
 `NpmPackageLockReader` in `src/Cade.Adapters.Local/PackageLocks/`.
 
 | Rule of `NpmPackageLockReader` | Detail |
@@ -505,9 +515,12 @@ file with no packages. It passes both texts to `IPackageLockReader.Compare`. The
 | Bounds | At most 16 000 000 characters of text, a JSON depth of 64, and 300 characters for a name or a version |
 | Refused text | The text is not JSON, is not an object, has no `lockfileVersion` of 2 or 3 or no `packages` object, has an entry or a `version`, `resolved` or `integrity` of the wrong type, or has a name or a version that is empty or holds a space, a control character or an invalid character |
 
-A refused text, or a binary lock file, gives an `InvalidInputException` with a one-line reason. `ReviewingStage` turns it
-into the `could not be read` line and the review goes on. The lock file text is agent written and reaches the reviewer
-model only, so the refusals keep a forged name or version from adding lines to the summary. A missing commit or a head run
+A refused text is no usable output, so the reader returns `PackageLockSummary.Unreadable` with a one-line reason and throws
+nothing. A binary lock file reads as `Binary`, which `ReviewingStage` turns into `Unreadable` with
+`File '<path>' at commit '<sha>' is binary.` on one line, the base side first. Either case becomes the `could not be read`
+line and the review goes on. The
+lock file text is agent written and reaches the reviewer model only, so the refusals keep a forged name or version
+from adding lines to the summary. A missing commit or a head run
 without a workspace is not a fault of the text and ends the attempt in `needs_human` like any other orchestrator error.
 
 `WholeLines` is internal to `Cade.Application`.
@@ -547,16 +560,16 @@ because the agent has started by then, see [Task pipeline](task-pipeline.md#stag
 | Class | Covers |
 |---|---|
 | `PathGlobTests` | The matching rules and the rejected patterns |
-| `ReviewDiffTests` | The patches in path order, the left out files that are named and not shown, a renamed file that is left out only when both its paths match, a migration that is shown in full while its generated companions stay out, the package lock blocks before the patches, with source changes first and outside the 200 line cap, its header-only block, its `could not be read` line and the `Cut` flag at, below and above the byte limit, the lock files that `PackageLocksOf` selects, empty rules that keep the old output, and the cut at the byte limit with multi-byte lines |
-| `NpmPackageLockReaderTests` | Added, removed, version changed and source changed packages, nested and scoped names, a decoy key that cannot hide a swapped source, the skipped root and workspace folder keys, a workspace dependency, a missing side, lockfile version 2, and every refused text with its one-line reason |
+| `ReviewDiffTests` | The patches in path order, the left out files that are named and not shown, a renamed file that is left out only when both its paths match, a migration that is shown in full while its generated companions stay out, the package lock blocks before the patches, with source changes first and outside the 200 line cap, its header-only block, its `could not be read` line, a `Compared` and an `Unreadable` summary side by side and the `Cut` flag at, below and above the byte limit, the lock files that `PackageLocksOf` selects, empty rules that keep the old output, and the cut at the byte limit with multi-byte lines |
+| `NpmPackageLockReaderTests` | Added, removed, version changed and source changed packages, nested and scoped names, a decoy key that cannot hide a swapped source, the skipped root and workspace folder keys, a workspace dependency, a missing side, lockfile version 2, and every refused text as `PackageLockSummary.Unreadable` with its one-line reason and no exception, the problem of the before side first |
 | `ProjectFilesTests` | Reading both files, and every rule above through `GitHarness`, including an unknown key and a `null` entry in lists of both files, and the optional `review` object with its lists, its invalid patterns and its `null` entries |
 | `SharedValuesTests` | The Claushh files are valid, with its three `review` lists, its sidecar uses the shared Postgres image and a sidecar variable cannot take the name of an environment variable that `ClaudeCodeCli` sets, the token excluded |
 | `CadeCheckTests` | `cade-check` in a real container, see [Harness](harness.md#cade-check) |
 | `VerifierRunnerTests` | The container of each check, its name, network, role, command and workspace, the environment of a verifier container, a sidecar variable that takes the name `CADE_PROJECT`, the status, exit code and output of each result, the cut of a long output to whole lines within 64 KiB, the cleanup after a failed start and the run directory. They use `ScriptedSandboxRuntime` and need no Docker |
 | `VerifierRunnerDockerTests` | A check that sees the committed file and not the uncommitted one, no container or network left behind, and a check that reaches the sidecar. They carry the Docker trait |
 | `ChecksRungTests`, `IntegrityRungTests`, `SizeLimitRungTests` and `ArchitectureRungTests` | The results of each rung, every integrity rule, the limits with ignored, binary and renamed files, a migration that the reviewer sees in full and that still does not count, the skipped architecture rung, and the size and integrity of a continuation that count only the agent's own changes. They build `LadderEvidence` through `LadderSamples` and need no Docker |
-| `PendingScenariosTests` | The lines that are read, the ignored lines, a missing file, each malformed line with its line number, the 200 character limit and a repeated scenario |
-| `SpecificationGateRungTests` | The skipped gate, a broken base file that throws, an invalid pending file, a pending file or a folder of it replaced by a link, then every rule of each task kind, among them a feature that changes a scenario, keeps a line of its spec or removes a line of another task, a spec that adds a line for another task, and a fix that edits an existing scenario line. They need no Docker |
+| `PendingScenariosTests` | The lines that are read, the ignored lines, a missing file, each malformed line with its line number, the 200 character limit and a repeated scenario, all through `Parse`, which throws the problem of `TryParse` as `InvalidInputException` |
+| `SpecificationGateRungTests` | The skipped gate, a broken base file that throws, an invalid pending file and a repeated scenario at the head, which `TryParse` refuses so the gate fails without an exception, a pending file or a folder of it replaced by a link, then every rule of each task kind, among them a feature that changes a scenario, keeps a line of its spec or removes a line of another task, a spec that adds a line for another task, and a fix that edits an existing scenario line. They need no Docker |
 | `FixPolicyTests`, `FixBriefsTests` and `LadderNotesTests` | The rows of the fix policy, the brief of a report and of a verdict with its cut at 24 KiB, the two largest prompts below the argument limit, and the notes of the pull request body |
 | `TaskPipelineTests` | The stages end to end on `ScriptedSandboxRuntime`, from a passing ladder to a third failure, a size failure, recorded integrity rules, a missing verdict and a verifier infrastructure error, see [Task pipeline](task-pipeline.md#tests) |
 | `VerificationLadderTests` | The registration order, that every rung runs after a failure, the failures of a report, and the rungs that `AddCadeApplication` registers |

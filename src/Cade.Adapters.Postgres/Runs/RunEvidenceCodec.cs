@@ -12,6 +12,7 @@ namespace Cade.Adapters.Postgres.Runs;
 
 internal static class RunEvidenceCodec
 {
+    private const string Table = "runs";
     private const string Replacement = "�";
 
     // Reports stored before 2026-12-16 name the checks rung Verification. They are read as Checks.
@@ -35,36 +36,60 @@ internal static class RunEvidenceCodec
             [.. verdict.Findings.Select(finding => new FindingDto(Clean(finding.Text), Clean(finding.Path)))]),
         Options);
 
-    public static VerificationReport ReadVerification(string json)
+    // A stored value that is no valid JSON or that the domain refuses throws StoredDataException naming the run whose row
+    // holds it.
+    public static RunId ReadRunId(string id) => Stored(run: id, what: "id", read: () => RunId.Parse(id));
+
+    public static VerificationReport ReadVerification(string run, string json)
     {
-        var dto = Read<ReportDto>(json, "verification report");
+        var dto = Read<ReportDto>(run: run, json: json, what: "verification");
         return new VerificationReport(
-            dto.VerifierRun is null ? null : RunId.Parse(dto.VerifierRun),
+            dto.VerifierRun is { } verifier ? Stored(run: run, what: "verification", read: () => RunId.Parse(verifier)) : null,
             [.. (dto.Rungs ?? []).Select(rung => new RungResult(
                 RungNameOf(rung.Rung), rung.Status, rung.Summary ?? "", rung.Details, [.. (rung.Fired ?? []).Select(fired => fired ?? "")]))]);
     }
 
-    public static ReviewVerdict ReadVerdict(string json)
+    public static ReviewVerdict ReadVerdict(string run, string json)
     {
-        var dto = Read<VerdictDto>(json, "verdict");
-        return ReviewVerdict.Create(
-            dto.Decision,
-            [.. (dto.Reasons ?? []).Select(reason => reason ?? "")],
-            dto.Recommendation,
-            [.. (dto.Findings ?? []).Select(finding => new ReviewFinding(finding.Text ?? "", finding.Path))]);
+        var dto = Read<VerdictDto>(run: run, json: json, what: "verdict");
+        return ReviewVerdict.TryCreate(
+            approval: dto.Decision,
+            reasons: [.. (dto.Reasons ?? []).Select(reason => reason ?? "")],
+            recommendation: dto.Recommendation,
+            findings: [.. (dto.Findings ?? []).Select(finding => new ReviewFinding(finding.Text ?? "", finding.Path))],
+            verdict: out var verdict,
+            problem: out var problem)
+            ? verdict
+            : throw new StoredDataException(table: Table, key: run, reason: $"its verdict is invalid: {problem.TrimEnd('.')}");
     }
 
-    private static T Read<T>(string json, string what)
+    private static T Read<T>(string run, string json, string what)
     {
         try
         {
-            return JsonSerializer.Deserialize<T>(json, Options) ?? throw new InvalidInputException($"The stored {what} is empty.");
+            return JsonSerializer.Deserialize<T>(json, Options)
+                ?? throw new StoredDataException(table: Table, key: run, reason: $"its {what} is empty");
         }
         catch (JsonException exception)
         {
-            throw new InvalidInputException($"The stored {what} cannot be read: {exception.Message}");
+            throw Invalid(run: run, what: what, exception: exception);
         }
     }
+
+    private static T Stored<T>(string run, string what, Func<T> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (InvalidInputException exception)
+        {
+            throw Invalid(run: run, what: what, exception: exception);
+        }
+    }
+
+    private static StoredDataException Invalid(string run, string what, Exception exception) => new(
+        table: Table, key: run, reason: $"its {what} is invalid: {exception.Message.TrimEnd('.')}", innerException: exception);
 
     private static string RungNameOf(string? stored) => stored == RetiredChecksRungName ? ChecksRung.RungName : stored ?? "";
 

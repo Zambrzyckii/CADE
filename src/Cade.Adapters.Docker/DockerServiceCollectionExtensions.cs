@@ -1,3 +1,4 @@
+using Cade.Application.Composition;
 using Cade.Application.Ports;
 using Docker.DotNet;
 using Microsoft.Extensions.Configuration;
@@ -9,17 +10,11 @@ public static class DockerServiceCollectionExtensions
 {
     public static IServiceCollection AddDockerSandbox(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddOptions<DockerSandboxOptions>()
-            .Bind(configuration.GetSection(DockerSandboxOptions.SectionName))
-            .Validate(options => IsHttpUrl(options.ProxyUrl), $"{DockerSandboxOptions.SectionName}:ProxyUrl must be an absolute http URL.")
-            .Validate(options => !string.IsNullOrWhiteSpace(options.ProxyContainer), $"{DockerSandboxOptions.SectionName}:ProxyContainer must not be empty.")
-            .ValidateOnStart();
+        services.AddValidatedOptions<DockerSandboxOptions, DockerSandboxOptionsValidator>(
+            configuration, DockerSandboxOptions.SectionName);
 
         services.AddSingleton<IDockerClient>(_ => new DockerClientBuilder().Build());
         services.AddSingleton<ISandboxRuntime, DockerSandboxRuntime>();
         return services;
     }
-
-    private static bool IsHttpUrl(string value) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttp;
 }

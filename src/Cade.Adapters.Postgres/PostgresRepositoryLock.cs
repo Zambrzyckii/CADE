@@ -9,7 +9,7 @@ internal sealed class PostgresRepositoryLock(NpgsqlDataSource db) : IRepositoryL
 {
     public async Task<IAsyncDisposable> AcquireAsync(RepositoryId repository, CancellationToken ct)
     {
-        var connection = await db.OpenConnectionAsync(ct);
+        var connection = await db.OpenAsync(ct);
         try
         {
             var key = repository.ToString();

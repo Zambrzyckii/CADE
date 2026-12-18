@@ -61,4 +61,32 @@ public sealed class QueueOptionsTests
 
         Assert.Contains($"Cade:Queue:{key} must be at least 1.", error.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Every_broken_rule_is_reported()
+    {
+        var options = new QueueOptions
+        {
+            Concurrency = 0,
+            LeaseSeconds = 0,
+            RenewSeconds = 0,
+            ReaperPollSeconds = 0,
+            PollSeconds = 0,
+            MergePollSeconds = 0,
+        };
+
+        var result = new QueueOptionsValidator().Validate(Options.DefaultName, options);
+
+        Assert.Equal(
+            [
+                "Cade:Queue:Concurrency must be at least 1.",
+                "Cade:Queue:LeaseSeconds must be at least 1.",
+                "Cade:Queue:RenewSeconds must be at least 1.",
+                "Cade:Queue:ReaperPollSeconds must be at least 1.",
+                "Cade:Queue:PollSeconds must be at least 1.",
+                "Cade:Queue:MergePollSeconds must be at least 1.",
+                "Cade:Queue:RenewSeconds must be below LeaseSeconds.",
+            ],
+            result.Failures);
+    }
 }

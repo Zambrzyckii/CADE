@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Runtime.Versioning;
-using System.Text.Json;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
@@ -246,32 +245,44 @@ internal sealed class RunScenario : IAsyncDisposable
         return File.Exists(Path.Combine(_layout.Archives, run + ".tar")) ? WorkspaceState.Archived : WorkspaceState.Deleted;
     }
 
-    public Task<ScenarioResult> RunTaskAsync(CancellationToken ct = default) => RunAsync(TaskRequest(RunKind.Implement), ct);
+    public Task<ScenarioResult> RunTaskAsync(CancellationToken ct = default) => RunAsync(TaskRequest(), ct);
 
-    public RunRequest FixRequest(ScenarioResult head, string failure, string? handoff, int sequence = 1) =>
-        TaskRequest(RunKind.Fix) with
-        {
-            Fix = new FixInput(
-                head.Report.Workspace ?? throw new InvalidOperationException("The run left no workspace."),
-                head.Report.Commit ?? throw new InvalidOperationException("The run made no commit."),
-                failure,
-                handoff),
-            Sequence = sequence
-        };
+    public RunRequest FixRequest(ScenarioResult head, string failure, string? handoff, int sequence = 1)
+    {
+        var (spec, repository, baseBranch) = TaskRequest();
+        return new FixRequest(
+            spec,
+            repository,
+            baseBranch,
+            new FixInput(
+                Source: head.Report.Workspace ?? throw new InvalidOperationException("The run left no workspace."),
+                Commit: head.Report.Commit ?? throw new InvalidOperationException("The run made no commit."),
+                Failure: failure,
+                Handoff: handoff),
+            Round: sequence);
+    }
 
-    public RunRequest ReviewRequest(CommitId commit, string diff, string? handoff, int sequence = 1) =>
-        TaskRequest(RunKind.Review) with { Review = new ReviewInput(commit, diff, handoff), Sequence = sequence };
+    public RunRequest ReviewRequest(CommitId commit, string diff, string? handoff, int sequence = 1)
+    {
+        var (spec, repository, baseBranch) = TaskRequest();
+        return new ReviewRequest(
+            spec, repository, baseBranch, new ReviewInput(Commit: commit, Diff: diff, Handoff: handoff), Round: sequence);
+    }
 
     public async Task<ScenarioResult> RunAsync(RunRequest request, CancellationToken ct = default)
     {
         var provider = Services;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _runCancellation = cancellation;
-        var report = await provider.GetRequiredService<RunService>().RunAsync(request, cancellation.Token);
+        var ran = await provider.GetRequiredService<RunService>().RunAsync(request, cancellation.Token);
+        var report = ran is RunServiceResult.Finished finished
+            ? finished.Report
+            : throw new InvalidOperationException("The prompt was over the limit, so no run started.");
 
-        var record = JsonSerializer.Deserialize<RunRecordDocument>(
-            File.ReadAllText(report.RecordLocation ?? throw new InvalidOperationException("The run record was not saved.")),
-            RunRecordDocument.JsonOptions)!;
+        var record = RunRecordDocument.Parse(File.ReadAllText(
+            report.Save is SaveResult.Saved saved
+                ? saved.Location
+                : throw new InvalidOperationException("The run record was not saved.")));
         return new ScenarioResult(report.Outcome, record, WorkspaceStateOf(record.RunId), RemoteHasAgentBranch(), report);
     }
 
@@ -289,8 +300,7 @@ internal sealed class RunScenario : IAsyncDisposable
         _data.Dispose();
     }
 
-    private RunRequest TaskRequest(RunKind kind) => new(
-        kind,
+    private ImplementRequest TaskRequest() => new(
         TaskSpec.Parse(TaskId.Parse(TaskName), ValidTask, "scenario task"),
         RepositoryId.Parse(_repository),
         BranchName.Parse("main"));
@@ -424,7 +434,7 @@ internal sealed class RunScenario : IAsyncDisposable
         public ArchiveResult Archive(Workspace workspace) =>
             archiveFailure is null
                 ? inner.Archive(workspace)
-                : new ArchiveResult(workspace.Location, null, archiveFailure);
+                : new ArchiveResult.NotArchived(workspace.Location, archiveFailure);
 
         public void DeleteWorkspace(Workspace workspace)
         {

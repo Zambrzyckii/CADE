@@ -1,9 +1,9 @@
 using System.Globalization;
 using Cade.Application.Ports;
+using Cade.Application.Prompts;
 using Cade.Application.Queue;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
-using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 using Cade.Worker.CommandLine;
 
@@ -25,12 +25,10 @@ internal sealed class EnqueueCommand(IHarness harness, ISchemaMigrator migrator,
         harness.ReadVerification(repository);
         harness.ReadSidecars(repository);
         harness.ReadPolicy(repository);
-        foreach (var kind in Enum.GetValues<RunKind>())
+        foreach (var kind in Enum.GetValues<PromptKind>())
         {
             harness.ReadPromptTemplate(kind);
         }
-
-        harness.ReadContinuationTemplate();
 
         harness.ReadReviewSkill(repository);
 
@@ -38,8 +36,8 @@ internal sealed class EnqueueCommand(IHarness harness, ISchemaMigrator migrator,
         var result = await queue.EnqueueAsync(
             new NewTask(TaskSource.File, spec.Id.Value, spec, repository, baseBranch, arguments.Priority), ct);
 
-        var status = result.Created ? "queued" : $"already exists, {result.State.Name}";
-        output.Out.WriteLine(string.Create(CultureInfo.InvariantCulture, $"task {spec.Id} ({result.TaskId}): {status}"));
+        var status = result.Created ? TaskStateNames.Name(TaskState.Queued) : $"already exists, {result.State.Name}";
+        output.Out.WriteLine(string.Create(CultureInfo.InvariantCulture, $"task {spec.Id} ({result.Key}): {status}"));
         return ExitCode.Success;
     }
 }

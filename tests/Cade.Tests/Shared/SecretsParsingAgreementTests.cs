@@ -19,7 +19,8 @@ public sealed class SecretsParsingAgreementTests : IDisposable
 
     private static readonly string[] Keys = ["A_KEY", "B_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CADE_GITHUB_TOKEN"];
 
-    private static readonly HashSet<string> RegisteredKeys = [ClaudeCodeSecretKeys.OAuthToken.Name, GitHubSecretKeys.Token.Name];
+    private static readonly HashSet<string> RegisteredKeys =
+        [ClaudeCodeSecretKeys.OAuthToken.Value, GitHubSecretKeys.Token.Value];
 
     private const string ShellScript = """
         . "$1/scripts/lib/secrets.sh"

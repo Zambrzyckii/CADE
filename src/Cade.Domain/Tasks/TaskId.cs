@@ -5,40 +5,32 @@ namespace Cade.Domain.Tasks;
 
 public sealed record TaskId
 {
+    private const string Rule = "it must be lowercase words joined by '-'";
+
     private TaskId(string value) => Value = value;
 
     public string Value { get; }
 
-    public static bool TryParse(string value, [NotNullWhen(true)] out TaskId? id)
+    public static bool TryParse(string value, [NotNullWhen(true)] out TaskId? id, [NotNullWhen(false)] out string? rule)
     {
-        id = IsValid(value) ? new TaskId(value) : null;
-        return id is not null;
-    }
-
-    public static TaskId Parse(string value) =>
-        TryParse(value, out var id)
-            ? id
-            : throw new InvalidInputException($"Task id '{value}' must be lowercase words joined by '-'.");
-
-    public override string ToString() => Value;
-
-    private static bool IsValid(string value)
-    {
-        if (value.Length == 0 || value[0] == '-' || value[^1] == '-')
+        if (!Follows(value))
         {
+            id = null;
+            rule = Rule;
             return false;
         }
 
-        for (var i = 0; i < value.Length; i++)
-        {
-            var c = value[i];
-            var isWordCharacter = c is >= 'a' and <= 'z' or >= '0' and <= '9';
-            if (!isWordCharacter && (c != '-' || value[i - 1] == '-'))
-            {
-                return false;
-            }
-        }
-
+        id = new TaskId(value);
+        rule = null;
         return true;
     }
+
+    public static TaskId Parse(string value) =>
+        Follows(value)
+            ? new TaskId(value)
+            : throw new InvalidInputException($"Task id '{value}' is invalid, {Rule}.");
+
+    public override string ToString() => Value;
+
+    private static bool Follows(string value) => Slug.Follows(value);
 }

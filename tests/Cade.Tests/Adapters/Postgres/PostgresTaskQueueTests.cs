@@ -88,8 +88,12 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
     private static NewOutboxAction PushAction() => new(
         OutboxActionType.PushBranch,
         new PushBranchPayload(
-            Repository, WorkspaceLocation.Parse("/data/workspaces/sample"), AgentBranch.Parse("agent/sample"),
-            CommitId.Parse(BaseSha), CommitId.Parse(HeadSha)));
+            Repository: Repository,
+            Workspace: WorkspaceLocation.Parse("/data/workspaces/sample"),
+            Branch: AgentBranch.Parse("agent/sample"),
+            BaseCommit: CommitId.Parse(BaseSha),
+            Commit: CommitId.Parse(HeadSha),
+            Mode: PushMode.Force));
 
     private static NewOutboxAction PullRequestAction() => new(
         OutboxActionType.OpenPullRequest,
@@ -104,7 +108,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
 
         Assert.True(first.Created);
         Assert.False(second.Created);
-        Assert.Equal(first.TaskId, second.TaskId);
+        Assert.Equal(first.Key, second.Key);
         Assert.Equal(TaskState.Queued, second.State);
         Assert.Equal(1, await TaskCount());
     }
@@ -117,12 +121,12 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
 
         var c = await Add("task-c", TaskKind.Feature, priority: 5, dependsOn: ["task-b"], parent: "task-a");
 
-        Assert.Equal("feature", await Scalar<string>("select kind from tasks where id = @id", new { id = c.TaskId }));
-        Assert.Equal(5, await Scalar<int>("select priority from tasks where id = @id", new { id = c.TaskId }));
-        Assert.Equal(a.TaskId, await Scalar<long>("select parent_id from tasks where id = @id", new { id = c.TaskId }));
+        Assert.Equal("feature", await Scalar<string>("select kind from tasks where id = @id", new { id = c.Key }));
+        Assert.Equal(5, await Scalar<int>("select priority from tasks where id = @id", new { id = c.Key }));
+        Assert.Equal(a.Key.Value, await Scalar<long>("select parent_id from tasks where id = @id", new { id = c.Key }));
         Assert.Equal(1, await Scalar<long>("select count(*) from task_dependencies"));
         Assert.Equal(1, await Scalar<long>(
-            "select count(*) from task_dependencies where task_id = @c and depends_on_id = @b", new { c = c.TaskId, b = b.TaskId }));
+            "select count(*) from task_dependencies where task_id = @c and depends_on_id = @b", new { c = c.Key, b = b.Key }));
     }
 
     [Fact]
@@ -168,13 +172,13 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
 
         var claim = await ClaimAsync("w1");
 
-        Assert.Equal(new Lease(added.TaskId, 1, "w1"), claim.Lease);
-        Assert.Equal("running", await StatusOf(added.TaskId));
-        Assert.Equal(1, await Scalar<int>("select attempt from tasks where id = @id", new { id = added.TaskId }));
-        Assert.Equal("w1", await Scalar<string>("select lease_owner from tasks where id = @id", new { id = added.TaskId }));
+        Assert.Equal(new Lease(added.Key, 1, "w1"), claim.Lease);
+        Assert.Equal("running", await StatusOf(added.Key.Value));
+        Assert.Equal(1, await Scalar<int>("select attempt from tasks where id = @id", new { id = added.Key }));
+        Assert.Equal("w1", await Scalar<string>("select lease_owner from tasks where id = @id", new { id = added.Key }));
         Assert.True(await Scalar<bool>(
             "select lease_expires_at between now() + interval '55 seconds' and now() + interval '65 seconds' from tasks where id = @id",
-            new { id = added.TaskId }));
+            new { id = added.Key }));
     }
 
     [Fact]
@@ -224,6 +228,38 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         Assert.Equal("task-b", claim.Task.Spec.Id.Value);
     }
 
+    [Theory]
+    [InlineData(7, null, HeadSha, "its pull_request_number 7 has no merge_state")]
+    [InlineData(7, "open", null, "its pull_request_number 7 has no pushed_sha")]
+    [InlineData(null, "open", HeadSha, "its merge_state 'open' has no pull_request_number")]
+    public async Task Partial_pull_request_row_is_stored_data(int? number, string? mergeState, string? pushed, string reason)
+    {
+        await Add("sample");
+        await Execute(
+            """
+            update tasks
+            set pull_request_number = @number, pull_request_url = @url, merge_state = @mergeState, pushed_sha = @pushed
+            """,
+            new { number, url = number is null ? null : $"https://example.invalid/pr/{number}", mergeState, pushed });
+
+        var error = await Assert.ThrowsAsync<StoredDataException>(() => _queue.ClaimAsync("w1", LeaseDuration, Ct));
+
+        Assert.Equal("tasks", error.Table);
+        Assert.Equal("sample", error.Key);
+        Assert.Equal($"The tasks row sample cannot be read, {reason}.", error.Message);
+    }
+
+    [Fact]
+    public async Task Pushed_commit_without_a_pull_request_starts_fresh()
+    {
+        await Add("sample");
+        await Execute("update tasks set pushed_sha = @pushed", new { pushed = HeadSha });
+
+        var claim = await ClaimAsync();
+
+        Assert.IsType<AttemptStart.Fresh>(claim.Task.Start);
+    }
+
     [Fact]
     public async Task Concurrent_claims_never_return_the_same_task()
     {
@@ -235,7 +271,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         var claims = await Task.WhenAll(Enumerable.Range(0, 20).Select(i => _queue.ClaimAsync($"w{i}", LeaseDuration, Ct)));
 
         Assert.All(claims, Assert.NotNull);
-        Assert.Equal(20, claims.Select(c => c!.Task.Id).Distinct().Count());
+        Assert.Equal(20, claims.Select(c => c!.Task.Key).Distinct().Count());
     }
 
     [Fact]
@@ -259,7 +295,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
 
         await _queue.RenewAsync(claim.Lease, LeaseDuration, Ct);
 
-        Assert.Equal("verifying", await StatusOf(claim.Lease.TaskId));
+        Assert.Equal("verifying", await StatusOf(claim.Lease.TaskKey.Value));
     }
 
     [Fact]
@@ -283,7 +319,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => _queue.TransitionAsync(claim.Lease, TaskState.Running, TaskState.Delivered, null, [], Ct));
 
-        Assert.Equal("running", await StatusOf(claim.Lease.TaskId));
+        Assert.Equal("running", await StatusOf(claim.Lease.TaskKey.Value));
     }
 
     [Fact]
@@ -296,7 +332,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         await Assert.ThrowsAsync<LeaseLostException>(
             () => _queue.TransitionAsync(stranger, TaskState.Running, TaskState.Verifying, null, [PushAction()], Ct));
 
-        Assert.Equal("running", await StatusOf(claim.Lease.TaskId));
+        Assert.Equal("running", await StatusOf(claim.Lease.TaskKey.Value));
         Assert.Equal("w1", await Scalar<string>("select lease_owner from tasks"));
         Assert.Equal(0, await ActionCount());
     }
@@ -309,7 +345,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
 
         await _queue.TransitionAsync(claim.Lease, TaskState.Running, TaskState.NeedsHuman, "x", [], Ct);
 
-        Assert.Equal("needs_human", await StatusOf(claim.Lease.TaskId));
+        Assert.Equal("needs_human", await StatusOf(claim.Lease.TaskKey.Value));
         Assert.Null(await Scalar<string>("select lease_owner from tasks"));
         Assert.Null(await Scalar<DateTime?>("select lease_expires_at from tasks"));
         Assert.Equal("x", await Scalar<string>("select status_reason from tasks"));
@@ -339,7 +375,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
         var rows = (await connection.QueryAsync<ActionRow>(
             "select seq, type, idempotency_key, payload ->> 'workspace' as workspace from outbox_actions order by seq")).ToList();
-        var id = claim.Lease.TaskId.ToString(CultureInfo.InvariantCulture);
+        var id = claim.Lease.TaskKey.Value.ToString(CultureInfo.InvariantCulture);
         Assert.Equal([1, 2], rows.Select(r => r.Seq));
         Assert.Equal(["push_branch", "open_pull_request"], rows.Select(r => r.Type));
         Assert.Equal([$"task/{id}/attempt/1/push_branch", $"task/{id}/attempt/1/open_pull_request"], rows.Select(r => r.IdempotencyKey));
@@ -368,7 +404,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => _queue.TransitionAsync(claim.Lease, TaskState.Running, TaskState.Verifying, null, [PushAction(), broken], Ct));
 
-        Assert.Equal("running", await StatusOf(claim.Lease.TaskId));
+        Assert.Equal("running", await StatusOf(claim.Lease.TaskKey.Value));
         Assert.Equal(0, await ActionCount());
     }
 
@@ -378,10 +414,11 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         await Add("sample");
         var claim = await ClaimAsync();
 
-        var state = await _queue.RequeueAsync(claim.Lease, TaskState.Running, "worker stopped", TimeSpan.FromSeconds(60), Ct);
+        var state = await _queue.RequeueAsync(
+            claim.Lease, TaskState.Running, "worker stopped", TimeSpan.FromSeconds(60), spendsAttempt: true, Ct);
 
         Assert.Equal(TaskState.Queued, state);
-        Assert.Equal("queued", await StatusOf(claim.Lease.TaskId));
+        Assert.Equal("queued", await StatusOf(claim.Lease.TaskKey.Value));
         Assert.True(await Scalar<bool>("select available_at > now() + interval '55 seconds' from tasks"));
         Assert.Null(await Scalar<string>("select lease_owner from tasks"));
         Assert.Equal("worker stopped", await Scalar<string>("select status_reason from tasks"));
@@ -394,10 +431,27 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         var claim = await ClaimAsync();
         await Execute("update tasks set max_attempt = 1");
 
-        var state = await _queue.RequeueAsync(claim.Lease, TaskState.Running, "worker stopped", TimeSpan.Zero, Ct);
+        var state = await _queue.RequeueAsync(
+            claim.Lease, TaskState.Running, "worker stopped", TimeSpan.Zero, spendsAttempt: true, Ct);
 
         Assert.Equal(TaskState.NeedsHuman, state);
         Assert.EndsWith(", no attempts left", await Scalar<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task Requeue_without_spending_keeps_the_attempt_budget()
+    {
+        await Add("sample");
+        var claim = await ClaimAsync();
+
+        var state = await _queue.RequeueAsync(
+            claim.Lease, TaskState.Running, "retry later", TimeSpan.FromSeconds(60), spendsAttempt: false, Ct);
+
+        Assert.Equal(TaskState.Queued, state);
+        Assert.Equal(3, await Scalar<int>("select max_attempt - attempt from tasks"));
+        Assert.True(await Scalar<bool>("select available_at > now() + interval '55 seconds' from tasks"));
+        Assert.Equal("retry later", await Scalar<string>("select status_reason from tasks"));
+        Assert.Null(await Scalar<string>("select lease_owner from tasks"));
     }
 
     [Fact]
@@ -406,10 +460,11 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         await Add("sample");
         var claim = await ClaimAsync();
 
-        var state = await _queue.RequeueStoppedAsync(claim.Lease, TaskState.Running, "attempt cancelled", Ct);
+        var state = await _queue.RequeueAsync(
+            claim.Lease, TaskState.Running, "attempt cancelled", TimeSpan.Zero, spendsAttempt: false, Ct);
 
         Assert.Equal(TaskState.Queued, state);
-        Assert.Equal("queued", await StatusOf(claim.Lease.TaskId));
+        Assert.Equal("queued", await StatusOf(claim.Lease.TaskKey.Value));
         Assert.Equal("attempt cancelled", await Scalar<string>("select status_reason from tasks"));
         Assert.Equal(1, await Scalar<int>("select attempt from tasks"));
         Assert.Equal(4, await Scalar<int>("select max_attempt from tasks"));
@@ -425,7 +480,8 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         await Execute("update tasks set max_attempt = 1");
         var claim = await ClaimAsync();
 
-        var state = await _queue.RequeueStoppedAsync(claim.Lease, TaskState.Running, "attempt cancelled", Ct);
+        var state = await _queue.RequeueAsync(
+            claim.Lease, TaskState.Running, "attempt cancelled", TimeSpan.Zero, spendsAttempt: false, Ct);
 
         Assert.Equal(TaskState.Queued, state);
         Assert.Equal(2, await Scalar<int>("select max_attempt from tasks"));
@@ -440,9 +496,10 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         var stranger = claim.Lease with { Holder = "w2" };
 
         await Assert.ThrowsAsync<LeaseLostException>(
-            () => _queue.RequeueStoppedAsync(stranger, TaskState.Running, "attempt cancelled", Ct));
+            () => _queue.RequeueAsync(
+                stranger, TaskState.Running, "attempt cancelled", TimeSpan.Zero, spendsAttempt: false, Ct));
 
-        Assert.Equal("running", await StatusOf(claim.Lease.TaskId));
+        Assert.Equal("running", await StatusOf(claim.Lease.TaskKey.Value));
         Assert.Equal("w1", await Scalar<string>("select lease_owner from tasks"));
         Assert.Equal(3, await Scalar<int>("select max_attempt from tasks"));
     }
@@ -456,7 +513,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
 
         var reaped = await _queue.ReapAsync(Ct);
 
-        Assert.Equal([new ReapedTask(added.TaskId, TaskState.Queued)], reaped);
+        Assert.Equal([new ReapedTask(added.Key, TaskState.Queued)], reaped);
         Assert.Equal(1, await Scalar<int>("select attempt from tasks"));
         Assert.Null(await Scalar<string>("select lease_owner from tasks"));
         Assert.Null(await Scalar<DateTime?>("select lease_expires_at from tasks"));
@@ -472,7 +529,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
 
         var reaped = await _queue.ReapAsync(Ct);
 
-        Assert.Equal([new ReapedTask(added.TaskId, TaskState.NeedsHuman)], reaped);
+        Assert.Equal([new ReapedTask(added.Key, TaskState.NeedsHuman)], reaped);
         Assert.Equal("lease expired, no attempts left", await Scalar<string>("select status_reason from tasks"));
     }
 
@@ -497,7 +554,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
 
         var result = await _queue.RetryAsync(TaskId.Parse("sample"), Ct);
 
-        Assert.Equal(new RetryResult(true, TaskState.Queued), result);
+        Assert.Equal(new TransitionResult.Applied(From: TaskState.NeedsHuman, To: TaskState.Queued), result);
         Assert.Equal(6, await Scalar<int>("select max_attempt from tasks"));
         Assert.Null(await Scalar<string>("select status_reason from tasks"));
         Assert.Equal("queued", await Scalar<string>("select status from tasks"));
@@ -508,9 +565,38 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
     {
         await Add("sample");
 
-        Assert.Equal(new RetryResult(false, TaskState.Queued), await _queue.RetryAsync(TaskId.Parse("sample"), Ct));
-        Assert.Equal(new RetryResult(false, null), await _queue.RetryAsync(TaskId.Parse("ghost"), Ct));
+        Assert.Equal(new TransitionResult.NotApplicable(TaskState.Queued), await _queue.RetryAsync(TaskId.Parse("sample"), Ct));
+        Assert.Equal(new TransitionResult.Missing(), await _queue.RetryAsync(TaskId.Parse("ghost"), Ct));
         Assert.Equal(3, await Scalar<int>("select max_attempt from tasks"));
+    }
+
+    [Fact]
+    public async Task Retry_applied()
+    {
+        await Add("sample");
+        await Execute("update tasks set status = 'needs_human'");
+
+        Assert.Equal(
+            new TransitionResult.Applied(From: TaskState.NeedsHuman, To: TaskState.Queued),
+            await _queue.RetryAsync(TaskId.Parse("sample"), Ct));
+    }
+
+    [Fact]
+    public async Task Retry_not_applicable()
+    {
+        await Add("sample");
+        await ClaimAsync();
+
+        Assert.Equal(new TransitionResult.NotApplicable(TaskState.Running), await _queue.RetryAsync(TaskId.Parse("sample"), Ct));
+        Assert.Equal("running", await Scalar<string>("select status from tasks"));
+    }
+
+    [Fact]
+    public async Task Retry_missing()
+    {
+        await Add("sample");
+
+        Assert.Equal(new TransitionResult.Missing(), await _queue.RetryAsync(TaskId.Parse("ghost"), Ct));
     }
 
     [Fact]
@@ -520,8 +606,11 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
 
         foreach (var state in Enum.GetValues<TaskState>())
         {
-            await Execute("update tasks set status = @status", new { status = TaskStateNames.ToDb(state) });
-            Assert.Equal(state, await _queue.StateOfAsync(TaskId.Parse("sample"), Ct));
+            await Execute("update tasks set status = @status", new { status = TaskStateNames.Name(state) });
+            TransitionResult expected = state == TaskState.NeedsHuman
+                ? new TransitionResult.Applied(From: TaskState.NeedsHuman, To: TaskState.Queued)
+                : new TransitionResult.NotApplicable(state);
+            Assert.Equal(expected, await _queue.RetryAsync(TaskId.Parse("sample"), Ct));
         }
     }
 

@@ -94,7 +94,7 @@ public sealed class DockerSandboxRuntimeTests : IAsyncLifetime
         using var docker = new DockerClientBuilder().Build();
         var runtime = NewRuntime(docker);
         var spec = NewSpec(TestImages.Alpine, ["sh", "-c", "echo hi > /workspace/out.txt && touch /harness/x"], workspace.Path)
-            with { Harness = new HarnessLocation(harness.Path) };
+            with { Harness = HarnessLocation.Parse(harness.Path) };
         try
         {
             await runtime.StartAsync(spec, CancellationToken.None);
@@ -196,7 +196,7 @@ public sealed class DockerSandboxRuntimeTests : IAsyncLifetime
         var spec = NewSpec(TestImages.Alpine, ["true"], workspace.Path) with { Network = TestRunNetwork.NewName() };
         try
         {
-            await Assert.ThrowsAnyAsync<DockerApiException>(() => runtime.StartAsync(spec, CancellationToken.None));
+            await Assert.ThrowsAnyAsync<EnvironmentException>(() => runtime.StartAsync(spec, CancellationToken.None));
 
             await Assert.ThrowsAsync<DockerContainerNotFoundException>(
                 () => docker.Containers.InspectContainerAsync(spec.Name.Value, TestContext.Current.CancellationToken));
@@ -247,13 +247,13 @@ public sealed class DockerSandboxRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Image_that_was_never_built_is_invalid_input()
+    public async Task Image_that_was_never_built_is_unavailable()
     {
         DockerTestEnvironment.Require();
         using var docker = new DockerClientBuilder().Build();
         var runtime = NewRuntime(docker);
 
-        var error = await Assert.ThrowsAsync<InvalidInputException>(
+        var error = await Assert.ThrowsAsync<UnavailableException>(
             () => runtime.ResolveImageAsync(ImageReference.Parse("cade/never-built:0"), CancellationToken.None));
 
         Assert.Equal("Sandbox image 'cade/never-built:0' is not built. Run scripts/build-sandbox-image.sh.", error.Message);

@@ -112,7 +112,7 @@ public sealed class RunNetworkTests : IAsyncLifetime
         var runtime = TestRunNetwork.NewRuntime(_docker, "cade-no-such-proxy");
         var network = TestRunNetwork.NewName();
 
-        var error = await Assert.ThrowsAsync<InvalidInputException>(
+        var error = await Assert.ThrowsAsync<UnavailableException>(
             () => runtime.CreateNetworkAsync(network, TestContext.Current.CancellationToken));
 
         Assert.Contains("cade-no-such-proxy", error.Message);

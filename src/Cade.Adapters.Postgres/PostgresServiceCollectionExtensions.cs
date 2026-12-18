@@ -1,3 +1,5 @@
+using Cade.Adapters.Postgres.Delivery;
+using Cade.Adapters.Postgres.Intake;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Adapters.Postgres.Runs;
@@ -20,12 +22,7 @@ public static class PostgresServiceCollectionExtensions
             throw new InvalidOperationException("AddPostgres needs AddFileStorage first.");
         }
 
-        services.AddOptions<PostgresOptions>()
-            .Bind(configuration.GetSection(PostgresOptions.SectionName))
-            .Validate(options => !string.IsNullOrWhiteSpace(options.ConnectionString), $"{PostgresOptions.SectionName}:ConnectionString must not be empty.")
-            .Validate(options => Parse(options.ConnectionString) is not null, $"{PostgresOptions.SectionName}:ConnectionString is not a valid connection string.")
-            .Validate(options => Parse(options.ConnectionString)?.Password is null, $"{PostgresOptions.SectionName}:ConnectionString must not hold a password, it comes from postgres.env.")
-            .ValidateOnStart();
+        services.AddValidatedOptions<PostgresOptions, PostgresOptionsValidator>(configuration, PostgresOptions.SectionName);
 
         services.AddKeyedSingleton(SecretStores.Postgres, new RequiredSecret(PostgresSecretKeys.Password));
         services.AddSingleton(provider => PostgresDataSourceFactory.Create(
@@ -33,22 +30,12 @@ public static class PostgresServiceCollectionExtensions
             provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Postgres).Read()));
         services.AddSingleton<ISchemaMigrator, PostgresSchemaMigrator>();
         services.AddSingleton<ITaskQueue, PostgresTaskQueue>();
+        services.AddSingleton<IDeliveryLedger, PostgresDeliveryLedger>();
+        services.AddSingleton<IIssueLedger, PostgresIssueLedger>();
         services.AddSingleton<IOutboxStore, PostgresOutboxStore>();
         services.AddSingleton<IRepositoryLock, PostgresRepositoryLock>();
         services.AddSingleton<IRunEvidenceStore, PostgresRunEvidenceStore>();
         services.Decorate<IRunRecordStore>((provider, inner) => new PostgresRunRecordStore(inner, provider.GetRequiredService<NpgsqlDataSource>()));
         return services;
-    }
-
-    private static NpgsqlConnectionStringBuilder? Parse(string connectionString)
-    {
-        try
-        {
-            return new NpgsqlConnectionStringBuilder(connectionString);
-        }
-        catch (ArgumentException)
-        {
-            return null;
-        }
     }
 }

@@ -1,5 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
-using Cade.Domain.Errors;
 using Cade.Domain.Reviews;
 
 namespace Cade.Adapters.ClaudeCode;
@@ -18,46 +18,25 @@ internal static class VerdictReader
             return null;
         }
 
-        try
-        {
-            return ReviewVerdict.Create(decision, reasons, recommendation, findings);
-        }
-        catch (InvalidInputException)
-        {
-            return null;
-        }
+        return ReviewVerdict.TryCreate(
+            approval: decision, reasons: reasons, recommendation: recommendation, findings: findings, verdict: out var verdict,
+            problem: out _)
+            ? verdict
+            : null;
     }
 
     private static bool TryReadDecision(JsonElement output, out ReviewApproval decision)
     {
         decision = default;
-        switch (StreamJsonParser.GetString(output, "decision"))
-        {
-            case "approve":
-                decision = ReviewApproval.Approve;
-                return true;
-            case "request_changes":
-                decision = ReviewApproval.RequestChanges;
-                return true;
-            default:
-                return false;
-        }
+        return StreamJsonParser.GetString(output, "decision") is { } name
+            && ReviewApprovalNames.TryParse(name, out decision);
     }
 
     private static bool TryReadRecommendation(JsonElement output, out MergeRecommendation recommendation)
     {
         recommendation = default;
-        switch (StreamJsonParser.GetString(output, "recommendation"))
-        {
-            case "merge_as_is":
-                recommendation = MergeRecommendation.MergeAsIs;
-                return true;
-            case "needs_owner":
-                recommendation = MergeRecommendation.NeedsOwner;
-                return true;
-            default:
-                return false;
-        }
+        return StreamJsonParser.GetString(output, "recommendation") is { } name
+            && MergeRecommendationNames.TryParse(name, out recommendation);
     }
 
     private static bool TryReadReasons(JsonElement output, out List<string> reasons)
@@ -102,9 +81,9 @@ internal static class VerdictReader
         return true;
     }
 
-    private static bool TryReadFinding(JsonElement item, out ReviewFinding finding)
+    private static bool TryReadFinding(JsonElement item, [NotNullWhen(true)] out ReviewFinding? finding)
     {
-        finding = null!;
+        finding = null;
         var hasPath = StreamJsonParser.TryGetProperty(item, "path", out var pathElement);
         if (item.EnumerateObject().Count() != (hasPath ? 2 : 1)
             || StreamJsonParser.GetString(item, "text") is not { } text)

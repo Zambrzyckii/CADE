@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.Versioning;
 using Cade.Adapters.Postgres;
 using Cade.Adapters.Postgres.Outbox;
@@ -66,7 +67,7 @@ internal sealed class PipelineFixture : IAsyncDisposable
     public static string RunIdOf(string slug) => RunId.For(TaskId.Parse(slug), RunScenario.Now).Value;
 
     public static string FixRunIdOf(string slug, int sequence) =>
-        RunId.For(TaskId.Parse(slug), RunScenario.Now, RunKind.Fix, sequence).Value;
+        RunId.For(TaskId.Parse(slug), RunScenario.Now, RunRole.Fix, sequence).Value;
 
     public Task EnqueueAsync(string slug, string repository = "test/sample") =>
         Queue.EnqueueAsync(
@@ -79,13 +80,9 @@ internal sealed class PipelineFixture : IAsyncDisposable
     {
         var slug = IssueTaskIds.For("sample", number);
         return Queue.EnqueueAsync(
-            new NewTask(
-                TaskSource.GitHubIssue, $"test/sample#{number}", TaskSpec.Parse(slug, markdown, slug.Value),
-                RepositoryId.Parse("test/sample"), BranchName.Parse("main"), 0)
-            {
-                IssueNumber = number,
-                Labels = labels,
-            },
+            NewTask.ForIssue(
+                RepositoryId.Parse("test/sample"), number, TaskSpec.Parse(slug, markdown, slug.Value),
+                BranchName.Parse("main"), labels),
             Ct);
     }
 
@@ -123,7 +120,8 @@ internal sealed class PipelineFixture : IAsyncDisposable
         return [.. rows.Select(row =>
         {
             var type = OutboxActionTypeNames.Parse(row.Type);
-            return new StoredAction(row.Seq, type, OutboxPayloadCodec.Deserialize(type, row.Payload));
+            var key = row.Seq.ToString(CultureInfo.InvariantCulture);
+            return new StoredAction(row.Seq, type, OutboxPayloadCodec.Deserialize(key, type, row.Payload));
         })];
     }
 

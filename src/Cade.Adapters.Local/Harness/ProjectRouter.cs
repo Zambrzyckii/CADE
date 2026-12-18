@@ -1,6 +1,7 @@
+using Cade.Domain;
 using Cade.Domain.Errors;
+using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
-using Cade.Domain.Tasks;
 
 namespace Cade.Adapters.Local.Harness;
 
@@ -8,7 +9,7 @@ internal sealed class ProjectRouter(string harnessRoot)
 {
     public const string FileName = "projects.json";
 
-    public string? ProjectOf(RepositoryId repository)
+    public ProjectName? ProjectOf(RepositoryId repository)
     {
         var path = Path.Combine(harnessRoot, FileName);
         if (!File.Exists(path))
@@ -24,11 +25,11 @@ internal sealed class ProjectRouter(string harnessRoot)
 
         var repositories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var projects = new HashSet<string>(StringComparer.Ordinal);
-        string? found = null;
+        ProjectName? found = null;
         foreach (var entry in document.Projects)
         {
             var listed = ParseRepository(path, entry.Repository);
-            if (!TaskId.TryParse(entry.Project, out _))
+            if (!Slug.TryParse(entry.Project, out _))
             {
                 throw ProjectFiles.Invalid(path, $"project '{entry.Project}' must be lowercase words joined by '-'");
             }
@@ -45,7 +46,7 @@ internal sealed class ProjectRouter(string harnessRoot)
 
             if (string.Equals(listed.ToString(), repository.ToString(), StringComparison.OrdinalIgnoreCase))
             {
-                found = entry.Project;
+                found = ProjectName.Parse(entry.Project);
             }
         }
 

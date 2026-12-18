@@ -3,9 +3,11 @@ using Cade.Adapters.GitHub;
 using Cade.Application.Delivery;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
+using Cade.Domain.Errors;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
+using Cade.Domain.Tasks;
 using Cade.Tests.Support;
 
 namespace Cade.Tests.Application;
@@ -35,14 +37,15 @@ public sealed class IssueActionHandlerTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static OutboxAction Comment(IssueTarget target, string body, string key = Key) => new(
-        1, 1, 1, 1, OutboxActionType.PostComment, key, new PostCommentPayload(Repository, target, body), 0, 5, null);
+        Id: 1, TaskKey: new TaskKey(1), Attempt: 1, Seq: 1, Type: OutboxActionType.PostComment, IdempotencyKey: key,
+        Payload: new PostCommentPayload(Repository, target, body), Tries: 0, MaxTries: 5, IssueKey: null);
 
-    private static OutboxAction Labels(OutboxActionType type, IssueTarget target, params string[] labels) => new(
-        1, 1, 1, 1, type, $"task/1/attempt/1/{type.KeyName}",
-        type == OutboxActionType.AddLabels
+    private static OutboxAction Labels(OutboxActionType type, IssueTarget target, params WritableLabel[] labels) => new(
+        Id: 1, TaskKey: new TaskKey(1), Attempt: 1, Seq: 1, Type: type, IdempotencyKey: $"task/1/attempt/1/{type.KeyName}",
+        Payload: type == OutboxActionType.AddLabels
             ? new AddLabelsPayload(Repository, target, labels)
             : new RemoveLabelsPayload(Repository, target, labels),
-        0, 5, null);
+        Tries: 0, MaxTries: 5, IssueKey: null);
 
     [Fact]
     public async Task Comment_carries_the_key_marker()
@@ -50,7 +53,7 @@ public sealed class IssueActionHandlerTests
         var result = await _comments.ExecuteAsync(Comment(IssueTarget.Issue(4), "Hello"), Secrets, Ct);
 
         Assert.Equal(["Hello\n\n<!-- cade key=task/1/attempt/1/post_comment/question -->"], _host.Comments(4));
-        Assert.Equal(1, result.CommentId);
+        Assert.Equal(1, Assert.IsType<OutboxResult.CommentPosted>(result).CommentId);
     }
 
     [Fact]
@@ -62,8 +65,8 @@ public sealed class IssueActionHandlerTests
         var second = await _comments.ExecuteAsync(action, Secrets, Ct);
 
         Assert.Single(_host.Comments(4));
-        Assert.NotNull(first.CommentId);
-        Assert.Equal(first.CommentId, second.CommentId);
+        Assert.IsType<OutboxResult.CommentPosted>(first);
+        Assert.Equal(first, second);
     }
 
     [Fact]
@@ -77,7 +80,7 @@ public sealed class IssueActionHandlerTests
         var result = await _comments.ExecuteAsync(Comment(IssueTarget.Issue(4), "Hello"), Secrets, Ct);
 
         Assert.Equal(["Hello\n\n<!-- cade key=task/1/attempt/1/post_comment/question -->"], _host.Comments(4));
-        Assert.NotEqual(50, result.CommentId);
+        Assert.NotEqual(50, Assert.IsType<OutboxResult.CommentPosted>(result).CommentId);
     }
 
     [Fact]
@@ -106,12 +109,11 @@ public sealed class IssueActionHandlerTests
     }
 
     [Fact]
-    public async Task Missing_pull_request_is_retried()
+    public async Task Gone_pull_request_target_fails_without_retry()
     {
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        var exception = await Assert.ThrowsAsync<StateChangedException>(
             () => _comments.ExecuteAsync(Comment(IssueTarget.PullRequestFor(AgentBranch.Parse("agent/none")), "Hello"), Secrets, Ct));
 
-        Assert.IsNotType<OutboxRefusedException>(exception);
         Assert.Equal("No open pull request has the head agent/none.", exception.Message);
     }
 
@@ -152,29 +154,15 @@ public sealed class IssueActionHandlerTests
     public async Task Labels_are_added_and_removed()
     {
         await _add.ExecuteAsync(
-            Labels(OutboxActionType.AddLabels, IssueTarget.Issue(4), AgentLabels.Routine, AgentLabels.AwaitingOwner), Secrets, Ct);
+            Labels(OutboxActionType.AddLabels, IssueTarget.Issue(4), WritableLabel.Routine, WritableLabel.AwaitingOwner),
+            Secrets,
+            Ct);
         Assert.Equal([AgentLabels.Routine, AgentLabels.AwaitingOwner], _host.LabelsOf(4));
 
         await _remove.ExecuteAsync(
-            Labels(OutboxActionType.RemoveLabels, IssueTarget.Issue(4), AgentLabels.AwaitingOwner), Secrets, Ct);
+            Labels(OutboxActionType.RemoveLabels, IssueTarget.Issue(4), WritableLabel.AwaitingOwner), Secrets, Ct);
 
         Assert.Equal([AgentLabels.Routine], _host.LabelsOf(4));
-        Assert.Equal(1, _host.Calls(nameof(Cade.Application.Ports.IRepositoryHost.RemoveLabelAsync)));
-    }
-
-    [Fact]
-    public async Task Start_label_is_refused()
-    {
-        await _add.ExecuteAsync(Labels(OutboxActionType.AddLabels, IssueTarget.Issue(4), AgentLabels.Routine), Secrets, Ct);
-
-        var added = await Assert.ThrowsAsync<OutboxRefusedException>(
-            () => _add.ExecuteAsync(
-                Labels(OutboxActionType.AddLabels, IssueTarget.Issue(4), AgentLabels.Routine, AgentLabels.Start), Secrets, Ct));
-        var removed = await Assert.ThrowsAsync<OutboxRefusedException>(
-            () => _remove.ExecuteAsync(Labels(OutboxActionType.RemoveLabels, IssueTarget.Issue(4), AgentLabels.Start), Secrets, Ct));
-
-        Assert.Equal("CADE never adds or removes the label 'agent'.", added.Message);
-        Assert.Equal(added.Message, removed.Message);
-        Assert.Equal([AgentLabels.Routine], _host.LabelsOf(4));
+        Assert.Equal(1, _host.Calls(nameof(Cade.Application.Ports.IRepositoryHost.RemoveLabelsAsync)));
     }
 }

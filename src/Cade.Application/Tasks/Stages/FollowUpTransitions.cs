@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Cade.Application.Runs;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
@@ -6,25 +7,33 @@ namespace Cade.Application.Tasks.Stages;
 
 public static class FollowUpTransitions
 {
-    public static StageResult? FailureOf(RunReport report, string label)
+    public static bool TryFail(RunReport report, string label, [NotNullWhen(true)] out StageResult? failure)
     {
-        if (report.RecordLocation is null)
+        if (report.Save is not SaveResult.Saved)
         {
-            return StageResult.To(TaskState.NeedsHuman, report.Record.Result.Errors[^1]);
+            failure = report.Save is SaveResult.NotSaved notSaved
+                ? new StageResult.Transition(TaskState.NeedsHuman, notSaved.Reason)
+                : throw new InvalidOperationException($"Unknown save result {report.Save.GetType().Name}.");
+            return true;
         }
 
-        return report.Outcome switch
+        failure = report.Outcome switch
         {
             RunOutcome.Committed or RunOutcome.Reviewed => null,
-            RunOutcome.NoChanges => StageResult.To(TaskState.NeedsHuman, $"{label} made no changes"),
-            RunOutcome.AgentFailed => StageResult.To(TaskState.NeedsHuman, $"{label} failed ({FailureText(report.Record)})"),
-            RunOutcome.TimedOut => StageResult.To(TaskState.NeedsHuman, $"{label} timed out"),
-            RunOutcome.SecretDetected => StageResult.To(TaskState.NeedsHuman, RunReportText.FirstError(report.Record)),
-            RunOutcome.OrchestratorError =>
-                StageResult.To(TaskState.NeedsHuman, $"orchestrator error in {label}: {RunReportText.FirstError(report.Record)}"),
-            RunOutcome.Cancelled => StageResult.Cancelled,
+            RunOutcome.NoChanges => new StageResult.Transition(TaskState.NeedsHuman, $"{label} made no changes"),
+            RunOutcome.AgentFailed =>
+                new StageResult.Transition(TaskState.NeedsHuman, $"{label} failed ({FailureText(report.Record)})"),
+            RunOutcome.TimedOut => new StageResult.Transition(TaskState.NeedsHuman, $"{label} timed out"),
+            RunOutcome.SecretDetected =>
+                new StageResult.Transition(TaskState.NeedsHuman, RunReportText.FirstError(report.Record)),
+            RunOutcome.OrchestratorError => new StageResult.Transition(
+                TaskState.NeedsHuman, $"orchestrator error in {label}: {RunReportText.FirstError(report.Record)}"),
+            RunOutcome.Cancelled => new StageResult.Cancelled(),
+            // Fix runs start FromWorkspace and review runs create no workspace, so no follow-up run can end with BranchMoved.
+            RunOutcome.BranchMoved => throw new InvalidOperationException($"A follow-up run cannot end with {report.Outcome}."),
             _ => throw new ArgumentOutOfRangeException(nameof(report), report.Outcome, null),
         };
+        return failure is not null;
     }
 
     private static string FailureText(RunRecord record) =>

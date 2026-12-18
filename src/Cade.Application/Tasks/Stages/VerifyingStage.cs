@@ -1,11 +1,10 @@
 using Cade.Application.Ports;
+using Cade.Application.Queue;
 using Cade.Application.Verification.Changes;
 using Cade.Application.Verification.Checks;
 using Cade.Application.Verification.Ladder;
 using Cade.Domain.Errors;
-using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
-using Cade.Domain.Workspaces;
 
 namespace Cade.Application.Tasks.Stages;
 
@@ -18,7 +17,7 @@ public sealed class VerifyingStage(
     // or used. The fallback is one line without '|', which keeps a summary valid for the PR body and a task reason.
     public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
-        var head = attempt.LatestRun ?? throw new InvalidOperationException("The attempt has no run to verify.");
+        var head = attempt.RequiredLatestRun;
         var workspace = head.Workspace ?? throw new InvalidOperationException("The head run left no workspace to verify.");
         var commit = head.Commit ?? throw new InvalidOperationException("The head run made no commit to verify.");
         var (task, repository) = (attempt.Task.Spec, attempt.Task.Repository);
@@ -26,11 +25,11 @@ public sealed class VerifyingStage(
         var project = harness.ReadVerification(repository);
         var sidecars = harness.ReadSidecars(repository);
         ChangeSet? agentChanges = null;
-        if (attempt.Continues is { } continued)
+        if (attempt.Start is AttemptStart.ContinuePullRequest continued)
         {
             if (!git.IsAncestor(workspace, continued.LastPushed, commit))
             {
-                return StageResult.To(
+                return new StageResult.Transition(
                     TaskState.NeedsHuman,
                     $"the branch no longer holds the last pushed commit {continued.LastPushed.Value}, the run ended at {commit.Value}");
             }
@@ -39,37 +38,45 @@ public sealed class VerifyingStage(
         }
 
         var changes = git.Compare(workspace, attempt.BaseCommit, commit);
+        var ownChanges = agentChanges ?? changes;
         var pending = project.Specification?.PendingFile;
         var pendingAtBase = pending is null ? null : git.ReadFile(workspace, attempt.BaseCommit, pending);
-        var pendingAtHead = pending is null ? null : ReadPendingAtHead(workspace, commit, pending);
+        if (pendingAtBase is FileAtCommit.Binary)
+        {
+            throw new InvalidInputException($"File '{pending}' at commit '{attempt.BaseCommit.Value}' is binary.");
+        }
+
+        var pendingAtHead = pending is null ? null : git.ReadFile(workspace, commit, pending);
 
         attempt.Verifications++;
         var run = await verifiers.RunAsync(new VerifierRunRequest(task, workspace, commit, project, sidecars, attempt.Verifications), ct);
-        var evidence = new LadderEvidence(task, project, changes, run.Checks, pendingAtBase, pendingAtHead) { AgentChanges = agentChanges };
+        var evidence = new LadderEvidence(
+            Spec: task,
+            Project: project,
+            Changes: changes,
+            OwnChanges: ownChanges,
+            Checks: run.Checks,
+            PendingAtBase: pendingAtBase,
+            PendingAtHead: pendingAtHead);
         var report = ladder.Evaluate(run.Run, evidence)
             .Redacted(SecretRedaction.For(secrets, SecretRedaction.WithheldReason));
         await results.SaveVerificationAsync(head.Record.Identity.Run, report, ct);
 
         attempt.Changes = changes;
-        attempt.AgentChanges = agentChanges;
+        attempt.OwnChanges = ownChanges;
         attempt.Verification = report;
         var decision = FixPolicy.AfterVerification(report, attempt.FixRounds, attempt.SizeRoundUsed);
-        attempt.FixBrief = decision.Brief;
-        attempt.SizeRoundUsed |= decision.UsesSizeRound;
-        return decision.Result;
-    }
-
-    // A binary pending file at the head is the agent's doing, so it reads as no regular file and the gate fails it. A broken
-    // file at the base is not, and ReadFile keeps throwing for it.
-    private string? ReadPendingAtHead(Workspace workspace, CommitId commit, string pending)
-    {
-        try
+        switch (decision)
         {
-            return git.ReadFile(workspace, commit, pending);
-        }
-        catch (InvalidInputException)
-        {
-            return null;
+            case FixPolicyResult.StartFix fix:
+                attempt.FixBrief = fix.Brief;
+                attempt.SizeRoundUsed |= fix.UsesSizeRound;
+                return new StageResult.Transition(TaskState.Fixing);
+            case FixPolicyResult.Stop stop:
+                attempt.FixBrief = null;
+                return stop.Result;
+            default:
+                throw new InvalidOperationException($"Unknown fix policy result {decision.GetType().Name}.");
         }
     }
 }

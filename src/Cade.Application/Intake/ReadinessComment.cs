@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Cade.Application.Outbox;
 
 namespace Cade.Application.Intake;
 
@@ -16,9 +17,9 @@ public static class ReadinessComment
         CommentText.Fenced(string.Join('\n', problems.Select(problem => $"- {problem}"))) +
         $"\n\nCADE checks the issue again on its next pass and removes the label {AgentLabels.NeedsSpec} once the task is ready.";
 
-    public static string PurposeFor(IReadOnlyList<string> problems)
+    public static OutboxPurpose PurposeFor(IReadOnlyList<string> problems)
     {
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', problems)));
-        return "needs-spec-" + Convert.ToHexStringLower(hash)[..PurposeDigits];
+        return OutboxPurpose.For("needs-spec", Convert.ToHexStringLower(hash)[..PurposeDigits]);
     }
 }

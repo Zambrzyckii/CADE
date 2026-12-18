@@ -11,7 +11,8 @@ namespace Cade.Tests.Application;
 
 public sealed class GateCommentTests
 {
-    private static readonly MergeProposal AsIs = new("code", MergeRecommendation.MergeAsIs, RunId.For(TaskId.Parse("t1"), DateTimeOffset.UnixEpoch, RunKind.Review, 1));
+    private static readonly MergeProposal AsIs =
+        new("code", MergeRecommendation.MergeAsIs, RunId.For(TaskId.Parse("t1"), DateTimeOffset.UnixEpoch, RunRole.Review, 1));
 
     private static GateResult Gate(string category, params FiredRule[] fired) => new(category, fired, []);
 

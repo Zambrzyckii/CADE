@@ -26,8 +26,8 @@ public sealed class PullRequestBodyTests
             Assert.Contains("| Field | Value |", body);
             Assert.Contains("| Run | t1-20261210080910 |", body);
             Assert.Contains($"| Base commit | {SampleRun.BaseCommit} |", body);
-            Assert.Contains("| CADE commit | a1 (dirty) |", body);
-            Assert.Contains("| Harness tree | h1 |", body);
+            Assert.Contains("| CADE commit | a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1 (dirty) |", body);
+            Assert.Contains("| Harness tree | e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1 |", body);
             Assert.Contains("| Claude Code | 2.1.340 |", body);
             Assert.Contains("| Model | claude-sonnet-5-5 |", body);
             Assert.Contains("| Image | sha256:abc |", body);
@@ -91,7 +91,9 @@ public sealed class PullRequestBodyTests
         PullRequestBody.Build(issue is null ? Task : IssueTask, issue, changes, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
 
     private static FileChange Change(string path, ChangeKind kind = ChangeKind.Modified, string? oldPath = null, bool binary = false) =>
-        new(path, oldPath, kind, binary, ["a", "b"], ["c"], "");
+        new(
+            Path: path, Kind: kind, Rename: oldPath is null ? null : new Rename(oldPath), IsBinary: binary,
+            AddedLines: ["a", "b"], RemovedLines: ["c"], Patch: "");
 
     private static string TemplateHeadings() => string.Join(
         '\n',
@@ -158,6 +160,14 @@ public sealed class PullRequestBodyTests
             ],
             lines.Skip(open + 1).Take(6));
         Assert.Equal("## What changed", lines[open - 2]);
+    }
+
+    [Fact]
+    public void Unknown_change_kind_throws()
+    {
+        var changes = new ChangeSet([Change("a.txt", (ChangeKind)99)]);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => BuildIssue(null, changes));
     }
 
     [Fact]

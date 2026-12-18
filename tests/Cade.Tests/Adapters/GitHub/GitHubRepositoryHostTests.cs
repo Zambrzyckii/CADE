@@ -1,4 +1,5 @@
 using Cade.Adapters.GitHub;
+using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 using Microsoft.Extensions.Options;
@@ -69,6 +70,26 @@ public sealed class GitHubRepositoryHostTests
         Assert.Null(state.ChangedAt);
     }
 
+    [Fact]
+    public async Task Identity_is_read_once_per_token()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = StubGitHubServer.Start();
+        server.Answer("GET", "/user", 200, """{"id":42,"login":"owner"}""");
+        server.Answer("GET", "/repos/test/sample/issues/5/comments", 200, "[]");
+        var host = new GitHubRepositoryHost(Options.Create(new GitHubOptions { ApiBaseUrl = server.BaseAddress.ToString() }));
+        var other = new SecretSet([new Secret(GitHubSecretKeys.Token, "other-github-token")]);
+
+        var first = await host.IdentityAsync(Secrets, ct);
+        var second = await host.IdentityAsync(Secrets, ct);
+        await host.FindCommentAsync(Repository, new IssueNumber(5), "marker", Secrets, ct);
+        await host.IdentityAsync(other, ct);
+
+        Assert.Equal(new HostUser(42, "owner"), first);
+        Assert.Equal(first, second);
+        Assert.Equal(2, server.Requests.Count(request => request.Path == "/user"));
+    }
+
     private static async Task<PullRequestSnapshot> ReadStateAsync(string state, bool merged)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -85,7 +106,7 @@ public sealed class GitHubRepositoryHostTests
             """);
         var host = new GitHubRepositoryHost(Options.Create(new GitHubOptions { ApiBaseUrl = server.BaseAddress.ToString() }));
 
-        var result = await host.PullRequestSnapshotAsync(Repository, 7, Secrets, ct);
+        var result = await host.PullRequestSnapshotAsync(Repository, new PullRequestNumber(7), Secrets, ct);
 
         Assert.Equal("/repos/test/sample/pulls/7", Assert.Single(server.Requests).Path);
         return result;

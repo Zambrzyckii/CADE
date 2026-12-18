@@ -3,14 +3,30 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks;
 
-public sealed record StageResult(TaskState Next, string? Reason, TimeSpan RetryDelay)
+public abstract record StageResult
 {
-    // Written with the transition to Next. Not allowed with Queued or Delivering, see TaskPipeline.
-    public IReadOnlyList<NewOutboxAction> Actions { get; init; } = [];
+    // Moves the task to Next and writes the actions in the same transaction. Queued and Delivering have cases of their own,
+    // so the constructor refuses them.
+    public sealed record Transition(TaskState Next, string? Reason, IReadOnlyList<NewOutboxAction> Actions) : StageResult
+    {
+        public Transition(TaskState next, string? reason = null)
+            : this(next, reason, [])
+        {
+        }
 
-    public static StageResult Cancelled { get; } = Retry("attempt cancelled", TimeSpan.Zero);
+        public TaskState Next { get; } = Next is not (TaskState.Queued or TaskState.Delivering)
+            ? Next
+            : throw new ArgumentException(
+                $"A stage result for {Next} is a Requeue or a Deliver, not a Transition.", nameof(Next));
+    }
 
-    public static StageResult To(TaskState next, string? reason = null) => new(next, reason, TimeSpan.Zero);
+    // Queues the task again after the delay. A requeue that spends the last attempt sends the task to needs_human instead,
+    // and one that spends no attempt raises max_attempt by one.
+    public record Requeue(string Reason, TimeSpan Delay, bool SpendsAttempt) : StageResult;
 
-    public static StageResult Retry(string reason, TimeSpan delay) => new(TaskState.Queued, reason, delay);
+    // Moves the task from gated to delivering with the delivery actions of the attempt.
+    public sealed record Deliver : StageResult;
+
+    // The run was cancelled. TaskPipeline spends no attempt for it only while the token of the attempt is cancelled.
+    public sealed record Cancelled() : Requeue("attempt cancelled", TimeSpan.Zero, SpendsAttempt: false);
 }

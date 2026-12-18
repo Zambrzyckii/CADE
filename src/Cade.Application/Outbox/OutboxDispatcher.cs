@@ -1,4 +1,5 @@
 using Cade.Application.Ports;
+using Cade.Domain.Errors;
 using Cade.Domain.Secrets;
 using Cade.Domain.Workspaces;
 using Microsoft.Extensions.Logging;
@@ -28,29 +29,39 @@ public sealed class OutboxDispatcher(
             return true;
         }
 
-        var loaded = new SecretSet([]);
+        if (!secrets.TryRead(out var loaded, out var failure))
+        {
+            var error = SecretSet.Empty.Redact(failure);
+            Log.OutboxActionFailed(logger, action.IdempotencyKey, action.Tries + 1, error);
+            await claim.FailAsync(error, OutboxRetryPolicy.RetryAfter(action.Tries, action.MaxTries), ct);
+            return true;
+        }
+
         OutboxResult result;
         try
         {
-            loaded = secrets.Read();
             result = await handler.ExecuteAsync(action, loaded, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
-        catch (OutboxRefusedException refused)
-        {
-            var error = loaded.Redact(refused.Message);
-            Log.OutboxActionRefused(logger, action.IdempotencyKey, error);
-            await claim.FailAsync(error, null, ct);
-            return true;
-        }
         catch (Exception exception)
         {
             var error = loaded.Redact(exception.Message);
-            Log.OutboxActionFailed(logger, action.IdempotencyKey, action.Tries + 1, error);
-            await claim.FailAsync(error, OutboxRetryPolicy.RetryAfter(action.Tries, action.MaxTries), ct);
+            switch (exception)
+            {
+                case TransientException:
+                case not EnvironmentException:
+                    Log.OutboxActionFailed(logger, action.IdempotencyKey, action.Tries + 1, error);
+                    await claim.FailAsync(error, OutboxRetryPolicy.RetryAfter(action.Tries, action.MaxTries), ct);
+                    break;
+                default:
+                    Log.OutboxActionRefused(logger, action.IdempotencyKey, error);
+                    await claim.FailAsync(error, null, ct);
+                    break;
+            }
+
             return true;
         }
 

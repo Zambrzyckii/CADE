@@ -10,4 +10,5 @@ public enum RunOutcome
     SecretDetected,
     Cancelled,
     Reviewed,
+    BranchMoved,
 }

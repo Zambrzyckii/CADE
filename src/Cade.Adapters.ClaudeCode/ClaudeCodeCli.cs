@@ -36,7 +36,7 @@ internal sealed class ClaudeCodeCli : IAgentCli
             arguments,
             new Dictionary<string, string>
             {
-                [ClaudeCodeSecretKeys.OAuthToken.Name] = secrets.Get(ClaudeCodeSecretKeys.OAuthToken).Value,
+                [ClaudeCodeSecretKeys.OAuthToken.Value] = secrets.Get(ClaudeCodeSecretKeys.OAuthToken).Value,
                 ["BASH_DEFAULT_TIMEOUT_MS"] = BashDefaultTimeoutMs.ToString(CultureInfo.InvariantCulture),
                 ["BASH_MAX_TIMEOUT_MS"] = BashMaxTimeoutMs.ToString(CultureInfo.InvariantCulture)
             });

@@ -125,7 +125,7 @@ public sealed class SandboxSessionTests
         ImageReference.Parse(TestImages.FakeClaude),
         new SandboxCommand(["claude"], new Dictionary<string, string>()),
         WorkspaceLocation.Parse("/nonexistent"),
-        new HarnessLocation("/nonexistent"),
+        HarnessLocation.Parse("/nonexistent"),
         new ResourceLimits(536870912, 1),
         RunNetworkName.For(RunFor(task)),
         SandboxRole.Agent);

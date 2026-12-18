@@ -1,5 +1,6 @@
 using Cade.Application.Agents;
 using Cade.Application.Ports;
+using Cade.Application.Runs.Kinds;
 using Cade.Domain.Agents;
 using Cade.Domain.Runs;
 using Microsoft.Extensions.Options;
@@ -7,14 +8,14 @@ using Microsoft.Extensions.Options;
 namespace Cade.Application.Runs;
 
 public sealed class ProvenanceFactory(
-    IAgentCli cli, ISandboxRuntime runtime, IOptions<AgentOptions> agent, IOptions<ReviewOptions> review)
+    IAgentCli cli, ISandboxRuntime runtime, IOptionsMonitor<AgentProfileOptions> profiles, IEnumerable<RunKindDefinition> kinds)
 {
-    public RunProvenance For(PreparedRun prepared, AgentTelemetry? telemetry, RunKind kind) => new(
+    public RunProvenance For(PreparedRun prepared, AgentTelemetry? telemetry, RunRequest request) => new(
         prepared.HarnessVersion,
         prepared.Image.Id,
         runtime.Name,
         new AgentVersion(
             cli.Name,
             telemetry?.Session?.CliVersion ?? prepared.Image.Reference.Tag ?? prepared.Image.Reference.Value),
-        telemetry?.Session?.Model ?? (kind == RunKind.Review ? review.Value.Model : agent.Value.Model));
+        telemetry?.Session?.Model ?? profiles.Get(RunKindDefinition.For(kinds, request).OptionsName).Model);
 }

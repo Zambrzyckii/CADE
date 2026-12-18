@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using Cade.Adapters.GitHub;
+using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Delivery;
@@ -10,6 +12,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Dapper;
+using Microsoft.Extensions.Options;
 
 namespace Cade.Tests.Application;
 
@@ -27,13 +30,20 @@ public sealed class MergeObserverTests : IAsyncLifetime
     private readonly CapturingLogger<MergeObserver> _logger = new();
     private PostgresTestDatabase _database = null!;
     private PostgresTaskQueue _queue = null!;
+    private PostgresDeliveryLedger _deliveries = null!;
     private MergeObserver _observer = null!;
 
     public async ValueTask InitializeAsync()
     {
         _database = await PostgresTestDatabase.CreateAsync();
         _queue = new PostgresTaskQueue(_database.DataSource);
-        _observer = new MergeObserver(_queue, new PostgresOutboxStore(_database.DataSource), _host, new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])), _logger);
+        _deliveries = new PostgresDeliveryLedger(_database.DataSource);
+        _observer = new MergeObserver(
+            _deliveries,
+            new PostgresOutboxStore(_database.DataSource),
+            _host,
+            new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
+            _logger);
     }
 
     public async ValueTask DisposeAsync()
@@ -62,7 +72,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
                 pull_request_url = @url, merge_state = 'open'
             where id = @id
             """,
-            new { id = enqueued.TaskId, sha = PushedSha, number = pullRequest, url = $"https://example.invalid/pr/{pullRequest}" });
+            new { id = enqueued.Key, sha = PushedSha, number = pullRequest, url = $"https://example.invalid/pr/{pullRequest}" });
     }
 
     private async Task<string?> Scalar(string sql, object? parameters = null)
@@ -134,6 +144,41 @@ public sealed class MergeObserverTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Unreachable_pull_request_logs_the_cade_message_and_is_observed_again()
+    {
+        await DeliveredAsync("task-a", 1);
+        await using var server = StubGitHubServer.Start();
+        var host = new GitHubRepositoryHost(Options.Create(new GitHubOptions { ApiBaseUrl = server.BaseAddress.ToString() }));
+        var observer = new MergeObserver(
+            _deliveries,
+            new PostgresOutboxStore(_database.DataSource),
+            host,
+            new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
+            _logger);
+
+        var unreachable = await observer.ObserveOnceAsync(Ct);
+
+        Assert.Equal(0, unreachable);
+        Assert.Equal("open", await MergeStateOf("task-a"));
+        var failure = Assert.Single(_logger.Entries, entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+        Assert.Contains("GitHub answered 404 for test/sample#1, which does not exist or is gone.", failure.Message);
+        Assert.DoesNotContain("Not Found", failure.Message);
+
+        server.Answer(
+            "GET",
+            "/repos/test/sample/pulls/1",
+            200,
+            $$"""
+            {"number":1,"state":"closed","merged":true,"closed_at":"2026-12-12T10:30:00Z","merged_at":"2026-12-12T10:30:00Z",
+             "head":{"sha":"{{PushedSha}}"} }
+            """);
+        var recorded = await observer.ObserveOnceAsync(Ct);
+
+        Assert.Equal(1, recorded);
+        Assert.Equal("merged", await MergeStateOf("task-a"));
+    }
+
+    [Fact]
     public async Task Pass_without_open_deliveries_still_parks_tasks_blocked_by_a_closed_dependency()
     {
         await DeliveredAsync("task-a", 1);
@@ -165,6 +210,22 @@ public sealed class MergeObserverTests : IAsyncLifetime
         await _observer.ObserveOnceAsync(Ct);
 
         Assert.Equal("needs_human", await Scalar("select status from tasks where slug = 'task-b'"));
+    }
+
+    [Fact]
+    public async Task Dependents_are_parked_once()
+    {
+        await DeliveredAsync("task-a", 1);
+        await QueuedAsync("task-b", "task-a");
+        _host.SetState(1, new PullRequestSnapshot(PullRequestState.Closed, CommitId.Parse(PushedSha), Changed));
+
+        await _observer.ObserveOnceAsync(Ct);
+
+        Assert.Equal("needs_human", await Scalar("select status from tasks where slug = 'task-b'"));
+        var entry = Assert.Single(
+            _logger.Entries, entry => entry.Message.Contains("task-b", StringComparison.Ordinal));
+        Assert.Contains("task-a", entry.Message);
+        Assert.Empty(await _deliveries.ParkBlockedTasksAsync(Ct));
     }
 
     private static PullRequestSnapshot OpenWith(params string[] labels) =>
@@ -203,9 +264,9 @@ public sealed class MergeObserverTests : IAsyncLifetime
         Assert.Equal($"task/{id}/attempt/1/add_labels/restore-pr-{Epoch("2026-12-14 10:00:00+00")}", action.Key);
         var payload = Assert.IsType<AddLabelsPayload>(
             OutboxPayloadCodec.Deserialize(
-                OutboxActionType.AddLabels, (await Scalar("select payload::text from outbox_actions"))!));
+                action.Key, OutboxActionType.AddLabels, (await Scalar("select payload::text from outbox_actions"))!));
         Assert.Equal(IssueTarget.Issue(1), payload.Target);
-        Assert.Equal([AgentLabels.AwaitingOwner], payload.Labels);
+        Assert.Equal([WritableLabel.AwaitingOwner], payload.Labels);
         Assert.Equal(Repository, payload.Repository);
     }
 
@@ -236,9 +297,9 @@ public sealed class MergeObserverTests : IAsyncLifetime
         Assert.Equal($"task/{id}/attempt/1/remove_labels/clear-pr-{Epoch("2026-12-14 10:00:00+00")}", action.Key);
         var payload = Assert.IsType<RemoveLabelsPayload>(
             OutboxPayloadCodec.Deserialize(
-                OutboxActionType.RemoveLabels, (await Scalar("select payload::text from outbox_actions"))!));
+                action.Key, OutboxActionType.RemoveLabels, (await Scalar("select payload::text from outbox_actions"))!));
         Assert.Equal(IssueTarget.Issue(1), payload.Target);
-        Assert.Equal([AgentLabels.AwaitingOwner], payload.Labels);
+        Assert.Equal([WritableLabel.AwaitingOwner], payload.Labels);
     }
 
     [Theory]
@@ -276,5 +337,12 @@ public sealed class MergeObserverTests : IAsyncLifetime
     private sealed class SecretStore(SecretSet secrets) : ISecretStore
     {
         public SecretSet Read() => secrets;
+
+        public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
+        {
+            loaded = secrets;
+            failure = null;
+            return true;
+        }
     }
 }

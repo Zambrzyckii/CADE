@@ -39,6 +39,14 @@ public sealed class RepositoryIdTests
     {
         var ex = Assert.Throws<InvalidInputException>(() => RepositoryId.Parse(value));
 
-        Assert.Equal($"Repository '{value}' must be written as <owner>/<name>.", ex.Message);
+        Assert.Equal($"Repository '{value}' is invalid, it must be written as <owner>/<name>.", ex.Message);
+    }
+
+    [Fact]
+    public void RepositoryId_rejects_a_missing_slash()
+    {
+        var ex = Assert.Throws<InvalidInputException>(() => RepositoryId.Parse("sample"));
+
+        Assert.Equal("Repository 'sample' is invalid, it must be written as <owner>/<name>.", ex.Message);
     }
 }

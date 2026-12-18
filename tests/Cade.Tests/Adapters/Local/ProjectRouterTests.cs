@@ -26,7 +26,7 @@ public sealed class ProjectRouterTests : IDisposable
         },
         {
             """{ "projects": [ { "repository": "claushh", "project": "claushh" } ] }""",
-            "Repository 'claushh' must be written as <owner>/<name>"
+            "Repository 'claushh' is invalid, it must be written as <owner>/<name>"
         },
         {
             """{ "projectz": [] }""",
@@ -47,7 +47,7 @@ public sealed class ProjectRouterTests : IDisposable
     {
         Write(Valid);
 
-        Assert.Equal("claushh", Router.ProjectOf(RepositoryId.Parse("Zambrzyckii/Claushh")));
+        Assert.Equal("claushh", Router.ProjectOf(RepositoryId.Parse("Zambrzyckii/Claushh"))?.Value);
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class ProjectRouterTests : IDisposable
     {
         Write(Valid);
 
-        Assert.Equal("claushh", Router.ProjectOf(RepositoryId.Parse("zambrzyckii/claushh")));
+        Assert.Equal("claushh", Router.ProjectOf(RepositoryId.Parse("zambrzyckii/claushh"))?.Value);
     }
 
     [Fact]

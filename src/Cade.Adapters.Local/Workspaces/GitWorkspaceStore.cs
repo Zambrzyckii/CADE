@@ -12,35 +12,54 @@ namespace Cade.Adapters.Local.Workspaces;
 internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
 {
     public Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct) =>
-        Task.Run(() =>
+        Task.Run(() => GitCall.Run(() =>
         {
             ct.ThrowIfCancellationRequested();
             layout.EnsureDataRoot();
             var mirror = new RepositoryMirror(layout).Fetch(request.CloneUrl, request.Repository, ct);
             ct.ThrowIfCancellationRequested();
             var folder = layout.WorkspaceFor(request.Run);
-            var workspace = (request.Start, request.PullRequest) switch
+            var (workspace, branchSource) = request.Origin switch
             {
-                ({ } start, _) => WorkspaceCloner.CloneCommit(
-                    layout.GitDirFor(start.Source.Location), folder, start.Source.Branch, request.Branch, start.Commit, ct),
-                (_, { } pullRequest) => WorkspaceCloner.ClonePullRequest(mirror, folder, request.Branch, pullRequest.LastPushed, ct),
-                _ => WorkspaceCloner.Clone(mirror, folder, request.BaseBranch, request.Branch, ct),
+                WorkspaceOrigin.FromBase => (
+                    WorkspaceCloner.Clone(
+                        mirrorPath: mirror,
+                        workspacePath: folder,
+                        baseBranch: request.BaseBranch,
+                        branch: request.Branch,
+                        ct: ct),
+                    null),
+                WorkspaceOrigin.FromWorkspace { Source: var source, Commit: var commit } => (
+                    WorkspaceCloner.CloneCommit(
+                        gitDirectoryPath: layout.GitDirFor(source.Location),
+                        workspacePath: folder,
+                        from: source.Branch,
+                        branch: request.Branch,
+                        commit: commit,
+                        ct: ct),
+                    new OwnedGitDirectory.BranchSource(layout.GitDirFor(source.Location), source.Branch)),
+                WorkspaceOrigin.FromBranch { LastPushed: var lastPushed } => (
+                    WorkspaceCloner.ClonePullRequest(
+                        mirrorPath: mirror,
+                        workspacePath: folder,
+                        branch: request.Branch,
+                        lastPushed: lastPushed,
+                        ct: ct),
+                    new OwnedGitDirectory.BranchSource(mirror, request.Branch)),
+                _ => throw new InvalidOperationException($"Unknown workspace origin {request.Origin.GetType().Name}."),
             };
-            var branchSource = request.Start is { } earlier
-                ? new OwnedGitDirectory.BranchSource(layout.GitDirFor(earlier.Source.Location), earlier.Source.Branch)
-                : request.PullRequest is null ? null : new OwnedGitDirectory.BranchSource(mirror, request.Branch);
             OwnedGitDirectory.Create(layout, workspace, mirror, request.BaseBranch, branchSource);
             return workspace;
-        });
+        }, ct));
 
     public Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct) =>
-        Task.Run(() =>
+        Task.Run(() => GitCall.Run(() =>
         {
             ct.ThrowIfCancellationRequested();
             layout.EnsureDataRoot();
             return WorkspaceCloner.CloneCommit(
                 layout.GitDirFor(source.Location), layout.WorkspaceFor(run), source.Branch, source.Branch, commit, ct);
-        });
+        }, ct));
 
     public ArchiveResult Archive(Workspace workspace) => WorkspaceArchiver.Archive(layout, workspace.Location);
 
@@ -66,13 +85,16 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
                 try
                 {
                     var archiveResult = WorkspaceArchiver.Archive(layout, WorkspaceLocation.Parse(folder));
-                    if (archiveResult.Archive is not null)
+                    switch (archiveResult)
                     {
-                        archived++;
-                    }
-                    else
-                    {
-                        failures.Add($"{folder}: {archiveResult.Failure}");
+                        case ArchiveResult.Archived:
+                            archived++;
+                            break;
+                        case ArchiveResult.NotArchived notArchived:
+                            failures.Add($"{folder}: {notArchived.Failure}");
+                            break;
+                        default:
+                            throw new InvalidOperationException($"Unknown archive result {archiveResult.GetType().Name}.");
                     }
                 }
                 catch (Exception exception)

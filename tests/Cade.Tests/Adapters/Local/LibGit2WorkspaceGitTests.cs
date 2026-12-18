@@ -2,6 +2,8 @@ using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Local.Workspaces;
 using Cade.Application.Delivery;
+using Cade.Application.Outbox;
+using Cade.Application.Ports;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
@@ -305,7 +307,7 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
         using var remote = TempRepo.Create(bare: true);
         var commit = CommitFile("a.txt", "a");
 
-        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), false, CancellationToken.None);
+        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), PushMode.Force, CancellationToken.None);
 
         Assert.Equal(commit.Value, RemoteBranchSha(remote.Path));
     }
@@ -316,8 +318,9 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
         using var remote = TempRepo.Create(bare: true);
         CommitFile("a.txt", "a");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _git.PushBranchAsync(_workspace, _workspace.BaseCommit, Target(remote.Path), false, CancellationToken.None));
+        await Assert.ThrowsAsync<StateChangedException>(
+            () => _git.PushBranchAsync(
+                _workspace, _workspace.BaseCommit, Target(remote.Path), PushMode.Force, CancellationToken.None));
 
         using var remoteRepo = new Repository(remote.Path);
         Assert.Empty(remoteRepo.Refs);
@@ -329,8 +332,8 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
         using var remote = TempRepo.Create(bare: true);
         var commit = CommitFile("a.txt", "a");
 
-        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), false, CancellationToken.None);
-        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), false, CancellationToken.None);
+        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), PushMode.Force, CancellationToken.None);
+        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), PushMode.Force, CancellationToken.None);
 
         Assert.Equal(commit.Value, RemoteBranchSha(remote.Path));
     }
@@ -342,7 +345,7 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
         var commit = CommitFile("a.txt", "a");
         new GitWorkspaceStore(_layout).DeleteWorkspace(_workspace);
 
-        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), false, CancellationToken.None);
+        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), PushMode.Force, CancellationToken.None);
 
         Assert.False(Directory.Exists(_workspace.Location.Value));
         Assert.Equal(commit.Value, RemoteBranchSha(remote.Path));
@@ -358,7 +361,7 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
         File.WriteAllText(lockFile, "");
 
         await Assert.ThrowsAsync<PushRejectedException>(
-            () => _git.PushBranchAsync(_workspace, commit, Target(remote.Path), false, CancellationToken.None));
+            () => _git.PushBranchAsync(_workspace, commit, Target(remote.Path), PushMode.Force, CancellationToken.None));
     }
 
     [Fact]
@@ -373,7 +376,7 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
 
         var commit = CommitFile("a.txt", "a");
 
-        await _git.PushBranchAsync(_workspace, commit, Target(real.Path), false, CancellationToken.None);
+        await _git.PushBranchAsync(_workspace, commit, Target(real.Path), PushMode.Force, CancellationToken.None);
 
         Assert.Equal(commit.Value, RemoteBranchSha(real.Path));
         using var decoyRepo = new Repository(decoy.Path);
@@ -389,7 +392,7 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
         await cancellation.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => _git.PushBranchAsync(_workspace, commit, Target(remote.Path), false, cancellation.Token));
+            () => _git.PushBranchAsync(_workspace, commit, Target(remote.Path), PushMode.Force, cancellation.Token));
 
         using var remoteRepo = new Repository(remote.Path);
         Assert.Null(remoteRepo.Branches["agent/t1"]);
@@ -403,7 +406,7 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
         var outside = new Workspace(WorkspaceLocation.Parse(Path.Combine(_data.Path, "elsewhere", "x")), _workspace.Branch, _workspace.BaseCommit);
 
         await Assert.ThrowsAsync<UntrustedWorkspaceException>(
-            () => _git.PushBranchAsync(outside, commit, Target(remote.Path), false, CancellationToken.None));
+            () => _git.PushBranchAsync(outside, commit, Target(remote.Path), PushMode.Force, CancellationToken.None));
     }
 
     private static Commit AddCommit(Repository repo, string message, params Commit[] parents) =>
@@ -459,7 +462,7 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
             repo.Refs.UpdateTarget(repo.Refs["refs/heads/main"], orphan.Id);
         }
 
-        var error = Assert.Throws<InvalidOperationException>(() => _git.MergeBase(_workspace, BranchName.Parse("main")));
+        var error = Assert.Throws<StateChangedException>(() => _git.MergeBase(_workspace, BranchName.Parse("main")));
 
         Assert.Equal("The branch agent/t1 has no merge base with main.", error.Message);
     }
@@ -486,7 +489,7 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
 
         var commit = CommitFile("c.txt", "c");
 
-        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), true, CancellationToken.None);
+        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), PushMode.FastForward, CancellationToken.None);
 
         Assert.Equal(commit.Value, RemoteBranchSha(remote.Path));
     }
@@ -499,10 +502,33 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
         var commit = CommitFile("a.txt", "a");
 
         var error = await Assert.ThrowsAsync<PushRejectedException>(
-            () => _git.PushBranchAsync(_workspace, commit, Target(remote.Path), true, CancellationToken.None));
+            () => _git.PushBranchAsync(_workspace, commit, Target(remote.Path), PushMode.FastForward, CancellationToken.None));
 
-        Assert.Equal("The remote refused a push of agent/t1 that is not a fast-forward.", error.Message);
+        Assert.Equal($"agent/t1 is not a fast-forward of {owner}", error.Message);
         Assert.Equal(owner, RemoteBranchSha(remote.Path));
+    }
+
+    [Fact]
+    public async Task Push_that_is_not_a_fast_forward_is_refused_before_the_push()
+    {
+        using var remote = TempRepo.Create(bare: true);
+        var pushed = CommitFile("a.txt", "a");
+        await _git.PushBranchAsync(_workspace, pushed, Target(remote.Path), PushMode.Force, CancellationToken.None);
+        CommitId sibling;
+        using (var repo = OpenGitDirectory())
+        {
+            var commit = AddCommit(repo, "Sibling of the pushed commit", repo.Lookup<Commit>(_workspace.BaseCommit.Value));
+            repo.Refs.UpdateTarget(repo.Refs["refs/heads/agent/t1"], commit.Id);
+            sibling = CommitId.Parse(commit.Sha);
+        }
+
+        var error = await Assert.ThrowsAsync<PushRejectedException>(
+            () => _git.PushBranchAsync(_workspace, sibling, Target(remote.Path), PushMode.FastForward, CancellationToken.None));
+
+        Assert.Equal($"agent/t1 is not a fast-forward of {pushed.Value}", error.Message);
+        Assert.Equal(pushed.Value, RemoteBranchSha(remote.Path));
+        using var remoteRepo = new Repository(remote.Path);
+        Assert.Null(remoteRepo.Lookup<Commit>(sibling.Value));
     }
 
     [Fact]
@@ -512,7 +538,7 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
         PushOwnerCommitToRemote(remote.Path);
         var commit = CommitFile("a.txt", "a");
 
-        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), false, CancellationToken.None);
+        await _git.PushBranchAsync(_workspace, commit, Target(remote.Path), PushMode.Force, CancellationToken.None);
 
         Assert.Equal(commit.Value, RemoteBranchSha(remote.Path));
     }
@@ -527,7 +553,7 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
         File.WriteAllText(lockFile, "");
 
         var error = await Assert.ThrowsAsync<PushRejectedException>(
-            () => _git.PushBranchAsync(_workspace, commit, Target(remote.Path), true, CancellationToken.None));
+            () => _git.PushBranchAsync(_workspace, commit, Target(remote.Path), PushMode.FastForward, CancellationToken.None));
 
         Assert.StartsWith("The remote rejected the push (", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("not a fast-forward", error.Message, StringComparison.Ordinal);
@@ -539,8 +565,12 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
         using var remote = TempRepo.Create(bare: true);
         var run = RunId.For(TaskId.Parse("fast-forward-fix"), new DateTimeOffset(2026, 12, 10, 8, 9, 12, TimeSpan.Zero));
         var request = new Cade.Application.Workspaces.WorkspaceRequest(
-            run, RepositoryId.Parse("acme/widgets"), RemoteUrl.Parse(_source.Path), BranchName.Parse("main"),
-            AgentBranch.Parse("agent/fast-forward-fix"));
+            Run: run,
+            Repository: RepositoryId.Parse("acme/widgets"),
+            CloneUrl: RemoteUrl.Parse(_source.Path),
+            BaseBranch: BranchName.Parse("main"),
+            Branch: AgentBranch.Parse("agent/fast-forward-fix"),
+            Origin: new Cade.Application.Workspaces.WorkspaceOrigin.FromBase());
         var workspace = await new GitWorkspaceStore(_layout).CreateAsync(request, CancellationToken.None);
         File.WriteAllText(Path.Combine(workspace.Location.Value, "a.txt"), "a");
         var commit = _git.CommitChanges(workspace, Title, Author, When)!;
@@ -549,8 +579,70 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
         File.WriteAllText(lockFile, "");
 
         var error = await Assert.ThrowsAsync<PushRejectedException>(
-            () => _git.PushBranchAsync(workspace, commit, Target(remote.Path), true, CancellationToken.None));
+            () => _git.PushBranchAsync(workspace, commit, Target(remote.Path), PushMode.FastForward, CancellationToken.None));
 
         Assert.StartsWith("The remote rejected the push (", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Read_file_text()
+    {
+        Directory.CreateDirectory(FullPath("dir"));
+        var commit = CommitFile("dir/a.txt", "zażółć\n");
+
+        Assert.Equal(new FileAtCommit.Text("zażółć\n"), _git.ReadFile(_workspace, commit, "dir/a.txt"));
+    }
+
+    [Fact]
+    public void Read_file_missing()
+    {
+        Directory.CreateDirectory(FullPath("dir"));
+        var commit = CommitFile("dir/a.txt", "a");
+
+        Assert.IsType<FileAtCommit.Missing>(_git.ReadFile(_workspace, commit, "nothing.txt"));
+        Assert.IsType<FileAtCommit.Missing>(_git.ReadFile(_workspace, commit, "dir/nothing.txt"));
+        Assert.IsType<FileAtCommit.Missing>(_git.ReadFile(_workspace, commit, "absent/nothing.txt"));
+        Assert.IsType<FileAtCommit.Missing>(_git.ReadFile(_workspace, _workspace.BaseCommit, "dir/a.txt"));
+    }
+
+    [Fact]
+    public void Read_file_not_regular()
+    {
+        Directory.CreateDirectory(FullPath("dir"));
+        File.WriteAllText(FullPath("dir/a.txt"), "a");
+        File.CreateSymbolicLink(FullPath("link"), "dir/a.txt");
+        File.CreateSymbolicLink(FullPath("folder-link"), "dir");
+        var commit = Commit()!;
+        CommitId withSubmodule;
+        using (var repo = OpenGitDirectory())
+        {
+            var parent = repo.Lookup<Commit>(commit.Value);
+            var tree = TreeDefinition.From(parent.Tree).AddGitLink("sub", new ObjectId(new string('a', 40)));
+            var added = repo.ObjectDatabase.CreateCommit(
+                author: Identity,
+                committer: Identity,
+                message: "Add a submodule",
+                tree: repo.ObjectDatabase.CreateTree(tree),
+                parents: [parent],
+                prettifyMessage: false);
+            withSubmodule = CommitId.Parse(added.Sha);
+        }
+
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, commit, "dir"));
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, commit, "link"));
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, withSubmodule, "sub"));
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, commit, "dir/a.txt/inner.txt"));
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, commit, "link/inner.txt"));
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, commit, "folder-link/a.txt"));
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, withSubmodule, "sub/inner.txt"));
+    }
+
+    [Fact]
+    public void Read_file_binary()
+    {
+        File.WriteAllBytes(FullPath("image.bin"), [1, 0, 2]);
+        var commit = Commit()!;
+
+        Assert.IsType<FileAtCommit.Binary>(_git.ReadFile(_workspace, commit, "image.bin"));
     }
 }

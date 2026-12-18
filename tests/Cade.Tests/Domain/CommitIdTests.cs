@@ -26,4 +26,12 @@ public sealed class CommitIdTests
 
         Assert.Contains($"Commit id '{value}'", error.Message);
     }
+
+    [Fact]
+    public void CommitId_rejects_a_short_id()
+    {
+        var error = Assert.Throws<InvalidInputException>(() => CommitId.Parse("abc"));
+
+        Assert.Equal("Commit id 'abc' is invalid, it must be 40 lowercase hexadecimal characters.", error.Message);
+    }
 }

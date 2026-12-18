@@ -21,22 +21,27 @@ facts of a run, `RunFinalizer` in `src/Cade.Application/Runs/` builds the record
 the id with the time that `RunService` reads from its `TimeProvider`. The run id names the workspace directory
 (`StorageLayout.WorkspaceFor`) and the container, `cade-run-<runId>` (`SandboxName.For`).
 
-`RunId.For(task, startedAt, kind, sequence)` adds the kind and a sequence, so the runs of one attempt differ even when
-the clock stands still. An implement run keeps the format above and accepts only sequence 1. A review run is
+`RunId.For(task, startedAt, role, sequence)` adds a `RunRole` and a sequence, so the runs of one attempt differ even when
+the clock stands still. `Run.Start` maps the `RunKind` of the run to its role, and the role is never stored.
+An implement run keeps the format above and accepts only sequence 1. A review run is
 `<taskId>-<UTC yyyyMMddHHmmss>-review-<sequence>` and a fix run `<taskId>-<UTC yyyyMMddHHmmss>-fix-<sequence>`, for
 example `t1-20261210080910-fix-2`. The sequence counts the runs of that kind within the attempt from 1, and a smaller one
-throws `ArgumentOutOfRangeException`. `RunRequest.Sequence` carries it into `Run.Start`, whose `sequence` defaults to 1.
+throws `ArgumentOutOfRangeException`. `RunService` passes the `Round` of a `FixRequest`, `ContinueRequest` or
+`ReviewRequest` to `Run.Start` as the sequence, and 1 for an `ImplementRequest`.
 This is an addition to the contract of the run id. The record of a review or fix run has the `kind` `Review` or `Fix`
 and its own run directory.
 
-`RunId.ForVerifier(task, startedAt, sequence)` returns the id of a verifier run, `<taskId>-<UTC yyyyMMddHHmmss>-verify-<sequence>`,
+`RunId.For(task, startedAt, RunRole.Verifier, sequence)` returns the id of a verifier run, `<taskId>-<UTC yyyyMMddHHmmss>-verify-<sequence>`,
 for example `t1-20261212120000-verify-2`. The sequence starts at 1 and a smaller one throws
 `ArgumentOutOfRangeException`. A verifier run has an id for its network, its containers, its checkout and its run
 directory, and no row in `runs` and no record. See [Verification ladder](verification-ladder.md#verifier-runs).
 
 `RunId.Parse(value)` reads an id back from text, for the run ids that `runs.id` and the stored verification report hold. It
-accepts the same text as `TaskId.Parse`, lowercase words and digits joined by `-`, and throws `InvalidInputException`
-for anything else. It does not check that the text has the shape of an id that the methods above build.
+accepts exactly the ids that the methods above build, a task id, `-` and 14 digits, optionally followed by `-review-<n>`,
+`-fix-<n>` or `-verify-<n>` with `n` at least 1 and without a leading zero. The task id inside may itself hold words
+such as `review` or `fix`. Anything else throws `InvalidInputException` with
+`Run id '<value>' is invalid, <rule>.` The Postgres adapter turns that exception into a `StoredDataException` that names
+the `runs` row, see [Database](database.md).
 
 ### Task file
 
@@ -96,16 +101,18 @@ marked, and its tree hash does not describe what actually ran.
 | `Telemetry` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
 | `Result` | `RunResult` | the `RunOutcome`, the list of error messages, the start time and the duration |
 
-`RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review` or `Fix`. `RunRequest.Kind` carries it into
-`RunService`, which passes it to `Run.Start`, and `Run.Identity` returns it. `RunningStage` passes
-`RunKind.Implement`. A fix run continues from the head commit of an attempt and a review run has no workspace, see
-[Agent run](agent-run.md#fix-runs). `RunPipeline` runs the step list registered for the kind,
+`RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review` or `Fix`. `RunService` takes it from the
+`RunKindDefinition` that serves the request and passes it to `Run.Start`, and `Run.Identity` returns it. An
+`ImplementRequest` records `Implement`, a `FixRequest` and a `ContinueRequest` record `Fix`, and a `ReviewRequest` records
+`Review`. A fix run continues from the head commit of an attempt and a review run has no workspace, see
+[Agent run](agent-run.md#fix-runs). `RunPipeline` runs the steps of the same definition,
 see [Task pipeline](task-pipeline.md#run-step-lists).
 
-`ProvenanceFactory.For(prepared, telemetry, kind)` builds the `RunProvenance`. `AgentVersion` holds the name of the agent CLI,
+`ProvenanceFactory.For(prepared, telemetry, request)` builds the `RunProvenance`. `AgentVersion` holds the name of the agent CLI,
 `Claude Code`, taken from `IAgentCli.Name`, and a version. The version is the one in the init line of the session when
 it reports one. Otherwise it is the tag of the image reference, or the whole reference when it has no tag. The model is
-the one in the init line, or else `ReviewOptions.Model` for a review run and `AgentOptions.Model` for every other kind. The runtime name is `ISandboxRuntime.Name` and the image id is
+the one in the init line, or else the `Model` of the `Cade:Review` instance of `AgentProfileOptions` for a review run and
+of its `Cade:Agent` instance for every other kind. The runtime name is `ISandboxRuntime.Name` and the image id is
 the one that `RunPreparation` resolved. `RunFinalizer` builds the record when the outcome is known, from the telemetry
 the run has by then.
 
@@ -113,8 +120,8 @@ the run has by then.
 where an operator finds it. `FileRunRecordStore` in `src/Cade.Adapters.Local/Runs/` creates the run directory when
 needed, writes `record.json` in it and returns the path. The directory comes from `RunDirectoryLayout.DirectoryFor`
 and the file name is `RunDirectoryLayout.RecordFile`. `RunFinalizer` saves with `CancellationToken.None`, so a cancelled
-run still leaves its record. When `RunFinalizer` could not save the record, the report has no record location and
-the task goes to `needs_human`.
+run still leaves its record. When `RunFinalizer` could not save the record, the report holds `SaveResult.NotSaved` with
+the reason, and the task goes to `needs_human`.
 
 `RunRecordDocument` in the same folder holds one flat property for each field of
 the file, and `RunRecordDocument.From(record)` maps the four parts onto them. The JSON uses camelCase names and is
@@ -122,15 +129,19 @@ indented, and an enum is written as its name, for example `"outcome": "NoChanges
 the order of the file, under the names of the properties of `RunRecordDocument`. The first letter is lower case in
 the file.
 
-Four changes of `record.json` need a reader of the file to change.
+Six changes of `record.json` need a reader of the file to change.
 
 - The field `kind`, written right after `runId`, is new.
 - The outcome `Committed` replaces the earlier outcome of a run that opened a pull request. The run now ends after the
   secret scan, and the push and the pull request are outbox actions of the task, see
   [Task pipeline](task-pipeline.md).
-- The field `pullRequest` is gone, so the file has 25 fields.
+- The field `pullRequest` is gone.
 - The outcome `Reviewed` is new. `record.json` writes it by name, `"outcome": "Reviewed"`, so a reader that rejects an
   unknown outcome must accept it.
+- The outcome `BranchMoved` is new and is written by name as well, `"outcome": "BranchMoved"`.
+- The fields `agentCli` and `agentVersion` replace `claudeVersion`, so the file has 26 fields.
+  `RunRecordDocument.Parse(json)` still reads an older file with `claudeVersion` and no `agentVersion`, as the CLI
+  `Claude Code` with that version.
 
 | Field | Taken from | Meaning |
 |---|---|---|
@@ -144,7 +155,8 @@ Four changes of `record.json` need a reader of the file to change.
 | `RepoDirty` | `Provenance.HarnessVersion.RepositoryTree.State` | Whether the CADE repository had uncommitted changes |
 | `HarnessTree` | `Provenance.HarnessVersion.HarnessTree.Sha` | The tree hash of `harness/` |
 | `HarnessDirty` | `Provenance.HarnessVersion.HarnessTree.State` | Whether `harness/` had uncommitted changes |
-| `ClaudeVersion` | `Provenance.AgentVersion.Version` | The Claude Code version |
+| `AgentCli` | `Provenance.AgentVersion.CliName` | The name of the agent CLI, `Claude Code` so far |
+| `AgentVersion` | `Provenance.AgentVersion.Version` | The version of the agent CLI |
 | `Model` | `Provenance.Model` | The model name |
 | `ImageId` | `Provenance.ImageId` | The id of the sandbox image |
 | `Runtime` | `Provenance.Runtime` | The sandbox runtime that ran the agent |
@@ -165,13 +177,15 @@ Four changes of `record.json` need a reader of the file to change.
 
 #### Errors
 
-`Run.Errors` is a list that becomes `RunResult.Errors`. It gets its entries from five places, and a sixth entry exists
+`Run.Errors` is a list that becomes `RunResult.Errors`. It gets its entries from seven places, and an eighth entry exists
 only in the report.
 
 | Entry | Added by |
 |---|---|
 | the message of an exception | `RunService`, when the pipeline throws anything but a cancel. It adds the raw message and finishes the run with `OrchestratorError` |
+| the refusal of the workspace of a continuation, such as `The branch <branch> no longer holds the last pushed commit <sha>.` | `CreateWorkspaceStep`, when a `StateChangedException` refuses the origin `FromBranch`. It finishes the run with `BranchMoved` |
 | `secret found in commit: <label>` | `ScanCommitStep`, when it finishes the run with `SecretDetected` |
+| `the reviewer returned no verdict` | `RunReviewerStep`, when the reviewer finished cleanly without a verdict. It finishes the run with `AgentFailed` |
 | `could not archive the workspace: <message>` | `RunFinalizer`, for a workspace to be archived that could not be written to its archive. The folder stays on disk. It comes after the entries that are already there |
 | `could not delete the workspace: <message>` | `RunFinalizer`, for a workspace that could not be removed. The outcome stays as it was, and the workspace is archived, so an archive failure can follow this entry |
 | `could not delete the git directory: <message>` | `RunFinalizer`, when `IWorkspaceStore.DeleteGitDirectory` throws. The outcome stays as it was |
@@ -221,11 +235,12 @@ So `["first.", "second"]` is written as `first. Also second`.
 2. It builds the `RunProvenance` with `ProvenanceFactory` and the `RunResult` with the redacted errors.
 3. It saves the `RunRecord` with `CancellationToken.None`. An exception from the store is caught and logged with the
    secrets replaced. The finalizer adds `could not save the run record: <message>`, redacted, to the errors of the
-   record in the report and leaves the record location `null`.
-4. It returns a `RunReport` with the outcome, the `RunRecord`, the path of the record or `null`, the `Workspace`, the
-   `CommitId` of the run and the `ArchiveResult`. The archive result is `null` when the workspace was deleted
-   or never existed. A workspace whose delete failed is archived, so the report carries it. `TaskPipeline` reads the
-   workspace and the commit from the report to write the delivery actions.
+   record in the report and gives the same text as the reason of `SaveResult.NotSaved`.
+4. It returns a `RunReport` with the outcome, the `RunRecord`, the `SaveResult`, which is `Saved` with the path of the
+   record or `NotSaved` with the reason, the `Workspace`, the `CommitId` of the run and the `ArchiveResult`, `Archived`
+   or `NotArchived`. The archive result is `null` when the workspace was deleted or never existed. A workspace whose
+   delete failed is archived, so the report carries it.
+   `TaskPipeline` reads the workspace and the commit from the report to write the delivery actions.
 
 ### Runs table
 
@@ -241,14 +256,14 @@ decoration over the store that `AddFileStorage` registered. `AddPostgres` throws
 
 The other columns come from the record. `base_commit` is `null` when the record has no base commit, where `record.json`
 has an empty string. The base commit of a fix run is the head commit that it continued from, not the base commit of the attempt. `duration_ms` is the whole milliseconds of the duration, `error` is `RunResult.Error` and
-`record_path` is the location of the inner store. `RunKindNames` and `RunOutcomeNames` in
-`src/Cade.Adapters.Postgres/Runs/` write the kind and the outcome as the lowercase database names. A run that ended
+`record_path` is the location of the inner store. `RunKindNames` and `RunOutcomeNames` beside the enums in
+`src/Cade.Domain/Runs/` spell the kind and the outcome as the lowercase database names. A run that ended
 in `Committed` is stored as `committed`, and the outcome `Reviewed` is stored as `reviewed`. The migration
 `0002_review_outcome.sql` added that name to the `check` constraint of the column. `PostgresRunEvidenceStore` fills the
 column `result` of the row, see [Database](database.md#result-document).
 
 The table is the source of truth for queries and the files stay for the operator. The agent fingerprint has no column
-of its own. It is derived from `claude_version` and `model` of each `runs` row.
+of its own. It is derived from `agent_cli`, `agent_version` and `model` of each `runs` row.
 
 ### Outcomes
 
@@ -262,6 +277,7 @@ of its own. It is derived from `claude_version` and `model` of each `runs` row.
 | `SecretDetected` | The commit holds a secret value or an `sk-ant-` string, so nothing was pushed. `Error` names the label of the secret and never its value |
 | `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
 | `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. `RunReviewerStep` writes it |
+| `BranchMoved` | The branch of a continued pull request is gone or no longer holds the commit CADE pushed last, so no workspace was created and the agent did not run. `CreateWorkspaceStep` writes it, and `Error` is the refusal of the workspace |
 
 `RunOutcomes` in `src/Cade.Domain/Runs/RunOutcomes.cs` adds three extension members. `IsSuccess` is true for
 `Committed`, `NoChanges` and `Reviewed`, `ArchivesWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
@@ -294,7 +310,7 @@ and `RunDirectoryLayout.StderrFile`, and the directory is `RunDirectoryLayout.Di
 files flush after each line.
 
 A run that fails in the input checks (secrets file, task file, harness files and the git repository that holds them, git identity, image id) creates no directory and no
-record. In the record, `Runtime` is `docker`, `ClaudeVersion` is the version from the init line or else the tag of
+record. In the record, `Runtime` is `docker`, `AgentVersion` is the version from the init line or else the tag of
 the image, or the whole image reference when it has no tag, and `Model` is the model from the init line or else the
 configured one. `Duration` is the time of the
 whole run, and `BaseCommit` is empty when the failure came before the workspace existed.
@@ -361,7 +377,7 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 | The harness folder is outside a repository, the repository has no commit, or the folder is not committed | `IHarness.ReadVersion` throws `InvalidInputException` |
 | No `tasks` row has the slug of the run | `PostgresRunRecordStore.SaveAsync` throws `InvalidOperationException` with `No task <slug> exists for run <run id>.` after `record.json` was written |
 | The insert into `runs` fails, for example because the database is down | `SaveAsync` throws the Npgsql exception after `record.json` was written |
-| The run directory or `record.json` cannot be written, or the insert into `runs` fails | The store throws, `RunFinalizer` catches it and returns a report with no record location and the error `could not save the run record: <message>`. The task goes to `needs_human` with that reason |
+| The run directory or `record.json` cannot be written, or the insert into `runs` fails | The store throws, `RunFinalizer` catches it, adds the error `could not save the run record: <message>` to the record and returns a report with `SaveResult.NotSaved` and that text as its reason. The task goes to `needs_human` with that reason |
 | `record.json` already exists in the run directory | `SaveAsync` overwrites it |
 | The workspace location is not a direct child of `<DataRoot>/workspaces/` | `FindSecret` throws `UntrustedWorkspaceException` before it opens anything |
 | The commit or the base commit is not in the git directory | `FindSecret` throws `InvalidOperationException` |
@@ -392,10 +408,11 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Runs_of_one_attempt_differ_under_a_fixed_clock` | seven runs of one attempt at one instant give seven distinct ids |
 | `Parse_reads_a_run_id_back` | an implement, a review and a verifier run id come back unchanged from `RunId.Parse` |
 | `Parse_refuses_text_that_is_not_a_run_id` | an empty text, a capital letter, a space and a backtick throw `InvalidInputException` |
+| `Run_id_grammar` | an implement, a review, a fix and a verifier run id and the run id of a task whose id ends in `review-2` come back unchanged, and `foo`, `task-2026`, a kind without a sequence, sequence 0 and a sequence with a leading zero throw `InvalidInputException` with the rule |
 | `Verifier_run_id_carries_its_sequence` | sequence 2 gives `t1-20261212120000-verify-2` and sequence 0 throws `ArgumentOutOfRangeException` |
-| `Success_and_retention_are_opposite` | for each of the eight outcomes, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `ArchivesWorkspace` is its opposite |
-| `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other seven outcomes |
-| `Record_is_written_with_the_documented_field_names` | `record.json` has the 25 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |
+| `Success_and_retention_are_opposite` | for each outcome except `BranchMoved`, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `ArchivesWorkspace` is its opposite |
+| `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other outcomes except `BranchMoved` |
+| `Record_is_written_with_the_documented_field_names` | `record.json` has the 26 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |
 | `Record_names_its_kind` | `record.json` has `"kind": "Implement"` right after `runId` |
 | `Outcome_is_written_as_a_string` | `record.json` has `"outcome": "NoChanges"` |
 | `Reviewed_outcome_is_written_by_name` | `record.json` has `"outcome": "Reviewed"` |
@@ -403,6 +420,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `No_errors_write_null` | an empty error list writes `null` |
 | `Missing_agent_writes_nulls_and_zero_tool_calls` | without a base commit and without telemetry, `baseCommit` is an empty string, the session and result fields and the exit code are `null` and `toolCalls` is 0 |
 | `Save_returns_the_record_path` | `SaveAsync` returns `<runs>/<runId>/record.json` and the file exists |
+| `Record_with_claude_version_still_reads` | a saved record rewritten with `claudeVersion` in place of `agentCli` and `agentVersion` reads back through `RunRecordDocument.Parse` as `Claude Code` with that version, equal to the record |
 | `Body_has_task_text_and_run_table` | the body starts with `## Task`, holds the task text and has the table rows, with the cost as `0.12` under the `pl-PL` culture |
 | `Missing_cost_shows_not_reported` | a result line without a cost shows `not reported` |
 | `Body_follows_the_pull_request_template` | the `## ` lines of the body equal those of `harness/templates/pull_request_template.md`, in order |
@@ -435,7 +453,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Row_takes_the_attempt_of_the_task` | the row carries the `attempt` of the `tasks` row. It needs `cade-postgres` |
 | `Record_without_a_base_commit_stores_null` | the column `base_commit` is `null`. It needs `cade-postgres` |
 | `Run_without_a_task_row_throws_after_the_file_is_written` | the exception names the task and `record.json` exists. It needs `cade-postgres` |
-| `Every_stored_outcome_name_is_accepted_by_the_database` | the `check` constraint of `runs.outcome` accepts every name that `RunOutcomeNames.ToDb` returns, `reviewed` included. It needs `cade-postgres` |
+| `Every_stored_outcome_name_is_accepted_by_the_database` | the `check` constraint of `runs.outcome` accepts every name that `RunOutcomeNames.Name` returns, `reviewed` included. It needs `cade-postgres` |
 | `Run_kind_names_are_lowercase` and `Run_outcome_names_are_snake_case` | `RunKindNames` writes `implement` and `fix`, and `RunOutcomeNames` writes `committed` and `orchestrator_error` |
 | `Reviewed_outcome_name_is_reviewed` | `RunOutcomeNames` writes `reviewed` |
 | `Run_record_store_is_decorated` and `Postgres_without_file_storage_throws` | `AddPostgres` wraps the file store and refuses to run without it |
@@ -446,8 +464,8 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Agent_version_comes_from_the_session` | the version in the init line wins over the image tag |
 | `Agent_version_falls_back_to_the_image_tag` | with no telemetry, or telemetry without a session, the tag of the image is used |
 | `Agent_version_without_a_tag_is_the_image_reference` | an image reference with no tag gives the whole reference |
-| `Model_falls_back_to_the_configured_model` | without a session the model of an implement run is `AgentOptions.Model` |
-| `Review_run_falls_back_to_the_review_model` | without a session the model of a review run is `ReviewOptions.Model`, and a fix run keeps `AgentOptions.Model` |
+| `Model_falls_back_to_the_configured_model` | without a session the model of an implement run is the `Model` of the `Cade:Agent` instance of `AgentProfileOptions` |
+| `Review_run_falls_back_to_the_review_model` | without a session the model of a review run is the `Model` of the `Cade:Review` instance of `AgentProfileOptions`, and a fix run keeps the one of `Cade:Agent` |
 | `A_run_whose_workspace_cannot_be_created_records_the_error_without_the_token` | the error of the record holds `***` where the message held the GitHub token |
 | `A_run_whose_workspace_cannot_be_archived_records_why` | the archive failure is appended to the earlier error as `<error>. Also could not archive the workspace: <message>` |
 | `A_run_whose_git_directory_cannot_be_deleted_keeps_its_outcome_and_records_why` | for a run with `NoChanges`, the outcome is kept and the error is `could not delete the git directory: <message>` |

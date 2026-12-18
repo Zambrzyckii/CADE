@@ -1,3 +1,4 @@
+using Cade.Domain.Errors;
 using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Domain;
@@ -35,5 +36,13 @@ public sealed class TaskTitleTests
         Assert.False(TaskTitle.TryParse(title, out _, out var rule));
 
         Assert.Contains("control or format characters", rule);
+    }
+
+    [Fact]
+    public void TaskTitle_rejects_a_trailing_period()
+    {
+        var error = Assert.Throws<InvalidInputException>(() => TaskTitle.Parse("Fix the login page."));
+
+        Assert.Equal("Task title 'Fix the login page.' is invalid, the title must not end with a period.", error.Message);
     }
 }

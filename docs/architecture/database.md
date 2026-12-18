@@ -9,7 +9,7 @@ migrator, the task queue, the repository lock, the run record store and the run 
 writes `tasks` and `task_dependencies` and writes `outbox_actions`, see [Task queue](task-queue.md). The run record
 store writes `runs`, see [Run records](run-records.md#runs-table), and the run evidence store adds to `runs.result`, see
 [Result document](#result-document). `DeliverAsync` of the task queue inserts the rows of `decisions` and the merge observer
-sets their verdict, see [Trust ladder](trust-ladder.md#shadow-decisions).
+sets their decision, see [Trust ladder](trust-ladder.md#shadow-decisions).
 
 ## How it works
 
@@ -60,14 +60,22 @@ database secrets and builds the `NpgsqlDataSource`. It also sets `Dapper.Default
 a column such as `base_branch` fills a property such as `BaseBranch`. The data source is a singleton that DI builds on
 first use.
 
+Every connection of the adapter is opened through `PostgresConnections.OpenAsync` in
+`src/Cade.Adapters.Postgres/PostgresConnections.cs`. An `NpgsqlException` whose `IsTransient` is true, such as a refused
+or timed-out connection or a server that takes no more connections, becomes a `TransientException` with
+`No connection to the database could be opened: <message>` and the Npgsql exception inside. Every other failure, such as
+a wrong password, passes unchanged.
+
 ### Schema
 
-The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by three migrations.
+The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by four migrations.
 `0002_review_outcome.sql` adds `reviewed` to the `check` constraint `runs_outcome_check` of `runs.outcome`.
 `0003_intake.sql` adds the tables `issues` and `owner_commands`, the columns `tasks.labels` and `tasks.state_since`,
 and the actions of an issue and the type `remove_labels` in `outbox_actions`.
 `0004_retried_at.sql` adds the column `tasks.retried_at`, the time of the last explicit retry, `/retry` of the owner or
 `cade retry` of the operator. A closed pull request is started afresh only when it is later than `tasks.merge_changed_at`. The two sides come from the same clock for the owner's command, which is GitHub's. `merge_changed_at` falls back to the database's `now()` when GitHub reports no merge or close time.
+`0005_names_and_outcomes.sql` adds `branch_moved` to `runs_outcome_check`, renames `runs.claude_version` to
+`agent_version`, adds `runs.agent_cli` and changes `decisions` as the table below shows, see also [Migrations](#migrations).
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -110,18 +118,18 @@ with a lease by its end time, and `tasks_open_pull_requests` covers rows with an
 ##### State since
 
 `state_since` is set by the column default when a row is inserted. Every statement that assigns `status` also assigns
-`state_since = now()`. There are twelve of them. In `PostgresTaskQueue` they are the claim, `TransitionAsync` (the statement that
+`state_since = now()`. There are ten of them. In `PostgresTaskQueue` they are the claim, `TransitionAsync` (the statement that
 `DeliverAsync` runs too),
-`RequeueAsync`, `RequeueStoppedAsync`, `ReapAsync`, `RetryAsync`, the update of the dependents in
-`RecordPullRequestStateAsync`, `ParkBlockedTasksAsync`, `CloseAsync` and `ApplyCommandAsync`. In `PostgresOutboxClaim` they are `CompleteAsync`, which
+`RequeueAsync`, `ReapAsync` and `RetryAsync`. In `PostgresDeliveryLedger` it is `ParkBlockedTasksAsync`, and in
+`PostgresIssueLedger` they are `CloseAsync` and `ApplyCommandAsync`. In `PostgresOutboxClaim` they are `CompleteAsync`, which
 delivers the task, and `WriteFailureAsync`, which sends it to `needs_human`. `FailAsync` and the store that cannot read
 a payload both reach `WriteFailureAsync`, so one assignment covers both paths. `RenewAsync` and the update of the
 finished task in `RecordPullRequestStateAsync` change no status and keep the value.
 
 There is no trigger. A trigger would set the column whatever statement ran, but the rule of this adapter is that the SQL
 that changes a row stays in a raw string beside the method that runs it, so a reader sees the whole effect there.
-The price is that a new statement that sets `status` must set `state_since` too. `StateSinceTests` drives ten of the
-twelve to catch one that does not, and `IssueTaskQueueTests` checks the time that `CloseAsync` and `ApplyCommandAsync` set.
+The price is that a new statement that sets `status` must set `state_since` too. `StateSinceTests` drives eight of the
+ten to catch one that does not, and `IssueTaskQueueTests` checks the time that `CloseAsync` and `ApplyCommandAsync` set.
 
 #### `task_dependencies`
 
@@ -131,8 +139,9 @@ index `task_dependencies_target` finds the tasks that wait for a given one.
 #### `issues`
 
 One row per GitHub issue that CADE has seen, so that an action can belong to an issue before a task exists. `PostgresTaskQueue`
-writes it. `EnqueueAsync` inserts the row of a new issue task, or sets `task_id` on a row that has none, and `RecordIssueAsync`
-inserts a row without a task. Both write the repository in lowercase, because GitHub repository names are case-insensitive,
+and `PostgresIssueLedger` write it. `EnqueueAsync` of the queue inserts the row of a new issue task, or sets `task_id` on a row
+that has none, and `RecordIssueAsync` of the issue ledger inserts a row without a task. Both write the repository in
+lowercase, because GitHub repository names are case-insensitive,
 and `IssueTasksAsync` compares in lowercase.
 
 | Column | Meaning |
@@ -172,11 +181,11 @@ each run.
 | `kind` | `implement`, `review` or `fix` |
 | `base_branch`, `base_commit` | The branch and the commit the run started from. The commit is null when the failure came before the workspace existed |
 | `repo_commit`, `repo_dirty`, `harness_tree`, `harness_dirty` | The version of CADE and of the harness |
-| `claude_version`, `model`, `image_id`, `runtime` | The versions of the parts that took part |
+| `agent_cli`, `agent_version`, `model`, `image_id`, `runtime` | The name of the agent CLI, `Claude Code` so far, and the versions of the parts that took part |
 | `session_id`, `subtype`, `is_error`, `num_turns`, `total_cost_usd`, `exit_code` | The telemetry of the agent. Each is null when the agent never started or reported none |
 | `tool_calls` | The number of tool calls in the transcript |
 | `started_at`, `duration_ms` | When the run started and how long it took |
-| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled` or `reviewed`. `RunOutcomeNames` writes every `RunOutcome` |
+| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled`, `reviewed` or `branch_moved`. `RunOutcomeNames` writes every `RunOutcome` |
 | `error` | The error messages, or null |
 | `record_path` | Where `record.json` is |
 | `result` | A JSON document for a result that does not fit a column, null until something is stored. `PostgresRunEvidenceStore` writes it, see [Result document](#result-document) |
@@ -207,14 +216,17 @@ string is written with each NUL character replaced by U+FFFD, because `jsonb` re
 
 The values of `decision` and `recommendation` are the spellings of `decisions.proposal`.
 
-`ReadAttemptAsync(taskId, attempt)` reads the evidence of one attempt for the failure report of the issue poller, see
+`ReadAttemptAsync(task, attempt)`, with the `TaskKey` of the task, reads the evidence of one attempt for the failure report of the issue poller, see
 [Intake](intake.md#failure-reports). One select returns every run of the task with that attempt in the order of
 `started_at` and then `id`, with `result->'verification'`, `result->'verdict'` and `result->>'question'` of each. The
 method takes the last run that holds each key, so the evidence of a fix run wins over the one of the implement run. It
-returns the ids of all those runs, built with `RunId.Parse`. `RunEvidenceCodec.ReadVerification` and `ReadVerdict` read the
-two documents, and `ReadVerdict` builds the verdict with `ReviewVerdict.Create`. A document that is not valid throws
-`InvalidInputException`. No code writes the key `question` at this commit, so it reads as `null`. A task or an attempt
-without runs gives empty evidence.
+returns the ids of all those runs, read with `RunEvidenceCodec.ReadRunId` through `RunId.Parse`.
+`RunEvidenceCodec.ReadVerification` and `ReadVerdict` read the two documents with the id of the run that holds each, and
+`ReadVerdict` builds the verdict with `ReviewVerdict.TryCreate` and turns its problem into the reason. An id or a
+document that is not valid throws `StoredDataException` with the table `runs`, that run id as the key and the reason,
+for example
+`The runs row <run id> cannot be read, its verdict is invalid: <message>.` No code writes the key `question` at this
+commit, so it reads as `null`. A task or an attempt without runs gives empty evidence.
 
 #### `outbox_actions`
 
@@ -249,14 +261,14 @@ The owner's decisions, kept so that CADE's proposal can be compared with what th
 | Column | Meaning |
 |---|---|
 | `id`, `task_id` | The key and the task |
-| `action` | `merge`, `approve_split`, `file_finding` or `set_priority` |
+| `action` | `merge`, the only value the check `decisions_action_check` allows |
 | `category` | The class of change the decision is about |
 | `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal, `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery leaves it while the pull request is open and rewrites it when no pull request is open. `proposal` and `proposed_at` are set together |
-| `verdict`, `decided_at` | The owner's result, `merged_as_is`, `merged_after_changes` or `closed`, and when. Set together. A verdict never comes before its proposal. The merge observer sets both on every `merge` decision of a task without a verdict, when the pull request of the task is merged or closed |
-| `outcome`, `outcome_at`, `outcome_reason` | What happened to the merged change later, `reverted` or `edited_after_merge`. A later stage fills them |
+| `decision`, `decided_at` | The owner's result, `merged_as_is`, `merged_after_changes` or `closed`, and when. The check `decisions_decision_check` lists the three values. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed. A merge is `merged_as_is` when the merged head equals `reviewed_sha` and `merged_after_changes` when it differs or `reviewed_sha` is null, see [Task queue](task-queue.md#dependencies-and-merges) |
 | `created_at` | Row time, set by the database |
+| `reviewed_sha` | The commit the review run of the proposal reviewed, or null. `0005_names_and_outcomes.sql` fills it for each open decision from `result->>'commit'` of its proposal run and leaves it null for a decided row. `DeliverAsync` writes it with the proposal from `result->>'commit'` of the review run, and the merge observer compares it with the merged head |
 
-The partial index `decisions_open` covers decisions without a verdict.
+The unique partial index `decisions_open` on `(task_id, action)` covers rows whose `decision` is null, so a task has at most one open decision of each action.
 
 ### Migrations
 
@@ -272,6 +284,14 @@ and its `MigrateAsync` works in one transaction.
 
 A migration that fails rolls the whole transaction back. A migration that was applied is never edited, a change is a new
 file with the next number.
+
+`0005_names_and_outcomes.sql` starts with three guards that raise before it changes anything. They refuse a `decisions`
+row with an action other than `merge`, a row with a value in `outcome`, `outcome_at` or `outcome_reason`, and two open
+decisions of one task and action. When a guard raises, the transaction rolls back and the database stays at
+`0004_retried_at.sql`. `cade worker`, `cade enqueue` and `cade retry` each migrate before they touch the queue, so the
+command prints the Postgres error on stderr, which holds the guard's message, for example
+`migration 0005: decisions holds an action other than merge`. It also logs the error through `CommandFailed` and exits
+with code 3.
 
 Migrations are the one place where SQL is not a raw string literal next to the method that runs it. Every other
 statement is written in the adapter's code, in a raw string literal beside the method. The reason is readability.
@@ -302,7 +322,8 @@ the value.
 | accepted by `NpgsqlConnectionStringBuilder` | `Cade:Postgres:ConnectionString is not a valid connection string.` |
 | no password | `Cade:Postgres:ConnectionString must not hold a password, it comes from postgres.env.` |
 
-`AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IOutboxStore`, `IRepositoryLock`, `IRunEvidenceStore` and the data source. `Program.cs` of the Worker calls it
+`AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IOutboxStore`,
+`IRepositoryLock`, `IRunEvidenceStore` and the data source. `Program.cs` of the Worker calls it
 after the other modules.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
@@ -311,11 +332,17 @@ change both.
 
 ### Names and payloads
 
-An enum crosses the database boundary only through the name maps in `src/Cade.Adapters.Postgres/Queue/`, `Outbox/`, `Runs/` and `Delivery/`, never through
-Dapper's enum mapping. `TaskStateNames`, `TaskKindNames`, `TaskSourceNames` and `OutboxActionTypeNames` turn a value
-into its snake_case text and parse it back, so the text matches the `check` constraints above. `OutboxPayloadCodec`
+An enum crosses the database boundary only through its own name table, never through Dapper's enum mapping. The
+table is a static class beside the enum over one `EnumNames<T>`, such as `TaskStateNames` in `src/Cade.Domain/Tasks/`
+or `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`. Its `Name` turns a value into its snake_case text and
+its `TryParse` reads the text back, so the text matches the `check` constraints above. A reader that finds a text no
+table knows throws `StoredDataException` with the table, the key of the row and a reason that names the column and the
+text, for example `The tasks row <slug> cannot be read, its status '<text>' is unknown.` The key of a `tasks` row is its
+slug, or its id where the reader holds only the id. The key of an `outbox_actions` row is its idempotency key and the key
+of a `runs` row its run id. `OutboxPayloadCodec`
 writes the `payload` column and reads it back through the `Parse` of each value object, see [Outbox](outbox.md) and
-[Task states](task-states.md). `PostgresTaskQueue` uses the name maps and the codec. `RunEvidenceCodec` writes the two result
+[Task states](task-states.md). `PostgresTaskQueue`, `PostgresDeliveryLedger` and `PostgresIssueLedger` use the name tables,
+and the codec through the insert of outbox actions they share in `TaskSql`. `RunEvidenceCodec` writes the two result
 documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 
 ## Failure modes
@@ -325,7 +352,7 @@ documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 | `postgres.env` does not exist | `docker compose up` stops with `env file ... not found`. The keyed store throws `InvalidInputException` with `Secrets file '<path>' does not exist.`, and `PostgresTestDatabase` throws `InvalidOperationException` that points to the section "Database" of [Setup](../operations/setup.md) |
 | The file holds no `POSTGRES_PASSWORD` or has a group or other permission bit | `SecretsFileStore` throws `InvalidInputException` that names the file and the key or the `chmod 600` fix. It never names a value |
 | The password is wrong | The server answers with SQL state `28P01` and Npgsql throws `PostgresException`. Its message does not contain the password |
-| `cade-postgres` is not running | Npgsql cannot connect and throws `NpgsqlException`. `PostgresTestDatabase` turns that into an `InvalidOperationException` that names `docker compose -f deploy/compose.yaml up -d --wait` |
+| `cade-postgres` is not running | Npgsql cannot connect and throws `NpgsqlException`, which `PostgresConnections.OpenAsync` turns into a `TransientException`. `PostgresTestDatabase` opens its own connections and turns the `NpgsqlException` into an `InvalidOperationException` that names `docker compose -f deploy/compose.yaml up -d --wait` |
 | `postgres.env` changed after the volume was created | Postgres reads `POSTGRES_PASSWORD` only when it creates the data directory, so the database keeps the old password and every connection fails with `28P01`, see [Troubleshooting](../operations/troubleshooting.md) |
 | A migration is invalid | The transaction rolls back, `MigrateAsync` throws the `PostgresException` and the database is unchanged |
 
@@ -334,12 +361,13 @@ documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 | Class | What it covers |
 |---|---|
 | `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store, the decoration of `IRunRecordStore` and the error without `AddFileStorage`. It needs no database |
-| `NamesTests` | the round trip and the snake_case spelling of the name maps, the pull request state names, the run kind names, the refused pull request outcome and the error for an unknown name. It needs no database |
-| `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly`, an update-only pull request payload, a pull request payload without `updateOnly` and the refusal of a label CADE does not write. It needs no database |
+| `EnumNamesTests` | the round trip of every name table, the snake_case spelling of the task state, task source, owner command, pull request state, merge recommendation, run kind and run outcome names, and the error and the `false` of `TryParse` for an unknown name. It lives in `tests/Cade.Tests/Domain` and needs no database |
+| `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly` and the refusal of a label CADE does not write. It needs no database |
 | `RunEvidenceCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
+| `PostgresConnectionsTests` | a transient `NpgsqlException` and a `PostgresException` for too many connections become a `TransientException` with the message and the Npgsql exception inside, and a wrong password passes unchanged. It fakes each exception and needs no database |
 | `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |
-| `StateSinceTests` | each of the ten statements sets `state_since`, and the renewal of a lease keeps it |
-| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a verdict before its proposal |
+| `StateSinceTests` | each of the eight statements sets `state_since`, with the requeue driven once with a spent and once with an unspent attempt, and the renewal of a lease keeps it |
+| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql` fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
 `IntakeSchemaTests`, `StateSinceTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The

@@ -28,8 +28,8 @@ public sealed class ReadinessCommentTests
         Assert.NotEqual(same, swapped);
         Assert.All([same, other, swapped], purpose =>
         {
-            Assert.True(TaskId.TryParse(purpose, out _), purpose);
-            Assert.Matches("^needs-spec-[0-9a-f]{12}$", purpose);
+            Assert.True(TaskId.TryParse(purpose.Value, out _, out _), purpose.Value);
+            Assert.Matches("^needs-spec-[0-9a-f]{12}$", purpose.Value);
         });
     }
 }

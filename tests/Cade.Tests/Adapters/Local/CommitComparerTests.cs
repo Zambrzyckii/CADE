@@ -1,7 +1,7 @@
 using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
+using Cade.Application.Ports;
 using Cade.Application.Verification.Changes;
-using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
@@ -65,7 +65,20 @@ public sealed class CommitComparerTests : IDisposable
         Assert.Equal(
             [ChangeKind.Modified, ChangeKind.Added, ChangeKind.Deleted, ChangeKind.Renamed],
             changes.Files.Select(f => f.Kind));
-        Assert.Equal([null, null, null, "c.txt"], changes.Files.Select(f => f.OldPath));
+        Assert.Equal([null, null, null, "c.txt"], changes.Files.Select(f => f.Rename?.OldPath));
+    }
+
+    [Fact]
+    public void Renamed_file_carries_its_old_path()
+    {
+        File.Move(FullPath("c.txt"), FullPath("d.txt"));
+        File.AppendAllText(FullPath("d.txt"), "seven\n");
+
+        var change = CompareFromBase(Commit()).Files.Single();
+
+        Assert.Equal(ChangeKind.Renamed, change.Kind);
+        Assert.Equal(new Rename("c.txt"), change.Rename);
+        Assert.Equal(["seven"], change.AddedLines);
     }
 
     [Fact]
@@ -130,7 +143,7 @@ public sealed class CommitComparerTests : IDisposable
         var change = CompareFromBase(Commit()).Files.Single();
 
         Assert.Equal(ChangeKind.Renamed, change.Kind);
-        Assert.Equal("c.txt", change.OldPath);
+        Assert.Equal("c.txt", change.Rename?.OldPath);
     }
 
     [Fact]
@@ -143,7 +156,7 @@ public sealed class CommitComparerTests : IDisposable
     }
 
     [Fact]
-    public void Read_file_returns_text_or_null()
+    public void Read_file_gives_each_case_and_throws_for_a_missing_commit()
     {
         File.WriteAllText(FullPath("a.txt"), "zażółć\n");
         Directory.CreateDirectory(FullPath("dir"));
@@ -151,25 +164,25 @@ public sealed class CommitComparerTests : IDisposable
         File.WriteAllBytes(FullPath("image.bin"), [1, 0, 2]);
         var commit = Commit();
 
-        Assert.Equal("zażółć\n", _git.ReadFile(_workspace, commit, "a.txt"));
-        Assert.Equal("initial", _git.ReadFile(_workspace, _workspace.BaseCommit, "README.md"));
-        Assert.Null(_git.ReadFile(_workspace, _workspace.BaseCommit, "a.txt"));
-        Assert.Null(_git.ReadFile(_workspace, commit, "nothing.txt"));
-        Assert.Null(_git.ReadFile(_workspace, commit, "dir"));
-        Assert.Throws<InvalidInputException>(() => _git.ReadFile(_workspace, commit, "image.bin"));
+        Assert.Equal(new FileAtCommit.Text("zażółć\n"), _git.ReadFile(_workspace, commit, "a.txt"));
+        Assert.Equal(new FileAtCommit.Text("initial"), _git.ReadFile(_workspace, _workspace.BaseCommit, "README.md"));
+        Assert.IsType<FileAtCommit.Missing>(_git.ReadFile(_workspace, _workspace.BaseCommit, "a.txt"));
+        Assert.IsType<FileAtCommit.Missing>(_git.ReadFile(_workspace, commit, "nothing.txt"));
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, commit, "dir"));
+        Assert.IsType<FileAtCommit.Binary>(_git.ReadFile(_workspace, commit, "image.bin"));
         Assert.Throws<InvalidOperationException>(
             () => _git.ReadFile(_workspace, CommitId.Parse(new string('a', 40)), "a.txt"));
     }
 
     [Fact]
-    public void Read_file_returns_null_for_a_symbolic_link()
+    public void Read_file_gives_not_regular_for_a_changed_symbolic_link()
     {
         Directory.CreateDirectory(FullPath("tests"));
         File.CreateSymbolicLink(FullPath("tests/pending.txt"), "../README.md");
         var commit = Commit();
 
         Assert.Contains("tests/pending.txt", CompareFromBase(commit).Files.Select(file => file.Path));
-        Assert.Null(_git.ReadFile(_workspace, commit, "tests/pending.txt"));
-        Assert.Equal("initial", _git.ReadFile(_workspace, commit, "README.md"));
+        Assert.IsType<FileAtCommit.NotRegular>(_git.ReadFile(_workspace, commit, "tests/pending.txt"));
+        Assert.Equal(new FileAtCommit.Text("initial"), _git.ReadFile(_workspace, commit, "README.md"));
     }
 }

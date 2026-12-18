@@ -6,6 +6,7 @@ using Cade.Adapters.Local.Secrets;
 using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Local.Workspaces;
+using Cade.Application.Composition;
 using Cade.Application.Ports;
 using Cade.Application.Secrets;
 using Microsoft.Extensions.Configuration;
@@ -18,7 +19,7 @@ public static class LocalServiceCollectionExtensions
 {
     public static IServiceCollection AddFileStorage(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddOptions<StorageOptions>().Bind(configuration.GetSection(StorageOptions.SectionName));
+        services.AddValidatedOptions<StorageOptions, StorageOptionsValidator>(configuration, StorageOptions.SectionName);
 
         var environment = Environment.GetEnvironmentVariables()
             .Cast<DictionaryEntry>()
@@ -51,14 +52,12 @@ public static class LocalServiceCollectionExtensions
 
     public static IServiceCollection AddGitHarness(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddOptions<HarnessOptions>()
-            .Bind(configuration.GetSection(HarnessOptions.SectionName))
-            .Validate(options => !string.IsNullOrWhiteSpace(options.Path), $"{HarnessOptions.SectionName}:Path must not be empty.")
-            .ValidateOnStart();
+        services.AddValidatedOptions<HarnessOptions, HarnessOptionsValidator>(configuration, HarnessOptions.SectionName);
 
         services.AddSingleton(provider =>
         {
-            var root = provider.GetRequiredService<IOptions<HarnessOptions>>().Value.ResolvePath(Directory.GetCurrentDirectory());
+            var root = HarnessLayout.ResolvePath(
+                provider.GetRequiredService<IOptions<HarnessOptions>>().Value, Directory.GetCurrentDirectory());
             return new HarnessLayout(root, new ProjectRouter(root));
         });
         services.AddSingleton<IHarness, GitHarness>();

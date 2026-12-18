@@ -26,16 +26,7 @@ internal sealed class RepositoryMirror(StorageLayout layout)
         }
 
         var options = new FetchOptions { Prune = true, OnTransferProgress = _ => !ct.IsCancellationRequested };
-        try
-        {
-            Commands.Fetch(repo, RemoteName, [Refspec], options, null);
-        }
-        catch (UserCancelledException) when (ct.IsCancellationRequested)
-        {
-            ct.ThrowIfCancellationRequested();
-            throw;
-        }
-
+        Commands.Fetch(repo, RemoteName, [Refspec], options, null);
         return path;
     }
 }

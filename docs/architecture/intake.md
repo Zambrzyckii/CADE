@@ -11,7 +11,7 @@ The same pass reads the owner's comments on waiting issues and on open pull requ
 command, an answer, `/retry` or `/fix`, see [Owner commands](#owner-commands). `IssuePollerService` in
 `src/Cade.Worker/Hosting/` calls the poller once a minute. The service exists only when a repository is configured, so a
 worker without intake sends GitHub no intake request. Every write to GitHub is an outbox action, see [Outbox](outbox.md).
-The queue calls the poller makes are in [Task queue](task-queue.md), and the task rules are in
+The calls the poller makes to the task queue and the issue ledger are in [Task queue](task-queue.md), and the task rules are in
 [Task states](task-states.md#task-file-sections).
 
 ## How it works
@@ -23,15 +23,16 @@ sequenceDiagram
     participant G as GitHub
     participant H as IHarness
     participant Q as ITaskQueue
+    participant L as IIssueLedger
     participant O as IOutboxStore
     participant R as IRunEvidenceStore
     S->>P: PollOnceAsync, every PollSeconds
-    P->>G: the token's user, once per process
+    P->>G: the token's user, which the host reads once per token
     loop each configured repository
         P->>G: list open issues with the label agent by the owner
-        P->>Q: IssueTasksAsync
+        P->>L: IssueTasksAsync
         loop each owner issue without a task
-            P->>Q: RecordIssueAsync
+            P->>L: RecordIssueAsync
             P->>H: ProjectOf
             alt no project
                 P->>O: post_comment no-project
@@ -44,7 +45,7 @@ sequenceDiagram
         end
         loop each task that is not closed and whose issue is not listed
             P->>G: FindIssueAsync
-            P->>Q: CloseAsync when the issue is closed or gone
+            P->>L: CloseAsync when the issue is closed or gone
         end
         loop each task in needs_human without a report for its waiting period
             P->>R: ReadAttemptAsync
@@ -56,15 +57,16 @@ sequenceDiagram
         loop each task in awaiting_answer or needs_human, and each delivered task with an open pull request
             P->>G: list the comments of the issue or the pull request
             P->>R: ReadAttemptAsync, for an answer
-            P->>Q: ApplyCommandAsync for the first owner comment that acts
+            P->>L: ApplyCommandAsync for the first owner comment that acts
             P->>O: post_comment for a comment that is ignored
         end
     end
 ```
 
-One pass reads the secrets once. It then reads the user of the token once per process, and logs
-`Intake acts for <login> (<id>)` the first time. A failed read is not kept, so the next pass tries again, and it fails the
-whole pass. Then it handles the repositories of `Cade:Intake:Repositories` in the order of the configuration. The pass
+One pass reads the secrets once. It then asks `IRepositoryHost.IdentityAsync` for the user of the token, which the host
+reads from GitHub once per token and keeps. The poller logs `Intake acts for <login> (<id>)` on the first pass and again
+only when the user differs from the one it logged last. A failed read is not kept, so the next pass tries again, and it
+fails the whole pass. Then it handles the repositories of `Cade:Intake:Repositories` in the order of the configuration. The pass
 returns an `IntakeReport` with four counts, summed over the repositories that finished.
 
 | Count | Meaning |
@@ -77,11 +79,11 @@ returns an `IntakeReport` with four counts, summed over the repositories that fi
 For each repository the poller does these steps.
 
 1. It lists the open issues of the repository that carry the label `agent` and that the owner opened, and reads the issue
-   tasks of the repository with `ITaskQueue.IssueTasksAsync`.
+   tasks of the repository with `IIssueLedger.IssueTasksAsync`.
 2. For each issue in number order, it skips a pull request, an issue whose author is not the owner and an issue that has a
    task in any state. The other issues go to the checks below.
 3. For each task that is not closed and whose issue is not in the list, it asks `IRepositoryHost.FindIssueAsync`. A missing issue or a closed
-   one calls `ITaskQueue.CloseAsync`.
+   one calls `IIssueLedger.CloseAsync`.
 4. For each task in `needs_human` whose waiting period has no failure report, it writes the report, see
    [Failure reports](#failure-reports).
 5. For each task that is not closed, whose state is settled and whose issue is in the list, it compares the labels of the
@@ -97,7 +99,7 @@ That issue counts in `Issues` and in no other count. The report, the repair and 
 
 ### Who counts as the owner
 
-The owner is the user of CADE's own token, read with `IRepositoryHost.TokenUserAsync` once per worker process. The
+The owner is the user of CADE's own token, read with `IRepositoryHost.IdentityAsync` at each pass. The
 poller compares the author of an issue with that user by the numeric user id, never by the login. The list request also
 filters on the login of the owner, and the poller checks the id again for every issue, because the filter is the host's
 and the check is CADE's.
@@ -114,7 +116,8 @@ row and no outbox action.
 | An issue by another author, even one whose login equals the owner's login | The id differs |
 | A pull request that carries the label `agent` | The issues API returns pull requests too, and `IssueSnapshot.IsPullRequest` marks them |
 
-CADE never adds or removes the label `agent` itself. The label handlers and the payload codec refuse it, see
+CADE never adds or removes the label `agent` itself. A label payload holds `WritableLabel` values, whose `Parse` refuses
+`agent`, so no code builds such a payload and the payload codec refuses a stored one, see
 [Outbox](outbox.md#labels-cade-writes).
 
 ### Router
@@ -157,7 +160,7 @@ no task on every pass. The list already holds the body, so the check costs no ex
 The task id of an issue is `<project>-issue-<number>`, built by `IssueTaskIds.For`, for example `claushh-issue-12`. The
 branch is `agent/<task id>`. The router gives one project per repository, so the id is unique across repositories without
 the login of the owner. The external id is `<owner>/<name>#<number>` with the repository in lowercase, because the queue
-stores the repository of an issue in lowercase, and the poller builds the id the same way. A task enqueued for
+stores the repository of an issue in lowercase, and `NewTask.ForIssue` builds the id the same way. A task enqueued for
 `Zambrzyckii/Claushh#12` and for `zambrzyckii/claushh#12` is one task.
 
 In an issue task, a line `- #12` under `Depends on` and `#12`, `- #12` or a task id as the first line of `Parent` mean
@@ -167,12 +170,12 @@ the issue of the same repository. `TaskSpec.Parse` resolves the number with the 
 ### Closed issues
 
 The poller closes the task of an issue that the owner closed. For each task that is not closed and whose issue is not in
-the list, it reads the issue. A missing issue or a closed one calls `ITaskQueue.CloseAsync`, and the pass counts a task
-only when the call returns true.
+the list, it reads the issue. A missing issue or a closed one calls `IIssueLedger.CloseAsync`, and the pass counts a task
+only when the call returns `Applied`.
 
 - A task in `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` or `needs_human` closes with the reason
   `issue closed`.
-- A task in a leased state or in `delivering` has no way to `closed`, so the call returns false. The poller reads the
+- A task in a leased state or in `delivering` has no way to `closed`, so the call returns `NotApplicable`. The poller reads the
   issue again on the next pass and closes the task once it has left that state.
 - An issue that is open but lost the label `agent` changes nothing, because removing a label is too weak a signal to stop
   work.
@@ -187,7 +190,7 @@ A task that stopped in `needs_human` waits for the owner, so the poller tells hi
 task that is in `needs_human` and whose `IssueTask.FailureReported` is false. It does not matter whether the issue is in
 the list of this pass, because the report is about the task. For each such task it does these steps.
 
-1. It reads the evidence of the attempt with `IRunEvidenceStore.ReadAttemptAsync(task, attempt)`. The result is an
+1. It reads the evidence of the attempt with `IRunEvidenceStore.ReadAttemptAsync(task, attempt)`, given the `TaskKey`. The result is an
    `AttemptEvidence` with the ids of the runs of that attempt by start time, and the latest verification report, the latest
    review verdict and the latest question that any of those runs stored in `runs.result`. A task that never ran, for
    example one that went to `needs_human` because a task it depends on was closed, has attempt 0 and no runs, and its
@@ -230,8 +233,10 @@ appends its own marker after that check. The evidence comes from the database, s
 no GitHub request.
 
 `RunEvidenceCodec` reads the stored documents back through the same constructors that built them. A verdict goes through
-`ReviewVerdict.Create`, so a document that was edited by hand to request changes without a reason is refused with
-`InvalidInputException`, and so is a document that is not JSON or holds an unknown status.
+`ReviewVerdict.TryCreate`, so a document that was edited by hand to request changes without a reason is refused with
+`StoredDataException`, and so is a document that is not JSON, holds an unknown status or names a verifier run that is no
+run id. `ReadEvidenceAsync` catches exactly that exception, logs it as a failure of the issue and falls back to the state
+reason alone, see [Failure modes](#failure-modes).
 
 ### Label repair
 
@@ -312,17 +317,17 @@ request was merged or closed, and every leased state. For one task that listens 
    that pass the three conditions above, oldest first, by creation time and then by id.
 2. For each comment it parses the body and takes the command that the table names for the state. A blank plain comment is
    skipped.
-3. A command that the state takes goes to `ITaskQueue.ApplyCommandAsync`, see below. The first one that returns `Applied`
-   ends the comments of the task for this pass, because the task no longer listens. The queue records the comment id, so
-   a comment returns `AlreadyApplied` when it was used before, and the poller does nothing for it.
+3. A command that the state takes goes to `IIssueLedger.ApplyCommandAsync`, see below. The first one that returns `Applied`
+   ends the comments of the task for this pass, because the task no longer listens. The issue ledger records the comment id, so
+   a comment returns `AlreadyThere` when it was used before, and the poller does nothing for it.
 4. Any other comment that parses to a command gets one reply, see [Replies](#replies). A plain comment in any state but
    `awaiting_answer` gets nothing. That holds for a plain comment over 8 KiB too, such as a long log pasted on the issue
    of a failed task or on a pull request. An invalid comment gets its reply only when its trimmed body starts with `/`
    or the task is in `awaiting_answer`, where a plain comment is an answer.
 
-`ApplyCommandAsync` gets the `OwnerCommand` with the task, the attempt of the pass, the comment id, the kind (`Answer`,
+`ApplyCommandAsync` gets the `OwnerCommand` with the `TaskKey`, the attempt of the pass, the `CommentId`, the kind (`Answer`,
 `Retry` or `Fix`), the text and the creation time of the comment. It also gets the appendix for the spec and two actions
-that the queue writes in the same transaction as the move to `queued`.
+that the issue ledger writes in the same transaction as the move to `queued`.
 
 | Action | Payload | Purpose |
 |---|---|---|
@@ -386,13 +391,14 @@ request. It never reads review comments on a line of the diff, and it never read
 
 A task waits for a new thing each time it enters `awaiting_answer`, `needs_human` or `delivered`. A comment from before
 that is an answer to something else, for example talk on the issue before the agent asked, or a `/retry` that was applied
-in an earlier period. The poller compares the creation time of the comment with `state_since`, which the queue sets with
+in an earlier period. The poller compares the creation time of the comment with `state_since`, which the queue, the two ledgers
+and the outbox claim set with
 `now()` in every statement that moves the task. The comparison is strict, so a comment created at the moment of the change
 does not count.
 
 The host filters the list on the update time of a comment, not on its creation time. So a comment that was written long
 ago and edited just now comes back in the list, and the creation time decides. An edit never makes an old comment new.
-An edit of a comment that was applied returns the same comment id, which the queue refuses a second time, so a comment
+An edit of a comment that was applied returns the same comment id, which the issue ledger refuses a second time, so a comment
 acts at most once.
 
 The one minute in the list request is a margin for the other direction. It lets the list include a comment that the host
@@ -498,7 +504,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | The worker stops during a pass | The pass ends at once. Each queue call and each outbox write is one transaction and a repeated outbox key is ignored, so a later pass repeats the work of an issue that has no task and nothing twice |
 | The worker stops after a task was queued and before `agent:needs-spec` was removed | The label stays on an issue that has a task, because a later pass skips an issue that has a task. The repair of the next pass removes it, see [Label repair](#label-repair) |
 | A task goes to `needs_human` | The next pass writes the failure report and the label once for that waiting period |
-| The stored evidence of the attempt cannot be read, for example a verdict that requests changes without a reason | The poller logs the `InvalidInputException` as a failure of the issue and writes the report from the state reason alone, without the evidence. The label is set as for any report. Another failure, such as a lost connection, fails the step for that task and the next pass tries again |
+| The stored evidence of the attempt cannot be read, for example a verdict that requests changes without a reason | The poller logs the `StoredDataException`, which names the `runs` row, as a failure of the issue and writes the report from the state reason alone, without the evidence. The label is set as for any report. Another failure, such as a lost connection, fails the step for that task and the next pass tries again |
 | The owner removes `agent:awaiting-owner` from an issue that waits | The next pass restores it once for that waiting period |
 | The comments of one task cannot be read, for example GitHub answers 403 | The poller logs `Intake of issue <number> of <repository> failed` with the redacted message and goes on with the next task. The next pass tries again |
 | The owner writes a command and the task moved on before it was applied | `ApplyCommandAsync` returns `NotApplicable`, nothing is written for the command, and the comment gets one reply that names the state |
@@ -537,12 +543,12 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `Issue_without_the_label_keeps_its_task` | an open issue without the label changes nothing |
 | `Reopened_issue_of_a_closed_task_gives_no_new_task` | the closed task stays the only task |
 | `Failing_repository_does_not_stop_the_others` | a repository whose list throws is skipped and the next one is ingested |
-| `Owner_is_read_once_per_process` | two passes call `TokenUserAsync` once |
 | `Needs_human_task_gets_one_failure_report_per_attempt` | two passes write one comment with the key of the attempt and the epoch, and a second failure at attempt 2 writes a second one |
 | `Failure_report_follows_a_closed_dependency` | a task in `needs_human` at attempt 0 with no run gets its report with the reason |
 | `Failure_report_carries_the_evidence_of_the_attempt` | a failed rung and the run id of the attempt appear in the comment |
 | `Failure_report_is_written_even_when_the_issue_is_not_listed` | the report does not need the issue in the list |
 | `Failure_report_with_unreadable_evidence_falls_back_to_the_reason` | a tampered verdict still gives a report with the reason and no evidence, with its label, and the next task is reported too |
+| `Corrupt_stored_evidence_falls_back_to_the_state_reason` | a stored report whose verifier run is no run id gives a report with the reason and without the failed checks or the run ids |
 | `Waiting_task_gets_its_label_back`, `Every_waiting_state_gets_its_label_back` | `awaiting_answer` and `awaiting_decision` get one `add_labels` with the key `restore-<epoch>` |
 | `Waiting_task_that_has_its_label_gets_no_action` | a waiting task whose issue carries the label gets no action |
 | `Needs_human_task_gets_the_label_back_after_its_report` | a task in `needs_human` gets no restore in the pass that writes its report, and one in the next pass |

@@ -10,7 +10,7 @@ public sealed class SecretKeyTests
     {
         var key = SecretKey.Parse("CLAUDE_CODE_OAUTH_TOKEN");
 
-        Assert.Equal("CLAUDE_CODE_OAUTH_TOKEN", key.Name);
+        Assert.Equal("CLAUDE_CODE_OAUTH_TOKEN", key.Value);
         Assert.Equal("CLAUDE_CODE_OAUTH_TOKEN", key.ToString());
     }
 
@@ -27,5 +27,15 @@ public sealed class SecretKeyTests
         var ex = Assert.Throws<InvalidInputException>(() => SecretKey.Parse(name));
 
         Assert.Contains(name, ex.Message);
+    }
+
+    [Fact]
+    public void SecretKey_rejects_lowercase_letters()
+    {
+        var ex = Assert.Throws<InvalidInputException>(() => SecretKey.Parse("claude_token"));
+
+        Assert.Equal(
+            "Secret key 'claude_token' is invalid, it must be uppercase ASCII letters, digits and '_', and start with a letter.",
+            ex.Message);
     }
 }

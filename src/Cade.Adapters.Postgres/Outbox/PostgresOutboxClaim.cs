@@ -2,6 +2,7 @@ using System.Text.Json;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Domain.Repositories;
+using Cade.Domain.Tasks;
 using Dapper;
 using Npgsql;
 
@@ -13,9 +14,14 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
 
     public async Task<IReadOnlyList<PushBranchPayload>> CompleteAsync(OutboxResult result, CancellationToken ct)
     {
-        var pullRequest = action.Payload is OpenPullRequestPayload
-            ? result.PullRequest ?? throw new InvalidOperationException("An open_pull_request action must return the pull request.")
-            : null;
+        PullRequestRef? pullRequest = (action.Payload, result) switch
+        {
+            (OpenPullRequestPayload or UpdatePullRequestPayload, OutboxResult.PullRequestOpened opened) => opened.PullRequest,
+            (OpenPullRequestPayload or UpdatePullRequestPayload, _) =>
+                throw new InvalidOperationException("An open_pull_request action must return the pull request."),
+            _ => null,
+        };
+        long? commentId = result is OutboxResult.CommentPosted posted ? posted.CommentId : null;
 
         await connection.ExecuteAsync(new CommandDefinition(
             """
@@ -23,14 +29,14 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
             set status = 'done', attempts = attempts + 1, last_error = null, result = @result::jsonb, updated_at = now()
             where id = @id
             """,
-            new { id = action.Id, result = ResultJson(pullRequest, result.CommentId) },
+            new { id = action.Id, result = ResultJson(pullRequest, commentId) },
             transaction,
             cancellationToken: ct));
 
         IReadOnlyList<PushBranchPayload> pushes = [];
-        if (action.TaskId is { } taskId && action.Attempt is { } attempt)
+        if (action.TaskKey is { } task && action.Attempt is { } attempt)
         {
-            pushes = await CompleteTaskPartAsync(taskId, attempt, pullRequest, ct);
+            pushes = await CompleteTaskPartAsync(task, attempt, pullRequest, ct);
         }
 
         await transaction.CommitAsync(ct);
@@ -38,18 +44,18 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
     }
 
     private async Task<IReadOnlyList<PushBranchPayload>> CompleteTaskPartAsync(
-        long taskId, int attempt, PullRequestRef? pullRequest, CancellationToken ct)
+        TaskKey task, int attempt, PullRequestRef? pullRequest, CancellationToken ct)
     {
         if (action.Payload is PushBranchPayload push)
         {
             await connection.ExecuteAsync(new CommandDefinition(
                 """update tasks set pushed_sha = @commit, updated_at = now() where id = @taskId and attempt = @attempt""",
-                new { commit = push.Commit.Value, taskId, attempt },
+                new { commit = push.Commit.Value, taskId = task, attempt },
                 transaction,
                 cancellationToken: ct));
         }
 
-        if (pullRequest is not null && action.Payload is not OpenPullRequestPayload { UpdateOnly: true })
+        if (pullRequest is not null && action.Payload is OpenPullRequestPayload)
         {
             await connection.ExecuteAsync(new CommandDefinition(
                 """
@@ -57,7 +63,7 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
                 set pull_request_number = @number, pull_request_url = @url, merge_state = 'open', updated_at = now()
                 where id = @taskId and attempt = @attempt
                 """,
-                new { number = pullRequest.Number, url = pullRequest.Url.AbsoluteUri, taskId, attempt },
+                new { number = pullRequest.Number, url = pullRequest.Url.AbsoluteUri, taskId = task, attempt },
                 transaction,
                 cancellationToken: ct));
         }
@@ -70,16 +76,17 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
             where id = @taskId and attempt = @attempt and status = 'delivering'
               and not exists (select 1 from outbox_actions where task_id = @taskId and status = 'pending')
             """,
-            new { taskId, attempt },
+            new { taskId = task, attempt },
             transaction,
             cancellationToken: ct));
 
-        return delivered == 0 ? [] : await PushPayloadsAsync(taskId, attempt, ct);
+        return delivered == 0 ? [] : await PushPayloadsAsync(task, attempt, ct);
     }
 
     public async Task FailAsync(string error, TimeSpan? retryAfter, CancellationToken ct)
     {
-        await WriteFailureAsync(connection, transaction, action.Id, action.TaskId, action.Attempt, action.Type, error, retryAfter, ct);
+        await WriteFailureAsync(
+            connection, transaction, action.Id, action.TaskKey?.Value, action.Attempt, action.Type, error, retryAfter, ct);
         await transaction.CommitAsync(ct);
     }
 
@@ -157,7 +164,7 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
         return JsonSerializer.Serialize(fields);
     }
 
-    private async Task<IReadOnlyList<PushBranchPayload>> PushPayloadsAsync(long taskId, int attempt, CancellationToken ct)
+    private async Task<IReadOnlyList<PushBranchPayload>> PushPayloadsAsync(TaskKey task, int attempt, CancellationToken ct)
     {
         var payloads = await connection.QueryAsync<string>(new CommandDefinition(
             """
@@ -165,9 +172,13 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
             where task_id = @taskId and attempt = @attempt and type = 'push_branch' and status = 'done'
             order by seq
             """,
-            new { taskId, attempt },
+            new { taskId = task, attempt },
             transaction,
             cancellationToken: ct));
-        return [.. payloads.Select(json => (PushBranchPayload)OutboxPayloadCodec.Deserialize(OutboxActionType.PushBranch, json))];
+
+        // The select reads no key. The pipeline writes the push of an attempt without a purpose, so this is the key of its row.
+        var key = OutboxKeys.For(task, attempt, OutboxActionType.PushBranch);
+        return [.. payloads.Select(json => (PushBranchPayload)OutboxPayloadCodec.Deserialize(
+            key, OutboxActionType.PushBranch, json))];
     }
 }

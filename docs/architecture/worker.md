@@ -76,7 +76,7 @@ held until it expires.
 
 A stop cancels the token of every attempt. The pipeline hands the task back as `queued` with the reason
 `attempt cancelled`, unless the run had already settled an outcome, which is written as usual. The pipeline uses
-`ITaskQueue.RequeueStoppedAsync`, which raises `max_attempt` by one, so a stop spends no attempt and never sends the task
+`ITaskQueue.RequeueAsync` with `spendsAttempt` false, which raises `max_attempt` by one, so a stop spends no attempt and never sends the task
 to `needs_human`. A lease that expires after a crash or `kill -9` still counts as an attempt, because the reaper cannot
 tell it from any other expiry. Every slot returns once its attempt is handed back.
 
@@ -101,20 +101,22 @@ handlers allow, see [Outbox](outbox.md).
 
 `MergeObserverService` calls `MergeObserver.ObserveOnceAsync` every `MergePollSeconds`. A pass does these steps.
 
-1. It reads `ITaskQueue.OpenDeliveriesAsync`, the tasks whose pull request is open. With none, the pass skips steps 2
+1. It reads `IDeliveryLedger.OpenDeliveriesAsync`, the tasks whose pull request is open. With none, the pass skips steps 2
    and 3 and does not load the secrets.
 2. For each delivery it asks `IRepositoryHost.PullRequestSnapshotAsync` for the state of the pull request. The GitHub
-   adapter reads the pull request with Octokit. It returns `Merged` when GitHub says it is merged, `Closed` when it is
+   adapter reads the pull request with Octokit inside `GitHubCalls.Guard`, see
+   [Git delivery](git-delivery.md#failures-of-github). It returns `Merged` when GitHub says it is merged, `Closed` when it is
    closed without a merge, and `Open` otherwise. The state also holds the names of the labels of the pull request, which
    the same `PullRequest.Get` returns.
-3. For `Merged` and `Closed` it calls `ITaskQueue.RecordPullRequestStateAsync` with one `remove_labels` action for
+3. For `Merged` and `Closed` it calls `IDeliveryLedger.RecordPullRequestStateAsync` with one `remove_labels` action for
    `agent:awaiting-owner` on the pull request, purpose `finished`, so a finished pull request loses the label, and logs
-   one line. For each dependent
-   that the close sent to `needs_human` it logs a line too. `Open` does not change the merge state, and the next pass asks
+   one line. Recording a close moves no dependent. Step 4 parks the dependents.
+   `Open` does not change the merge state, and the next pass asks
    again. It repairs the label `agent:awaiting-owner` of the open pull request, see below.
-4. It calls `ITaskQueue.ParkBlockedTasksAsync`, also when no delivery is open, and logs a line for every task that
-   it moves to `needs_human` because a task it depends on has a pull request closed without merge. This catches a
-   dependent that `cade retry` queued again or that was enqueued after the close was recorded.
+4. It calls `IDeliveryLedger.ParkBlockedTasksAsync` once, also when no delivery is open, and logs a line for every task that
+   it moves to `needs_human` because a task it depends on has a pull request closed without merge. This is the one path
+   that parks a dependent and logs it. It takes a dependent that was `queued` when step 3 recorded the close in the same
+   pass, and it catches a dependent that `cade retry` queued again or that was enqueued after the close was recorded.
 
 The repair of the label uses what the pass has already read. `OpenDeliveriesAsync` returns the state, the attempt and the
 `state_since` of each task, and the state of the pull request holds its labels. The observer skips a task in a leased state
@@ -133,12 +135,15 @@ each waiting period. The gate labels are not repaired, see [Intake](intake.md#la
 The pass returns the number of deliveries recorded as merged or closed. A pull request that is reopened after its close
 was recorded is not observed again, because only tasks whose `merge_state` is `open` are read. A failure for one delivery, such as a network
 error or a missing pull request, is logged as a warning with the secrets redacted and without the exception object. The
+GitHub adapter has turned it into a `TransientException`, an `UnavailableException` or a `StateChangedException`, so the
+warning holds the message of CADE, such as
+`GitHub answered 404 for <owner>/<name>#<number>, which does not exist or is gone.`, and not the text of Octokit. The
 pass goes on with the next delivery, and the failed one is tried again at the next pass. A failure outside a delivery,
 such as unreadable secrets or an unreachable database, ends the pass. The service logs it as
 `The merge observer loop failed and goes on` and waits `MergePollSeconds` before the next pass. A stop ends the pass
 at once and is not logged.
 
-What the queue writes for each result, and why a merge counts as "merged as is" only when the head equals the last pushed
+What the delivery ledger writes for each result, and why a merge counts as "merged as is" only when the head equals the reviewed
 commit, is in [Task queue](task-queue.md#dependencies-and-merges). The delay of a minute costs nothing, because a merge
 is a human action.
 
@@ -195,7 +200,7 @@ makes it independent of the run length, so a dead worker is noticed within about
 | Situation | What happens |
 |---|---|
 | The worker is killed with `kill -9` | Its sandbox keeps running and its lease runs out. A reaper, in this or another process, returns the task to `queued`, or to `needs_human` after the last attempt. The next worker start removes the orphan sandbox and archives the leftover workspace. `<DataRoot>/runs/<run id>/` keeps `transcript.jsonl` and `stderr.log` and has no `record.json` and no `runs` row |
-| Postgres is not reachable at start | The migration fails before the host starts, so no loop and no sweep runs. Npgsql's error is not a `CadeException`, so the command prints its message, logs the stack trace through `Log.CommandFailed` and exits with 3 |
+| Postgres is not reachable at start | The migration fails before the host starts, so no loop and no sweep runs. `PostgresConnections.OpenAsync` turns the refused connection into a `TransientException`, which is a `CadeException`, so the command prints its message as one line without a stack trace and exits with 3. An Npgsql error that is not transient, such as a wrong password, is not a `CadeException`, so the command prints its message, logs the stack trace through `Log.CommandFailed` and exits with 3 |
 | Docker is not reachable at start, or a sandbox or a run network cannot be removed | The sweep throws and `QueueWorkerService` records the exception in `WorkerFailure`, which ends the wait of `WorkerCommand`. No slot has claimed anything. The command rethrows the exception and prints its message as one line. It exits with 3, and it also logs the exception through `Log.CommandFailed` when it is not a `CadeException`. A cancel that is not a stop, such as a timeout of the Docker client, fails the worker the same way. Ctrl+C or SIGTERM during the sweep is not a failure, and the command exits with 0 |
 | A worker pauses past its lease and another worker takes the task | The next renewal throws `LeaseLostException`, the keeper cancels its token and sets `Lost`, and the pipeline writes nothing more |
 | A renewal fails for a reason other than a lost lease | A warning is logged and the next tick retries. If the database stays away past the lease, the task is reaped and the next renewal finds the lease lost |
@@ -235,6 +240,7 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Two_slots_deliver_two_tasks_of_one_repository` | with two slots, two tasks of one repository are both delivered and the remote has both branches |
 | `Observer_records_every_finished_pull_request` | with two merged or closed pull requests and one open one, the pass returns 2 and the open one stays `open` |
 | `Failure_for_one_delivery_does_not_stop_the_others` | a failing read for one delivery leaves it `open`, records the other, and logs a warning that names the task and shows the token as `***` |
+| `Unreachable_pull_request_logs_the_cade_message_and_is_observed_again` | with the real GitHub adapter on a `StubGitHubServer` that answers 404, the pass records nothing, the task stays `open` and the warning holds `GitHub answered 404 for test/sample#1, which does not exist or is gone.` and not `Not Found`. After the stub answers the pull request as merged, the next pass records it |
 | `Delivered_pull_request_gets_the_awaiting_label_back` | an open pull request of a `delivered` task without the label gets one `add_labels` with the key `restore-pr-<epoch>`, and a second pass adds none |
 | `Delivered_pull_request_with_the_label_gets_no_action` | a delivered task whose pull request carries the label gets no action |
 | `Pull_request_of_a_task_that_does_not_wait_loses_the_label` | a `queued` task whose open pull request carries the label gets one `remove_labels` with the key `clear-pr-<epoch>` |

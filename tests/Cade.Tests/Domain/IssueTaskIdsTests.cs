@@ -1,3 +1,4 @@
+using Cade.Domain.Errors;
 using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Domain;
@@ -42,10 +43,10 @@ public sealed class IssueTaskIdsTests
     }
 
     [Fact]
-    public void Invalid_project_or_number_is_a_bug()
+    public void Invalid_project_or_number_is_invalid_input()
     {
-        Assert.Throws<ArgumentException>(() => IssueTaskIds.For("Claushh", 1));
-        Assert.Throws<ArgumentException>(() => IssueTaskIds.For("claushh", 0));
+        Assert.Throws<InvalidInputException>(() => IssueTaskIds.For("Claushh", 1));
+        Assert.Throws<InvalidInputException>(() => IssueTaskIds.For("claushh", 0));
     }
 
     [Fact]

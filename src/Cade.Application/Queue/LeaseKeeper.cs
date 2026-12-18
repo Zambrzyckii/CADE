@@ -56,7 +56,7 @@ public sealed class LeaseKeeper : IAsyncDisposable
                 }
                 catch (Exception exception) when (!_renewal.IsCancellationRequested)
                 {
-                    Log.LeaseRenewalFailed(logger, lease.TaskId, exception.Message);
+                    Log.LeaseRenewalFailed(logger, lease.TaskKey, exception.Message);
                 }
             }
         }

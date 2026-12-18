@@ -4,6 +4,7 @@ using Cade.Application.Verification.Ladder;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
+using Cade.Domain.Tasks;
 using Dapper;
 
 namespace Cade.Tests.Adapters.Postgres;
@@ -28,8 +29,9 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
             values ('file', 't1', 't1', 'chore', 'acme/widgets', 'main', 'Fix login page', 'spec');
 
             insert into runs (id, task_id, attempt, kind, base_branch, repo_commit, repo_dirty, harness_tree, harness_dirty,
-                claude_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path)
-            select @id, id, 0, 'review', 'main', 'a1', false, 'h1', false, '2.1.340', 'm', 'i', 'docker', 0, now(), 0, 'reviewed', 'p'
+                agent_cli, agent_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path)
+            select @id, id, 0, 'review', 'main', 'a1', false, 'h1', false, 'Claude Code', '2.1.340', 'm', 'i', 'docker', 0,
+                now(), 0, 'reviewed', 'p'
             from tasks where slug = 't1'
             """,
             new { id = Run.Value },
@@ -144,8 +146,9 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
         await connection.ExecuteAsync(new CommandDefinition(
             """
             insert into runs (id, task_id, attempt, kind, base_branch, repo_commit, repo_dirty, harness_tree, harness_dirty,
-                claude_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path, result)
-            select @id, id, @attempt, @kind, 'main', 'a1', false, 'h1', false, '2.1.340', 'm', 'i', 'docker', 0,
+                agent_cli, agent_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path,
+                result)
+            select @id, id, @attempt, @kind, 'main', 'a1', false, 'h1', false, 'Claude Code', '2.1.340', 'm', 'i', 'docker', 0,
                 @startedAt::timestamptz, 0, 'committed', 'p', @result::jsonb
             from tasks where slug = 't1'
             """,
@@ -175,7 +178,7 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
             """{"verification":{"verifierRun":"t1-20261214090000-verify-2","passed":false,"rungs":[{"rung":"Verification","status":"failed","summary":"new","details":"new details","fired":[]}]}}""");
         await InsertRunAsync("t1-20261214120000", "implement", 1, "2026-12-14 12:00:00+00");
 
-        var evidence = await _store.ReadAttemptAsync(await TaskIdAsync(), 0, Ct);
+        var evidence = await _store.ReadAttemptAsync(new TaskKey(await TaskIdAsync()), 0, Ct);
 
         Assert.Equal(["t1-20261214090000", Run.Value, "t1-20261214090000-fix-1"], evidence.RunIds.Select(id => id.Value));
         var rung = Assert.Single(evidence.Verification!.Rungs);
@@ -189,7 +192,7 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
     [Fact]
     public async Task Attempt_without_runs_has_empty_evidence()
     {
-        var evidence = await _store.ReadAttemptAsync(await TaskIdAsync(), 7, Ct);
+        var evidence = await _store.ReadAttemptAsync(new TaskKey(await TaskIdAsync()), 7, Ct);
 
         Assert.Empty(evidence.RunIds);
         Assert.Null(evidence.Verification);
@@ -200,7 +203,7 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
     [Fact]
     public async Task Attempt_with_runs_but_no_result_has_only_run_ids()
     {
-        var evidence = await _store.ReadAttemptAsync(await TaskIdAsync(), 0, Ct);
+        var evidence = await _store.ReadAttemptAsync(new TaskKey(await TaskIdAsync()), 0, Ct);
 
         Assert.Equal([Run.Value], evidence.RunIds.Select(id => id.Value));
         Assert.Null(evidence.Verification);

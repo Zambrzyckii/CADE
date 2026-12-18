@@ -40,7 +40,8 @@ public static class DecorationExtensions
             return provider => (TService)factory(provider);
         }
 
-        var type = descriptor.ImplementationType!;
+        var type = descriptor.ImplementationType
+            ?? throw new InvalidOperationException($"{typeof(TService).Name} has a descriptor without an implementation.");
         return provider => (TService)ActivatorUtilities.CreateInstance(provider, type);
     }
 }

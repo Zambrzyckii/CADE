@@ -291,7 +291,7 @@ public sealed class CadeCheckTests : IAsyncLifetime
             ImageReference.Parse(TestImages.FakeClaude),
             new SandboxCommand(command, environment),
             WorkspaceLocation.Parse(_workspace.Path),
-            new HarnessLocation(_harness.Path),
+            HarnessLocation.Parse(_harness.Path),
             new ResourceLimits(536870912, 1),
             _network.Network,
             SandboxRole.Verifier);

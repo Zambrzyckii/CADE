@@ -1,11 +1,11 @@
 using Cade.Application.Agents;
 using Cade.Domain.Agents;
+using Cade.Domain.Harness;
 using Cade.Domain.Runs;
-using Microsoft.Extensions.Options;
 
 namespace Cade.Application.Runs.Steps;
 
-public sealed class RunReviewerStep(AgentRunner agents, IOptions<ReviewOptions> review) : IRunStep
+public sealed class RunReviewerStep(AgentRunner agents) : IRunStep
 {
     public const string NoVerdict = "the reviewer returned no verdict";
 
@@ -14,16 +14,16 @@ public sealed class RunReviewerStep(AgentRunner agents, IOptions<ReviewOptions> 
         var (run, prepared) = (context.Run, context.Prepared);
         var agent = await agents.RunAsync(
             new AgentRunRequest(
-                run.Id,
-                prepared.Prompt,
-                null,
-                prepared.Harness,
-                prepared.Secrets,
-                prepared.Image.Reference,
-                review.Value.ToProfile(),
-                prepared.VerificationRules.Project,
-                [],
-                null),
+                Run: run.Id,
+                Prompt: prepared.Prompt,
+                Workspace: null,
+                Harness: prepared.Harness,
+                Secrets: prepared.Secrets,
+                Image: prepared.Image.Reference,
+                Profile: context.Profile,
+                Project: ProjectName.Parse(prepared.VerificationRules.Project),
+                Sidecars: [],
+                Handoff: null),
             ct);
         run.RecordTelemetry(agent);
 

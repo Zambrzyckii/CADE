@@ -2,7 +2,6 @@ using Cade.Adapters.Local.Harness;
 using Cade.Application.Prompts;
 using Cade.Application.Sandbox;
 using Cade.Domain.Repositories;
-using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Shared;
@@ -22,15 +21,15 @@ public sealed class HarnessTemplatesTests
         new(Claushh, AgentBranch.For(Task.Id), Harness.ReadProjectInstructions(Claushh), Task);
 
     [Theory]
-    [InlineData(RunKind.Implement)]
-    [InlineData(RunKind.Fix)]
-    [InlineData(RunKind.Review)]
-    public void Every_template_renders_with_its_values(RunKind kind)
+    [InlineData(PromptKind.Implement)]
+    [InlineData(PromptKind.Fix)]
+    [InlineData(PromptKind.Review)]
+    public void Every_template_renders_with_its_values(PromptKind kind)
     {
         IPromptValues prompt = kind switch
         {
-            RunKind.Implement => TaskPromptFor(),
-            RunKind.Fix => new FixPrompt(TaskPromptFor(), "FAILURE-MARKER", "HANDOFF-MARKER"),
+            PromptKind.Implement => TaskPromptFor(),
+            PromptKind.Fix => new FixPrompt(Prompt: TaskPromptFor(), Failure: "FAILURE-MARKER", Handoff: "HANDOFF-MARKER"),
             _ => new ReviewPrompt(Task, Harness.ReadReviewSkill(Claushh), "DIFF-MARKER", "HANDOFF-MARKER")
         };
 
@@ -47,7 +46,7 @@ public sealed class HarnessTemplatesTests
     [Fact]
     public void Task_and_fix_templates_name_the_handoff_file_and_cade_check()
     {
-        foreach (var kind in new[] { RunKind.Implement, RunKind.Fix })
+        foreach (var kind in new[] { PromptKind.Implement, PromptKind.Fix })
         {
             var text = Harness.ReadPromptTemplate(kind).Text;
 
@@ -61,7 +60,7 @@ public sealed class HarnessTemplatesTests
     {
         var prompt = new ContinuePrompt(TaskPromptFor(), "REQUEST-MARKER");
 
-        var rendered = Harness.ReadContinuationTemplate().Render(prompt);
+        var rendered = Harness.ReadPromptTemplate(PromptKind.Continue).Render(prompt);
 
         Assert.Contains(Task.Body, rendered, StringComparison.Ordinal);
         Assert.Contains("REQUEST-MARKER", rendered, StringComparison.Ordinal);
@@ -71,7 +70,7 @@ public sealed class HarnessTemplatesTests
     [Fact]
     public void Continue_template_names_the_handoff_file_and_cade_check_and_does_not_say_a_check_failed()
     {
-        var text = Harness.ReadContinuationTemplate().Text;
+        var text = Harness.ReadPromptTemplate(PromptKind.Continue).Text;
 
         Assert.Contains(SandboxLayout.HandoffFile, text, StringComparison.Ordinal);
         Assert.Contains("/harness/bin/cade-check", text, StringComparison.Ordinal);
@@ -82,8 +81,9 @@ public sealed class HarnessTemplatesTests
     [Fact]
     public void Task_template_and_a_rendered_continuation_offer_the_same_question_paragraph()
     {
-        var task = Harness.ReadPromptTemplate(RunKind.Implement).Text;
-        var continuation = Harness.ReadContinuationTemplate().Render(new ContinuePrompt(TaskPromptFor(), "REQUEST-MARKER"));
+        var task = Harness.ReadPromptTemplate(PromptKind.Implement).Text;
+        var continuation = Harness.ReadPromptTemplate(PromptKind.Continue)
+            .Render(new ContinuePrompt(TaskPromptFor(), "REQUEST-MARKER"));
 
         Assert.Contains(SandboxLayout.QuestionFile, QuestionOffer.Paragraph, StringComparison.Ordinal);
         foreach (var text in new[] { task, continuation })
@@ -95,14 +95,16 @@ public sealed class HarnessTemplatesTests
     [Fact]
     public void Fix_and_review_templates_never_offer_the_question_file()
     {
-        Assert.DoesNotContain(SandboxLayout.QuestionFile, Harness.ReadPromptTemplate(RunKind.Fix).Text, StringComparison.Ordinal);
-        Assert.DoesNotContain(SandboxLayout.QuestionFile, Harness.ReadPromptTemplate(RunKind.Review).Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            SandboxLayout.QuestionFile, Harness.ReadPromptTemplate(PromptKind.Fix).Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            SandboxLayout.QuestionFile, Harness.ReadPromptTemplate(PromptKind.Review).Text, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Review_template_offers_no_workspace()
     {
-        Assert.DoesNotContain("/workspace", Harness.ReadPromptTemplate(RunKind.Review).Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("/workspace", Harness.ReadPromptTemplate(PromptKind.Review).Text, StringComparison.Ordinal);
     }
 
     [Fact]

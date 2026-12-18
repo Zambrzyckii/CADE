@@ -1,5 +1,6 @@
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
+using Cade.Domain.Harness;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Workspaces;
@@ -14,6 +15,6 @@ public sealed record AgentRunRequest(
     SecretSet Secrets,
     ImageReference Image,
     AgentProfile Profile,
-    string Project,
+    ProjectName Project,
     IReadOnlyList<SidecarDefinition> Sidecars,
     HandoffLocation? Handoff);

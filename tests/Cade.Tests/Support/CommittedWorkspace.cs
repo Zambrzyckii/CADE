@@ -21,8 +21,12 @@ internal static class CommittedWorkspace
         var host = services.GetRequiredService<IRepositoryHost>();
         var workspace = await services.GetRequiredService<IWorkspaceStore>().CreateAsync(
             new WorkspaceRequest(
-                RunId.For(task.Id, RunScenario.Now), Repository, host.CloneUrl(Repository), BranchName.Parse("main"),
-                AgentBranch.For(task.Id)),
+                Run: RunId.For(task.Id, RunScenario.Now),
+                Repository: Repository,
+                CloneUrl: host.CloneUrl(Repository),
+                BaseBranch: BranchName.Parse("main"),
+                Branch: AgentBranch.For(task.Id),
+                Origin: new WorkspaceOrigin.FromBase()),
             ct);
         File.WriteAllText(Path.Combine(workspace.Location.Value, file), content);
         var commit = services.GetRequiredService<IWorkspaceGit>().CommitChanges(

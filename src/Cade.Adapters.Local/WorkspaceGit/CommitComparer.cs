@@ -1,4 +1,5 @@
 using System.Text;
+using Cade.Application.Ports;
 using Cade.Application.Verification.Changes;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
@@ -28,11 +29,11 @@ internal static class CommitComparer
     {
         var repo = owned.Repository;
         var tip = repo.Branches[branch.Value]?.Tip
-            ?? throw new InvalidOperationException($"Branch '{branch.Value}' is missing from the git directory.");
+            ?? throw new StateChangedException($"Branch '{branch.Value}' is missing from the git directory.");
         var baseTip = repo.Branches[baseBranch.Value]?.Tip
-            ?? throw new InvalidOperationException($"Branch '{baseBranch.Value}' is missing from the git directory.");
+            ?? throw new StateChangedException($"Branch '{baseBranch.Value}' is missing from the git directory.");
         var found = repo.ObjectDatabase.FindMergeBase(tip, baseTip)
-            ?? throw new InvalidOperationException($"The branch {branch.Value} has no merge base with {baseBranch.Value}.");
+            ?? throw new StateChangedException($"The branch {branch.Value} has no merge base with {baseBranch.Value}.");
         return CommitId.Parse(found.Sha);
     }
 
@@ -43,36 +44,45 @@ internal static class CommitComparer
         return owned.Repository.ObjectDatabase.FindMergeBase(older, newer)?.Sha == older.Sha;
     }
 
-    public static string? ReadFile(OwnedGitDirectory owned, CommitId commitId, string path)
+    public static FileAtCommit ReadFile(OwnedGitDirectory owned, CommitId commitId, string path)
     {
         var commit = CommitDiff.Lookup(owned, commitId);
         var entry = commit.Tree[path];
+        if (entry is null)
+        {
+            return BlockedOnTheWay(commit.Tree, path) ? new FileAtCommit.NotRegular() : new FileAtCommit.Missing();
+        }
+
         if (entry is not { Mode: Mode.NonExecutableFile or Mode.ExecutableFile, Target: Blob blob })
         {
-            return null;
+            return new FileAtCommit.NotRegular();
         }
 
         if (blob.IsBinary)
         {
-            throw new InvalidInputException($"File '{path}' at commit '{commitId.Value}' is binary.");
+            return new FileAtCommit.Binary();
         }
 
         using var stream = blob.GetContentStream();
         using var reader = new StreamReader(stream, Encoding.UTF8);
-        return reader.ReadToEnd();
+        return new FileAtCommit.Text(reader.ReadToEnd());
     }
 
     private static FileChange ToFileChange(PatchEntryChanges entry)
     {
         var kind = KindOf(entry.Status);
-        var oldPath = kind == ChangeKind.Renamed ? entry.OldPath : null;
+        var rename = kind == ChangeKind.Renamed ? new Rename(entry.OldPath) : null;
         if (entry.IsBinaryComparison)
         {
-            return new FileChange(entry.Path, oldPath, kind, true, [], [], entry.Patch);
+            return new FileChange(
+                Path: entry.Path, Kind: kind, Rename: rename, IsBinary: true, AddedLines: [], RemovedLines: [],
+                Patch: entry.Patch);
         }
 
         var (added, removed) = ChangedLines(entry.Patch);
-        return new FileChange(entry.Path, oldPath, kind, false, added, removed, entry.Patch);
+        return new FileChange(
+            Path: entry.Path, Kind: kind, Rename: rename, IsBinary: false, AddedLines: added, RemovedLines: removed,
+            Patch: entry.Patch);
     }
 
     private static ChangeKind KindOf(LibGit2Sharp.ChangeKind status) => status switch
@@ -107,5 +117,27 @@ internal static class CommitComparer
         }
 
         return (added, removed);
+    }
+
+    // Tree[path] is null both when nothing sits at the path and when a file, a link or a submodule sits where one of its
+    // folders should be. An absent folder ends the walk, since nothing below it can exist.
+    private static bool BlockedOnTheWay(Tree tree, string path)
+    {
+        var current = tree;
+        foreach (var folder in path.Split('/')[..^1])
+        {
+            switch (current[folder])
+            {
+                case null:
+                    return false;
+                case { Target: Tree inner }:
+                    current = inner;
+                    break;
+                default:
+                    return true;
+            }
+        }
+
+        return false;
     }
 }

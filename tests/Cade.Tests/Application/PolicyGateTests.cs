@@ -34,7 +34,9 @@ public sealed class PolicyGateTests
     private static GateResult Evaluate(
         ProjectPolicy? policy = null, TaskSpec? task = null, string[]? labels = null, VerificationReport? report = null,
         PathGlob[]? ignored = null, params FileChange[] changes) =>
-        PolicyGate.Evaluate(task ?? SampleRun.Task(), labels ?? [], new ChangeSet(changes), report ?? Passed, policy ?? Claushh, ignored ?? []);
+        PolicyGate.Evaluate(
+            task ?? SampleRun.Task(), labels ?? [], new ChangeSet(changes), new ChangeSet(changes), report ?? Passed,
+            policy ?? Claushh, ignored ?? []);
 
     private static GateResult Evaluate(params FileChange[] changes) => Evaluate(null, null, null, null, null, changes);
 
@@ -240,7 +242,7 @@ public sealed class PolicyGateTests
         var agent = Change("src/Rooms/RoomService.cs");
 
         var gate = PolicyGate.Evaluate(
-            SampleRun.Task(), [], new ChangeSet([owner, agent]), Passed, Claushh, [], new ChangeSet([agent]));
+            SampleRun.Task(), [], new ChangeSet([owner, agent]), new ChangeSet([agent]), Passed, Claushh, []);
 
         Assert.Equal(NeverAloneCategory.WorkflowsOrCi, gate.Category);
         Assert.False(gate.HoldsWorkflows);
@@ -253,7 +255,7 @@ public sealed class PolicyGateTests
         var agent = Change(".github/workflows/ci.yml", ChangeKind.Added);
 
         var gate = PolicyGate.Evaluate(
-            SampleRun.Task(), [], new ChangeSet([Change("src/a.cs"), agent]), Passed, Claushh, [], new ChangeSet([agent]));
+            SampleRun.Task(), [], new ChangeSet([Change("src/a.cs"), agent]), new ChangeSet([agent]), Passed, Claushh, []);
 
         Assert.True(gate.HoldsWorkflows);
         Assert.Equal([agent.Path], gate.HeldWorkflows.Select(change => change.Path));

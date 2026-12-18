@@ -12,18 +12,29 @@ public sealed class CreateWorkspaceStep(IWorkspaceStore workspaces, IRepositoryH
     {
         var run = context.Run;
         var request = context.Request;
-        var start = request.Fix is { } fix ? new WorkspaceStart(fix.Source, fix.Commit) : null;
-        var pullRequest = request.Continue is { } continued ? new PullRequestStart(continued.LastPushed) : null;
+        WorkspaceOrigin origin = request switch
+        {
+            ImplementRequest => new WorkspaceOrigin.FromBase(),
+            FixRequest { Fix: var fix } => new WorkspaceOrigin.FromWorkspace(fix.Source, fix.Commit),
+            ContinueRequest { Continue: var continued } => new WorkspaceOrigin.FromBranch(continued.LastPushed),
+            _ => throw new InvalidOperationException($"Unknown run request {request.GetType().Name}."),
+        };
         Workspace workspace;
         try
         {
             workspace = await workspaces.CreateAsync(
-                new WorkspaceRequest(run.Id, run.Repository, host.CloneUrl(run.Repository), run.BaseBranch, run.Branch, start, pullRequest), ct);
+                new WorkspaceRequest(
+                    Run: run.Id,
+                    Repository: run.Repository,
+                    CloneUrl: host.CloneUrl(run.Repository),
+                    BaseBranch: run.BaseBranch,
+                    Branch: run.Branch,
+                    Origin: origin),
+                ct);
         }
-        catch (InvalidInputException refused) when (pullRequest is not null)
+        catch (StateChangedException refused) when (origin is WorkspaceOrigin.FromBranch)
         {
-            context.WorkspaceRefusal = refused.Message;
-            return StepResult.Finish(RunOutcome.OrchestratorError, refused.Message);
+            return StepResult.Finish(RunOutcome.BranchMoved, refused.Message);
         }
 
         run.AttachWorkspace(workspace);

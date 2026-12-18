@@ -18,12 +18,24 @@ public sealed class Attempt(Claim claim)
 
     public RunReport? Implement { get; set; }
 
+    public RunReport RequiredImplement => Implement ?? throw Missing("implement run");
+
     public List<RunReport> Fixes { get; } = [];
 
     public RunReport? LatestRun => Fixes.Count > 0 ? Fixes[^1] : Implement;
 
-    // Set only while the pull request is open. A pull request that was closed and is started afresh after /retry is a plain attempt.
-    public ContinuedPullRequest? Continues => Task.PullRequest is { State: PullRequestState.Open } open ? open : null;
+    public RunReport RequiredLatestRun => LatestRun ?? throw Missing("latest run");
+
+    public CommitId RequiredCommit => RequiredLatestRun.Commit ?? throw Missing("commit");
+
+    public AttemptStart Start => Task.Start;
+
+    // The continue run is fix sequence 1, so a fix round of a continuation takes the sequence after its round.
+    public int NextSequence(RunKind kind, int round) =>
+        kind == RunKind.Fix && Start is AttemptStart.ContinuePullRequest ? round + 1 : round;
+
+    // A continued pull request already has its decision, so its attempt proposes nothing.
+    public bool MakesProposal => Start is not AttemptStart.ContinuePullRequest;
 
     // The merge base of the branch and the base branch, set by the running stage of a continuation.
     public CommitId? PullRequestBase { get; set; }
@@ -44,22 +56,40 @@ public sealed class Attempt(Claim claim)
 
     public string? FixBrief { get; set; }
 
+    public string RequiredFixBrief => FixBrief ?? throw Missing("fix brief");
+
     public ChangeSet? Changes { get; set; }
 
-    // Set on a continuation: the change from the branch tip at the start of the attempt, without the owner's commits.
-    public ChangeSet? AgentChanges { get; set; }
+    public ChangeSet RequiredChanges => Changes ?? throw Missing("verified change set");
+
+    // What the agent changed in this attempt. On a continuation that is the change from the branch tip at the start of the
+    // attempt, without the owner's commits, and otherwise it is Changes.
+    public ChangeSet? OwnChanges { get; set; }
+
+    public ChangeSet RequiredOwnChanges => OwnChanges ?? throw Missing("own change set");
 
     public VerificationReport? Verification { get; set; }
 
+    public VerificationReport RequiredVerification => Verification ?? throw Missing("verification report");
+
     public ReviewVerdict? Verdict { get; set; }
+
+    public ReviewVerdict RequiredVerdict => Verdict ?? throw Missing("review verdict");
 
     public RunId? ReviewRun { get; set; }
 
+    public RunId RequiredReviewRun => ReviewRun ?? throw Missing("review run");
+
     public GateResult? Gate { get; set; }
+
+    public GateResult RequiredGate => Gate ?? throw Missing("gate result");
 
     public MergeProposal? Proposal { get; set; }
 
     public List<StageNote> Notes { get; } = [];
 
     public bool AgentStarted => Implement?.Record.Telemetry is not null;
+
+    private static InvalidOperationException Missing(string fact) =>
+        new($"The attempt has no {fact}, an earlier stage must record it.");
 }
