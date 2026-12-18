@@ -35,45 +35,10 @@ public static class ApplicationServiceCollectionExtensions
         services.AddValidatedOptions<SandboxOptions, SandboxOptionsValidator>(configuration, SandboxOptions.SectionName);
 
         services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton<SandboxSession>();
-        services.AddSingleton<RunEnvironment>();
-        services.AddSingleton<AgentRunner>();
-        services.AddSingleton<VerifierRunner>();
-        services.AddSingleton<ILadderRung, ChecksRung>();
-        services.AddSingleton<ILadderRung, IntegrityRung>();
-        services.AddSingleton<ILadderRung, SizeLimitRung>();
-        services.AddSingleton<ILadderRung, SpecificationGateRung>();
-        services.AddSingleton<ILadderRung, ArchitectureRung>();
-        services.AddSingleton<VerificationLadder>();
-        services.AddSingleton<ProvenanceFactory>();
-        services.AddSingleton<RunPreparation>();
-        services.AddSingleton<RunPipeline>();
-        services.AddSingleton<RunFinalizer>();
-        services.AddSingleton<RunService>();
-        services.AddSingleton<PullRequestPublisher>();
-        services.AddSingleton<IOutboxHandler, PushBranchHandler>();
-        services.AddSingleton<IOutboxHandler, OpenPullRequestHandler>();
-        services.AddSingleton<IssueTargetResolver>();
-        services.AddSingleton<IOutboxHandler, AddLabelsHandler>();
-        services.AddSingleton<IOutboxHandler, RemoveLabelsHandler>();
-        services.AddSingleton<IOutboxHandler, PostCommentHandler>();
-        services.AddSingleton<OutboxDispatcher>();
-        services.AddSingleton<CreateWorkspaceStep>();
-        services.AddSingleton<RunAgentStep>();
-        services.AddSingleton<CommitChangesStep>();
-        services.AddSingleton<ScanCommitStep>();
-        services.AddSingleton<FinishCommittedStep>();
-        services.AddSingleton<RunReviewerStep>();
-        services.AddRunKind<ImplementKind>();
-        services.AddRunKind<FixKind>();
-        services.AddRunKind<ReviewKind>();
-
-        services.AddSingleton<ITaskStage, RunningStage>();
-        services.AddSingleton<ITaskStage, VerifyingStage>();
-        services.AddSingleton<ITaskStage, ReviewingStage>();
-        services.AddSingleton<ITaskStage, FixingStage>();
-        services.AddSingleton<ITaskStage, GatedStage>();
-        services.AddSingleton<TaskPipeline>();
+        services.AddRunFlow();
+        services.AddVerification();
+        services.AddOutboxHandlers();
+        services.AddTaskStages();
 
         return services;
     }
@@ -103,12 +68,70 @@ public static class ApplicationServiceCollectionExtensions
     public static IServiceCollection AddRequiredSecret(this IServiceCollection services, SecretKey key) =>
         services.AddSingleton(new RequiredSecret(key));
 
+    private static IServiceCollection AddRunFlow(this IServiceCollection services)
+    {
+        services.AddSingleton<SandboxSession>();
+        services.AddSingleton<RunEnvironment>();
+        services.AddSingleton<AgentRunner>();
+        services.AddSingleton<VerifierRunner>();
+        services.AddSingleton<ProvenanceFactory>();
+        services.AddSingleton<RunPreparation>();
+        services.AddSingleton<RunPipeline>();
+        services.AddSingleton<RunFinalizer>();
+        services.AddSingleton<RunService>();
+        services.AddSingleton<CreateWorkspaceStep>();
+        services.AddSingleton<RunAgentStep>();
+        services.AddSingleton<CommitChangesStep>();
+        services.AddSingleton<ScanCommitStep>();
+        services.AddSingleton<FinishCommittedStep>();
+        services.AddSingleton<RunReviewerStep>();
+        services.AddRunKind<ImplementKind>();
+        services.AddRunKind<FixKind>();
+        services.AddRunKind<ReviewKind>();
+        return services;
+    }
+
     // The definition is registered as itself, so that FixKind can take the steps of ImplementKind, and as one of the
     // definitions that RunPreparation, RunService, RunPipeline and ProvenanceFactory resolve a request against.
     private static IServiceCollection AddRunKind<TKind>(this IServiceCollection services) where TKind : RunKindDefinition
     {
         services.AddSingleton<TKind>();
         services.AddSingleton<RunKindDefinition>(provider => provider.GetRequiredService<TKind>());
+        return services;
+    }
+
+    private static IServiceCollection AddVerification(this IServiceCollection services)
+    {
+        services.AddSingleton<ILadderRung, ChecksRung>();
+        services.AddSingleton<ILadderRung, IntegrityRung>();
+        services.AddSingleton<ILadderRung, SizeLimitRung>();
+        services.AddSingleton<ILadderRung, SpecificationGateRung>();
+        services.AddSingleton<ILadderRung, ArchitectureRung>();
+        services.AddSingleton<VerificationLadder>();
+        return services;
+    }
+
+    private static IServiceCollection AddOutboxHandlers(this IServiceCollection services)
+    {
+        services.AddSingleton<PullRequestPublisher>();
+        services.AddSingleton<IssueTargetResolver>();
+        services.AddSingleton<IOutboxHandler, PushBranchHandler>();
+        services.AddSingleton<IOutboxHandler, OpenPullRequestHandler>();
+        services.AddSingleton<IOutboxHandler, AddLabelsHandler>();
+        services.AddSingleton<IOutboxHandler, RemoveLabelsHandler>();
+        services.AddSingleton<IOutboxHandler, PostCommentHandler>();
+        services.AddSingleton<OutboxDispatcher>();
+        return services;
+    }
+
+    private static IServiceCollection AddTaskStages(this IServiceCollection services)
+    {
+        services.AddSingleton<ITaskStage, RunningStage>();
+        services.AddSingleton<ITaskStage, VerifyingStage>();
+        services.AddSingleton<ITaskStage, ReviewingStage>();
+        services.AddSingleton<ITaskStage, FixingStage>();
+        services.AddSingleton<ITaskStage, GatedStage>();
+        services.AddSingleton<TaskPipeline>();
         return services;
     }
 }

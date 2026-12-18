@@ -220,7 +220,7 @@ continued pull request `OwnChanges` is the change from the branch tip at the sta
 otherwise it is the same `ChangeSet` as `Changes`. The integrity and the size limit rungs read `OwnChanges`
 and every other rung reads `Changes`, so the owner's own commits never count against the agent. A rung
 is an `ILadderRung`, a pure policy with a `Name` and an `Evaluate` method. It never throws for evidence that it does not
-use. A new rung is one class and one registration line in `AddCadeApplication`.
+use. A new rung is one class and one registration line in `AddVerification`, which `AddCadeApplication` calls.
 
 The ladder runs every rung in registration order. A failed rung does not stop the next one, because the cheap rungs cost
 nothing and one fix round can then address every failure. `AddCadeApplication` registers the rungs in this order.
