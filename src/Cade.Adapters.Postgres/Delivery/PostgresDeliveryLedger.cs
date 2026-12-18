@@ -3,6 +3,7 @@ using Cade.Application.Delivery;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Npgsql;
@@ -29,7 +30,7 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
             Task: TaskSql.StoredSlug(row.Slug),
             Repository: TaskSql.Stored(key: row.Slug, column: "repo", parse: () => RepositoryId.Parse(row.Repo)),
             PullRequestNumber: new PullRequestNumber(row.PullRequestNumber),
-            PushedCommit: TaskSql.Stored(key: row.Slug, column: "pushed_sha", parse: () => CommitId.Parse(row.PushedSha)),
+            PushedCommit: TaskSql.Stored(key: row.Slug, column: "pushed_sha", parse: () => RequiredCommit(row.PushedSha)),
             State: TaskSql.StoredState(key: row.Slug, status: row.Status),
             Attempt: row.Attempt,
             StateSince: TaskSql.ToUtc(row.StateSince)))];
@@ -46,52 +47,13 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        var attempt = await connection.QuerySingleOrDefaultAsync<int?>(
-            """
-            update tasks
-            set merge_state = @state, merged_sha = @mergedSha, merge_changed_at = coalesce(@changedAt, now()), updated_at = now()
-            where id = @taskId and merge_state = @open
-            returning attempt
-            """,
-            new
-            {
-                taskId = task,
-                state = PullRequestStateNames.Name(state.State),
-                open = PullRequestStateNames.Name(PullRequestState.Open),
-                mergedSha = state.State == PullRequestState.Merged ? state.HeadCommit.Value : null,
-                changedAt = state.ChangedAt?.ToUniversalTime(),
-            },
-            transaction,
-            ct);
-        if (attempt is null)
+        if (await SetMergeStateAsync(connection, transaction, task, state, ct) is not { } attempt)
         {
             return;
         }
 
-        await connection.ExecuteAsync(
-            """
-            update decisions d
-            set decided_at = now(),
-                decision = case
-                    when @pullRequestClosed then @closed
-                    when d.reviewed_sha = @head then @mergedAsIs
-                    else @mergedAfterChanges
-                end
-            where d.task_id = @taskId and d.action = @mergeAction and d.decision is null
-            """,
-            new
-            {
-                taskId = task,
-                pullRequestClosed = state.State == PullRequestState.Closed,
-                head = state.HeadCommit.Value,
-                closed = DecisionNames.Closed,
-                mergedAsIs = DecisionNames.MergedAsIs,
-                mergedAfterChanges = DecisionNames.MergedAfterChanges,
-                mergeAction = DecisionNames.MergeAction,
-            },
-            transaction,
-            ct);
-        await TaskSql.InsertActionsAsync(connection, transaction, task, attempt.Value, actions, ct);
+        await DecideAsync(connection, transaction, task, state, ct);
+        await TaskSql.InsertActionsAsync(connection, transaction, task, attempt, actions, ct);
 
         await transaction.CommitAsync(ct);
     }
@@ -133,6 +95,63 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
         return state is null ? null : TaskSql.StoredMergeState(key: TaskSql.KeyOf(task.Value), mergeState: state);
     }
 
+    // No check constraint ties pushed_sha to merge_state, so an open row can lack it. The refusal is an
+    // InvalidInputException because TaskSql.Stored turns only that type into the StoredDataException that names the column.
+    private static CommitId RequiredCommit(string? sha) =>
+        sha is null ? throw new InvalidInputException("Commit id is missing.") : CommitId.Parse(sha);
+
+    private static async Task<int?> SetMergeStateAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, PullRequestSnapshot state, CancellationToken ct)
+    {
+        return await connection.QuerySingleOrDefaultAsync<int?>(
+            """
+            update tasks
+            set merge_state = @state, merged_sha = @mergedSha, merge_changed_at = coalesce(@changedAt, now()), updated_at = now()
+            where id = @taskId and merge_state = @open
+            returning attempt
+            """,
+            new
+            {
+                taskId = task,
+                state = PullRequestStateNames.Name(state.State),
+                open = PullRequestStateNames.Name(PullRequestState.Open),
+                mergedSha = state.State == PullRequestState.Merged ? state.HeadCommit.Value : null,
+                changedAt = state.ChangedAt?.ToUniversalTime(),
+            },
+            transaction,
+            ct);
+    }
+
+    // The merge decision is one SQL case because it compares the reviewed_sha of each open decision with the head inside
+    // the database. Deciding in C# would need a read of those decisions first.
+    private static async Task DecideAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, PullRequestSnapshot state, CancellationToken ct)
+    {
+        await connection.ExecuteAsync(
+            """
+            update decisions d
+            set decided_at = now(),
+                decision = case
+                    when @pullRequestClosed then @closed
+                    when d.reviewed_sha = @head then @mergedAsIs
+                    else @mergedAfterChanges
+                end
+            where d.task_id = @taskId and d.action = @mergeAction and d.decision is null
+            """,
+            new
+            {
+                taskId = task,
+                pullRequestClosed = state.State == PullRequestState.Closed,
+                head = state.HeadCommit.Value,
+                closed = DecisionNames.Closed,
+                mergedAsIs = DecisionNames.MergedAsIs,
+                mergedAfterChanges = DecisionNames.MergedAfterChanges,
+                mergeAction = DecisionNames.MergeAction,
+            },
+            transaction,
+            ct);
+    }
+
     private sealed class OpenDeliveryRow
     {
         public long Id { get; set; }
@@ -143,7 +162,7 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
 
         public int PullRequestNumber { get; set; }
 
-        public string PushedSha { get; set; } = "";
+        public string? PushedSha { get; set; }
 
         public string Status { get; set; } = "";
 

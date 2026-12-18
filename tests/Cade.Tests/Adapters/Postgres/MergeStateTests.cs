@@ -2,6 +2,7 @@ using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Dapper;
@@ -381,5 +382,17 @@ public sealed class MergeStateTests : IAsyncLifetime
         Assert.Equal(TaskState.Queued, delivery.State);
         Assert.Equal(2, delivery.Attempt);
         Assert.Equal(new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero), delivery.StateSince);
+    }
+
+    [Fact]
+    public async Task Open_delivery_without_a_pushed_commit_is_stored_data()
+    {
+        var id = await DeliveredAsync("task-open", 11);
+        await Execute("update tasks set pushed_sha = null where id = @id", new { id });
+
+        var error = await Assert.ThrowsAsync<StoredDataException>(() => _deliveries.OpenDeliveriesAsync(Ct));
+
+        Assert.Contains("pushed_sha", error.Message);
+        Assert.Contains("pushed_sha is invalid: Commit id is missing", error.Message);
     }
 }

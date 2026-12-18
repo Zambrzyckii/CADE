@@ -22,14 +22,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     public async Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct)
     {
-        var spec = task.Spec;
-        var externalId = task.ExternalId;
-        string? issueRepo = null;
-        if (task.Source == TaskSource.GitHubIssue)
-        {
-            issueRepo = TaskSql.LowercaseRepository(task.Repository);
-        }
-        else if (IssueTaskIds.ReservedMessage(spec.Id) is { } reserved)
+        var fromIssue = task.Source == TaskSource.GitHubIssue;
+        if (!fromIssue && IssueTaskIds.ReservedMessage(task.Spec.Id) is { } reserved)
         {
             throw new InvalidInputException(reserved);
         }
@@ -37,67 +31,19 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        long? id;
-        try
+        if (await InsertTaskAsync(connection, transaction, task, ct) is not { } id)
         {
-            id = await connection.QuerySingleOrDefaultAsync<long?>(
-                """
-                insert into tasks (source, external_id, slug, kind, repo, base_branch, title, spec, priority, labels)
-                values (@source, @externalId, @slug, @kind, @repo, @baseBranch, @title, @spec, @priority, @labels)
-                on conflict (source, external_id) do nothing
-                returning id
-                """,
-                new
-                {
-                    source = TaskSourceNames.Name(task.Source),
-                    externalId,
-                    slug = spec.Id.Value,
-                    kind = TaskKindNames.Name(spec.Kind),
-                    repo = task.Repository.ToString(),
-                    baseBranch = task.BaseBranch.Value,
-                    title = spec.Title.Value,
-                    spec = spec.Body,
-                    priority = task.Priority,
-                    labels = task.Labels.ToArray(),
-                },
-                transaction,
-                ct);
-        }
-        catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.UniqueViolation && error.ConstraintName == SlugConstraint)
-        {
-            throw new InvalidInputException($"Task {spec.Id} already exists for another issue or file.");
+            return await ExistingAsync(connection, transaction, task, ct);
         }
 
-        if (id is null)
+        await LinkAsync(connection, transaction, id, task.Spec, ct);
+        if (fromIssue)
         {
-            var existing = await connection.QuerySingleAsync<StateRow>(
-                """select id, status from tasks where source = @source and external_id = @externalId""",
-                new { source = TaskSourceNames.Name(task.Source), externalId },
-                transaction,
-                ct);
-            return new EnqueueResult(
-                new TaskKey(existing.Id), false, TaskSql.StoredState(key: TaskSql.KeyOf(existing.Id), status: existing.Status));
-        }
-
-        await LinkAsync(connection, transaction, id.Value, spec, ct);
-        if (issueRepo is not null)
-        {
-            var linked = await connection.ExecuteAsync(
-                """
-                insert into issues (repo, number, task_id) values (@repo, @number, @taskId)
-                on conflict (repo, number) do update set task_id = excluded.task_id where issues.task_id is null
-                """,
-                new { repo = issueRepo, number = task.IssueNumber, taskId = id.Value },
-                transaction,
-                ct);
-            if (linked == 0)
-            {
-                throw new InvalidInputException($"Issue {issueRepo}#{task.IssueNumber} already belongs to another task.");
-            }
+            await LinkIssueAsync(connection, transaction, id, task, ct);
         }
 
         await transaction.CommitAsync(ct);
-        return new EnqueueResult(new TaskKey(id.Value), true, TaskState.Queued);
+        return new EnqueueResult(new TaskKey(id), true, TaskState.Queued);
     }
 
     public async Task<Claim?> ClaimAsync(string holder, TimeSpan duration, CancellationToken ct)
@@ -373,6 +319,56 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         }
     }
 
+    private static async Task<long?> InsertTaskAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, NewTask task, CancellationToken ct)
+    {
+        var spec = task.Spec;
+        var externalId = task.ExternalId;
+        try
+        {
+            return await connection.QuerySingleOrDefaultAsync<long?>(
+                """
+                insert into tasks (source, external_id, slug, kind, repo, base_branch, title, spec, priority, labels)
+                values (@source, @externalId, @slug, @kind, @repo, @baseBranch, @title, @spec, @priority, @labels)
+                on conflict (source, external_id) do nothing
+                returning id
+                """,
+                new
+                {
+                    source = TaskSourceNames.Name(task.Source),
+                    externalId,
+                    slug = spec.Id.Value,
+                    kind = TaskKindNames.Name(spec.Kind),
+                    repo = task.Repository.ToString(),
+                    baseBranch = task.BaseBranch.Value,
+                    title = spec.Title.Value,
+                    spec = spec.Body,
+                    priority = task.Priority,
+                    labels = task.Labels.ToArray(),
+                },
+                transaction,
+                ct);
+        }
+        catch (PostgresException error)
+            when (error.SqlState == PostgresErrorCodes.UniqueViolation && error.ConstraintName == SlugConstraint)
+        {
+            throw new InvalidInputException($"Task {spec.Id} already exists for another issue or file.");
+        }
+    }
+
+    private static async Task<EnqueueResult> ExistingAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, NewTask task, CancellationToken ct)
+    {
+        var externalId = task.ExternalId;
+        var existing = await connection.QuerySingleAsync<StateRow>(
+            """select id, status from tasks where source = @source and external_id = @externalId""",
+            new { source = TaskSourceNames.Name(task.Source), externalId },
+            transaction,
+            ct);
+        return new EnqueueResult(
+            new TaskKey(existing.Id), false, TaskSql.StoredState(key: TaskSql.KeyOf(existing.Id), status: existing.Status));
+    }
+
     private static async Task LinkAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, long id, TaskSpec spec, CancellationToken ct)
     {
@@ -413,6 +409,24 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 new { id, dependsOnId = known[dependency.Value].Id },
                 transaction,
                 ct);
+        }
+    }
+
+    private static async Task LinkIssueAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, long id, NewTask task, CancellationToken ct)
+    {
+        var issueRepo = TaskSql.LowercaseRepository(task.Repository);
+        var linked = await connection.ExecuteAsync(
+            """
+            insert into issues (repo, number, task_id) values (@repo, @number, @taskId)
+            on conflict (repo, number) do update set task_id = excluded.task_id where issues.task_id is null
+            """,
+            new { repo = issueRepo, number = task.IssueNumber, taskId = id },
+            transaction,
+            ct);
+        if (linked == 0)
+        {
+            throw new InvalidInputException($"Issue {issueRepo}#{task.IssueNumber} already belongs to another task.");
         }
     }
 
