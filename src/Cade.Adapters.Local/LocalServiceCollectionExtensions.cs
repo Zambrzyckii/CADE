@@ -21,11 +21,13 @@ public static class LocalServiceCollectionExtensions
     {
         services.AddValidatedOptions<StorageOptions, StorageOptionsValidator>(configuration, StorageOptions.SectionName);
 
-        var environment = Environment.GetEnvironmentVariables()
-            .Cast<DictionaryEntry>()
-            .ToDictionary(entry => (string)entry.Key, entry => (string?)entry.Value);
         services.AddSingleton(provider =>
-            StorageLayout.Resolve(provider.GetRequiredService<IOptions<StorageOptions>>().Value, environment));
+        {
+            var environment = Environment.GetEnvironmentVariables()
+                .Cast<DictionaryEntry>()
+                .ToDictionary(entry => (string)entry.Key, entry => (string?)entry.Value);
+            return StorageLayout.Resolve(provider.GetRequiredService<IOptions<StorageOptions>>().Value, environment);
+        });
         services.AddSingleton(provider => new RunDirectoryLayout(provider.GetRequiredService<StorageLayout>().Runs));
         services.AddSingleton<ISecretStore>(provider => new SecretsFileStore(
             provider.GetRequiredService<StorageLayout>().SecretsFile, provider.GetServices<RequiredSecret>()));

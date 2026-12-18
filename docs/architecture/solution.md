@@ -64,7 +64,7 @@ its class is in `Cade.Worker.Hosting`.
 
 | Project | Class | Extension methods |
 |---|---|---|
-| `Cade.Application` | `ApplicationServiceCollectionExtensions` | `AddCadeApplication`, `AddCadeQueue`, `AddMirrorLock`, `AddRequiredSecret` |
+| `Cade.Application` | `ApplicationServiceCollectionExtensions` | `AddCadeApplication`, `AddCadeQueue`, `AddCadeIntake`, `AddMirrorLock`, `AddRequiredSecret` |
 | `Cade.Adapters.ClaudeCode` | `ClaudeCodeServiceCollectionExtensions` | `AddClaudeCodeAgent` |
 | `Cade.Adapters.Docker` | `DockerServiceCollectionExtensions` | `AddDockerSandbox` |
 | `Cade.Adapters.Local` | `LocalServiceCollectionExtensions` | `AddFileStorage`, `AddGitWorkspaces`, `AddGitHarness` |

@@ -68,6 +68,9 @@ public static class ApplicationServiceCollectionExtensions
     public static IServiceCollection AddRequiredSecret(this IServiceCollection services, SecretKey key) =>
         services.AddSingleton(new RequiredSecret(key));
 
+    public static IServiceCollection AddRequiredSecret(this IServiceCollection services, SecretKey key, object serviceKey) =>
+        services.AddKeyedSingleton(serviceKey, new RequiredSecret(key));
+
     private static IServiceCollection AddRunFlow(this IServiceCollection services)
     {
         services.AddSingleton<SandboxSession>();
