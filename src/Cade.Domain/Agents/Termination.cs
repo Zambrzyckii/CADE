@@ -1,3 +1,7 @@
 namespace Cade.Domain.Agents;
 
-public enum Termination { Exited, TimedOut }
+public enum Termination
+{
+    Exited,
+    TimedOut,
+}

@@ -1,3 +1,8 @@
 namespace Cade.Application.Verification.Checks;
 
-public enum CheckStatus { Passed, Failed, TimedOut }
+public enum CheckStatus
+{
+    Passed,
+    Failed,
+    TimedOut,
+}
