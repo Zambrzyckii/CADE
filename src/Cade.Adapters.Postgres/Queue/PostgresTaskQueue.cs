@@ -130,7 +130,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
         var id = TaskSql.StoredSlug(row.Slug);
         var spec = TaskSql.Stored(
-            key: row.Slug, column: "spec", parse: () => TaskSpec.Parse(id, row.Spec, $"Task {row.Slug} in the database"));
+            key: row.Slug, column: "spec", parse: () => TaskSpec.Parse(id, row.Spec, "the spec"));
         // A row without a pull request starts fresh, also with the pushed commit of a push whose pull request never opened.
         var link = TaskSql.StoredLink(key: row.Slug, number: row.PullRequestNumber, mergeState: row.MergeState);
         var start = link is null

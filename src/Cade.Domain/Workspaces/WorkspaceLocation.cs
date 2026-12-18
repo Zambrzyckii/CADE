@@ -4,7 +4,7 @@ namespace Cade.Domain.Workspaces;
 
 public sealed record WorkspaceLocation
 {
-    private const string Rule = "it must not be empty";
+    private const string Rule = "it must not be empty or whitespace";
 
     private WorkspaceLocation(string value) => Value = value;
 

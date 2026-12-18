@@ -94,7 +94,7 @@ public sealed class SidecarTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Missing_sidecar_image_is_invalid_input()
+    public async Task Missing_sidecar_image_is_unavailable()
     {
         var spec = ClaushhSpec() with { Image = ImageReference.Parse("cade/never-built:0") };
 

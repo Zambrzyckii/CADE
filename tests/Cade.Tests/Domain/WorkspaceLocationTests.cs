@@ -29,6 +29,6 @@ public sealed class WorkspaceLocationTests
     {
         var error = Assert.Throws<InvalidInputException>(() => WorkspaceLocation.Parse(""));
 
-        Assert.Equal("Workspace location '' is invalid, it must not be empty.", error.Message);
+        Assert.Equal("Workspace location '' is invalid, it must not be empty or whitespace.", error.Message);
     }
 }

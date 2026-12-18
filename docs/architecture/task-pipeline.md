@@ -346,9 +346,11 @@ When the run committed and the stage moves on to `verifying`, `RunningStage` set
 `IWorkspaceGit.MergeBase` of the workspace and the base branch.
 
 The workspace starts at the branch as the mirror holds it, with the origin `WorkspaceOrigin.FromBranch`, see [Git delivery](git-delivery.md#continued-pull-requests).
-Two refusals of that start, a branch that does not exist and a branch that no longer holds the last pushed commit, make
-`CreateWorkspaceStep` end the run with `BranchMoved` and the refusal as its error. `ImplementTransitions` ends the attempt in
-`needs_human` with the refusal text and no retry delay, because a retry cannot change either. The run record shows
+A `StateChangedException` from the workspace store for that origin makes `CreateWorkspaceStep` end the run with
+`BranchMoved` and the message of the exception as its error. That covers the two refusals of the start, a branch that
+does not exist and a branch that no longer holds the last pushed commit, and any branch, commit or object that git
+cannot find, see [Failures of git](git-delivery.md#failures-of-git). `ImplementTransitions` ends the attempt in
+`needs_human` with that error and no retry delay, because a retry cannot change it. The run record shows
 the outcome `branch_moved`. Any other failure before the agent keeps the retry of the first row of the
 [failure modes](#failure-modes).
 

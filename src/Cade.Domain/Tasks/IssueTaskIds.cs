@@ -14,7 +14,7 @@ public static class IssueTaskIds
     {
         if (!Slug.Follows(project))
         {
-            throw new InvalidInputException($"Project '{project}' must be lowercase words joined by '-'.");
+            throw new InvalidInputException($"Project '{project}' is invalid, it must be lowercase words joined by '-'.");
         }
 
         if (number < 1)

@@ -38,7 +38,7 @@ public sealed record Slug
     public static Slug Parse(string value) =>
         TryParse(value, out var slug)
             ? slug
-            : throw new InvalidInputException($"Slug '{value}' must be lowercase words joined by '-'.");
+            : throw new InvalidInputException($"Slug '{value}' is invalid, it must be lowercase words joined by '-'.");
 
     public override string ToString() => Value;
 }

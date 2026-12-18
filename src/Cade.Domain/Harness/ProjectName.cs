@@ -18,7 +18,7 @@ public sealed record ProjectName
     public static ProjectName Parse(string value) =>
         TryParse(value, out var name)
             ? name
-            : throw new InvalidInputException($"Project '{value}' must be lowercase words joined by '-'.");
+            : throw new InvalidInputException($"Project '{value}' is invalid, it must be lowercase words joined by '-'.");
 
     public override string ToString() => Value;
 }

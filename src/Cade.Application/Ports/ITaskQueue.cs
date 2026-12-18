@@ -20,8 +20,10 @@ public interface ITaskQueue
 
     // Takes the queued task with the highest priority, then the oldest, whose available_at has passed and whose every
     // dependency is merged. Returns null when there is none. QueuedTask carries the issue number and the labels of an
-    // issue task. It carries PullRequest whenever the task has a pull request number, pushed_sha and merge_state, with the merge
-    // state and the command of the latest owner command, null when there is none.
+    // issue task. Its Start is Fresh when the task has neither a pull request number nor a merge_state, and otherwise
+    // AttemptStart.For of the two, pushed_sha, the argument of the latest /fix or /retry with text, and whether a retry
+    // came after the pull request was merged or closed. A row with only one of the two, or with both and no pushed_sha,
+    // throws StoredDataException.
     Task<Claim?> ClaimAsync(string holder, TimeSpan duration, CancellationToken ct);
 
     // Extends the lease. Throws LeaseLostException when the lease is no longer held, whatever leased state the task is in.
@@ -50,7 +52,7 @@ public interface ITaskQueue
     // proposal is set, the same transaction writes the merge decision (task_id, action merge, category, proposal,
     // proposal_run_id), with proposed_at taken from result->>'recordedAt' and reviewed_sha from result->>'commit' of the
     // review run, read in SQL. A task with no
-    // merge decision without a verdict gets a new one. An open decision is replaced in place when the pull request is no
+    // open merge decision gets a new one. An open decision is replaced in place when the pull request is no
     // longer open (merge_state is not open), because the proposal is stale then, and it is left as it is while merge_state is
     // open. A review run without recordedAt throws InvalidOperationException "Review run <id> has no
     // recorded verdict." and nothing is written. Throws LeaseLostException when the lease is no longer held, and then neither

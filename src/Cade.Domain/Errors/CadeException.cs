@@ -9,7 +9,7 @@ namespace Cade.Domain.Errors;
 // An UnavailableException waits for an operator to fix the machine.
 // A StoredDataException waits for an operator to inspect the stored row it names.
 // A named failure, such as PushRejectedException or LeaseLostException, derives from the category that fits it.
-// The task pipeline requeues a TransientException and sends every other category to needs_human.
+// The task pipeline requeues a TransientException, only logs a LeaseLostException and sends every other category to needs_human.
 // The outbox dispatcher retries a TransientException and fails every other category without a retry.
 // What the agent writes is data, parsed into a null or a result case, and never thrown.
 public abstract class CadeException(string message, Exception? innerException = null) : Exception(message, innerException);

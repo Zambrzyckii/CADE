@@ -247,7 +247,7 @@ public sealed class DockerSandboxRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Image_that_was_never_built_is_invalid_input()
+    public async Task Image_that_was_never_built_is_unavailable()
     {
         DockerTestEnvironment.Require();
         using var docker = new DockerClientBuilder().Build();

@@ -68,7 +68,7 @@ value objects. It reads the JSON back through `Parse` of each value object, so a
 cannot bypass their rules. `Deserialize` takes the idempotency key of the row and throws `StoredDataException` with the
 table `outbox_actions`, that key and the reason for a branch that does not start with `agent/`, a `null` document, a
 document with a missing field or any other value it cannot read. `Serialize` throws `InvalidOperationException` that
-names the type for any object that is not one of the five payload records.
+names the type for any object that is not one of the six payload records.
 
 ### Labels CADE writes
 

@@ -95,16 +95,16 @@ corruption, never thrown as input.
 |---|---|---|---|
 | Bug | `InvalidOperationException`, `ArgumentException`, `ArgumentOutOfRangeException` | Invariant checks, switch default arms | Nobody by type. The loop boundary logs it with its stack |
 | Human input | `InvalidInputException : CadeException` | CLI parsing, task file, options binding and validation, harness files, secrets file, `Parse` of a value object | The command host prints it without a stack. The intake posts it as a readiness comment |
-| World not as expected | `EnvironmentException : CadeException`, abstract, with the categories `TransientException` (retry), `StateChangedException` (a human decides), `UnavailableException` (an operator fixes the machine) and `StoredDataException(table, key, reason)` (an operator inspects the row). Named subtypes sit under a category (`PushRejectedException : StateChangedException`, `LeaseLostException : StateChangedException`, `OutboxRefusedException : StateChangedException`, `UntrustedWorkspaceException : UnavailableException`) | Adapters, at one translation seam per adapter (`GitHubCalls.Guard`, `GitCall.Run`, `DockerCalls.Guard`, the Postgres row readers). `Cade.Application` throws `OutboxRefusedException` when it refuses an outbox action, and a plain `StateChangedException` in `PullRequestPublisher.UpdateAsync` for a pull request that is no longer open and in `IssueTargetResolver` for a head with no open pull request. Ports document CADE types only | `TaskPipeline` maps `TransientException` to a requeue and every other category to `NeedsHuman`. `OutboxDispatcher` maps `TransientException` to a retry with backoff and every other category to a failure without retry. A stage or rung catches a named category only where it turns it into a `TaskState` |
+| World not as expected | `EnvironmentException : CadeException`, abstract, with the categories `TransientException` (retry), `StateChangedException` (a human decides), `UnavailableException` (an operator fixes the machine) and `StoredDataException(table, key, reason)` (an operator inspects the row). Named subtypes sit under a category (`PushRejectedException : StateChangedException`, `LeaseLostException : StateChangedException`, `OutboxRefusedException : StateChangedException`, `UntrustedWorkspaceException : UnavailableException`) | Adapters, at one translation seam per adapter (`GitHubCalls.Guard`, `GitCall.Run`, `DockerCalls.Guard`, the Postgres row readers). `Cade.Application` throws `OutboxRefusedException` when it refuses an outbox action, and a plain `StateChangedException` in `PullRequestPublisher.UpdateAsync` for a pull request that is no longer open and in `IssueTargetResolver` for a head with no open pull request. Ports document CADE types only | `TaskPipeline` only logs a `LeaseLostException`, maps `TransientException` to a requeue and every other category to `NeedsHuman`. `OutboxDispatcher` maps `TransientException` to a retry with backoff and every other category to a failure without retry. A stage or rung catches a named category only where it turns it into a `TaskState` |
 | Agent output | No exception. `T?` for "no usable output", or a closed result with the problem as a case (`PackageLockSummary.Unreadable`) | Adapters and rungs | The stage decides the `TaskState` from the case |
 
-The two switches decide by category, whether or not the agent has started. `TaskPipeline` requeues a
-`TransientException` after 60 seconds with `transient failure: <message>` and sends any other `EnvironmentException` to
-`needs_human` with the message alone. `OutboxDispatcher` retries a `TransientException` with the backoff of
-`OutboxRetryPolicy` and fails any other `EnvironmentException` at once. For an exception that is no
-`EnvironmentException`, the pipeline sends the task to `needs_human` with `orchestrator error: <message>` once the agent
-has started and requeues it with `orchestrator error before the agent: <message>` before that, and the dispatcher
-retries it with backoff.
+The two switches decide by category, whether or not the agent has started. `TaskPipeline` only logs a
+`LeaseLostException`, requeues a `TransientException` after 60 seconds with `transient failure: <message>` and sends any
+other `EnvironmentException` to `needs_human` with the message alone.
+`OutboxDispatcher` retries a `TransientException` with the backoff of `OutboxRetryPolicy` and fails any other
+`EnvironmentException` at once. For an exception that is no `EnvironmentException`, the pipeline sends the task to
+`needs_human` with `orchestrator error: <message>` once the agent has started and requeues it with
+`orchestrator error before the agent: <message>` before that, and the dispatcher retries it with backoff.
 
 Two companion rules. A lookup by key returns `T?` and nothing else. A command that may be refused or may find the state
 moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), never `bool`, `int` or two nullables.
@@ -137,10 +137,10 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   caller needs it (`TaskId`, `TaskTitle`), `ToString` returning `Value`. A record whose rules each keep their own message
   has `private static string? RuleBrokenBy(string value)` in place of `Follows`, which returns the broken rule or null
   (`TaskTitle`, `PathGlob`, `AgentBranch`). A record with no rule has no `Follows` and no `Parse`, and its `For`
-  factories are its only builders (`SandboxName`, `RunNetworkName`). The sixteen records that follow the template are
+  factories are its only builders (`SandboxName`, `RunNetworkName`). The seventeen records that follow the template are
   `TaskId`, `RunId`, `CommitId`, `BranchName`, `RepositoryId`, `AgentBranch`, `SecretKey`, `WorkspaceLocation`,
-  `TaskTitle`, `ImageReference`, `PathGlob`, `SandboxName`, `RunNetworkName`, `HarnessLocation`, `HandoffLocation` and
-  `WritableLabel`.
+  `TaskTitle`, `ProjectName`, `ImageReference`, `PathGlob`, `SandboxName`, `RunNetworkName`, `HarnessLocation`,
+  `HandoffLocation` and `WritableLabel`.
   A positional record with no rule stays only for free text.
 - A constructor or factory call with more than five arguments, or with two adjacent arguments of the same type, names
   every argument.
@@ -148,8 +148,9 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   constructor. Member order is constants, static fields, instance fields, public members in the order a caller uses
   them, private helpers in first-call order, nested types last.
 - Lines are at most 130 characters. In a validation, the predicate and the message sit on separate lines.
-- Enum spellings exist once, in the `<Enum>Names` table beside the enum. SQL never contains a quoted state, kind or
-  action word. Every such value is a Dapper parameter whose value comes from the table.
+- Every enum stored in a column of its own has a `<Enum>Names` table beside it, which gives each value one name. A
+  state, kind or action value that a caller supplies goes into SQL as a Dapper parameter whose value comes from that
+  table. A word that a statement fixes itself may stay a quoted literal in the SQL.
 
 ## Scripts
 

@@ -335,7 +335,7 @@ public sealed class IssuePoller(
     {
         var purpose = CommandPurpose("command", comment.Id);
         var target = IssueTarget.Issue(number.Value);
-        var outcome = await issueLedger.ApplyCommandAsync(
+        var result = await issueLedger.ApplyCommandAsync(
             new OwnerCommand(
                 TaskKey: task.Key,
                 Attempt: task.Attempt,
@@ -354,7 +354,7 @@ public sealed class IssuePoller(
             ],
             ct);
 
-        switch (outcome)
+        switch (result)
         {
             case TransitionResult.Applied:
                 Log.OwnerCommandApplied(logger, kind, task.Id.Value, comment.Id);
@@ -365,7 +365,7 @@ public sealed class IssuePoller(
             case TransitionResult.AlreadyThere:
                 return false;
             default:
-                throw new InvalidOperationException($"Unknown transition result {outcome.GetType().Name}.");
+                throw new InvalidOperationException($"Unknown transition result {result.GetType().Name}.");
         }
     }
 

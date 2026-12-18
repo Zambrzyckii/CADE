@@ -411,7 +411,7 @@ in `SandboxNameTests.cs` pins the name `cade-run-<RunId>-sidecar-<name>` and `Ch
 | `Failed_start_removes_the_created_container` | with a run network that does not exist, `StartAsync` throws an `EnvironmentException` and no container with that name is left |
 | `Container_has_no_swap_an_init_process_and_the_sandbox_network` | the created container has equal memory and swap limits, an init process and the run network of its spec |
 | `Resolve_returns_the_local_image_id` | `ResolveImageAsync` returns the id that `docker inspect` shows |
-| `Image_that_was_never_built_is_invalid_input` | a missing image gives `UnavailableException` with the message that names `scripts/build-sandbox-image.sh`, and nothing is pulled |
+| `Image_that_was_never_built_is_unavailable` | a missing image gives `UnavailableException` with the message that names `scripts/build-sandbox-image.sh`, and nothing is pulled |
 
 `tests/Cade.Tests/Adapters/Docker/SidecarTests.cs` starts the sidecar of `harness/projects/claushh/sidecars.json` with a fixed
 password on a real run network. The class carries `[Trait("Category", "Docker")]` and needs `cade-proxy` and the images
@@ -422,7 +422,7 @@ password on a real run network. The class carries `[Trait("Category", "Docker")]
 | `Sidecar_is_ready_and_reachable_by_its_alias` | `StartSidecarAsync` returns within 60 seconds and a curl probe on the network connects to `postgres:5432` |
 | `Sidecar_data_lives_in_memory` | the container has `/var/lib/postgresql/data` in `Tmpfs` and no mount of type `volume` |
 | `Stopped_sidecar_fails_at_once_and_is_removed` | an `alpine:3.25.0` container that exits ends in `UnavailableException` within 10 seconds and no container is left |
-| `Missing_sidecar_image_is_invalid_input` | an image that is not on the host gives `UnavailableException` that names `docker pull` |
+| `Missing_sidecar_image_is_unavailable` | an image that is not on the host gives `UnavailableException` that names `docker pull` |
 
 `tests/Cade.Tests/Adapters/Docker/RunNetworkTests.cs` creates real run networks and probes them with
 `curlimages/curl:8.24.0` and `alpine:3.25.0` containers from `NetworkProbe`. The class carries

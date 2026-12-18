@@ -58,7 +58,13 @@ public sealed class PostgresIssueLedgerTests : IAsyncLifetime
     private Task<EnqueueResult> Add(
         string slug, TaskKind kind = TaskKind.Chore, int priority = 0, string[]? dependsOn = null, string? parent = null) =>
         _queue.EnqueueAsync(
-            new NewTask(TaskSource.File, slug, SpecOf(slug, kind, parent, dependsOn ?? []), Repository, BranchName.Parse("main"), priority),
+            new NewTask(
+                Source: TaskSource.File,
+                ExternalId: slug,
+                Spec: SpecOf(slug, kind, parent, dependsOn ?? []),
+                Repository: Repository,
+                BaseBranch: BranchName.Parse("main"),
+                Priority: priority),
             Ct);
 
     private async Task<Claim> ClaimAsync(string holder = "w1") =>
