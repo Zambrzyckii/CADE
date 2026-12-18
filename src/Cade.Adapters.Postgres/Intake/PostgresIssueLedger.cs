@@ -89,10 +89,10 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
         await connection.ExecuteAsync(
             """
             update tasks
-            set status = 'closed', status_reason = 'issue closed', state_since = now(), updated_at = now()
+            set status = @closed, status_reason = 'issue closed', state_since = now(), updated_at = now()
             where id = @taskId
             """,
-            new { taskId = task },
+            new { taskId = task, closed = TaskStateNames.Name(TaskState.Closed) },
             transaction,
             ct);
         await transaction.CommitAsync(ct);
@@ -144,7 +144,7 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
         await connection.ExecuteAsync(
             """
             update tasks
-            set spec = spec || @appendix, status = 'queued', state_since = now(), status_reason = null,
+            set spec = spec || @appendix, status = @queued, state_since = now(), status_reason = null,
                 available_at = now(), max_attempt = attempt + @grant, updated_at = now(),
                 retried_at = case when @retry then @commentedAt else retried_at end
             where id = @taskId
@@ -156,6 +156,7 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
                 grant = TaskSql.RetryGrant,
                 retry = command.Kind == OwnerCommandKind.Retry,
                 commentedAt = command.CommentedAt.ToUniversalTime(),
+                queued = TaskStateNames.Name(TaskState.Queued),
             },
             transaction,
             ct);

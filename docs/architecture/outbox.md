@@ -166,14 +166,16 @@ in `src/Cade.Adapters.Postgres/Outbox/` implement them.
 ```sql
 select id, task_id, attempt, issue_id, seq, type, idempotency_key, payload::text as payload, attempts, max_attempts
 from outbox_actions a
-where a.status = 'pending' and a.available_at <= now()
+where a.status = @pending and a.available_at <= now()
   and not exists (select 1 from outbox_actions b
-                  where (b.task_id = a.task_id or b.issue_id = a.issue_id) and b.seq < a.seq and b.status = 'pending')
+                  where (b.task_id = a.task_id or b.issue_id = a.issue_id)
+                    and b.seq < a.seq and b.status = @pending)
 order by a.id
 limit 1
 for update skip locked;
 ```
 
+`@pending` is `OutboxStatusNames.Pending`.
 `for update skip locked` gives each action to one dispatcher. A second dispatcher skips the locked row and, because that
 row is still pending, also finds no later action of the same task or issue, since the `not exists` clause holds it back. The
 action needs no lease column. Postgres releases the lock when the connection closes, so an action whose worker died is

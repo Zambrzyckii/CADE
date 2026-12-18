@@ -1,3 +1,5 @@
+using Cade.Adapters.Postgres.Delivery;
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Policy;
 using Cade.Application.Ports;
@@ -15,6 +17,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     private const string SlugConstraint = "tasks_slug_key";
 
     private static readonly string[] LeasedNames = [.. TaskStates.Leased.Select(TaskStateNames.Name)];
+    private static readonly string QueuedName = TaskStateNames.Name(TaskState.Queued);
+    private static readonly string NeedsHumanName = TaskStateNames.Name(TaskState.NeedsHuman);
 
     public async Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct)
     {
@@ -102,11 +106,11 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         var row = await connection.QuerySingleOrDefaultAsync<ClaimRow>(
             """
             update tasks
-            set status = 'running', attempt = attempt + 1, lease_owner = @owner,
+            set status = @running, attempt = attempt + 1, lease_owner = @owner,
                 lease_expires_at = now() + @duration, status_reason = null, state_since = now(), updated_at = now()
             where id = (
                 select t.id from tasks t
-                where t.status = 'queued' and t.available_at <= now()
+                where t.status = @queued and t.available_at <= now()
                   and not exists (
                       select 1 from task_dependencies d join tasks p on p.id = d.depends_on_id
                       where d.task_id = t.id and p.merge_state is distinct from @merged)
@@ -116,11 +120,20 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             returning id, slug, repo, base_branch, spec, attempt, labels, pull_request_number, pushed_sha, merge_state,
                 (select i.number from issues i where i.task_id = tasks.id) as issue,
                 (select c.argument from owner_commands c
-                 where c.task_id = tasks.id and (c.command = 'fix' or (c.command = 'retry' and c.argument <> ''))
+                 where c.task_id = tasks.id and (c.command = @fix or (c.command = @retry and c.argument <> ''))
                  order by c.applied_at desc, c.comment_id desc limit 1) as request,
                 (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at) as retried_after_finish
             """,
-            new { owner = holder, duration, merged = PullRequestStateNames.Name(PullRequestState.Merged) },
+            new
+            {
+                owner = holder,
+                duration,
+                merged = PullRequestStateNames.Name(PullRequestState.Merged),
+                running = TaskStateNames.Name(TaskState.Running),
+                queued = QueuedName,
+                fix = OwnerCommandKindNames.Name(OwnerCommandKind.Fix),
+                retry = OwnerCommandKindNames.Name(OwnerCommandKind.Retry),
+            },
             transaction: null,
             ct);
         if (row is null)
@@ -211,7 +224,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         var status = await connection.QuerySingleOrDefaultAsync<string>(
             """
             update tasks
-            set status = case when attempt >= max_attempt + @grant then 'needs_human' else 'queued' end,
+            set status = case when attempt >= max_attempt + @grant then @needsHuman else @queued end,
                 status_reason = case when attempt >= max_attempt + @grant then @reason || ', no attempts left' else @reason end,
                 available_at = case when attempt >= max_attempt + @grant then available_at else now() + @delay end,
                 max_attempt = max_attempt + @grant,
@@ -228,6 +241,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 reason,
                 delay,
                 grant = spendsAttempt ? 0 : 1,
+                needsHuman = NeedsHumanName,
+                queued = QueuedName,
             },
             transaction: null,
             ct);
@@ -242,14 +257,14 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         var rows = await connection.QueryAsync<ReapedRow>(
             """
             update tasks
-            set status = case when attempt >= max_attempt then 'needs_human' else 'queued' end,
+            set status = case when attempt >= max_attempt then @needsHuman else @queued end,
                 status_reason = case when attempt >= max_attempt then 'lease expired, no attempts left' else 'lease expired' end,
                 available_at = case when attempt >= max_attempt then available_at else now() end,
                 lease_owner = null, lease_expires_at = null, state_since = now(), updated_at = now()
             where lease_expires_at < now() and status = any(@leased)
             returning id, status
             """,
-            new { leased = LeasedNames },
+            new { leased = LeasedNames, needsHuman = NeedsHumanName, queued = QueuedName },
             transaction: null,
             ct);
         return [.. rows.Select(row => new ReapedTask(
@@ -262,12 +277,12 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         var requeued = await connection.QuerySingleOrDefaultAsync<string>(
             """
             update tasks
-            set status = 'queued', status_reason = null, available_at = now(), max_attempt = attempt + @grant,
+            set status = @queued, status_reason = null, available_at = now(), max_attempt = attempt + @grant,
                 state_since = now(), retried_at = now(), updated_at = now()
-            where slug = @slug and status = 'needs_human'
+            where slug = @slug and status = @needsHuman
             returning status
             """,
-            new { slug = task.Value, grant = TaskSql.RetryGrant },
+            new { slug = task.Value, grant = TaskSql.RetryGrant, queued = QueuedName, needsHuman = NeedsHumanName },
             transaction: null,
             ct);
         if (requeued is not null)
@@ -331,7 +346,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             ),
             written as (
                 insert into decisions (task_id, action, category, proposal, proposal_run_id, proposed_at, reviewed_sha)
-                select @taskId, 'merge', @category, @recommendation, run.id, (run.result->>'recordedAt')::timestamptz,
+                select @taskId, @mergeAction, @category, @recommendation, run.id, (run.result->>'recordedAt')::timestamptz,
                     run.result->>'commit'
                 from run
                 on conflict (task_id, action) where decision is null do update
@@ -348,6 +363,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 recommendation = MergeRecommendationNames.Name(proposal.Recommendation),
                 run = proposal.ReviewRun.Value,
                 open = PullRequestStateNames.Name(PullRequestState.Open),
+                mergeAction = DecisionNames.MergeAction,
             },
             transaction,
             ct);

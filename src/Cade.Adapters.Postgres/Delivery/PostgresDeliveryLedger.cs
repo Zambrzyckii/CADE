@@ -11,10 +11,6 @@ namespace Cade.Adapters.Postgres.Delivery;
 
 internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLedger
 {
-    private const string DecisionMergedAsIs = "merged_as_is";
-    private const string DecisionMergedAfterChanges = "merged_after_changes";
-    private const string DecisionClosed = "closed";
-
     public async Task<IReadOnlyList<OpenDelivery>> OpenDeliveriesAsync(CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
@@ -81,16 +77,17 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
                     when d.reviewed_sha = @head then @mergedAsIs
                     else @mergedAfterChanges
                 end
-            where d.task_id = @taskId and d.action = 'merge' and d.decision is null
+            where d.task_id = @taskId and d.action = @mergeAction and d.decision is null
             """,
             new
             {
                 taskId = task,
                 pullRequestClosed = state.State == PullRequestState.Closed,
                 head = state.HeadCommit.Value,
-                closed = DecisionClosed,
-                mergedAsIs = DecisionMergedAsIs,
-                mergedAfterChanges = DecisionMergedAfterChanges,
+                closed = DecisionNames.Closed,
+                mergedAsIs = DecisionNames.MergedAsIs,
+                mergedAfterChanges = DecisionNames.MergedAfterChanges,
+                mergeAction = DecisionNames.MergeAction,
             },
             transaction,
             ct);
@@ -106,17 +103,22 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
         var rows = await connection.QueryAsync<BlockedRow>(
             """
             update tasks t
-            set status = 'needs_human', status_reason = 'dependency ' || b.slug || ' was closed without merge',
+            set status = @needsHuman, status_reason = 'dependency ' || b.slug || ' was closed without merge',
                 state_since = now(), updated_at = now()
             from (
                 select distinct on (d.task_id) d.task_id, p.slug
                 from task_dependencies d join tasks p on p.id = d.depends_on_id
                 where p.merge_state = @closed
                 order by d.task_id, p.id) b
-            where t.id = b.task_id and t.status = 'queued'
+            where t.id = b.task_id and t.status = @queued
             returning t.slug as task_slug, b.slug as dependency_slug
             """,
-            new { closed = PullRequestStateNames.Name(PullRequestState.Closed) },
+            new
+            {
+                closed = PullRequestStateNames.Name(PullRequestState.Closed),
+                needsHuman = TaskStateNames.Name(TaskState.NeedsHuman),
+                queued = TaskStateNames.Name(TaskState.Queued),
+            },
             transaction: null,
             ct);
         return [.. rows.Select(row => new BlockedTask(

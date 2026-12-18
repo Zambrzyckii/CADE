@@ -119,11 +119,11 @@ repository.
 
 ```sql
 update tasks
-set status = 'running', attempt = attempt + 1, lease_owner = @owner,
+set status = @running, attempt = attempt + 1, lease_owner = @owner,
     lease_expires_at = now() + @duration, status_reason = null, state_since = now(), updated_at = now()
 where id = (
     select t.id from tasks t
-    where t.status = 'queued' and t.available_at <= now()
+    where t.status = @queued and t.available_at <= now()
       and not exists (
           select 1 from task_dependencies d join tasks p on p.id = d.depends_on_id
           where d.task_id = t.id and p.merge_state is distinct from @merged)
@@ -133,7 +133,7 @@ where id = (
 returning id, slug, repo, base_branch, spec, attempt, labels, pull_request_number, pushed_sha, merge_state,
     (select i.number from issues i where i.task_id = tasks.id) as issue,
     (select c.argument from owner_commands c
-     where c.task_id = tasks.id and (c.command = 'fix' or (c.command = 'retry' and c.argument <> ''))
+     where c.task_id = tasks.id and (c.command = @fix or (c.command = @retry and c.argument <> ''))
      order by c.applied_at desc, c.comment_id desc limit 1) as request,
     (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at) as retried_after_finish
 ```
@@ -142,7 +142,8 @@ The order is the highest `priority` first, then the lowest `id`, which is the ol
 state is `queued`, its `available_at` has passed and every task it depends on has `merge_state` `merged`. A dependency
 with no pull request yet has a null `merge_state`, and `is distinct from` counts null as not merged, so the task keeps
 waiting. A dependency that is delivered but whose pull request is still open blocks its dependents in the same way.
-`@merged` is the database name of `PullRequestState.Merged`, which `PullRequestStateNames` gives.
+`@merged` is the database name of `PullRequestState.Merged`, which `PullRequestStateNames` gives. `@running` and `@queued`
+come from `TaskStateNames` and `@fix` and `@retry` from `OwnerCommandKindNames` in the same way.
 
 `for update of t skip locked` is what lets several workers claim at once. Each worker locks the row it picked, and a
 second worker skips a row that is locked and takes the next one. Without `skip locked` every concurrent claim would

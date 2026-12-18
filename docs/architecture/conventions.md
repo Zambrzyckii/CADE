@@ -148,9 +148,10 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   constructor. Member order is constants, static fields, instance fields, public members in the order a caller uses
   them, private helpers in first-call order, nested types last.
 - Lines are at most 130 characters. In a validation, the predicate and the message sit on separate lines.
-- Every enum stored in a column of its own has a `<Enum>Names` table beside it, which gives each value one name. A
-  state, kind or action value that a caller supplies goes into SQL as a Dapper parameter whose value comes from that
-  table. A word that a statement fixes itself may stay a quoted literal in the SQL.
+- Every enum stored in a column of its own has a `<Enum>Names` table beside it, which gives each value one name. SQL
+  in the Postgres adapter holds no quoted state, kind, status or action word. Every such value is a Dapper parameter
+  whose value comes from its name table. The outbox statuses and the decision words have no enum, and their tables are
+  `OutboxStatusNames` and `DecisionNames` in the adapter.
 
 ## Scripts
 

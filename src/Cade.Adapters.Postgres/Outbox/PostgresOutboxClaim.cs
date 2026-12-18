@@ -9,6 +9,8 @@ namespace Cade.Adapters.Postgres.Outbox;
 
 internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTransaction transaction, OutboxAction action) : IOutboxClaim
 {
+    private static readonly string DeliveringName = TaskStateNames.Name(TaskState.Delivering);
+
     public OutboxAction Action => action;
 
     public async Task<IReadOnlyList<PushBranchPayload>> CompleteAsync(OutboxResult result, CancellationToken ct)
@@ -25,10 +27,10 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
         await connection.ExecuteAsync(
             """
             update outbox_actions
-            set status = 'done', attempts = attempts + 1, last_error = null, result = @result::jsonb, updated_at = now()
+            set status = @done, attempts = attempts + 1, last_error = null, result = @result::jsonb, updated_at = now()
             where id = @id
             """,
-            new { id = action.Id, result = ResultJson(pullRequest, commentId) },
+            new { id = action.Id, result = ResultJson(pullRequest, commentId), done = OutboxStatusNames.Done },
             transaction,
             ct);
 
@@ -59,10 +61,17 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
             await connection.ExecuteAsync(
                 """
                 update tasks
-                set pull_request_number = @number, pull_request_url = @url, merge_state = 'open', updated_at = now()
+                set pull_request_number = @number, pull_request_url = @url, merge_state = @open, updated_at = now()
                 where id = @taskId and attempt = @attempt
                 """,
-                new { number = pullRequest.Number, url = pullRequest.Url.AbsoluteUri, taskId = task, attempt },
+                new
+                {
+                    number = pullRequest.Number,
+                    url = pullRequest.Url.AbsoluteUri,
+                    taskId = task,
+                    attempt,
+                    open = PullRequestStateNames.Name(PullRequestState.Open),
+                },
                 transaction,
                 ct);
         }
@@ -70,12 +79,19 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
         var delivered = await connection.ExecuteAsync(
             """
             update tasks
-            set status = 'delivered', status_reason = null, lease_owner = null, lease_expires_at = null,
+            set status = @delivered, status_reason = null, lease_owner = null, lease_expires_at = null,
                 state_since = now(), updated_at = now()
-            where id = @taskId and attempt = @attempt and status = 'delivering'
-              and not exists (select 1 from outbox_actions where task_id = @taskId and status = 'pending')
+            where id = @taskId and attempt = @attempt and status = @delivering
+              and not exists (select 1 from outbox_actions where task_id = @taskId and status = @pending)
             """,
-            new { taskId = task, attempt },
+            new
+            {
+                taskId = task,
+                attempt,
+                delivered = TaskStateNames.Name(TaskState.Delivered),
+                delivering = DeliveringName,
+                pending = OutboxStatusNames.Pending,
+            },
             transaction,
             ct);
 
@@ -116,10 +132,10 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
         await connection.ExecuteAsync(
             """
             update outbox_actions
-            set status = 'failed', attempts = attempts + 1, last_error = @error, updated_at = now()
+            set status = @failed, attempts = attempts + 1, last_error = @error, updated_at = now()
             where id = @id
             """,
-            new { id, error },
+            new { id, error, failed = OutboxStatusNames.Failed },
             transaction,
             ct);
         if (taskId is null)
@@ -129,20 +145,27 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
 
         await connection.ExecuteAsync(
             """
-            update outbox_actions set status = 'skipped', updated_at = now()
-            where task_id = @taskId and attempt = @attempt and status = 'pending'
+            update outbox_actions set status = @skipped, updated_at = now()
+            where task_id = @taskId and attempt = @attempt and status = @pending
             """,
-            new { taskId, attempt },
+            new { taskId, attempt, skipped = OutboxStatusNames.Skipped, pending = OutboxStatusNames.Pending },
             transaction,
             ct);
         await connection.ExecuteAsync(
             """
             update tasks
-            set status = 'needs_human', status_reason = @reason, lease_owner = null, lease_expires_at = null,
+            set status = @needsHuman, status_reason = @reason, lease_owner = null, lease_expires_at = null,
                 state_since = now(), updated_at = now()
-            where id = @taskId and attempt = @attempt and status = 'delivering'
+            where id = @taskId and attempt = @attempt and status = @delivering
             """,
-            new { taskId, attempt, reason = $"outbox action {type.KeyName} failed: {error}" },
+            new
+            {
+                taskId,
+                attempt,
+                reason = $"outbox action {type.KeyName} failed: {error}",
+                needsHuman = TaskStateNames.Name(TaskState.NeedsHuman),
+                delivering = DeliveringName,
+            },
             transaction,
             ct);
     }
@@ -168,10 +191,16 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
         var payloads = await connection.QueryAsync<string>(
             """
             select payload::text from outbox_actions
-            where task_id = @taskId and attempt = @attempt and type = 'push_branch' and status = 'done'
+            where task_id = @taskId and attempt = @attempt and type = @pushBranch and status = @done
             order by seq
             """,
-            new { taskId = task, attempt },
+            new
+            {
+                taskId = task,
+                attempt,
+                pushBranch = OutboxActionTypeNames.Name(OutboxActionType.PushBranch),
+                done = OutboxStatusNames.Done,
+            },
             transaction,
             ct);
 

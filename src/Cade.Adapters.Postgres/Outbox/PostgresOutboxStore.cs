@@ -9,6 +9,9 @@ namespace Cade.Adapters.Postgres.Outbox;
 
 internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
 {
+    private static readonly string[] InUseNames =
+        [TaskStateNames.Name(TaskState.Delivering), TaskStateNames.Name(TaskState.NeedsHuman)];
+
     public async Task<IOutboxClaim?> ClaimNextAsync(CancellationToken ct)
     {
         while (true)
@@ -22,14 +25,15 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
                     """
                     select id, task_id, attempt, issue_id, seq, type, idempotency_key, payload::text as payload, attempts, max_attempts
                     from outbox_actions a
-                    where a.status = 'pending' and a.available_at <= now()
+                    where a.status = @pending and a.available_at <= now()
                       and not exists (select 1 from outbox_actions b
-                                      where (b.task_id = a.task_id or b.issue_id = a.issue_id) and b.seq < a.seq and b.status = 'pending')
+                                      where (b.task_id = a.task_id or b.issue_id = a.issue_id)
+                                        and b.seq < a.seq and b.status = @pending)
                     order by a.id
                     limit 1
                     for update skip locked
                     """,
-                    args: null,
+                    new { pending = OutboxStatusNames.Pending },
                     transaction,
                     ct);
                 if (row is null)
@@ -84,10 +88,10 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
             """
             select distinct a.payload ->> 'workspace'
             from outbox_actions a join tasks t on t.id = a.task_id
-            where a.type = 'push_branch' and t.status in ('delivering', 'needs_human')
+            where a.type = @pushBranch and t.status = any(@inUse)
               and a.payload ->> 'workspace' is not null
             """,
-            args: null,
+            new { pushBranch = OutboxActionTypeNames.Name(OutboxActionType.PushBranch), inUse = InUseNames },
             transaction: null,
             ct);
         return [.. locations.Select(WorkspaceLocation.Parse)];
