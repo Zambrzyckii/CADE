@@ -50,7 +50,7 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
     public IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository)
     {
         var path = layout.SidecarsFile(repository);
-        return File.Exists(path) ? ProjectFiles.ParseSidecars(path, ReadFile(path)) : [];
+        return ReadOptional(path) is { } json ? ProjectFiles.ParseSidecars(path, json) : [];
     }
 
     public ProjectName? ProjectOf(RepositoryId repository) => layout.ProjectOf(repository);
@@ -67,4 +67,6 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
         File.Exists(path)
             ? File.ReadAllText(path)
             : throw new InvalidInputException($"Harness file '{path}' does not exist.");
+
+    private static string? ReadOptional(string path) => File.Exists(path) ? File.ReadAllText(path) : null;
 }
