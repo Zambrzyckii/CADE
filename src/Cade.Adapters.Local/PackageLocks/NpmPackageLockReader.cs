@@ -23,34 +23,44 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
             return new PackageLockSummary.Unreadable(problem);
         }
 
-        var ambiguous = was.Keys.Concat(now.Keys)
-            .Distinct(StringComparer.Ordinal)
-            .GroupBy(key => DisplayNameOf(key)!, StringComparer.Ordinal)
-            .Where(group => group.Count() > 1)
-            .Select(group => group.Key)
-            .ToHashSet(StringComparer.Ordinal);
-        string NameOf(string key) => DisplayNameOf(key) is { } display && !ambiguous.Contains(display) ? display : key;
+        var names = DisplayNames(was, now);
 
         var changes = new List<PackageLockChange>();
         foreach (var (key, entry) in now)
         {
             if (!was.TryGetValue(key, out var old))
             {
-                changes.Add(new PackageLockChange(NameOf(key), PackageLockChangeKind.Added, null, entry.Version));
+                changes.Add(new PackageLockChange(
+                    Name: names[key],
+                    Kind: PackageLockChangeKind.Added,
+                    OldVersion: null,
+                    NewVersion: entry.Version));
             }
             else if (old.Version != entry.Version)
             {
-                changes.Add(new PackageLockChange(NameOf(key), PackageLockChangeKind.VersionChanged, old.Version, entry.Version));
+                changes.Add(new PackageLockChange(
+                    Name: names[key],
+                    Kind: PackageLockChangeKind.VersionChanged,
+                    OldVersion: old.Version,
+                    NewVersion: entry.Version));
             }
             else if (old.Resolved != entry.Resolved || old.Integrity != entry.Integrity)
             {
-                changes.Add(new PackageLockChange(NameOf(key), PackageLockChangeKind.SourceChanged, old.Version, entry.Version));
+                changes.Add(new PackageLockChange(
+                    Name: names[key],
+                    Kind: PackageLockChangeKind.SourceChanged,
+                    OldVersion: old.Version,
+                    NewVersion: entry.Version));
             }
         }
 
         changes.AddRange(was
             .Where(pair => !now.ContainsKey(pair.Key))
-            .Select(pair => new PackageLockChange(NameOf(pair.Key), PackageLockChangeKind.Removed, pair.Value.Version, null)));
+            .Select(pair => new PackageLockChange(
+                Name: names[pair.Key],
+                Kind: PackageLockChangeKind.Removed,
+                OldVersion: pair.Value.Version,
+                NewVersion: null)));
         return new PackageLockSummary.Compared(changes);
     }
 
@@ -152,6 +162,22 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         }
 
         return null;
+    }
+
+    // A display name that two keys share is not used, and those keys show in full.
+    private static Dictionary<string, string> DisplayNames(Dictionary<string, Entry> was, Dictionary<string, Entry> now)
+    {
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var keys = was.Keys.Union(now.Keys, StringComparer.Ordinal);
+        foreach (var group in keys.GroupBy(DisplayNameOf, StringComparer.Ordinal))
+        {
+            foreach (var key in group)
+            {
+                names[key] = group.Key is { } display && group.Count() == 1 ? display : key;
+            }
+        }
+
+        return names;
     }
 
     private static string? DisplayNameOf(string key)
