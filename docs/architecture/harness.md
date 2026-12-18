@@ -363,8 +363,8 @@ harness file is read. It does not render a template, so a template with an
 unknown placeholder is found when the run is prepared.
 
 `HarnessPath` is also the host folder that is mounted at `/harness` in the sandbox, read-only.
-`RunPreparation` takes `IHarness.Location` into the `PreparedRun`, `RunAgentStep` passes it as the `HarnessLocation` of
-the `AgentRunRequest`, `AgentRunner` copies it into the `SandboxSpec`, and `DockerContainerFactory` in
+`RunPreparation` takes `IHarness.Location` into the `PreparedRun`, `AgentRunner` takes it as the `HarnessLocation` of
+the `AgentRunRequest` and copies it into the `SandboxSpec`, and `DockerContainerFactory` in
 `Cade.Adapters.Docker` adds the bind `<HarnessPath>:/harness:ro`. The target `/harness` is the constant
 `SandboxLayout.HarnessPath`, and the workspace target `/workspace` is `SandboxLayout.WorkspacePath`. The agent can read
 the harness and cannot change it. The handoff folder is mounted the same way at `/handoff`, read-write.

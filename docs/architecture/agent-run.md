@@ -127,8 +127,9 @@ names are the constants `TaskPrompt.RepositoryPlaceholder`, `BranchPlaceholder`,
 | `{{task}}` | `TaskSpec.Body`, which is the whole task file including its title line |
 
 `PromptTemplate` does not read files. `RunPreparation` reads the template and the project instructions through
-`IHarness`, renders the prompt of the request and checks its size, and the `PreparedRun` carries the text. `RunAgentStep`
-passes `PreparedRun.Prompt` on and does not know the run kind. A broken template throws, and a prompt over
+`IHarness`, renders the prompt of the request and checks its size, and the `PreparedRun` carries the text. `AgentRunner`
+builds the request from the `RunContext` and passes `PreparedRun.Prompt` on unchanged, whatever the run kind. A broken
+template throws, and a prompt over
 `PromptTemplate.MaxPromptBytes` comes back as `RunPreparationResult.OversizedPrompt` instead of a `PreparedRun`, so both stop
 before the run exists. The rules of a project reach the agent as part of the
 prompt and not as a file in the workspace, because they live in the harness folder, outside the workspace.
@@ -159,7 +160,8 @@ start a run.
 constructor takes an `IAgentCli`, an `IRunOutputStore`, a `SandboxSession`, a `RunEnvironment` and the
 `SandboxOptions` as `IOptions`. The model, the limits and the timeout of a run come with the request, as an
 `AgentProfile`, so one runner serves the agent and the reviewer. The runner does not know Docker or files. It reaches the agent CLI, the run output and
-the sandbox only through these types.
+the sandbox only through these types. The run steps call the overload `RunAsync(RunContext, HandoffLocation?, CancellationToken)`,
+which builds the request from the run context, see [Configuration](#configuration).
 
 | Part | Owns |
 |---|---|
@@ -349,7 +351,8 @@ checkout of the agent's commit would let the agent write the instructions of its
 is the empty folder of the image, and `DockerContainerFactory` adds no bind for it. The run also gets no handoff folder
 and no sidecar. It still has the run network, the proxy and the read-only harness mount.
 
-`RunReviewerStep` is the only step of `ReviewKind`. It records the agent and then ends the run.
+`RunReviewerStep` is the only step of `ReviewKind`. It runs the reviewer through `AgentRunner`, which records the agent,
+and then ends the run.
 
 | Result of the session | Outcome |
 |---|---|
@@ -425,9 +428,14 @@ The runner starts the image of `AgentRunRequest.Image` and does not read `Sandbo
 `WorkspaceLocation`, or `null` for a run without a workspace), `Harness` (a `HarnessLocation`), `Secrets` (a
 `SecretSet`), `Image` (an `ImageReference`), `Profile` (an `AgentProfile`), `Project` (a `ProjectName`, whose value becomes
 `CADE_PROJECT`), `Sidecars` (the `SidecarDefinition` list of the project) and `Handoff` (a `HandoffLocation`, or `null`).
-`RunAgentStep` takes the project from the `PreparedRun`, from its `VerificationRules`, and the sidecars from its `Sidecars`.
-It passes `RunContext.Profile`, built from the `Cade:Agent` instance of `AgentProfileOptions`, and creates the handoff folder.
-`RunReviewerStep` passes the profile built from the `Cade:Review` instance and no workspace, no handoff and no sidecar.
+`AgentRunner.RunAsync(RunContext, HandoffLocation?, CancellationToken)` builds the request from the run context. It takes
+the project from the `PreparedRun`, from its `VerificationRules`, and the profile from `RunContext.Profile`. That profile
+is built from the `Cade:Agent` instance of `AgentProfileOptions` for an implement or fix run and from the `Cade:Review`
+instance for a review run. An implement or fix run takes the workspace from `RunContext.Workspace`, which throws when no
+earlier step attached one, and the sidecars from `PreparedRun.Sidecars`. A run of `RunKind.Review` gets no workspace and
+no sidecar, see [Review runs](#review-runs). The overload records the `AgentTelemetry` on the run and returns `TimedOut`,
+`AgentFailed`, or `null` when the agent finished cleanly. `RunAgentStep` creates the handoff folder and passes it, and
+`RunReviewerStep` passes no handoff.
 
 `RunAgentStep` calls the `AgentRunner` that `AddCadeApplication` registers. `AddCadeApplication` binds
 `AgentProfileOptions` to `Cade:Agent` and to `Cade:Review` and `SandboxOptions` to `Cade:Sandbox`, each through
@@ -574,3 +582,5 @@ sixth uses a runtime whose output stream and removal both throw.
 | `Cancelled_run_removes_the_container_and_throws` | cancelling the caller's token during a hanging run throws `OperationCanceledException` and the container is gone |
 | `Failing_agent_reports_exit_code_and_error_result` | exit code 1 and a `SessionFinished` with `IsError` and subtype `error_during_execution` |
 | `Sandbox_sees_the_sidecar_variable_and_the_project` | with a `postgres:17.11` sidecar the agent sees the variable names `TEST_DATABASE` and `CADE_PROJECT`, and afterwards the sidecar container and the run network are gone |
+| `Run_from_context_returns_timed_out` | the overload that takes a `RunContext` returns `TimedOut` for a hanging agent and records the agent on the run with termination `TimedOut` |
+| `Review_run_starts_no_sidecars` | a run of `RunKind.Review` finishes cleanly although its `PreparedRun` lists a sidecar whose image is not on the host, so no sidecar was started |

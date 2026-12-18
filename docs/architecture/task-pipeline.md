@@ -271,7 +271,7 @@ agent started has cost money and may have changed files. The queue sends a reque
 when it has used its attempts, see [Task queue](task-queue.md#requeue-and-the-attempt-limit). A cancel that a stop caused
 is the exception, it spends no attempt.
 
-An attempt counts as started when the record has an agent result. `RunAgentStep` records the agent only after the
+An attempt counts as started when the record has an agent result. `AgentRunner` records the agent only after the
 sandbox returned, so an exception while the sandbox runs leaves no agent result. Such a run is retried as an error
 before the agent, although the container may have run.
 
@@ -465,7 +465,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | A stage throws an exception that is no `EnvironmentException` and the agent has not started | the task is requeued after 60 seconds with `orchestrator error before the agent: <message>`, or goes to `needs_human` at the attempt limit |
 | A stage throws a `TransientException` | the task is requeued after 60 seconds with `transient failure: <message>`, or goes to `needs_human` at the attempt limit, whether or not the agent started |
 | A stage throws a `StateChangedException`, `UnavailableException` or `StoredDataException` | the task goes to `needs_human` with the message at once, whether or not the agent started |
-| An exception is thrown while the sandbox runs | `RunAgentStep` records the agent only after the sandbox returned, so the run has no agent result. The task is requeued after 60 seconds as an error before the agent, although the container may have run and cost money |
+| An exception is thrown while the sandbox runs | `AgentRunner` records the agent only after the sandbox returned, so the run has no agent result. The task is requeued after 60 seconds as an error before the agent, although the container may have run and cost money |
 | A stage throws an exception that is no `EnvironmentException` after the agent started, such as a verifier infrastructure error or an unparseable pending scenarios file at the base commit | the task goes to `needs_human` with `orchestrator error: <message>` through a fenced transition, and no fix round is spent |
 | The change fails a rung | up to two fix rounds, then `needs_human` with the failure report in the reason, see the fix policy above |
 | The reviewer returns no verdict | `needs_human` with `review <n> failed (...)` and no fix round |

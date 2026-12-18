@@ -1,10 +1,12 @@
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Local.Runs;
 using Cade.Application.Agents;
+using Cade.Application.Runs;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
 using Cade.Domain.Agents;
 using Cade.Domain.Harness;
+using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
@@ -149,6 +151,32 @@ public sealed class AgentRunnerTests : IDisposable
             TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task Run_from_context_returns_timed_out()
+    {
+        var run = NewRun(RunKind.Implement);
+        run.AttachWorkspace(_workspace);
+        Directory.CreateDirectory(Path.GetDirectoryName(FakeFile("script"))!);
+        File.WriteAllText(FakeFile("script"), "hang");
+
+        var outcome = await RunFromContext(
+            run, SampleRun.Profile() with { Timeout = TimeSpan.FromSeconds(5) }, [], TestContext.Current.CancellationToken);
+
+        Assert.Equal(RunOutcome.TimedOut, outcome);
+        Assert.Equal(Termination.TimedOut, run.Telemetry?.Termination);
+    }
+
+    [Fact]
+    public async Task Review_run_starts_no_sidecars()
+    {
+        var run = NewRun(RunKind.Review);
+
+        var outcome = await RunFromContext(
+            run, SampleRun.Profile() with { RequestsVerdict = true }, [AbsentSidecar()], TestContext.Current.CancellationToken);
+
+        Assert.Null(outcome);
+    }
+
     private static SidecarDefinition Postgres() =>
         new(
             "postgres",
@@ -189,4 +217,38 @@ public sealed class AgentRunnerTests : IDisposable
                 Handoff: null),
             ct);
     }
+
+    private static Run NewRun(RunKind kind) =>
+        Cade.Domain.Runs.Run.Start(
+            kind,
+            SampleRun.Task() with { Id = TaskId.Parse("r" + Guid.NewGuid().ToString("N")) },
+            RepositoryId.Parse("acme/widgets"),
+            BranchName.Parse("main"),
+            new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
+
+    private async Task<RunOutcome?> RunFromContext(
+        Run run, AgentProfile profile, IReadOnlyList<SidecarDefinition> sidecars, CancellationToken ct)
+    {
+        DockerTestEnvironment.Require(TestImages.FakeClaude);
+        using var docker = new DockerClientBuilder().Build();
+        var runtime = TestRunNetwork.NewRuntime(docker, DockerTestEnvironment.ProxyContainer);
+        var runner = new AgentRunner(
+            new ClaudeCodeCli(),
+            new FileRunOutputStore(new RunDirectoryLayout(_runs.Path), TestStorage.Under(_runs.Path)),
+            new SandboxSession(runtime, TimeProvider.System, NullLogger<SandboxSession>.Instance),
+            new RunEnvironment(runtime, NullLogger<RunEnvironment>.Instance),
+            Options.Create(new SandboxOptions { Image = TestImages.FakeClaude, MemoryBytes = 536870912, Cpus = 1 }));
+        var prepared = SampleRun.Prepared(TestImages.FakeClaude) with
+        {
+            Harness = HarnessLocation.Parse(_harness.Path),
+            Secrets = new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-token")]),
+            Sidecars = sidecars,
+        };
+
+        return await runner.RunAsync(new RunContext(run, prepared, SampleRun.Request(run.Kind), profile), handoff: null, ct);
+    }
+
+    // Its image is not on the host, so starting it would throw and fail the run.
+    private static SidecarDefinition AbsentSidecar() =>
+        Postgres() with { Image = ImageReference.Parse("cade/no-such-sidecar:test") };
 }
