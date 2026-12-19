@@ -59,152 +59,9 @@ public sealed record TaskSpec(
         return new ValidReading(title, reading.Kind, reading.Parent, reading.DependsOn);
     }
 
-    private static void ReadTitle(string firstLine, ReadingDraft reading)
+    private static Sections ReadSections(string[] lines)
     {
-        if (!firstLine.StartsWith(TitleMarker, StringComparison.Ordinal))
-        {
-            reading.Problems.Add("the first line must be '# <Title>'");
-            return;
-        }
-
-        if (TaskTitle.TryParse(firstLine[TitleMarker.Length..], out var title, out var rule))
-        {
-            reading.Title = title;
-            return;
-        }
-
-        reading.Problems.Add(rule);
-    }
-
-    private static void CheckStructure(Dictionary<string, List<List<string>>> sections, ReadingDraft reading)
-    {
-        foreach (var name in RequiredSections.Where(name => !sections.ContainsKey(name)))
-        {
-            reading.Problems.Add($"the task needs a section '{name}' with the heading '## {name}' or '### {name}'");
-        }
-
-        foreach (var name in KnownSections.Where(name => sections.TryGetValue(name, out var found) && found.Count > 1))
-        {
-            reading.Problems.Add($"the section '{name}' appears more than once");
-        }
-
-        foreach (var name in NonEmptySections.Where(name => sections.TryGetValue(name, out var found) && found[0].Count == 0))
-        {
-            reading.Problems.Add($"the section '{name}' must not be empty");
-        }
-    }
-
-    private static void ReadKind(Dictionary<string, List<List<string>>> sections, ReadingDraft reading)
-    {
-        if (!sections.TryGetValue(KindName, out var found))
-        {
-            return;
-        }
-
-        if (found[0].FirstOrDefault() is not { } name || !TaskKindNames.TryParse(name, out var kind))
-        {
-            reading.Problems.Add("the kind must be one of spec, feature, fix, chore");
-            return;
-        }
-
-        reading.Kind = kind;
-    }
-
-    private static void ReadParent(Dictionary<string, List<List<string>>> sections, string? issueProject, ReadingDraft reading)
-    {
-        if (!sections.TryGetValue(ParentName, out var found) || found[0].Count == 0)
-        {
-            return;
-        }
-
-        var value = found[0][0];
-        // Without an issue project the '#' breaks the task id rule, so ParseReference refuses the stripped text.
-        var text = value.StartsWith(DependencyMarker + IssueReferenceMarker, StringComparison.Ordinal)
-            ? value[DependencyMarker.Length..]
-            : value;
-        var reference = ParseReference(text, issueProject);
-
-        if (reference is null)
-        {
-            reading.Problems.Add(issueProject is null
-                ? "the parent must be a task id"
-                : "the parent must be '#<number>', '- #<number>' or a task id");
-            return;
-        }
-
-        reading.Parent = reference;
-    }
-
-    private static void ReadDependsOn(
-        TaskId self, Dictionary<string, List<List<string>>> sections, string? issueProject, ReadingDraft reading)
-    {
-        if (!sections.TryGetValue(DependsOnName, out var found))
-        {
-            return;
-        }
-
-        var dependencies = new List<TaskId>();
-        var problems = new List<string>();
-        var malformed = false;
-        foreach (var line in found[0])
-        {
-            var dependency = line.StartsWith(DependencyMarker, StringComparison.Ordinal)
-                ? ParseReference(line[DependencyMarker.Length..], issueProject)
-                : null;
-
-            if (dependency is null)
-            {
-                malformed = true;
-                continue;
-            }
-
-            if (dependencies.Contains(dependency))
-            {
-                problems.Add($"dependency '{dependency}' is listed twice");
-            }
-            else if (dependency == self)
-            {
-                problems.Add("a task cannot depend on itself");
-            }
-            else if (dependency == reading.Parent)
-            {
-                problems.Add("the parent cannot be a dependency");
-            }
-            else
-            {
-                dependencies.Add(dependency);
-            }
-        }
-
-        if (malformed)
-        {
-            reading.Problems.Add(issueProject is null
-                ? "each dependency must be a line '- <task id>'"
-                : "each dependency must be a line '- #<number>' or '- <task id>'");
-        }
-
-        reading.Problems.AddRange(problems.Distinct());
-        reading.DependsOn = dependencies;
-    }
-
-    private static TaskId? ParseReference(string text, string? issueProject)
-    {
-        if (issueProject is not null && text.StartsWith(IssueReferenceMarker, StringComparison.Ordinal))
-        {
-            var digits = text[IssueReferenceMarker.Length..];
-            return digits.Length is > 0 and <= IssueTaskIds.MaxNumberDigits
-                && digits[0] != '0'
-                && digits.All(char.IsAsciiDigit)
-                    ? IssueTaskIds.For(issueProject, int.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture))
-                    : null;
-        }
-
-        return TaskId.TryParse(text, out var id, out _) ? id : null;
-    }
-
-    private static Dictionary<string, List<List<string>>> ReadSections(string[] lines)
-    {
-        var sections = new Dictionary<string, List<List<string>>>(StringComparer.Ordinal);
+        var sections = new Sections();
         List<string>? current = null;
         foreach (var line in lines)
         {
@@ -223,24 +80,10 @@ public sealed record TaskSpec(
                 continue;
             }
 
-            current = [];
-            if (!sections.TryGetValue(name, out var found))
-            {
-                found = [];
-                sections[name] = found;
-            }
-
-            found.Add(current);
+            current = sections.AddOccurrence(name);
         }
 
-        foreach (var content in sections.Values.SelectMany(found => found))
-        {
-            if (content.TrueForAll(line => line == NoResponse))
-            {
-                content.Clear();
-            }
-        }
-
+        sections.TreatNoResponseAsEmpty();
         return sections;
     }
 
@@ -251,6 +94,175 @@ public sealed record TaskSpec(
         {
             current.Add(trimmed);
         }
+    }
+
+    private static void ReadTitle(string firstLine, ReadingDraft reading)
+    {
+        if (!firstLine.StartsWith(TitleMarker, StringComparison.Ordinal))
+        {
+            reading.Problems.Add("the first line must be '# <Title>'");
+            return;
+        }
+
+        if (TaskTitle.TryParse(firstLine[TitleMarker.Length..], out var title, out var rule))
+        {
+            reading.Title = title;
+            return;
+        }
+
+        reading.Problems.Add(rule);
+    }
+
+    private static void CheckStructure(Sections sections, ReadingDraft reading)
+    {
+        foreach (var name in RequiredSections.Where(name => sections.Occurrences(name) == 0))
+        {
+            reading.Problems.Add($"the task needs a section '{name}' with the heading '## {name}' or '### {name}'");
+        }
+
+        foreach (var name in KnownSections.Where(name => sections.Occurrences(name) > 1))
+        {
+            reading.Problems.Add($"the section '{name}' appears more than once");
+        }
+
+        foreach (var name in NonEmptySections.Where(name => sections.FirstOccurrence(name) is { Count: 0 }))
+        {
+            reading.Problems.Add($"the section '{name}' must not be empty");
+        }
+    }
+
+    private static void ReadKind(Sections sections, ReadingDraft reading)
+    {
+        if (sections.Occurrences(KindName) == 0)
+        {
+            return;
+        }
+
+        if (sections.FirstLine(KindName) is not { } name || !TaskKindNames.TryParse(name, out var kind))
+        {
+            reading.Problems.Add("the kind must be one of spec, feature, fix, chore");
+            return;
+        }
+
+        reading.Kind = kind;
+    }
+
+    private static void ReadParent(Sections sections, string? issueProject, ReadingDraft reading)
+    {
+        if (sections.FirstLine(ParentName) is not { } value)
+        {
+            return;
+        }
+
+        // Without an issue project the '#' breaks the task id rule, so ParseReference refuses the stripped text.
+        var text = value.StartsWith(DependencyMarker + IssueReferenceMarker, StringComparison.Ordinal)
+            ? value[DependencyMarker.Length..]
+            : value;
+        var reference = ParseReference(text: text, issueProject: issueProject);
+
+        if (reference is null)
+        {
+            reading.Problems.Add(issueProject is null
+                ? "the parent must be a task id"
+                : "the parent must be '#<number>', '- #<number>' or a task id");
+            return;
+        }
+
+        reading.Parent = reference;
+    }
+
+    private static void ReadDependsOn(TaskId self, Sections sections, string? issueProject, ReadingDraft reading)
+    {
+        if (sections.FirstOccurrence(DependsOnName) is not { } lines)
+        {
+            return;
+        }
+
+        // A malformed line is reported before the other dependency problems, so every line is parsed before any is checked.
+        var references = lines.Select(line => ParseDependency(line: line, issueProject: issueProject)).ToList();
+        var firstOwn = reading.Problems.Count;
+        if (references.Contains(null))
+        {
+            reading.Problems.Add(issueProject is null
+                ? "each dependency must be a line '- <task id>'"
+                : "each dependency must be a line '- #<number>' or '- <task id>'");
+        }
+
+        var dependencies = new List<TaskId>();
+        foreach (var dependency in references.OfType<TaskId>())
+        {
+            var problem = dependencies.Contains(dependency) ? $"dependency '{dependency}' is listed twice"
+                : dependency == self ? "a task cannot depend on itself"
+                : dependency == reading.Parent ? "the parent cannot be a dependency"
+                : null;
+            if (problem is null)
+            {
+                dependencies.Add(dependency);
+            }
+            else if (reading.Problems.IndexOf(problem, firstOwn) < 0)
+            {
+                reading.Problems.Add(problem);
+            }
+        }
+
+        reading.DependsOn = dependencies;
+    }
+
+    private static TaskId? ParseDependency(string line, string? issueProject) =>
+        line.StartsWith(DependencyMarker, StringComparison.Ordinal)
+            ? ParseReference(text: line[DependencyMarker.Length..], issueProject: issueProject)
+            : null;
+
+    private static TaskId? ParseReference(string text, string? issueProject)
+    {
+        if (issueProject is not null && text.StartsWith(IssueReferenceMarker, StringComparison.Ordinal))
+        {
+            var digits = text[IssueReferenceMarker.Length..];
+            return digits.Length is > 0 and <= IssueTaskIds.MaxNumberDigits
+                && digits[0] != '0'
+                && digits.All(char.IsAsciiDigit)
+                    ? IssueTaskIds.For(issueProject, int.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture))
+                    : null;
+        }
+
+        return TaskId.TryParse(text, out var id, out _) ? id : null;
+    }
+
+    private sealed class Sections
+    {
+        private readonly Dictionary<string, List<List<string>>> _occurrences = new(StringComparer.Ordinal);
+
+        public List<string> AddOccurrence(string name)
+        {
+            if (!_occurrences.TryGetValue(name, out var found))
+            {
+                found = [];
+                _occurrences[name] = found;
+            }
+
+            List<string> lines = [];
+            found.Add(lines);
+            return lines;
+        }
+
+        // A GitHub issue form writes NoResponse into a field left empty.
+        public void TreatNoResponseAsEmpty()
+        {
+            foreach (var lines in _occurrences.Values.SelectMany(found => found))
+            {
+                if (lines.TrueForAll(line => line == NoResponse))
+                {
+                    lines.Clear();
+                }
+            }
+        }
+
+        public int Occurrences(string name) => _occurrences.TryGetValue(name, out var found) ? found.Count : 0;
+
+        public List<string>? FirstOccurrence(string name) =>
+            _occurrences.TryGetValue(name, out var found) ? found[0] : null;
+
+        public string? FirstLine(string name) => FirstOccurrence(name)?.FirstOrDefault();
     }
 
     private sealed class ReadingDraft
