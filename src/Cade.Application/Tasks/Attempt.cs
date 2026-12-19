@@ -41,8 +41,7 @@ public sealed class Attempt(Claim claim)
     public CommitId? PullRequestBase { get; set; }
 
     // The commit the first workspace of the attempt started at. On a continuation that is the branch tip, with the owner's commits.
-    public CommitId StartCommit =>
-        Implement?.Workspace?.BaseCommit ?? throw new InvalidOperationException("The attempt has no implement workspace to take its base commit from.");
+    public CommitId StartCommit => Implement?.Workspace?.BaseCommit ?? throw Missing("implement workspace");
 
     public CommitId BaseCommit => PullRequestBase ?? StartCommit;
 
@@ -90,6 +89,6 @@ public sealed class Attempt(Claim claim)
 
     public bool AgentStarted => Implement?.Record.Telemetry is not null;
 
-    private static InvalidOperationException Missing(string fact) =>
+    internal static InvalidOperationException Missing(string fact) =>
         new($"The attempt has no {fact}, an earlier stage must record it.");
 }

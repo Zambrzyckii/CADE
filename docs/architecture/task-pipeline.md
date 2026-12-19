@@ -89,7 +89,7 @@ it holds the `RunReport` of the running stage, the list of `StageNote` values an
 | `LatestRun` | the last of `Fixes`, or the implement report when there is none. It is the run whose commit is verified, reviewed and delivered |
 | `Start` | the `AttemptStart` of the task, decided when the task was claimed, see [Continuing a pull request](#continuing-a-pull-request). Only `ContinuePullRequest` makes the attempt a continuation. `NextSequence(kind, round)` is the run sequence of a round, the round plus one for a fix round of a continuation, and `MakesProposal` is false on a continuation |
 | `OwnChanges` | what the agent changed in this attempt, set by `VerifyingStage` next to `Changes`. On a continuation it is the change from `StartCommit` to the head, otherwise it is the same `ChangeSet` as `Changes`. The size limit, the integrity rules and the workflow hold read it |
-| `StartCommit` | the base commit of the workspace of the implement run. On a continuation that is the branch tip, with the owner's commits. It throws `InvalidOperationException` when there is no implement workspace |
+| `StartCommit` | the base commit of the workspace of the implement run. On a continuation that is the branch tip, with the owner's commits. It throws `InvalidOperationException` with `The attempt has no implement workspace, an earlier stage must record it.` when there is no implement workspace |
 | `PullRequestBase` | the merge base of the branch and the base branch, set by `RunningStage` after a continuation committed |
 | `BaseCommit` | `PullRequestBase` when it is set, otherwise `StartCommit`. Every comparison of the ladder, the reviewer and the pull request body starts here |
 | `FixRounds`, `Verifications`, `Reviews` | how many fix runs, verifier runs and review runs the attempt started. They give the `Round` of the next `FixRequest` and `ReviewRequest` and the `Sequence` of the next verifier run |
@@ -398,8 +398,8 @@ transaction, see [Task queue](task-queue.md#delivering).
 
 The push of a continuation carries `PushMode.FastForward`. The push takes the head, so a task that went through fix rounds delivers the commit of its last fix run. The base commit of
 a fix run is the commit it continued from, which `BranchPusher` ignores. The body keeps the record of the implement run.
-It throws `InvalidOperationException` when the implement report, the head, its workspace, its commit, the agent result of
-the implement run or the gate result is missing. The
+It throws `InvalidOperationException` with `The attempt has no <fact>, an earlier stage must record it.` when the implement
+report, the head, its workspace, its commit, the agent result of the implement run or the gate result is missing. The
 queue gives the actions their `seq` and their idempotency keys, see [Outbox](outbox.md#idempotency-keys).
 
 ### Cleanup

@@ -119,7 +119,9 @@ public sealed class SpecificationGateRung : ILadderRung
 
         var released = atBase.Where(line => task.DependsOn.Contains(line.Task)).ToArray();
         var missing = head.Intersect(released).ToArray();
-        var unexpected = head.Except(atBase).Concat(atBase.Except(released).Except(head)).ToArray();
+        var addedAtHead = head.Except(atBase);
+        var droppedUnreleased = atBase.Except(released).Except(head);
+        var unexpected = addedAtHead.Concat(droppedUnreleased).ToArray();
         if (missing.Length == 0 && unexpected.Length == 0)
         {
             return RungResult.Passed(

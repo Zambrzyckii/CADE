@@ -14,12 +14,10 @@ public static class DeliveryActions
     {
         var implement = attempt.RequiredImplement;
         var head = attempt.RequiredLatestRun;
-        var workspace = head.Workspace ?? throw new InvalidOperationException(
-            "The attempt has no workspace to deliver. The running stage must record it.");
+        var workspace = head.Workspace ?? throw Attempt.Missing("workspace");
         var commit = attempt.RequiredCommit;
         var record = implement.Record;
-        var agent = record.Telemetry ?? throw new InvalidOperationException(
-            "The attempt has no agent result to deliver. The running stage must record it.");
+        var agent = record.Telemetry ?? throw Attempt.Missing("agent result");
         var gate = attempt.RequiredGate;
 
         var (spec, repository) = (attempt.Task.Spec, attempt.Task.Repository);

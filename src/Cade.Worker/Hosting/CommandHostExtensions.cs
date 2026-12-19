@@ -88,29 +88,9 @@ internal static class CommandHostExtensions
             };
             return (int)exitCode;
         }
-        catch (OptionsValidationException exception)
-        {
-            output.Error.WriteLine(exception.Message);
-            return (int)ExitCode.Error;
-        }
-        catch (AggregateException exception) when (exception.InnerExceptions.All(inner => inner is OptionsValidationException))
-        {
-            foreach (var inner in exception.InnerExceptions)
-            {
-                output.Error.WriteLine(inner.Message);
-            }
-
-            return (int)ExitCode.Error;
-        }
         catch (Exception exception)
         {
-            output.Error.WriteLine(exception.Message);
-            if (exception is not CadeException)
-            {
-                Commands.Log.CommandFailed(host.Services.GetRequiredService<ILogger<WorkerCommand>>(), exception);
-            }
-
-            return (int)ExitCode.Error;
+            return (int)ReportFailure(host, exception);
         }
         finally
         {
@@ -124,12 +104,38 @@ internal static class CommandHostExtensions
         try
         {
             await host.Services.GetRequiredService<ISchemaMigrator>().MigrateAsync(signals.Token);
-            return !signals.Token.IsCancellationRequested;
+            signals.Token.ThrowIfCancellationRequested();
+            return true;
         }
         catch (OperationCanceledException) when (signals.Token.IsCancellationRequested)
         {
             return false;
         }
+    }
+
+    // An options failure is a value the operator fixes, so only its message is printed, one line for each failed option.
+    // Any other exception that is no CadeException is a bug, so its stack goes to the log as well.
+    private static ExitCode ReportFailure(IHost host, Exception exception)
+    {
+        var output = host.Services.GetRequiredService<CommandOutput>();
+        if (exception is AggregateException aggregate
+            && aggregate.InnerExceptions.All(inner => inner is OptionsValidationException))
+        {
+            foreach (var inner in aggregate.InnerExceptions)
+            {
+                output.Error.WriteLine(inner.Message);
+            }
+
+            return ExitCode.Error;
+        }
+
+        output.Error.WriteLine(exception.Message);
+        if (exception is not (CadeException or OptionsValidationException))
+        {
+            Commands.Log.CommandFailed(host.Services.GetRequiredService<ILogger<WorkerCommand>>(), exception);
+        }
+
+        return ExitCode.Error;
     }
 
     private static string? AddConfigurationSources(HostApplicationBuilder builder)
