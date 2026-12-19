@@ -54,7 +54,8 @@ public sealed class PushBranchHandlerTests : IDisposable
         var workspace = TestStorage.CreateWorkspace(_data.Path, _source.Path);
         File.WriteAllText(Path.Combine(workspace.Location.Value, "a.txt"), "changed");
         var commit = _git.CommitChanges(
-            workspace, TaskTitle.Parse("Add first file"), new CommitAuthor("Owner", "owner@example.invalid"), DateTimeOffset.UnixEpoch);
+            workspace, TaskTitle.Parse("Add first file"), new CommitAuthor("Owner", "owner@example.invalid"),
+            DateTimeOffset.UnixEpoch);
         return (workspace, commit ?? throw new InvalidOperationException("Nothing was committed."));
     }
 

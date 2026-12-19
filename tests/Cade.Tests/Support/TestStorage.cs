@@ -11,7 +11,8 @@ namespace Cade.Tests.Support;
 
 internal static class TestStorage
 {
-    public static readonly RunId DefaultRun = RunId.For(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
+    public static readonly RunId DefaultRun = RunId.For(
+        TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
 
     public static StorageLayout Under(string dataRoot) =>
         StorageLayout.Resolve(
@@ -32,5 +33,6 @@ internal static class TestStorage
         Origin: origin ?? new WorkspaceOrigin.FromBase());
 
     public static Workspace CreateWorkspace(string dataRoot, string sourcePath, RunId? run = null) =>
-        new GitWorkspaceStore(Under(dataRoot)).CreateAsync(RequestFor(sourcePath, run), CancellationToken.None).GetAwaiter().GetResult();
+        new GitWorkspaceStore(Under(dataRoot)).CreateAsync(RequestFor(sourcePath, run), CancellationToken.None)
+            .GetAwaiter().GetResult();
 }

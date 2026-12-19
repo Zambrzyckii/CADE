@@ -40,7 +40,8 @@ public sealed class Attempt(Claim claim)
     // The merge base of the branch and the base branch, set by the running stage of a continuation.
     public CommitId? PullRequestBase { get; set; }
 
-    // The commit the first workspace of the attempt started at. On a continuation that is the branch tip, with the owner's commits.
+    // The commit the first workspace of the attempt started at.
+    // On a continuation that is the branch tip, with the owner's commits.
     public CommitId StartCommit => Implement?.Workspace?.BaseCommit ?? throw Missing("implement workspace");
 
     public CommitId BaseCommit => PullRequestBase ?? StartCommit;

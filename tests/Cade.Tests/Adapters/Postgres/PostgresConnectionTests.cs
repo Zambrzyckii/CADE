@@ -46,7 +46,8 @@ public sealed class PostgresConnectionTests : IAsyncLifetime
         var options = new PostgresOptions { ConnectionString = PostgresTestDatabase.ServerConnectionString };
         await using var dataSource = PostgresDataSourceFactory.Create(options, secrets);
 
-        var error = await Assert.ThrowsAsync<PostgresException>(async () => await dataSource.OpenConnectionAsync(TestContext.Current.CancellationToken));
+        var error = await Assert.ThrowsAsync<PostgresException>(
+            async () => await dataSource.OpenConnectionAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal("28P01", error.SqlState);
         Assert.DoesNotContain("wrong-test-password", error.Message, StringComparison.Ordinal);

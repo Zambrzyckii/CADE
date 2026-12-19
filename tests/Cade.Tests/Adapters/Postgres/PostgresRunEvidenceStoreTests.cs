@@ -66,7 +66,8 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
     {
         await _store.SaveVerificationAsync(Run, FailedReport(), Ct);
 
-        Assert.Equal("failed", await ScalarAsync<string>("select result->'verification'->'rungs'->0->>'status' from runs where id = @id"));
+        Assert.Equal(
+            "failed", await ScalarAsync<string>("select result->'verification'->'rungs'->0->>'status' from runs where id = @id"));
         Assert.True(await ScalarAsync<bool>("select result->>'verifiedAt' is not null from runs where id = @id"));
     }
 
@@ -75,7 +76,8 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
     {
         await _store.SaveVerdictAsync(Run, Commit, Verdict(), Ct);
 
-        Assert.Equal("merge_as_is", await ScalarAsync<string>("select result->'verdict'->>'recommendation' from runs where id = @id"));
+        Assert.Equal(
+            "merge_as_is", await ScalarAsync<string>("select result->'verdict'->>'recommendation' from runs where id = @id"));
         Assert.Equal(Commit.Value, await ScalarAsync<string>("select result->>'commit' from runs where id = @id"));
         Assert.True(await ScalarAsync<bool>(
             "select abs(extract(epoch from now() - (result->>'recordedAt')::timestamptz)) < 5 from runs where id = @id"));
@@ -87,7 +89,8 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
         await _store.SaveQuestionAsync(Run, "Which branch should the fix target?\0", Ct);
 
         Assert.Equal(
-            "Which branch should the fix target?\uFFFD", await ScalarAsync<string>("select result->>'question' from runs where id = @id"));
+            "Which branch should the fix target?\uFFFD",
+            await ScalarAsync<string>("select result->>'question' from runs where id = @id"));
         Assert.True(await ScalarAsync<bool>(
             "select abs(extract(epoch from now() - (result->>'askedAt')::timestamptz)) < 5 from runs where id = @id"));
     }
@@ -101,7 +104,8 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _store.SaveQuestionAsync(other, "Why?", Ct));
 
-        Assert.Equal("failed", await ScalarAsync<string>("select result->'verification'->'rungs'->0->>'status' from runs where id = @id"));
+        Assert.Equal(
+            "failed", await ScalarAsync<string>("select result->'verification'->'rungs'->0->>'status' from runs where id = @id"));
         Assert.Equal($"No run {other.Value} exists.", error.Message);
     }
 
@@ -112,8 +116,10 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
 
         await _store.SaveVerdictAsync(Run, Commit, Verdict(MergeRecommendation.NeedsOwner), Ct);
 
-        Assert.Equal("failed", await ScalarAsync<string>("select result->'verification'->'rungs'->0->>'status' from runs where id = @id"));
-        Assert.Equal("needs_owner", await ScalarAsync<string>("select result->'verdict'->>'recommendation' from runs where id = @id"));
+        Assert.Equal(
+            "failed", await ScalarAsync<string>("select result->'verification'->'rungs'->0->>'status' from runs where id = @id"));
+        Assert.Equal(
+            "needs_owner", await ScalarAsync<string>("select result->'verdict'->>'recommendation' from runs where id = @id"));
     }
 
     [Fact]
@@ -121,8 +127,10 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
     {
         var other = RunId.For(SampleRun.Identity().Task, new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero));
 
-        var verification = await Assert.ThrowsAsync<InvalidOperationException>(() => _store.SaveVerificationAsync(other, FailedReport(), Ct));
-        var verdict = await Assert.ThrowsAsync<InvalidOperationException>(() => _store.SaveVerdictAsync(other, Commit, Verdict(), Ct));
+        var verification = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _store.SaveVerificationAsync(other, FailedReport(), Ct));
+        var verdict = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _store.SaveVerdictAsync(other, Commit, Verdict(), Ct));
 
         Assert.Equal($"No run {other.Value} exists.", verification.Message);
         Assert.Equal($"No run {other.Value} exists.", verdict.Message);
@@ -131,11 +139,14 @@ public sealed class PostgresRunEvidenceStoreTests : IAsyncLifetime
     [Fact]
     public async Task Report_with_a_NUL_character_is_stored_with_a_replacement()
     {
-        var report = new VerificationReport(null, [new RungResult("Verification", RungStatus.Failed, "failed", "### tests\nbo\0om", [])]);
+        var report = new VerificationReport(
+            null, [new RungResult("Verification", RungStatus.Failed, "failed", "### tests\nbo\0om", [])]);
 
         await _store.SaveVerificationAsync(Run, report, Ct);
 
-        Assert.Equal("### tests\nbo\uFFFDom", await ScalarAsync<string>("select result->'verification'->'rungs'->0->>'details' from runs where id = @id"));
+        Assert.Equal(
+            "### tests\nbo\uFFFDom",
+            await ScalarAsync<string>("select result->'verification'->'rungs'->0->>'details' from runs where id = @id"));
     }
 
     private async Task<long> TaskIdAsync() => await ScalarAsync<long>("select id from tasks where slug = 't1'");

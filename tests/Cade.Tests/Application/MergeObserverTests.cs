@@ -19,7 +19,8 @@ namespace Cade.Tests.Application;
 [Trait("Category", "Postgres")]
 public sealed class MergeObserverTests : IAsyncLifetime
 {
-    private const string TaskFile = "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
+    private const string TaskFile =
+        "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
     private const string PushedSha = "0123456789abcdef0123456789abcdef01234567";
     private const string Token = "test-github-token";
 
@@ -62,7 +63,8 @@ public sealed class MergeObserverTests : IAsyncLifetime
     {
         var enqueued = await _queue.EnqueueAsync(
             new NewTask(
-                TaskSource.File, slug, TaskSpec.Parse(TaskId.Parse(slug), TaskFile, slug), Repository, BranchName.Parse("main"), 0),
+                TaskSource.File, slug, TaskSpec.Parse(TaskId.Parse(slug), TaskFile, slug), Repository, BranchName.Parse("main"),
+                0),
             Ct);
         await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
         await connection.ExecuteAsync(
@@ -246,7 +248,8 @@ public sealed class MergeObserverTests : IAsyncLifetime
             new { slug, status, attempt, stateSince });
     }
 
-    private static long Epoch(string stateSince) => DateTimeOffset.Parse(stateSince, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeSeconds();
+    private static long Epoch(string stateSince) =>
+        DateTimeOffset.Parse(stateSince, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeSeconds();
 
     [Fact]
     public async Task Delivered_pull_request_gets_the_awaiting_label_back()

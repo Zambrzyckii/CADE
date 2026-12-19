@@ -15,7 +15,8 @@ public static class TaskFile
         if (!TaskId.TryParse(name, out var id, out _))
         {
             throw new InvalidInputException(
-                $"{source} is invalid, the file name '{fileName}' must be lowercase words joined by '-' and end with {Extension}.");
+                $"{source} is invalid, the file name '{fileName}' must be lowercase words joined by '-' "
+                + $"and end with {Extension}.");
         }
 
         return TaskSpec.Parse(id, ReadText(path, source), source);

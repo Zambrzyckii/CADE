@@ -24,10 +24,16 @@ public sealed class TaskPipelineDockerTests
         var run = PipelineFixture.RunIdOf("pipeline-docker");
         Assert.Equal(
             "true", await fixture.Scalar<string>("select result->'verification'->>'passed' from runs where kind = 'implement'"));
-        Assert.Equal(run + "-verify-1", await fixture.Scalar<string>("select result->'verification'->>'verifierRun' from runs where kind = 'implement'"));
-        Assert.Equal("reviewed", await fixture.Scalar<string>("select outcome from runs where id = @id", new { id = run + "-review-1" }));
+        Assert.Equal(
+            run + "-verify-1",
+            await fixture.Scalar<string>("select result->'verification'->>'verifierRun' from runs where kind = 'implement'"));
+        Assert.Equal(
+            "reviewed", await fixture.Scalar<string>("select outcome from runs where id = @id", new { id = run + "-review-1" }));
         using var docker = new DockerClientBuilder().Build();
-        var filters = new Dictionary<string, IDictionary<string, bool>> { ["name"] = new Dictionary<string, bool> { [RunResources.Prefix + run] = true } };
+        var filters = new Dictionary<string, IDictionary<string, bool>>
+        {
+            ["name"] = new Dictionary<string, bool> { [RunResources.Prefix + run] = true }
+        };
         Assert.Empty(await docker.Containers.ListContainersAsync(
             new ContainersListParameters { All = true, Filters = filters }, TestContext.Current.CancellationToken));
         Assert.Empty(await docker.Networks.ListNetworksAsync(

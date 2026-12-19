@@ -32,7 +32,8 @@ public static class LocalServiceCollectionExtensions
         services.AddSingleton<ISecretStore>(provider => new SecretsFileStore(
             provider.GetRequiredService<StorageLayout>().SecretsFile, provider.GetServices<RequiredSecret>()));
         services.AddKeyedSingleton<ISecretStore>(SecretStores.Postgres, (provider, _) => new SecretsFileStore(
-            provider.GetRequiredService<StorageLayout>().PostgresEnvFile, provider.GetKeyedServices<RequiredSecret>(SecretStores.Postgres)));
+            provider.GetRequiredService<StorageLayout>().PostgresEnvFile,
+            provider.GetKeyedServices<RequiredSecret>(SecretStores.Postgres)));
         services.AddSingleton<IRunOutputStore, FileRunOutputStore>();
         services.AddSingleton<IRunRecordStore, FileRunRecordStore>();
         services.AddSingleton<IHandoffStore, FileHandoffStore>();

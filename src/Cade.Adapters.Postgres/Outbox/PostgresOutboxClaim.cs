@@ -7,7 +7,8 @@ using Npgsql;
 
 namespace Cade.Adapters.Postgres.Outbox;
 
-internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTransaction transaction, OutboxAction action) : IOutboxClaim
+internal sealed class PostgresOutboxClaim(
+    NpgsqlConnection connection, NpgsqlTransaction transaction, OutboxAction action) : IOutboxClaim
 {
     private static readonly string DeliveringName = TaskStateNames.Name(TaskState.Delivering);
 

@@ -17,7 +17,8 @@ public sealed class RunResultTests
     public void Two_errors_are_joined_with_Also() => Assert.Equal("first. Also second", With("first", "second").Error);
 
     [Fact]
-    public void A_trailing_period_is_dropped_before_Also() => Assert.Equal("first. Also second.", With("first.", "second.").Error);
+    public void A_trailing_period_is_dropped_before_Also() =>
+        Assert.Equal("first. Also second.", With("first.", "second.").Error);
 
     [Fact]
     public void Three_errors_are_joined_in_order() => Assert.Equal("a. Also b. Also c", With("a", "b", "c").Error);

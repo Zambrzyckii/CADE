@@ -21,7 +21,8 @@ internal sealed class CommandLineFixture : IDisposable
     public const string RepositoryName = "test/sample";
 
     private const string ValidSecrets = "CLAUDE_CODE_OAUTH_TOKEN=test-claude-token\nCADE_GITHUB_TOKEN=test-github-token\n";
-    private const string ValidTask = "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
+    private const string ValidTask =
+        "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
     private const string UnusedDatabase = "Host=127.0.0.1;Port=55432;Database=cade_unused;Username=cade";
 
     private readonly TempDir _root = new();
@@ -174,7 +175,8 @@ internal sealed class CommandLineFixture : IDisposable
 
         builder.Services.AddSingleton<ISandboxRuntime>(new ScriptedSandboxRuntime("success"));
         builder.Services.AddSingleton<IRepositoryHost>(new FakeRepositoryHost(_remote.Path));
-        builder.Services.AddSingleton<ICommitAuthorSource>(new FixedCommitAuthor(new CommitAuthor("Owner", "owner@example.invalid")));
+        builder.Services.AddSingleton<ICommitAuthorSource>(
+            new FixedCommitAuthor(new CommitAuthor("Owner", "owner@example.invalid")));
         builder.Services.AddSingleton(output);
         replace?.Invoke(builder.Services);
         return builder.Build();

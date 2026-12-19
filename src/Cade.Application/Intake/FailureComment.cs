@@ -11,7 +11,8 @@ public static class FailureComment
     private const string Purpose = "failure-report";
     private const string Opening = "CADE stopped working on this task and needs you.";
     private const string NoReason = "no reason was recorded";
-    private const string Closing = "Reply /retry and a hint to start a new attempt with the hint added to the task, or close the issue to stop.";
+    private const string Closing =
+        "Reply /retry and a hint to start a new attempt with the hint added to the task, or close the issue to stop.";
     private const int SmallestLimit = 64;
     private const int FenceSlack = 16;
 

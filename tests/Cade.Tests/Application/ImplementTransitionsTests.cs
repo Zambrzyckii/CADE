@@ -22,7 +22,10 @@ public sealed class ImplementTransitionsTests
             RunOutcome.SecretDetected, true, true, TaskState.NeedsHuman,
             "secret found in commit: CLAUDE_CODE_OAUTH_TOKEN", 0
         },
-        { RunOutcome.OrchestratorError, false, true, TaskState.Queued, "orchestrator error before the agent: mirror fetch failed", 60 },
+        {
+            RunOutcome.OrchestratorError, false, true, TaskState.Queued,
+            "orchestrator error before the agent: mirror fetch failed", 60
+        },
         { RunOutcome.OrchestratorError, true, true, TaskState.NeedsHuman, "orchestrator error: mirror fetch failed", 0 },
         { RunOutcome.Cancelled, true, true, TaskState.Queued, "attempt cancelled", 0 },
     };

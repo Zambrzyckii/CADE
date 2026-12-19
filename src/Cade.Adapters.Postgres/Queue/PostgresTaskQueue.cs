@@ -68,7 +68,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 (select c.argument from owner_commands c
                  where c.task_id = tasks.id and (c.command = @fix or (c.command = @retry and c.argument <> ''))
                  order by c.applied_at desc, c.comment_id desc limit 1) as request,
-                (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at) as retried_after_finish
+                (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at)
+                as retried_after_finish
             """,
             new
             {
@@ -144,7 +145,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         await transaction.CommitAsync(ct);
     }
 
-    public async Task DeliverAsync(Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
+    public async Task DeliverAsync(
+        Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
     {
         TaskTransitions.Ensure(TaskState.Gated, TaskState.Delivering);
         await using var connection = await db.OpenAsync(ct);

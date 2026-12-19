@@ -224,7 +224,8 @@ public sealed class ReviewDiffTests
             changes, ClaushhIgnored, ClaushhRules,
             Locks("web/package-lock.json", new PackageLockSummary.Compared([Added("fresh", "1.0.0")]))).Text;
 
-        Assert.StartsWith("Package lock web/package-lock.json:\nadded fresh 1.0.0\ndiff migration\n", diff, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "Package lock web/package-lock.json:\nadded fresh 1.0.0\ndiff migration\n", diff, StringComparison.Ordinal);
         Assert.EndsWith("\n[diff truncated]", diff, StringComparison.Ordinal);
     }
 
@@ -232,7 +233,11 @@ public sealed class ReviewDiffTests
     public void Unversioned_package_is_named_so()
     {
         var changes = new ChangeSet([Change("web/package-lock.json", "diff lock\n")]);
-        PackageLockChange[] lockChanges = [new("linked", PackageLockChangeKind.Added, null, null), new("other", PackageLockChangeKind.VersionChanged, null, "1.0.0")];
+        PackageLockChange[] lockChanges =
+        [
+            new("linked", PackageLockChangeKind.Added, null, null),
+            new("other", PackageLockChangeKind.VersionChanged, null, "1.0.0")
+        ];
 
         var diff = ReviewDiff.Prepare(
             changes, ClaushhIgnored, ClaushhRules,
@@ -369,7 +374,8 @@ public sealed class ReviewDiffTests
 
         Assert.Equal(ReviewDiff.Prepare(changes, ClaushhIgnored).Text, diff);
         Assert.Equal(
-            "Left out of this diff, generated or lock files: src/Data/Migrations/M.cs, web/package-lock.json\ndiff a\n+code", diff);
+            "Left out of this diff, generated or lock files: src/Data/Migrations/M.cs, web/package-lock.json\ndiff a\n+code",
+            diff);
     }
 
     [Fact]
@@ -397,7 +403,8 @@ public sealed class ReviewDiffTests
     [Fact]
     public void Long_left_out_line_that_pushes_the_lock_block_past_the_cut_is_reported_as_cut()
     {
-        var left = Enumerable.Range(0, 1000).Select(number => Change($"src/Data/Migrations/{number:D4}_{new string('n', 60)}.Designer.cs", "diff d\n")).ToArray();
+        var left = Enumerable.Range(0, 1000)
+            .Select(number => Change($"src/Data/Migrations/{number:D4}_{new string('n', 60)}.Designer.cs", "diff d\n")).ToArray();
         var changes = new ChangeSet([.. left, Change("web/package-lock.json", "diff lock\n")]);
 
         var result = ReviewDiff.Prepare(
@@ -414,7 +421,8 @@ public sealed class ReviewDiffTests
     {
         var rules = new ReviewDiffRules([], [], Globs("web/package-lock.json", "web2/package-lock.json"));
         var many = Enumerable.Range(1, 3000)
-            .Select(number => new PackageLockChange($"source-changed-package-with-a-long-name-{number:D5}", PackageLockChangeKind.SourceChanged, "1.0.0", "1.0.0"))
+            .Select(number => new PackageLockChange(
+                $"source-changed-package-with-a-long-name-{number:D5}", PackageLockChangeKind.SourceChanged, "1.0.0", "1.0.0"))
             .ToArray();
         var summaries = new Dictionary<string, PackageLockSummary>
         {

@@ -17,7 +17,8 @@ internal sealed class PostgresRunEvidenceStore(NpgsqlDataSource db) : IRunEviden
         var updated = await connection.ExecuteAsync(
             """
             update runs
-            set result = coalesce(result, '{}'::jsonb) || jsonb_build_object('verification', @document::jsonb, 'verifiedAt', now())
+            set result = coalesce(result, '{}'::jsonb) ||
+            jsonb_build_object('verification', @document::jsonb, 'verifiedAt', now())
             where id = @run
             """,
             new { run = run.Value, document = RunEvidenceCodec.Serialize(report) },

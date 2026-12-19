@@ -14,7 +14,8 @@ public sealed class PromptTemplateTests
     private static TaskSpec SpecWith(string taskBody) =>
         new(Id, TaskTitle.Parse("Fix the login page"), taskBody, TaskKind.Chore, null, []);
 
-    private static TaskPrompt PromptFor(string taskBody = "# Fix the login page\n\n## Goal\nDo it.\n\n## Acceptance criteria\n- Done.\n") =>
+    private static TaskPrompt PromptFor(
+        string taskBody = "# Fix the login page\n\n## Goal\nDo it.\n\n## Acceptance criteria\n- Done.\n") =>
         new(RepositoryId.Parse("a/b"), AgentBranch.Parse("agent/t1"), new ProjectInstructions("Be careful."), SpecWith(taskBody));
 
     [Fact]

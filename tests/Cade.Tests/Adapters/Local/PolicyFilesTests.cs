@@ -28,7 +28,10 @@ public sealed class PolicyFilesTests : IDisposable
 
     public PolicyFilesTests()
     {
-        _repo.Commit("harness/projects.json", """{ "projects": [ { "repository": "test/sample", "project": "sample" } ] }""", "Add router");
+        _repo.Commit(
+            "harness/projects.json",
+            """{ "projects": [ { "repository": "test/sample", "project": "sample" } ] }""",
+            "Add router");
     }
 
     public static TheoryData<string, string> InvalidPolicies => new()

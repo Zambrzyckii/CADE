@@ -15,13 +15,15 @@ public static class FixBriefs
         Cut(string.Join("\n\n", report.Failures.Select(Section)));
 
     public static string For(ReviewVerdict verdict) =>
-        Cut("## Review\n\nThe reviewer asked for these changes.\n\n" + string.Join('\n', verdict.Reasons.Select(reason => "- " + reason)));
+        Cut("## Review\n\nThe reviewer asked for these changes.\n\n"
+            + string.Join('\n', verdict.Reasons.Select(reason => "- " + reason)));
 
     public static string ForOwnerRequest(string? request)
     {
         if (string.IsNullOrWhiteSpace(request))
         {
-            return "## Owner request\n\nThe owner asked for a new attempt on the open pull request. Finish the task from the branch as it is.";
+            return "## Owner request\n\nThe owner asked for a new attempt on the open pull request. "
+                + "Finish the task from the branch as it is.";
         }
 
         var lines = request.ReplaceLineEndings("\n").TrimEnd().Split('\n').SkipWhile(string.IsNullOrWhiteSpace);

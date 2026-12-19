@@ -64,7 +64,8 @@ public sealed class IssueTemplateTests
     {
         var values = FormLines
             .Select(l => l.Trim())
-            .Where(l => l.StartsWith("description:", StringComparison.Ordinal) || l.StartsWith("placeholder:", StringComparison.Ordinal))
+            .Where(l => l.StartsWith("description:", StringComparison.Ordinal)
+                || l.StartsWith("placeholder:", StringComparison.Ordinal))
             .Select(l => l[(l.IndexOf(':', StringComparison.Ordinal) + 1)..].Trim())
             .ToArray();
 

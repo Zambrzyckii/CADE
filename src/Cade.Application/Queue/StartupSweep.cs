@@ -3,7 +3,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Queue;
 
-public sealed class StartupSweep(ISandboxRuntime runtime, IWorkspaceStore workspaces, IOutboxStore outbox, ILogger<StartupSweep> logger)
+public sealed class StartupSweep(
+    ISandboxRuntime runtime, IWorkspaceStore workspaces, IOutboxStore outbox, ILogger<StartupSweep> logger)
 {
     // Runs before any slot claims a task, so every sandbox, run network and workspace folder on this host belongs to a worker
     // that is gone. It assumes one worker process per host. A git directory that a delivering task still needs is kept.

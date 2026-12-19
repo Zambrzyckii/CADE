@@ -55,7 +55,10 @@ public static class DeliveryActions
                 OutboxActionType.AddLabels,
                 new AddLabelsPayload(repository, pullRequest, [decided, WritableLabel.AwaitingOwner]),
                 GatePurpose),
-            new NewOutboxAction(OutboxActionType.RemoveLabels, new RemoveLabelsPayload(repository, pullRequest, [other]), GatePurpose),
+            new NewOutboxAction(
+                OutboxActionType.RemoveLabels,
+                new RemoveLabelsPayload(repository, pullRequest, [other]),
+                GatePurpose),
             new NewOutboxAction(
                 OutboxActionType.PostComment,
                 new PostCommentPayload(repository, pullRequest, GateComment.For(gate, attempt.Proposal)),

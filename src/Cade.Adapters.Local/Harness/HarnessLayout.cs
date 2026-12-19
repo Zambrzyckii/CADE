@@ -35,7 +35,9 @@ internal sealed class HarnessLayout(string root, ProjectRouter router)
 
     public string PolicyFile(RepositoryId repository) => Path.Combine(Root, "projects", ProjectName(repository), "policy.json");
 
-    public string VerificationFile(RepositoryId repository) => Path.Combine(Root, "projects", ProjectName(repository), "verifiers.json");
+    public string VerificationFile(RepositoryId repository) =>
+        Path.Combine(Root, "projects", ProjectName(repository), "verifiers.json");
 
-    public string SidecarsFile(RepositoryId repository) => Path.Combine(Root, "projects", ProjectName(repository), "sidecars.json");
+    public string SidecarsFile(RepositoryId repository) =>
+        Path.Combine(Root, "projects", ProjectName(repository), "sidecars.json");
 }

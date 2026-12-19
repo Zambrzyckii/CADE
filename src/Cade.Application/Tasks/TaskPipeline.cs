@@ -10,7 +10,8 @@ using Microsoft.Extensions.Logging;
 namespace Cade.Application.Tasks;
 
 public sealed class TaskPipeline(
-    ITaskQueue queue, IEnumerable<ITaskStage> stages, IWorkspaceStore workspaces, ISecretStore secrets, ILogger<TaskPipeline> logger)
+    ITaskQueue queue, IEnumerable<ITaskStage> stages, IWorkspaceStore workspaces, ISecretStore secrets,
+    ILogger<TaskPipeline> logger)
 {
     private readonly Dictionary<TaskState, ITaskStage> _stages = stages.ToDictionary(step => step.State);
 

@@ -220,7 +220,8 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
     [Fact]
     public async Task Labels_are_added_in_one_request()
     {
-        _server.Answer("POST", "/repos/test/sample/issues/5/labels", 200, """[{"name":"agent:routine"},{"name":"agent:awaiting-owner"}]""");
+        _server.Answer(
+            "POST", "/repos/test/sample/issues/5/labels", 200, """[{"name":"agent:routine"},{"name":"agent:awaiting-owner"}]""");
 
         await _host.AddLabelsAsync(
             Repository,
@@ -238,7 +239,8 @@ public sealed class GitHubIssueApiTests : IAsyncLifetime
     [Fact]
     public async Task Removing_a_label_that_is_not_there_succeeds()
     {
-        _server.Answer("DELETE", "/repos/test/sample/issues/5/labels/agent:awaiting-owner", 404, """{"message":"Label does not exist"}""");
+        _server.Answer(
+            "DELETE", "/repos/test/sample/issues/5/labels/agent:awaiting-owner", 404, """{"message":"Label does not exist"}""");
 
         await _host.RemoveLabelsAsync(
             Repository, new IssueNumber(5), [WritableLabel.AwaitingOwner], Secrets, TestContext.Current.CancellationToken);

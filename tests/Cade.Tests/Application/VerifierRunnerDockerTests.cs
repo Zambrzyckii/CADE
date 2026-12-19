@@ -34,7 +34,8 @@ public sealed class VerifierRunnerDockerTests : IAsyncLifetime
         var harness = services.GetRequiredService<IHarness>();
 
         var run = await services.GetRequiredService<VerifierRunner>().RunAsync(
-            new VerifierRunRequest(SampleRun.Task(), head, commit, harness.ReadVerification(CommittedWorkspace.Repository), [], 1),
+            new VerifierRunRequest(
+                SampleRun.Task(), head, commit, harness.ReadVerification(CommittedWorkspace.Repository), [], 1),
             TestContext.Current.CancellationToken);
 
         var check = Assert.Single(run.Checks);
@@ -43,7 +44,8 @@ public sealed class VerifierRunnerDockerTests : IAsyncLifetime
         Assert.Equal(0, check.ExitCode);
         Assert.Matches(@"^ok fresh \(\d+ s\)$", check.Output);
         Assert.Empty(await _docker.Containers.ListContainersAsync(
-            new ContainersListParameters { All = true, Filters = NameFilter(run.Run.Value) }, TestContext.Current.CancellationToken));
+            new ContainersListParameters { All = true, Filters = NameFilter(run.Run.Value) },
+            TestContext.Current.CancellationToken));
         Assert.Empty(await _docker.Networks.ListNetworksAsync(
             new NetworksListParameters { Filters = NameFilter(run.Run.Value) }, TestContext.Current.CancellationToken));
         Assert.False(Directory.Exists(Path.Combine(Path.GetDirectoryName(head.Location.Value)!, run.Run.Value)));

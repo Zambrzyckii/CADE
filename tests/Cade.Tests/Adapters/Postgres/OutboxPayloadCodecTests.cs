@@ -171,7 +171,8 @@ public sealed class OutboxPayloadCodecTests
     [Fact]
     public void Start_label_is_refused_on_read()
     {
-        var json = "{\"repository\":\"acme/widgets\",\"target\":{\"issueNumber\":1,\"pullRequestHead\":null},\"labels\":[\"agent\"]}";
+        var json =
+            "{\"repository\":\"acme/widgets\",\"target\":{\"issueNumber\":1,\"pullRequestHead\":null},\"labels\":[\"agent\"]}";
 
         var error = Assert.Throws<StoredDataException>(
             () => OutboxPayloadCodec.Deserialize(Key, OutboxActionType.AddLabels, json));
@@ -204,7 +205,10 @@ public sealed class OutboxPayloadCodecTests
     }
 
     [Theory]
-    [InlineData(OutboxActionType.PushBranch, "{\"repository\":\"acme/widgets\",\"workspace\":\"/w\",\"baseCommit\":\"" + BaseSha + "\",\"commit\":\"" + HeadSha + "\"}")]
+    [InlineData(
+        OutboxActionType.PushBranch,
+        "{\"repository\":\"acme/widgets\",\"workspace\":\"/w\",\"baseCommit\":\"" + BaseSha
+        + "\",\"commit\":\"" + HeadSha + "\"}")]
     [InlineData(OutboxActionType.PostComment, "{\"repository\":\"acme/widgets\",\"body\":\"text\"}")]
     [InlineData(OutboxActionType.AddLabels, "{\"repository\":\"acme/widgets\",\"target\":{\"issueNumber\":1}}")]
     public void Missing_field_is_rejected_on_read(OutboxActionType type, string json)

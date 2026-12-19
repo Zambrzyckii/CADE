@@ -25,7 +25,8 @@ public sealed class CommandArgumentsTests
         Assert.Equal("tasks/fix-it.md", arguments.TaskPath);
         Assert.Equal("main", arguments.BaseBranch);
 
-        Assert.True(CommandArguments.TryParse(["enqueue", "--base", "main", "--task", "tasks/fix-it.md", "--repo", "acme/widgets"], out _));
+        Assert.True(CommandArguments.TryParse(
+            ["enqueue", "--base", "main", "--task", "tasks/fix-it.md", "--repo", "acme/widgets"], out _));
         for (var skipped = 0; skipped < all.Length; skipped += 2)
         {
             string[] missing = ["enqueue", .. all[..skipped], .. all[(skipped + 2)..]];
@@ -38,13 +39,16 @@ public sealed class CommandArgumentsTests
     [Fact]
     public void Priority_defaults_to_zero()
     {
-        Assert.True(CommandArguments.TryParse(["enqueue", "--repo", "a/b", "--task", "t.md", "--base", "main"], out var withoutPriority));
+        Assert.True(
+            CommandArguments.TryParse(["enqueue", "--repo", "a/b", "--task", "t.md", "--base", "main"], out var withoutPriority));
         Assert.Equal(0, Assert.IsType<EnqueueArguments>(withoutPriority).Priority);
 
-        Assert.True(CommandArguments.TryParse(["enqueue", "--repo", "a/b", "--task", "t.md", "--base", "main", "--priority", "-5"], out var negative));
+        Assert.True(CommandArguments.TryParse(
+            ["enqueue", "--repo", "a/b", "--task", "t.md", "--base", "main", "--priority", "-5"], out var negative));
         Assert.Equal(-5, Assert.IsType<EnqueueArguments>(negative).Priority);
 
-        Assert.True(CommandArguments.TryParse(["enqueue", "--priority", "12", "--repo", "a/b", "--task", "t.md", "--base", "main"], out var first));
+        Assert.True(CommandArguments.TryParse(
+            ["enqueue", "--priority", "12", "--repo", "a/b", "--task", "t.md", "--base", "main"], out var first));
         Assert.Equal(12, Assert.IsType<EnqueueArguments>(first).Priority);
     }
 

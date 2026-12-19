@@ -21,7 +21,8 @@ public sealed class LadderNotesTests
                 null,
                 [
                     new RungResult("Verification", RungStatus.Passed, "passed: ok", null, []),
-                    new RungResult("Size limit", RungStatus.Passed, "1 production files and 4 lines, 0 test files and 0 lines", null, []),
+                    new RungResult(
+                        "Size limit", RungStatus.Passed, "1 production files and 4 lines, 0 test files and 0 lines", null, []),
                 ]),
             Verdict(MergeRecommendation.MergeAsIs, []));
 

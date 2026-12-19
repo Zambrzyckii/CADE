@@ -32,6 +32,8 @@ public sealed class WorkerServiceCollectionExtensionsTests
         var loops = services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
             .Select(descriptor => descriptor.ImplementationType?.Name);
 
-        Assert.Equal(["QueueWorkerService", "ReaperService", "OutboxDispatcherService", "MergeObserverService", "IssuePollerService"], loops);
+        Assert.Equal(
+            ["QueueWorkerService", "ReaperService", "OutboxDispatcherService", "MergeObserverService", "IssuePollerService"],
+            loops);
     }
 }

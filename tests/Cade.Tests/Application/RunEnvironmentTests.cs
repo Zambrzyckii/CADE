@@ -18,7 +18,8 @@ public sealed partial class RunEnvironmentTests
     {
         var runtime = new ScriptedSandboxRuntime("success");
 
-        await using var environment = await new RunEnvironment(runtime, _logger).OpenAsync(Run, [], TestContext.Current.CancellationToken);
+        await using var environment = await new RunEnvironment(runtime, _logger).OpenAsync(
+            Run, [], TestContext.Current.CancellationToken);
 
         Assert.Equal(["create-network cade-run-" + Run.Value], runtime.Events);
         Assert.Equal(RunNetworkName.For(Run), environment.Network);
@@ -192,7 +193,11 @@ public sealed partial class RunEnvironmentTests
         new(
             name,
             ImageReference.Parse("postgres:17.11"),
-            new Dictionary<string, string> { ["POSTGRES_USER"] = "claushh", ["POSTGRES_PASSWORD"] = SidecarDefinition.PasswordPlaceholder },
+            new Dictionary<string, string>
+            {
+                ["POSTGRES_USER"] = "claushh",
+                ["POSTGRES_PASSWORD"] = SidecarDefinition.PasswordPlaceholder
+            },
             ["pg_isready", "-h", "127.0.0.1"],
             ["/var/lib/postgresql/data"],
             new ResourceLimits(536870912, 1),

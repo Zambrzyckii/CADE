@@ -32,7 +32,9 @@ public sealed class RunEvidenceCodecTests
         var root = json.RootElement;
         Assert.Equal("request_changes", root.GetProperty("decision").GetString());
         Assert.Equal("needs_owner", root.GetProperty("recommendation").GetString());
-        Assert.Equal(["Add the missing test for the empty list"], root.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString()));
+        Assert.Equal(
+            ["Add the missing test for the empty list"],
+            root.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString()));
         var findings = root.GetProperty("findings");
         Assert.Equal("src/A.cs", findings[0].GetProperty("path").GetString());
         Assert.Equal(JsonValueKind.Null, findings[1].GetProperty("path").ValueKind);
@@ -99,7 +101,8 @@ public sealed class RunEvidenceCodecTests
     public void Verdict_replaces_a_NUL_character_in_every_string()
     {
         var verdict = ReviewVerdict.Create(
-            ReviewApproval.RequestChanges, ["rea\0son"], MergeRecommendation.NeedsOwner, [new ReviewFinding("te\0xt", "src/\0A.cs")]);
+            ReviewApproval.RequestChanges, ["rea\0son"], MergeRecommendation.NeedsOwner,
+            [new ReviewFinding("te\0xt", "src/\0A.cs")]);
 
         var text = RunEvidenceCodec.Serialize(verdict);
 
@@ -228,7 +231,8 @@ public sealed class RunEvidenceCodecTests
     }
 
     [Theory]
-    [InlineData("""{"verifierRun":null,"passed":true,"rungs":[{"rung":"V","status":"maybe","summary":"s","details":null,"fired":[]}]}""")]
+    [InlineData(
+        """{"verifierRun":null,"passed":true,"rungs":[{"rung":"V","status":"maybe","summary":"s","details":null,"fired":[]}]}""")]
     [InlineData("not json")]
     public void Malformed_verification_is_refused(string json)
     {

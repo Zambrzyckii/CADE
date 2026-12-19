@@ -54,7 +54,8 @@ public sealed class Run
             Kind: Kind);
 
     public static Run Start(
-        RunKind kind, TaskSpec task, RepositoryId repository, BranchName baseBranch, DateTimeOffset startedAt, int sequence = 1) =>
+        RunKind kind, TaskSpec task, RepositoryId repository, BranchName baseBranch, DateTimeOffset startedAt,
+        int sequence = 1) =>
         new(
             id: RunId.For(task.Id, startedAt, RoleOf(kind), sequence), kind: kind, task: task, repository: repository,
             baseBranch: baseBranch, startedAt: startedAt);

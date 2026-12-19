@@ -23,7 +23,8 @@ public static class ReviewDiff
         Prepare(changes, leftOut, ReviewDiffRules.None, new Dictionary<string, PackageLockSummary>());
 
     public static ReviewDiffText Prepare(
-        ChangeSet changes, IReadOnlyList<PathGlob> leftOut, ReviewDiffRules rules, IReadOnlyDictionary<string, PackageLockSummary> locks)
+        ChangeSet changes, IReadOnlyList<PathGlob> leftOut, ReviewDiffRules rules,
+        IReadOnlyDictionary<string, PackageLockSummary> locks)
     {
         var byTreatment = changes.Files
             .OrderBy(file => file.Path, StringComparer.Ordinal)
@@ -50,7 +51,8 @@ public static class ReviewDiff
         return new ReviewDiffText(text, cut);
     }
 
-    public static IReadOnlyList<FileChange> PackageLocksOf(ChangeSet changes, IReadOnlyList<PathGlob> leftOut, ReviewDiffRules rules) =>
+    public static IReadOnlyList<FileChange> PackageLocksOf(
+        ChangeSet changes, IReadOnlyList<PathGlob> leftOut, ReviewDiffRules rules) =>
         [.. changes.Files
             .Where(file => TreatmentOf(file, leftOut, rules) == Treatment.LockSummary)
             .OrderBy(file => file.Path, StringComparer.Ordinal)];

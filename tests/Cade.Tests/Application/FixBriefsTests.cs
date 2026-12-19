@@ -21,10 +21,16 @@ public sealed class FixBriefsTests
         var report = new VerificationReport(
             null,
             [
-                new RungResult("Verification", RungStatus.Failed, "failed: ok (exit 1), lint (exit 2)", "### ok\nerror CS0103\n\n### lint\n", []),
+                new RungResult(
+                    "Verification",
+                    RungStatus.Failed,
+                    "failed: ok (exit 1), lint (exit 2)",
+                    "### ok\nerror CS0103\n\n### lint\n",
+                    []),
                 new RungResult("Integrity", RungStatus.Recorded, "rules fired: x", null, ["x"]),
                 new RungResult("Size limit", RungStatus.Failed, "over the limit: 7 files", "Make a smaller change.", []),
-                new RungResult("Specification gate", RungStatus.Failed, "a chore may not change x", "a chore may not change x", []),
+                new RungResult(
+                    "Specification gate", RungStatus.Failed, "a chore may not change x", "a chore may not change x", []),
                 new RungResult("Architecture", RungStatus.Passed, "passed: layers", null, []),
             ]);
 
@@ -41,12 +47,14 @@ public sealed class FixBriefsTests
     public void Brief_lists_every_reason_of_the_reviewer()
     {
         var verdict = ReviewVerdict.Create(
-            ReviewApproval.RequestChanges, ["Add the missing test for the empty list", "Rename Foo"], MergeRecommendation.NeedsOwner, []);
+            ReviewApproval.RequestChanges, ["Add the missing test for the empty list", "Rename Foo"],
+            MergeRecommendation.NeedsOwner, []);
 
         var brief = FixBriefs.For(verdict);
 
         Assert.Equal(
-            "## Review\n\nThe reviewer asked for these changes.\n\n- Add the missing test for the empty list\n- Rename Foo", brief);
+            "## Review\n\nThe reviewer asked for these changes.\n\n- Add the missing test for the empty list\n- Rename Foo",
+            brief);
     }
 
     [Fact]
@@ -85,7 +93,8 @@ public sealed class FixBriefsTests
         var lines = Enumerable.Range(0, 5000).Select(i => $"error line {i}");
         var report = new VerificationReport(
             null, [new RungResult("Verification", RungStatus.Failed, "failed: ok (exit 1)", string.Join('\n', lines), [])]);
-        var reasons = Enumerable.Range(0, ReviewVerdict.MaxItems).Select(i => new string((char)('a' + (i % 26)), ReviewVerdict.MaxTextLength));
+        var reasons = Enumerable.Range(0, ReviewVerdict.MaxItems)
+            .Select(i => new string((char)('a' + (i % 26)), ReviewVerdict.MaxTextLength));
         var verdict = ReviewVerdict.Create(ReviewApproval.RequestChanges, [.. reasons], MergeRecommendation.NeedsOwner, []);
 
         var briefs = new[] { FixBriefs.For(report), FixBriefs.For(verdict) };
@@ -112,7 +121,8 @@ public sealed class FixBriefsTests
             ]),
             []).Text;
         var handoff = new string('h', 32 * 1024) + "\n[handoff truncated at 32 KiB]";
-        var body = "# Update the readme file\n\n## Goal\n" + new string('g', 4096 - 70) + "\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
+        var body = "# Update the readme file\n\n## Goal\n" + new string('g', 4096 - 70)
+            + "\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
         var task = TaskSpec.Parse(TaskId.Parse("largest-task"), body, "largest");
         var harness = Path.Combine(RepositoryRoot.Path, "harness");
         var skill = File.ReadAllText(Path.Combine(harness, "projects", "claushh", "review-skill.md"));
@@ -121,11 +131,13 @@ public sealed class FixBriefsTests
         var fix = new PromptTemplate(File.ReadAllText(Path.Combine(harness, "prompts", "fix.md")));
         var brief = FixBriefs.For(new VerificationReport(
             null,
-            [new RungResult("Verification", RungStatus.Failed, "failed: ok (exit 1)", WholeFile("brief", FixBriefs.MaxBytes * 2), [])]));
+            [new RungResult(
+                "Verification", RungStatus.Failed, "failed: ok (exit 1)", WholeFile("brief", FixBriefs.MaxBytes * 2), [])]));
 
         var reviewPrompt = review.Render(new ReviewPrompt(task, skill, diff, handoff));
         var fixPrompt = fix.Render(new FixPrompt(
-            new TaskPrompt(RepositoryId.Parse("acme/widgets"), AgentBranch.Parse("agent/largest"), instructions, task), brief, handoff));
+            new TaskPrompt(RepositoryId.Parse("acme/widgets"), AgentBranch.Parse("agent/largest"), instructions, task), brief,
+            handoff));
 
         Assert.True(Encoding.UTF8.GetByteCount(reviewPrompt) < PromptTemplate.MaxPromptBytes);
         Assert.True(Encoding.UTF8.GetByteCount(fixPrompt) < PromptTemplate.MaxPromptBytes);

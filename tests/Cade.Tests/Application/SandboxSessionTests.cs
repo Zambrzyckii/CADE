@@ -58,7 +58,8 @@ public sealed class SandboxSessionTests
         var runtime = new ScriptedRuntime { HangAfterLines = true };
         var session = new SandboxSession(runtime, TimeProvider.System, NullLogger<SandboxSession>.Instance);
 
-        var exit = await session.RunAsync(SpecFor("r4"), Ignore, TimeSpan.FromMilliseconds(200), NoSecrets, CancellationToken.None);
+        var exit = await session.RunAsync(
+            SpecFor("r4"), Ignore, TimeSpan.FromMilliseconds(200), NoSecrets, CancellationToken.None);
 
         Assert.Equal(Termination.TimedOut, exit.Termination);
         Assert.Null(exit.ExitCode);

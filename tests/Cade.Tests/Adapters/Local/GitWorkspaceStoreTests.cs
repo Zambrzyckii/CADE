@@ -23,7 +23,8 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
     private static readonly DateTimeOffset When = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly RunId NextRun = RunId.For(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 11, TimeSpan.Zero));
+    private static readonly RunId NextRun = RunId.For(
+        TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 11, TimeSpan.Zero));
 
     private readonly TempRepo _source = TempRepo.Create();
     private readonly TempDir _data = new();
@@ -130,7 +131,8 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     {
         var ws = await CreateWorkspace();
 
-        var start = new ProcessStartInfo("/usr/bin/find", [Path.Combine(ws.Location.Value, ".git", "objects"), "-type", "f", "-links", "+1"])
+        var start = new ProcessStartInfo(
+            "/usr/bin/find", [Path.Combine(ws.Location.Value, ".git", "objects"), "-type", "f", "-links", "+1"])
         {
             RedirectStandardOutput = true
         };
@@ -453,7 +455,8 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         var first = CommitFile(ws, "a.txt", "one");
         CommitFile(ws, "b.txt", "two");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _store.CheckOutAsync(ws, first, NextRun, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _store.CheckOutAsync(ws, first, NextRun, CancellationToken.None));
 
         Assert.False(Directory.Exists(_layout.WorkspaceFor(NextRun)));
     }

@@ -48,7 +48,8 @@ public sealed class TempRepo : IDisposable
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content));
         var tree = TreeDefinition.From(parent.Tree);
         tree.Add(file, repo.ObjectDatabase.CreateBlob(stream), Mode.NonExecutableFile);
-        var commit = repo.ObjectDatabase.CreateCommit(Author, Author, message, repo.ObjectDatabase.CreateTree(tree), [parent], false);
+        var commit = repo.ObjectDatabase.CreateCommit(
+            Author, Author, message, repo.ObjectDatabase.CreateTree(tree), [parent], false);
         repo.Refs.Add("refs/heads/" + branch, commit.Id, allowOverwrite: true);
         return commit.Sha;
     }

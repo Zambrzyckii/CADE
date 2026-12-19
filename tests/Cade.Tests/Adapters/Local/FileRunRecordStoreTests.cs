@@ -17,7 +17,8 @@ public sealed class FileRunRecordStoreTests : IDisposable
     private readonly TempDir _runs = new();
     private readonly FileRunRecordStore _store;
 
-    public FileRunRecordStoreTests() => _store = new FileRunRecordStore(new RunDirectoryLayout(_runs.Path), TestStorage.Under(_runs.Path));
+    public FileRunRecordStoreTests() =>
+        _store = new FileRunRecordStore(new RunDirectoryLayout(_runs.Path), TestStorage.Under(_runs.Path));
 
     public void Dispose() => _runs.Dispose();
 
@@ -48,7 +49,8 @@ public sealed class FileRunRecordStoreTests : IDisposable
         Assert.Equal(0.12m, root.GetProperty("totalCostUsd").GetDecimal());
         Assert.Equal(5, root.GetProperty("toolCalls").GetInt32());
         Assert.Equal(0, root.GetProperty("exitCode").GetInt64());
-        Assert.Equal(new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero), root.GetProperty("startedAt").GetDateTimeOffset());
+        Assert.Equal(
+            new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero), root.GetProperty("startedAt").GetDateTimeOffset());
         Assert.Equal("00:01:35", root.GetProperty("duration").GetString());
         Assert.Equal("Committed", root.GetProperty("outcome").GetString());
         Assert.False(root.TryGetProperty("pullRequest", out _));

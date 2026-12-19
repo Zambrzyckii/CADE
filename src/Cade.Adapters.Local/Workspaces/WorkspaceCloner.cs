@@ -10,7 +10,8 @@ internal static class WorkspaceCloner
     private const string CloneScheme = "file://";
     private const string OriginName = "origin";
 
-    public static Workspace Clone(string mirrorPath, string workspacePath, BranchName baseBranch, AgentBranch branch, CancellationToken ct)
+    public static Workspace Clone(
+        string mirrorPath, string workspacePath, BranchName baseBranch, AgentBranch branch, CancellationToken ct)
     {
         var baseCommit = CloneVerified(
             sourcePath: mirrorPath,
@@ -22,7 +23,8 @@ internal static class WorkspaceCloner
     }
 
     public static Workspace CloneCommit(
-        string gitDirectoryPath, string workspacePath, AgentBranch from, AgentBranch branch, CommitId commit, CancellationToken ct)
+        string gitDirectoryPath, string workspacePath, AgentBranch from, AgentBranch branch, CommitId commit,
+        CancellationToken ct)
     {
         var baseCommit = CloneVerified(
             sourcePath: gitDirectoryPath,

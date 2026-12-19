@@ -69,7 +69,8 @@ public sealed class RunEnvironment(ISandboxRuntime runtime, ILogger<RunEnvironme
         catch (OperationCanceledException) when (ready.IsCancellationRequested && !ct.IsCancellationRequested)
         {
             throw new InvalidOperationException(
-                $"Sidecar {spec.Alias} was not ready within {ReadyTimeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s.");
+                $"Sidecar {spec.Alias} was not ready within "
+                + $"{ReadyTimeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s.");
         }
     }
 }

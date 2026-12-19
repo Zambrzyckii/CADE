@@ -14,7 +14,8 @@ namespace Cade.Tests.Application;
 [Trait("Category", "Postgres")]
 public sealed class StartupSweepTests : IAsyncLifetime
 {
-    private const string TaskFile = "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
+    private const string TaskFile =
+        "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
 
     private readonly TempDir _data = new();
     private readonly StorageLayout _layout;
@@ -39,7 +40,11 @@ public sealed class StartupSweepTests : IAsyncLifetime
     }
 
     private StartupSweep SweepWith(SpyRuntime runtime) =>
-        new(runtime, new GitWorkspaceStore(_layout), new PostgresOutboxStore(_database.DataSource), NullLogger<StartupSweep>.Instance);
+        new(
+            runtime,
+            new GitWorkspaceStore(_layout),
+            new PostgresOutboxStore(_database.DataSource),
+            NullLogger<StartupSweep>.Instance);
 
     private string Workspace(string name) => Path.Combine(_layout.Workspaces, name);
 
@@ -53,7 +58,8 @@ public sealed class StartupSweepTests : IAsyncLifetime
                 TaskSource.File, "sweep", TaskSpec.Parse(TaskId.Parse("sweep"), TaskFile, "sweep"),
                 RepositoryId.Parse("test/sample"), BranchName.Parse("main"), 0),
             Ct);
-        var claim = await queue.ClaimAsync("w1", TimeSpan.FromSeconds(60), Ct) ?? throw new InvalidOperationException("Nothing was claimed.");
+        var claim = await queue.ClaimAsync("w1", TimeSpan.FromSeconds(60), Ct)
+            ?? throw new InvalidOperationException("Nothing was claimed.");
         var push = new NewOutboxAction(
             OutboxActionType.PushBranch,
             new PushBranchPayload(

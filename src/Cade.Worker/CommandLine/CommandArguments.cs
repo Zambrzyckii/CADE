@@ -6,7 +6,8 @@ namespace Cade.Worker.CommandLine;
 internal abstract record CommandArguments
 {
     public const string Usage =
-        "usage: cade worker | cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>] | cade retry <task>";
+        "usage: cade worker | cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>] "
+        + "| cade retry <task>";
 
     private const string RepoOption = "--repo";
     private const string TaskOption = "--task";
@@ -35,7 +36,8 @@ internal abstract record CommandArguments
         var values = new Dictionary<string, string>();
         for (var i = 0; i < options.Length; i += 2)
         {
-            if (options[i] is not (RepoOption or TaskOption or BaseOption or PriorityOption) || !values.TryAdd(options[i], options[i + 1]))
+            if (options[i] is not (RepoOption or TaskOption or BaseOption or PriorityOption)
+                || !values.TryAdd(options[i], options[i + 1]))
             {
                 return null;
             }

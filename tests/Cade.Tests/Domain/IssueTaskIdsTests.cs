@@ -52,7 +52,9 @@ public sealed class IssueTaskIdsTests
     [Fact]
     public void Reserved_id_has_a_refusal_message()
     {
-        Assert.Equal("Task id 'claushh-issue-3' is reserved for issue tasks.", IssueTaskIds.ReservedMessage(TaskId.Parse("claushh-issue-3")));
+        Assert.Equal(
+            "Task id 'claushh-issue-3' is reserved for issue tasks.",
+            IssueTaskIds.ReservedMessage(TaskId.Parse("claushh-issue-3")));
     }
 
     [Fact]

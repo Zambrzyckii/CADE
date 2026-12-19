@@ -72,7 +72,10 @@ public sealed class PostgresSchemaMigratorTests : IAsyncLifetime
         await using var connection = await _database.DataSource.OpenConnectionAsync(TestContext.Current.CancellationToken);
         var tables = (await connection.QueryAsync<string>(
             "select table_name from information_schema.tables where table_schema = 'public' order by table_name")).ToList();
-        Assert.Equal(["decisions", "issues", "outbox_actions", "owner_commands", "runs", "schema_migrations", "task_dependencies", "tasks"], tables);
+        Assert.Equal(
+            ["decisions", "issues", "outbox_actions", "owner_commands",
+                "runs", "schema_migrations", "task_dependencies", "tasks"],
+            tables);
     }
 
     [Fact]
@@ -119,7 +122,8 @@ public sealed class PostgresSchemaMigratorTests : IAsyncLifetime
         var id = await connection.ExecuteScalarAsync<long>(InsertTask() + " returning id");
 
         var error = await Assert.ThrowsAsync<PostgresException>(
-            () => connection.ExecuteAsync("insert into task_dependencies (task_id, depends_on_id) values (@id, @id)", new { id }));
+            () => connection.ExecuteAsync(
+                "insert into task_dependencies (task_id, depends_on_id) values (@id, @id)", new { id }));
 
         Assert.Equal("23514", error.SqlState);
     }

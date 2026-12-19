@@ -9,7 +9,8 @@ using Cade.Domain.Tasks;
 namespace Cade.Application.Tasks.Stages;
 
 public sealed class VerifyingStage(
-    IHarness harness, IWorkspaceGit git, VerifierRunner verifiers, VerificationLadder ladder, IRunEvidenceStore results, ISecretStore secrets) : ITaskStage
+    IHarness harness, IWorkspaceGit git, VerifierRunner verifiers, VerificationLadder ladder, IRunEvidenceStore results,
+    ISecretStore secrets) : ITaskStage
 {
     public TaskState State => TaskState.Verifying;
 
@@ -31,7 +32,8 @@ public sealed class VerifyingStage(
             {
                 return new StageResult.Transition(
                     TaskState.NeedsHuman,
-                    $"the branch no longer holds the last pushed commit {continued.LastPushed.Value}, the run ended at {commit.Value}");
+                    $"the branch no longer holds the last pushed commit {continued.LastPushed.Value}, "
+                    + $"the run ended at {commit.Value}");
             }
 
             agentChanges = git.Compare(workspace, attempt.StartCommit, commit);

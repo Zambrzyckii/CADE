@@ -62,7 +62,8 @@ internal sealed class SecretsFileStore(string path, IEnumerable<RequiredSecret> 
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new InvalidInputException($"Secrets file '{path}' cannot be read: {exception.Message.TrimEnd('.')}.", exception);
+            throw new InvalidInputException(
+                $"Secrets file '{path}' cannot be read: {exception.Message.TrimEnd('.')}.", exception);
         }
     }
 

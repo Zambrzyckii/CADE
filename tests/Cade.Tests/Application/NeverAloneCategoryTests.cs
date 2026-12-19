@@ -19,7 +19,8 @@ public sealed class NeverAloneCategoryTests
     public void Only_path_categories_are_configurable()
     {
         Assert.Equal(
-            NeverAloneCategory.All.Where(name => name is not (NeverAloneCategory.WeakenedTests or NeverAloneCategory.Specification)),
+            NeverAloneCategory.All.Where(
+                name => name is not (NeverAloneCategory.WeakenedTests or NeverAloneCategory.Specification)),
             NeverAloneCategory.Configurable);
         Assert.Equal(6, NeverAloneCategory.Configurable.Count);
     }

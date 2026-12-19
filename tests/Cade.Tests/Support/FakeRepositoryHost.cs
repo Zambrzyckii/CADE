@@ -59,7 +59,8 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
 
     // Makes the named member of this class throw InvalidOperationException for the repository. IdentityAsync has no
     // repository, so it takes null.
-    public void Fail(string member, RepositoryId? repository, string message) => _memberFailures[(member, repository?.ToString())] = message;
+    public void Fail(string member, RepositoryId? repository, string message) =>
+        _memberFailures[(member, repository?.ToString())] = message;
 
     public int Calls(string member) => _calls.GetValueOrDefault(member);
 
@@ -146,7 +147,8 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
             () => (IReadOnlyList<IssueSnapshot>)_issues.Values
                 .Where(issue => issue.State == IssueState.Open)
                 .Where(issue => LabelsOf(issue.Number).Contains(label))
-                .Where(issue => IgnoreCreatorFilter || string.Equals(issue.Author.Login, creator.Login, StringComparison.OrdinalIgnoreCase))
+                .Where(issue =>
+                    IgnoreCreatorFilter || string.Equals(issue.Author.Login, creator.Login, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(issue => issue.Number)
                 .Select(WithLabels)
                 .ToList());
@@ -184,7 +186,8 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
             nameof(FindCommentAsync),
             repository,
             () => CommentsOf(number.Value)
-                .FirstOrDefault(comment => comment.Author.Id == TokenUser.Id && comment.Body.Contains(marker, StringComparison.Ordinal))
+                .FirstOrDefault(
+                    comment => comment.Author.Id == TokenUser.Id && comment.Body.Contains(marker, StringComparison.Ordinal))
                 ?.Id);
 
     public Task<long> CreateCommentAsync(

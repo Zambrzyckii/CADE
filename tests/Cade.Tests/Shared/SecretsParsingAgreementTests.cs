@@ -81,7 +81,8 @@ public sealed class SecretsParsingAgreementTests : IDisposable
             var actual = script.Reads.TryGetValue((index, key), out var read) ? read : (Code: -1, Value: "<no output>");
             if (actual != expected)
             {
-                mismatches.Add(Describe(index, content, $"read_secret {key}", actual.Code, actual.Value, expected.Code, expected.Value));
+                mismatches.Add(
+                    Describe(index, content, $"read_secret {key}", actual.Code, actual.Value, expected.Code, expected.Value));
             }
         }
 
@@ -128,7 +129,8 @@ public sealed class SecretsParsingAgreementTests : IDisposable
         }
     }
 
-    private static string Describe(int index, string content, string what, int scriptCode, string scriptValue, int workerCode, string workerValue) =>
+    private static string Describe(
+        int index, string content, string what, int scriptCode, string scriptValue, int workerCode, string workerValue) =>
         $"seed {Seed}, file {index}, {what}\n"
         + $"  content: {Visible(content)}\n"
         + $"  script: exit {scriptCode}, value '{Visible(scriptValue)}'\n"

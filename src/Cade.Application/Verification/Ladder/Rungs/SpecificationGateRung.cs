@@ -150,7 +150,8 @@ public sealed class SpecificationGateRung : ILadderRung
     }
 
     private RungResult Fix(
-        SpecificationRules rules, IReadOnlyList<FileChange> files, IReadOnlyList<PendingScenario> atBase, IReadOnlyList<PendingScenario> head)
+        SpecificationRules rules, IReadOnlyList<FileChange> files, IReadOnlyList<PendingScenario> atBase,
+        IReadOnlyList<PendingScenario> head)
     {
         var driver = ChangedPaths(files).Where(path => IsDriver(rules, path)).ToArray();
         if (driver.Length > 0)
@@ -181,7 +182,9 @@ public sealed class SpecificationGateRung : ILadderRung
 
     private RungResult Chore(SpecificationRules rules, IReadOnlyList<FileChange> files)
     {
-        var touched = ChangedPaths(files).Where(path => IsScenario(rules, path) || IsDriver(rules, path) || path == rules.PendingFile).ToArray();
+        var touched = ChangedPaths(files)
+            .Where(path => IsScenario(rules, path) || IsDriver(rules, path) || path == rules.PendingFile)
+            .ToArray();
         return touched.Length > 0
             ? RungResult.Failed(
                 rung: Name,
@@ -200,5 +203,6 @@ public sealed class SpecificationGateRung : ILadderRung
     private static IEnumerable<string> ChangedPaths(IEnumerable<FileChange> files) =>
         files.SelectMany(file => file.Rename is null ? [file.Path] : new[] { file.Path, file.Rename.OldPath }).Distinct();
 
-    private static string Lines(IReadOnlyList<PendingScenario> lines) => ItemList.Format([.. lines.Select(line => line.ToString())]);
+    private static string Lines(IReadOnlyList<PendingScenario> lines) =>
+        ItemList.Format([.. lines.Select(line => line.ToString())]);
 }

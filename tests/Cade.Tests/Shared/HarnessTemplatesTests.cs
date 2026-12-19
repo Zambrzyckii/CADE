@@ -13,7 +13,8 @@ public sealed class HarnessTemplatesTests
     private static readonly RepositoryId Claushh = RepositoryId.Parse("Zambrzyckii/Claushh");
 
     private static readonly TaskSpec Task = TaskSpec.Parse(
-        TaskId.Parse("update-readme-file"), "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "test");
+        TaskId.Parse("update-readme-file"),
+        "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "test");
 
     private static GitHarness Harness => new(new HarnessLayout(HarnessRoot, new ProjectRouter(HarnessRoot)));
 

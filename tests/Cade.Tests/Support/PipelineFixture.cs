@@ -87,7 +87,8 @@ internal sealed class PipelineFixture : IAsyncDisposable
     }
 
     public async Task<Claim> ClaimAsync() =>
-        await Queue.ClaimAsync(Owner, TimeSpan.FromSeconds(60), Ct) ?? throw new InvalidOperationException("Nothing was claimed.");
+        await Queue.ClaimAsync(Owner, TimeSpan.FromSeconds(60), Ct)
+            ?? throw new InvalidOperationException("Nothing was claimed.");
 
     public async Task<Claim> EnqueueAndClaimAsync(string slug, string repository = "test/sample")
     {
@@ -116,7 +117,8 @@ internal sealed class PipelineFixture : IAsyncDisposable
     public async Task<IReadOnlyList<StoredAction>> ActionsAsync()
     {
         await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
-        var rows = await connection.QueryAsync<ActionRow>("select seq, type, payload::text as payload from outbox_actions order by seq");
+        var rows = await connection.QueryAsync<ActionRow>(
+            "select seq, type, payload::text as payload from outbox_actions order by seq");
         return [.. rows.Select(row =>
         {
             var type = OutboxActionTypeNames.Parse(row.Type);

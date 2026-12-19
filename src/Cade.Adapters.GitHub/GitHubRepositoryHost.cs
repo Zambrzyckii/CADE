@@ -155,7 +155,8 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
             ct);
         var ownId = await TokenUserIdAsync(secrets, ct);
         return comments
-            .FirstOrDefault(comment => comment.User?.Id == ownId && comment.Body?.Contains(marker, StringComparison.Ordinal) == true)
+            .FirstOrDefault(comment =>
+                comment.User?.Id == ownId && comment.Body?.Contains(marker, StringComparison.Ordinal) == true)
             ?.Id;
     }
 

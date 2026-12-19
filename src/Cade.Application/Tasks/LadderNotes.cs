@@ -12,7 +12,9 @@ public static class LadderNotes
         notes.AddRange((attempt.Verification?.Rungs ?? []).Select(rung => new StageNote(rung.Rung, rung.Summary)));
         if (attempt.Verdict is { Approval: ReviewApproval.Approve } verdict)
         {
-            var text = verdict.Recommendation == MergeRecommendation.MergeAsIs ? "approved, merge as is" : "approved, needs the owner";
+            var text = verdict.Recommendation == MergeRecommendation.MergeAsIs
+                ? "approved, merge as is"
+                : "approved, needs the owner";
             notes.Add(StageNote.Trusted(
                 "Review",
                 verdict.Findings.Count > 0

@@ -27,10 +27,12 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
     public Task RenewAsync(Lease lease, TimeSpan duration, CancellationToken ct) => Task.CompletedTask;
 
     public Task TransitionAsync(
-        Lease lease, TaskState from, TaskState to, string? reason, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
+        Lease lease, TaskState from, TaskState to, string? reason, IReadOnlyList<NewOutboxAction> actions,
+        CancellationToken ct) =>
         Task.CompletedTask;
 
-    public Task DeliverAsync(Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
+    public Task DeliverAsync(
+        Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
         Task.CompletedTask;
 
     public Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct) => throw new NotSupportedException();

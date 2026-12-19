@@ -12,7 +12,8 @@ public sealed class IntegrityRungTests
     private static readonly VerificationRules Project = SampleRun.Verification() with
     {
         Integrity = new IntegrityRules(
-            ["[Fact", "[Theory"], ["Skip =", "[Ignore]"], ["Assert."], [PathGlob.Parse("jest.config.js"), PathGlob.Parse("web/.npmrc"), PathGlob.Parse("old-config/**")])
+            ["[Fact", "[Theory"], ["Skip =", "[Ignore]"], ["Assert."],
+            [PathGlob.Parse("jest.config.js"), PathGlob.Parse("web/.npmrc"), PathGlob.Parse("old-config/**")])
     };
 
     private readonly IntegrityRung _rung = new();
@@ -70,7 +71,8 @@ public sealed class IntegrityRungTests
     [Fact]
     public void Fewer_assertions_fire()
     {
-        var result = Evaluate(Change("tests/ATests.cs", removed: ["Assert.Equal(1, x);", "Assert.True(y);"], added: ["Assert.True(y);"]));
+        var result = Evaluate(
+            Change("tests/ATests.cs", removed: ["Assert.Equal(1, x);", "Assert.True(y);"], added: ["Assert.True(y);"]));
 
         Assert.Equal(["fewer-assertions (2 removed, 1 added)"], result.Fired);
     }
@@ -112,7 +114,10 @@ public sealed class IntegrityRungTests
     {
         var result = Evaluate(
             Change("tests/Gone.cs", ChangeKind.Deleted),
-            Change("tests/ATests.cs", removed: ["[Fact]", "[Fact]", "Assert.True(x);", "Assert.True(y);"], added: ["[Fact(Skip = \"x\")]"]),
+            Change(
+                "tests/ATests.cs",
+                removed: ["[Fact]", "[Fact]", "Assert.True(x);", "Assert.True(y);"],
+                added: ["[Fact(Skip = \"x\")]"]),
             Change("jest.config.js", added: ["x"]));
 
         Assert.Equal(RungStatus.Recorded, result.Status);

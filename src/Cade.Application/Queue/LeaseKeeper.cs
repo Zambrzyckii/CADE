@@ -10,7 +10,8 @@ public sealed class LeaseKeeper : IAsyncDisposable
     private readonly Task _loop;
     private volatile bool _lost;
 
-    private LeaseKeeper(ITaskQueue queue, Lease lease, TimeSpan duration, TimeSpan every, ILogger logger, CancellationToken stopping)
+    private LeaseKeeper(
+        ITaskQueue queue, Lease lease, TimeSpan duration, TimeSpan every, ILogger logger, CancellationToken stopping)
     {
         _cancellation = CancellationTokenSource.CreateLinkedTokenSource(stopping);
         Token = _cancellation.Token;

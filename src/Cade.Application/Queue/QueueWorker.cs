@@ -6,7 +6,8 @@ using Microsoft.Extensions.Options;
 
 namespace Cade.Application.Queue;
 
-public sealed class QueueWorker(ITaskQueue queue, TaskPipeline pipeline, IOptions<QueueOptions> options, ILogger<QueueWorker> logger)
+public sealed class QueueWorker(
+    ITaskQueue queue, TaskPipeline pipeline, IOptions<QueueOptions> options, ILogger<QueueWorker> logger)
 {
     // Claims and runs one task after another until stopping is cancelled. An attempt that throws is logged and the slot
     // goes on, so one bad task cannot stop the worker.

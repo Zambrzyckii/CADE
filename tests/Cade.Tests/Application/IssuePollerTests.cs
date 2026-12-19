@@ -353,7 +353,8 @@ public sealed class IssuePollerTests : IAsyncLifetime
     }
 
     private const string Since = "2026-12-14 10:00:00+00";
-    private static readonly long SinceEpoch = DateTimeOffset.Parse(Since, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeSeconds();
+    private static readonly long SinceEpoch =
+        DateTimeOffset.Parse(Since, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeSeconds();
 
     private Task SetTaskAsync(string status, int attempt = 1, string stateSince = Since, string? reason = null) =>
         _fixture.Execute(
@@ -513,7 +514,8 @@ public sealed class IssuePollerTests : IAsyncLifetime
 
         await poller.PollOnceAsync(Ct);
 
-        Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from outbox_actions where idempotency_key like '%/add_labels/restore-%'"));
+        Assert.Equal(1, await _fixture.Scalar<int>(
+            "select count(*) from outbox_actions where idempotency_key like '%/add_labels/restore-%'"));
     }
 
     [Fact]
@@ -668,7 +670,8 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.DoesNotContain("Runs of this attempt", comment.Body);
     }
 
-    private static readonly DateTimeOffset WaitingSince = DateTimeOffset.Parse(Since, System.Globalization.CultureInfo.InvariantCulture);
+    private static readonly DateTimeOffset WaitingSince = DateTimeOffset.Parse(
+        Since, System.Globalization.CultureInfo.InvariantCulture);
     private static readonly HostUser OwnerUser = new(1, "owner");
 
     private static IssueCommentSnapshot Comment(long id, string body, double minutesAfter = 5, HostUser? author = null) =>
@@ -703,7 +706,8 @@ public sealed class IssuePollerTests : IAsyncLifetime
         var all = await _fixture.ActionsAsync();
         var keys = await _fixture.Strings("select idempotency_key from outbox_actions order by seq");
         return [.. all.Zip(keys, (action, key) => new StoredActionView(key, action.Type, action.Payload))
-            .Where(action => action.Key.Contains("/command-", StringComparison.Ordinal) || action.Key.Contains("/ignored-", StringComparison.Ordinal))];
+            .Where(action => action.Key.Contains("/command-", StringComparison.Ordinal)
+                || action.Key.Contains("/ignored-", StringComparison.Ordinal))];
     }
 
     private sealed record StoredActionView(string Key, OutboxActionType Type, object Payload);
@@ -723,16 +727,19 @@ public sealed class IssuePollerTests : IAsyncLifetime
             "\n## Question from the agent\n> Which API?\n\n## Answer from the owner (comment 11)\n> Use the new API.\n",
             await _fixture.Scalar<string>("select spec from tasks"),
             StringComparison.Ordinal);
-        Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from owner_commands where command = 'answer' and comment_id = 11"));
+        Assert.Equal(
+            1, await _fixture.Scalar<int>("select count(*) from owner_commands where command = 'answer' and comment_id = 11"));
         var id = await TaskIdAsync();
         var actions = await CommandActionsAsync();
         Assert.Equal(
             [$"task/{id}/attempt/1/post_comment/command-11", $"task/{id}/attempt/1/remove_labels/command-11"],
             actions.Select(action => action.Key).Order());
-        var removal = Assert.IsType<RemoveLabelsPayload>(actions.Single(action => action.Type == OutboxActionType.RemoveLabels).Payload);
+        var removal = Assert.IsType<RemoveLabelsPayload>(
+            actions.Single(action => action.Type == OutboxActionType.RemoveLabels).Payload);
         Assert.Equal(IssueTarget.Issue(5), removal.Target);
         Assert.Equal([WritableLabel.AwaitingOwner], removal.Labels);
-        var reply = Assert.IsType<PostCommentPayload>(actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
+        var reply = Assert.IsType<PostCommentPayload>(
+            actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
         Assert.Equal(IssueTarget.Issue(5), reply.Target);
         Assert.Equal(CommandReplies.AnswerTaken, reply.Body);
     }
@@ -830,10 +837,14 @@ public sealed class IssuePollerTests : IAsyncLifetime
             StringComparison.Ordinal);
         Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from owner_commands where command = 'retry'"));
         var actions = await CommandActionsAsync();
-        var reply = Assert.IsType<PostCommentPayload>(actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
+        var reply = Assert.IsType<PostCommentPayload>(
+            actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
         Assert.Equal(CommandReplies.RetryTaken, reply.Body);
         Assert.Equal(IssueTarget.Issue(5), reply.Target);
-        Assert.Contains(actions, action => action.Type == OutboxActionType.RemoveLabels && action.Key.EndsWith("/command-12", StringComparison.Ordinal));
+        Assert.Contains(
+            actions,
+            action => action.Type == OutboxActionType.RemoveLabels
+                && action.Key.EndsWith("/command-12", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -882,10 +893,12 @@ public sealed class IssuePollerTests : IAsyncLifetime
             StringComparison.Ordinal);
         Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from owner_commands where command = 'fix'"));
         var actions = await CommandActionsAsync();
-        var removal = Assert.IsType<RemoveLabelsPayload>(actions.Single(action => action.Type == OutboxActionType.RemoveLabels).Payload);
+        var removal = Assert.IsType<RemoveLabelsPayload>(
+            actions.Single(action => action.Type == OutboxActionType.RemoveLabels).Payload);
         Assert.Equal(IssueTarget.Issue(7), removal.Target);
         Assert.Equal([WritableLabel.AwaitingOwner], removal.Labels);
-        var reply = Assert.IsType<PostCommentPayload>(actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
+        var reply = Assert.IsType<PostCommentPayload>(
+            actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
         Assert.Equal(IssueTarget.Issue(7), reply.Target);
         Assert.Equal(CommandReplies.FixTaken, reply.Body);
         Assert.Equal(1, _fixture.Scenario.Host.Calls("ListCommentsAsync"));
@@ -976,7 +989,10 @@ public sealed class IssuePollerTests : IAsyncLifetime
         await PollerFor(Sample).PollOnceAsync(Ct);
 
         var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
-        Assert.StartsWith("CADE ignored this comment, `/![x](https://example.invalid/p.png)` is not a command", reply.Body, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "CADE ignored this comment, `/![x](https://example.invalid/p.png)` is not a command",
+            reply.Body,
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1235,7 +1251,14 @@ public sealed class IssuePollerTests : IAsyncLifetime
         HostUser? author = null,
         IReadOnlyList<string>? labels = null,
         bool isPullRequest = false) =>
-        new(number, title, body, IssueState.Open, author ?? new HostUser(1, "owner"), labels ?? [AgentLabels.Start], isPullRequest);
+        new(
+            number,
+            title,
+            body,
+            IssueState.Open,
+            author ?? new HostUser(1, "owner"),
+            labels ?? [AgentLabels.Start],
+            isPullRequest);
 
     private IssuePoller PollerFor(params string[] repositories)
     {

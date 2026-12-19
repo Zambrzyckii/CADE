@@ -9,7 +9,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Tasks.Stages;
 
-public sealed class FixingStage(RunService runs, IHandoffStore handoffs, IWorkspaceStore workspaces, ILogger<FixingStage> logger) : ITaskStage
+public sealed class FixingStage(
+    RunService runs, IHandoffStore handoffs, IWorkspaceStore workspaces, ILogger<FixingStage> logger) : ITaskStage
 {
     public TaskState State => TaskState.Fixing;
 

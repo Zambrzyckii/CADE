@@ -13,7 +13,8 @@ namespace Cade.Tests.Adapters.Postgres;
 [Trait("Category", "Postgres")]
 public sealed class StateSinceTests : IAsyncLifetime
 {
-    private const string TaskFile = "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
+    private const string TaskFile =
+        "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
     private const string BaseSha = "0123456789abcdef0123456789abcdef01234567";
     private const string HeadSha = "89abcdef0123456789abcdef0123456789abcdef";
 
@@ -60,7 +61,8 @@ public sealed class StateSinceTests : IAsyncLifetime
             : TaskFile + "\n## Depends on\n" + string.Join("\n", dependsOn.Select(d => $"- {d}")) + "\n";
         var enqueued = await _queue.EnqueueAsync(
             new NewTask(
-                TaskSource.File, slug, TaskSpec.Parse(TaskId.Parse(slug), markdown, slug), Repository, BranchName.Parse("main"), 0),
+                TaskSource.File, slug, TaskSpec.Parse(TaskId.Parse(slug), markdown, slug), Repository, BranchName.Parse("main"),
+                0),
             Ct);
         return enqueued.Key.Value;
     }

@@ -46,7 +46,8 @@ public static class PolicyGate
                 yield return new FiredRule(Category: category, Detail: "files deleted: " + Listed(deleted));
                 break;
             case NeverAloneCategory.WeakenedTests:
-                foreach (var entry in report.Rungs.Where(rung => rung.Rung == IntegrityRung.RungName).SelectMany(rung => rung.Fired))
+                foreach (var entry in report.Rungs.Where(rung => rung.Rung == IntegrityRung.RungName)
+                    .SelectMany(rung => rung.Fired))
                 {
                     yield return new FiredRule(Category: category, Detail: entry);
                 }
@@ -104,12 +105,14 @@ public static class PolicyGate
     }
 
     private static bool Holds(
-        RoutineCategory routine, TaskSpec task, IReadOnlyList<string> labels, IReadOnlyList<FileChange> files, IReadOnlyList<PathGlob> sizeIgnored) =>
+        RoutineCategory routine, TaskSpec task, IReadOnlyList<string> labels, IReadOnlyList<FileChange> files,
+        IReadOnlyList<PathGlob> sizeIgnored) =>
         (routine.OnlyPaths.Count == 0 || files.All(change => change.IsCoveredBy(routine.OnlyPaths)))
         && (routine.Kinds.Count == 0 || routine.Kinds.Contains(task.Kind))
         && (routine.Labels.Count == 0 || routine.Labels.Any(labels.Contains))
         && (routine.MaxLines is not { } maxLines || LinesOf(files, sizeIgnored) <= maxLines);
 
     private static int LinesOf(IReadOnlyList<FileChange> files, IReadOnlyList<PathGlob> sizeIgnored) =>
-        files.Where(change => !change.IsCoveredBy(sizeIgnored) && !change.IsBinary).Sum(change => change.AddedLines.Count + change.RemovedLines.Count);
+        files.Where(change => !change.IsCoveredBy(sizeIgnored) && !change.IsBinary)
+            .Sum(change => change.AddedLines.Count + change.RemovedLines.Count);
 }

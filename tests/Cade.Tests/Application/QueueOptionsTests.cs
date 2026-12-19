@@ -30,7 +30,10 @@ public sealed class QueueOptionsTests
         provider.GetRequiredService<IStartupValidator>().Validate();
 
         var options = provider.GetRequiredService<IOptions<QueueOptions>>().Value;
-        Assert.Equal((2, 60, 20, 30, 2, 60), (options.Concurrency, options.LeaseSeconds, options.RenewSeconds, options.ReaperPollSeconds, options.PollSeconds, options.MergePollSeconds));
+        Assert.Equal(
+            (2, 60, 20, 30, 2, 60),
+            (options.Concurrency, options.LeaseSeconds, options.RenewSeconds, options.ReaperPollSeconds, options.PollSeconds,
+                options.MergePollSeconds));
     }
 
     [Fact]

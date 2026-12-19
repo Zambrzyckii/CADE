@@ -49,7 +49,8 @@ public sealed class DockerContainerFactoryTests
 
         Assert.NotNull(parameters.HostConfig);
         Assert.Equal(
-            ["/data/ws:/workspace:rw", "/srv/harness:/harness:ro", "/data/runs/r1/handoff:/handoff:rw"], parameters.HostConfig.Binds);
+            ["/data/ws:/workspace:rw", "/srv/harness:/harness:ro", "/data/runs/r1/handoff:/handoff:rw"],
+            parameters.HostConfig.Binds);
     }
 
     [Fact]

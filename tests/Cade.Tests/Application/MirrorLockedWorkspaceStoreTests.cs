@@ -44,9 +44,11 @@ public sealed class MirrorLockedWorkspaceStoreTests
     public async Task Lock_is_released_when_create_throws()
     {
         var events = new List<string>();
-        var store = new MirrorLockedWorkspaceStore(new RecordingStore(events, failure: new IOException("fetch failed")), new RecordingLock(events));
+        var store = new MirrorLockedWorkspaceStore(
+            new RecordingStore(events, failure: new IOException("fetch failed")), new RecordingLock(events));
 
-        var error = await Assert.ThrowsAsync<IOException>(() => store.CreateAsync(Request(), TestContext.Current.CancellationToken));
+        var error = await Assert.ThrowsAsync<IOException>(
+            () => store.CreateAsync(Request(), TestContext.Current.CancellationToken));
 
         Assert.Equal("fetch failed", error.Message);
         Assert.Equal(["acquire test/sample", "create", "release"], events);

@@ -3,7 +3,8 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Prompts;
 
-public sealed record TaskPrompt(RepositoryId Repository, AgentBranch Branch, ProjectInstructions Instructions, TaskSpec Spec) : IPromptValues
+public sealed record TaskPrompt(
+    RepositoryId Repository, AgentBranch Branch, ProjectInstructions Instructions, TaskSpec Spec) : IPromptValues
 {
     public const string RepositoryPlaceholder = "repo";
     public const string BranchPlaceholder = "branch";

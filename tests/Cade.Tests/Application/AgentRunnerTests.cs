@@ -189,7 +189,8 @@ public sealed class AgentRunnerTests : IDisposable
             "Host=postgres;Username=postgres;Password=" + SidecarDefinition.PasswordPlaceholder);
 
     private async Task<AgentTelemetry> Run(
-        string scenario, TimeSpan? timeout = null, IReadOnlyList<SidecarDefinition>? sidecars = null, CancellationToken ct = default)
+        string scenario, TimeSpan? timeout = null, IReadOnlyList<SidecarDefinition>? sidecars = null,
+        CancellationToken ct = default)
     {
         DockerTestEnvironment.Require(TestImages.FakeClaude);
         using var docker = new DockerClientBuilder().Build();

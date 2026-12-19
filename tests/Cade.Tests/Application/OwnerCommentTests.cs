@@ -49,6 +49,8 @@ public sealed class OwnerCommentTests
         Assert.Equal(new PlainComment(atTheLimit), OwnerComment.Parse(atTheLimit));
         Assert.Equal(new InvalidComment("the comment is over 8 KiB"), OwnerComment.Parse(atTheLimit + "a"));
         Assert.Equal(new InvalidComment("the comment is over 8 KiB"), OwnerComment.Parse("/retry " + atTheLimit));
-        Assert.Equal(new InvalidComment("the comment is over 8 KiB"), OwnerComment.Parse(new string('é', OwnerComment.MaxTextBytes / 2 + 1)));
+        Assert.Equal(
+            new InvalidComment("the comment is over 8 KiB"),
+            OwnerComment.Parse(new string('é', OwnerComment.MaxTextBytes / 2 + 1)));
     }
 }

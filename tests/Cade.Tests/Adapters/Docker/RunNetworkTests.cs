@@ -61,7 +61,8 @@ public sealed class RunNetworkTests : IAsyncLifetime
         var first = await NewNetworkAsync();
         var second = await NewNetworkAsync();
         await using var listener = await NetworkProbe.StartAsync(
-            _docker, TestImages.Alpine, second.Network, ["nc", "-lk", "-p", "8080", "-e", "/bin/true"], TestContext.Current.CancellationToken);
+            _docker, TestImages.Alpine, second.Network, ["nc", "-lk", "-p", "8080", "-e", "/bin/true"],
+            TestContext.Current.CancellationToken);
         var address = await listener.AddressOnAsync(second.Network, TestContext.Current.CancellationToken);
         var target = $"telnet://{address}:8080";
 
@@ -73,7 +74,8 @@ public sealed class RunNetworkTests : IAsyncLifetime
             control = await Curl(second.Network, target, maxSeconds: 3);
         }
 
-        Assert.True(TimeConnect(control) > 0, $"The listener did not answer on its own network, time_connect was '{control.StdOut}'");
+        Assert.True(
+            TimeConnect(control) > 0, $"The listener did not answer on its own network, time_connect was '{control.StdOut}'");
         var blocked = await Curl(first.Network, target, maxSeconds: 3);
         Assert.Equal(0, TimeConnect(blocked));
         Assert.Contains(blocked.ExitCode.ToString(CultureInfo.InvariantCulture), BlockedExitCodes);
@@ -100,7 +102,8 @@ public sealed class RunNetworkTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<DockerNetworkNotFoundException>(
             () => _docker.Networks.InspectNetworkAsync(network.Value, TestContext.Current.CancellationToken));
-        var proxy = await _docker.Containers.InspectContainerAsync(DockerTestEnvironment.ProxyContainer, TestContext.Current.CancellationToken);
+        var proxy = await _docker.Containers.InspectContainerAsync(
+            DockerTestEnvironment.ProxyContainer, TestContext.Current.CancellationToken);
         Assert.NotNull(proxy.NetworkSettings);
         Assert.DoesNotContain(network.Value, proxy.NetworkSettings.Networks.Keys);
         await runtime.RemoveNetworkAsync(network, TestContext.Current.CancellationToken);
@@ -158,7 +161,8 @@ public sealed class RunNetworkTests : IAsyncLifetime
             _docker,
             TestImages.Curl,
             network,
-            ["curl", "-s", "-o", "/dev/null", "-w", "%{time_connect}", "--max-time", maxSeconds.ToString(CultureInfo.InvariantCulture), url],
+            ["curl", "-s", "-o", "/dev/null", "-w", "%{time_connect}", "--max-time",
+                maxSeconds.ToString(CultureInfo.InvariantCulture), url],
             TestContext.Current.CancellationToken);
 
     private static double TimeConnect(ProbeResult result) =>

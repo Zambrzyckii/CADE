@@ -14,7 +14,8 @@ namespace Cade.Tests.Adapters.Postgres;
 [Trait("Category", "Postgres")]
 public sealed class DeliveryDecisionTests : IAsyncLifetime
 {
-    private const string TaskFile = "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
+    private const string TaskFile =
+        "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
     private const string Worker = "w1";
     private const string ReviewedSha = "0123456789abcdef0123456789abcdef01234567";
     private const string ContinuedSha = "89abcdef0123456789abcdef0123456789abcdef";
@@ -36,7 +37,13 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
         _queue = new PostgresTaskQueue(_database.DataSource);
         _deliveries = new PostgresDeliveryLedger(_database.DataSource);
         _taskId = (await _queue.EnqueueAsync(
-            new NewTask(TaskSource.File, "sample", TaskSpec.Parse(TaskId.Parse("sample"), TaskFile, "sample"), Repository, BranchName.Parse("main"), 0),
+            new NewTask(
+                TaskSource.File,
+                "sample",
+                TaskSpec.Parse(TaskId.Parse("sample"), TaskFile, "sample"),
+                Repository,
+                BranchName.Parse("main"),
+                0),
             Ct)).Key.Value;
         await Execute(
             "update tasks set status = 'gated', attempt = 1, lease_owner = @Worker, lease_expires_at = now() + interval '1 minute' where id = @_taskId",
@@ -107,7 +114,8 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
             "merge,docs,merge_as_is," + ReviewRun.Value,
             await Scalar<string>("select action || ',' || category || ',' || proposal || ',' || proposal_run_id from decisions"));
         Assert.Null(await Scalar<string>("select decision from decisions"));
-        Assert.Equal("add_labels,post_comment", await Scalar<string>("select string_agg(type, ',' order by seq) from outbox_actions"));
+        Assert.Equal(
+            "add_labels,post_comment", await Scalar<string>("select string_agg(type, ',' order by seq) from outbox_actions"));
         Assert.Equal(
             $"task/{_taskId}/attempt/1/add_labels/gate,task/{_taskId}/attempt/1/post_comment/gate",
             await Scalar<string>("select string_agg(idempotency_key, ',' order by seq) from outbox_actions"));
@@ -124,8 +132,11 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
     [Fact]
     public async Task Proposal_time_is_the_verdict_time()
     {
-        await Execute("update runs set result = jsonb_build_object('recordedAt', now() - interval '1 hour') where id = @id", new { id = ReviewRun.Value });
-        var recorded = await Scalar<DateTime>("select (result->>'recordedAt')::timestamptz from runs where id = @id", new { id = ReviewRun.Value });
+        await Execute(
+            "update runs set result = jsonb_build_object('recordedAt', now() - interval '1 hour') where id = @id",
+            new { id = ReviewRun.Value });
+        var recorded = await Scalar<DateTime>(
+            "select (result->>'recordedAt')::timestamptz from runs where id = @id", new { id = ReviewRun.Value });
 
         await _queue.DeliverAsync(Lease(), Proposal(), [], Ct);
 
@@ -161,7 +172,9 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
         await _queue.DeliverAsync(Lease(), Proposal(), Actions(), Ct);
 
         Assert.Equal(1, await Count("decisions"));
-        Assert.Equal("code,needs_owner,old-run", await Scalar<string>("select category || ',' || proposal || ',' || proposal_run_id from decisions"));
+        Assert.Equal(
+            "code,needs_owner,old-run",
+            await Scalar<string>("select category || ',' || proposal || ',' || proposal_run_id from decisions"));
         Assert.Equal("delivering", await Scalar<string>("select status from tasks"));
         Assert.Equal(2, await Count("outbox_actions"));
     }
@@ -240,7 +253,8 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
     {
         await Execute("update runs set result = '{}'::jsonb where id = @id", new { id = ReviewRun.Value });
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _queue.DeliverAsync(Lease(), Proposal(), Actions(), Ct));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _queue.DeliverAsync(Lease(), Proposal(), Actions(), Ct));
 
         Assert.Equal($"Review run {ReviewRun.Value} has no recorded verdict.", error.Message);
         Assert.Equal("gated", await Scalar<string>("select status from tasks"));

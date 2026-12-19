@@ -4,7 +4,8 @@ namespace Cade.Application.Intake;
 
 public static class WorkflowHoldComment
 {
-    private const string Opening = "CADE held this change back, because it changes GitHub Actions workflows, which CADE never pushes.";
+    private const string Opening =
+        "CADE held this change back, because it changes GitHub Actions workflows, which CADE never pushes.";
     private const string Summary = "Patch of the workflow files";
     private const string Closing = "Close this issue to drop the task. To make the change, commit it yourself.";
 

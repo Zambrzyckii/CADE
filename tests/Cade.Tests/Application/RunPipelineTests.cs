@@ -91,7 +91,8 @@ public sealed class RunPipelineTests
     public async Task Missing_step_list_throws()
     {
         var calls = new List<string>();
-        var pipeline = PipelineOf(RunKind.Implement, new RecordingStep("implement", calls, StepResult.Finish(RunOutcome.Committed)));
+        var pipeline = PipelineOf(
+            RunKind.Implement, new RecordingStep("implement", calls, StepResult.Finish(RunOutcome.Committed)));
         var context = new RunContext(
             NewRun(RunKind.Fix), SampleRun.Prepared(), SampleRun.Request(RunKind.Fix), SampleRun.Profile());
 

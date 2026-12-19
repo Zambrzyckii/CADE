@@ -39,7 +39,8 @@ public sealed class RunTests
     public void Run_keeps_its_kind_in_the_identity()
     {
         var run = Run.Start(
-            RunKind.Review, SampleRun.Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), DateTimeOffset.UnixEpoch);
+            RunKind.Review, SampleRun.Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"),
+            DateTimeOffset.UnixEpoch);
 
         Assert.Equal(RunKind.Review, run.Identity.Kind);
     }

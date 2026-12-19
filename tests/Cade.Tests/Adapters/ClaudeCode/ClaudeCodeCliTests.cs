@@ -45,7 +45,8 @@ public sealed class ClaudeCodeCliTests
         const string line =
             """{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":30,"session_id":"s-1"}""";
 
-        Assert.Equal<AgentEvent>([new SessionFinished("s-1", "error_max_turns", true, 30, null, null, null)], Cli.ParseLine(line));
+        Assert.Equal<AgentEvent>(
+            [new SessionFinished("s-1", "error_max_turns", true, 30, null, null, null)], Cli.ParseLine(line));
     }
 
     [Theory]
@@ -56,7 +57,8 @@ public sealed class ClaudeCodeCliTests
     [InlineData("[1,2]")]
     [InlineData("{\"type\":\"result\",\"subtype\":\"success\"}")]
     [InlineData("{\"type\":\"\\ud800\"}")]
-    [InlineData("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"num_turns\":1,\"session_id\":\"s\",\"\\ud800\":1}")]
+    [InlineData(
+        "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"num_turns\":1,\"session_id\":\"s\",\"\\ud800\":1}")]
     [InlineData("{\"\\ud800\":1}")]
     [InlineData("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"\\ud800\":1}]}}")]
     [InlineData("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"\\ud800\"}]}}")]
