@@ -18,11 +18,6 @@ internal sealed class ProjectRouter(string harnessRoot)
         }
 
         var document = ProjectFiles.Deserialize<RouterDocument>(path, File.ReadAllText(path));
-        if (document.Projects.Any(entry => entry is null))
-        {
-            throw ProjectFiles.Invalid(path, "projects must not hold null");
-        }
-
         var repositories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var projects = new HashSet<string>(StringComparer.Ordinal);
         ProjectName? found = null;

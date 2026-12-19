@@ -69,7 +69,7 @@ harness/projects.json.` This replaces the missing `CLAUDE.md` error that an unli
 | A `project` is not lowercase words joined by `-` | `project '<p>' must be lowercase words joined by '-'` |
 | Two entries name the same repository, whatever the letter case | `repository '<r>' is listed twice` |
 | Two entries name the same project | `project '<p>' is listed twice` |
-| The `projects` list holds `null` | `projects must not hold null` |
+| The `projects` list holds `null` | `it is not valid JSON: The JSON value could not be converted to <list type>. Path: $.projects \| LineNumber: <line> \| BytePositionInLine: <byte>`, where `<list type>` is the .NET type of the list |
 
 The router also decides `CADE_PROJECT`. `VerificationRules.Project` is the project that the router gives, and it is the
 folder that `cade-check` reads. A new target project needs a line in this file, see [Setup](../operations/setup.md#enqueue-a-task).
@@ -127,7 +127,7 @@ patterns are `PathGlob` patterns. These are the rules, each reported as `Harness
 | A routine category sets none of `onlyPaths`, `kinds`, `labels` and `maxLines` | `routine category '<n>' needs at least one condition` |
 | `defaultCategory` is not lowercase words joined by `-`, or is one of the eight names | `defaultCategory '<d>' must be lowercase words joined by '-' and not a never-alone name` |
 | A pattern is not a valid `PathGlob` | The message of `PathGlob.Parse`, without its final period |
-| A list holds `null` | `<list> must not hold null` |
+| A list holds `null` | `it is not valid JSON: The JSON value could not be converted to <list type>. Path: <path> \| LineNumber: <line> \| BytePositionInLine: <byte>`, where `<list type>` is the .NET type of the list and `<path>` its JSON path, such as `$.neverAlone` or `$.routine[0].kinds` |
 
 The Claushh file has six never-alone rules, two routine categories and the default category `code`.
 

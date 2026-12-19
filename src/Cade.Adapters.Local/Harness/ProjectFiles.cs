@@ -1,5 +1,7 @@
+using System.Collections;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Cade.Application.Policy;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
@@ -27,12 +29,12 @@ internal static class ProjectFiles
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         RespectNullableAnnotations = true,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { RefuseNullListElements } },
     };
 
     public static VerificationRules ParseVerification(string project, string path, string json)
     {
         var document = Deserialize<VerificationDocument>(path, json);
-        RejectNullEntries(path, document);
         var names = new HashSet<string>(StringComparer.Ordinal);
         var verifiers = Checks(path, document.Verifiers, names);
         if (verifiers.Count == 0)
@@ -78,8 +80,6 @@ internal static class ProjectFiles
     public static ProjectPolicy ParsePolicy(string path, string json)
     {
         var document = Deserialize<PolicyDocument>(path, json);
-        RejectNulls(path, "neverAlone", document.NeverAlone);
-        RejectNulls(path, "routine", document.Routine);
         var neverAlone = NeverAloneRules(path, document.NeverAlone);
         var routine = RoutineCategories(path, document.Routine);
 
@@ -95,63 +95,12 @@ internal static class ProjectFiles
     public static IReadOnlyList<SidecarDefinition> ParseSidecars(string path, string json)
     {
         var document = Deserialize<SidecarsDocument>(path, json);
-        RejectNulls(path, "sidecars", document.Sidecars);
         var names = new HashSet<string>(StringComparer.Ordinal);
         var variables = new HashSet<string>(StringComparer.Ordinal);
         var sidecars = new List<SidecarDefinition>();
         foreach (var sidecar in document.Sidecars)
         {
-            var name = sidecar.Name;
-            if (!Slug.TryParse(name, out _))
-            {
-                throw Invalid(path, $"sidecar name '{name}' must be lowercase words joined by '-'");
-            }
-
-            if (!names.Add(name))
-            {
-                throw Invalid(path, $"sidecar name '{name}' is used twice");
-            }
-
-            RejectNulls(path, $"sidecar '{name}' ready", sidecar.Ready);
-            RejectNulls(path, $"sidecar '{name}' tmpfs", sidecar.Tmpfs);
-            RejectNulls(path, $"sidecar '{name}' environment", sidecar.Environment.Values);
-            var image = ImageWithTag(sidecar.Image) ?? throw Invalid(path, $"sidecar '{name}' image must name a tag");
-            if (sidecar.Ready.Count == 0)
-            {
-                throw Invalid(path, $"sidecar '{name}' needs a ready command");
-            }
-
-            if (sidecar.Tmpfs.Any(target => !target.StartsWith('/')))
-            {
-                throw Invalid(path, $"sidecar '{name}' tmpfs paths must be absolute");
-            }
-
-            if (sidecar.MemoryBytes < 1 || !(sidecar.Cpus > 0))
-            {
-                throw Invalid(path, $"sidecar '{name}' needs memoryBytes and cpus above 0");
-            }
-
-            var variable = sidecar.Connection.Variable;
-            if (!IsVariableName(variable))
-            {
-                throw Invalid(path,
-                    $"sidecar '{name}' variable must be upper-case letters, digits and '_' and must not start with CADE_, CLAUDE_ or ANTHROPIC_ or end with _PROXY and must not be BASH_DEFAULT_TIMEOUT_MS or BASH_MAX_TIMEOUT_MS");
-            }
-
-            if (!variables.Add(variable))
-            {
-                throw Invalid(path, $"variable '{variable}' is used twice");
-            }
-
-            sidecars.Add(new SidecarDefinition(
-                Name: name,
-                Image: image,
-                Environment: sidecar.Environment,
-                Ready: sidecar.Ready,
-                Tmpfs: sidecar.Tmpfs,
-                Limits: new ResourceLimits(sidecar.MemoryBytes, sidecar.Cpus),
-                ConnectionVariable: variable,
-                ConnectionValue: sidecar.Connection.Value));
+            sidecars.Add(Sidecar(path: path, document: sidecar, names: names, variables: variables));
         }
 
         return sidecars;
@@ -171,6 +120,25 @@ internal static class ProjectFiles
         }
     }
 
+    // A modifier and not a converter, because a converter for List<T> reads the elements itself and the serializer then
+    // loses the JSON path of every error inside an element.
+    private static void RefuseNullListElements(JsonTypeInfo typeInfo)
+    {
+        foreach (var property in typeInfo.Properties)
+        {
+            if (property.Set is { } set && IsList(property.PropertyType))
+            {
+                property.Set = (document, list) => set(document, NonNullElements(list));
+            }
+        }
+    }
+
+    private static bool IsList(Type type) => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>);
+
+    // A JsonException without a message makes the serializer write its own, which names the list type and its JSON path.
+    private static object? NonNullElements(object? list) =>
+        list is IList elements && elements.Contains(null) ? throw new JsonException() : list;
+
     private static List<NeverAloneRule> NeverAloneRules(string path, List<NeverAloneDocument> documents)
     {
         var categories = new HashSet<string>(StringComparer.Ordinal);
@@ -188,7 +156,6 @@ internal static class ProjectFiles
                 throw Invalid(path, $"category '{rule.Category}' is listed twice");
             }
 
-            RejectNulls(path, $"category '{rule.Category}' paths", rule.Paths);
             if (rule.Paths.Count == 0)
             {
                 throw Invalid(path, $"category '{rule.Category}' needs at least one path");
@@ -222,9 +189,6 @@ internal static class ProjectFiles
                 throw Invalid(path, $"routine category '{name}' is listed twice");
             }
 
-            RejectNulls(path, $"routine category '{name}' onlyPaths", category.OnlyPaths);
-            RejectNulls(path, $"routine category '{name}' kinds", category.Kinds);
-            RejectNulls(path, $"routine category '{name}' labels", category.Labels);
             var kinds = category.Kinds.Select(kind => RoutineKind(path, name, kind)).ToList();
             if (category.MaxLines < 1)
             {
@@ -252,24 +216,59 @@ internal static class ProjectFiles
             ? parsed
             : throw Invalid(path, $"routine category '{name}' kind '{kind}' must be one of spec, feature, fix, chore");
 
-    private static void RejectNullEntries(string path, VerificationDocument document)
+    private static SidecarDefinition Sidecar(
+        string path, SidecarDocument document, HashSet<string> names, HashSet<string> variables)
     {
-        RejectNulls(path, "verifiers", document.Verifiers);
-        RejectNulls(path, "architecture", document.Architecture);
-        RejectNulls(path, "testFiles", document.TestFiles);
-        RejectNulls(path, "ignored", document.SizeLimit.Ignored);
-        RejectNulls(path, "testCaseMarkers", document.Integrity.TestCaseMarkers);
-        RejectNulls(path, "skipMarkers", document.Integrity.SkipMarkers);
-        RejectNulls(path, "assertionMarkers", document.Integrity.AssertionMarkers);
-        RejectNulls(path, "configFiles", document.Integrity.ConfigFiles);
-        RejectNulls(path, "shownInFull", document.Review.ShownInFull);
-        RejectNulls(path, "notShown", document.Review.NotShown);
-        RejectNulls(path, "packageLocks", document.Review.PackageLocks);
-        if (document.Specification is not null)
+        var name = document.Name;
+        if (!Slug.TryParse(name, out _))
         {
-            RejectNulls(path, "scenarios", document.Specification.Scenarios);
-            RejectNulls(path, "driver", document.Specification.Driver);
+            throw Invalid(path, $"sidecar name '{name}' must be lowercase words joined by '-'");
         }
+
+        if (!names.Add(name))
+        {
+            throw Invalid(path, $"sidecar name '{name}' is used twice");
+        }
+
+        // RespectNullableAnnotations does not check dictionary values, and RefuseNullListElements refuses null list
+        // elements only.
+        RejectNulls(path, $"sidecar '{name}' environment", document.Environment.Values);
+        var image = ImageWithTag(document.Image) ?? throw Invalid(path, $"sidecar '{name}' image must name a tag");
+        if (document.Ready.Count == 0)
+        {
+            throw Invalid(path, $"sidecar '{name}' needs a ready command");
+        }
+
+        if (document.Tmpfs.Any(target => !target.StartsWith('/')))
+        {
+            throw Invalid(path, $"sidecar '{name}' tmpfs paths must be absolute");
+        }
+
+        if (document.MemoryBytes < 1 || !(document.Cpus > 0))
+        {
+            throw Invalid(path, $"sidecar '{name}' needs memoryBytes and cpus above 0");
+        }
+
+        var variable = document.Connection.Variable;
+        if (!IsVariableName(variable))
+        {
+            throw Invalid(path, $"sidecar '{name}' variable {VariableNameRule()}");
+        }
+
+        if (!variables.Add(variable))
+        {
+            throw Invalid(path, $"variable '{variable}' is used twice");
+        }
+
+        return new SidecarDefinition(
+            Name: name,
+            Image: image,
+            Environment: document.Environment,
+            Ready: document.Ready,
+            Tmpfs: document.Tmpfs,
+            Limits: new ResourceLimits(document.MemoryBytes, document.Cpus),
+            ConnectionVariable: variable,
+            ConnectionValue: document.Connection.Value);
     }
 
     private static void RejectNulls(string path, string list, IEnumerable<object?> entries)
@@ -368,6 +367,13 @@ internal static class ProjectFiles
         && !ReservedPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal))
         && !ReservedSuffixes.Any(suffix => name.EndsWith(suffix, StringComparison.Ordinal))
         && !ReservedNames.Contains(name);
+
+    private static string VariableNameRule() =>
+        $"must be upper-case letters, digits and '_' and must not start with {Alternatives(ReservedPrefixes)} "
+        + $"or end with {Alternatives(ReservedSuffixes)} and must not be {Alternatives(ReservedNames)}";
+
+    private static string Alternatives(string[] words) =>
+        words.Length > 1 ? $"{string.Join(", ", words[..^1])} or {words[^1]}" : string.Concat(words);
 
     internal static InvalidInputException Invalid(string path, string rule) => new($"Harness file '{path}' is invalid, {rule}.");
 }

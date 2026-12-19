@@ -69,23 +69,84 @@ public sealed class ProjectFilesTests : IDisposable
 
     public static TheoryData<string, string> NullEntries => new()
     {
-        { Verifiers("null"), "verifiers must not hold null" },
-        { WithVerifiersReplaced("\"testFiles\": [\"tests/**\"]", "\"testFiles\": [null]"), "testFiles must not hold null" },
-        { WithVerifiersReplaced("\"ignored\": [\"docs/**\"]", "\"ignored\": [null]"), "ignored must not hold null" },
-        { WithVerifiersReplaced("\"testCaseMarkers\": [\"[Fact\"]", "\"testCaseMarkers\": [null]"), "testCaseMarkers must not hold null" },
-        { WithVerifiersReplaced("\"configFiles\": [\"global.json\"]", "\"configFiles\": [null]"), "configFiles must not hold null" },
-        { WithVerifiersReplaced("\"scenarios\": [\"spec/**\"]", "\"scenarios\": [null]"), "scenarios must not hold null" },
-        { WithVerifiersReplaced("\"shownInFull\": [\"db/Migrations/**\"]", "\"shownInFull\": [null]"), "shownInFull must not hold null" },
-        { WithVerifiersReplaced("\"notShown\": [\"db/Migrations/*.Designer.cs\"]", "\"notShown\": [null]"), "notShown must not hold null" },
-        { WithVerifiersReplaced("\"packageLocks\": [\"web/package-lock.json\"]", "\"packageLocks\": [null]"), "packageLocks must not hold null" },
+        {
+            Verifiers("null"),
+            NullElement("Cade.Adapters.Local.Harness.CheckDocument", "$.verifiers", 1, 21)
+        },
+        {
+            WithVerifiersReplaced("\"testFiles\": [\"tests/**\"]", "\"testFiles\": [null]"),
+            NullElement("System.String", "$.testFiles", 3, 21)
+        },
+        {
+            WithVerifiersReplaced("\"ignored\": [\"docs/**\"]", "\"ignored\": [null]"),
+            NullElement("System.String", "$.sizeLimit.ignored", 4, 114)
+        },
+        {
+            WithVerifiersReplaced("\"testCaseMarkers\": [\"[Fact\"]", "\"testCaseMarkers\": [null]"),
+            NullElement("System.String", "$.integrity.testCaseMarkers", 6, 29)
+        },
+        {
+            WithVerifiersReplaced("\"configFiles\": [\"global.json\"]", "\"configFiles\": [null]"),
+            NullElement("System.String", "$.integrity.configFiles", 6, 115)
+        },
+        {
+            WithVerifiersReplaced("\"scenarios\": [\"spec/**\"]", "\"scenarios\": [null]"),
+            NullElement("System.String", "$.specification.scenarios", 8, 40)
+        },
+        {
+            WithVerifiersReplaced("\"shownInFull\": [\"db/Migrations/**\"]", "\"shownInFull\": [null]"),
+            NullElement("System.String", "$.review.shownInFull", 9, 35)
+        },
+        {
+            WithVerifiersReplaced("\"notShown\": [\"db/Migrations/*.Designer.cs\"]", "\"notShown\": [null]"),
+            NullElement("System.String", "$.review.notShown", 9, 69)
+        },
+        {
+            WithVerifiersReplaced("\"packageLocks\": [\"web/package-lock.json\"]", "\"packageLocks\": [null]"),
+            NullElement("System.String", "$.review.packageLocks", 9, 118)
+        },
     };
 
     public static TheoryData<string, string> NullSidecarEntries => new()
     {
-        { """{ "sidecars": [null] }""", "sidecars must not hold null" },
-        { Sidecars("""{ "ready": [null] }"""), "sidecar 'db' ready must not hold null" },
-        { Sidecars("""{ "tmpfs": [null] }"""), "sidecar 'db' tmpfs must not hold null" },
+        { """{ "sidecars": [null] }""", NullElement("Cade.Adapters.Local.Harness.SidecarDocument", "$.sidecars", 0, 20) },
+        { Sidecars("""{ "ready": [null] }"""), NullElement("System.String", "$.sidecars[0].ready", 0, 114) },
+        { Sidecars("""{ "tmpfs": [null] }"""), NullElement("System.String", "$.sidecars[0].tmpfs", 0, 137) },
         { Sidecars("""{ "environment": { "X": null } }"""), "sidecar 'db' environment must not hold null" },
+    };
+
+    public static TheoryData<string, string, string> NullElements => new()
+    {
+        {
+            Path.Combine("projects", "sample", "policy.json"),
+            """{ "neverAlone": [ { "category": "dependencies", "paths": [null] } ], "defaultCategory": "code" }""",
+            NullElement("System.String", "$.neverAlone[0].paths", 0, 63)
+        },
+        {
+            Path.Combine("projects", "sample", "verifiers.json"),
+            WithVerifiersReplaced("\"architecture\": [", "\"architecture\": [null, "),
+            NullElement("Cade.Adapters.Local.Harness.CheckDocument", "$.architecture", 2, 95)
+        },
+        {
+            Path.Combine("projects", "sample", "policy.json"),
+            """{ "neverAlone": [null], "defaultCategory": "code" }""",
+            NullElement("Cade.Adapters.Local.Harness.NeverAloneDocument", "$.neverAlone", 0, 22)
+        },
+        {
+            Path.Combine("projects", "sample", "policy.json"),
+            """{ "routine": [null], "defaultCategory": "code" }""",
+            NullElement("Cade.Adapters.Local.Harness.RoutineDocument", "$.routine", 0, 19)
+        },
+        {
+            Path.Combine("projects", "sample", "sidecars.json"),
+            Sidecars("{}").Replace("}]}", "},null]}", StringComparison.Ordinal),
+            NullElement("Cade.Adapters.Local.Harness.SidecarDocument", "$.sidecars", 0, 285)
+        },
+        {
+            ProjectRouter.FileName,
+            """{ "projects": [null] }""",
+            NullElement("Cade.Adapters.Local.Harness.RouterEntry", "$.projects", 0, 20)
+        },
     };
 
     public static TheoryData<string, string> InvalidSidecars => new()
@@ -135,6 +196,18 @@ public sealed class ProjectFilesTests : IDisposable
 
     private static string WithVerifiersReplaced(string old, string replacement) =>
         ValidVerifiers.Replace(old, replacement, StringComparison.Ordinal);
+
+    private static string NullElement(string elementType, string listPath, int line, int position) =>
+        $"it is not valid JSON: The JSON value could not be converted to System.Collections.Generic.List`1[{elementType}]. "
+        + $"Path: {listPath} | LineNumber: {line} | BytePositionInLine: {position}";
+
+    private object? Read(string file) => Path.GetFileName(file) switch
+    {
+        "verifiers.json" => Harness.ReadVerification(Sample),
+        "policy.json" => Harness.ReadPolicy(Sample),
+        "sidecars.json" => Harness.ReadSidecars(Sample),
+        _ => Harness.ProjectOf(Sample),
+    };
 
     private void Write(string name, string content)
     {
@@ -310,6 +383,19 @@ public sealed class ProjectFilesTests : IDisposable
 
         Assert.Equal(
             $"Harness file '{Path.Combine(HarnessPath, "projects", "sample", "sidecars.json")}' is invalid, {rule}.", error.Message);
+    }
+
+    [Theory]
+    [MemberData(nameof(NullElements))]
+    public void Null_element_is_refused_in_each_list_kind(string file, string json, string rule)
+    {
+        var path = Path.Combine(HarnessPath, file);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, json);
+
+        var error = Assert.Throws<InvalidInputException>(() => Read(file));
+
+        Assert.Equal($"Harness file '{path}' is invalid, {rule}.", error.Message);
     }
 
     [Fact]

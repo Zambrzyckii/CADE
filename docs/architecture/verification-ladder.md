@@ -94,7 +94,7 @@ segment or a `..` segment, or has `**` inside a longer segment. The message is `
 | `pendingFile` is empty, absolute, holds `\` or has a `..` segment | `specification pendingFile must be a relative path without '..'` |
 | `pendingFile` matches a `scenarios` or `driver` pattern | `specification pendingFile must not match a scenario or driver pattern` |
 | A pattern is invalid | The `PathGlob` message |
-| A list holds `null` | `<list> must not hold null`, where `<list>` is the key such as `verifiers`, `testFiles` or `skipMarkers` |
+| A list holds `null` | `it is not valid JSON: The JSON value could not be converted to <list type>. Path: <path> \| LineNumber: <line> \| BytePositionInLine: <byte>`, where `<list type>` is the .NET type of the list and `<path>` its JSON path, such as `$.verifiers`, `$.testFiles` or `$.integrity.skipMarkers` |
 
 The check name follows the rule of `Slug`, with the extra limit of 40 characters.
 
@@ -127,7 +127,8 @@ The text `{password}` is the constant `SidecarDefinition.PasswordPlaceholder`. T
 | `memoryBytes` or `cpus` is missing or not above 0 | `sidecar '<n>' needs memoryBytes and cpus above 0` |
 | The variable is not made of upper-case letters, digits and `_`, or is reserved | `sidecar '<n>' variable must be upper-case letters, digits and '_' and must not start with CADE_, CLAUDE_ or ANTHROPIC_ or end with _PROXY and must not be BASH_DEFAULT_TIMEOUT_MS or BASH_MAX_TIMEOUT_MS` |
 | Two sidecars use one variable | `variable '<v>' is used twice` |
-| `sidecars`, or `ready`, `tmpfs` or `environment` of a sidecar, holds `null` | `sidecars must not hold null` or `sidecar '<n>' <key> must not hold null` |
+| `sidecars`, or `ready` or `tmpfs` of a sidecar, holds `null` | `it is not valid JSON: The JSON value could not be converted to <list type>. Path: <path> \| LineNumber: <line> \| BytePositionInLine: <byte>`, where `<path>` is `$.sidecars` or the path of the list in its sidecar, such as `$.sidecars[0].ready` |
+| `environment` of a sidecar holds a `null` value | `sidecar '<n>' environment must not hold null` |
 
 The reserved names are kept in three lists in `ProjectFiles`, the prefixes, the suffixes and the exact names. They keep
 a sidecar variable from taking a name that CADE, Claude Code or the proxy settings use. The exact names are
