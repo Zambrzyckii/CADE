@@ -83,6 +83,9 @@ public sealed record PathGlob
             && MatchSegments(pattern, patternIndex + 1, path, pathIndex + 1);
     }
 
+    // Only the last star is retried on a mismatch. A later star can take any text an earlier one could have taken, so
+    // retrying an earlier star finds no match the later one misses, and the work stays within pattern length times text
+    // length instead of growing exponentially.
     private static bool MatchSegment(string pattern, string text)
     {
         var patternIndex = 0;

@@ -242,85 +242,6 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             : new TransitionResult.Missing();
     }
 
-    private static TaskKind StoredKind(string key, string kind) =>
-        TaskKindNames.TryParse(kind, out var parsed)
-            ? parsed
-            : throw TaskSql.Unknown(table: TaskSql.TasksTable, key: key, column: "kind", value: kind);
-
-    private static async Task MoveAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, Lease lease, TaskState from, TaskState to, string? reason,
-        CancellationToken ct)
-    {
-        var updated = await connection.ExecuteAsync(
-            """
-            update tasks
-            set status = @to, status_reason = @reason, state_since = now(), updated_at = now(),
-                lease_owner = case when @keepLease then lease_owner end,
-                lease_expires_at = case when @keepLease then lease_expires_at end
-            where id = @taskId and attempt = @attempt and lease_owner = @owner and status = @from
-            """,
-            new
-            {
-                taskId = lease.TaskKey,
-                attempt = lease.Attempt,
-                owner = lease.Holder,
-                from = TaskStateNames.Name(from),
-                to = TaskStateNames.Name(to),
-                reason,
-                keepLease = to.IsLeased,
-            },
-            transaction,
-            ct);
-        if (updated == 0)
-        {
-            throw new LeaseLostException(lease);
-        }
-    }
-
-    // The unique index decisions_open keeps one open merge decision per task.
-    // The insert uses it as its conflict target.
-    // While the pull request is open the first proposal stands, because the owner's decision will compare it with that pull
-    // request.
-    // When the task has an open decision and no open pull request, an earlier delivery failed before the pull request existed,
-    // so the row is rewritten with this attempt's proposal.
-    // The proposal time is the time the review run recorded its verdict, read here and not taken from the delivery.
-    private static async Task InsertProposalAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, MergeProposal proposal, CancellationToken ct)
-    {
-        var recorded = await connection.QuerySingleAsync<bool>(
-            """
-            with run as (
-                select id, result from runs where id = @run and result->>'recordedAt' is not null
-            ),
-            written as (
-                insert into decisions (task_id, action, category, proposal, proposal_run_id, proposed_at, reviewed_sha)
-                select @taskId, @mergeAction, @category, @recommendation, run.id, (run.result->>'recordedAt')::timestamptz,
-                    run.result->>'commit'
-                from run
-                on conflict (task_id, action) where decision is null do update
-                set category = excluded.category, proposal = excluded.proposal, proposal_run_id = excluded.proposal_run_id,
-                    proposed_at = excluded.proposed_at, reviewed_sha = excluded.reviewed_sha
-                where (select merge_state from tasks where id = @taskId) is distinct from @open
-            )
-            select exists (select 1 from run)
-            """,
-            new
-            {
-                taskId = task,
-                category = proposal.Category,
-                recommendation = MergeRecommendationNames.Name(proposal.Recommendation),
-                run = proposal.ReviewRun.Value,
-                open = PullRequestStateNames.Name(PullRequestState.Open),
-                mergeAction = DecisionNames.MergeAction,
-            },
-            transaction,
-            ct);
-        if (!recorded)
-        {
-            throw new InvalidOperationException($"Review run {proposal.ReviewRun.Value} has no recorded verdict.");
-        }
-    }
-
     private static async Task<long?> InsertTaskAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, NewTask task, CancellationToken ct)
     {
@@ -414,6 +335,11 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         }
     }
 
+    private static TaskKind StoredKind(string key, string kind) =>
+        TaskKindNames.TryParse(kind, out var parsed)
+            ? parsed
+            : throw TaskSql.Unknown(table: TaskSql.TasksTable, key: key, column: "kind", value: kind);
+
     private static async Task LinkIssueAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, long id, NewTask task, CancellationToken ct)
     {
@@ -429,6 +355,80 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         if (linked == 0)
         {
             throw new InvalidInputException($"Issue {issueRepo}#{task.IssueNumber} already belongs to another task.");
+        }
+    }
+
+    private static async Task MoveAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, Lease lease, TaskState from, TaskState to, string? reason,
+        CancellationToken ct)
+    {
+        var updated = await connection.ExecuteAsync(
+            """
+            update tasks
+            set status = @to, status_reason = @reason, state_since = now(), updated_at = now(),
+                lease_owner = case when @keepLease then lease_owner end,
+                lease_expires_at = case when @keepLease then lease_expires_at end
+            where id = @taskId and attempt = @attempt and lease_owner = @owner and status = @from
+            """,
+            new
+            {
+                taskId = lease.TaskKey,
+                attempt = lease.Attempt,
+                owner = lease.Holder,
+                from = TaskStateNames.Name(from),
+                to = TaskStateNames.Name(to),
+                reason,
+                keepLease = to.IsLeased,
+            },
+            transaction,
+            ct);
+        if (updated == 0)
+        {
+            throw new LeaseLostException(lease);
+        }
+    }
+
+    // The unique index decisions_open keeps one open merge decision per task.
+    // The insert uses it as its conflict target.
+    // While the pull request is open the first proposal stands, because the owner's decision will compare it with that pull
+    // request.
+    // When the task has an open decision and no open pull request, an earlier delivery failed before the pull request existed,
+    // so the row is rewritten with this attempt's proposal.
+    // The proposal time is the time the review run recorded its verdict, read here and not taken from the delivery.
+    private static async Task InsertProposalAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, MergeProposal proposal, CancellationToken ct)
+    {
+        var recorded = await connection.QuerySingleAsync<bool>(
+            """
+            with run as (
+                select id, result from runs where id = @run and result->>'recordedAt' is not null
+            ),
+            written as (
+                insert into decisions (task_id, action, category, proposal, proposal_run_id, proposed_at, reviewed_sha)
+                select @taskId, @mergeAction, @category, @recommendation, run.id, (run.result->>'recordedAt')::timestamptz,
+                    run.result->>'commit'
+                from run
+                on conflict (task_id, action) where decision is null do update
+                set category = excluded.category, proposal = excluded.proposal, proposal_run_id = excluded.proposal_run_id,
+                    proposed_at = excluded.proposed_at, reviewed_sha = excluded.reviewed_sha
+                where (select merge_state from tasks where id = @taskId) is distinct from @open
+            )
+            select exists (select 1 from run)
+            """,
+            new
+            {
+                taskId = task,
+                category = proposal.Category,
+                recommendation = MergeRecommendationNames.Name(proposal.Recommendation),
+                run = proposal.ReviewRun.Value,
+                open = PullRequestStateNames.Name(PullRequestState.Open),
+                mergeAction = DecisionNames.MergeAction,
+            },
+            transaction,
+            ct);
+        if (!recorded)
+        {
+            throw new InvalidOperationException($"Review run {proposal.ReviewRun.Value} has no recorded verdict.");
         }
     }
 

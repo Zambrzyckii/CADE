@@ -120,6 +120,8 @@ internal static class ProjectFiles
         }
     }
 
+    internal static InvalidInputException Invalid(string path, string rule) => new($"Harness file '{path}' is invalid, {rule}.");
+
     // A modifier and not a converter, because a converter for List<T> reads the elements itself and the serializer then
     // loses the JSON path of every error inside an element.
     private static void RefuseNullListElements(JsonTypeInfo typeInfo)
@@ -139,6 +141,77 @@ internal static class ProjectFiles
     private static object? NonNullElements(object? list) =>
         list is IList elements && elements.Contains(null) ? throw new JsonException() : list;
 
+    private static List<CheckCommand> Checks(string path, List<CheckDocument> documents, HashSet<string> names)
+    {
+        var checks = new List<CheckCommand>();
+        foreach (var check in documents)
+        {
+            if (!Slug.TryParse(check.Name, out _) || check.Name.Length > MaxCheckNameLength)
+            {
+                throw Invalid(path,
+                    $"check name '{check.Name}' must be lowercase words joined by '-' "
+                    + $"and at most {MaxCheckNameLength} characters");
+            }
+
+            if (!names.Add(check.Name))
+            {
+                throw Invalid(path, $"check name '{check.Name}' is used twice");
+            }
+
+            if (string.IsNullOrWhiteSpace(check.Run))
+            {
+                throw Invalid(path, $"check '{check.Name}' needs a run command");
+            }
+
+            if (check.TimeoutSeconds is < 1 or > MaxTimeoutSeconds)
+            {
+                throw Invalid(path, $"check '{check.Name}' timeoutSeconds must be between 1 and {MaxTimeoutSeconds}");
+            }
+
+            checks.Add(new CheckCommand(check.Name, check.Run, check.TimeoutSeconds));
+        }
+
+        return checks;
+    }
+
+    private static void RejectEmptyMarkers(string path, string list, List<string> markers)
+    {
+        if (markers.Any(marker => marker.Length == 0))
+        {
+            throw Invalid(path, $"{list} must not hold an empty marker");
+        }
+    }
+
+    private static List<PathGlob> Globs(string path, List<string> patterns)
+    {
+        try
+        {
+            return patterns.Select(PathGlob.Parse).ToList();
+        }
+        catch (InvalidInputException error)
+        {
+            throw Invalid(path, error.Message.TrimEnd('.'));
+        }
+    }
+
+    private static SpecificationRules Specification(string path, SpecificationDocument document)
+    {
+        var pending = document.PendingFile;
+        if (pending.Length == 0 || pending.StartsWith('/') || pending.Contains('\\') || pending.Split('/').Contains(".."))
+        {
+            throw Invalid(path, "specification pendingFile must be a relative path without '..'");
+        }
+
+        var scenarios = Globs(path, document.Scenarios);
+        var driver = Globs(path, document.Driver);
+        if (scenarios.Concat(driver).Any(glob => glob.Matches(pending)))
+        {
+            throw Invalid(path, "specification pendingFile must not match a scenario or driver pattern");
+        }
+
+        return new SpecificationRules(scenarios, driver, pending);
+    }
+
     private static List<NeverAloneRule> NeverAloneRules(string path, List<NeverAloneDocument> documents)
     {
         var categories = new HashSet<string>(StringComparer.Ordinal);
@@ -148,7 +221,8 @@ internal static class ProjectFiles
             if (!NeverAloneCategory.Configurable.Contains(rule.Category))
             {
                 throw Invalid(path,
-                    $"category '{rule.Category}' does not take paths, the categories that do are {string.Join(", ", NeverAloneCategory.Configurable)}");
+                    $"category '{rule.Category}' does not take paths, the categories that do are "
+                    + $"{string.Join(", ", NeverAloneCategory.Configurable)}");
             }
 
             if (!categories.Add(rule.Category))
@@ -189,7 +263,7 @@ internal static class ProjectFiles
                 throw Invalid(path, $"routine category '{name}' is listed twice");
             }
 
-            var kinds = category.Kinds.Select(kind => RoutineKind(path, name, kind)).ToList();
+            var kinds = category.Kinds.Select(kind => RoutineKind(path: path, name: name, kind: kind)).ToList();
             if (category.MaxLines < 1)
             {
                 throw Invalid(path, $"routine category '{name}' maxLines must be at least 1");
@@ -279,75 +353,6 @@ internal static class ProjectFiles
         }
     }
 
-    private static List<CheckCommand> Checks(string path, List<CheckDocument> documents, HashSet<string> names)
-    {
-        var checks = new List<CheckCommand>();
-        foreach (var check in documents)
-        {
-            if (!Slug.TryParse(check.Name, out _) || check.Name.Length > MaxCheckNameLength)
-            {
-                throw Invalid(path, $"check name '{check.Name}' must be lowercase words joined by '-' and at most {MaxCheckNameLength} characters");
-            }
-
-            if (!names.Add(check.Name))
-            {
-                throw Invalid(path, $"check name '{check.Name}' is used twice");
-            }
-
-            if (string.IsNullOrWhiteSpace(check.Run))
-            {
-                throw Invalid(path, $"check '{check.Name}' needs a run command");
-            }
-
-            if (check.TimeoutSeconds is < 1 or > MaxTimeoutSeconds)
-            {
-                throw Invalid(path, $"check '{check.Name}' timeoutSeconds must be between 1 and {MaxTimeoutSeconds}");
-            }
-
-            checks.Add(new CheckCommand(check.Name, check.Run, check.TimeoutSeconds));
-        }
-
-        return checks;
-    }
-
-    private static SpecificationRules Specification(string path, SpecificationDocument document)
-    {
-        var pending = document.PendingFile;
-        if (pending.Length == 0 || pending.StartsWith('/') || pending.Contains('\\') || pending.Split('/').Contains(".."))
-        {
-            throw Invalid(path, "specification pendingFile must be a relative path without '..'");
-        }
-
-        var scenarios = Globs(path, document.Scenarios);
-        var driver = Globs(path, document.Driver);
-        if (scenarios.Concat(driver).Any(glob => glob.Matches(pending)))
-        {
-            throw Invalid(path, "specification pendingFile must not match a scenario or driver pattern");
-        }
-
-        return new SpecificationRules(scenarios, driver, pending);
-    }
-
-    private static void RejectEmptyMarkers(string path, string list, List<string> markers)
-    {
-        if (markers.Any(marker => marker.Length == 0))
-        {
-            throw Invalid(path, $"{list} must not hold an empty marker");
-        }
-    }
-
-    private static List<PathGlob> Globs(string path, List<string> patterns)
-    {
-        try
-        {
-            return patterns.Select(PathGlob.Parse).ToList();
-        }
-        catch (InvalidInputException error)
-        {
-            throw Invalid(path, error.Message.TrimEnd('.'));
-        }
-    }
-
     private static ImageReference? ImageWithTag(string value)
     {
         try
@@ -374,6 +379,4 @@ internal static class ProjectFiles
 
     private static string Alternatives(string[] words) =>
         words.Length > 1 ? $"{string.Join(", ", words[..^1])} or {words[^1]}" : string.Concat(words);
-
-    internal static InvalidInputException Invalid(string path, string rule) => new($"Harness file '{path}' is invalid, {rule}.");
 }

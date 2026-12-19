@@ -33,6 +33,8 @@ public static class CommentText
 
         var marker = $"[cut at {maxBytes.ToString(CultureInfo.InvariantCulture)} bytes]";
         var budget = maxBytes - Encoding.UTF8.GetByteCount(marker) - 1;
+        // The budget holds back one byte for the line break before the marker. When no line fits, the marker stands alone
+        // without that break, so at -1 the marker alone still fits, and only below -1 does it overflow maxBytes.
         if (budget < -1)
         {
             return "";

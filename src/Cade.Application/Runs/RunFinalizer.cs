@@ -56,7 +56,10 @@ public sealed class RunFinalizer(
         if (outcome.ArchivesWorkspace || !TryDiscard(run, workspace))
         {
             archiveResult = workspaces.Archive(workspace);
-            Log.WorkspaceArchived(logger, archiveResult.Workspace.Value, (archiveResult as ArchiveResult.Archived)?.Archive);
+            Log.WorkspaceArchived(
+                logger: logger,
+                location: archiveResult.Workspace.Value,
+                archive: (archiveResult as ArchiveResult.Archived)?.Archive);
             if (archiveResult is ArchiveResult.NotArchived notArchived)
             {
                 run.AddError($"could not archive the workspace: {notArchived.Failure}");

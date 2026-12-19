@@ -14,10 +14,10 @@ public sealed class VerifierRunner(
     IWorkspaceStore workspaces, RunEnvironment environments, SandboxSession session, IRunOutputStore outputs,
     IHarness harness, IOptions<SandboxOptions> sandbox, TimeProvider clock, ILogger<VerifierRunner> logger)
 {
+    public const int MaxOutputBytes = 64 * 1024;
+
     // Added to a check's own timeout before the session stops its container. cade-check stops the check first.
     public static readonly TimeSpan ContainerGrace = TimeSpan.FromSeconds(60);
-
-    public const int MaxOutputBytes = 64 * 1024;
 
     public async Task<VerifierRun> RunAsync(VerifierRunRequest request, CancellationToken ct)
     {

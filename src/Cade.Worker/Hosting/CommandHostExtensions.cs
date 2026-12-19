@@ -98,6 +98,26 @@ internal static class CommandHostExtensions
         }
     }
 
+    private static string? AddConfigurationSources(HostApplicationBuilder builder)
+    {
+        try
+        {
+            builder.Configuration.AddJsonFile(
+                Path.Combine(builder.Environment.ContentRootPath, SettingsFile), optional: true, reloadOnChange: false);
+        }
+        catch (InvalidDataException exception)
+        {
+            return exception.InnerException is { } inner ? $"{exception.Message} {inner.Message}" : exception.Message;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return exception.Message;
+        }
+
+        builder.Configuration.AddEnvironmentVariables();
+        return null;
+    }
+
     private static async Task<bool> MigrateAsync(IHost host)
     {
         using var signals = new ShutdownSignals();
@@ -136,25 +156,5 @@ internal static class CommandHostExtensions
         }
 
         return ExitCode.Error;
-    }
-
-    private static string? AddConfigurationSources(HostApplicationBuilder builder)
-    {
-        try
-        {
-            builder.Configuration.AddJsonFile(
-                Path.Combine(builder.Environment.ContentRootPath, SettingsFile), optional: true, reloadOnChange: false);
-        }
-        catch (InvalidDataException exception)
-        {
-            return exception.InnerException is { } inner ? $"{exception.Message} {inner.Message}" : exception.Message;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return exception.Message;
-        }
-
-        builder.Configuration.AddEnvironmentVariables();
-        return null;
     }
 }

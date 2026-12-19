@@ -5,9 +5,6 @@ namespace Cade.Application.Prompts;
 
 public sealed partial record PromptTemplate(string Text)
 {
-    [GeneratedRegex(@"\{\{([a-z_]+)\}\}", RegexOptions.CultureInvariant)]
-    private static partial Regex Placeholder();
-
     public const int MaxPromptBytes = 120_000;
 
     public string Render(IPromptValues prompt)
@@ -35,4 +32,7 @@ public sealed partial record PromptTemplate(string Text)
 
         return rendered;
     }
+
+    [GeneratedRegex(@"\{\{([a-z_]+)\}\}", RegexOptions.CultureInvariant)]
+    private static partial Regex Placeholder();
 }

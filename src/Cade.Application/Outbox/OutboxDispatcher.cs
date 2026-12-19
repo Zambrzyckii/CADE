@@ -58,7 +58,7 @@ public sealed class OutboxDispatcher(
                     await claim.FailAsync(error, OutboxRetryPolicy.RetryAfter(action.Tries, action.MaxTries), ct);
                     break;
                 default:
-                    Log.OutboxActionRefused(logger, action.IdempotencyKey, error);
+                    Log.OutboxActionRefused(logger: logger, key: action.IdempotencyKey, error: error);
                     await claim.FailAsync(error, null, ct);
                     break;
             }

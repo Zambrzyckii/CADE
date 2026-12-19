@@ -37,6 +37,9 @@ internal static class RunEvidenceCodec
             [.. verdict.Findings.Select(finding => new FindingDto(Text: finding.Text, Path: finding.Path))]),
         Options);
 
+    // PostgreSQL text cannot hold a NUL byte, and a text parameter that is no JSON document does not pass Json.Database.
+    internal static string? Clean(string? text) => text?.Replace("\0", Replacement, StringComparison.Ordinal);
+
     // A stored value that is no valid JSON or that the domain refuses throws StoredDataException naming the run whose row
     // holds it.
     public static RunId ReadRunId(string id) => Stored(run: id, what: "id", read: () => RunId.Parse(id));
@@ -47,7 +50,11 @@ internal static class RunEvidenceCodec
         return new VerificationReport(
             dto.VerifierRun is { } verifier ? Stored(run: run, what: "verification", read: () => RunId.Parse(verifier)) : null,
             [.. (dto.Rungs ?? []).Select(rung => new RungResult(
-                RungNameOf(rung.Rung), rung.Status, rung.Summary ?? "", rung.Details, [.. (rung.Fired ?? []).Select(fired => fired ?? "")]))]);
+                Rung: RungNameOf(rung.Rung),
+                Status: rung.Status,
+                Summary: rung.Summary ?? "",
+                Details: rung.Details,
+                Fired: [.. (rung.Fired ?? []).Select(fired => fired ?? "")]))]);
     }
 
     public static ReviewVerdict ReadVerdict(string run, string json)
@@ -57,16 +64,13 @@ internal static class RunEvidenceCodec
             approval: dto.Decision,
             reasons: [.. (dto.Reasons ?? []).Select(reason => reason ?? "")],
             recommendation: dto.Recommendation,
-            findings: [.. (dto.Findings ?? []).Select(finding => new ReviewFinding(finding.Text ?? "", finding.Path))],
+            findings: [.. (dto.Findings ?? []).Select(finding => new ReviewFinding(
+                Text: finding.Text ?? "", Path: finding.Path))],
             verdict: out var verdict,
             problem: out var problem)
             ? verdict
             : throw new StoredDataException(table: Table, key: run, reason: $"its verdict is invalid: {problem.TrimEnd('.')}");
     }
-
-    private static T Read<T>(string run, string json, string what) =>
-        Json.Read<T>(json: json, options: Options, table: Table, key: run, what: what)
-            ?? throw new StoredDataException(table: Table, key: run, reason: $"its {what} is empty");
 
     private static T Stored<T>(string run, string what, Func<T> read)
     {
@@ -83,10 +87,11 @@ internal static class RunEvidenceCodec
     private static StoredDataException Invalid(string run, string what, Exception exception) => new(
         table: Table, key: run, reason: $"its {what} is invalid: {exception.Message.TrimEnd('.')}", innerException: exception);
 
-    private static string RungNameOf(string? stored) => stored == RetiredChecksRungName ? ChecksRung.RungName : stored ?? "";
+    private static T Read<T>(string run, string json, string what) =>
+        Json.Read<T>(json: json, options: Options, table: Table, key: run, what: what)
+            ?? throw new StoredDataException(table: Table, key: run, reason: $"its {what} is empty");
 
-    // PostgreSQL text cannot hold a NUL byte, and a text parameter that is no JSON document does not pass Json.Database.
-    internal static string? Clean(string? text) => text?.Replace("\0", Replacement, StringComparison.Ordinal);
+    private static string RungNameOf(string? stored) => stored == RetiredChecksRungName ? ChecksRung.RungName : stored ?? "";
 
     private sealed record ReportDto(string? VerifierRun, bool Passed, RungDto[]? Rungs);
 

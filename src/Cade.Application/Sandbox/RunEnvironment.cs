@@ -9,9 +9,9 @@ namespace Cade.Application.Sandbox;
 
 public sealed class RunEnvironment(ISandboxRuntime runtime, ILogger<RunEnvironment> logger)
 {
-    public static readonly TimeSpan SidecarReadyTimeout = TimeSpan.FromSeconds(60);
-
     private const int PasswordBytes = 24;
+
+    public static readonly TimeSpan SidecarReadyTimeout = TimeSpan.FromSeconds(60);
 
     internal TimeSpan ReadyTimeout { get; init; } = SidecarReadyTimeout;
 
@@ -30,7 +30,7 @@ public sealed class RunEnvironment(ISandboxRuntime runtime, ILogger<RunEnvironme
                 var spec = SpecFor(run, network, sidecar, password);
                 await StartAsync(spec, ct);
                 started.Add(spec.Name);
-                variables[sidecar.ConnectionVariable] = WithPassword(sidecar.ConnectionValue, password);
+                variables[sidecar.ConnectionVariable] = WithPassword(value: sidecar.ConnectionValue, password: password);
             }
         }
         catch
@@ -41,6 +41,22 @@ public sealed class RunEnvironment(ISandboxRuntime runtime, ILogger<RunEnvironme
 
         return environment;
     }
+
+    private static SidecarSpec SpecFor(RunId run, RunNetworkName network, SidecarDefinition sidecar, string password) =>
+        new(
+            Name: SandboxName.ForSidecar(run, sidecar.Name),
+            Run: run,
+            Network: network,
+            Alias: sidecar.Name,
+            Image: sidecar.Image,
+            Environment: sidecar.Environment.ToDictionary(
+                entry => entry.Key, entry => WithPassword(value: entry.Value, password: password)),
+            Ready: sidecar.Ready,
+            Tmpfs: sidecar.Tmpfs,
+            Limits: sidecar.Limits);
+
+    private static string WithPassword(string value, string password) =>
+        value.Replace(SidecarDefinition.PasswordPlaceholder, password, StringComparison.Ordinal);
 
     private async Task StartAsync(SidecarSpec spec, CancellationToken ct)
     {
@@ -56,19 +72,4 @@ public sealed class RunEnvironment(ISandboxRuntime runtime, ILogger<RunEnvironme
                 $"Sidecar {spec.Alias} was not ready within {ReadyTimeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s.");
         }
     }
-
-    private static SidecarSpec SpecFor(RunId run, RunNetworkName network, SidecarDefinition sidecar, string password) =>
-        new(
-            Name: SandboxName.ForSidecar(run, sidecar.Name),
-            Run: run,
-            Network: network,
-            Alias: sidecar.Name,
-            Image: sidecar.Image,
-            Environment: sidecar.Environment.ToDictionary(entry => entry.Key, entry => WithPassword(entry.Value, password)),
-            Ready: sidecar.Ready,
-            Tmpfs: sidecar.Tmpfs,
-            Limits: sidecar.Limits);
-
-    private static string WithPassword(string value, string password) =>
-        value.Replace(SidecarDefinition.PasswordPlaceholder, password, StringComparison.Ordinal);
 }

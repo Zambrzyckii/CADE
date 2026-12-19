@@ -171,6 +171,21 @@ public sealed record TaskSpec(
         reading.Parent = reference;
     }
 
+    private static TaskId? ParseReference(string text, string? issueProject)
+    {
+        if (issueProject is not null && text.StartsWith(IssueReferenceMarker, StringComparison.Ordinal))
+        {
+            var digits = text[IssueReferenceMarker.Length..];
+            return digits.Length is > 0 and <= IssueTaskIds.MaxNumberDigits
+                && digits[0] != '0'
+                && digits.All(char.IsAsciiDigit)
+                    ? IssueTaskIds.For(issueProject, int.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture))
+                    : null;
+        }
+
+        return TaskId.TryParse(text, out var id, out _) ? id : null;
+    }
+
     private static void ReadDependsOn(TaskId self, Sections sections, string? issueProject, ReadingDraft reading)
     {
         if (sections.FirstOccurrence(DependsOnName) is not { } lines)
@@ -212,21 +227,6 @@ public sealed record TaskSpec(
         line.StartsWith(DependencyMarker, StringComparison.Ordinal)
             ? ParseReference(text: line[DependencyMarker.Length..], issueProject: issueProject)
             : null;
-
-    private static TaskId? ParseReference(string text, string? issueProject)
-    {
-        if (issueProject is not null && text.StartsWith(IssueReferenceMarker, StringComparison.Ordinal))
-        {
-            var digits = text[IssueReferenceMarker.Length..];
-            return digits.Length is > 0 and <= IssueTaskIds.MaxNumberDigits
-                && digits[0] != '0'
-                && digits.All(char.IsAsciiDigit)
-                    ? IssueTaskIds.For(issueProject, int.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture))
-                    : null;
-        }
-
-        return TaskId.TryParse(text, out var id, out _) ? id : null;
-    }
 
     private sealed class Sections
     {
