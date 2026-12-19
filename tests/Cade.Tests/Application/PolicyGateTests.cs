@@ -180,6 +180,26 @@ public sealed class PolicyGateTests
         Assert.True(gate.HoldsWorkflows);
     }
 
+    [Theory]
+    [InlineData(".github")]
+    [InlineData(".GITHUB")]
+    [InlineData(".github/workflows")]
+    [InlineData(".GITHUB/WORKFLOWS")]
+    [InlineData(".github/workflows/ci.yml")]
+    [InlineData(".GITHUB/WORKFLOWS/CI.YML")]
+    public void Each_workflow_path_is_held(string path)
+    {
+        var added = Change(path, ChangeKind.Added);
+        var renamedFrom = Change("docs/moved", ChangeKind.Renamed, oldPath: path);
+        var noRules = new ProjectPolicy([], [], "code");
+
+        var gate = Evaluate(policy: noRules, changes: [added, renamedFrom, Change("src/a.cs")]);
+
+        Assert.Equal(NeverAloneCategory.WorkflowsOrCi, gate.Category);
+        Assert.Equal([added, renamedFrom], gate.HeldWorkflows);
+        Assert.Equal($"workflow files changed: {path}, {path}", Assert.Single(gate.Fired).Detail);
+    }
+
     [Fact]
     public void Other_github_files_fire_without_a_hold()
     {
