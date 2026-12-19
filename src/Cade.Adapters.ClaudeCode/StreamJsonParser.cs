@@ -1,26 +1,37 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Cade.Domain.Agents;
 
 namespace Cade.Adapters.ClaudeCode;
 
 internal static class StreamJsonParser
 {
+    // Claude Code adds fields to its events between versions, so a field no DTO names is skipped. A field of another
+    // JSON kind than its DTO member expects, or a number outside the member's range, reads as absent. An optional
+    // member then stays null, and a missing required member drops its event.
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip,
+        Converters =
+        {
+            new ScalarOrAbsentConverter<string?>(StringOrAbsent),
+            new ScalarOrAbsentConverter<bool?>(BooleanOrAbsent),
+            new ScalarOrAbsentConverter<int?>(Int32OrAbsent),
+            new ScalarOrAbsentConverter<long?>(Int64OrAbsent),
+            new ScalarOrAbsentConverter<decimal?>(DecimalOrAbsent),
+        },
+    };
+
     public static IReadOnlyList<AgentEvent> Parse(string line)
     {
         try
         {
-            using var document = JsonDocument.Parse(line);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
+            return Read<EventDto>(line) switch
             {
-                return [];
-            }
-
-            return GetString(root, "type") switch
-            {
-                "system" when GetString(root, "subtype") == "init" => ParseInit(root),
-                "assistant" => ParseAssistant(root),
-                "result" => ParseResult(root),
+                { Type: "system", Subtype: "init" } => ParseInit(line),
+                { Type: "assistant" } => ParseAssistant(line),
+                { Type: "result" } => ParseResult(line),
                 _ => []
             };
         }
@@ -30,32 +41,19 @@ internal static class StreamJsonParser
         }
     }
 
-    private static IReadOnlyList<AgentEvent> ParseInit(JsonElement root)
+    private static T? Read<T>(string line) => JsonSerializer.Deserialize<T>(line, Options);
+
+    private static IReadOnlyList<AgentEvent> ParseInit(string line) =>
+        Read<InitDto>(line) is { SessionId: { } sessionId, Model: { } model } init
+            ? [new SessionStarted(SessionId: sessionId, Model: model, CliVersion: init.ClaudeCodeVersion)]
+            : [];
+
+    private static List<AgentEvent> ParseAssistant(string line)
     {
-        var sessionId = GetString(root, "session_id");
-        var model = GetString(root, "model");
-        if (sessionId is null || model is null)
-        {
-            return [];
-        }
-
-        return [new SessionStarted(sessionId, model, GetString(root, "claude_code_version"))];
-    }
-
-    private static List<AgentEvent> ParseAssistant(JsonElement root)
-    {
-        if (!TryGet(root, "message", JsonValueKind.Object, out var message)
-            || !TryGet(message, "content", JsonValueKind.Array, out var content))
-        {
-            return [];
-        }
-
         var events = new List<AgentEvent>();
-        foreach (var item in content.EnumerateArray())
+        foreach (var item in Read<AssistantDto>(line)?.Message?.Content ?? [])
         {
-            if (item.ValueKind == JsonValueKind.Object
-                && GetString(item, "type") == "tool_use"
-                && GetString(item, "name") is { } name)
+            if (item is { Type: "tool_use", Name: { } name })
             {
                 events.Add(new ToolCalled(name));
             }
@@ -64,15 +62,10 @@ internal static class StreamJsonParser
         return events;
     }
 
-    private static IReadOnlyList<AgentEvent> ParseResult(JsonElement root)
+    private static IReadOnlyList<AgentEvent> ParseResult(string line)
     {
-        var sessionId = GetString(root, "session_id");
-        var subtype = GetString(root, "subtype");
-        if (sessionId is null
-            || subtype is null
-            || !TryGetBool(root, "is_error", out var isError)
-            || !TryGet(root, "num_turns", JsonValueKind.Number, out var turns)
-            || !turns.TryGetInt32(out var numTurns))
+        var result = Read<ResultDto>(line);
+        if (result is not { SessionId: { } sessionId, Subtype: { } subtype, IsError: { } isError, NumTurns: { } numTurns })
         {
             return [];
         }
@@ -82,35 +75,26 @@ internal static class StreamJsonParser
             Subtype: subtype,
             IsError: isError,
             NumTurns: numTurns,
-            TotalCostUsd: TryGet(root, "total_cost_usd", JsonValueKind.Number, out var cost)
-                && cost.TryGetDecimal(out var costUsd)
-                    ? costUsd
-                    : null,
-            DurationMs: TryGet(root, "duration_ms", JsonValueKind.Number, out var duration)
-                && duration.TryGetInt64(out var durationMs)
-                    ? durationMs
-                    : null,
-            StopReason: GetString(root, "stop_reason"));
+            TotalCostUsd: result.TotalCostUsd,
+            DurationMs: result.DurationMs,
+            StopReason: result.StopReason);
 
-        return TryGet(root, "structured_output", JsonValueKind.Object, out var output)
-            && VerdictReader.Read(output) is { } verdict
-                ? [finished, new VerdictReturned(verdict)]
-                : [finished];
+        return result.StructuredOutput is { } output && VerdictReader.Read(output) is { } verdict
+            ? [finished, new VerdictReturned(verdict)]
+            : [finished];
     }
 
-    internal static string? GetString(JsonElement element, string name) =>
-        TryGet(element, name, JsonValueKind.String, out var value) ? ReadString(value) : null;
-
-    internal static string? ReadString(JsonElement value)
+    // GetString throws InvalidOperationException for a string that holds an escaped lone surrogate.
+    private static string? StringOrAbsent(Utf8JsonReader reader)
     {
-        if (value.ValueKind != JsonValueKind.String)
+        if (reader.TokenType != JsonTokenType.String)
         {
             return null;
         }
 
         try
         {
-            return value.GetString();
+            return reader.GetString();
         }
         catch (InvalidOperationException)
         {
@@ -118,47 +102,102 @@ internal static class StreamJsonParser
         }
     }
 
-    internal static bool TryGetProperty(JsonElement element, string name, out JsonElement value)
+    private static bool? BooleanOrAbsent(Utf8JsonReader reader) =>
+        reader.TokenType is JsonTokenType.True or JsonTokenType.False ? reader.GetBoolean() : null;
+
+    private static int? Int32OrAbsent(Utf8JsonReader reader) =>
+        reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var value) ? value : null;
+
+    private static long? Int64OrAbsent(Utf8JsonReader reader) =>
+        reader.TokenType == JsonTokenType.Number && reader.TryGetInt64(out var value) ? value : null;
+
+    private static decimal? DecimalOrAbsent(Utf8JsonReader reader) =>
+        reader.TokenType == JsonTokenType.Number && reader.TryGetDecimal(out var value) ? value : null;
+
+    private static T? ObjectOrAbsent<T>(ref Utf8JsonReader reader, JsonSerializerOptions options)
+        where T : class
     {
-        try
+        if (reader.TokenType == JsonTokenType.StartObject)
         {
-            return element.TryGetProperty(name, out value);
+            return JsonSerializer.Deserialize<T>(ref reader, options);
         }
-        catch (InvalidOperationException)
-        {
-            value = default;
-            return false;
-        }
+
+        reader.Skip();
+        return null;
     }
 
-    private static bool TryGetBool(JsonElement element, string name, out bool result)
+    private sealed record EventDto(string? Type, string? Subtype);
+
+    private sealed record InitDto(string? SessionId, string? Model, string? ClaudeCodeVersion);
+
+    private sealed record AssistantDto(
+        [property: JsonConverter(typeof(ObjectOrAbsentConverter<MessageDto>))] MessageDto? Message);
+
+    private sealed record MessageDto(
+        [property: JsonConverter(typeof(ObjectsOrAbsentConverter<ContentItemDto>))] IReadOnlyList<ContentItemDto>? Content);
+
+    private sealed record ContentItemDto(string? Type, string? Name);
+
+    private sealed record ResultDto(
+        string? SessionId,
+        string? Subtype,
+        bool? IsError,
+        int? NumTurns,
+        decimal? TotalCostUsd,
+        long? DurationMs,
+        string? StopReason,
+        JsonElement? StructuredOutput);
+
+    private sealed class ScalarOrAbsentConverter<T>(Func<Utf8JsonReader, T> read) : JsonConverter<T>
     {
-        result = false;
-        if (!TryGetProperty(element, name, out var value))
+        public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            return false;
+            var value = read(reader);
+            reader.Skip();
+            return value;
         }
 
-        switch (value.ValueKind)
-        {
-            case JsonValueKind.True:
-                result = true;
-                return true;
-            case JsonValueKind.False:
-                return true;
-            default:
-                return false;
-        }
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
+            throw new NotSupportedException();
     }
 
-    private static bool TryGet(JsonElement element, string name, JsonValueKind kind, out JsonElement value)
+    // A converter on the options would be called again for the type it hands back to the serializer, so the object
+    // members name theirs on the DTO.
+    private sealed class ObjectOrAbsentConverter<T> : JsonConverter<T>
+        where T : class
     {
-        if (TryGetProperty(element, name, out value) && value.ValueKind == kind)
+        public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            ObjectOrAbsent<T>(ref reader, options);
+
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
+            throw new NotSupportedException();
+    }
+
+    // An item that is no object is skipped, so the other tool calls of the line still count.
+    private sealed class ObjectsOrAbsentConverter<T> : JsonConverter<IReadOnlyList<T>>
+        where T : class
+    {
+        public override IReadOnlyList<T>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            return true;
+            if (reader.TokenType != JsonTokenType.StartArray)
+            {
+                reader.Skip();
+                return null;
+            }
+
+            var items = new List<T>();
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            {
+                if (ObjectOrAbsent<T>(ref reader, options) is { } item)
+                {
+                    items.Add(item);
+                }
+            }
+
+            return items;
         }
 
-        value = default;
-        return false;
+        public override void Write(Utf8JsonWriter writer, IReadOnlyList<T> value, JsonSerializerOptions options) =>
+            throw new NotSupportedException();
     }
 }

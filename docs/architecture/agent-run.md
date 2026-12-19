@@ -44,8 +44,8 @@ A line yields an event only when its required fields are present with the right 
 | `ToolCalled` | `name`, a string |
 | `SessionFinished` | `session_id` and `subtype` strings, `is_error` boolean, `num_turns` integer |
 
-An optional field that is missing or has another type becomes `null`. `total_cost_usd` is read as `decimal` from the
-JSON text, so the value does not depend on the machine's culture.
+An optional field that is missing, has another type or holds a number outside its range becomes `null`.
+`total_cost_usd` is read as `decimal` from the JSON text, so the value does not depend on the machine's culture.
 
 #### What is ignored
 
@@ -57,9 +57,10 @@ later Claude Code version does not break it.
 - Text, tool inputs and tool results inside assistant and user lines. Only the tool name is read.
 - Lines that are not JSON, are cut off, or whose root is not an object. Claude Code can write such noise, and
   `Parse` never throws on it.
-- A string that the parser cannot read, such as the escape `\ud800`, a lone surrogate, in a value or in a property
-  name. The parser reads it as missing. The line still yields every event whose own values it can read, and `Parse`
-  does not throw.
+- A string value that the parser cannot read, such as the escape `\ud800`, a lone surrogate. The parser reads it as
+  missing, so the line still yields every event whose own values it can read.
+- A property name that holds such an escape inside a value the parser skips, such as a tool input. On the event, on
+  `message` or on a content item the same name makes the whole line yield no event. `Parse` throws in neither case.
 
 #### The result is found by type
 
@@ -67,19 +68,22 @@ later Claude Code version does not break it.
 looks at the position of a line, so a caller finds the result by searching the parsed events for `SessionFinished` and
 not by taking the last one. `AgentEventAccumulator` keeps the last `SessionFinished` it sees and does not assume that it is the last line.
 
-`Parse` catches `JsonException` only. Every read checks the JSON kind of a value first, so a well-formed line of an
-unexpected shape gives no event and no other exception. Two reads can still throw `InvalidOperationException`, the
-decoding of a string that holds a lone surrogate and a property lookup on an object that holds a property name with an
-escaped lone surrogate, whatever name is looked up. `StreamJsonParser.ReadString` and `StreamJsonParser.TryGetProperty`
-catch it at the read and report the value as missing, so such a value is no usable output and never an exception.
-Every property lookup of the parser and of `VerdictReader` goes through `TryGetProperty`.
+`Parse` reads every line through `System.Text.Json` into a DTO of `type` and `subtype`, reads a line of a kind it
+models a second time into the DTO of that event kind, and catches `JsonException` only. Each DTO maps only the fields
+the parser reads, and the options skip every other field, because Claude Code adds fields between versions. A field of
+another JSON kind than its DTO member expects, a number outside the member's range and a string that holds a lone
+surrogate read as absent. A required field read as absent drops its event, an optional one stays `null`, and no such
+line throws. The serializer decodes every property name of an object it reads into a DTO, so a name with an escaped
+lone surrogate on the event, on `message` or on a content item throws `JsonException` and the line gives no event.
+Names inside a value the parser skips are not decoded.
 
 ### Verdict
 
 A review run asks for a verdict. The caller sets `AgentInvocation.RequestsVerdict`, and `ClaudeCodeCli.BuildCommand`
 then adds `--json-schema` and the constant `ReviewVerdictSchema.Json` right after `--max-budget-usd`. Without
 `RequestsVerdict` the command line is the one above. The schema is closed. Both objects have `additionalProperties`
-`false`, and `decision`, `reasons`, `recommendation` and `findings` are required.
+`false`, and `decision`, `reasons`, `recommendation` and `findings` are required. `ReviewVerdictSchema` is the one
+statement of this shape, and the DTOs of `VerdictReader` mirror it.
 
 | Field | Values |
 |---|---|
@@ -98,8 +102,10 @@ a `ToolCalled` and carries no verdict.
 that `VerdictReader.Read` accepts. `VerdictReader` returns `null` for no usable output, and the parser returns only
 `SessionFinished`, in these cases.
 
-- A property is missing or extra, on the verdict or on a finding.
-- A value has the wrong JSON type, or `decision` or `recommendation` holds an unknown string.
+- A property is missing, extra or given twice, on the verdict or on a finding. The options of `VerdictReader` refuse
+  unmapped members and duplicate properties, so no key rides along unread.
+- A value has the wrong JSON type, `null` included, or `decision` or `recommendation` holds a string that
+  `ReviewApprovalNames` or `MergeRecommendationNames` does not know.
 - `ReviewVerdict.TryCreate` refuses the values and returns the problem instead of throwing, which happens for a
   `request_changes` without a reason, a reason or a finding text that is empty or longer than
   `ReviewVerdict.MaxTextLength` (2000), an empty path, or more than `ReviewVerdict.MaxItems` (50) reasons or findings.
@@ -480,6 +486,11 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Malformed_verdict_is_ignored` | seventeen shapes of `structured_output` give only `SessionFinished`. They cover an unknown decision, an extra property, a missing property, a string where a list belongs, a request for changes without a reason, values of the wrong JSON type and a lone surrogate in a value or a property name |
 | `Verdict_that_breaks_a_domain_rule_reads_as_no_verdict` | a `request_changes` without a reason, which `ReviewVerdict.TryCreate` refuses, gives only `SessionFinished` and no exception |
 | `Structured_output_tool_call_is_only_a_tool_call` | an assistant line with a `StructuredOutput` tool call gives one `ToolCalled` and no verdict |
+| `Verdict_with_an_extra_key_is_refused` | four shapes of `structured_output` give only `SessionFinished`. They are an unknown key on the verdict, an unknown key on a finding and a key given twice on each |
+| `Event_with_an_unpaired_surrogate_in_a_property_name_yields_nothing` | a result line whose property name holds the escape `\ud800` gives an empty list, because the serializer decodes every property name of the event before it matches one |
+| `Parses_init_with_unknown_fields_and_a_version_of_another_kind` | an init line with fields the parser does not map and a number as `claude_code_version` gives a `SessionStarted` whose version is `null` |
+| `Parses_assistant_tool_uses_around_items_it_cannot_read` | a content item that is no object and a `tool_use` item whose `name` is a number are skipped, and the other `tool_use` items still give `ToolCalled` in order |
+| `Parses_result_with_unknown_fields_and_optional_fields_of_another_kind` | a result with a field the parser does not map, a string as `total_cost_usd`, a `duration_ms` beyond `long` and a number as `stop_reason` gives a `SessionFinished` with `null` for those three |
 
 `tests/Cade.Tests/Adapters/ClaudeCode/RecordedRunTests.cs` parses two recordings of real runs,
 `tests/Cade.Tests/Adapters/ClaudeCode/Recordings/first-real-run.jsonl` and `review-verdict.jsonl` in the same folder.

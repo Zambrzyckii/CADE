@@ -228,6 +228,64 @@ public sealed class ClaudeCodeCliTests
         Assert.Equal<AgentEvent>([new ToolCalled("StructuredOutput")], Cli.ParseLine(line));
     }
 
+    [Theory]
+    [InlineData("""{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[],"note":"x"}""")]
+    [InlineData("""{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[{"text":"t","line":3}]}""")]
+    [InlineData("""{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[],"decision":"approve"}""")]
+    [InlineData("""{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[{"text":"t","text":"t"}]}""")]
+    public void Verdict_with_an_extra_key_is_refused(string structuredOutput)
+    {
+        var line =
+            """{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"s-1","structured_output":"""
+            + structuredOutput + "}";
+
+        Assert.IsType<SessionFinished>(Assert.Single(Cli.ParseLine(line)));
+    }
+
+    [Fact]
+    public void Event_with_an_unpaired_surrogate_in_a_property_name_yields_nothing()
+    {
+        const string line =
+            """{"type":"result","subtype":"success","is_error":false,"num_turns":1,"session_id":"s","zz\ud800":1}""";
+
+        Assert.Empty(Cli.ParseLine(line));
+    }
+
+    [Fact]
+    public void Parses_init_with_unknown_fields_and_a_version_of_another_kind()
+    {
+        const string line =
+            """{"type":"system","subtype":"init","cwd":"/workspace","session_id":"s-1","model":"m","claude_code_version":2}""";
+
+        Assert.Equal<AgentEvent>([new SessionStarted(SessionId: "s-1", Model: "m", CliVersion: null)], Cli.ParseLine(line));
+    }
+
+    [Fact]
+    public void Parses_assistant_tool_uses_around_items_it_cannot_read()
+    {
+        const string line =
+            """{"type":"assistant","message":{"id":"m-1","content":["x",{"type":"tool_use","name":"Bash","input":{}},"""
+            + """{"type":"tool_use","name":7},{"type":"tool_use","name":"Read","input":{}}]}}""";
+
+        Assert.Equal<AgentEvent>([new ToolCalled("Bash"), new ToolCalled("Read")], Cli.ParseLine(line));
+    }
+
+    [Fact]
+    public void Parses_result_with_unknown_fields_and_optional_fields_of_another_kind()
+    {
+        const string line =
+            """{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"s-1","usage":"""
+            + """{"input_tokens":1},"total_cost_usd":"0.12","duration_ms":9223372036854775808,"stop_reason":5}""";
+
+        Assert.Equal<AgentEvent>(
+            [
+                new SessionFinished(
+                    SessionId: "s-1", Subtype: "success", IsError: false, NumTurns: 2, TotalCostUsd: null, DurationMs: null,
+                    StopReason: null)
+            ],
+            Cli.ParseLine(line));
+    }
+
     private static SecretSet Secrets() =>
         new([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-claude-token")]);
 }
