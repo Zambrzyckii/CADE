@@ -234,6 +234,30 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Unstorable_entry_is_skipped()
+    {
+        var ws = await CreateWorkspace();
+        var nested = Path.Combine(ws.Location.Value, "nested");
+        Directory.CreateDirectory(nested);
+        File.WriteAllText(Path.Combine(nested, "notes.txt"), "x");
+        using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        socket.Bind(new UnixDomainSocketEndPoint(Path.Combine(nested, "agent.sock")));
+        new PaxTarEntry(TarEntryType.Fifo, "pipe").ExtractToFile(Path.Combine(nested, "pipe"), overwrite: false);
+        var expected = Directory.EnumerateFileSystemEntries(ws.Location.Value, "*", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(ws.Location.Value, path))
+            .Where(name => name != "nested/agent.sock")
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        var archiveResult = _store.Archive(ws);
+
+        var archived = Assert.IsType<ArchiveResult.Archived>(archiveResult);
+        var entries = ReadArchive(archived.Archive);
+        Assert.Equal(expected, entries.Select(entry => entry.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(TarEntryType.Fifo, Assert.Single(entries, entry => entry.Name == "nested/pipe").EntryType);
+    }
+
+    [Fact]
     public async Task Archive_that_fails_in_the_middle_of_an_entry_reports_a_failure_and_keeps_the_folder()
     {
         var ws = await CreateWorkspace();
