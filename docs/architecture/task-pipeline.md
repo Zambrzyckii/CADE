@@ -288,7 +288,7 @@ when it left a question file. The question is trimmed and cut at 4 KiB, see [Har
 | Situation | Next state | Reason | Written with the transition |
 |---|---|---|---|
 | the question holds a value of `ISecretStore.Read` or the `sk-ant-` pattern | `needs_human` | `the agent's question was refused, it held a secret (<label>)` | nothing, and the question is not stored |
-| the comment would be refused for another reason of `CommentChecks.Check`, such as the CADE marker `<!-- cade` in the text or a body over `CommentText.MaxBytes` | `needs_human` | `the agent's question was refused, <reason>`, for example `it contains a CADE marker` | nothing, and the question is not stored |
+| the comment would be refused for another reason of `CommentChecks.Check`, which is the CADE marker `<!-- cade` in the text, because `QuestionComment.For` keeps the body within `CommentText.MaxBytes` | `needs_human` | `the agent's question was refused, <reason>`, for example `it contains a CADE marker` | nothing, and the question is not stored |
 | an issue task | `awaiting_answer` | `agent asked a question` | `post_comment` and then `add_labels`, both with the purpose `question` |
 | a file task | `needs_human` | `agent asked a question: <first line>`, at most 200 characters of the first line | nothing |
 
@@ -298,7 +298,8 @@ applies `SecretSet.Redact` to it, which also replaces tokens of known shapes suc
 
 For an issue task `RunningStage` then calls `IRunEvidenceStore.SaveQuestionAsync`, which sets `result.question` and
 `result.askedAt` of the implement run. The comment is `QuestionComment.For(question)`, which puts the question inside
-`CommentText.Fenced`, so a mention, a link or an image in the text of the agent renders as code. The label is
+`CommentText.Fenced`, so a mention, a link or an image in the text of the agent renders as code. It cuts a question too
+long for one comment by lines, see [Intake](intake.md#comment-budget). The stored question is not cut. The label is
 `AgentLabels.AwaitingOwner`. Both actions target the issue of the task, and the queue gives them the keys
 `task/<id>/attempt/<n>/post_comment/question` and `task/<id>/attempt/<n>/add_labels/question`. The comment and the label
 are written in the transaction that moves the task, so a lost lease writes neither.

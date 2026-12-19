@@ -25,6 +25,7 @@ public static class FailureComment
     // out and only the reason is cut to what remains, so the opening and the closing line are never cut.
     public static string For(string? reason, AttemptEvidence evidence)
     {
+        // CommentBudget.Fit starts at the room left for one part, and this limit starts at MaxDetailBytes for every part.
         for (var limit = MaxDetailBytes; limit >= SmallestLimit; limit /= 2)
         {
             var text = Build(reason, evidence, limit);
@@ -34,6 +35,7 @@ public static class FailureComment
             }
         }
 
+        // CommentBudget.Fit would try the whole room first, but here the reason gets one cut, to half the room less FenceSlack.
         var empty = new AttemptEvidence([], null, null, null);
         var room = CommentText.MaxBytes - Encoding.UTF8.GetByteCount(Build("", empty, 0));
         return Build(reason, empty, Math.Max(room / 2 - FenceSlack, 0));

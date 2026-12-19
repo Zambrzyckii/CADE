@@ -146,10 +146,11 @@ issue number and the labels the issue carries. When the issue carries `agent:nee
 An issue with problems gets two actions of its `issues` row in one transaction, `post_comment` and `add_labels` with
 `agent:needs-spec`. `ReadinessComment.For` writes the comment. It says that CADE did not start the issue because its task
 is not ready, lists the problems as `- <problem>` lines inside a fenced block, and says that CADE checks the issue again
-on the next pass.
+on the next pass. A list too long for one comment is cut by lines, see [Comment budget](#comment-budget).
 
 The purpose of both actions is `ReadinessComment.PurposeFor`, which is `needs-spec-` and the first 12 lowercase hex
-digits of the SHA-256 of the problems joined by a line feed. The key of an action is built from its issue row, its type
+digits of the SHA-256 of the problems joined by a line feed. It hashes the problems as they are, so a cut in the comment
+does not change the purpose. The key of an action is built from its issue row, its type
 and its purpose, and a repeated key is ignored. So a pass that finds the same problems again writes nothing new, and each
 distinct list of problems is reported once. An edit that changes the problems gives a new purpose, so the owner gets a new
 comment for it. An edit that makes the issue ready makes the task, because the poller parses every owner issue that has
@@ -226,8 +227,10 @@ which CADE owns, stands outside a fence. Each of them goes inside a block that `
 backticks in the text, so the text cannot close the block or start a mention outside it. Each of them is also cut to
 `FailureComment.MaxDetailBytes`, which is 8 KiB, with `CommentText.Cut`. A summary and its details are cut together. When
 all parts together still exceed `CommentText.MaxBytes`, `FailureComment.For` halves that limit and builds the text again,
-down to 64 bytes. When the text still does not fit, for example with thousands of failed rungs, it leaves the evidence out
-and cuts the reason to what the opening and the closing line leave. So the opening and the closing line are never cut, and
+down to 64 bytes. That limit holds for every part and starts at 8 KiB, so the report keeps this halving of its own and
+does not go through `CommentBudget.Fit`, see [Comment budget](#comment-budget). When the text still does not fit, for
+example with thousands of failed rungs, it leaves the evidence out and cuts the reason once, to 16 bytes less than half
+the room that a report without a reason and without evidence leaves. So the opening and the closing line are never cut, and
 the comment always stays under the limit that the comment handler enforces, see [Outbox](outbox.md#handlers). The handler
 appends its own marker after that check. The evidence comes from the database, so the report costs
 no GitHub request.
@@ -422,9 +425,10 @@ part in posting it. `RunningStage` writes the comment and the label with the tra
 The fence is longer than any run of backticks in the question, so the text of the agent cannot close it, and GitHub shows
 no mention, link, image or issue reference inside it. The comment is checked like every comment that CADE posts, see
 [Outbox](outbox.md). `RunningStage` runs the same `CommentChecks.Check` as `PostCommentHandler` on the comment text
-before it lets the task wait. A question that would be refused there, because it holds a secret, the marker text of CADE
-or too many bytes, never reaches `awaiting_answer`. The task goes to `needs_human` with a reason that says the question
-was refused and why, and never holds the question text, so the failure report reaches the owner. A question that
+before it lets the task wait. A question that would be refused there, because it holds a secret or the marker text of
+CADE, never reaches `awaiting_answer`. The task goes to `needs_human` with a reason that says the question
+was refused and why, and never holds the question text, so the failure report reaches the owner. A question too long for
+one comment is cut by lines instead, see [Comment budget](#comment-budget), so its size never refuses it. A question that
 passes is stored and posted with `SecretSet.Redact` applied, so a token of a known shape that is not one of CADE's own
 values appears as `***`. A refusal that still happens at the outbox, for example after the secrets file changed, fails the
 action for good and skips the pending label action, but only a task in `delivering` moves to `needs_human` by that, so
@@ -448,6 +452,27 @@ The owner replies with a plain comment on the issue. The pass that sees it appli
 [Owner commands](#owner-commands). The appendix of the spec holds the question from `runs.result`, which
 `SaveQuestionAsync` stored, so the next attempt reads the question and the answer in its task. A task that came from a
 file has no issue. It goes to `needs_human` with the first line of the question in its reason and nothing is posted.
+
+### Comment budget
+
+`PostCommentHandler` refuses a body over `CommentText.MaxBytes`, which is 60 000 bytes, see [Outbox](outbox.md#handlers).
+A comment that carries one part of untrusted text therefore cuts that part through `CommentBudget.Fit` in
+`src/Cade.Application/Intake/CommentBudget.cs`. The composer gives it a function that builds the comment with the part cut
+to a given room by `CommentText.Cut`, which keeps whole lines and ends a cut part with the line `[cut at <room> bytes]`.
+A room of 0 leaves the part empty, so the first room is the limit less the size of the comment with an empty part. The
+fence around the part is longer than any run of backticks in it, and at least three, so a part that fits its room can
+still make the comment too long. Then the room is halved and the comment is built again, as long as the room is at least
+64 bytes. When no such room fits, the part is left empty. The opening and the closing line are never cut.
+
+| Composer | Part that is cut |
+|---|---|
+| `GateComment.For` | the fired rules, see [Trust ladder](trust-ladder.md#gate-comment) |
+| `WorkflowHoldComment.For` | the patch of the held changes, see [A held workflow change](#a-held-workflow-change) |
+| `QuestionComment.For` | the question of the agent, see [The agent's question](#the-agents-question) |
+| `ReadinessComment.For` | the list of problems. `ReadinessComment.PurposeFor` hashes the problems as they are, so a cut keeps the purpose and the keys of both actions |
+
+`FailureComment.For` has several parts with one limit for each of them, so it keeps a halving of its own, see
+[Failure reports](#failure-reports).
 
 ### Request budget
 
@@ -522,7 +547,7 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 
 | Test | What it proves |
 |---|---|
-| `QuestionCommentTests` | the question sits inside the fence of `CommentText.Fenced`, also when it holds a mention, an image, or a run of backticks, and the comment ends with the way to answer |
+| `QuestionCommentTests` | the question sits inside the fence of `CommentText.Fenced`, also when it holds a mention, an image, or a run of backticks, the comment ends with the way to answer, and a question that makes the comment exactly `CommentText.MaxBytes` is kept whole while one byte more is cut to fit |
 | `Ready_issue_becomes_a_task` | the task `sample-issue-5` with the kind `chore`, the external id `test/sample#5`, the label and the report |
 | `Second_pass_creates_no_second_task` | a second pass adds no task |
 | `Issue_by_another_author_gives_no_task` | an author with another id and the owner's login gives no task, no `issues` row and no action |
@@ -580,6 +605,7 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `Answer_quotes_question_and_answer`, `Empty_retry_hint_adds_nothing`, `Headings_name_the_comment` | the text of each `SpecAppendix` part |
 | `Quoted_heading_cannot_open_a_section`, `Retry_and_fix_text_cannot_open_a_section_either`, `Text_without_a_trailing_newline_still_starts_a_new_line` | text with `## Kind` or `### Depends on` lines leaves the parsed kind and dependencies of the spec unchanged, and each part starts on its own line |
 | `Comment_lists_every_problem_inside_a_fence` | the text of `ReadinessComment.For` |
+| `Readiness_comment_at_the_limit_fits` | a problem that makes the comment exactly `CommentText.MaxBytes` is kept whole, and one byte more is cut to fit with the closing line kept |
 | `Purpose_depends_only_on_the_problems` | equal lists give equal purposes, different or reordered lists different ones, and each follows the task id rule |
 | `Poll_interval_must_be_at_least_30`, `Repository_must_be_owner_and_name`, `Repository_listed_twice_is_rejected` | the three checks of the table above, through the composed host with exit code 3 |
 | `Intake_loop_is_registered_only_with_repositories` | `AddCommand` registers `IssuePollerService` for `worker` with a repository and for no other case |
