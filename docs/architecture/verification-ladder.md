@@ -448,7 +448,7 @@ flowchart TD
 
 ### The diff the reviewer gets
 
-`ReviewDiff.Build(changes, leftOut, rules, locks)` in `src/Cade.Application/Verification/Diff/ReviewDiff.cs` turns the
+`ReviewDiff.Prepare(changes, leftOut, rules, locks)` in `src/Cade.Application/Verification/Diff/ReviewDiff.cs` turns the
 `ChangeSet` of a change, see [Git delivery](git-delivery.md#change-sets), into the text that the reviewer reads. `leftOut`
 is `sizeLimit.ignored`, `rules` is the `review` object of `verifiers.json` and `locks` holds one `PackageLockSummary` for
 each lock file, `Compared` with its changes or `Unreadable` with the problem. The prompt travels as one argument of
@@ -479,7 +479,7 @@ A project with no `review` object gets the layout it had before.
    never cut in the middle. The result has no final line break. A text of exactly `MaxBytes` is not cut.
 
 `ReviewDiff.Prepare` returns a `ReviewDiffText` with the text and a `Cut` flag that is true when a line had to be
-dropped. `ReviewDiff.Build` returns only the text. The review fails closed. A cut diff means the reviewer would judge code
+dropped. The review fails closed. A cut diff means the reviewer would judge code
 that it never saw, and that verdict would feed the recorded proposal. When `Cut` is true, `ReviewingStage` starts no review
 run, does not count a review and ends the attempt in `needs_human` with
 `the review diff is over 60000 bytes, CADE did not ask the reviewer`. The number is `ReviewDiff.MaxBytes`. The cut also

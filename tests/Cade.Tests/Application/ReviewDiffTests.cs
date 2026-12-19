@@ -28,7 +28,7 @@ public sealed class ReviewDiffTests
     {
         var changes = new ChangeSet([Change("a.txt", "diff a\n+one\n"), Change("b.txt", "diff b\n+two\n")]);
 
-        var diff = ReviewDiff.Build(changes, []);
+        var diff = ReviewDiff.Prepare(changes, []).Text;
 
         Assert.Equal("diff a\n+one\ndiff b\n+two", diff);
     }
@@ -43,7 +43,7 @@ public sealed class ReviewDiffTests
             Change("web/yarn.lock", "diff yarn\n+yarned\n"),
         ]);
 
-        var diff = ReviewDiff.Build(changes, Globs("web/package-lock.json", "**/*.lock"));
+        var diff = ReviewDiff.Prepare(changes, Globs("web/package-lock.json", "**/*.lock")).Text;
 
         Assert.Equal(
             "Left out of this diff, generated or lock files: web/package-lock.json, web/yarn.lock\ndiff a\n+code",
@@ -63,7 +63,7 @@ public sealed class ReviewDiffTests
                 IsBinary: false, AddedLines: [], RemovedLines: [], Patch: "diff regenerated\n+gen\n"),
         ]);
 
-        var diff = ReviewDiff.Build(changes, Globs("src/Data/Migrations/**"));
+        var diff = ReviewDiff.Prepare(changes, Globs("src/Data/Migrations/**")).Text;
 
         Assert.Equal(
             "Left out of this diff, generated or lock files: src/Data/Migrations/New.cs\ndiff moved\n+code",
@@ -73,7 +73,7 @@ public sealed class ReviewDiffTests
     [Fact]
     public void Diff_without_left_out_files_has_no_first_line()
     {
-        var diff = ReviewDiff.Build(new ChangeSet([Change("a.txt", "diff a\n")]), Globs("**/*.lock"));
+        var diff = ReviewDiff.Prepare(new ChangeSet([Change("a.txt", "diff a\n")]), Globs("**/*.lock")).Text;
 
         Assert.DoesNotContain("Left out", diff);
     }
@@ -84,7 +84,7 @@ public sealed class ReviewDiffTests
         var patch = string.Concat(Enumerable.Repeat("+zażółć gęślą jaźń\n", 300_000 / 28));
         var changes = new ChangeSet([Change("a.txt", patch)]);
 
-        var diff = ReviewDiff.Build(changes, []);
+        var diff = ReviewDiff.Prepare(changes, []).Text;
 
         const string marker = "[diff truncated]";
         Assert.EndsWith("\n" + marker, diff);
@@ -97,7 +97,7 @@ public sealed class ReviewDiffTests
     [Fact]
     public void Diff_that_fits_has_no_marker()
     {
-        var diff = ReviewDiff.Build(new ChangeSet([Change("a.txt", "diff a\n+one\n")]), []);
+        var diff = ReviewDiff.Prepare(new ChangeSet([Change("a.txt", "diff a\n+one\n")]), []).Text;
 
         Assert.DoesNotContain("truncated", diff);
     }
@@ -113,7 +113,7 @@ public sealed class ReviewDiffTests
             Change("src/Orders.cs", "diff orders\n+code\n"),
         ]);
 
-        var diff = ReviewDiff.Build(changes, ClaushhIgnored, ClaushhRules, new Dictionary<string, PackageLockSummary>());
+        var diff = ReviewDiff.Prepare(changes, ClaushhIgnored, ClaushhRules, new Dictionary<string, PackageLockSummary>()).Text;
 
         Assert.Equal(
             "Left out of this diff, generated or lock files: "
@@ -128,7 +128,7 @@ public sealed class ReviewDiffTests
         var changes = new ChangeSet([Change("db/Seed.cs", "diff seed\n+row\n"), Change("db/Big.cs", "diff big\n+row\n")]);
         var rules = new ReviewDiffRules(Globs("db/**"), [], []);
 
-        var diff = ReviewDiff.Build(changes, Globs("db/Big.cs"), rules, new Dictionary<string, PackageLockSummary>());
+        var diff = ReviewDiff.Prepare(changes, Globs("db/Big.cs"), rules, new Dictionary<string, PackageLockSummary>()).Text;
 
         Assert.Equal("diff big\n+row\ndiff seed\n+row", diff);
     }
@@ -148,7 +148,7 @@ public sealed class ReviewDiffTests
                 Patch: "diff handwritten\n+code\n"),
         ]);
 
-        var diff = ReviewDiff.Build(changes, ClaushhIgnored, ClaushhRules, new Dictionary<string, PackageLockSummary>());
+        var diff = ReviewDiff.Prepare(changes, ClaushhIgnored, ClaushhRules, new Dictionary<string, PackageLockSummary>()).Text;
 
         Assert.Equal(
             "Left out of this diff, generated or lock files: src/Data/Migrations/B.Designer.cs\ndiff handwritten\n+code", diff);
@@ -171,8 +171,9 @@ public sealed class ReviewDiffTests
             new("gamma", PackageLockChangeKind.Removed, "4.0.0", null),
         ];
 
-        var diff = ReviewDiff.Build(
-            changes, ClaushhIgnored, ClaushhRules, Locks("web/package-lock.json", new PackageLockSummary.Compared(lockChanges)));
+        var diff = ReviewDiff.Prepare(
+            changes, ClaushhIgnored, ClaushhRules,
+            Locks("web/package-lock.json", new PackageLockSummary.Compared(lockChanges))).Text;
 
         Assert.Equal(
             "Package lock web/package-lock.json:\n"
@@ -195,8 +196,9 @@ public sealed class ReviewDiffTests
             .Append(new PackageLockChange("zzy", PackageLockChangeKind.SourceChanged, "2.0.0", "2.0.0"))
             .ToArray();
 
-        var diff = ReviewDiff.Build(
-            changes, ClaushhIgnored, ClaushhRules, Locks("web/package-lock.json", new PackageLockSummary.Compared(lockChanges)));
+        var diff = ReviewDiff.Prepare(
+            changes, ClaushhIgnored, ClaushhRules,
+            Locks("web/package-lock.json", new PackageLockSummary.Compared(lockChanges))).Text;
 
         var lines = diff.Split('\n');
         Assert.Equal("Package lock web/package-lock.json:", lines[0]);
@@ -218,9 +220,9 @@ public sealed class ReviewDiffTests
             Change("web/package-lock.json", "diff lock\n"),
         ]);
 
-        var diff = ReviewDiff.Build(
+        var diff = ReviewDiff.Prepare(
             changes, ClaushhIgnored, ClaushhRules,
-            Locks("web/package-lock.json", new PackageLockSummary.Compared([Added("fresh", "1.0.0")])));
+            Locks("web/package-lock.json", new PackageLockSummary.Compared([Added("fresh", "1.0.0")]))).Text;
 
         Assert.StartsWith("Package lock web/package-lock.json:\nadded fresh 1.0.0\ndiff migration\n", diff, StringComparison.Ordinal);
         Assert.EndsWith("\n[diff truncated]", diff, StringComparison.Ordinal);
@@ -232,8 +234,9 @@ public sealed class ReviewDiffTests
         var changes = new ChangeSet([Change("web/package-lock.json", "diff lock\n")]);
         PackageLockChange[] lockChanges = [new("linked", PackageLockChangeKind.Added, null, null), new("other", PackageLockChangeKind.VersionChanged, null, "1.0.0")];
 
-        var diff = ReviewDiff.Build(
-            changes, ClaushhIgnored, ClaushhRules, Locks("web/package-lock.json", new PackageLockSummary.Compared(lockChanges)));
+        var diff = ReviewDiff.Prepare(
+            changes, ClaushhIgnored, ClaushhRules,
+            Locks("web/package-lock.json", new PackageLockSummary.Compared(lockChanges))).Text;
 
         Assert.Equal(
             "Package lock web/package-lock.json:\nadded linked unversioned\nchanged other unversioned to 1.0.0", diff);
@@ -248,8 +251,9 @@ public sealed class ReviewDiffTests
         var changes = new ChangeSet([Change("web/package-lock.json", "diff lock\n")]);
         var lockChanges = Enumerable.Range(1, count).Select(number => Added($"p{number:D3}", "1.0.0")).ToArray();
 
-        var diff = ReviewDiff.Build(
-            changes, ClaushhIgnored, ClaushhRules, Locks("web/package-lock.json", new PackageLockSummary.Compared(lockChanges)));
+        var diff = ReviewDiff.Prepare(
+            changes, ClaushhIgnored, ClaushhRules,
+            Locks("web/package-lock.json", new PackageLockSummary.Compared(lockChanges))).Text;
 
         var lines = diff.Split('\n');
         Assert.Equal("Package lock web/package-lock.json:", lines[0]);
@@ -264,8 +268,8 @@ public sealed class ReviewDiffTests
     {
         var changes = new ChangeSet([Change("web/package-lock.json", "diff lock\n+flag\n")]);
 
-        var diff = ReviewDiff.Build(
-            changes, ClaushhIgnored, ClaushhRules, Locks("web/package-lock.json", new PackageLockSummary.Compared([])));
+        var diff = ReviewDiff.Prepare(
+            changes, ClaushhIgnored, ClaushhRules, Locks("web/package-lock.json", new PackageLockSummary.Compared([]))).Text;
 
         Assert.Equal("Package lock web/package-lock.json:", diff);
     }
@@ -275,9 +279,9 @@ public sealed class ReviewDiffTests
     {
         var changes = new ChangeSet([Change("web/package-lock.json", "diff lock\n+x\n")]);
 
-        var diff = ReviewDiff.Build(
+        var diff = ReviewDiff.Prepare(
             changes, ClaushhIgnored, ClaushhRules,
-            Locks("web/package-lock.json", new PackageLockSummary.Unreadable("it is not valid JSON")));
+            Locks("web/package-lock.json", new PackageLockSummary.Unreadable("it is not valid JSON"))).Text;
 
         Assert.Equal("Package lock web/package-lock.json: could not be read, it is not valid JSON", diff);
     }
@@ -287,7 +291,7 @@ public sealed class ReviewDiffTests
     {
         var changes = new ChangeSet([Change("web/package-lock.json", "diff lock\n+x\n")]);
 
-        var diff = ReviewDiff.Build(changes, ClaushhIgnored, ClaushhRules, new Dictionary<string, PackageLockSummary>());
+        var diff = ReviewDiff.Prepare(changes, ClaushhIgnored, ClaushhRules, new Dictionary<string, PackageLockSummary>()).Text;
 
         Assert.Equal("Package lock web/package-lock.json: could not be read, no summary was built", diff);
     }
@@ -303,7 +307,7 @@ public sealed class ReviewDiffTests
         };
         var changes = new ChangeSet([Change("web/package-lock.json", "diff\n"), Change("web2/package-lock.json", "diff\n")]);
 
-        var diff = ReviewDiff.Build(changes, [], rules, summaries);
+        var diff = ReviewDiff.Prepare(changes, [], rules, summaries).Text;
 
         Assert.Equal(
             "Package lock web/package-lock.json:\nadded fresh 1.0.0\n"
@@ -316,8 +320,9 @@ public sealed class ReviewDiffTests
     {
         var changes = new ChangeSet([Change("web/package-lock.json", "diff lock\n+x\n")]);
 
-        var diff = ReviewDiff.Build(
-            changes, [], ClaushhRules, Locks("web/package-lock.json", new PackageLockSummary.Compared([Added("a", "1.0.0")])));
+        var diff = ReviewDiff.Prepare(
+            changes, [], ClaushhRules,
+            Locks("web/package-lock.json", new PackageLockSummary.Compared([Added("a", "1.0.0")]))).Text;
 
         Assert.Equal("Package lock web/package-lock.json:\nadded a 1.0.0", diff);
     }
@@ -328,7 +333,7 @@ public sealed class ReviewDiffTests
         var changes = new ChangeSet([Change("web/package-lock.json", "diff lock\n+x\n")]);
         var rules = new ReviewDiffRules(Globs("web/**"), [], Globs("web/package-lock.json"));
 
-        var diff = ReviewDiff.Build(changes, ClaushhIgnored, rules, new Dictionary<string, PackageLockSummary>());
+        var diff = ReviewDiff.Prepare(changes, ClaushhIgnored, rules, new Dictionary<string, PackageLockSummary>()).Text;
 
         Assert.Equal("diff lock\n+x", diff);
     }
@@ -359,9 +364,10 @@ public sealed class ReviewDiffTests
             Change("src/Data/Migrations/M.cs", "diff m\n+up\n"),
         ]);
 
-        var diff = ReviewDiff.Build(changes, ClaushhIgnored, ReviewDiffRules.None, new Dictionary<string, PackageLockSummary>());
+        var diff = ReviewDiff.Prepare(
+            changes, ClaushhIgnored, ReviewDiffRules.None, new Dictionary<string, PackageLockSummary>()).Text;
 
-        Assert.Equal(ReviewDiff.Build(changes, ClaushhIgnored), diff);
+        Assert.Equal(ReviewDiff.Prepare(changes, ClaushhIgnored).Text, diff);
         Assert.Equal(
             "Left out of this diff, generated or lock files: src/Data/Migrations/M.cs, web/package-lock.json\ndiff a\n+code", diff);
     }
@@ -386,14 +392,6 @@ public sealed class ReviewDiffTests
         Assert.False(fits.Cut);
         Assert.True(over.Cut);
         Assert.EndsWith("\n[diff truncated]", over.Text, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Build_gives_the_same_text_as_prepare()
-    {
-        var changes = new ChangeSet([Change("a.txt", string.Concat(Enumerable.Repeat("+line of text\n", 10_000)))]);
-
-        Assert.Equal(ReviewDiff.Prepare(changes, []).Text, ReviewDiff.Build(changes, []));
     }
 
     [Fact]

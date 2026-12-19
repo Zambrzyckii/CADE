@@ -199,7 +199,7 @@ summary of the rung and, when the details differ from the summary, a blank line 
 in ladder order, with a blank line between rungs. The summary leads because a check that failed inside `cade-check`
 has no output, so its summary and exit code are all the fix run can read. For a verdict it writes `## Review`, the line
 `The reviewer asked for these changes.` and one `- <reason>` line for each reason. Both forms go through
-`WholeLines.Within` with `FixBriefs.MaxBytes` of 24 KiB and end with `[brief truncated]` when they were cut.
+`WholeLines.Fit` with `FixBriefs.MaxBytes` of 24 KiB and end with `[brief truncated]` when they were cut.
 
 `LadderNotes.For(attempt)` writes one note for each rung of `Verification`, then `Review` and then `Fix rounds`. The review
 note is `approved, merge as is` or `approved, needs the owner`, followed by `, <n> non-blocking findings` when the

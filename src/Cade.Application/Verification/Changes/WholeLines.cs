@@ -4,8 +4,6 @@ namespace Cade.Application.Verification.Changes;
 
 internal static class WholeLines
 {
-    public static string Within(IEnumerable<string> lines, int maxBytes, string marker) => Fit(lines, maxBytes, marker).Text;
-
     public static (string Text, bool Cut) Fit(IEnumerable<string> lines, int maxBytes, string marker)
     {
         var cut = false;

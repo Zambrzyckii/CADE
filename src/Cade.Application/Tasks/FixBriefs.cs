@@ -37,5 +37,5 @@ public static class FixBriefs
         return $"## {rung.Rung}\n\n{body}";
     }
 
-    private static string Cut(string text) => WholeLines.Within(text.Split('\n'), MaxBytes, TruncatedMarker);
+    private static string Cut(string text) => WholeLines.Fit(text.Split('\n'), MaxBytes, TruncatedMarker).Text;
 }
