@@ -419,20 +419,20 @@ part in posting it. `RunningStage` writes the comment and the label with the tra
 
 | What the owner sees | Source |
 |---|---|
-| a comment that starts with `The agent stopped to ask a question before it finished the task.`, holds the question inside a fenced block and ends with the instruction to reply on the issue | `QuestionComment.For`, written as a `post_comment` with the purpose `question` |
+| a comment that starts with `The agent stopped to ask a question before it finished the task.`, holds the question inside a fenced block and ends with the instruction to reply on the issue. A comment that would be refused is posted as `QuestionComment.Withheld` instead, with the same first and last line, the reason in place of the question and no question | `QuestionComment.For`, or `QuestionComment.Withheld` through `CommentDraft.Prepare`, written as a `post_comment` with the purpose `question` |
 | the label `agent:awaiting-owner` | an `add_labels` with the purpose `question`, and the repair of [Label repair](#label-repair) when the owner removes it |
 
 The fence is longer than any run of backticks in the question, so the text of the agent cannot close it, and GitHub shows
 no mention, link, image or issue reference inside it. The comment is checked like every comment that CADE posts, see
-[Outbox](outbox.md). `RunningStage` runs the same `CommentChecks.Check` as `PostCommentHandler` on the comment text
-before it lets the task wait. A question that would be refused there, because it holds a secret or the marker text of
-CADE, never reaches `awaiting_answer`. The task goes to `needs_human` with a reason that says the question
-was refused and why, and never holds the question text, so the failure report reaches the owner. A question too long for
-one comment is cut by lines instead, see [Comment budget](#comment-budget), so its size never refuses it. A question that
-passes is stored and posted with `SecretSet.Redact` applied, so a token of a known shape that is not one of CADE's own
-values appears as `***`. A refusal that still happens at the outbox, for example after the secrets file changed, fails the
-action for good and skips the pending label action, but only a task in `delivering` moves to `needs_human` by that, so
-the task would stay in `awaiting_answer`.
+[Outbox](outbox.md). `RunningStage` stores the question with `SecretSet.Redact` applied, so a value of
+`ISecretStore.Read` and a token of a known shape appear as `***`. It builds the comment from that question and prepares
+it with `CommentDraft.Prepare`, which redacts it again and runs the same `CommentChecks.Check` as `PostCommentHandler`.
+A comment that would still be refused there, for example because the question holds the marker text of CADE, is replaced
+by `QuestionComment.Withheld`, which says that the question could not be shown and why and never holds the question
+text. The task reaches `awaiting_answer` in both cases. A question too long for one comment is cut by lines, see
+[Comment budget](#comment-budget), so its size never refuses it. A refusal that still happens at the outbox, for example
+after the secrets file changed, fails the action for good and skips the pending label action, but only a task in
+`delivering` moves to `needs_human` by that, so the task would stay in `awaiting_answer`.
 
 ### A held workflow change
 

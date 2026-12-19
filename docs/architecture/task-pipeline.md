@@ -26,7 +26,7 @@ flowchart TD
     G -->|workflow change of an issue task| Y[awaiting_decision, labels and patch comment written]
     R -->|question of an issue task| A[awaiting_answer, comment and label written]
     R -. NoChanges, AgentFailed, TimedOut, SecretDetected, BranchMoved, error after the agent .-> H[needs_human]
-    R -. question of a file task, question with a secret .-> H
+    R -. question of a file task .-> H
     G -. workflow change of a file task, invalid policy .-> H
     V -. no rounds left, size rung failed again after the size round, error .-> H
     W -. no rounds left, no verdict, error .-> H
@@ -225,7 +225,7 @@ and the labels are on [Trust ladder](trust-ladder.md).
 
 A held change leaves no `push_branch` and no `open_pull_request` action. The pipeline releases the git directory of the
 head run, because the state is not `delivering`. The stage loads the secrets once with `ISecretStore.TryRead`. It redacts the patch of each held change with
-them before `WorkflowHoldComment.For` builds the comment, and it checks the comment with `CommentChecks.Check`. When the
+them before `WorkflowHoldComment.For` builds the comment, and `CommentDraft.Prepare` checks the comment with `CommentChecks.Check`. When the
 secrets cannot be loaded, the comment is `WorkflowHoldComment.Withheld("the secrets could not be loaded")`, and a refused
 comment becomes `Withheld` with the reason of the refusal. Neither holds a patch.
 
@@ -287,27 +287,29 @@ when it left a question file. The question is trimmed and cut at 4 KiB, see [Har
 
 | Situation | Next state | Reason | Written with the transition |
 |---|---|---|---|
-| the question holds a value of `ISecretStore.Read` or the `sk-ant-` pattern | `needs_human` | `the agent's question was refused, it held a secret (<label>)` | nothing, and the question is not stored |
-| the comment would be refused for another reason of `CommentChecks.Check`, which is the CADE marker `<!-- cade` in the text, because `QuestionComment.For` keeps the body within `CommentText.MaxBytes` | `needs_human` | `the agent's question was refused, <reason>`, for example `it contains a CADE marker` | nothing, and the question is not stored |
-| an issue task | `awaiting_answer` | `agent asked a question` | `post_comment` and then `add_labels`, both with the purpose `question` |
+| an issue task | `awaiting_answer` | `agent asked a question` | `post_comment` of the question comment, or of `QuestionComment.Withheld(<reason>)` when `CommentChecks.Check` refuses the comment, and then `add_labels`, both with the purpose `question` |
 | a file task | `needs_human` | `agent asked a question: <first line>`, at most 200 characters of the first line | nothing |
 
-`CommentChecks.Check` in `src/Cade.Application/Outbox/` is the one check that `RunningStage` and `PostCommentHandler` share, so
-a question the handler would refuse never makes the task wait. Before the question is stored or posted, `RunningStage`
-applies `SecretSet.Redact` to it, which also replaces tokens of known shapes such as `ghp_` and `github_pat_`.
+`RunningStage` applies `SecretSet.Redact` to the question, which replaces the values of `ISecretStore.Read` and tokens of
+known shapes such as `sk-ant-`, `ghp_` and `github_pat_`. It then calls `IRunEvidenceStore.SaveQuestionAsync` with the
+redacted question, for an issue task and a file task alike, which sets `result.question` and `result.askedAt` of the
+implement run.
 
-For an issue task `RunningStage` then calls `IRunEvidenceStore.SaveQuestionAsync`, which sets `result.question` and
-`result.askedAt` of the implement run. The comment is `QuestionComment.For(question)`, which puts the question inside
-`CommentText.Fenced`, so a mention, a link or an image in the text of the agent renders as code. It cuts a question too
-long for one comment by lines, see [Intake](intake.md#comment-budget). The stored question is not cut. The label is
+For an issue task the comment is `QuestionComment.For(question)`, which puts the question inside `CommentText.Fenced`, so
+a mention, a link or an image in the text of the agent renders as code. It cuts a question too long for one comment by
+lines, see [Intake](intake.md#comment-budget). The stored question is not cut. `CommentDraft.Prepare` in
+`src/Cade.Application/Outbox/` redacts the comment again and runs `CommentChecks.Check`, the check of
+`PostCommentHandler`, so the handler refuses the question comment only when the secrets changed in between. A comment
+that the check refuses, such as one with the CADE marker `<!-- cade` in the question, becomes
+`QuestionComment.Withheld(<reason>)`, for example with `it contains a CADE marker`, and never holds the question. The
+size never refuses it, because `QuestionComment.For` keeps the body within `CommentText.MaxBytes`. The label is
 `AgentLabels.AwaitingOwner`. Both actions target the issue of the task, and the queue gives them the keys
 `task/<id>/attempt/<n>/post_comment/question` and `task/<id>/attempt/<n>/add_labels/question`. The comment and the label
 are written in the transaction that moves the task, so a lost lease writes neither.
 
 A file task has no issue to ask on, so a human reads the first line in the reason of the task and the whole question in
-`runs.result`. The secret check is the same scan that `PostCommentHandler` runs on every comment, so a question with a
-secret stops here and is refused again at the outbox. When `ISecretStore.Read` throws, the exception reaches the handler
-of the pipeline, the task ends in `needs_human` and nothing is posted.
+`runs.result`, both redacted. No comment is built for it. When `ISecretStore.Read` throws, the exception reaches the
+handler of the pipeline, the task ends in `needs_human` and nothing is posted.
 
 The task waits in `awaiting_answer` until the owner replies on the issue. The reply requeues the task with the question
 and the answer added to its spec, see [Intake](intake.md#the-agents-question). The orchestrator git directory of a run
@@ -478,8 +480,8 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | The review diff has to be cut at `ReviewDiff.MaxBytes` | `ReviewingStage` starts no review run and counts no review. The task goes to `needs_human` with `the review diff is over 60000 bytes, CADE did not ask the reviewer`, with no action and no decision |
 | The preparation of a fix run or a review run throws `InvalidInputException`, or its prompt is over the byte limit | `FixingStage` and `ReviewingStage` end the attempt in `needs_human` with `orchestrator error before fix round <n>: <message>` or `orchestrator error before review <n>: <message>`, because the agent has started |
 | The sandbox image is not built | `ResolveImageAsync` throws `UnavailableException` in the preparation of the run, and the pipeline handler ends the attempt in `needs_human` with its message at once, for an implement, a fix and a review run |
-| The agent writes a question that holds a secret | `needs_human` with `the agent's question was refused, it held a secret (<label>)`. No comment, no label and no stored question |
-| The agent writes a question that holds the CADE marker | `needs_human` with `the agent's question was refused, it contains a CADE marker`. No comment, no label and no stored question |
+| The agent writes a question that holds a secret | a value of `ISecretStore.Read` or a whole token of a known shape is stored and posted as `***`, and an issue task waits in `awaiting_answer` with the redacted question in its comment. A bare `sk-ant-` shorter than the token pattern is stored as it is, and the issue task waits with `QuestionComment.Withheld`, which says the question could not be shown because it contains `Anthropic key prefix`. A file task goes to `needs_human` with the first line of the redacted question |
+| The agent writes a question that holds the CADE marker | the question is stored as it is. An issue task waits in `awaiting_answer` with `QuestionComment.Withheld`, which says the question could not be shown because it contains a CADE marker, and a file task goes to `needs_human` with the first line |
 | A continuation finds its pull request merged or closed before the start | `needs_human` with `pull request #<n> was merged before CADE continued it` or `... was closed before CADE continued it`, and no run, workspace or sandbox. After `/retry` a closed pull request starts afresh from the base branch |
 | The branch of a continued pull request is gone or no longer holds the last pushed commit | `needs_human` with the refusal of the workspace and no retry delay. The run record is a `branch_moved` and no git directory is left |
 | The head of a continuation does not hold the last pushed commit | `needs_human` naming both commits, and no check or review runs |
@@ -542,8 +544,8 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Question_with_changes_still_waits_and_drops_the_commit` | a run that committed and asked is `awaiting_answer`, writes no push, starts no verifier or review run, leaves no git directory and no branch on the remote |
 | `Question_from_a_file_task_needs_a_human` | the reason is `agent asked a question: ` and the first line, no action is written and the question is in `runs.result` |
 | `Long_first_line_of_a_question_is_cut_in_the_reason_of_a_file_task` | the first line of the reason is cut at 200 characters |
-| `Question_with_a_secret_is_not_posted` | a question holding the Claude token gives `needs_human`, the reason names `CLAUDE_CODE_OAUTH_TOKEN`, no action exists, no question is stored and the token is in no column of the task or the run |
-| `Question_with_the_cade_marker_needs_a_human_instead_of_waiting` | a question holding `<!-- cade` gives `needs_human` with the reason `the agent's question was refused, it contains a CADE marker`, no action and no stored question |
+| `Question_with_a_secret_is_posted_redacted` | a question holding the Claude token gives `awaiting_answer` with the reason `agent asked a question`, `Is *** the right token?` in `runs.result`, the comment of that question and then the label, and the token in no column of the task or the run |
+| `Question_with_the_marker_is_posted_withheld` | a question holding `<!-- cade` gives `awaiting_answer` with the reason `agent asked a question`, a comment that says the question could not be shown because it contains a CADE marker and that `CommentChecks.Check` accepts, then the label, and a stored question |
 | `Question_with_a_foreign_token_is_stored_and_posted_redacted` | a `ghp_` token that is not one of CADE's values is `***` in the stored question and in the comment body, and the token is in no run row or action payload |
 | `Failed_run_with_a_question_keeps_its_failure` | a failed agent that left a question gives the reason `agent failed ...`, no action and no stored question |
 | `Fix_command_continues_the_open_pull_request` | the run ids end in `-fix-1`, the workspace starts at the pushed commit, the push row is fast-forward only, the prompt holds the quoted request and the question paragraph, the outbox dispatcher then pushes the commit on top of the pushed one, updates pull request 7 without creating another, and the task is `delivered` with the new `pushed_sha`. No second `decisions` row exists and the proposal sentence is missing from the gate comment |

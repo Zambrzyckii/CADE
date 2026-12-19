@@ -75,15 +75,6 @@ public sealed class RunningStage(
         }
 
         var loaded = secrets.Read();
-        if (CommentChecks.Check(QuestionComment.For(question), loaded) is { } refusal)
-        {
-            return new StageResult.Transition(
-                TaskState.NeedsHuman,
-                refusal.Secret is { } held
-                    ? $"the agent's question was refused, it held a secret ({held.Label})"
-                    : $"the agent's question was refused, {refusal.Reason}");
-        }
-
         question = loaded.Redact(question);
         await results.SaveQuestionAsync(report.Record.Identity.Run, question, ct);
         if (attempt.Task.Issue is not { } number)
@@ -93,12 +84,13 @@ public sealed class RunningStage(
         }
 
         var (repository, target) = (attempt.Task.Repository, IssueTarget.Issue(number.Value));
+        var comment = CommentDraft.Prepare(QuestionComment.For(question), loaded, QuestionComment.Withheld);
         return new StageResult.Transition(
             TaskState.AwaitingAnswer,
             "agent asked a question",
             [
                 new NewOutboxAction(
-                    OutboxActionType.PostComment, new PostCommentPayload(repository, target, QuestionComment.For(question)), QuestionPurpose),
+                    OutboxActionType.PostComment, new PostCommentPayload(repository, target, comment), QuestionPurpose),
                 new NewOutboxAction(
                     OutboxActionType.AddLabels,
                     new AddLabelsPayload(repository, target, [WritableLabel.AwaitingOwner]),

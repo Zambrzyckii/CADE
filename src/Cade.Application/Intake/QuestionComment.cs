@@ -9,5 +9,8 @@ public static class QuestionComment
 
     public static string For(string question) => CommentBudget.Fit(room => Build(CommentText.Cut(question, room)));
 
+    // Posted in place of the question when the comment with the question would be refused. The reason never holds it.
+    public static string Withheld(string reason) => $"{Opening}\n\nThe question could not be shown, {reason}.\n\n{Closing}";
+
     private static string Build(string question) => $"{Opening}\n\n{CommentText.Fenced(question)}\n\n{Closing}";
 }

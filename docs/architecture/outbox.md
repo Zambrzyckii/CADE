@@ -243,7 +243,7 @@ like the refusal of `PullRequestPublisher.UpdateAsync`.
 The label handlers check no label themselves. A payload holds only `WritableLabel` values, so a label outside
 `AgentLabels.Writable` never reaches them, whether the payload came through the codec or not.
 
-`PostCommentHandler` calls `CommentChecks.Check` (`src/Cade.Application/Outbox/CommentChecks.cs`) for the first three checks, in this order. `RunningStage` calls the same method on the question comment before a task waits for an answer, see [Task pipeline](task-pipeline.md#questions).
+`PostCommentHandler` calls `CommentChecks.Check` (`src/Cade.Application/Outbox/CommentChecks.cs`) for the first three checks, in this order. When the secrets load, `RunningStage` and `GatedStage` prepare the comments they write with a transition through `CommentDraft.Prepare`, which redacts the comment and calls the same method, so the handler refuses such a comment only when the secrets changed in between, see [Task pipeline](task-pipeline.md#questions).
 
 1. A needle of `SecretScanPolicy.NeedlesFor(secrets)` found in the body throws `OutboxRefusedException` `Comment refused, it contains <label>.`
    The label is the secret key name or `Anthropic key prefix`, never a value.

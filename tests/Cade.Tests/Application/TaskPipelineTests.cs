@@ -1109,7 +1109,7 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
-    public async Task Question_with_a_secret_is_not_posted()
+    public async Task Question_with_a_secret_is_posted_redacted()
     {
         var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("question-secret"));
         await using var fixture = await PipelineFixture.CreateAsync(scenario);
@@ -1117,19 +1117,20 @@ public sealed class TaskPipelineTests
 
         var state = await fixture.Pipeline.RunAsync(claim, Ct);
 
-        Assert.Equal(TaskState.NeedsHuman, state);
-        Assert.Equal(
-            "the agent's question was refused, it held a secret (CLAUDE_CODE_OAUTH_TOKEN)",
-            await fixture.Scalar<string>("select status_reason from tasks"));
-        Assert.Empty(await fixture.ActionsAsync());
-        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where result ? 'question'"));
+        Assert.Equal(TaskState.AwaitingAnswer, state);
+        Assert.Equal("agent asked a question", await fixture.Scalar<string>("select status_reason from tasks"));
+        const string redacted = "Is *** the right token?";
+        Assert.Equal(redacted, await fixture.Scalar<string>("select result->>'question' from runs where kind = 'implement'"));
+        var actions = await fixture.ActionsAsync();
+        Assert.Equal([OutboxActionType.PostComment, OutboxActionType.AddLabels], actions.Select(action => action.Type));
+        Assert.Equal(QuestionComment.For(redacted), Assert.IsType<PostCommentPayload>(actions[0].Payload).Body);
         Assert.DoesNotContain(RunScenario.ClaudeToken, await fixture.Scalar<string>("select to_jsonb(t)::text from tasks t"));
         Assert.DoesNotContain(RunScenario.ClaudeToken, await fixture.Scalar<string>("select to_jsonb(r)::text from runs r"));
         Assert.True(scenario.GitDirectoriesAreEmpty);
     }
 
     [Fact]
-    public async Task Question_with_the_cade_marker_needs_a_human_instead_of_waiting()
+    public async Task Question_with_the_marker_is_posted_withheld()
     {
         var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("question-marker"));
         await using var fixture = await PipelineFixture.CreateAsync(scenario);
@@ -1137,11 +1138,19 @@ public sealed class TaskPipelineTests
 
         var state = await fixture.Pipeline.RunAsync(claim, Ct);
 
-        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.Equal(TaskState.AwaitingAnswer, state);
+        Assert.Equal("agent asked a question", await fixture.Scalar<string>("select status_reason from tasks"));
+        var actions = await fixture.ActionsAsync();
+        Assert.Equal([OutboxActionType.PostComment, OutboxActionType.AddLabels], actions.Select(action => action.Type));
+        var comment = Assert.IsType<PostCommentPayload>(actions[0].Payload).Body;
         Assert.Equal(
-            "the agent's question was refused, it contains a CADE marker", await fixture.Scalar<string>("select status_reason from tasks"));
-        Assert.Empty(await fixture.ActionsAsync());
-        Assert.Equal(0, await fixture.Scalar<int>("select count(*)::int from runs where result ? 'question'"));
+            "The agent stopped to ask a question before it finished the task.\n\n"
+            + "The question could not be shown, it contains a CADE marker.\n\n"
+            + "Reply in a comment on this issue. "
+            + "Your reply starts a new attempt with the question and your answer added to the task.",
+            comment);
+        Assert.Null(CommentChecks.Check(comment, new SecretSet([])));
+        Assert.Equal(1, await fixture.Scalar<int>("select count(*)::int from runs where result ? 'question'"));
     }
 
     [Fact]
