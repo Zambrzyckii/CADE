@@ -1,6 +1,7 @@
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Tasks.Stages;
+using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
@@ -143,13 +144,9 @@ public sealed class TaskPipeline(
             return;
         }
 
-        try
+        if (WorkspaceCleanup.TryDeleteGitDirectory(workspaces, workspace) is { } failure)
         {
-            workspaces.DeleteGitDirectory(workspace);
-        }
-        catch (Exception exception)
-        {
-            Log.GitDirectoryReleaseFailed(logger, workspace.Location.Value, exception.Message);
+            Log.GitDirectoryReleaseFailed(logger: logger, location: workspace.Location.Value, error: failure);
         }
     }
 }

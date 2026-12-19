@@ -1,5 +1,6 @@
 using Cade.Application.Ports;
 using Cade.Application.Sandbox;
+using Cade.Application.Workspaces;
 using Cade.Domain.Agents;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
@@ -86,13 +87,9 @@ public sealed class VerifierRunner(
 
     private void Discard(Workspace checkout, RunId run)
     {
-        try
+        if (WorkspaceCleanup.TryDeleteWorkspace(workspaces, checkout) is { } failure)
         {
-            workspaces.DeleteWorkspace(checkout);
-        }
-        catch (Exception exception)
-        {
-            Log.CheckoutDiscardFailed(logger, run.Value, exception.Message);
+            Log.CheckoutDiscardFailed(logger: logger, run: run.Value, error: failure);
         }
     }
 }

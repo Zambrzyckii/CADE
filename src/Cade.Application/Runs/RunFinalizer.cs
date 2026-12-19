@@ -1,4 +1,5 @@
 using Cade.Application.Ports;
+using Cade.Application.Workspaces;
 using Cade.Domain.Runs;
 using Cade.Domain.Workspaces;
 using Microsoft.Extensions.Logging;
@@ -72,27 +73,20 @@ public sealed class RunFinalizer(
 
     private bool TryDiscard(Run run, Workspace workspace)
     {
-        try
+        if (WorkspaceCleanup.TryDeleteWorkspace(workspaces, workspace) is { } failure)
         {
-            workspaces.DeleteWorkspace(workspace);
-            return true;
-        }
-        catch (Exception exception)
-        {
-            run.AddError($"could not delete the workspace: {exception.Message}");
+            run.AddError($"could not delete the workspace: {failure}");
             return false;
         }
+
+        return true;
     }
 
     private void TryRelease(Run run, Workspace workspace)
     {
-        try
+        if (WorkspaceCleanup.TryDeleteGitDirectory(workspaces, workspace) is { } failure)
         {
-            workspaces.DeleteGitDirectory(workspace);
-        }
-        catch (Exception exception)
-        {
-            run.AddError($"could not delete the git directory: {exception.Message}");
+            run.AddError($"could not delete the git directory: {failure}");
         }
     }
 }
