@@ -20,6 +20,16 @@ public static class PullRequestBody
         TaskSpec task, int? issue, ChangeSet? changes, RunIdentity identity, RunProvenance provenance, AgentTelemetry agent,
         IReadOnlyList<StageNote> notes)
     {
+        var parts = Compose(
+            task: task, issue: issue, changes: changes, identity: identity, provenance: provenance, agent: agent, notes: notes);
+        var (taskText, list) = Fit(parts, CommentText.MaxBytes);
+        return Assemble(parts, taskText: taskText, list: list);
+    }
+
+    private static BodyParts Compose(
+        TaskSpec task, int? issue, ChangeSet? changes, RunIdentity identity, RunProvenance provenance, AgentTelemetry agent,
+        IReadOnlyList<StageNote> notes)
+    {
         var kind = task.Kind.ToString().ToLowerInvariant();
         var rows = new (string Field, string Value)[]
         {
@@ -59,20 +69,30 @@ public static class PullRequestBody
         evidence.AddRange(rows.Select(r => Row(r.Field, Cell(r.Value))));
         evidence.AddRange(notes.Select(note => Row(note.Stage, note.IsCadeText ? Cell(note.Result) : QuotedCell(note.Result))));
 
-        string Assemble(string taskText, string list) =>
-            string.Join('\n', head) + "\n" + taskText + "\n\n## What changed\n\n" + list + "\n" + string.Join('\n', evidence) + "\n";
-
         var files = changes?.Files.Select(Describe).ToList();
-        var fixedBytes = Bytes(Assemble("", ""));
-        var listMinimum = files is null ? Bytes(NotRecorded) : Bytes(ChangeList(files, 0));
-        var textBudget = Math.Max(0, CommentText.MaxBytes - fixedBytes - listMinimum);
-        var shown = Bytes(text) <= textBudget
-            ? text
-            : string.Create(CultureInfo.InvariantCulture, $"The task text is {Bytes(text)} bytes, too long to show here. It is in the task file.");
-
-        var listBudget = CommentText.MaxBytes - Bytes(Assemble(shown, ""));
-        return Assemble(shown, files is null ? NotRecorded : ChangeList(files, listBudget));
+        return new BodyParts(Head: head, TaskText: text, Files: files, Evidence: evidence);
     }
+
+    // The text budget reserves the shortest list, so a task text that is shown never pushes the body past maxBytes.
+    // The list budget is measured after the text is placed, so the list gets every byte a short or replaced text leaves.
+    private static (string TaskText, string List) Fit(BodyParts parts, int maxBytes)
+    {
+        var fixedBytes = Bytes(Assemble(parts, taskText: "", list: ""));
+        var listMinimum = parts.Files is null ? Bytes(NotRecorded) : Bytes(ChangeList(parts.Files, 0));
+        var textBudget = Math.Max(0, maxBytes - fixedBytes - listMinimum);
+        var shown = Bytes(parts.TaskText) <= textBudget
+            ? parts.TaskText
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"The task text is {Bytes(parts.TaskText)} bytes, too long to show here. It is in the task file.");
+
+        var listBudget = maxBytes - Bytes(Assemble(parts, taskText: shown, list: ""));
+        return (shown, parts.Files is null ? NotRecorded : ChangeList(parts.Files, listBudget));
+    }
+
+    private static string Assemble(BodyParts parts, string taskText, string list) =>
+        string.Join('\n', parts.Head) + "\n" + taskText + "\n\n## What changed\n\n" + list + "\n" +
+        string.Join('\n', parts.Evidence) + "\n";
 
     private static int Bytes(string text) => Encoding.UTF8.GetByteCount(text);
 
@@ -144,4 +164,7 @@ public static class PullRequestBody
 
     private static string WithState(TreeVersion tree) =>
         tree.Sha + (tree.State == WorkingTreeState.Dirty ? " (dirty)" : "");
+
+    private sealed record BodyParts(
+        IReadOnlyList<string> Head, string TaskText, List<string>? Files, IReadOnlyList<string> Evidence);
 }
