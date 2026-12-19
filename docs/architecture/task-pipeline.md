@@ -191,22 +191,23 @@ matching row wins.
 
 A rung that is only `Recorded`, such as the integrity rung, does not fail the report. `AfterReview` sends an approval to
 `gated`. A request for changes goes to `needs_human` with `reviewer requested changes after 2 fix rounds: <first reason>`
-when `FixRounds` is 2 or more, and to `fixing` with `FixBriefs.For(verdict)` otherwise. A reason in a task reason has its
-line breaks replaced by spaces and is cut to 200 characters.
+when `FixRounds` is 2 or more, and to `fixing` with `FixBriefs.For(verdict)` otherwise. A reason in a task reason has every
+control character, a line break included, replaced by a space and is cut to 200 characters.
 
 `FixBriefs` in the same folder builds the text of the fix run. For a report it writes `## <rung>`, a blank line, the
 summary of the rung and, when the details differ from the summary, a blank line and the details, for every failed rung
 in ladder order, with a blank line between rungs. The summary leads because a check that failed inside `cade-check`
 has no output, so its summary and exit code are all the fix run can read. For a verdict it writes `## Review`, the line
 `The reviewer asked for these changes.` and one `- <reason>` line for each reason. Both forms go through
-`WholeLines.Fit` with `FixBriefs.MaxBytes` of 24 KiB and end with `[brief truncated]` when they were cut.
+`Text.WholeLines` with `FixBriefs.MaxBytes` of 24 KiB and end with `[brief truncated]` when they were cut.
 
 `LadderNotes.For(attempt)` writes one note for each rung of `Verification`, then `Review` and then `Fix rounds`. The review
 note is `approved, merge as is` or `approved, needs the owner`, followed by `, <n> non-blocking findings` when the
 verdict has findings. Earlier versions wrote `findings outside the scope`, and that text is a contract change. The note `Fix rounds` is `0`, or the count and the run ids, such as
 `1 (<task>-<yyyyMMddHHmmss>-fix-1)`. `Review` and `Fix rounds` are built through `StageNote.Trusted`, because CADE writes them. The rung notes are built with
 the constructor, because their summaries can hold agent paths, and `PullRequestBody` writes such a note as a code span, so
-a `|` becomes `¦` and a line break becomes a space. It escapes `|` as `\|` in the other cells. No note can break the table.
+a `|` becomes `¦` and every control character, a line break included, becomes a space. It escapes `|` as `\|` in the
+other cells. No note can break the table.
 
 ### The gated stage
 

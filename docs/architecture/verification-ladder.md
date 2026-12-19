@@ -474,7 +474,7 @@ A project with no `review` object gets the layout it had before.
 3. When at least one file is left out, the first line is `Left out of this diff, generated or lock files: ` followed by their
    paths joined with `, `. The package lock blocks follow in path order, and then the patches in path order, line by
    line.
-4. `WholeLines.Fit` keeps whole lines while the UTF-8 size of the kept text, with one byte for each line break, stays
+4. `Text.WholeLines` keeps whole lines while the UTF-8 size of the kept text, with one byte for each line break, stays
    within `MaxBytes`. At the first line that does not fit, it adds the last line `[diff truncated]` and stops, so a line is
    never cut in the middle. The result has no final line break. A text of exactly `MaxBytes` is not cut.
 
@@ -524,7 +524,7 @@ lock file text is agent written and reaches the reviewer model only, so the refu
 from adding lines to the summary. A missing commit or a head run
 without a workspace is not a fault of the text and ends the attempt in `needs_human` like any other orchestrator error.
 
-`WholeLines` is internal to `Cade.Application`.
+`Text.WholeLines` is internal to `Cade.Application`.
 
 ## Failure modes
 
@@ -576,6 +576,7 @@ because the agent has started by then, see [Task pipeline](task-pipeline.md#stag
 | `VerificationLadderTests` | The registration order, that every rung runs after a failure, the failures of a report, and the rungs that `AddCadeApplication` registers |
 | `VerificationReportTests` | `Redacted` rewrites the summary, the details and each fired entry, keeps a `null` detail and keeps names and statuses |
 | `ItemListTests` | The cut at 5 items with the count of the rest, and the replaced characters |
+| `TextTests` | The cut marker of `Text.Shorten` naming its budget, a surrogate pair kept whole by `Shorten` and `FirstLine`, and every control character that `OneLine` turns into a space |
 | `RunIdTests` and `SandboxNameTests` | `Verifier_run_id_carries_its_sequence` and `Check_name_extends_the_run_name` |
 | `RunPreparationTests` | An invalid `verifiers.json` fails before the run exists, so does a broken template, and a fix failure that holds a secret value or a token reaches the prompt as `***` |
 | `QueueCommandLineTests` | `cade enqueue` with an invalid `verifiers.json` exits with 3 |

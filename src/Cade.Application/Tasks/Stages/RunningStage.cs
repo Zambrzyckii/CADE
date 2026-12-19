@@ -88,7 +88,8 @@ public sealed class RunningStage(
         await results.SaveQuestionAsync(report.Record.Identity.Run, question, ct);
         if (attempt.Task.Issue is not { } number)
         {
-            return new StageResult.Transition(TaskState.NeedsHuman, $"agent asked a question: {FirstLine(question)}");
+            return new StageResult.Transition(
+                TaskState.NeedsHuman, $"agent asked a question: {Text.FirstLine(question, MaxFirstLineLength)}");
         }
 
         var (repository, target) = (attempt.Task.Repository, IssueTarget.Issue(number.Value));
@@ -103,16 +104,5 @@ public sealed class RunningStage(
                     new AddLabelsPayload(repository, target, [WritableLabel.AwaitingOwner]),
                     QuestionPurpose),
             ]);
-    }
-
-    private static string FirstLine(string question)
-    {
-        var line = question.Split('\n', 2)[0].TrimEnd('\r');
-        if (line.Length <= MaxFirstLineLength)
-        {
-            return line;
-        }
-
-        return line[..(char.IsHighSurrogate(line[MaxFirstLineLength - 1]) ? MaxFirstLineLength - 1 : MaxFirstLineLength)];
     }
 }

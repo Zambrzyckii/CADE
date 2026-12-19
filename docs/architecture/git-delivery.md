@@ -436,7 +436,7 @@ contract. Earlier bodies started with the task text and a line `---`.
    close another issue when the pull request is merged.
 3. `## What changed`, then one line for each file of the change set inside `CommentText.Fenced`, written as
    `<A, M, D or R> <path> (+<added> -<removed>)`. A rename adds ` from <old path>` and a binary file shows `(binary)`
-   instead of the counts. A carriage return or a line feed in a path becomes a space, so a path is always one line. Without a change set the section says `Not recorded.`.
+   instead of the counts. Every control character in a path, a carriage return or a line feed included, becomes a space, so a path is always one line. Without a change set the section says `Not recorded.`.
 4. `## Evidence`, then the table of [Run records](run-records.md#pull-request-body), whose first row is `Kind`.
 
 The closing keyword closes the issue when the pull request is merged into the default branch of the repository, and
@@ -445,23 +445,24 @@ only then. A pull request against another base branch leaves the issue open.
 Text that CADE did not write cannot reach GitHub raw. Paths come from the agent, so they sit in a fence that is longer
 than any run of backticks in the list, and a path cannot mention a user, link or load an image. The rung summaries of
 the ladder can hold such paths too, and a table cell cannot hold a fence. A `StageNote` is quoted by default. The body
-writes its result as a code span through `CommentText.InlineCode`, after each `|` became `¦` (U+00A6) and each line
-break became a space. The pipe is replaced and not escaped, because GitHub splits a row on every unescaped `|` and a
-backslash in the text could pair with an added backslash and leave the pipe live. Only a note built through
-`StageNote.Trusted` is written as plain text, with `|` escaped as `\|`. `LadderNotes.For` builds the review note and the
-fix round note that way, `GatedStage` builds the `Policy gate` note that way, and the rung notes are built with
-the constructor, so they are quoted. The factory, the flag and the setter of `Result` are `internal`, so code outside `Cade.Application` can neither
-call `Trusted` nor carry the flag to new text with a `with` expression.
+writes its result as a code span through `CommentText.InlineCode`, after each `|` became `¦` (U+00A6) and every control
+character, a line break included, became a space. The pipe is replaced and not escaped, because GitHub splits a row on
+every unescaped `|` and a backslash in the text could pair with an added backslash and leave the pipe live. Only a note
+built through `StageNote.Trusted` is written as plain text, with `|` escaped as `\|`. `LadderNotes.For` builds the
+review note and the fix round note that way, `GatedStage` builds the `Policy gate` note that way, and the rung notes are
+built with the constructor, so they are quoted. The factory, the flag and the setter of `Result` are `internal`, so code
+outside `Cade.Application` can neither call `Trusted` nor carry the flag to new text with a `with` expression.
 
 GitHub refuses a body over 65 536 characters, so the body is kept within `CommentText.MaxBytes` (60 000 bytes). The
 list of files has no cap of its own, because ignored paths such as lock files do not count toward the size limit, and a
 file task text has none either. The method bounds every part in this order.
 
-1. Every cell of the table is cut to 1 024 bytes, and a cut cell ends with ` [cut at 1024 bytes]`. The cut happens
-   after the `|` is escaped or replaced, and a quoted cell is cut so that its code span, with its backtick fences,
-   stays within the same size. The table has 11 rows for the fields and at most 8 for the notes, which are the five rungs,
-   the review, the fix rounds and the policy gate, and a row is at most about 2 100 bytes, so the table has a fixed
-   maximum of about 40 000 bytes.
+1. Every cell of the table is cut to 1 024 bytes, and a cut cell ends with ` [cut at <n> bytes]`, where `<n>` is the
+   budget it was cut to. The cut happens after the `|` is escaped or replaced, and a quoted cell is cut so that its code
+   span, with its backtick fences, stays within the same size. Such a cell is cut to 1 024 bytes less its fences and
+   their padding, and names that budget, such as `1022` for one backtick on each side. The table has 11 rows for the
+   fields and at most 8 for the notes, which are the five rungs, the review, the fix rounds and the policy gate, and a
+   row is at most about 2 100 bytes, so the table has a fixed maximum of about 40 000 bytes.
 2. The method measures the fixed parts, which are the headings, the table and the room that the list needs for a fence
    of three backticks around the line `and <n> more files`. What is left is the room of the task text.
 3. The task text is shown whole or not at all, and the method never cuts the text of the owner. A file task text, trimmed,

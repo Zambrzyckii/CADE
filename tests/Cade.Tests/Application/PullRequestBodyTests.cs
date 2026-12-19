@@ -337,7 +337,7 @@ public sealed class PullRequestBodyTests
 
         Assert.True(Encoding.UTF8.GetByteCount(body) <= 60_000);
         var row = EvidenceRow(body, "Verification");
-        Assert.Contains("[cut at 1024 bytes]", row);
+        Assert.Contains("[cut at 1022 bytes]", row);
         Assert.True(Encoding.UTF8.GetByteCount(row) < 1_200);
         Assert.Equal("| Field | Value |".Split('|').Length, EvidenceRow(body, "Integrity").Split('|').Length);
     }
@@ -388,5 +388,14 @@ public sealed class PullRequestBodyTests
 
         Assert.Contains("\n\n" + text.Trim() + "\n\n## What changed", body);
         Assert.DoesNotContain("[cut at", body);
+    }
+
+    [Fact]
+    public void Quoted_cell_marker_names_the_budget_it_cut_to()
+    {
+        var body = BuildIssue(null, null, new StageNote(stage: "Verification", result: new string('x', 5_000)));
+
+        Assert.Equal(
+            $"| Verification | `{new string('x', 1_002)} [cut at 1022 bytes]` |", EvidenceRow(body: body, step: "Verification"));
     }
 }

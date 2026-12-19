@@ -121,49 +121,25 @@ public static class PullRequestBody
         var counts = file.IsBinary
             ? "(binary)"
             : string.Create(CultureInfo.InvariantCulture, $"(+{file.AddedLines.Count} -{file.RemovedLines.Count})");
-        var path = OneLine(file.Path);
+        var path = Text.OneLine(file.Path);
         return file.Rename is { } rename
-            ? $"{letter} {path} {counts} from {OneLine(rename.OldPath)}"
+            ? $"{letter} {path} {counts} from {Text.OneLine(rename.OldPath)}"
             : $"{letter} {path} {counts}";
     }
 
-    private static string OneLine(string text) => text.Replace('\r', ' ').Replace('\n', ' ');
-
     private static string Row(string field, string cell) => $"| {Cell(field)} | {cell} |";
 
-    private static string Cell(string text) => OneLine(Shorten(text.Replace("|", "\\|"), MaxCellBytes));
+    private static string Cell(string text) => Text.OneLine(Text.Shorten(text.Replace("|", "\\|"), MaxCellBytes));
 
     private static string QuotedCell(string text)
     {
-        var cleaned = text.Replace('|', PipeLookalike).Replace('\r', ' ').Replace('\n', ' ');
-        var shortened = Shorten(cleaned, MaxCellBytes);
+        var cleaned = Text.OneLine(text.Replace('|', PipeLookalike));
+        var shortened = Text.Shorten(cleaned, MaxCellBytes);
         var span = CommentText.InlineCode(shortened);
         var fences = Bytes(span) - Bytes(shortened);
-        return Bytes(span) > MaxCellBytes ? CommentText.InlineCode(Shorten(cleaned, Math.Max(0, MaxCellBytes - fences))) : span;
-    }
-
-    private static string Shorten(string text, int maxBytes)
-    {
-        if (Bytes(text) <= maxBytes)
-        {
-            return text;
-        }
-
-        var marker = $" [cut at {MaxCellBytes.ToString(CultureInfo.InvariantCulture)} bytes]";
-        var kept = new StringBuilder();
-        var size = Bytes(marker);
-        foreach (var rune in text.EnumerateRunes())
-        {
-            size += rune.Utf8SequenceLength;
-            if (size > maxBytes)
-            {
-                break;
-            }
-
-            kept.Append(rune.ToString());
-        }
-
-        return kept + marker;
+        return Bytes(span) > MaxCellBytes
+            ? CommentText.InlineCode(Text.Shorten(cleaned, Math.Max(0, MaxCellBytes - fences)))
+            : span;
     }
 
     private static string WithState(TreeVersion tree) =>

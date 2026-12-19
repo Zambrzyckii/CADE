@@ -1,5 +1,4 @@
 using Cade.Application.Verification;
-using Cade.Application.Verification.Changes;
 using Cade.Application.Verification.Ladder;
 using Cade.Domain.Reviews;
 
@@ -37,5 +36,5 @@ public static class FixBriefs
         return $"## {rung.Rung}\n\n{body}";
     }
 
-    private static string Cut(string text) => WholeLines.Fit(text.Split('\n'), MaxBytes, TruncatedMarker).Text;
+    private static string Cut(string text) => Text.WholeLines(text.Split('\n'), MaxBytes, TruncatedMarker).Text;
 }

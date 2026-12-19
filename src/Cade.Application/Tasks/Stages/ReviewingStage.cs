@@ -118,7 +118,7 @@ public sealed class ReviewingStage(
     }
 
     private static PackageLockSummary.Unreadable BinaryLock(string path, CommitId commit) =>
-        new(OneLine($"File '{path}' at commit '{commit.Value}' is binary."));
+        new(Text.OneLine($"File '{path}' at commit '{commit.Value}' is binary."));
 
     // Binary is matched before the text is read. A missing file and one that is not regular have no text.
     private static string? LockText(FileAtCommit file) => file switch
@@ -128,8 +128,6 @@ public sealed class ReviewingStage(
         FileAtCommit.Binary => throw new InvalidOperationException("A binary lock file got past the binary check."),
         _ => throw new InvalidOperationException($"Unknown file at commit {file.GetType().Name}."),
     };
-
-    private static string OneLine(string message) => new([.. message.Select(character => char.IsControl(character) ? ' ' : character)]);
 
     // The reviewer runs in a sandbox that holds the Claude token and its text is agent influenced, so the verdict is
     // redacted whole before it is stored, before FixPolicy cuts a reason and before a brief is built from it.

@@ -24,9 +24,14 @@ public sealed record SecretSet
         All.FirstOrDefault(secret => secret.Key == key)
         ?? throw new InvalidOperationException($"Secret {key.Value} was never registered.");
 
-    public string Redact(string text) =>
-        SecretPatterns.Redact(All.OrderByDescending(secret => secret.Value.Length)
-            .Aggregate(text, (redacted, secret) => redacted.Replace(secret.Value, RedactionMarker, StringComparison.Ordinal)));
+    // Longest first, because a secret that contains another must be replaced before the shorter one breaks it apart.
+    public string Redact(string text)
+    {
+        var longestFirst = All.OrderByDescending(secret => secret.Value.Length);
+        var withoutKnown = longestFirst.Aggregate(
+            text, (redacted, secret) => redacted.Replace(secret.Value, RedactionMarker, StringComparison.Ordinal));
+        return SecretPatterns.Redact(withoutKnown);
+    }
 
     public override string ToString() => $"SecretSet({RedactionMarker})";
 }

@@ -46,7 +46,7 @@ public static class ReviewDiff
             lines.AddRange(file.Patch.TrimEnd('\n').Split('\n'));
         }
 
-        var (text, cut) = WholeLines.Fit(lines, MaxBytes, TruncatedMarker);
+        var (text, cut) = Text.WholeLines(lines, MaxBytes, TruncatedMarker);
         return new ReviewDiffText(text, cut);
     }
 
