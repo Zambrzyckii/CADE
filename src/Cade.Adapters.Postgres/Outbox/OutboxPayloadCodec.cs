@@ -11,7 +11,7 @@ internal static class OutboxPayloadCodec
 {
     private const string Table = "outbox_actions";
 
-    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    private static readonly JsonSerializerOptions Options = new(Json.Database)
     {
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
@@ -44,7 +44,7 @@ internal static class OutboxPayloadCodec
                 _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
             };
         }
-        catch (Exception exception) when (exception is JsonException or InvalidInputException)
+        catch (InvalidInputException exception)
         {
             throw new StoredDataException(
                 table: Table, key: key, reason: $"its payload is invalid: {exception.Message.TrimEnd('.')}",
@@ -55,7 +55,7 @@ internal static class OutboxPayloadCodec
     private static string Write<T>(T dto) => JsonSerializer.Serialize(dto, Options);
 
     private static T Read<T>(string key, string json) =>
-        JsonSerializer.Deserialize<T>(json, Options)
+        Json.Read<T>(json: json, options: Options, table: Table, key: key, what: "payload")
             ?? throw new StoredDataException(table: Table, key: key, reason: "its payload is a null document");
 
     private sealed record PushDto(

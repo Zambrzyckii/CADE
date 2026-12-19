@@ -102,6 +102,18 @@ public sealed class OutboxPayloadCodecTests
     }
 
     [Fact]
+    public void Nul_in_a_payload_is_replaced_on_write()
+    {
+        var payload = new PostCommentPayload(Repository, IssueTarget.Issue(12), "Needs a\0 human.");
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        Assert.DoesNotContain("\\u0000", json);
+        var read = Assert.IsType<PostCommentPayload>(OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PostComment, json));
+        Assert.Equal("Needs a\uFFFD human.", read.Body);
+    }
+
+    [Fact]
     public void Remove_labels_payload_round_trips()
     {
         var payload = new RemoveLabelsPayload(

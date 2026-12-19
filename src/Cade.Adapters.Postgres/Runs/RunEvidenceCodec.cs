@@ -18,7 +18,8 @@ internal static class RunEvidenceCodec
     // Reports stored before 2026-12-16 name the checks rung Verification. They are read as Checks.
     private const string RetiredChecksRungName = "Verification";
 
-    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    // No nullability is enforced, so a string member of a stored row may read as null, and each read keeps its default.
+    private static readonly JsonSerializerOptions Options = new(Json.Database)
     {
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) },
     };
@@ -27,13 +28,13 @@ internal static class RunEvidenceCodec
         new ReportDto(
             report.VerifierRun?.Value, report.Passed,
             [.. report.Rungs.Select(rung => new RungDto(
-                Clean(rung.Rung), rung.Status, Clean(rung.Summary), Clean(rung.Details), [.. rung.Fired.Select(Clean)]))]),
+                Rung: rung.Rung, Status: rung.Status, Summary: rung.Summary, Details: rung.Details, Fired: [.. rung.Fired]))]),
         Options);
 
     public static string Serialize(ReviewVerdict verdict) => JsonSerializer.Serialize(
         new VerdictDto(
-            verdict.Approval, [.. verdict.Reasons.Select(Clean)], verdict.Recommendation,
-            [.. verdict.Findings.Select(finding => new FindingDto(Clean(finding.Text), Clean(finding.Path)))]),
+            verdict.Approval, [.. verdict.Reasons], verdict.Recommendation,
+            [.. verdict.Findings.Select(finding => new FindingDto(Text: finding.Text, Path: finding.Path))]),
         Options);
 
     // A stored value that is no valid JSON or that the domain refuses throws StoredDataException naming the run whose row
@@ -63,18 +64,9 @@ internal static class RunEvidenceCodec
             : throw new StoredDataException(table: Table, key: run, reason: $"its verdict is invalid: {problem.TrimEnd('.')}");
     }
 
-    private static T Read<T>(string run, string json, string what)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize<T>(json, Options)
-                ?? throw new StoredDataException(table: Table, key: run, reason: $"its {what} is empty");
-        }
-        catch (JsonException exception)
-        {
-            throw Invalid(run: run, what: what, exception: exception);
-        }
-    }
+    private static T Read<T>(string run, string json, string what) =>
+        Json.Read<T>(json: json, options: Options, table: Table, key: run, what: what)
+            ?? throw new StoredDataException(table: Table, key: run, reason: $"its {what} is empty");
 
     private static T Stored<T>(string run, string what, Func<T> read)
     {
@@ -93,14 +85,15 @@ internal static class RunEvidenceCodec
 
     private static string RungNameOf(string? stored) => stored == RetiredChecksRungName ? ChecksRung.RungName : stored ?? "";
 
-    // jsonb cannot hold the escape \u0000, so a NUL from a check or the reviewer would fail the whole save.
+    // PostgreSQL text cannot hold a NUL byte, and a text parameter that is no JSON document does not pass Json.Database.
     internal static string? Clean(string? text) => text?.Replace("\0", Replacement, StringComparison.Ordinal);
 
     private sealed record ReportDto(string? VerifierRun, bool Passed, RungDto[]? Rungs);
 
-    private sealed record RungDto(string? Rung, RungStatus Status, string? Summary, string? Details, string?[]? Fired);
+    private sealed record RungDto(string Rung, RungStatus Status, string Summary, string? Details, string[]? Fired);
 
-    private sealed record VerdictDto(ReviewApproval Decision, string?[]? Reasons, MergeRecommendation Recommendation, FindingDto[]? Findings);
+    private sealed record VerdictDto(
+        ReviewApproval Decision, string[]? Reasons, MergeRecommendation Recommendation, FindingDto[]? Findings);
 
-    private sealed record FindingDto(string? Text, string? Path);
+    private sealed record FindingDto(string Text, string? Path);
 }

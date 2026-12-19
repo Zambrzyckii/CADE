@@ -64,7 +64,9 @@ on disk do.
 
 `OutboxPayloadCodec` in `src/Cade.Adapters.Postgres/Outbox/` turns a payload into the JSON of the `payload` column and back.
 It writes each payload through a private record of strings and numbers in camelCase, so the JSON holds the text of the
-value objects. It reads the JSON back through `Parse` of each value object, so a payload edited by hand in the database
+value objects. Its options copy the shared `Json.Database`, see [Database](database.md#names-and-payloads), so a NUL
+character in a string, such as a comment body, is written as U+FFFD instead of the escape `\u0000` that `jsonb` refuses.
+It reads the JSON back through `Parse` of each value object, so a payload edited by hand in the database
 cannot bypass their rules. `Deserialize` takes the idempotency key of the row and throws `StoredDataException` with the
 table `outbox_actions`, that key and the reason for a branch that does not start with `agent/`, a `null` document, a
 document with a missing field or any other value it cannot read. `Serialize` throws `InvalidOperationException` that
@@ -317,7 +319,7 @@ changed. A `failed` action of an issue ends nothing else.
 | Class | What it covers |
 |---|---|
 | `OutboxKeysTests` | the key with and without a purpose, the refusal of a purpose that breaks the grammar by `OutboxPurpose.For`, the key of an issue, the unchanged key of every purpose builder and fixed purpose, and the marker text |
-| `OutboxPayloadCodecTests` | the round trip of a push, a pull request, a comment and a remove labels payload, a fast forward push, a push without the flag read as `Force`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly` read as `OpenPullRequestPayload`, a tampered branch, a missing field, a `null` document, an unknown payload type and the refusal of the label `agent` |
+| `OutboxPayloadCodecTests` | the round trip of a push, a pull request, a comment and a remove labels payload, a fast forward push, a push without the flag read as `Force`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly` read as `OpenPullRequestPayload`, a tampered branch, a missing field, a `null` document, an unknown payload type, the refusal of the label `agent` and a NUL character in a comment body written as U+FFFD |
 | `OutboxIssueActionsTests` | against `cade-postgres`. Issue actions are written once per key and run in `seq` order, task actions outside a lease need the expected state and follow the highest `seq`, concurrent writers never share a `seq`, an issue action completes without touching a task, and a failed issue action skips nothing else |
 | `PostgresOutboxStoreTests` | against `cade-postgres` with the Postgres trait. A task write for a task that moved on returns `TaskMovedOn` with the current state and writes nothing |
 | `EnumNamesTests` | the round trip and the spelling of the outbox type names |

@@ -112,6 +112,28 @@ public sealed class RunEvidenceCodecTests
     }
 
     [Fact]
+    public void Nul_in_evidence_is_replaced_on_write()
+    {
+        var report = new VerificationReport(
+            VerifierRun, [RungResult.Failed(rung: "Ch\0ecks", text: "fai\0led", fired: ["fi\0red"])]);
+        var verdict = ReviewVerdict.Create(
+            ReviewApproval.RequestChanges,
+            ["rea\0son"],
+            MergeRecommendation.NeedsOwner,
+            [new ReviewFinding(Text: "te\0xt", Path: "src/\0A.cs")]);
+
+        var rung = Assert.Single(RunEvidenceCodec.ReadVerification(Run, RunEvidenceCodec.Serialize(report)).Rungs);
+        var read = RunEvidenceCodec.ReadVerdict(Run, RunEvidenceCodec.Serialize(verdict));
+
+        Assert.Equal("Ch\uFFFDecks", rung.Rung);
+        Assert.Equal("fai\uFFFDled", rung.Summary);
+        Assert.Equal("fai\uFFFDled", rung.Details);
+        Assert.Equal(["fi\uFFFDred"], rung.Fired);
+        Assert.Equal("rea\uFFFDson", Assert.Single(read.Reasons));
+        Assert.Equal(new ReviewFinding(Text: "te\uFFFDxt", Path: "src/\uFFFDA.cs"), Assert.Single(read.Findings));
+    }
+
+    [Fact]
     public void Verification_report_round_trips()
     {
         var report = new VerificationReport(

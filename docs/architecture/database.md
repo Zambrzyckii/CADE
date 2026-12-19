@@ -205,9 +205,10 @@ and `ReviewingStage` calls `SaveVerdictAsync` on the review run, each only after
 | `SaveVerdictAsync` | `verdict`, the review verdict, `commit`, the commit that was reviewed, and `recordedAt` |
 
 `RunEvidenceCodec` in `src/Cade.Adapters.Postgres/Runs/` writes the two documents with `System.Text.Json` and camelCase
-property names. An enumeration is written in lowercase snake_case, and a missing value is written as `null`. Every
-string is written with each NUL character replaced by U+FFFD, because `jsonb` rejects the escape `\u0000` with SQL state
-`22P05`. Check output and the text of a reviewer can hold such a character, and it would otherwise fail the whole save.
+property names. An enumeration is written in lowercase snake_case, and a missing value is written as `null`. Its options
+copy the shared `Json.Database`, see [Names and payloads](#names-and-payloads), so every string is written with each NUL
+character replaced by U+FFFD, because `jsonb` rejects the escape `\u0000` with SQL state `22P05`. Check output and the
+text of a reviewer can hold such a character, and it would otherwise fail the whole save.
 
 | Document | Properties |
 |---|---|
@@ -345,6 +346,16 @@ writes the `payload` column and reads it back through the `Parse` of each value 
 and the codec through the insert of outbox actions they share in `TaskSql`. `RunEvidenceCodec` writes the two result
 documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 
+Both codecs copy their `System.Text.Json` options from `Json.Database` in `src/Cade.Adapters.Postgres/Json.cs`. It holds
+the web defaults, which write camelCase property names and read them in any case, and a converter that writes each NUL
+character of a string as U+FFFD, because `jsonb` rejects the escape `\u0000`. Each codec adds its own flags.
+`OutboxPayloadCodec` refuses a `null` in a member that is not nullable and a missing member without a default.
+`RunEvidenceCodec` adds the snake_case converter for its enumerations and enforces neither rule, so a stored row that
+omits a member or holds `null` in a string still reads. Both read through `Json.Read`, which turns a `JsonException`
+into `StoredDataException` with the reason `its <what> is invalid: <message>`, where `<what>` is `payload`,
+`verification` or `verdict`. A document that is the JSON `null` throws `its payload is a null document` for a payload
+and `its <what> is empty` for a result document.
+
 ## Failure modes
 
 | Situation | What happens |
@@ -362,8 +373,8 @@ documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 |---|---|
 | `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store, the decoration of `IRunRecordStore` and the error without `AddFileStorage`. It needs no database |
 | `EnumNamesTests` | the round trip of every name table, the snake_case spelling of the task state, task source, owner command, pull request state, merge recommendation, run kind and run outcome names, and the error and the `false` of `TryParse` for an unknown name. It lives in `tests/Cade.Tests/Domain` and needs no database |
-| `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly` and the refusal of a label CADE does not write. It needs no database |
-| `RunEvidenceCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
+| `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly`, the refusal of a label CADE does not write and a NUL character in a payload written as U+FFFD. It needs no database |
+| `RunEvidenceCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents as written and as read back, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
 | `PostgresConnectionsTests` | a transient `NpgsqlException` and a `PostgresException` for too many connections become a `TransientException` with the message and the Npgsql exception inside, and a wrong password passes unchanged. It fakes each exception and needs no database |
 | `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |
 | `StateSinceTests` | each of the eight statements sets `state_since`, with the requeue driven once with a spent and once with an unspent attempt, and the renewal of a lease keeps it |
