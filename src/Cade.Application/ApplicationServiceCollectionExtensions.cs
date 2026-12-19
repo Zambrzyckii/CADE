@@ -57,6 +57,11 @@ public static class ApplicationServiceCollectionExtensions
     public static IServiceCollection AddCadeIntake(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddValidatedOptions<IntakeOptions, IntakeOptionsValidator>(configuration, IntakeOptions.SectionName);
+        services.AddSingleton<IssueIngest>();
+        services.AddSingleton<IssueClosures>();
+        services.AddSingleton<FailureReports>();
+        services.AddSingleton<LabelRepairs>();
+        services.AddSingleton<OwnerCommands>();
         services.AddSingleton<IssuePoller>();
         return services;
     }

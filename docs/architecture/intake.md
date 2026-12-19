@@ -3,12 +3,14 @@
 ## Purpose
 
 Intake turns the owner's GitHub issues into tasks. The owner writes an issue from the form in `harness/templates/` and adds
-the label `agent`. `IssuePoller` in `src/Cade.Application/Intake/` reads those issues, checks that each one is a ready task
-and queues it, so the second way in needs no task file. An issue that is not ready gets one comment that lists what is
-missing, and the label `agent:needs-spec`. A task whose issue was closed is closed too. A task that stopped in `needs_human` gets one failure report on its issue, and
-the labels `agent:awaiting-owner` and `agent:needs-spec` are set right again when they drifted from the state of the task.
-The same pass reads the owner's comments on waiting issues and on open pull requests of CADE and applies each as a
-command, an answer, `/retry` or `/fix`, see [Owner commands](#owner-commands). `IssuePollerService` in
+the label `agent`. `IssuePoller` in `src/Cade.Application/Intake/` reads those issues and the tasks of their repository,
+and five jobs in the same folder do the rest of the pass. `IssueIngest` checks that each issue is a ready task and queues
+it, so the second way in needs no task file. An issue that is not ready gets one comment that lists what is missing, and
+the label `agent:needs-spec`. `IssueClosures` closes a task whose issue was closed. `FailureReports` gives a task that
+stopped in `needs_human` one failure report on its issue, and `LabelRepairs` sets the labels `agent:awaiting-owner` and
+`agent:needs-spec` right again when they drifted from the state of the task. `OwnerCommands` reads the owner's comments on
+waiting issues and on open pull requests of CADE and applies each as a command, an answer, `/retry` or `/fix`, see
+[Owner commands](#owner-commands). `IssuePollerService` in
 `src/Cade.Worker/Hosting/` calls the poller once a minute. The service exists only when a repository is configured, so a
 worker without intake sends GitHub no intake request. Every write to GitHub is an outbox action, see [Outbox](outbox.md).
 The calls the poller makes to the task queue and the issue ledger are in [Task queue](task-queue.md), and the task rules are in
@@ -20,6 +22,7 @@ The calls the poller makes to the task queue and the issue ledger are in [Task q
 sequenceDiagram
     participant S as IssuePollerService
     participant P as IssuePoller
+    participant J as The five jobs
     participant G as GitHub
     participant H as IHarness
     participant Q as ITaskQueue
@@ -31,34 +34,39 @@ sequenceDiagram
     loop each configured repository
         P->>G: list open issues with the label agent by the owner
         P->>L: IssueTasksAsync
+        P->>J: IssueIngest.IngestAsync
         loop each owner issue without a task
-            P->>L: RecordIssueAsync
-            P->>H: ProjectOf
+            J->>L: RecordIssueAsync
+            J->>H: ProjectOf
             alt no project
-                P->>O: post_comment no-project
+                J->>O: post_comment no-project
             else problems
-                P->>O: post_comment and add_labels, keyed by the problems
+                J->>O: post_comment and add_labels, keyed by the problems
             else ready
-                P->>Q: EnqueueAsync
-                P->>O: remove_labels when the issue carries agent:needs-spec
+                J->>Q: EnqueueAsync
+                J->>O: remove_labels when the issue carries agent:needs-spec
             end
         end
+        P->>J: IssueClosures.CloseAsync
         loop each task that is not closed and whose issue is not listed
-            P->>G: FindIssueAsync
-            P->>L: CloseAsync when the issue is closed or gone
+            J->>G: FindIssueAsync
+            J->>L: CloseAsync when the issue is closed or gone
         end
+        P->>J: FailureReports.WriteAsync
         loop each task in needs_human without a report for its waiting period
-            P->>R: ReadAttemptAsync
-            P->>O: post_comment and add_labels for the failure report
+            J->>R: ReadAttemptAsync
+            J->>O: post_comment and add_labels for the failure report
         end
+        P->>J: LabelRepairs.WriteAsync
         loop each settled task whose issue is listed
-            P->>O: add_labels or remove_labels when the labels drifted
+            J->>O: add_labels or remove_labels when the labels drifted
         end
+        P->>J: OwnerCommands.ApplyAsync, with the tasks that the closures left open
         loop each task in awaiting_answer or needs_human, and each delivered task with an open pull request
-            P->>G: list the comments of the issue or the pull request
-            P->>R: ReadAttemptAsync, for an answer
-            P->>L: ApplyCommandAsync for the first owner comment that acts
-            P->>O: post_comment for a comment that is ignored
+            J->>G: list the comments of the issue or the pull request
+            J->>R: ReadAttemptAsync, for an answer
+            J->>L: ApplyCommandAsync for the first owner comment that acts
+            J->>O: post_comment for a comment that is ignored
         end
     end
 ```
@@ -80,19 +88,19 @@ For each repository the poller does these steps.
 
 1. It lists the open issues of the repository that carry the label `agent` and that the owner opened, and reads the issue
    tasks of the repository with `IIssueLedger.IssueTasksAsync`.
-2. For each issue in number order, it skips a pull request, an issue whose author is not the owner and an issue that has a
-   task in any state. The other issues go to the checks below.
-3. For each task that is not closed and whose issue is not in the list, it asks `IRepositoryHost.FindIssueAsync`. A missing issue or a closed
-   one calls `IIssueLedger.CloseAsync`.
-4. For each task in `needs_human` whose waiting period has no failure report, it writes the report, see
+2. `IssueIngest` takes each issue in number order. It skips a pull request, an issue whose author is not the owner and an
+   issue that has a task in any state. The other issues go to the checks below.
+3. `IssueClosures` asks `IRepositoryHost.FindIssueAsync` for each task that is not closed and whose issue is not in the
+   list. A missing issue or a closed one calls `IIssueLedger.CloseAsync`.
+4. `FailureReports` writes the report for each task in `needs_human` whose waiting period has no failure report, see
    [Failure reports](#failure-reports).
-5. For each task that is not closed, whose state is settled and whose issue is in the list, it compares the labels of the
-   issue with the state and writes the repairs, see [Label repair](#label-repair).
-6. For each task that listens, it reads the comments and applies the first command of the owner, see
-   [Owner commands](#owner-commands).
+5. `LabelRepairs` compares the labels of the issue with the state for each task that is not closed, whose state is settled
+   and whose issue is in the list, and writes the repairs, see [Label repair](#label-repair).
+6. `OwnerCommands` reads the comments of each task that listens and that step 3 did not close, and applies the first
+   command of the owner, see [Owner commands](#owner-commands).
 
-A failure for one issue, in the checks of an issue, in the closure check of a task, in the report of a task, in its
-label repair or in the comments of its task, is logged as
+`IssueGuard.RunAsync` runs the step of each issue in every job. A failure for one issue, in the checks of an issue, in the
+closure check of a task, in the report of a task, in its label repair or in the comments of its task, is logged as
 `Intake of issue <number> of <repository> failed` with the message redacted, and the pass goes on with the next issue.
 That issue counts in `Issues` and in no other count. The report, the repair and the comments of a task change no count. A failure of the list itself is logged as
 `Intake of <repository> failed`, and the pass goes on with the next repository. A stop ends the pass and is not logged.
@@ -238,8 +246,8 @@ no GitHub request.
 `RunEvidenceCodec` reads the stored documents back through the same constructors that built them. A verdict goes through
 `ReviewVerdict.TryCreate`, so a document that was edited by hand to request changes without a reason is refused with
 `StoredDataException`, and so is a document that is not JSON, holds an unknown status or names a verifier run that is no
-run id. `ReadEvidenceAsync` catches exactly that exception, logs it as a failure of the issue and falls back to the state
-reason alone, see [Failure modes](#failure-modes).
+run id. `FailureReports.ReadEvidenceAsync` catches exactly that exception, logs it as a failure of the issue and falls back
+to the state reason alone, see [Failure modes](#failure-modes).
 
 ### Label repair
 
@@ -539,8 +547,9 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 
 ## Tests
 
-`IssuePollerTests` needs `cade-postgres` and carries the Postgres trait. `ReadinessCommentTests`, `QuestionCommentTests`, `FailureCommentTests`,
-`OwnerCommentTests`, `SpecAppendixTests` and `IntakeOptionsTests` need nothing. `IssuePollerTests` runs the poller on the
+`IssuePollerTests` needs `cade-postgres` and carries the Postgres trait. `IntakeJobsTests`, `ReadinessCommentTests`,
+`QuestionCommentTests`, `FailureCommentTests`, `OwnerCommentTests`, `SpecAppendixTests` and `IntakeOptionsTests` need
+nothing. `IntakeJobsTests` builds each job alone over fakes of its ports. `IssuePollerTests` runs the poller on the
 services of `PipelineFixture`, with a `FakeRepositoryHost`. The fake returns every comment of an issue whatever the `since`
 of the request, as a host that filters on update time returns an old comment that was edited, so the poller's own check
 of the creation time is what the tests exercise. [Testing](testing.md) says how to run them.
@@ -601,6 +610,12 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `Command_on_a_task_that_moved_on_gets_a_reply_with_its_state`, `Command_on_a_task_that_started_another_attempt_is_not_applied` | a `NotApplicable` result gets the reply `the task is now <state>` and records nothing |
 | `Task_that_does_not_listen_costs_no_comment_request`, `Delivered_task_with_a_finished_pull_request_is_not_listened_to` | no comment list for `queued`, `awaiting_decision`, `delivering`, `closed` and for a delivered task whose pull request is merged or closed |
 | `Failing_comment_list_does_not_stop_the_next_task` | a failing list for one task still lets the next task apply its answer |
+| `IssueIngest_enqueues_a_ready_issue` | `IssueIngest` records the issue, queues the task `sample-issue-5` with the external id `test/sample#5`, logs it and counts it as enqueued |
+| `One_failing_issue_does_not_stop_the_others` | an issue whose step throws is logged once with the redacted message and counts in `Issues` only, and the next issue is still queued |
+| `OwnerCommands_applies_a_retry` | `OwnerCommands` lists the comments from a minute before `state_since` and applies `/retry` with its hint, its appendix and the two actions under `command-<id>` |
+| `FailureReports_posts_once_per_waiting_period` | `FailureReports` writes the report and the label under `failure-report-<epoch>`, nothing once the report is recorded, and a new pair for a new `state_since` |
+| `LabelRepairs_restores_awaiting_owner` | `LabelRepairs` writes one `add_labels` of `agent:awaiting-owner` under `restore-<epoch>` for a task in `awaiting_answer` whose issue lacks it |
+| `IssueClosures_closes_the_task_of_a_closed_issue` | `IssueClosures` closes the task of a closed issue, returns its key and logs the closure |
 | `Retry_takes_the_rest_as_its_hint`, `Fix_needs_a_request`, `Unknown_slash_word_is_unknown`, `Plain_text_is_plain`, `Similar_word_is_not_a_command`, `Text_over_8_KiB_is_invalid` | the grammar of `OwnerComment.Parse`, including the byte limit at its edge |
 | `Answer_quotes_question_and_answer`, `Empty_retry_hint_adds_nothing`, `Headings_name_the_comment` | the text of each `SpecAppendix` part |
 | `Quoted_heading_cannot_open_a_section`, `Retry_and_fix_text_cannot_open_a_section_either`, `Text_without_a_trailing_newline_still_starts_a_new_line` | text with `## Kind` or `### Depends on` lines leaves the parsed kind and dependencies of the spec unchanged, and each part starts on its own line |

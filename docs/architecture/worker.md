@@ -26,7 +26,7 @@ flowchart TD
         RS[ReaperService] --> RP[Reaper]
         OS[OutboxDispatcherService] --> D[OutboxDispatcher]
         MS[MergeObserverService] --> MO[MergeObserver]
-        IS[IssuePollerService, with a repository] --> IP[IssuePoller]
+        IS[IssuePollerService, with a repository] --> IP[IssuePoller and its five jobs]
     end
     SW -->|remove sandboxes| DK[Docker]
     SW -->|archive folders, delete git directories| FS[Data root]
@@ -48,7 +48,8 @@ adds `IssuePollerService` after them when `Cade:Intake:Repositories` has at leas
 the command `worker`, so `enqueue` and `retry` start no loop. It also sets `HostOptions.ShutdownTimeout` to
 60 seconds, so a stopping worker has time to hand its tasks back. `AddCadeQueue` in `Cade.Application` binds and
 validates `QueueOptions` and registers `QueueWorker`, `Reaper`, `StartupSweep` and `MergeObserver`. `AddCadeIntake` binds
-and validates `IntakeOptions` and registers `IssuePoller`. The queue services read their intervals
+and validates `IntakeOptions` and registers `IssueIngest`, `IssueClosures`, `FailureReports`, `LabelRepairs`,
+`OwnerCommands` and `IssuePoller`, which runs its pass through the other five. The queue services read their intervals
 from `QueueOptions` and `IssuePollerService` reads its interval from `IntakeOptions`. All of them use the system clock for every wait, never the
 `TimeProvider` of the application.
 

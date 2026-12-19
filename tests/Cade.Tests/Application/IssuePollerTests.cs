@@ -1219,13 +1219,22 @@ public sealed class IssuePollerTests : IAsyncLifetime
         bool isPullRequest = false) =>
         new(number, title, body, IssueState.Open, author ?? new HostUser(1, "owner"), labels ?? [AgentLabels.Start], isPullRequest);
 
-    private IssuePoller PollerFor(params string[] repositories) =>
-        ActivatorUtilities.CreateInstance<IssuePoller>(
-            _fixture.Scenario.Services,
+    private IssuePoller PollerFor(params string[] repositories)
+    {
+        var services = _fixture.Scenario.Services;
+        var failureReports = ActivatorUtilities.CreateInstance<FailureReports>(services);
+        return ActivatorUtilities.CreateInstance<IssuePoller>(
+            services,
             Options.Create(new IntakeOptions
             {
                 Repositories = [.. repositories.Select(repository => new IntakeRepository { Repository = repository })],
-            }));
+            }),
+            ActivatorUtilities.CreateInstance<IssueIngest>(services),
+            ActivatorUtilities.CreateInstance<IssueClosures>(services),
+            failureReports,
+            ActivatorUtilities.CreateInstance<LabelRepairs>(services, failureReports),
+            ActivatorUtilities.CreateInstance<OwnerCommands>(services, failureReports));
+    }
 
     private Task EnqueueIssueTaskAsync(int number) =>
         _fixture.EnqueueIssueTaskAsync(number, $"# {Title}\n\n{ReadyBody}", [AgentLabels.Start]);
