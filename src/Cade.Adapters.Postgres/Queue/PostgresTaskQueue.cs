@@ -277,11 +277,13 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         }
     }
 
-    // The unique index decisions_open keeps one open merge decision per task, and the insert uses it as its conflict target.
-    // While the pull request is open the first proposal stands, because the owner's decision
-    // will compare it with that pull request. When the task has an open decision and no open pull request, an earlier
-    // delivery failed before the pull request existed, so the row is rewritten with this attempt's proposal. The proposal
-    // time is the time the review run recorded its verdict, read here and not taken from the delivery.
+    // The unique index decisions_open keeps one open merge decision per task.
+    // The insert uses it as its conflict target.
+    // While the pull request is open the first proposal stands, because the owner's decision will compare it with that pull
+    // request.
+    // When the task has an open decision and no open pull request, an earlier delivery failed before the pull request existed,
+    // so the row is rewritten with this attempt's proposal.
+    // The proposal time is the time the review run recorded its verdict, read here and not taken from the delivery.
     private static async Task InsertProposalAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, MergeProposal proposal, CancellationToken ct)
     {
