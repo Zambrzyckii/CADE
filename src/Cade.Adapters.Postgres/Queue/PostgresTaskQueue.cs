@@ -245,7 +245,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     private static TaskKind StoredKind(string key, string kind) =>
         TaskKindNames.TryParse(kind, out var parsed)
             ? parsed
-            : throw TaskSql.Unknown(key: key, column: "kind", value: kind);
+            : throw TaskSql.Unknown(table: TaskSql.TasksTable, key: key, column: "kind", value: kind);
 
     private static async Task MoveAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, Lease lease, TaskState from, TaskState to, string? reason,

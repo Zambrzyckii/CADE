@@ -44,6 +44,76 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
         return pushes;
     }
 
+    public async Task FailAsync(string error, TimeSpan? retryAfter, CancellationToken ct)
+    {
+        var failure = new OutboxFailure(
+            Id: action.Id, Task: action.TaskKey, Attempt: action.Attempt, Type: action.Type, Error: error);
+        if (retryAfter is { } delay)
+        {
+            await RetryLaterAsync(connection, transaction, failure, delay, ct);
+        }
+        else
+        {
+            await FailForGoodAsync(connection, transaction, failure, ct);
+        }
+
+        await transaction.CommitAsync(ct);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await transaction.DisposeAsync();
+        await connection.DisposeAsync();
+    }
+
+    internal static async Task RetryLaterAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, OutboxFailure failure, TimeSpan delay, CancellationToken ct)
+    {
+        await connection.ExecuteAsync(
+            """
+            update outbox_actions
+            set attempts = attempts + 1, last_error = @error, available_at = now() + @delay, updated_at = now()
+            where id = @id
+            """,
+            new { id = failure.Id, error = failure.Error, delay },
+            transaction,
+            ct);
+    }
+
+    internal static async Task FailForGoodAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, OutboxFailure failure, CancellationToken ct)
+    {
+        await connection.ExecuteAsync(
+            """
+            update outbox_actions
+            set status = @failed, attempts = attempts + 1, last_error = @error, updated_at = now()
+            where id = @id
+            """,
+            new { id = failure.Id, error = failure.Error, failed = OutboxStatusNames.Failed },
+            transaction,
+            ct);
+        if (failure.Task is not null)
+        {
+            await ParkTaskAsync(connection, transaction, failure, ct);
+        }
+    }
+
+    private static string ResultJson(PullRequestRef? pullRequest, long? commentId)
+    {
+        var fields = new Dictionary<string, object>();
+        if (pullRequest is not null)
+        {
+            fields["pullRequest"] = new { number = pullRequest.Number, url = pullRequest.Url.AbsoluteUri };
+        }
+
+        if (commentId is { } id)
+        {
+            fields["commentId"] = id;
+        }
+
+        return JsonSerializer.Serialize(fields);
+    }
+
     private async Task<IReadOnlyList<PushBranchPayload>> CompleteTaskPartAsync(
         TaskKey task, int attempt, PullRequestRef? pullRequest, CancellationToken ct)
     {
@@ -98,51 +168,11 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
         return delivered == 0 ? [] : await PushPayloadsAsync(task, attempt, ct);
     }
 
-    public async Task FailAsync(string error, TimeSpan? retryAfter, CancellationToken ct)
+    private static async Task ParkTaskAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, OutboxFailure failure, CancellationToken ct)
     {
-        await WriteFailureAsync(
-            connection, transaction, action.Id, action.TaskKey?.Value, action.Attempt, action.Type, error, retryAfter, ct);
-        await transaction.CommitAsync(ct);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        await transaction.DisposeAsync();
-        await connection.DisposeAsync();
-    }
-
-    internal static async Task WriteFailureAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, long id, long? taskId, int? attempt, OutboxActionType type,
-        string error, TimeSpan? retryAfter, CancellationToken ct)
-    {
-        if (retryAfter is { } delay)
-        {
-            await connection.ExecuteAsync(
-                """
-                update outbox_actions
-                set attempts = attempts + 1, last_error = @error, available_at = now() + @delay, updated_at = now()
-                where id = @id
-                """,
-                new { id, error, delay },
-                transaction,
-                ct);
-            return;
-        }
-
-        await connection.ExecuteAsync(
-            """
-            update outbox_actions
-            set status = @failed, attempts = attempts + 1, last_error = @error, updated_at = now()
-            where id = @id
-            """,
-            new { id, error, failed = OutboxStatusNames.Failed },
-            transaction,
-            ct);
-        if (taskId is null)
-        {
-            return;
-        }
-
+        var taskId = failure.Task?.Value;
+        var attempt = failure.Attempt;
         await connection.ExecuteAsync(
             """
             update outbox_actions set status = @skipped, updated_at = now()
@@ -162,28 +192,12 @@ internal sealed class PostgresOutboxClaim(NpgsqlConnection connection, NpgsqlTra
             {
                 taskId,
                 attempt,
-                reason = $"outbox action {type.KeyName} failed: {error}",
+                reason = $"outbox action {failure.Type.KeyName} failed: {failure.Error}",
                 needsHuman = TaskStateNames.Name(TaskState.NeedsHuman),
                 delivering = DeliveringName,
             },
             transaction,
             ct);
-    }
-
-    private static string ResultJson(PullRequestRef? pullRequest, long? commentId)
-    {
-        var fields = new Dictionary<string, object>();
-        if (pullRequest is not null)
-        {
-            fields["pullRequest"] = new { number = pullRequest.Number, url = pullRequest.Url.AbsoluteUri };
-        }
-
-        if (commentId is { } id)
-        {
-            fields["commentId"] = id;
-        }
-
-        return JsonSerializer.Serialize(fields);
     }
 
     private async Task<IReadOnlyList<PushBranchPayload>> PushPayloadsAsync(TaskKey task, int attempt, CancellationToken ct)

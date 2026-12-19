@@ -122,8 +122,8 @@ with a lease by its end time, and `tasks_open_pull_requests` covers rows with an
 `DeliverAsync` runs too),
 `RequeueAsync`, `ReapAsync` and `RetryAsync`. In `PostgresDeliveryLedger` it is `ParkBlockedTasksAsync`, and in
 `PostgresIssueLedger` they are `CloseAsync` and `ApplyCommandAsync`. In `PostgresOutboxClaim` they are `CompleteAsync`, which
-delivers the task, and `WriteFailureAsync`, which sends it to `needs_human`. `FailAsync` and the store that cannot read
-a payload both reach `WriteFailureAsync`, so one assignment covers both paths. `RenewAsync` and the update of the
+delivers the task, and `FailForGoodAsync`, which sends it to `needs_human`. `FailAsync` without a retry delay and the store
+that cannot read a payload both reach `FailForGoodAsync`, so one assignment covers both paths. `RenewAsync` and the update of the
 finished task in `RecordPullRequestStateAsync` change no status and keep the value.
 
 There is no trigger. A trigger would set the column whatever statement ran, but the rule of this adapter is that the SQL
