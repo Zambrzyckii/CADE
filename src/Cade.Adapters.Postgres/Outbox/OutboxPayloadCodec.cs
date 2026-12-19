@@ -19,20 +19,12 @@ internal static class OutboxPayloadCodec
 
     public static string Serialize(object payload) => payload switch
     {
-        PushBranchPayload p => Write(new PushDto(
-            Repository: p.Repository.ToString(),
-            Workspace: p.Workspace.Value,
-            Branch: p.Branch.Value,
-            BaseCommit: p.BaseCommit.Value,
-            Commit: p.Commit.Value,
-            FastForwardOnly: p.Mode == PushMode.FastForward)),
-        OpenPullRequestPayload p => Write(ToDto(p.Draft, updateOnly: false, number: null)),
-        UpdatePullRequestPayload p => Write(ToDto(p.Draft, updateOnly: true, number: p.Number)),
-        AddLabelsPayload p => Write(
-            new LabelsDto(p.Repository.ToString(), ToDto(p.Target), [.. p.Labels.Select(label => label.Value)])),
-        RemoveLabelsPayload p => Write(
-            new LabelsDto(p.Repository.ToString(), ToDto(p.Target), [.. p.Labels.Select(label => label.Value)])),
-        PostCommentPayload p => Write(new CommentDto(p.Repository.ToString(), ToDto(p.Target), p.Body)),
+        PushBranchPayload p => Write(PushDto.From(p)),
+        OpenPullRequestPayload p => Write(PullRequestDto.From(p)),
+        UpdatePullRequestPayload p => Write(PullRequestDto.From(p)),
+        AddLabelsPayload p => Write(LabelsDto.From(p)),
+        RemoveLabelsPayload p => Write(LabelsDto.From(p)),
+        PostCommentPayload p => Write(CommentDto.From(p)),
         _ => throw new InvalidOperationException($"Outbox payload type {payload.GetType().FullName} is not supported."),
     };
 
@@ -42,7 +34,15 @@ internal static class OutboxPayloadCodec
     {
         try
         {
-            return ReadPayload(key, type, json);
+            return type switch
+            {
+                OutboxActionType.PushBranch => Read<PushDto>(key: key, json: json).ToPayload(),
+                OutboxActionType.OpenPullRequest => Read<PullRequestDto>(key: key, json: json).ToPayload(key),
+                OutboxActionType.AddLabels => Read<LabelsDto>(key: key, json: json).ToAddLabels(key),
+                OutboxActionType.RemoveLabels => Read<LabelsDto>(key: key, json: json).ToRemoveLabels(key),
+                OutboxActionType.PostComment => Read<CommentDto>(key: key, json: json).ToPayload(key),
+                _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
+            };
         }
         catch (Exception exception) when (exception is JsonException or InvalidInputException)
         {
@@ -52,84 +52,98 @@ internal static class OutboxPayloadCodec
         }
     }
 
-    private static object ReadPayload(string key, OutboxActionType type, string json)
-    {
-        switch (type)
-        {
-            case OutboxActionType.PushBranch:
-                var push = Read<PushDto>(key: key, json: json);
-                return new PushBranchPayload(
-                    Repository: RepositoryId.Parse(push.Repository),
-                    Workspace: WorkspaceLocation.Parse(push.Workspace),
-                    Branch: AgentBranch.Parse(push.Branch),
-                    BaseCommit: CommitId.Parse(push.BaseCommit),
-                    Commit: CommitId.Parse(push.Commit),
-                    Mode: push.FastForwardOnly ? PushMode.FastForward : PushMode.Force);
-            case OutboxActionType.OpenPullRequest:
-                var pullRequest = Read<PullRequestDto>(key: key, json: json);
-                var draft = new PullRequestDraft(
-                    RepositoryId.Parse(pullRequest.Repository), AgentBranch.Parse(pullRequest.Head),
-                    BranchName.Parse(pullRequest.Base), TaskTitle.Parse(pullRequest.Title), pullRequest.Body);
-                return (pullRequest.UpdateOnly, pullRequest.Number) switch
-                {
-                    (false, _) => new OpenPullRequestPayload(draft),
-                    (true, { } number) => new UpdatePullRequestPayload(draft, number),
-                    _ => throw new StoredDataException(
-                        table: Table, key: key, reason: "its payload sets updateOnly but no number"),
-                };
-            case OutboxActionType.AddLabels:
-                var labels = Read<LabelsDto>(key: key, json: json);
-                return new AddLabelsPayload(
-                    RepositoryId.Parse(labels.Repository),
-                    FromDto(key, labels.Target),
-                    [.. labels.Labels.Select(WritableLabel.Parse)]);
-            case OutboxActionType.RemoveLabels:
-                var removed = Read<LabelsDto>(key: key, json: json);
-                return new RemoveLabelsPayload(
-                    RepositoryId.Parse(removed.Repository),
-                    FromDto(key, removed.Target),
-                    [.. removed.Labels.Select(WritableLabel.Parse)]);
-            case OutboxActionType.PostComment:
-                var comment = Read<CommentDto>(key: key, json: json);
-                return new PostCommentPayload(RepositoryId.Parse(comment.Repository), FromDto(key, comment.Target), comment.Body);
-            default:
-                throw new ArgumentOutOfRangeException(nameof(type), type, null);
-        }
-    }
-
     private static string Write<T>(T dto) => JsonSerializer.Serialize(dto, Options);
 
     private static T Read<T>(string key, string json) =>
         JsonSerializer.Deserialize<T>(json, Options)
             ?? throw new StoredDataException(table: Table, key: key, reason: "its payload is a null document");
 
-    private static PullRequestDto ToDto(PullRequestDraft draft, bool updateOnly, int? number) => new(
-        Repository: draft.Repository.ToString(),
-        Head: draft.Head.Value,
-        Base: draft.Base.Value,
-        Title: draft.Title.Value,
-        Body: draft.Body,
-        UpdateOnly: updateOnly,
-        Number: number);
-
-    private static TargetDto ToDto(IssueTarget target) => new(target.IssueNumber, target.PullRequestHead?.Value);
-
-    private static IssueTarget FromDto(string key, TargetDto target) => (target.IssueNumber, target.PullRequestHead) switch
+    private sealed record PushDto(
+        string Repository, string Workspace, string Branch, string BaseCommit, string Commit, bool FastForwardOnly = false)
     {
-        ({ } number, null) => IssueTarget.Issue(number),
-        (null, { } head) => IssueTarget.PullRequestFor(AgentBranch.Parse(head)),
-        _ => throw new StoredDataException(
-            table: Table, key: key, reason: "its payload target must name an issue number or a pull request head, not both"),
-    };
+        public static PushDto From(PushBranchPayload payload) => new(
+            Repository: payload.Repository.ToString(),
+            Workspace: payload.Workspace.Value,
+            Branch: payload.Branch.Value,
+            BaseCommit: payload.BaseCommit.Value,
+            Commit: payload.Commit.Value,
+            FastForwardOnly: payload.Mode == PushMode.FastForward);
 
-    private sealed record PushDto(string Repository, string Workspace, string Branch, string BaseCommit, string Commit, bool FastForwardOnly = false);
+        public PushBranchPayload ToPayload() => new(
+            Repository: RepositoryId.Parse(Repository),
+            Workspace: WorkspaceLocation.Parse(Workspace),
+            Branch: AgentBranch.Parse(Branch),
+            BaseCommit: CommitId.Parse(BaseCommit),
+            Commit: CommitId.Parse(Commit),
+            Mode: FastForwardOnly ? PushMode.FastForward : PushMode.Force);
+    }
 
     private sealed record PullRequestDto(
-        string Repository, string Head, string Base, string Title, string Body, bool UpdateOnly = false, int? Number = null);
+        string Repository, string Head, string Base, string Title, string Body, bool UpdateOnly = false, int? Number = null)
+    {
+        public static PullRequestDto From(OpenPullRequestPayload payload) => From(payload.Draft, updateOnly: false, number: null);
 
-    private sealed record LabelsDto(string Repository, TargetDto Target, string[] Labels);
+        public static PullRequestDto From(UpdatePullRequestPayload payload) =>
+            From(payload.Draft, updateOnly: true, number: payload.Number);
 
-    private sealed record CommentDto(string Repository, TargetDto Target, string Body);
+        // The draft is parsed before the flag is checked, so a stored value its value object refuses wins over a missing number.
+        public object ToPayload(string key)
+        {
+            var draft = new PullRequestDraft(
+                RepositoryId.Parse(Repository), AgentBranch.Parse(Head), BranchName.Parse(Base), TaskTitle.Parse(Title), Body);
+            return (UpdateOnly, Number) switch
+            {
+                (false, _) => new OpenPullRequestPayload(draft),
+                (true, { } number) => new UpdatePullRequestPayload(draft, number),
+                _ => throw new StoredDataException(
+                    table: Table, key: key, reason: "its payload sets updateOnly but no number"),
+            };
+        }
 
-    private sealed record TargetDto(int? IssueNumber, string? PullRequestHead);
+        private static PullRequestDto From(PullRequestDraft draft, bool updateOnly, int? number) => new(
+            Repository: draft.Repository.ToString(),
+            Head: draft.Head.Value,
+            Base: draft.Base.Value,
+            Title: draft.Title.Value,
+            Body: draft.Body,
+            UpdateOnly: updateOnly,
+            Number: number);
+    }
+
+    // The stored JSON of both label payloads is the same, so the action type, not the data, chooses the payload.
+    private sealed record LabelsDto(string Repository, TargetDto Target, string[] Labels)
+    {
+        public static LabelsDto From(AddLabelsPayload payload) =>
+            new(payload.Repository.ToString(), TargetDto.From(payload.Target), [.. payload.Labels.Select(label => label.Value)]);
+
+        public static LabelsDto From(RemoveLabelsPayload payload) =>
+            new(payload.Repository.ToString(), TargetDto.From(payload.Target), [.. payload.Labels.Select(label => label.Value)]);
+
+        public AddLabelsPayload ToAddLabels(string key) =>
+            new(RepositoryId.Parse(Repository), Target.ToIssueTarget(key), [.. Labels.Select(WritableLabel.Parse)]);
+
+        public RemoveLabelsPayload ToRemoveLabels(string key) =>
+            new(RepositoryId.Parse(Repository), Target.ToIssueTarget(key), [.. Labels.Select(WritableLabel.Parse)]);
+    }
+
+    private sealed record CommentDto(string Repository, TargetDto Target, string Body)
+    {
+        public static CommentDto From(PostCommentPayload payload) =>
+            new(payload.Repository.ToString(), TargetDto.From(payload.Target), payload.Body);
+
+        public PostCommentPayload ToPayload(string key) => new(RepositoryId.Parse(Repository), Target.ToIssueTarget(key), Body);
+    }
+
+    private sealed record TargetDto(int? IssueNumber, string? PullRequestHead)
+    {
+        public static TargetDto From(IssueTarget target) => new(target.IssueNumber, target.PullRequestHead?.Value);
+
+        public IssueTarget ToIssueTarget(string key) => (IssueNumber, PullRequestHead) switch
+        {
+            ({ } number, null) => IssueTarget.Issue(number),
+            (null, { } head) => IssueTarget.PullRequestFor(AgentBranch.Parse(head)),
+            _ => throw new StoredDataException(
+                table: Table, key: key, reason: "its payload target must name an issue number or a pull request head, not both"),
+        };
+    }
 }
