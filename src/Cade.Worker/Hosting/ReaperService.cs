@@ -1,33 +1,15 @@
 using Cade.Application.Queue;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Cade.Worker.Hosting;
 
-internal sealed class ReaperService(Reaper reaper, IOptions<QueueOptions> options, ILogger<ReaperService> logger) : BackgroundService
+internal sealed class ReaperService(Reaper reaper, IOptions<QueueOptions> options, ILogger<ReaperService> logger)
+    : PollingService("reaper", TimeSpan.FromSeconds(options.Value.ReaperPollSeconds), logger)
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        var settings = options.Value;
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            var wait = TimeSpan.FromSeconds(settings.ReaperPollSeconds);
-            try
-            {
-                await reaper.ReapOnceAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception exception)
-            {
-                Log.LoopFailed(logger, "reaper", exception);
-                wait = TimeSpan.FromSeconds(settings.PollSeconds);
-            }
+    private readonly TimeSpan _waitAfterFailure = TimeSpan.FromSeconds(options.Value.PollSeconds);
 
-            await Task.Delay(wait, stoppingToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        }
-    }
+    protected override Task TickAsync(CancellationToken ct) => reaper.ReapOnceAsync(ct);
+
+    protected override TimeSpan WaitAfter(bool failed) => failed ? _waitAfterFailure : base.WaitAfter(failed);
 }

@@ -5,9 +5,9 @@ namespace Cade.Adapters.Docker;
 
 internal static class DockerSidecarFactory
 {
+    private const int HealthRetries = 60;
     private static readonly TimeSpan HealthInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan HealthTimeout = TimeSpan.FromSeconds(5);
-    private const int HealthRetries = 60;
 
     public static CreateContainerParameters Create(SidecarSpec spec) =>
         new()

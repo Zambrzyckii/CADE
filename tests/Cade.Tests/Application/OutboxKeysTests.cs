@@ -69,22 +69,22 @@ public sealed class OutboxKeysTests
                 issue, OutboxActionType.PostComment, ReadinessComment.PurposeFor(["the first problem", "the second problem"])));
         Assert.Equal(
             "task/42/attempt/3/remove_labels/command-3000000123",
-            OutboxKeys.For(task, 3, OutboxActionType.RemoveLabels, IssuePoller.CommandPurpose("command", commentId)));
+            OutboxKeys.For(task, 3, OutboxActionType.RemoveLabels, OwnerCommands.CommandPurpose("command", commentId)));
         Assert.Equal(
             "issue/7/post_comment/ignored-3000000123",
-            OutboxKeys.ForIssue(issue, OutboxActionType.PostComment, IssuePoller.CommandPurpose("ignored", commentId)));
+            OutboxKeys.ForIssue(issue, OutboxActionType.PostComment, OwnerCommands.CommandPurpose("ignored", commentId)));
         Assert.Equal(
             "task/42/attempt/3/remove_labels/finished",
             OutboxKeys.For(task, 3, OutboxActionType.RemoveLabels, MergeObserver.FinishedPurpose));
         Assert.Equal(
             "issue/7/post_comment/no-project",
-            OutboxKeys.ForIssue(issue, OutboxActionType.PostComment, IssuePoller.NoProjectPurpose));
+            OutboxKeys.ForIssue(issue, OutboxActionType.PostComment, IssueIngest.NoProjectPurpose));
         Assert.Equal(
             "issue/7/remove_labels/ready",
-            OutboxKeys.ForIssue(issue, OutboxActionType.RemoveLabels, IssuePoller.ReadyPurpose));
+            OutboxKeys.ForIssue(issue, OutboxActionType.RemoveLabels, IssueIngest.ReadyPurpose));
         Assert.Equal(
             "task/42/attempt/3/remove_labels/clear-needs-spec",
-            OutboxKeys.For(task, 3, OutboxActionType.RemoveLabels, IssuePoller.ClearNeedsSpecPurpose));
+            OutboxKeys.For(task, 3, OutboxActionType.RemoveLabels, LabelRepairs.ClearNeedsSpecPurpose));
         Assert.Equal(
             "task/42/attempt/3/add_labels/gate",
             OutboxKeys.For(task, 3, OutboxActionType.AddLabels, DeliveryActions.GatePurpose));

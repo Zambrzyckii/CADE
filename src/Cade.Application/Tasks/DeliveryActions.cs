@@ -14,19 +14,22 @@ public static class DeliveryActions
     {
         var implement = attempt.RequiredImplement;
         var head = attempt.RequiredLatestRun;
-        var workspace = head.Workspace ?? throw new InvalidOperationException(
-            "The attempt has no workspace to deliver. The running stage must record it.");
+        var workspace = head.Workspace ?? throw Attempt.Missing("workspace");
         var commit = attempt.RequiredCommit;
         var record = implement.Record;
-        var agent = record.Telemetry ?? throw new InvalidOperationException(
-            "The attempt has no agent result to deliver. The running stage must record it.");
+        var agent = record.Telemetry ?? throw Attempt.Missing("agent result");
         var gate = attempt.RequiredGate;
 
         var (spec, repository) = (attempt.Task.Spec, attempt.Task.Repository);
         var continued = attempt.Start as AttemptStart.ContinuePullRequest;
         var body = PullRequestBody.Build(
-            spec, attempt.Task.Issue?.Value, attempt.Changes, record.Identity with { BaseCommit = attempt.BaseCommit },
-            record.Provenance, agent, [.. LadderNotes.For(attempt), .. attempt.Notes]);
+            task: spec,
+            issue: attempt.Task.Issue?.Value,
+            changes: attempt.Changes,
+            identity: record.Identity with { BaseCommit = attempt.BaseCommit },
+            provenance: record.Provenance,
+            agent: agent,
+            notes: [.. LadderNotes.For(attempt), .. attempt.Notes]);
         var draft = new PullRequestDraft(repository, workspace.Branch, attempt.Task.BaseBranch, spec.Title, body);
         var pullRequest = IssueTarget.PullRequestFor(workspace.Branch);
         var (decided, other) = gate.IsRoutine
@@ -52,7 +55,10 @@ public static class DeliveryActions
                 OutboxActionType.AddLabels,
                 new AddLabelsPayload(repository, pullRequest, [decided, WritableLabel.AwaitingOwner]),
                 GatePurpose),
-            new NewOutboxAction(OutboxActionType.RemoveLabels, new RemoveLabelsPayload(repository, pullRequest, [other]), GatePurpose),
+            new NewOutboxAction(
+                OutboxActionType.RemoveLabels,
+                new RemoveLabelsPayload(repository, pullRequest, [other]),
+                GatePurpose),
             new NewOutboxAction(
                 OutboxActionType.PostComment,
                 new PostCommentPayload(repository, pullRequest, GateComment.For(gate, attempt.Proposal)),

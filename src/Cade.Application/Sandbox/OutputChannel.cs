@@ -1,3 +1,7 @@
 namespace Cade.Application.Sandbox;
 
-public enum OutputChannel { StdOut, StdErr }
+public enum OutputChannel
+{
+    StdOut,
+    StdErr,
+}

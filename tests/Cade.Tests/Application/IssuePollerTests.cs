@@ -1,10 +1,13 @@
 using System.Runtime.Versioning;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
+using Cade.Application.Ports;
+using Cade.Domain.Errors;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Cade.Tests.Application;
@@ -353,7 +356,8 @@ public sealed class IssuePollerTests : IAsyncLifetime
     }
 
     private const string Since = "2026-12-14 10:00:00+00";
-    private static readonly long SinceEpoch = DateTimeOffset.Parse(Since, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeSeconds();
+    private static readonly long SinceEpoch =
+        DateTimeOffset.Parse(Since, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeSeconds();
 
     private Task SetTaskAsync(string status, int attempt = 1, string stateSince = Since, string? reason = null) =>
         _fixture.Execute(
@@ -513,7 +517,8 @@ public sealed class IssuePollerTests : IAsyncLifetime
 
         await poller.PollOnceAsync(Ct);
 
-        Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from outbox_actions where idempotency_key like '%/add_labels/restore-%'"));
+        Assert.Equal(1, await _fixture.Scalar<int>(
+            "select count(*) from outbox_actions where idempotency_key like '%/add_labels/restore-%'"));
     }
 
     [Fact]
@@ -668,7 +673,8 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.DoesNotContain("Runs of this attempt", comment.Body);
     }
 
-    private static readonly DateTimeOffset WaitingSince = DateTimeOffset.Parse(Since, System.Globalization.CultureInfo.InvariantCulture);
+    private static readonly DateTimeOffset WaitingSince = DateTimeOffset.Parse(
+        Since, System.Globalization.CultureInfo.InvariantCulture);
     private static readonly HostUser OwnerUser = new(1, "owner");
 
     private static IssueCommentSnapshot Comment(long id, string body, double minutesAfter = 5, HostUser? author = null) =>
@@ -703,7 +709,8 @@ public sealed class IssuePollerTests : IAsyncLifetime
         var all = await _fixture.ActionsAsync();
         var keys = await _fixture.Strings("select idempotency_key from outbox_actions order by seq");
         return [.. all.Zip(keys, (action, key) => new StoredActionView(key, action.Type, action.Payload))
-            .Where(action => action.Key.Contains("/command-", StringComparison.Ordinal) || action.Key.Contains("/ignored-", StringComparison.Ordinal))];
+            .Where(action => action.Key.Contains("/command-", StringComparison.Ordinal)
+                || action.Key.Contains("/ignored-", StringComparison.Ordinal))];
     }
 
     private sealed record StoredActionView(string Key, OutboxActionType Type, object Payload);
@@ -723,16 +730,19 @@ public sealed class IssuePollerTests : IAsyncLifetime
             "\n## Question from the agent\n> Which API?\n\n## Answer from the owner (comment 11)\n> Use the new API.\n",
             await _fixture.Scalar<string>("select spec from tasks"),
             StringComparison.Ordinal);
-        Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from owner_commands where command = 'answer' and comment_id = 11"));
+        Assert.Equal(
+            1, await _fixture.Scalar<int>("select count(*) from owner_commands where command = 'answer' and comment_id = 11"));
         var id = await TaskIdAsync();
         var actions = await CommandActionsAsync();
         Assert.Equal(
             [$"task/{id}/attempt/1/post_comment/command-11", $"task/{id}/attempt/1/remove_labels/command-11"],
             actions.Select(action => action.Key).Order());
-        var removal = Assert.IsType<RemoveLabelsPayload>(actions.Single(action => action.Type == OutboxActionType.RemoveLabels).Payload);
+        var removal = Assert.IsType<RemoveLabelsPayload>(
+            actions.Single(action => action.Type == OutboxActionType.RemoveLabels).Payload);
         Assert.Equal(IssueTarget.Issue(5), removal.Target);
         Assert.Equal([WritableLabel.AwaitingOwner], removal.Labels);
-        var reply = Assert.IsType<PostCommentPayload>(actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
+        var reply = Assert.IsType<PostCommentPayload>(
+            actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
         Assert.Equal(IssueTarget.Issue(5), reply.Target);
         Assert.Equal(CommandReplies.AnswerTaken, reply.Body);
     }
@@ -830,10 +840,14 @@ public sealed class IssuePollerTests : IAsyncLifetime
             StringComparison.Ordinal);
         Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from owner_commands where command = 'retry'"));
         var actions = await CommandActionsAsync();
-        var reply = Assert.IsType<PostCommentPayload>(actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
+        var reply = Assert.IsType<PostCommentPayload>(
+            actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
         Assert.Equal(CommandReplies.RetryTaken, reply.Body);
         Assert.Equal(IssueTarget.Issue(5), reply.Target);
-        Assert.Contains(actions, action => action.Type == OutboxActionType.RemoveLabels && action.Key.EndsWith("/command-12", StringComparison.Ordinal));
+        Assert.Contains(
+            actions,
+            action => action.Type == OutboxActionType.RemoveLabels
+                && action.Key.EndsWith("/command-12", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -847,6 +861,71 @@ public sealed class IssuePollerTests : IAsyncLifetime
 
         Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks"));
         Assert.Equal(before, await _fixture.Scalar<string>("select spec from tasks"));
+    }
+
+    [Fact]
+    public async Task Broken_harness_still_applies_commands()
+    {
+        await WaitingAsync("needs_human");
+        _fixture.Scenario.Host.AddComment(5, Comment(12, "/retry use the new API"));
+        _fixture.Scenario.Host.AddIssue(Issue(6));
+        await EnqueueIssueTaskAsync(7);
+        _fixture.Scenario.Host.AddIssue(Issue(8));
+        await EnqueueIssueTaskAsync(8);
+        await _fixture.Execute(
+            "update tasks set status = 'awaiting_answer', state_since = @since::timestamptz where slug = 'sample-issue-8'",
+            new { since = Since });
+        _fixture.Scenario.WithHarnessFile(
+            relativePath: "projects/sample/policy.json", content: """{ "defaultCategory": "Code" }""");
+
+        var report = await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal(new IntakeReport(Issues: 0, Enqueued: 0, NotReady: 0, Closed: 1), report);
+        Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks where slug = 'sample-issue-5'"));
+        Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from owner_commands where command = 'retry'"));
+        Assert.Equal(3, await _fixture.Scalar<int>("select count(*) from tasks"));
+        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from issues where number = 6"));
+        Assert.Equal("closed", await _fixture.Scalar<string>("select status from tasks where slug = 'sample-issue-7'"));
+        var keys = await _fixture.Strings("select idempotency_key from outbox_actions");
+        Assert.Contains($"task/{await TaskIdAsync()}/attempt/1/post_comment/failure-report-{SinceEpoch}", keys);
+        var repaired = await _fixture.Scalar<long>("select id from tasks where slug = 'sample-issue-8'");
+        Assert.Contains($"task/{repaired}/attempt/0/add_labels/restore-{SinceEpoch}", keys);
+    }
+
+    [Fact]
+    public async Task Unreadable_harness_file_skips_every_job_of_the_repository()
+    {
+        await WaitingAsync("needs_human");
+        _fixture.Scenario.Host.AddComment(5, Comment(12, "/retry use the new API"));
+        _fixture.Scenario.Host.AddIssue(Issue(6));
+        await EnqueueIssueTaskAsync(7);
+        _fixture.Scenario.Host.AddIssue(Issue(8));
+        await EnqueueIssueTaskAsync(8);
+        await _fixture.Execute(
+            "update tasks set status = 'awaiting_answer', state_since = @since::timestamptz where slug = 'sample-issue-8'",
+            new { since = Since });
+        // A dangling link passes the File.Exists check of the harness, so File.ReadAllText throws an IOException.
+        var harness = _fixture.Scenario.Services.GetRequiredService<IHarness>();
+        var project = Path.Combine(harness.Location.Value, "projects", "sample");
+        File.Delete(Path.Combine(project, "policy.json"));
+        File.CreateSymbolicLink(Path.Combine(project, "policy.json"), Path.Combine(project, "absent.json"));
+        var logs = new CapturingLoggerProvider();
+        _fixture.Scenario.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
+
+        var report = await PollerFor(Sample).PollOnceAsync(Ct);
+
+        var thrown = Assert.ThrowsAny<IOException>(() => HarnessPreflight.Check(harness, RepositoryId.Parse(Sample)));
+        Assert.IsNotType<InvalidInputException>(thrown);
+        Assert.Equal(new IntakeReport(Issues: 0, Enqueued: 0, NotReady: 0, Closed: 0), report);
+        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from issues where number = 6"));
+        Assert.Equal(3, await _fixture.Scalar<int>("select count(*) from tasks"));
+        Assert.Equal("needs_human", await _fixture.Scalar<string>("select status from tasks where slug = 'sample-issue-5'"));
+        Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks where slug = 'sample-issue-7'"));
+        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from owner_commands"));
+        Assert.Empty(await _fixture.ActionsAsync());
+        Assert.Single(
+            logs.Entries, entry => entry.Contains($"Intake of test/sample failed: {thrown.Message}", StringComparison.Ordinal));
+        Assert.DoesNotContain(logs.Entries, entry => entry.Contains("harness file problem", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -864,10 +943,12 @@ public sealed class IssuePollerTests : IAsyncLifetime
             StringComparison.Ordinal);
         Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from owner_commands where command = 'fix'"));
         var actions = await CommandActionsAsync();
-        var removal = Assert.IsType<RemoveLabelsPayload>(actions.Single(action => action.Type == OutboxActionType.RemoveLabels).Payload);
+        var removal = Assert.IsType<RemoveLabelsPayload>(
+            actions.Single(action => action.Type == OutboxActionType.RemoveLabels).Payload);
         Assert.Equal(IssueTarget.Issue(7), removal.Target);
         Assert.Equal([WritableLabel.AwaitingOwner], removal.Labels);
-        var reply = Assert.IsType<PostCommentPayload>(actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
+        var reply = Assert.IsType<PostCommentPayload>(
+            actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
         Assert.Equal(IssueTarget.Issue(7), reply.Target);
         Assert.Equal(CommandReplies.FixTaken, reply.Body);
         Assert.Equal(1, _fixture.Scenario.Host.Calls("ListCommentsAsync"));
@@ -958,7 +1039,10 @@ public sealed class IssuePollerTests : IAsyncLifetime
         await PollerFor(Sample).PollOnceAsync(Ct);
 
         var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
-        Assert.StartsWith("CADE ignored this comment, `/![x](https://example.invalid/p.png)` is not a command", reply.Body, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "CADE ignored this comment, `/![x](https://example.invalid/p.png)` is not a command",
+            reply.Body,
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1217,15 +1301,31 @@ public sealed class IssuePollerTests : IAsyncLifetime
         HostUser? author = null,
         IReadOnlyList<string>? labels = null,
         bool isPullRequest = false) =>
-        new(number, title, body, IssueState.Open, author ?? new HostUser(1, "owner"), labels ?? [AgentLabels.Start], isPullRequest);
+        new(
+            number,
+            title,
+            body,
+            IssueState.Open,
+            author ?? new HostUser(1, "owner"),
+            labels ?? [AgentLabels.Start],
+            isPullRequest);
 
-    private IssuePoller PollerFor(params string[] repositories) =>
-        ActivatorUtilities.CreateInstance<IssuePoller>(
-            _fixture.Scenario.Services,
+    private IssuePoller PollerFor(params string[] repositories)
+    {
+        var services = _fixture.Scenario.Services;
+        var failureReports = ActivatorUtilities.CreateInstance<FailureReports>(services);
+        return ActivatorUtilities.CreateInstance<IssuePoller>(
+            services,
             Options.Create(new IntakeOptions
             {
                 Repositories = [.. repositories.Select(repository => new IntakeRepository { Repository = repository })],
-            }));
+            }),
+            ActivatorUtilities.CreateInstance<IssueIngest>(services),
+            ActivatorUtilities.CreateInstance<IssueClosures>(services),
+            failureReports,
+            ActivatorUtilities.CreateInstance<LabelRepairs>(services, failureReports),
+            ActivatorUtilities.CreateInstance<OwnerCommands>(services, failureReports));
+    }
 
     private Task EnqueueIssueTaskAsync(int number) =>
         _fixture.EnqueueIssueTaskAsync(number, $"# {Title}\n\n{ReadyBody}", [AgentLabels.Start]);

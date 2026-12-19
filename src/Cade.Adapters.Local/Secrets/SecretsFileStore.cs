@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Cade.Adapters.Local.Storage;
 using Cade.Application.Ports;
 using Cade.Application.Secrets;
 using Cade.Domain.Errors;
@@ -19,7 +20,7 @@ internal sealed class SecretsFileStore(string path, IEnumerable<RequiredSecret> 
             throw new InvalidInputException($"Secrets file '{path}' does not exist.");
         }
 
-        if (OperatingSystem.IsWindows())
+        if (!StorageLayout.HasUnixFileModes)
         {
             throw new PlatformNotSupportedException("The secrets file mode can only be checked on Unix.");
         }
@@ -61,7 +62,8 @@ internal sealed class SecretsFileStore(string path, IEnumerable<RequiredSecret> 
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new InvalidInputException($"Secrets file '{path}' cannot be read: {exception.Message.TrimEnd('.')}.", exception);
+            throw new InvalidInputException(
+                $"Secrets file '{path}' cannot be read: {exception.Message.TrimEnd('.')}.", exception);
         }
     }
 
@@ -75,6 +77,8 @@ internal sealed class SecretsFileStore(string path, IEnumerable<RequiredSecret> 
                 continue;
             }
 
+            // The message names the key only when it is a registered key, because the file may hold a line that is not a
+            // key name and the message must never print it. scripts/lib/secrets.sh applies the same rule.
             throw new InvalidInputException(
                 required.Any(item => item.Key.Value == entry.Key)
                     ? $"Secrets file '{path}' sets {entry.Key} more than once."

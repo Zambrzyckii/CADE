@@ -23,7 +23,8 @@ public sealed class GitWorkspaceStoreTests : IDisposable
 
     private static readonly DateTimeOffset When = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly RunId NextRun = RunId.For(TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 11, TimeSpan.Zero));
+    private static readonly RunId NextRun = RunId.For(
+        TaskId.Parse("t1"), new DateTimeOffset(2026, 12, 10, 8, 9, 11, TimeSpan.Zero));
 
     private readonly TempRepo _source = TempRepo.Create();
     private readonly TempDir _data = new();
@@ -115,11 +116,23 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Clone_deletes_the_folder_on_a_failed_check()
+    {
+        _source.CreateBranch("agent/t1");
+        var request = TestStorage.RequestFor(_source.Path) with { BaseBranch = BranchName.Parse("agent/t1") };
+
+        await Assert.ThrowsAsync<NameConflictException>(() => _store.CreateAsync(request, CancellationToken.None));
+
+        Assert.False(Directory.Exists(_layout.WorkspaceFor(request.Run)));
+    }
+
+    [Fact]
     public async Task Workspace_shares_no_object_files_with_the_mirror()
     {
         var ws = await CreateWorkspace();
 
-        var start = new ProcessStartInfo("/usr/bin/find", [Path.Combine(ws.Location.Value, ".git", "objects"), "-type", "f", "-links", "+1"])
+        var start = new ProcessStartInfo(
+            "/usr/bin/find", [Path.Combine(ws.Location.Value, ".git", "objects"), "-type", "f", "-links", "+1"])
         {
             RedirectStandardOutput = true
         };
@@ -220,6 +233,30 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         var names = ReadArchive(archived.Archive).Select(entry => entry.Name).ToList();
         Assert.Contains("README.md", names);
         Assert.DoesNotContain("s.sock", names);
+    }
+
+    [Fact]
+    public async Task Unstorable_entry_is_skipped()
+    {
+        var ws = await CreateWorkspace();
+        var nested = Path.Combine(ws.Location.Value, "nested");
+        Directory.CreateDirectory(nested);
+        File.WriteAllText(Path.Combine(nested, "notes.txt"), "x");
+        using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        socket.Bind(new UnixDomainSocketEndPoint(Path.Combine(nested, "agent.sock")));
+        new PaxTarEntry(TarEntryType.Fifo, "pipe").ExtractToFile(Path.Combine(nested, "pipe"), overwrite: false);
+        var expected = Directory.EnumerateFileSystemEntries(ws.Location.Value, "*", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(ws.Location.Value, path))
+            .Where(name => name != "nested/agent.sock")
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        var archiveResult = _store.Archive(ws);
+
+        var archived = Assert.IsType<ArchiveResult.Archived>(archiveResult);
+        var entries = ReadArchive(archived.Archive);
+        Assert.Equal(expected, entries.Select(entry => entry.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(TarEntryType.Fifo, Assert.Single(entries, entry => entry.Name == "nested/pipe").EntryType);
     }
 
     [Fact]
@@ -418,7 +455,8 @@ public sealed class GitWorkspaceStoreTests : IDisposable
         var first = CommitFile(ws, "a.txt", "one");
         CommitFile(ws, "b.txt", "two");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _store.CheckOutAsync(ws, first, NextRun, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _store.CheckOutAsync(ws, first, NextRun, CancellationToken.None));
 
         Assert.False(Directory.Exists(_layout.WorkspaceFor(NextRun)));
     }

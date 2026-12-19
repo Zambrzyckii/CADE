@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
@@ -41,6 +42,11 @@ internal sealed class StorageLayout
 
     public string Archives { get; }
 
+    // CADE runs where Unix file modes exist, and this is the one place that decides the platform. The guard attribute
+    // lets the analyzer accept the file mode calls that sit behind this check.
+    [UnsupportedOSPlatformGuard("windows")]
+    internal static bool HasUnixFileModes => !OperatingSystem.IsWindows();
+
     public string WorkspaceFor(RunId run) => Path.Combine(Workspaces, run.Value);
 
     public string GitDirFor(WorkspaceLocation workspace) => Path.Combine(GitDirs, FolderNameOf(workspace) + ".git");
@@ -51,7 +57,7 @@ internal sealed class StorageLayout
 
     public void EnsureDataRoot()
     {
-        if (OperatingSystem.IsWindows())
+        if (!HasUnixFileModes)
         {
             Directory.CreateDirectory(DataRoot);
             return;

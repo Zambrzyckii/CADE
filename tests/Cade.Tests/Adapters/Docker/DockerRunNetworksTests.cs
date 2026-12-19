@@ -28,7 +28,7 @@ public sealed class DockerRunNetworksTests
     [Fact]
     public void Filter_selects_the_run_network_role()
     {
-        var filter = DockerRunNetworks.Filter();
+        var filter = DockerFilters.Networks();
 
         Assert.NotNull(filter.Filters);
         var label = Assert.Single(filter.Filters);

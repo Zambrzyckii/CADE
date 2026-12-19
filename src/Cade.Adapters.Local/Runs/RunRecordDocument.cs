@@ -42,17 +42,31 @@ internal sealed record RunRecordDocument(
     {
         var (identity, provenance, agent, result) = (record.Identity, record.Provenance, record.Telemetry, record.Result);
         return new RunRecordDocument(
-            identity.Run.Value, identity.Kind, identity.Task.Value, identity.Repository.ToString(), identity.BaseBranch.Value,
-            identity.BaseCommit?.Value ?? "",
-            provenance.HarnessVersion.RepositoryTree.Sha.Value,
-            provenance.HarnessVersion.RepositoryTree.State == WorkingTreeState.Dirty,
-            provenance.HarnessVersion.HarnessTree.Sha.Value,
-            provenance.HarnessVersion.HarnessTree.State == WorkingTreeState.Dirty,
-            provenance.AgentVersion.CliName, provenance.AgentVersion.Version,
-            provenance.Model, provenance.ImageId, provenance.Runtime,
-            agent?.Session?.SessionId, agent?.Finished?.Subtype, agent?.Finished?.IsError,
-            agent?.Finished?.NumTurns, agent?.Finished?.TotalCostUsd, agent?.ToolCalls ?? 0,
-            agent?.ExitCode, result.StartedAt, result.Duration,
-            result.Outcome, result.Error);
+            RunId: identity.Run.Value,
+            Kind: identity.Kind,
+            TaskId: identity.Task.Value,
+            Repo: identity.Repository.ToString(),
+            BaseBranch: identity.BaseBranch.Value,
+            BaseCommit: identity.BaseCommit?.Value ?? "",
+            RepoCommit: provenance.HarnessVersion.RepositoryTree.Sha.Value,
+            RepoDirty: provenance.HarnessVersion.RepositoryTree.State == WorkingTreeState.Dirty,
+            HarnessTree: provenance.HarnessVersion.HarnessTree.Sha.Value,
+            HarnessDirty: provenance.HarnessVersion.HarnessTree.State == WorkingTreeState.Dirty,
+            AgentCli: provenance.AgentVersion.CliName,
+            AgentVersion: provenance.AgentVersion.Version,
+            Model: provenance.Model,
+            ImageId: provenance.ImageId,
+            Runtime: provenance.Runtime,
+            SessionId: agent?.Session?.SessionId,
+            Subtype: agent?.Finished?.Subtype,
+            IsError: agent?.Finished?.IsError,
+            NumTurns: agent?.Finished?.NumTurns,
+            TotalCostUsd: agent?.Finished?.TotalCostUsd,
+            ToolCalls: agent?.ToolCalls ?? 0,
+            ExitCode: agent?.ExitCode,
+            StartedAt: result.StartedAt,
+            Duration: result.Duration,
+            Outcome: result.Outcome,
+            Error: result.Error);
     }
 }

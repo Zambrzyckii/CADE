@@ -2,6 +2,7 @@ using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Dapper;
@@ -11,7 +12,8 @@ namespace Cade.Tests.Adapters.Postgres;
 [Trait("Category", "Postgres")]
 public sealed class MergeStateTests : IAsyncLifetime
 {
-    private const string TaskFile = "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
+    private const string TaskFile =
+        "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
     private const string PushedSha = "0123456789abcdef0123456789abcdef01234567";
     private const string OwnerSha = "89abcdef0123456789abcdef0123456789abcdef";
 
@@ -39,7 +41,8 @@ public sealed class MergeStateTests : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static PullRequestSnapshot Merged(string head = PushedSha) => new(PullRequestState.Merged, CommitId.Parse(head), Changed);
+    private static PullRequestSnapshot Merged(string head = PushedSha) =>
+        new(PullRequestState.Merged, CommitId.Parse(head), Changed);
 
     private static PullRequestSnapshot Closed() => new(PullRequestState.Closed, CommitId.Parse(PushedSha), Changed);
 
@@ -50,7 +53,8 @@ public sealed class MergeStateTests : IAsyncLifetime
             : TaskFile + "\n## Depends on\n" + string.Join("\n", dependsOn.Select(d => $"- {d}")) + "\n";
         var enqueued = await _queue.EnqueueAsync(
             new NewTask(
-                TaskSource.File, slug, TaskSpec.Parse(TaskId.Parse(slug), markdown, slug), Repository, BranchName.Parse("main"), 0),
+                TaskSource.File, slug, TaskSpec.Parse(TaskId.Parse(slug), markdown, slug), Repository, BranchName.Parse("main"),
+                0),
             Ct);
         return enqueued.Key.Value;
     }
@@ -103,7 +107,8 @@ public sealed class MergeStateTests : IAsyncLifetime
 
         Assert.Equal("merged", await MergeStateOf(id));
         Assert.Equal(PushedSha, await Scalar<string>("select merged_sha from tasks where id = @id", new { id }));
-        Assert.Equal(Changed.UtcDateTime, await Scalar<DateTime>("select merge_changed_at from tasks where id = @id", new { id }));
+        Assert.Equal(
+            Changed.UtcDateTime, await Scalar<DateTime>("select merge_changed_at from tasks where id = @id", new { id }));
         Assert.Equal("merged_as_is", await VerdictOf(id));
         Assert.True(await Scalar<bool>("select decided_at is not null from decisions where task_id = @id", new { id }));
         Assert.Equal("delivered", await Scalar<string>("select status from tasks where id = @id", new { id }));
@@ -122,7 +127,8 @@ public sealed class MergeStateTests : IAsyncLifetime
         Assert.Equal("merged_after_changes", await VerdictOf(id));
     }
 
-    private Task CommandAsync(long taskId, long commentId, string command, string appliedAt, DateTimeOffset? commentedAt = null) => Execute(
+    private Task CommandAsync(
+        long taskId, long commentId, string command, string appliedAt, DateTimeOffset? commentedAt = null) => Execute(
         """
         insert into owner_commands (comment_id, task_id, attempt, command, argument, commented_at, applied_at)
         values (@commentId, @taskId, 1, @command, 'Use a shorter name.', @commentedAt, now() + @appliedAt::interval)
@@ -203,7 +209,8 @@ public sealed class MergeStateTests : IAsyncLifetime
 
         Assert.Equal("closed", await MergeStateOf(id));
         Assert.Null(await Scalar<string>("select merged_sha from tasks where id = @id", new { id }));
-        Assert.Equal(Changed.UtcDateTime, await Scalar<DateTime>("select merge_changed_at from tasks where id = @id", new { id }));
+        Assert.Equal(
+            Changed.UtcDateTime, await Scalar<DateTime>("select merge_changed_at from tasks where id = @id", new { id }));
         Assert.Equal("closed", await VerdictOf(id));
     }
 
@@ -373,7 +380,8 @@ public sealed class MergeStateTests : IAsyncLifetime
         await using (var connection = await _database.DataSource.OpenConnectionAsync(Ct))
         {
             await connection.ExecuteAsync(
-                "update tasks set status = 'queued', attempt = 2, state_since = '2026-12-14 10:00:00+00' where id = @id", new { id });
+                "update tasks set status = 'queued', attempt = 2, state_since = '2026-12-14 10:00:00+00' where id = @id",
+                new { id });
         }
 
         var delivery = Assert.Single(await _deliveries.OpenDeliveriesAsync(Ct));
@@ -381,5 +389,17 @@ public sealed class MergeStateTests : IAsyncLifetime
         Assert.Equal(TaskState.Queued, delivery.State);
         Assert.Equal(2, delivery.Attempt);
         Assert.Equal(new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero), delivery.StateSince);
+    }
+
+    [Fact]
+    public async Task Open_delivery_without_a_pushed_commit_is_stored_data()
+    {
+        var id = await DeliveredAsync("task-open", 11);
+        await Execute("update tasks set pushed_sha = null where id = @id", new { id });
+
+        var error = await Assert.ThrowsAsync<StoredDataException>(() => _deliveries.OpenDeliveriesAsync(Ct));
+
+        Assert.Contains("pushed_sha", error.Message);
+        Assert.Contains("pushed_sha is invalid: Commit id is missing", error.Message);
     }
 }

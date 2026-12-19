@@ -24,7 +24,8 @@ internal sealed class IntakeOptionsValidator : IValidateOptions<IntakeOptions>
             Check(() => BranchName.Parse(configured.BaseBranch), failures);
             if (!seen.Add(configured.Repository))
             {
-                failures.Add($"{IntakeOptions.SectionName}:{nameof(IntakeOptions.Repositories)} lists {configured.Repository} twice.");
+                failures.Add(
+                    $"{IntakeOptions.SectionName}:{nameof(IntakeOptions.Repositories)} lists {configured.Repository} twice.");
             }
         }
 

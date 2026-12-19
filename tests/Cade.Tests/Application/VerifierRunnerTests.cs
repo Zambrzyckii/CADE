@@ -143,7 +143,8 @@ public sealed class VerifierRunnerTests
         };
 
         var run = await services.GetRequiredService<VerifierRunner>().RunAsync(
-            new VerifierRunRequest(SampleRun.Task(), head, commit, project, [sidecar ?? Postgres()], 1), TestContext.Current.CancellationToken);
+            new VerifierRunRequest(SampleRun.Task(), head, commit, project, [sidecar ?? Postgres()], 1),
+            TestContext.Current.CancellationToken);
 
         return (run, scenario.Sandbox!, head);
     }

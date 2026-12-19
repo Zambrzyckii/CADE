@@ -94,7 +94,7 @@ corruption, never thrown as input.
 | Kind | Type | Thrown by | Caught by |
 |---|---|---|---|
 | Bug | `InvalidOperationException`, `ArgumentException`, `ArgumentOutOfRangeException` | Invariant checks, switch default arms | Nobody by type. The loop boundary logs it with its stack |
-| Human input | `InvalidInputException : CadeException` | CLI parsing, task file, options binding and validation, harness files, secrets file, `Parse` of a value object | The command host prints it without a stack. The intake posts it as a readiness comment |
+| Human input | `InvalidInputException : CadeException` | CLI parsing, task file, options binding and validation, harness files, secrets file, `Parse` of a value object | The command host prints it without a stack. The intake posts it as a readiness comment, or logs it and skips the ingest of the repository for that pass when the harness preflight throws it |
 | World not as expected | `EnvironmentException : CadeException`, abstract, with the categories `TransientException` (retry), `StateChangedException` (a human decides), `UnavailableException` (an operator fixes the machine) and `StoredDataException(table, key, reason)` (an operator inspects the row). Named subtypes sit under a category (`PushRejectedException : StateChangedException`, `LeaseLostException : StateChangedException`, `OutboxRefusedException : StateChangedException`, `UntrustedWorkspaceException : UnavailableException`) | Adapters, at one translation seam per adapter (`GitHubCalls.Guard`, `GitCall.Run`, `DockerCalls.Guard`, the Postgres row readers). `Cade.Application` throws `OutboxRefusedException` when it refuses an outbox action, and a plain `StateChangedException` in `PullRequestPublisher.UpdateAsync` for a pull request that is no longer open and in `IssueTargetResolver` for a head with no open pull request. Ports document CADE types only | `TaskPipeline` only logs a `LeaseLostException`, maps `TransientException` to a requeue and every other category to `NeedsHuman`. `OutboxDispatcher` maps `TransientException` to a retry with backoff and every other category to a failure without retry. A stage or rung catches a named category only where it turns it into a `TaskState` |
 | Agent output | No exception. `T?` for "no usable output", or a closed result with the problem as a case (`PackageLockSummary.Unreadable`) | Adapters and rungs | The stage decides the `TaskState` from the case |
 
@@ -148,9 +148,37 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   constructor. Member order is constants, static fields, instance fields, public members in the order a caller uses
   them, private helpers in first-call order, nested types last.
 - Lines are at most 130 characters. In a validation, the predicate and the message sit on separate lines.
-- Every enum stored in a column of its own has a `<Enum>Names` table beside it, which gives each value one name. A
-  state, kind or action value that a caller supplies goes into SQL as a Dapper parameter whose value comes from that
-  table. A word that a statement fixes itself may stay a quoted literal in the SQL.
+- Every enum stored in a column of its own has a `<Enum>Names` table beside it, which gives each value one name. The
+  SQL in the C# code of the Postgres adapter holds no quoted state, kind, status or action word. Every such value is a
+  Dapper parameter whose value comes from its name table. The outbox statuses and the decision words have no enum, and
+  their tables are `OutboxStatusNames` and `DecisionNames` in the adapter.
+
+## Text and posted comments
+
+- A text in `Cade.Application` is flattened to one line or cut to a size through `Text` in
+  `src/Cade.Application/Text.cs`. `OneLine` turns every control character into a space, `FirstLine` keeps the first
+  line up to a number of characters, `Shorten` cuts to a number of UTF-8 bytes with its marker `[cut at <n> bytes]`
+  included, and `WholeLines` keeps whole lines within a number of bytes and adds the caller's marker line past that
+  number. `Shorten` has no marker parameter, so its marker can only name the budget it cut to. `PullRequestBody`,
+  `FixPolicy`, `FixBriefs`, `ReviewDiff`, `ReviewingStage` and `RunningStage` call it.
+- A cut or a flattening with a rule that `Text` does not have stays with its type. `CommentText.Cut` keeps the room of
+  its marker inside the budget, `PullRequestBody` keeps the room of its `and <n> more files` line inside the budget of
+  the change list, `OutputTail` keeps the end of a check's output and `ItemList` turns `|` and line breaks into `?`.
+- A comment built around one part of untrusted text fits that part through `CommentBudget.Fit` in
+  `src/Cade.Application/Intake/CommentBudget.cs`, so that the comment stays within `CommentText.MaxBytes`, above which
+  `PostCommentHandler` refuses it. The composer passes a function that builds the comment with the part cut to a given
+  room by `CommentText.Cut`. `GateComment`, `QuestionComment`, `ReadinessComment` and `WorkflowHoldComment` fit their
+  part this way. Two comments with untrusted text have a bound of their own. `FailureComment` cuts each of its parts to
+  the same limit and keeps a halving of its own, see [Comment budget](intake.md#comment-budget). The reply of
+  `OwnerCommands` to an unknown command quotes the first word of the owner's comment, which is at most
+  `OwnerComment.MaxTextBytes` of 8 KiB, because `OwnerComment.Parse` gives `InvalidComment` for a longer comment.
+- A stage prepares the comment it writes with a transition, and `PostCommentHandler` checks it. When the secrets load,
+  the stage passes the comment to `CommentDraft.Prepare` in `src/Cade.Application/Outbox/CommentDraft.cs`, which
+  redacts it with the secret set and runs `CommentChecks.Check`, the check of the handler. When that check refuses the
+  redacted comment, `Prepare` gives the stage's withheld comment with the reason of the refusal, which never holds the
+  comment. Because both run the same check, the handler refuses a prepared comment only when the secrets changed in
+  between, and the task does not wait for a comment that was never posted. `RunningStage` prepares the question and
+  `GatedStage` the comment of a held workflow change.
 
 ## Scripts
 

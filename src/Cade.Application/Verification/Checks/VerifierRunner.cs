@@ -1,5 +1,6 @@
 using Cade.Application.Ports;
 using Cade.Application.Sandbox;
+using Cade.Application.Workspaces;
 using Cade.Domain.Agents;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
@@ -13,10 +14,10 @@ public sealed class VerifierRunner(
     IWorkspaceStore workspaces, RunEnvironment environments, SandboxSession session, IRunOutputStore outputs,
     IHarness harness, IOptions<SandboxOptions> sandbox, TimeProvider clock, ILogger<VerifierRunner> logger)
 {
+    public const int MaxOutputBytes = 64 * 1024;
+
     // Added to a check's own timeout before the session stops its container. cade-check stops the check first.
     public static readonly TimeSpan ContainerGrace = TimeSpan.FromSeconds(60);
-
-    public const int MaxOutputBytes = 64 * 1024;
 
     public async Task<VerifierRun> RunAsync(VerifierRunRequest request, CancellationToken ct)
     {
@@ -55,15 +56,15 @@ public sealed class VerifierRunner(
         IReadOnlyDictionary<string, string> variables, IRunOutput output, CancellationToken ct)
     {
         var spec = new SandboxSpec(
-            SandboxName.ForCheck(run, check.Name),
-            run,
-            ImageReference.Parse(sandbox.Value.Image),
-            new SandboxCommand([SandboxLayout.CheckCommand, check.Name], variables),
-            checkout.Location,
-            harness.Location,
-            new ResourceLimits(sandbox.Value.MemoryBytes, sandbox.Value.Cpus),
-            network,
-            SandboxRole.Verifier);
+            Name: SandboxName.ForCheck(run, check.Name),
+            Run: run,
+            Image: ImageReference.Parse(sandbox.Value.Image),
+            Command: new SandboxCommand([SandboxLayout.CheckCommand, check.Name], variables),
+            Workspace: checkout.Location,
+            Harness: harness.Location,
+            Limits: new ResourceLimits(sandbox.Value.MemoryBytes, sandbox.Value.Cpus),
+            Network: network,
+            Role: SandboxRole.Verifier);
         var tail = new OutputTail(MaxOutputBytes);
         var exit = await session.RunAsync(
             spec,
@@ -86,13 +87,9 @@ public sealed class VerifierRunner(
 
     private void Discard(Workspace checkout, RunId run)
     {
-        try
+        if (WorkspaceCleanup.TryDeleteWorkspace(workspaces, checkout) is { } failure)
         {
-            workspaces.DeleteWorkspace(checkout);
-        }
-        catch (Exception exception)
-        {
-            Log.CheckoutDiscardFailed(logger, run.Value, exception.Message);
+            Log.CheckoutDiscardFailed(logger: logger, run: run.Value, error: failure);
         }
     }
 }

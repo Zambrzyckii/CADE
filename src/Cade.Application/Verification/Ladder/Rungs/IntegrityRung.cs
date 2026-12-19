@@ -30,10 +30,12 @@ public sealed class IntegrityRung : ILadderRung
         var casesAdded = Count(tests.SelectMany(change => change.AddedLines), rules.TestCaseMarkers);
         if (casesRemoved > casesAdded)
         {
-            fired.Add(string.Create(CultureInfo.InvariantCulture, $"removed-test-case ({casesRemoved} removed, {casesAdded} added)"));
+            fired.Add(string.Create(
+                CultureInfo.InvariantCulture, $"removed-test-case ({casesRemoved} removed, {casesAdded} added)"));
         }
 
-        var skipped = tests.Where(change => Count(change.AddedLines, rules.SkipMarkers) > 0).Select(change => change.Path).ToArray();
+        var skipped = tests.Where(change => Count(change.AddedLines, rules.SkipMarkers) > 0)
+            .Select(change => change.Path).ToArray();
         if (skipped.Length > 0)
         {
             fired.Add($"added-skip-marker ({ItemList.Format(skipped)})");
@@ -43,7 +45,8 @@ public sealed class IntegrityRung : ILadderRung
         var assertionsAdded = Count(tests.SelectMany(change => change.AddedLines), rules.AssertionMarkers);
         if (assertionsAdded < assertionsRemoved)
         {
-            fired.Add(string.Create(CultureInfo.InvariantCulture, $"fewer-assertions ({assertionsRemoved} removed, {assertionsAdded} added)"));
+            fired.Add(string.Create(
+                CultureInfo.InvariantCulture, $"fewer-assertions ({assertionsRemoved} removed, {assertionsAdded} added)"));
         }
 
         var config = changes
@@ -58,7 +61,7 @@ public sealed class IntegrityRung : ILadderRung
         }
 
         return fired.Count == 0
-            ? new RungResult(Name, RungStatus.Passed, "no rule fired", null, [])
+            ? RungResult.Passed(rung: Name, summary: "no rule fired")
             : new RungResult(Name, RungStatus.Recorded, "rules fired: " + string.Join(", ", fired), null, fired);
     }
 

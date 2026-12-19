@@ -102,6 +102,18 @@ public sealed class OutboxPayloadCodecTests
     }
 
     [Fact]
+    public void Nul_in_a_payload_is_replaced_on_write()
+    {
+        var payload = new PostCommentPayload(Repository, IssueTarget.Issue(12), "Needs a\0 human.");
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        Assert.DoesNotContain("\\u0000", json);
+        var read = Assert.IsType<PostCommentPayload>(OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PostComment, json));
+        Assert.Equal("Needs a\uFFFD human.", read.Body);
+    }
+
+    [Fact]
     public void Remove_labels_payload_round_trips()
     {
         var payload = new RemoveLabelsPayload(
@@ -159,7 +171,8 @@ public sealed class OutboxPayloadCodecTests
     [Fact]
     public void Start_label_is_refused_on_read()
     {
-        var json = "{\"repository\":\"acme/widgets\",\"target\":{\"issueNumber\":1,\"pullRequestHead\":null},\"labels\":[\"agent\"]}";
+        var json =
+            "{\"repository\":\"acme/widgets\",\"target\":{\"issueNumber\":1,\"pullRequestHead\":null},\"labels\":[\"agent\"]}";
 
         var error = Assert.Throws<StoredDataException>(
             () => OutboxPayloadCodec.Deserialize(Key, OutboxActionType.AddLabels, json));
@@ -192,7 +205,10 @@ public sealed class OutboxPayloadCodecTests
     }
 
     [Theory]
-    [InlineData(OutboxActionType.PushBranch, "{\"repository\":\"acme/widgets\",\"workspace\":\"/w\",\"baseCommit\":\"" + BaseSha + "\",\"commit\":\"" + HeadSha + "\"}")]
+    [InlineData(
+        OutboxActionType.PushBranch,
+        "{\"repository\":\"acme/widgets\",\"workspace\":\"/w\",\"baseCommit\":\"" + BaseSha
+        + "\",\"commit\":\"" + HeadSha + "\"}")]
     [InlineData(OutboxActionType.PostComment, "{\"repository\":\"acme/widgets\",\"body\":\"text\"}")]
     [InlineData(OutboxActionType.AddLabels, "{\"repository\":\"acme/widgets\",\"target\":{\"issueNumber\":1}}")]
     public void Missing_field_is_rejected_on_read(OutboxActionType type, string json)

@@ -17,8 +17,12 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Information, Message = "Task {TaskKey} lost its worker and is now {State}")]
     public static partial void TaskReaped(ILogger logger, TaskKey taskKey, TaskState state);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Startup sweep removed {Sandboxes} sandboxes and {Networks} run networks, archived {Workspaces} workspaces and removed {GitDirectories} git directories")]
-    public static partial void StartupSweepFinished(ILogger logger, int sandboxes, int networks, int workspaces, int gitDirectories);
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Startup sweep removed {Sandboxes} sandboxes and {Networks} run networks, "
+            + "archived {Workspaces} workspaces and removed {GitDirectories} git directories")]
+    public static partial void StartupSweepFinished(
+        ILogger logger, int sandboxes, int networks, int workspaces, int gitDirectories);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Startup sweep could not clean {Failure}")]
     public static partial void StartupSweepFailed(ILogger logger, string failure);

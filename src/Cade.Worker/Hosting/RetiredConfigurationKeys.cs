@@ -30,8 +30,11 @@ internal static class RetiredConfigurationKeys
     public static IReadOnlyList<string> FindIn(IConfiguration configuration) =>
         [.. Renamed
             .Where(key => configuration[key.Retired] is not null)
-            .Select(key => $"configuration key '{key.Retired}' was renamed to '{key.Current}', set {key.Current.Replace(":", "__")} instead."),
+            .Select(key =>
+                $"configuration key '{key.Retired}' was renamed to '{key.Current}', "
+                + $"set {key.Current.Replace(":", "__")} instead."),
         .. Removed
             .Where(key => configuration[key.Key] is not null)
-            .Select(key => $"configuration key '{key.Key}' is no longer used, {key.Reason}. Remove {key.Key.Replace(":", "__")}.")];
+            .Select(key =>
+                $"configuration key '{key.Key}' is no longer used, {key.Reason}. Remove {key.Key.Replace(":", "__")}.")];
 }

@@ -9,9 +9,8 @@ public abstract record OwnerComment
     private const string RetryWord = "/retry";
     private const string FixWord = "/fix";
 
-    // The first word of the trimmed body decides. "/retry" is Retry with the rest of the body, trimmed, possibly empty.
-    // "/fix" is Fix with the rest, or Invalid when the rest is empty. Any other first word that starts with '/' is Unknown.
-    // Anything else is Plain with the trimmed body. A body over MaxTextBytes in UTF-8 is Invalid.
+    // The first word of the trimmed body decides. The size limit comes first, so a body over MaxTextBytes in UTF-8 is
+    // Invalid whatever its first word.
     public static OwnerComment Parse(string body)
     {
         if (Encoding.UTF8.GetByteCount(body) > MaxTextBytes)
@@ -20,14 +19,9 @@ public abstract record OwnerComment
         }
 
         var trimmed = body.Trim();
-        var end = 0;
-        while (end < trimmed.Length && !char.IsWhiteSpace(trimmed[end]))
-        {
-            end++;
-        }
-
-        var word = trimmed[..end];
-        var rest = trimmed[end..].Trim();
+        var parts = trimmed.Split((char[]?)null, 2);
+        var word = parts[0];
+        var rest = parts.Length > 1 ? parts[1].Trim() : "";
 
         return word switch
         {

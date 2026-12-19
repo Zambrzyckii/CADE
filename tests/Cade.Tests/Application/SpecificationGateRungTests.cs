@@ -101,7 +101,8 @@ public sealed class SpecificationGateRungTests
     {
         var broken = Lines("t1  broken");
 
-        Assert.Throws<InvalidInputException>(() => Evaluate(Task("tidy-up", TaskKind.Chore), broken, broken, null, Change("src/Documents.cs")));
+        Assert.Throws<InvalidInputException>(
+            () => Evaluate(Task("tidy-up", TaskKind.Chore), broken, broken, null, Change("src/Documents.cs")));
     }
 
     [Fact]
@@ -126,13 +127,15 @@ public sealed class SpecificationGateRungTests
             Task(Spec, TaskKind.Spec), null, Lines($"{Spec} Alice_adds_a_document"), null,
             Scenarios(), PendingFile(), Change("src/Documents.cs"), Change("src/Other|file.cs"));
 
-        AssertFailed(result, $"a spec task may change only scenarios, driver code and {Pending}: src/Documents.cs, src/Other?file.cs");
+        AssertFailed(
+            result, $"a spec task may change only scenarios, driver code and {Pending}: src/Documents.cs, src/Other?file.cs");
     }
 
     [Fact]
     public void Spec_without_a_scenario_fails()
     {
-        var result = Evaluate(Task(Spec, TaskKind.Spec), null, Lines($"{Spec} Alice_adds_a_document"), null, DriverCode(), PendingFile());
+        var result = Evaluate(
+            Task(Spec, TaskKind.Spec), null, Lines($"{Spec} Alice_adds_a_document"), null, DriverCode(), PendingFile());
 
         AssertFailed(result, "a spec task must add or change a scenario");
     }
@@ -238,7 +241,8 @@ public sealed class SpecificationGateRungTests
     {
         var result = Evaluate(
             Task("approve-documents", TaskKind.Feature, Spec),
-            Lines($"{Spec} Alice_adds_a_document", $"{Spec} Bob_rejects_a_document"), Lines($"{Spec} Bob_rejects_a_document"), null,
+            Lines($"{Spec} Alice_adds_a_document", $"{Spec} Bob_rejects_a_document"), Lines($"{Spec} Bob_rejects_a_document"),
+            null,
             PendingFile());
 
         AssertFailed(
@@ -300,7 +304,8 @@ public sealed class SpecificationGateRungTests
             Task("fix-approval", TaskKind.Fix), null, null, null,
             Scenarios("tests/Scenarios/NewScenarios.cs", ChangeKind.Renamed, oldPath: "tests/Scenarios/OldScenarios.cs"));
 
-        AssertFailed(result, "a fix task may only add scenarios: tests/Scenarios/NewScenarios.cs, tests/Scenarios/OldScenarios.cs");
+        AssertFailed(
+            result, "a fix task may only add scenarios: tests/Scenarios/NewScenarios.cs, tests/Scenarios/OldScenarios.cs");
     }
 
     [Fact]

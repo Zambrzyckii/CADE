@@ -1,3 +1,4 @@
+using System.Text;
 using Cade.Application.Intake;
 
 namespace Cade.Tests.Application;
@@ -25,5 +26,20 @@ public sealed class QuestionCommentTests
             "Reply in a comment on this issue. Your reply starts a new attempt with the question and your answer added to the task.",
             comment,
             StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Question_comment_at_the_limit_fits()
+    {
+        var room = CommentText.MaxBytes - (Encoding.UTF8.GetByteCount(QuestionComment.For("q")) - 1);
+
+        var fits = QuestionComment.For(new string('q', room));
+        var over = QuestionComment.For(new string('q', room + 1));
+
+        Assert.Equal(CommentText.MaxBytes, Encoding.UTF8.GetByteCount(fits));
+        Assert.Contains(new string('q', room), fits, StringComparison.Ordinal);
+        Assert.True(Encoding.UTF8.GetByteCount(over) <= CommentText.MaxBytes);
+        Assert.Contains("[cut at ", over, StringComparison.Ordinal);
+        Assert.EndsWith("your answer added to the task.", over, StringComparison.Ordinal);
     }
 }

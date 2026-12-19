@@ -1,7 +1,6 @@
 using Cade.Application.Ports;
 using Cade.Domain.Harness;
 using Cade.Domain.Runs;
-using Dapper;
 using Npgsql;
 
 namespace Cade.Adapters.Postgres.Runs;
@@ -14,7 +13,7 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
         var (identity, provenance, agent, result) = (record.Identity, record.Provenance, record.Telemetry, record.Result);
 
         await using var connection = await db.OpenAsync(ct);
-        var inserted = await connection.ExecuteAsync(new CommandDefinition(
+        var inserted = await connection.ExecuteAsync(
             """
             insert into runs (
                 id, task_id, attempt, kind, base_branch, base_commit, repo_commit, repo_dirty, harness_tree, harness_dirty,
@@ -55,7 +54,8 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
                 error = result.Error,
                 recordPath = location,
             },
-            cancellationToken: ct));
+            transaction: null,
+            ct);
 
         if (inserted == 0)
         {

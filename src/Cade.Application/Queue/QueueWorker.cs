@@ -6,7 +6,8 @@ using Microsoft.Extensions.Options;
 
 namespace Cade.Application.Queue;
 
-public sealed class QueueWorker(ITaskQueue queue, TaskPipeline pipeline, IOptions<QueueOptions> options, ILogger<QueueWorker> logger)
+public sealed class QueueWorker(
+    ITaskQueue queue, TaskPipeline pipeline, IOptions<QueueOptions> options, ILogger<QueueWorker> logger)
 {
     // Claims and runs one task after another until stopping is cancelled. An attempt that throws is logged and the slot
     // goes on, so one bad task cannot stop the worker.
@@ -47,7 +48,13 @@ public sealed class QueueWorker(ITaskQueue queue, TaskPipeline pipeline, IOption
     private async Task RunAttemptAsync(Claim claim, TimeSpan lease, TimeSpan renew, CancellationToken stopping)
     {
         using var scope = Tasks.Log.AttemptScope(logger, claim.Task.Spec.Id.Value, claim.Lease.Attempt);
-        await using var keeper = LeaseKeeper.Start(queue, claim.Lease, lease, renew, logger, stopping);
+        await using var keeper = LeaseKeeper.Start(
+            queue: queue,
+            lease: claim.Lease,
+            duration: lease,
+            every: renew,
+            logger: logger,
+            stopping: stopping);
         var state = await pipeline.RunAsync(claim, keeper.Token);
         var result = state?.ToString() ?? "a lost lease";
         Log.AttemptEnded(logger, result);

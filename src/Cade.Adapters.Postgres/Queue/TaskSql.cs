@@ -5,7 +5,6 @@ using Cade.Application.Outbox;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
-using Dapper;
 using Npgsql;
 
 namespace Cade.Adapters.Postgres.Queue;
@@ -23,12 +22,12 @@ internal static class TaskSql
     public static TaskState StoredState(string key, string status) =>
         TaskStateNames.TryParse(status, out var state)
             ? state
-            : throw Unknown(key: key, column: "status", value: status);
+            : throw Unknown(table: TasksTable, key: key, column: "status", value: status);
 
     public static PullRequestState StoredMergeState(string key, string mergeState) =>
         PullRequestStateNames.TryParse(mergeState, out var state)
             ? state
-            : throw Unknown(key: key, column: "merge_state", value: mergeState);
+            : throw Unknown(table: TasksTable, key: key, column: "merge_state", value: mergeState);
 
     // The outbox writes the number and the merge state in one statement, so a row with one of them only is corrupt.
     public static PullRequestLink? StoredLink(string key, int? number, string? mergeState) => (number, mergeState) switch
@@ -59,8 +58,8 @@ internal static class TaskSql
         }
     }
 
-    public static StoredDataException Unknown(string key, string column, string value) =>
-        new(table: TasksTable, key: key, reason: $"its {column} '{value}' is unknown");
+    public static StoredDataException Unknown(string table, string key, string column, string value) =>
+        new(table: table, key: key, reason: $"its {column} '{value}' is unknown");
 
     public static DateTimeOffset ToUtc(DateTime stateSince) => new(DateTime.SpecifyKind(stateSince, DateTimeKind.Utc));
 
@@ -70,7 +69,7 @@ internal static class TaskSql
     {
         foreach (var action in actions)
         {
-            await connection.ExecuteAsync(new CommandDefinition(
+            await connection.ExecuteAsync(
                 """
                 insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload)
                 select @taskId, @attempt, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb
@@ -86,7 +85,7 @@ internal static class TaskSql
                     payload = OutboxPayloadCodec.Serialize(action.Payload),
                 },
                 transaction,
-                cancellationToken: ct));
+                ct);
         }
     }
 }

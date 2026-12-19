@@ -1,3 +1,4 @@
+using System.Text;
 using Cade.Application.Intake;
 using Cade.Domain.Tasks;
 
@@ -12,6 +13,21 @@ public sealed class ReadinessCommentTests
 
         Assert.Contains(CommentText.Fenced("- the first problem\n- the second problem"), comment, StringComparison.Ordinal);
         Assert.Contains("agent:needs-spec", comment, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Readiness_comment_at_the_limit_fits()
+    {
+        var room = CommentText.MaxBytes - (Encoding.UTF8.GetByteCount(ReadinessComment.For(["p"])) - 1);
+
+        var fits = ReadinessComment.For([new string('p', room)]);
+        var over = ReadinessComment.For([new string('p', room + 1)]);
+
+        Assert.Equal(CommentText.MaxBytes, Encoding.UTF8.GetByteCount(fits));
+        Assert.Contains(new string('p', room), fits, StringComparison.Ordinal);
+        Assert.True(Encoding.UTF8.GetByteCount(over) <= CommentText.MaxBytes);
+        Assert.Contains("[cut at ", over, StringComparison.Ordinal);
+        Assert.EndsWith("once the task is ready.", over, StringComparison.Ordinal);
     }
 
     [Fact]

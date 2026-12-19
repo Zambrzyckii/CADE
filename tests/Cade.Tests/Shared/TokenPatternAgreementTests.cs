@@ -73,7 +73,8 @@ public sealed class TokenPatternAgreementTests : IDisposable
 
         yield return SecretPatterns.AnthropicKeyPrefix + Repeat("a_-", SecretPatterns.AnthropicKeyMinimumLength);
         yield return SecretPatterns.GitHubFineGrainedPrefix + Repeat("a_", SecretPatterns.GitHubFineGrainedMinimumLength);
-        yield return ClassicPrefix + Body(SecretPatterns.GitHubClassicMinimumLength / 2) + "_" + Body(SecretPatterns.GitHubClassicMinimumLength / 2);
+        yield return ClassicPrefix + Body(SecretPatterns.GitHubClassicMinimumLength / 2) + "_"
+            + Body(SecretPatterns.GitHubClassicMinimumLength / 2);
         yield return SecretPatterns.GitHubFineGrainedPrefix + Body(SecretPatterns.GitHubFineGrainedMinimumLength / 2) + "-"
             + Body(SecretPatterns.GitHubFineGrainedMinimumLength / 2);
         yield return "a plain line of a transcript";

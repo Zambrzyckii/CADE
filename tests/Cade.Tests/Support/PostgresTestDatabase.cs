@@ -28,7 +28,8 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
 
     public string DatabaseName { get; }
 
-    public string ConnectionString => new NpgsqlConnectionStringBuilder(ServerConnectionString) { Database = DatabaseName }.ConnectionString;
+    public string ConnectionString =>
+        new NpgsqlConnectionStringBuilder(ServerConnectionString) { Database = DatabaseName }.ConnectionString;
 
     public static async Task<PostgresTestDatabase> CreateAsync(bool migrate = true)
     {
@@ -43,7 +44,8 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
         {
             try
             {
-                await new PostgresSchemaMigrator(dataSource, NullLogger<PostgresSchemaMigrator>.Instance).MigrateAsync(CancellationToken.None);
+                await new PostgresSchemaMigrator(dataSource, NullLogger<PostgresSchemaMigrator>.Instance).MigrateAsync(
+                    CancellationToken.None);
             }
             catch
             {
@@ -84,7 +86,8 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
 
     private static async Task RunOnServerAsync(SecretSet secrets, string sql)
     {
-        await using var server = PostgresDataSourceFactory.Create(new PostgresOptions { ConnectionString = ServerConnectionString }, secrets);
+        await using var server = PostgresDataSourceFactory.Create(
+            new PostgresOptions { ConnectionString = ServerConnectionString }, secrets);
         try
         {
             await using var connection = await server.OpenConnectionAsync();
@@ -93,7 +96,8 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
         catch (NpgsqlException error) when (error is not PostgresException)
         {
             throw new InvalidOperationException(
-                "cade-postgres did not accept the connection. Start it with: docker compose -f deploy/compose.yaml up -d --wait", error);
+                "cade-postgres did not accept the connection. Start it with: docker compose -f deploy/compose.yaml up -d --wait",
+                error);
         }
     }
 }

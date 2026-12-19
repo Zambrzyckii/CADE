@@ -100,7 +100,8 @@ public sealed class SidecarTests : IAsyncLifetime
 
         var error = await Assert.ThrowsAsync<UnavailableException>(() => StartAsync(spec, TestContext.Current.CancellationToken));
 
-        Assert.Equal("Sidecar image 'cade/never-built:0' is not on this machine. Run docker pull cade/never-built:0.", error.Message);
+        Assert.Equal(
+            "Sidecar image 'cade/never-built:0' is not on this machine. Run docker pull cade/never-built:0.", error.Message);
     }
 
     private Task StartAsync(SidecarSpec spec, CancellationToken ct)

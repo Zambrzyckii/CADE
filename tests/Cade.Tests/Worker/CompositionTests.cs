@@ -102,10 +102,12 @@ public sealed class CompositionTests
     {
         Assert.DoesNotContain("IssuePollerService", LoopsRegisteredFor(["worker"]));
         Assert.DoesNotContain(
-            "IssuePollerService", LoopsRegisteredFor(["worker"], new Dictionary<string, string?> { ["Cade:Intake:PollSeconds"] = "60" }));
+            "IssuePollerService",
+            LoopsRegisteredFor(["worker"], new Dictionary<string, string?> { ["Cade:Intake:PollSeconds"] = "60" }));
         Assert.Equal(
             "IssuePollerService",
-            LoopsRegisteredFor(["worker"], new Dictionary<string, string?> { ["Cade:Intake:Repositories:0:Repository"] = "a/b" }).Last());
+            LoopsRegisteredFor(
+                ["worker"], new Dictionary<string, string?> { ["Cade:Intake:Repositories:0:Repository"] = "a/b" }).Last());
         Assert.Empty(
             LoopsRegisteredFor(
                 ["retry", "some-task"], new Dictionary<string, string?> { ["Cade:Intake:Repositories:0:Repository"] = "a/b" }));

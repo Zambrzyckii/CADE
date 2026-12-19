@@ -10,7 +10,8 @@ namespace Cade.Tests.Application;
 [Trait("Category", "Postgres")]
 public sealed class LeaseKeeperTests : IAsyncLifetime
 {
-    private const string TaskFile = "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
+    private const string TaskFile =
+        "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
 
     private PostgresTestDatabase _database = null!;
     private PostgresTaskQueue _queue = null!;
@@ -38,7 +39,8 @@ public sealed class LeaseKeeperTests : IAsyncLifetime
                 TaskSource.File, "keeper", TaskSpec.Parse(TaskId.Parse("keeper"), TaskFile, "keeper"),
                 RepositoryId.Parse("test/sample"), BranchName.Parse("main"), 0),
             Ct);
-        var claim = await _queue.ClaimAsync("keeper-owner", duration, Ct) ?? throw new InvalidOperationException("Nothing was claimed.");
+        var claim = await _queue.ClaimAsync("keeper-owner", duration, Ct)
+            ?? throw new InvalidOperationException("Nothing was claimed.");
         return claim.Lease;
     }
 

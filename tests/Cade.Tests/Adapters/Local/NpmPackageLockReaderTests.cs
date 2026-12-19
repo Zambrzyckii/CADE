@@ -89,7 +89,8 @@ public sealed class NpmPackageLockReaderTests
 
         var changes = Compare(before, after);
 
-        Assert.Contains(new PackageLockChange("a/node_modules/dep", PackageLockChangeKind.VersionChanged, "1.0.0", "2.0.0"), changes);
+        Assert.Contains(
+            new PackageLockChange("a/node_modules/dep", PackageLockChangeKind.VersionChanged, "1.0.0", "2.0.0"), changes);
         Assert.Contains(new PackageLockChange("dep", PackageLockChangeKind.Added, null, "3.0.0"), changes);
         Assert.Contains(new PackageLockChange("@scope/pkg", PackageLockChangeKind.VersionChanged, "1.0.0", "1.0.1"), changes);
         Assert.Equal(3, changes.Count);
@@ -119,7 +120,9 @@ public sealed class NpmPackageLockReaderTests
 
         var change = Assert.Single(Compare(before, after));
 
-        Assert.Equal(new PackageLockChange("packages/web/node_modules/dep", PackageLockChangeKind.SourceChanged, "1.0.0", "1.0.0"), change);
+        Assert.Equal(
+            new PackageLockChange("packages/web/node_modules/dep", PackageLockChangeKind.SourceChanged, "1.0.0", "1.0.0"),
+            change);
     }
 
     [Fact]
@@ -177,7 +180,9 @@ public sealed class NpmPackageLockReaderTests
 
         var changes = Compare(before, after);
 
-        Assert.Contains(new PackageLockChange("node_modules/x/node_modules/dep", PackageLockChangeKind.SourceChanged, "1.0.0", "1.0.0"), changes);
+        Assert.Contains(
+            new PackageLockChange("node_modules/x/node_modules/dep", PackageLockChangeKind.SourceChanged, "1.0.0", "1.0.0"),
+            changes);
         Assert.Contains(new PackageLockChange("x/node_modules/dep", PackageLockChangeKind.Added, null, "1.0.0"), changes);
         Assert.Equal(2, changes.Count);
     }
@@ -190,7 +195,8 @@ public sealed class NpmPackageLockReaderTests
 
         var changes = Compare(before, after);
 
-        Assert.Contains(new PackageLockChange("node_modules/a/node_modules/dep", PackageLockChangeKind.Removed, "1.0.0", null), changes);
+        Assert.Contains(
+            new PackageLockChange("node_modules/a/node_modules/dep", PackageLockChangeKind.Removed, "1.0.0", null), changes);
         Assert.Contains(new PackageLockChange("a/node_modules/dep", PackageLockChangeKind.Added, null, "1.0.0"), changes);
         Assert.Equal(2, changes.Count);
     }
@@ -216,13 +222,34 @@ public sealed class NpmPackageLockReaderTests
         { """{ "lockfileVersion": 1, "dependencies": {} }""", "lockfileVersion 1 is not supported, only 2 and 3 are" },
         { """{ "lockfileVersion": 3 }""", "it is not an npm lock file, packages is missing" },
         { """{ "lockfileVersion": 3, "packages": [] }""", "it is not an npm lock file, packages is not an object" },
-        { """{ "lockfileVersion": 3, "packages": { "node_modules/a": 1 } }""", "it is not an npm lock file, a package entry is not an object" },
-        { """{ "lockfileVersion": 3, "packages": { "node_modules/a": { "version": 1 } } }""", "it is not an npm lock file, a package version is not a string" },
-        { """{ "lockfileVersion": 3, "packages": { "node_modules/a": { "resolved": [] } } }""", "it is not an npm lock file, a package resolved is not a string" },
-        { """{ "lockfileVersion": 3, "packages": { "node_modules/a": { "integrity": {} } } }""", "it is not an npm lock file, a package integrity is not a string" },
-        { """{ "lockfileVersion": 3, "packages": { "node_modules/a\nb": { "version": "1.0.0" } } }""", "it is not an npm lock file, a package name or version holds a space or a control character" },
-        { """{ "lockfileVersion": 3, "packages": { "node_modules/a": { "version": "1.0.0\nadded x 1" } } }""", "it is not an npm lock file, a package name or version holds a space or a control character" },
-        { """{ "lockfileVersion": 3, "packages": { "node_modules/a b": { "version": "1.0.0" } } }""", "it is not an npm lock file, a package name or version holds a space or a control character" },
+        {
+            """{ "lockfileVersion": 3, "packages": { "node_modules/a": 1 } }""",
+            "it is not an npm lock file, a package entry is not an object"
+        },
+        {
+            """{ "lockfileVersion": 3, "packages": { "node_modules/a": { "version": 1 } } }""",
+            "it is not an npm lock file, a package version is not a string"
+        },
+        {
+            """{ "lockfileVersion": 3, "packages": { "node_modules/a": { "resolved": [] } } }""",
+            "it is not an npm lock file, a package resolved is not a string"
+        },
+        {
+            """{ "lockfileVersion": 3, "packages": { "node_modules/a": { "integrity": {} } } }""",
+            "it is not an npm lock file, a package integrity is not a string"
+        },
+        {
+            """{ "lockfileVersion": 3, "packages": { "node_modules/a\nb": { "version": "1.0.0" } } }""",
+            "it is not an npm lock file, a package name or version holds a space or a control character"
+        },
+        {
+            """{ "lockfileVersion": 3, "packages": { "node_modules/a": { "version": "1.0.0\nadded x 1" } } }""",
+            "it is not an npm lock file, a package name or version holds a space or a control character"
+        },
+        {
+            """{ "lockfileVersion": 3, "packages": { "node_modules/a b": { "version": "1.0.0" } } }""",
+            "it is not an npm lock file, a package name or version holds a space or a control character"
+        },
     };
 
     [Theory]

@@ -25,12 +25,15 @@ public sealed class ReviewingStage(
         var task = attempt.Task;
 
         var project = harness.ReadVerification(task.Repository);
-        var diff = ReviewDiff.Prepare(changes, project.SizeLimit.Ignored, project.Review, ReadPackageLocks(attempt, head, commit, changes, project));
+        var diff = ReviewDiff.Prepare(
+            changes, project.SizeLimit.Ignored, project.Review, ReadPackageLocks(attempt, head, commit, changes, project));
         if (diff.Cut)
         {
             return new StageResult.Transition(
                 TaskState.NeedsHuman,
-                string.Create(CultureInfo.InvariantCulture, $"the review diff is over {ReviewDiff.MaxBytes} bytes, CADE did not ask the reviewer"));
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"the review diff is over {ReviewDiff.MaxBytes} bytes, CADE did not ask the reviewer"));
         }
 
         var review = ++attempt.Reviews;
@@ -85,7 +88,8 @@ public sealed class ReviewingStage(
         }
     }
 
-    // The lock text is agent written. A lock file that cannot be read becomes a one line note in the diff and never ends the stage.
+    // The lock text is agent written.
+    // A lock file that cannot be read becomes a one line note in the diff and never ends the stage.
     // A missing commit or workspace is not about the text, so those exceptions end the attempt as in VerifyingStage.
     private Dictionary<string, PackageLockSummary> ReadPackageLocks(
         Attempt attempt, RunReport head, CommitId commit, ChangeSet changes, VerificationRules project)
@@ -97,7 +101,8 @@ public sealed class ReviewingStage(
             return summaries;
         }
 
-        var workspace = head.Workspace ?? throw new InvalidOperationException("The head run left no workspace to read the lock files from.");
+        var workspace = head.Workspace
+            ?? throw new InvalidOperationException("The head run left no workspace to read the lock files from.");
         foreach (var file in files)
         {
             var beforePath = file.Rename?.OldPath ?? file.Path;
@@ -118,7 +123,7 @@ public sealed class ReviewingStage(
     }
 
     private static PackageLockSummary.Unreadable BinaryLock(string path, CommitId commit) =>
-        new(OneLine($"File '{path}' at commit '{commit.Value}' is binary."));
+        new(Text.OneLine($"File '{path}' at commit '{commit.Value}' is binary."));
 
     // Binary is matched before the text is read. A missing file and one that is not regular have no text.
     private static string? LockText(FileAtCommit file) => file switch
@@ -129,8 +134,6 @@ public sealed class ReviewingStage(
         _ => throw new InvalidOperationException($"Unknown file at commit {file.GetType().Name}."),
     };
 
-    private static string OneLine(string message) => new([.. message.Select(character => char.IsControl(character) ? ' ' : character)]);
-
     // The reviewer runs in a sandbox that holds the Claude token and its text is agent influenced, so the verdict is
     // redacted whole before it is stored, before FixPolicy cuts a reason and before a brief is built from it.
     private ReviewVerdict Redact(ReviewVerdict verdict)
@@ -140,6 +143,7 @@ public sealed class ReviewingStage(
             verdict.Approval,
             [.. verdict.Reasons.Select(redact)],
             verdict.Recommendation,
-            [.. verdict.Findings.Select(finding => new ReviewFinding(redact(finding.Text), finding.Path is null ? null : redact(finding.Path)))]);
+            [.. verdict.Findings.Select(finding =>
+                new ReviewFinding(redact(finding.Text), finding.Path is null ? null : redact(finding.Path)))]);
     }
 }

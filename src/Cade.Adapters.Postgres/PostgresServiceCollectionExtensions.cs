@@ -3,6 +3,7 @@ using Cade.Adapters.Postgres.Intake;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Adapters.Postgres.Runs;
+using Cade.Application;
 using Cade.Application.Composition;
 using Cade.Application.Ports;
 using Cade.Application.Secrets;
@@ -24,7 +25,7 @@ public static class PostgresServiceCollectionExtensions
 
         services.AddValidatedOptions<PostgresOptions, PostgresOptionsValidator>(configuration, PostgresOptions.SectionName);
 
-        services.AddKeyedSingleton(SecretStores.Postgres, new RequiredSecret(PostgresSecretKeys.Password));
+        services.AddRequiredSecret(PostgresSecretKeys.Password, SecretStores.Postgres);
         services.AddSingleton(provider => PostgresDataSourceFactory.Create(
             provider.GetRequiredService<IOptions<PostgresOptions>>().Value,
             provider.GetRequiredKeyedService<ISecretStore>(SecretStores.Postgres).Read()));
@@ -35,7 +36,8 @@ public static class PostgresServiceCollectionExtensions
         services.AddSingleton<IOutboxStore, PostgresOutboxStore>();
         services.AddSingleton<IRepositoryLock, PostgresRepositoryLock>();
         services.AddSingleton<IRunEvidenceStore, PostgresRunEvidenceStore>();
-        services.Decorate<IRunRecordStore>((provider, inner) => new PostgresRunRecordStore(inner, provider.GetRequiredService<NpgsqlDataSource>()));
+        services.Decorate<IRunRecordStore>((provider, inner) =>
+            new PostgresRunRecordStore(inner, provider.GetRequiredService<NpgsqlDataSource>()));
         return services;
     }
 }

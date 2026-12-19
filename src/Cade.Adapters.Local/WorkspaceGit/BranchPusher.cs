@@ -73,7 +73,8 @@ internal static class BranchPusher
     private static CredentialsHandler? CredentialsFor(RemoteCredentials? credentials) =>
         credentials is null
             ? null
-            : (_, _, _) => new UsernamePasswordCredentials { Username = credentials.Username, Password = credentials.Password.Value };
+            : (_, _, _) =>
+                new UsernamePasswordCredentials { Username = credentials.Username, Password = credentials.Password.Value };
 
     // Reads the tip from the refs the remote advertises, without a fetch, so the git directory does not change. The git
     // directory holds the whole history of commit, so a tip it does not hold is not in that history.

@@ -11,9 +11,11 @@ namespace Cade.Tests.Application;
 public sealed class FailureCommentTests
 {
     private const string Opening = "CADE stopped working on this task and needs you.";
-    private const string Closing = "Reply /retry and a hint to start a new attempt with the hint added to the task, or close the issue to stop.";
+    private const string Closing =
+        "Reply /retry and a hint to start a new attempt with the hint added to the task, or close the issue to stop.";
 
-    private static readonly RunId Run = RunId.For(TaskId.Parse("sample-issue-5"), new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero));
+    private static readonly RunId Run = RunId.For(
+        TaskId.Parse("sample-issue-5"), new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero));
 
     private static AttemptEvidence Empty() => new([], null, null, null);
 
@@ -56,7 +58,8 @@ public sealed class FailureCommentTests
     [Fact]
     public void Summary_is_inside_a_fence()
     {
-        const string summary = "missing scenario for @user and ![x](http://example.invalid/a.png) and [y](http://example.invalid)";
+        const string summary =
+            "missing scenario for @user and ![x](http://example.invalid/a.png) and [y](http://example.invalid)";
         var report = new VerificationReport(null, [new RungResult("Specification", RungStatus.Failed, summary, null, [])]);
 
         var text = FailureComment.For("stopped", new AttemptEvidence([], report, null, null));
@@ -70,7 +73,8 @@ public sealed class FailureCommentTests
     [Fact]
     public void Summary_with_a_fence_of_its_own_stays_inside_one()
     {
-        var report = new VerificationReport(null, [new RungResult("Specification", RungStatus.Failed, "a ```` b @user", "details", [])]);
+        var report = new VerificationReport(
+            null, [new RungResult("Specification", RungStatus.Failed, "a ```` b @user", "details", [])]);
 
         var text = FailureComment.For("stopped", new AttemptEvidence([], report, null, null));
 
@@ -95,7 +99,8 @@ public sealed class FailureCommentTests
 
         var text = FailureComment.For("review kept asking", new AttemptEvidence([], null, verdict, null));
 
-        Assert.Contains("### Reviewer\n```text\n- Add the missing test\n- Rename the helper\n```", text, StringComparison.Ordinal);
+        Assert.Contains(
+            "### Reviewer\n```text\n- Add the missing test\n- Rename the helper\n```", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -132,7 +137,10 @@ public sealed class FailureCommentTests
     [Fact]
     public void Report_ends_with_the_retry_line()
     {
-        Assert.EndsWith("\n\n" + Closing, FailureComment.For("stopped", new AttemptEvidence([Run], Failed(), null, null)), StringComparison.Ordinal);
+        Assert.EndsWith(
+            "\n\n" + Closing,
+            FailureComment.For("stopped", new AttemptEvidence([Run], Failed(), null, null)),
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -162,7 +170,8 @@ public sealed class FailureCommentTests
     [Fact]
     public void Closing_line_survives_evidence_that_cannot_fit()
     {
-        var rungs = Enumerable.Range(0, 3000).Select(i => new RungResult("Verification", RungStatus.Failed, $"failed {i}", "x", [])).ToList();
+        var rungs = Enumerable.Range(0, 3000)
+            .Select(i => new RungResult("Verification", RungStatus.Failed, $"failed {i}", "x", [])).ToList();
         var runs = Enumerable.Range(0, 3000).Select(i => RunId.Parse($"sample-issue-5-20261214{i:000000}")).ToList();
         var huge = new string('x', 100_000);
 
@@ -192,6 +201,25 @@ public sealed class FailureCommentTests
         var detail = text.Split("```text\n")[2].Split("\n```")[0];
         Assert.True(Encoding.UTF8.GetByteCount(detail) <= FailureComment.MaxDetailBytes);
         Assert.EndsWith($"[cut at {FailureComment.MaxDetailBytes} bytes]", detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Failure_comment_at_the_limit_fits()
+    {
+        var rungs = Enumerable.Range(0, 7).Select(i => new RungResult(
+            Rung: $"Rung{i}", Status: RungStatus.Failed, Summary: "failed", Details: new string('x', 8_000), Fired: [])).ToList();
+        string Comment(string reason) =>
+            FailureComment.For(reason, new AttemptEvidence([], new VerificationReport(null, rungs), null, null));
+        var room = CommentText.MaxBytes - (Encoding.UTF8.GetByteCount(Comment("r")) - 1);
+
+        var fits = Comment(new string('r', room));
+        var over = Comment(new string('r', room + 1));
+
+        Assert.Equal(CommentText.MaxBytes, Encoding.UTF8.GetByteCount(fits));
+        Assert.DoesNotContain("[cut at ", fits, StringComparison.Ordinal);
+        Assert.True(Encoding.UTF8.GetByteCount(over) <= CommentText.MaxBytes);
+        Assert.Contains($"[cut at {FailureComment.MaxDetailBytes / 2} bytes]", over, StringComparison.Ordinal);
+        Assert.EndsWith("\n\n" + Closing, over, StringComparison.Ordinal);
     }
 
     [Fact]

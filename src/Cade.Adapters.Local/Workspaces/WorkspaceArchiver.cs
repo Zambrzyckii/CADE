@@ -71,9 +71,9 @@ internal static class WorkspaceArchiver
             }
             catch (IOException) when (!isFolder && entry.LinkTarget is null && stream.Position == before)
             {
-                // The tar writer refuses a file type it cannot store, such as a Unix socket, before it writes a
-                // byte. Only then is the entry left out. An error after any byte was written is rethrown, so the
-                // archive ends as a failure and never as a damaged tar.
+                // The tar writer refuses a Unix socket before it writes a byte, and an entry refused before its first
+                // byte is left out. A FIFO or a device is stored as a header entry, not refused. An error after any
+                // byte was written is rethrown, so the archive fails and is never a damaged tar.
                 continue;
             }
 
@@ -86,7 +86,7 @@ internal static class WorkspaceArchiver
 
     private static void AllowOwnerAccess(DirectoryInfo directory)
     {
-        if (OperatingSystem.IsWindows())
+        if (!StorageLayout.HasUnixFileModes)
         {
             return;
         }

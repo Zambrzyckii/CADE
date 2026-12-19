@@ -156,7 +156,8 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
         Assert.Equal([_workspace.BaseCommit.Value], made.Parents.Select(p => p.Sha));
         Assert.NotNull(made.Tree["one.txt"]);
         Assert.NotNull(made.Tree["two.txt"]);
-        Assert.DoesNotContain(Entries(made.Tree), entry => entry.Path.Split('/').Contains(".git", StringComparer.OrdinalIgnoreCase));
+        Assert.DoesNotContain(
+            Entries(made.Tree), entry => entry.Path.Split('/').Contains(".git", StringComparer.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -403,7 +404,8 @@ public sealed class LibGit2WorkspaceGitTests : IDisposable
     {
         using var remote = TempRepo.Create(bare: true);
         var commit = CommitFile("a.txt", "a");
-        var outside = new Workspace(WorkspaceLocation.Parse(Path.Combine(_data.Path, "elsewhere", "x")), _workspace.Branch, _workspace.BaseCommit);
+        var outside = new Workspace(
+            WorkspaceLocation.Parse(Path.Combine(_data.Path, "elsewhere", "x")), _workspace.Branch, _workspace.BaseCommit);
 
         await Assert.ThrowsAsync<UntrustedWorkspaceException>(
             () => _git.PushBranchAsync(outside, commit, Target(remote.Path), PushMode.Force, CancellationToken.None));

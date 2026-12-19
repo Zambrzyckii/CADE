@@ -122,7 +122,8 @@ public sealed class StorageLayoutTests
         using var parent = new TempDir();
         var root = Path.Combine(parent.Path, "cade");
         Directory.CreateDirectory(root);
-        File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
+        File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
 
         TestStorage.Under(root).EnsureDataRoot();
 

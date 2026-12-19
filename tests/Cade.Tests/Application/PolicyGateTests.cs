@@ -26,7 +26,8 @@ public sealed class PolicyGateTests
         ],
         "code");
 
-    private static readonly VerificationReport Passed = new(null, [new RungResult("Verification", RungStatus.Passed, "ok", null, [])]);
+    private static readonly VerificationReport Passed = new(
+        null, [new RungResult("Verification", RungStatus.Passed, "ok", null, [])]);
 
     private static NeverAloneRule Rule(string category, params string[] patterns) =>
         new(category, [.. patterns.Select(PathGlob.Parse)]);
@@ -79,7 +80,9 @@ public sealed class PolicyGateTests
 
         Assert.Equal("small", Evaluate(policy, null, null, null, ignored, small, lockFile, binary).Category);
         Assert.Equal("code", Evaluate(policy, null, null, null, null, small, lockFile).Category);
-        Assert.Equal("code", Evaluate(policy, null, null, null, ignored, Change("src/b.cs", added: ["1", "2", "3", "4", "5", "6"])).Category);
+        Assert.Equal(
+            "code",
+            Evaluate(policy, null, null, null, ignored, Change("src/b.cs", added: ["1", "2", "3", "4", "5", "6"])).Category);
     }
 
     [Fact]
@@ -95,7 +98,8 @@ public sealed class PolicyGateTests
     public void Never_alone_rule_sees_a_path_that_the_size_rung_ignores()
     {
         var gate = Evaluate(
-            null, null, null, null, [PathGlob.Parse("src/Data/Migrations/**")], Change("src/Data/Migrations/001.cs", ChangeKind.Added));
+            null, null, null, null, [PathGlob.Parse("src/Data/Migrations/**")],
+            Change("src/Data/Migrations/001.cs", ChangeKind.Added));
 
         Assert.Equal(NeverAloneCategory.Migrations, gate.Category);
     }
@@ -180,6 +184,26 @@ public sealed class PolicyGateTests
         Assert.True(gate.HoldsWorkflows);
     }
 
+    [Theory]
+    [InlineData(".github")]
+    [InlineData(".GITHUB")]
+    [InlineData(".github/workflows")]
+    [InlineData(".GITHUB/WORKFLOWS")]
+    [InlineData(".github/workflows/ci.yml")]
+    [InlineData(".GITHUB/WORKFLOWS/CI.YML")]
+    public void Each_workflow_path_is_held(string path)
+    {
+        var added = Change(path, ChangeKind.Added);
+        var renamedFrom = Change("docs/moved", ChangeKind.Renamed, oldPath: path);
+        var noRules = new ProjectPolicy([], [], "code");
+
+        var gate = Evaluate(policy: noRules, changes: [added, renamedFrom, Change("src/a.cs")]);
+
+        Assert.Equal(NeverAloneCategory.WorkflowsOrCi, gate.Category);
+        Assert.Equal([added, renamedFrom], gate.HeldWorkflows);
+        Assert.Equal($"workflow files changed: {path}, {path}", Assert.Single(gate.Fired).Detail);
+    }
+
     [Fact]
     public void Other_github_files_fire_without_a_hold()
     {
@@ -204,7 +228,9 @@ public sealed class PolicyGateTests
     {
         var report = new VerificationReport(
             null,
-            [new RungResult(IntegrityRung.RungName, RungStatus.Recorded, "rules fired", null, ["deleted-test-file (tests/a.test)", "fewer-assertions (1 removed, 0 added)"])]);
+            [new RungResult(
+                IntegrityRung.RungName, RungStatus.Recorded, "rules fired", null,
+                ["deleted-test-file (tests/a.test)", "fewer-assertions (1 removed, 0 added)"])]);
 
         var gate = Evaluate(null, null, null, report, null, Change("src/a.cs"));
 
@@ -231,7 +257,8 @@ public sealed class PolicyGateTests
     {
         var gate = Evaluate([.. Enumerable.Range(1, 7).Select(number => Change($"src/f{number}.cs", ChangeKind.Deleted))]);
 
-        Assert.Equal("files deleted: src/f1.cs, src/f2.cs, src/f3.cs, src/f4.cs, src/f5.cs and 2 more", Assert.Single(gate.Fired).Detail);
+        Assert.Equal(
+            "files deleted: src/f1.cs, src/f2.cs, src/f3.cs, src/f4.cs, src/f5.cs and 2 more", Assert.Single(gate.Fired).Detail);
         Assert.Equal(ItemList.MaxShown, PolicyGate.MaxPathsShown);
     }
 

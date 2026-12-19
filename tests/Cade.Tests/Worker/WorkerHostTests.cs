@@ -81,7 +81,11 @@ public sealed class WorkerHostTests
             var branch = remote.Branches["agent/worker-delivers"];
             Assert.NotNull(branch);
             var commits = remote.Commits.QueryBy(
-                new CommitFilter { IncludeReachableFrom = branch.Tip, ExcludeReachableFrom = remote.Branches["main"].Tip }).ToList();
+                new CommitFilter
+                {
+                    IncludeReachableFrom = branch.Tip,
+                    ExcludeReachableFrom = remote.Branches["main"].Tip
+                }).ToList();
             var commit = Assert.Single(commits);
             Assert.Equal("owner@example.invalid", commit.Author.Email);
         }

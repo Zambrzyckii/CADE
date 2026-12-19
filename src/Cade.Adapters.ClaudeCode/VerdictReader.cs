@@ -1,103 +1,91 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Cade.Domain.Reviews;
 
 namespace Cade.Adapters.ClaudeCode;
 
 internal static class VerdictReader
 {
-    public static ReviewVerdict? Read(JsonElement output)
+    // Claude Code is not trusted to hold its output to ReviewVerdictSchema, so a key the schema does not name, or a key
+    // given twice, refuses the whole verdict and no key is smuggled in beside the ones CADE reads.
+    private static readonly JsonSerializerOptions Options = new()
     {
-        if (output.ValueKind != JsonValueKind.Object
-            || output.EnumerateObject().Count() != 4
-            || !TryReadDecision(output, out var decision)
-            || !TryReadRecommendation(output, out var recommendation)
-            || !TryReadReasons(output, out var reasons)
-            || !TryReadFindings(output, out var findings))
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+        Converters =
+        {
+            new NameConverter<ReviewApproval>(ReviewApprovalNames.TryParse),
+            new NameConverter<MergeRecommendation>(MergeRecommendationNames.TryParse),
+            new StringConverter(),
+        },
+    };
+
+    public static ReviewVerdict? Read(JsonElement output) =>
+        output.ValueKind == JsonValueKind.Object ? Deserialize(output)?.ToVerdict() : null;
+
+    // GetString throws InvalidOperationException for an escaped lone surrogate, and the serializer rethrows it as JsonException.
+    private static VerdictDto? Deserialize(JsonElement output)
+    {
+        try
+        {
+            return output.Deserialize<VerdictDto>(Options);
+        }
+        catch (JsonException)
         {
             return null;
         }
-
-        return ReviewVerdict.TryCreate(
-            approval: decision, reasons: reasons, recommendation: recommendation, findings: findings, verdict: out var verdict,
-            problem: out _)
-            ? verdict
-            : null;
     }
 
-    private static bool TryReadDecision(JsonElement output, out ReviewApproval decision)
+    private sealed record VerdictDto(
+        ReviewApproval Decision, string[] Reasons, MergeRecommendation Recommendation, FindingDto[] Findings)
     {
-        decision = default;
-        return StreamJsonParser.GetString(output, "decision") is { } name
-            && ReviewApprovalNames.TryParse(name, out decision);
-    }
-
-    private static bool TryReadRecommendation(JsonElement output, out MergeRecommendation recommendation)
-    {
-        recommendation = default;
-        return StreamJsonParser.GetString(output, "recommendation") is { } name
-            && MergeRecommendationNames.TryParse(name, out recommendation);
-    }
-
-    private static bool TryReadReasons(JsonElement output, out List<string> reasons)
-    {
-        reasons = [];
-        if (!StreamJsonParser.TryGetProperty(output, "reasons", out var array) || array.ValueKind != JsonValueKind.Array)
+        public ReviewVerdict? ToVerdict()
         {
-            return false;
-        }
-
-        foreach (var item in array.EnumerateArray())
-        {
-            if (StreamJsonParser.ReadString(item) is not { } reason)
+            // RespectNullableAnnotations does not reach the items of an array, so a null finding is refused here.
+            if (Findings.Any(finding => finding is null))
             {
-                return false;
+                return null;
             }
 
-            reasons.Add(reason);
+            return ReviewVerdict.TryCreate(
+                approval: Decision, reasons: Reasons, recommendation: Recommendation,
+                findings: [.. Findings.Select(finding => finding.ToFinding())], verdict: out var verdict, problem: out _)
+                ? verdict
+                : null;
         }
-
-        return true;
     }
 
-    private static bool TryReadFindings(JsonElement output, out List<ReviewFinding> findings)
+    private sealed record FindingDto(string Text, string? Path = null)
     {
-        findings = [];
-        if (!StreamJsonParser.TryGetProperty(output, "findings", out var array) || array.ValueKind != JsonValueKind.Array)
-        {
-            return false;
-        }
-
-        foreach (var item in array.EnumerateArray())
-        {
-            if (item.ValueKind != JsonValueKind.Object || !TryReadFinding(item, out var finding))
-            {
-                return false;
-            }
-
-            findings.Add(finding);
-        }
-
-        return true;
+        public ReviewFinding ToFinding() => new(Text: Text, Path: Path);
     }
 
-    private static bool TryReadFinding(JsonElement item, [NotNullWhen(true)] out ReviewFinding? finding)
+    private delegate bool TryParseName<T>(string name, out T value);
+
+    // An unknown spelling refuses the verdict, as the enums of ReviewVerdictSchema do.
+    private sealed class NameConverter<T>(TryParseName<T> tryParse) : JsonConverter<T>
     {
-        finding = null;
-        var hasPath = StreamJsonParser.TryGetProperty(item, "path", out var pathElement);
-        if (item.EnumerateObject().Count() != (hasPath ? 2 : 1)
-            || StreamJsonParser.GetString(item, "text") is not { } text)
-        {
-            return false;
-        }
+        public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.TokenType == JsonTokenType.String && tryParse(reader.GetString()!, out var value)
+                ? value
+                : throw new JsonException($"The value is no {typeof(T).Name} name.");
 
-        string? path = null;
-        if (hasPath && (path = StreamJsonParser.ReadString(pathElement)) is null)
-        {
-            return false;
-        }
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
+            throw new NotSupportedException();
+    }
 
-        finding = new ReviewFinding(text, path);
-        return true;
+    // A null is no string either, so a null reason, a null finding text and a present null path refuse the verdict.
+    private sealed class StringConverter : JsonConverter<string>
+    {
+        public override bool HandleNull => true;
+
+        public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.TokenType == JsonTokenType.String ? reader.GetString()! : throw new JsonException("The value is no string.");
+
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) =>
+            throw new NotSupportedException();
     }
 }

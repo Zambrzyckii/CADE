@@ -32,7 +32,8 @@ internal sealed class RunScenario : IAsyncDisposable
     public const string ClaudeToken = "test-claude-token";
     public const string GitHubToken = "test-github-token";
 
-    public const string ValidTask = "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
+    public const string ValidTask =
+        "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
     private const string ValidSecrets = $"CLAUDE_CODE_OAUTH_TOKEN={ClaudeToken}\nCADE_GITHUB_TOKEN={GitHubToken}\n";
 
     private readonly TempRepo _harnessRepo = TempRepo.Create();
@@ -413,7 +414,8 @@ internal sealed class RunScenario : IAsyncDisposable
     }
 
     private sealed class FailingWorkspaceStore(
-        IWorkspaceStore inner, string? createFailure, string? archiveFailure, string? deleteFailure, string? releaseFailure, Action? afterCreate)
+        IWorkspaceStore inner, string? createFailure, string? archiveFailure, string? deleteFailure, string? releaseFailure,
+        Action? afterCreate)
         : IWorkspaceStore
     {
         public async Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct)

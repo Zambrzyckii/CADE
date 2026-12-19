@@ -26,7 +26,8 @@ public sealed class FollowUpTransitionsTests
 
     [Theory]
     [MemberData(nameof(Rows))]
-    public void Report_maps_to_the_next_state(RunOutcome outcome, bool recordSaved, TaskState? next, string? reason, int delaySeconds)
+    public void Report_maps_to_the_next_state(
+        RunOutcome outcome, bool recordSaved, TaskState? next, string? reason, int delaySeconds)
     {
         _ = FollowUpTransitions.TryFail(ReportOf(outcome, recordSaved), Label, out var result);
 

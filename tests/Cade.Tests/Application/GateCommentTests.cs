@@ -42,7 +42,8 @@ public sealed class GateCommentTests
     {
         const string path = "docs/@someone ![x](https://e.invalid/a).md";
         var gate = Gate(
-            NeverAloneCategory.DeletedFilesOrPublicApi, new FiredRule(NeverAloneCategory.DeletedFilesOrPublicApi, $"files deleted: {path}"));
+            NeverAloneCategory.DeletedFilesOrPublicApi,
+            new FiredRule(NeverAloneCategory.DeletedFilesOrPublicApi, $"files deleted: {path}"));
 
         var body = GateComment.For(gate, AsIs);
 
@@ -55,7 +56,8 @@ public sealed class GateCommentTests
     [Fact]
     public void Gate_comment_fence_is_longer_than_a_backtick_run_in_a_path()
     {
-        var gate = Gate(NeverAloneCategory.Harness, new FiredRule(NeverAloneCategory.Harness, "paths match CLAUDE.md: a````b.md"));
+        var gate = Gate(
+            NeverAloneCategory.Harness, new FiredRule(NeverAloneCategory.Harness, "paths match CLAUDE.md: a````b.md"));
 
         var body = GateComment.For(gate, null);
 
@@ -83,7 +85,8 @@ public sealed class GateCommentTests
         Assert.Contains("The reviewer proposes to merge it as is.", asIs);
         Assert.Contains("The reviewer proposes that the owner reviews it before merging.", review);
         Assert.DoesNotContain("proposes", GateComment.For(Gate("code"), null));
-        Assert.EndsWith("CADE does not merge at level Ask. Merge or close the pull request, or reply /fix and the change you want.", asIs);
+        Assert.EndsWith(
+            "CADE does not merge at level Ask. Merge or close the pull request, or reply /fix and the change you want.", asIs);
     }
 
     [Fact]
@@ -97,14 +100,33 @@ public sealed class GateCommentTests
     }
 
     [Fact]
+    public void Gate_comment_at_the_limit_fits()
+    {
+        string Comment(string detail) => GateComment.For(
+            Gate(NeverAloneCategory.Harness, new FiredRule(Category: NeverAloneCategory.Harness, Detail: detail)), AsIs);
+        var room = CommentText.MaxBytes - (Encoding.UTF8.GetByteCount(Comment("x")) - 1);
+
+        var fits = Comment(new string('a', room));
+        var over = Comment(new string('a', room + 1));
+
+        Assert.Equal(CommentText.MaxBytes, Encoding.UTF8.GetByteCount(fits));
+        Assert.Contains(new string('a', room), fits);
+        Assert.True(Encoding.UTF8.GetByteCount(over) <= CommentText.MaxBytes);
+        Assert.Contains("[cut at ", over);
+        Assert.EndsWith("reply /fix and the change you want.", over);
+    }
+
+    [Fact]
     public void Workflow_hold_comment_fences_the_patch()
     {
-        var patch = "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n+name: ci\n";
+        var patch =
+            "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n+name: ci\n";
         var held = new[] { Change(".github/workflows/ci.yml", ChangeKind.Added) with { Patch = patch } };
 
         var body = WorkflowHoldComment.For(held);
 
-        Assert.StartsWith("CADE held this change back, because it changes GitHub Actions workflows, which CADE never pushes.", body);
+        Assert.StartsWith(
+            "CADE held this change back, because it changes GitHub Actions workflows, which CADE never pushes.", body);
         Assert.Contains("<details>\n<summary>Patch of the workflow files</summary>", body);
         Assert.Contains($"```diff\n{patch.TrimEnd('\n')}\n```", body);
         Assert.EndsWith("Close this issue to drop the task. To make the change, commit it yourself.", body);
@@ -122,5 +144,22 @@ public sealed class GateCommentTests
         Assert.True(Encoding.UTF8.GetByteCount(body) <= CommentText.MaxBytes);
         Assert.Contains("[cut at ", body);
         Assert.EndsWith("Close this issue to drop the task. To make the change, commit it yourself.", body);
+    }
+
+    [Fact]
+    public void Workflow_hold_comment_at_the_limit_fits()
+    {
+        string Comment(string patch) =>
+            WorkflowHoldComment.For([Change(".github/workflows/ci.yml", ChangeKind.Added) with { Patch = patch }]);
+        var room = CommentText.MaxBytes - (Encoding.UTF8.GetByteCount(Comment("x")) - 1);
+
+        var fits = Comment(new string('+', room));
+        var over = Comment(new string('+', room + 1));
+
+        Assert.Equal(CommentText.MaxBytes, Encoding.UTF8.GetByteCount(fits));
+        Assert.Contains(new string('+', room), fits);
+        Assert.True(Encoding.UTF8.GetByteCount(over) <= CommentText.MaxBytes);
+        Assert.Contains("[cut at ", over);
+        Assert.EndsWith("Close this issue to drop the task. To make the change, commit it yourself.", over);
     }
 }

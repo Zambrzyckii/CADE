@@ -12,7 +12,8 @@ namespace Cade.Tests.Adapters.Postgres;
 [Trait("Category", "Postgres")]
 public sealed class OutboxIssueActionsTests : IAsyncLifetime
 {
-    private const string TaskFile = "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
+    private const string TaskFile =
+        "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
     private const string BaseSha = "0123456789abcdef0123456789abcdef01234567";
     private const string HeadSha = "89abcdef0123456789abcdef0123456789abcdef";
 
@@ -56,7 +57,8 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
     private static NewOutboxAction PullRequestAction() => new(
         OutboxActionType.OpenPullRequest,
         new OpenPullRequestPayload(new PullRequestDraft(
-            Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"), "body")));
+            Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"),
+            "body")));
 
     private async Task<IssueKey> InsertIssue(int number) => new(await Scalar<long>(
         "insert into issues (repo, number) values ('test/sample', @number) returning id", new { number }));
@@ -65,9 +67,11 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
     {
         var enqueued = await _queue.EnqueueAsync(
             new NewTask(
-                TaskSource.File, "sample", TaskSpec.Parse(TaskId.Parse("sample"), TaskFile, "sample"), Repository, BranchName.Parse("main"), 0),
+                TaskSource.File, "sample", TaskSpec.Parse(TaskId.Parse("sample"), TaskFile, "sample"), Repository,
+                BranchName.Parse("main"), 0),
             Ct);
-        var claim = await _queue.ClaimAsync("w1", TimeSpan.FromSeconds(60), Ct) ?? throw new InvalidOperationException("Nothing was claimed.");
+        var claim = await _queue.ClaimAsync("w1", TimeSpan.FromSeconds(60), Ct)
+            ?? throw new InvalidOperationException("Nothing was claimed.");
         await _queue.TransitionAsync(claim.Lease, TaskState.Running, TaskState.NeedsHuman, "stopped", actions, Ct);
         return (enqueued.Key, claim.Lease);
     }
@@ -87,7 +91,8 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
     private async Task<List<int>> SeqsAsync(string where, object? parameters = null)
     {
         await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
-        return (await connection.QueryAsync<int>($"select seq from outbox_actions where {where} order by seq", parameters)).ToList();
+        return (await connection.QueryAsync<int>(
+            $"select seq from outbox_actions where {where} order by seq", parameters)).ToList();
     }
 
     private Task<string?> StatusOfIssueAction(IssueKey issue, int seq) => Scalar<string>(
@@ -134,7 +139,8 @@ public sealed class OutboxIssueActionsTests : IAsyncLifetime
     {
         var enqueued = await _queue.EnqueueAsync(
             new NewTask(
-                TaskSource.File, "sample", TaskSpec.Parse(TaskId.Parse("sample"), TaskFile, "sample"), Repository, BranchName.Parse("main"), 0),
+                TaskSource.File, "sample", TaskSpec.Parse(TaskId.Parse("sample"), TaskFile, "sample"), Repository,
+                BranchName.Parse("main"), 0),
             Ct);
 
         var written = await _store.EnqueueForTaskAsync(enqueued.Key, 0, TaskState.NeedsHuman, [Comment("report")], Ct);

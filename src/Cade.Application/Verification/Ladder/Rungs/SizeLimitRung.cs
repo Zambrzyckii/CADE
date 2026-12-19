@@ -26,14 +26,12 @@ public sealed class SizeLimitRung : ILadderRung
 
         if (exceeded.Count == 0)
         {
-            return new RungResult(
-                Name,
-                RungStatus.Passed,
-                string.Create(
+            return RungResult.Passed(
+                rung: Name,
+                summary: string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{production.Length} production files and {productionLines} lines, {tests.Length} test files and {testLines} lines"),
-                null,
-                []);
+                    $"{production.Length} production files and {productionLines} lines, "
+                    + $"{tests.Length} test files and {testLines} lines"));
         }
 
         var values = ItemList.Format(exceeded);

@@ -14,11 +14,25 @@ public static class SecretPatterns
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
 
     private static readonly Regex Tokens = new(
-        $"{Regex.Escape(AnthropicKeyPrefix)}[A-Za-z0-9_-]{{{AnthropicKeyMinimumLength},}}"
-        + $"|(?:{GitHubClassicPrefixes})[A-Za-z0-9]{{{GitHubClassicMinimumLength},}}"
-        + $"|{Regex.Escape(GitHubFineGrainedPrefix)}[A-Za-z0-9_]{{{GitHubFineGrainedMinimumLength},}}",
+        string.Join(
+            "|",
+            Token(
+                prefix: Regex.Escape(AnthropicKeyPrefix),
+                characters: "A-Za-z0-9_-",
+                minimum: AnthropicKeyMinimumLength),
+            Token(
+                prefix: $"(?:{GitHubClassicPrefixes})",
+                characters: "A-Za-z0-9",
+                minimum: GitHubClassicMinimumLength),
+            Token(
+                prefix: Regex.Escape(GitHubFineGrainedPrefix),
+                characters: "A-Za-z0-9_",
+                minimum: GitHubFineGrainedMinimumLength)),
         RegexOptions.CultureInvariant | RegexOptions.Compiled,
         MatchTimeout);
 
     public static string Redact(string text) => Tokens.Replace(text, SecretSet.RedactionMarker);
+
+    private static string Token(string prefix, string characters, int minimum) =>
+        $"{prefix}[{characters}]{{{minimum},}}";
 }

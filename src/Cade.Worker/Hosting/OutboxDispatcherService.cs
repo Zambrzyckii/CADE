@@ -1,35 +1,19 @@
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Cade.Worker.Hosting;
 
-internal sealed class OutboxDispatcherService(OutboxDispatcher dispatcher, IOptions<QueueOptions> options, ILogger<OutboxDispatcherService> logger)
-    : BackgroundService
+internal sealed class OutboxDispatcherService(
+    OutboxDispatcher dispatcher, IOptions<QueueOptions> options, ILogger<OutboxDispatcherService> logger)
+    : PollingService("outbox dispatcher", TimeSpan.FromSeconds(options.Value.PollSeconds), logger)
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    // Drains every due action before the wait, so a burst of actions does not wait PollSeconds between two of them.
+    protected override async Task TickAsync(CancellationToken ct)
     {
-        var wait = TimeSpan.FromSeconds(options.Value.PollSeconds);
-        while (!stoppingToken.IsCancellationRequested)
+        while (await dispatcher.DispatchOnceAsync(ct))
         {
-            try
-            {
-                while (await dispatcher.DispatchOnceAsync(stoppingToken))
-                {
-                }
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception exception)
-            {
-                Log.LoopFailed(logger, "outbox dispatcher", exception);
-            }
-
-            await Task.Delay(wait, stoppingToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 }

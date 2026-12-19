@@ -17,7 +17,8 @@ internal static class LadderSamples
             AddedLines: added ?? [], RemovedLines: removed ?? [], Patch: string.Empty);
 
     public static CheckResult Check(
-        string name, CheckStatus status = CheckStatus.Passed, long? exit = 0, string output = "", CheckRung rung = CheckRung.Checks) =>
+        string name, CheckStatus status = CheckStatus.Passed, long? exit = 0, string output = "",
+        CheckRung rung = CheckRung.Checks) =>
         new(name, rung, status, exit, output);
 
     public static LadderEvidence Evidence(

@@ -15,7 +15,10 @@ public sealed class FixPolicyTests
     {
         { "none", 0, false, TaskState.Reviewing, null },
         { "Verification", 0, false, TaskState.Fixing, null },
-        { "Verification", 2, false, TaskState.NeedsHuman, "verification failed after 2 fix rounds: Verification: " + FailedVerification },
+        {
+            "Verification", 2, false, TaskState.NeedsHuman,
+            "verification failed after 2 fix rounds: Verification: " + FailedVerification
+        },
         { "Size limit", 0, false, TaskState.Fixing, null },
         {
             "Size limit", 1, true, TaskState.NeedsHuman,
@@ -117,7 +120,8 @@ public sealed class FixPolicyTests
                 rungs[2] = new RungResult("Size limit", RungStatus.Failed, FailedSize, "Make a smaller change.", []);
                 break;
             case "Integrity recorded only":
-                rungs[1] = new RungResult("Integrity", RungStatus.Recorded, "rules fired: deleted-test-file (a)", null, ["deleted-test-file (a)"]);
+                rungs[1] = new RungResult(
+                    "Integrity", RungStatus.Recorded, "rules fired: deleted-test-file (a)", null, ["deleted-test-file (a)"]);
                 break;
         }
 

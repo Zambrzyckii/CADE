@@ -15,7 +15,8 @@ internal static class WorkspaceCommitter
     {
         var repo = owned.Repository;
         var baseCommit = repo.Lookup<Commit>(workspace.BaseCommit.Value)
-            ?? throw new InvalidOperationException($"Base commit '{workspace.BaseCommit.Value}' is missing from the git directory.");
+            ?? throw new InvalidOperationException(
+                $"Base commit '{workspace.BaseCommit.Value}' is missing from the git directory.");
 
         repo.Index.Replace(baseCommit.Tree);
         StageWorkspaceChanges(repo, Path.GetFullPath(workspace.Location.Value));
@@ -28,7 +29,8 @@ internal static class WorkspaceCommitter
         }
 
         var signature = new Signature(author.Name, author.Email, when);
-        var commit = repo.ObjectDatabase.CreateCommit(signature, signature, message.Value, tree, [baseCommit], prettifyMessage: true);
+        var commit = repo.ObjectDatabase.CreateCommit(
+            signature, signature, message.Value, tree, [baseCommit], prettifyMessage: true);
         repo.Refs.Add("refs/heads/" + workspace.Branch.Value, commit.Id, allowOverwrite: true);
         return CommitId.Parse(commit.Sha);
     }

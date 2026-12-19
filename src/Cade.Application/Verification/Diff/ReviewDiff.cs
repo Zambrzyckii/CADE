@@ -19,20 +19,17 @@ public static class ReviewDiff
         LeftOut,
     }
 
-    public static string Build(ChangeSet changes, IReadOnlyList<PathGlob> leftOut) => Prepare(changes, leftOut).Text;
-
-    public static string Build(
-        ChangeSet changes, IReadOnlyList<PathGlob> leftOut, ReviewDiffRules rules, IReadOnlyDictionary<string, PackageLockSummary> locks) =>
-        Prepare(changes, leftOut, rules, locks).Text;
-
     public static ReviewDiffText Prepare(ChangeSet changes, IReadOnlyList<PathGlob> leftOut) =>
         Prepare(changes, leftOut, ReviewDiffRules.None, new Dictionary<string, PackageLockSummary>());
 
     public static ReviewDiffText Prepare(
-        ChangeSet changes, IReadOnlyList<PathGlob> leftOut, ReviewDiffRules rules, IReadOnlyDictionary<string, PackageLockSummary> locks)
+        ChangeSet changes, IReadOnlyList<PathGlob> leftOut, ReviewDiffRules rules,
+        IReadOnlyDictionary<string, PackageLockSummary> locks)
     {
-        var files = changes.Files.OrderBy(file => file.Path, StringComparer.Ordinal).ToArray();
-        var skipped = files.Where(file => TreatmentOf(file, leftOut, rules) == Treatment.LeftOut).ToArray();
+        var byTreatment = changes.Files
+            .OrderBy(file => file.Path, StringComparer.Ordinal)
+            .ToLookup(file => TreatmentOf(file, leftOut, rules));
+        var skipped = byTreatment[Treatment.LeftOut].ToArray();
 
         var lines = new List<string>();
         if (skipped.Length > 0)
@@ -40,21 +37,22 @@ public static class ReviewDiff
             lines.Add(LeftOutPrefix + string.Join(", ", skipped.Select(file => file.Path)));
         }
 
-        foreach (var file in files.Where(file => TreatmentOf(file, leftOut, rules) == Treatment.LockSummary))
+        foreach (var file in byTreatment[Treatment.LockSummary])
         {
             lines.AddRange(LockBlock(file.Path, locks.GetValueOrDefault(file.Path)));
         }
 
-        foreach (var file in files.Where(file => TreatmentOf(file, leftOut, rules) == Treatment.Shown && file.Patch.Length > 0))
+        foreach (var file in byTreatment[Treatment.Shown].Where(file => file.Patch.Length > 0))
         {
             lines.AddRange(file.Patch.TrimEnd('\n').Split('\n'));
         }
 
-        var (text, cut) = WholeLines.Fit(lines, MaxBytes, TruncatedMarker);
+        var (text, cut) = Text.WholeLines(lines, MaxBytes, TruncatedMarker);
         return new ReviewDiffText(text, cut);
     }
 
-    public static IReadOnlyList<FileChange> PackageLocksOf(ChangeSet changes, IReadOnlyList<PathGlob> leftOut, ReviewDiffRules rules) =>
+    public static IReadOnlyList<FileChange> PackageLocksOf(
+        ChangeSet changes, IReadOnlyList<PathGlob> leftOut, ReviewDiffRules rules) =>
         [.. changes.Files
             .Where(file => TreatmentOf(file, leftOut, rules) == Treatment.LockSummary)
             .OrderBy(file => file.Path, StringComparer.Ordinal)];

@@ -32,7 +32,9 @@ public sealed class RunEvidenceCodecTests
         var root = json.RootElement;
         Assert.Equal("request_changes", root.GetProperty("decision").GetString());
         Assert.Equal("needs_owner", root.GetProperty("recommendation").GetString());
-        Assert.Equal(["Add the missing test for the empty list"], root.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString()));
+        Assert.Equal(
+            ["Add the missing test for the empty list"],
+            root.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString()));
         var findings = root.GetProperty("findings");
         Assert.Equal("src/A.cs", findings[0].GetProperty("path").GetString());
         Assert.Equal(JsonValueKind.Null, findings[1].GetProperty("path").ValueKind);
@@ -99,7 +101,8 @@ public sealed class RunEvidenceCodecTests
     public void Verdict_replaces_a_NUL_character_in_every_string()
     {
         var verdict = ReviewVerdict.Create(
-            ReviewApproval.RequestChanges, ["rea\0son"], MergeRecommendation.NeedsOwner, [new ReviewFinding("te\0xt", "src/\0A.cs")]);
+            ReviewApproval.RequestChanges, ["rea\0son"], MergeRecommendation.NeedsOwner,
+            [new ReviewFinding("te\0xt", "src/\0A.cs")]);
 
         var text = RunEvidenceCodec.Serialize(verdict);
 
@@ -109,6 +112,28 @@ public sealed class RunEvidenceCodecTests
         var finding = json.RootElement.GetProperty("findings")[0];
         Assert.Equal("te\uFFFDxt", finding.GetProperty("text").GetString());
         Assert.Equal("src/\uFFFDA.cs", finding.GetProperty("path").GetString());
+    }
+
+    [Fact]
+    public void Nul_in_evidence_is_replaced_on_write()
+    {
+        var report = new VerificationReport(
+            VerifierRun, [RungResult.Failed(rung: "Ch\0ecks", text: "fai\0led", fired: ["fi\0red"])]);
+        var verdict = ReviewVerdict.Create(
+            ReviewApproval.RequestChanges,
+            ["rea\0son"],
+            MergeRecommendation.NeedsOwner,
+            [new ReviewFinding(Text: "te\0xt", Path: "src/\0A.cs")]);
+
+        var rung = Assert.Single(RunEvidenceCodec.ReadVerification(Run, RunEvidenceCodec.Serialize(report)).Rungs);
+        var read = RunEvidenceCodec.ReadVerdict(Run, RunEvidenceCodec.Serialize(verdict));
+
+        Assert.Equal("Ch\uFFFDecks", rung.Rung);
+        Assert.Equal("fai\uFFFDled", rung.Summary);
+        Assert.Equal("fai\uFFFDled", rung.Details);
+        Assert.Equal(["fi\uFFFDred"], rung.Fired);
+        Assert.Equal("rea\uFFFDson", Assert.Single(read.Reasons));
+        Assert.Equal(new ReviewFinding(Text: "te\uFFFDxt", Path: "src/\uFFFDA.cs"), Assert.Single(read.Findings));
     }
 
     [Fact]
@@ -206,7 +231,8 @@ public sealed class RunEvidenceCodecTests
     }
 
     [Theory]
-    [InlineData("""{"verifierRun":null,"passed":true,"rungs":[{"rung":"V","status":"maybe","summary":"s","details":null,"fired":[]}]}""")]
+    [InlineData(
+        """{"verifierRun":null,"passed":true,"rungs":[{"rung":"V","status":"maybe","summary":"s","details":null,"fired":[]}]}""")]
     [InlineData("not json")]
     public void Malformed_verification_is_refused(string json)
     {

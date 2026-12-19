@@ -71,7 +71,9 @@ public sealed class SharedValuesTests
         var compose = File.ReadAllText(Path.Combine(RepositoryRoot.Path, "deploy", "compose.yaml"));
         var line = "container_name: " + shared["PROXY_CONTAINER"];
 
-        Assert.True(compose.Contains(line, StringComparison.Ordinal), $"compose.yaml has no line {line}, deploy/cade.env has {shared["PROXY_CONTAINER"]}");
+        Assert.True(
+            compose.Contains(line, StringComparison.Ordinal),
+            $"compose.yaml has no line {line}, deploy/cade.env has {shared["PROXY_CONTAINER"]}");
         Assert.False(compose.Contains("cade-sandbox", StringComparison.Ordinal), "compose.yaml still names cade-sandbox");
     }
 
@@ -129,7 +131,9 @@ public sealed class SharedValuesTests
         var compose = File.ReadAllText(Path.Combine(RepositoryRoot.Path, "deploy", "compose.yaml"));
         var image = "image: " + shared["POSTGRES_IMAGE"];
 
-        Assert.True(compose.Contains(image, StringComparison.Ordinal), $"compose.yaml has no line {image}, deploy/cade.env has {shared["POSTGRES_IMAGE"]}");
+        Assert.True(
+            compose.Contains(image, StringComparison.Ordinal),
+            $"compose.yaml has no line {image}, deploy/cade.env has {shared["POSTGRES_IMAGE"]}");
     }
 
     [Fact]
@@ -141,7 +145,8 @@ public sealed class SharedValuesTests
         var verification = harness.ReadVerification(claushh);
         var sidecar = Assert.Single(harness.ReadSidecars(claushh));
 
-        Assert.Equal(["backend-build", "backend-tests", "web-tests", "web-build"], verification.Checks.Select(check => check.Name));
+        Assert.Equal(
+            ["backend-build", "backend-tests", "web-tests", "web-build"], verification.Checks.Select(check => check.Name));
         Assert.Empty(verification.Architecture);
         Assert.Null(verification.Specification);
         Assert.Equal(["src/Data/Migrations/**"], verification.Review.ShownInFull.Select(glob => glob.Value));
@@ -178,7 +183,8 @@ public sealed class SharedValuesTests
     public void Sidecar_variables_cannot_take_the_names_of_the_agent_command_environment()
     {
         var secrets = new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-claude-token")]);
-        var command = new ClaudeCodeCli().BuildCommand(new AgentInvocation("Do the thing.", "claude-sonnet-5-5", 30, 2m), secrets);
+        var command = new ClaudeCodeCli().BuildCommand(
+            new AgentInvocation("Do the thing.", "claude-sonnet-5-5", 30, 2m), secrets);
         var names = command.Environment.Keys.Where(name => name != ClaudeCodeSecretKeys.OAuthToken.Value).ToList();
         Assert.NotEmpty(names);
         using var repo = TempRepo.Create();

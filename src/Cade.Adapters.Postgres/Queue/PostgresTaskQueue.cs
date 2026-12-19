@@ -1,3 +1,5 @@
+using Cade.Adapters.Postgres.Delivery;
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Policy;
 using Cade.Application.Ports;
@@ -6,7 +8,6 @@ using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Tasks;
-using Dapper;
 using Npgsql;
 
 namespace Cade.Adapters.Postgres.Queue;
@@ -16,17 +17,13 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     private const string SlugConstraint = "tasks_slug_key";
 
     private static readonly string[] LeasedNames = [.. TaskStates.Leased.Select(TaskStateNames.Name)];
+    private static readonly string QueuedName = TaskStateNames.Name(TaskState.Queued);
+    private static readonly string NeedsHumanName = TaskStateNames.Name(TaskState.NeedsHuman);
 
     public async Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct)
     {
-        var spec = task.Spec;
-        var externalId = task.ExternalId;
-        string? issueRepo = null;
-        if (task.Source == TaskSource.GitHubIssue)
-        {
-            issueRepo = TaskSql.LowercaseRepository(task.Repository);
-        }
-        else if (IssueTaskIds.ReservedMessage(spec.Id) is { } reserved)
+        var fromIssue = task.Source == TaskSource.GitHubIssue;
+        if (!fromIssue && IssueTaskIds.ReservedMessage(task.Spec.Id) is { } reserved)
         {
             throw new InvalidInputException(reserved);
         }
@@ -34,80 +31,32 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        long? id;
-        try
+        if (await InsertTaskAsync(connection, transaction, task, ct) is not { } id)
         {
-            id = await connection.QuerySingleOrDefaultAsync<long?>(new CommandDefinition(
-                """
-                insert into tasks (source, external_id, slug, kind, repo, base_branch, title, spec, priority, labels)
-                values (@source, @externalId, @slug, @kind, @repo, @baseBranch, @title, @spec, @priority, @labels)
-                on conflict (source, external_id) do nothing
-                returning id
-                """,
-                new
-                {
-                    source = TaskSourceNames.Name(task.Source),
-                    externalId,
-                    slug = spec.Id.Value,
-                    kind = TaskKindNames.Name(spec.Kind),
-                    repo = task.Repository.ToString(),
-                    baseBranch = task.BaseBranch.Value,
-                    title = spec.Title.Value,
-                    spec = spec.Body,
-                    priority = task.Priority,
-                    labels = task.Labels.ToArray(),
-                },
-                transaction,
-                cancellationToken: ct));
-        }
-        catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.UniqueViolation && error.ConstraintName == SlugConstraint)
-        {
-            throw new InvalidInputException($"Task {spec.Id} already exists for another issue or file.");
+            return await ExistingAsync(connection, transaction, task, ct);
         }
 
-        if (id is null)
+        await LinkAsync(connection, transaction, id, task.Spec, ct);
+        if (fromIssue)
         {
-            var existing = await connection.QuerySingleAsync<StateRow>(new CommandDefinition(
-                """select id, status from tasks where source = @source and external_id = @externalId""",
-                new { source = TaskSourceNames.Name(task.Source), externalId },
-                transaction,
-                cancellationToken: ct));
-            return new EnqueueResult(
-                new TaskKey(existing.Id), false, TaskSql.StoredState(key: TaskSql.KeyOf(existing.Id), status: existing.Status));
-        }
-
-        await LinkAsync(connection, transaction, id.Value, spec, ct);
-        if (issueRepo is not null)
-        {
-            var linked = await connection.ExecuteAsync(new CommandDefinition(
-                """
-                insert into issues (repo, number, task_id) values (@repo, @number, @taskId)
-                on conflict (repo, number) do update set task_id = excluded.task_id where issues.task_id is null
-                """,
-                new { repo = issueRepo, number = task.IssueNumber, taskId = id.Value },
-                transaction,
-                cancellationToken: ct));
-            if (linked == 0)
-            {
-                throw new InvalidInputException($"Issue {issueRepo}#{task.IssueNumber} already belongs to another task.");
-            }
+            await LinkIssueAsync(connection, transaction, id, task, ct);
         }
 
         await transaction.CommitAsync(ct);
-        return new EnqueueResult(new TaskKey(id.Value), true, TaskState.Queued);
+        return new EnqueueResult(new TaskKey(id), true, TaskState.Queued);
     }
 
     public async Task<Claim?> ClaimAsync(string holder, TimeSpan duration, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        var row = await connection.QuerySingleOrDefaultAsync<ClaimRow>(new CommandDefinition(
+        var row = await connection.QuerySingleOrDefaultAsync<ClaimRow>(
             """
             update tasks
-            set status = 'running', attempt = attempt + 1, lease_owner = @owner,
+            set status = @running, attempt = attempt + 1, lease_owner = @owner,
                 lease_expires_at = now() + @duration, status_reason = null, state_since = now(), updated_at = now()
             where id = (
                 select t.id from tasks t
-                where t.status = 'queued' and t.available_at <= now()
+                where t.status = @queued and t.available_at <= now()
                   and not exists (
                       select 1 from task_dependencies d join tasks p on p.id = d.depends_on_id
                       where d.task_id = t.id and p.merge_state is distinct from @merged)
@@ -117,12 +66,23 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             returning id, slug, repo, base_branch, spec, attempt, labels, pull_request_number, pushed_sha, merge_state,
                 (select i.number from issues i where i.task_id = tasks.id) as issue,
                 (select c.argument from owner_commands c
-                 where c.task_id = tasks.id and (c.command = 'fix' or (c.command = 'retry' and c.argument <> ''))
+                 where c.task_id = tasks.id and (c.command = @fix or (c.command = @retry and c.argument <> ''))
                  order by c.applied_at desc, c.comment_id desc limit 1) as request,
-                (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at) as retried_after_finish
+                (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at)
+                as retried_after_finish
             """,
-            new { owner = holder, duration, merged = PullRequestStateNames.Name(PullRequestState.Merged) },
-            cancellationToken: ct));
+            new
+            {
+                owner = holder,
+                duration,
+                merged = PullRequestStateNames.Name(PullRequestState.Merged),
+                running = TaskStateNames.Name(TaskState.Running),
+                queued = QueuedName,
+                fix = OwnerCommandKindNames.Name(OwnerCommandKind.Fix),
+                retry = OwnerCommandKindNames.Name(OwnerCommandKind.Retry),
+            },
+            transaction: null,
+            ct);
         if (row is null)
         {
             return null;
@@ -158,13 +118,14 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     public async Task RenewAsync(Lease lease, TimeSpan duration, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        var updated = await connection.ExecuteAsync(new CommandDefinition(
+        var updated = await connection.ExecuteAsync(
             """
             update tasks set lease_expires_at = now() + @duration, updated_at = now()
             where id = @taskId and attempt = @attempt and lease_owner = @owner and status = any(@leased)
             """,
             new { taskId = lease.TaskKey, attempt = lease.Attempt, owner = lease.Holder, duration, leased = LeasedNames },
-            cancellationToken: ct));
+            transaction: null,
+            ct);
         if (updated == 0)
         {
             throw new LeaseLostException(lease);
@@ -184,7 +145,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         await transaction.CommitAsync(ct);
     }
 
-    public async Task DeliverAsync(Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
+    public async Task DeliverAsync(
+        Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
     {
         TaskTransitions.Ensure(TaskState.Gated, TaskState.Delivering);
         await using var connection = await db.OpenAsync(ct);
@@ -207,10 +169,10 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         TaskTransitions.Ensure(from, TaskState.Queued);
         TaskTransitions.Ensure(from, TaskState.NeedsHuman);
         await using var connection = await db.OpenAsync(ct);
-        var status = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+        var status = await connection.QuerySingleOrDefaultAsync<string>(
             """
             update tasks
-            set status = case when attempt >= max_attempt + @grant then 'needs_human' else 'queued' end,
+            set status = case when attempt >= max_attempt + @grant then @needsHuman else @queued end,
                 status_reason = case when attempt >= max_attempt + @grant then @reason || ', no attempts left' else @reason end,
                 available_at = case when attempt >= max_attempt + @grant then available_at else now() + @delay end,
                 max_attempt = max_attempt + @grant,
@@ -227,8 +189,11 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 reason,
                 delay,
                 grant = spendsAttempt ? 0 : 1,
+                needsHuman = NeedsHumanName,
+                queued = QueuedName,
             },
-            cancellationToken: ct));
+            transaction: null,
+            ct);
         return status is null
             ? throw new LeaseLostException(lease)
             : TaskSql.StoredState(key: TaskSql.KeyOf(lease.TaskKey.Value), status: status);
@@ -237,18 +202,19 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     public async Task<IReadOnlyList<ReapedTask>> ReapAsync(CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        var rows = await connection.QueryAsync<ReapedRow>(new CommandDefinition(
+        var rows = await connection.QueryAsync<ReapedRow>(
             """
             update tasks
-            set status = case when attempt >= max_attempt then 'needs_human' else 'queued' end,
+            set status = case when attempt >= max_attempt then @needsHuman else @queued end,
                 status_reason = case when attempt >= max_attempt then 'lease expired, no attempts left' else 'lease expired' end,
                 available_at = case when attempt >= max_attempt then available_at else now() end,
                 lease_owner = null, lease_expires_at = null, state_since = now(), updated_at = now()
             where lease_expires_at < now() and status = any(@leased)
             returning id, status
             """,
-            new { leased = LeasedNames },
-            cancellationToken: ct));
+            new { leased = LeasedNames, needsHuman = NeedsHumanName, queued = QueuedName },
+            transaction: null,
+            ct);
         return [.. rows.Select(row => new ReapedTask(
             new TaskKey(row.Id), TaskSql.StoredState(key: TaskSql.KeyOf(row.Id), status: row.Status)))];
     }
@@ -256,16 +222,17 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
     public async Task<TransitionResult> RetryAsync(TaskId task, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        var requeued = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+        var requeued = await connection.QuerySingleOrDefaultAsync<string>(
             """
             update tasks
-            set status = 'queued', status_reason = null, available_at = now(), max_attempt = attempt + @grant,
+            set status = @queued, status_reason = null, available_at = now(), max_attempt = attempt + @grant,
                 state_since = now(), retried_at = now(), updated_at = now()
-            where slug = @slug and status = 'needs_human'
+            where slug = @slug and status = @needsHuman
             returning status
             """,
-            new { slug = task.Value, grant = TaskSql.RetryGrant },
-            cancellationToken: ct));
+            new { slug = task.Value, grant = TaskSql.RetryGrant, queued = QueuedName, needsHuman = NeedsHumanName },
+            transaction: null,
+            ct);
         if (requeued is not null)
         {
             return new TransitionResult.Applied(
@@ -277,88 +244,62 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             : new TransitionResult.Missing();
     }
 
-    private static TaskKind StoredKind(string key, string kind) =>
-        TaskKindNames.TryParse(kind, out var parsed)
-            ? parsed
-            : throw TaskSql.Unknown(key: key, column: "kind", value: kind);
-
-    private static async Task MoveAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, Lease lease, TaskState from, TaskState to, string? reason,
-        CancellationToken ct)
+    private static async Task<long?> InsertTaskAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, NewTask task, CancellationToken ct)
     {
-        var updated = await connection.ExecuteAsync(new CommandDefinition(
-            """
-            update tasks
-            set status = @to, status_reason = @reason, state_since = now(), updated_at = now(),
-                lease_owner = case when @keepLease then lease_owner end,
-                lease_expires_at = case when @keepLease then lease_expires_at end
-            where id = @taskId and attempt = @attempt and lease_owner = @owner and status = @from
-            """,
-            new
-            {
-                taskId = lease.TaskKey,
-                attempt = lease.Attempt,
-                owner = lease.Holder,
-                from = TaskStateNames.Name(from),
-                to = TaskStateNames.Name(to),
-                reason,
-                keepLease = to.IsLeased,
-            },
-            transaction,
-            cancellationToken: ct));
-        if (updated == 0)
+        var spec = task.Spec;
+        var externalId = task.ExternalId;
+        try
         {
-            throw new LeaseLostException(lease);
+            return await connection.QuerySingleOrDefaultAsync<long?>(
+                """
+                insert into tasks (source, external_id, slug, kind, repo, base_branch, title, spec, priority, labels)
+                values (@source, @externalId, @slug, @kind, @repo, @baseBranch, @title, @spec, @priority, @labels)
+                on conflict (source, external_id) do nothing
+                returning id
+                """,
+                new
+                {
+                    source = TaskSourceNames.Name(task.Source),
+                    externalId,
+                    slug = spec.Id.Value,
+                    kind = TaskKindNames.Name(spec.Kind),
+                    repo = task.Repository.ToString(),
+                    baseBranch = task.BaseBranch.Value,
+                    title = spec.Title.Value,
+                    spec = spec.Body,
+                    priority = task.Priority,
+                    labels = task.Labels.ToArray(),
+                },
+                transaction,
+                ct);
+        }
+        catch (PostgresException error)
+            when (error.SqlState == PostgresErrorCodes.UniqueViolation && error.ConstraintName == SlugConstraint)
+        {
+            throw new InvalidInputException($"Task {spec.Id} already exists for another issue or file.");
         }
     }
 
-    // The unique index decisions_open keeps one open merge decision per task, and the insert uses it as its conflict target.
-    // While the pull request is open the first proposal stands, because the owner's decision
-    // will compare it with that pull request. When the task has an open decision and no open pull request, an earlier
-    // delivery failed before the pull request existed, so the row is rewritten with this attempt's proposal. The proposal
-    // time is the time the review run recorded its verdict, read here and not taken from the delivery.
-    private static async Task InsertProposalAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, MergeProposal proposal, CancellationToken ct)
+    private static async Task<EnqueueResult> ExistingAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, NewTask task, CancellationToken ct)
     {
-        var recorded = await connection.QuerySingleAsync<bool>(new CommandDefinition(
-            """
-            with run as (
-                select id, result from runs where id = @run and result->>'recordedAt' is not null
-            ),
-            written as (
-                insert into decisions (task_id, action, category, proposal, proposal_run_id, proposed_at, reviewed_sha)
-                select @taskId, 'merge', @category, @recommendation, run.id, (run.result->>'recordedAt')::timestamptz,
-                    run.result->>'commit'
-                from run
-                on conflict (task_id, action) where decision is null do update
-                set category = excluded.category, proposal = excluded.proposal, proposal_run_id = excluded.proposal_run_id,
-                    proposed_at = excluded.proposed_at, reviewed_sha = excluded.reviewed_sha
-                where (select merge_state from tasks where id = @taskId) is distinct from @open
-            )
-            select exists (select 1 from run)
-            """,
-            new
-            {
-                taskId = task,
-                category = proposal.Category,
-                recommendation = MergeRecommendationNames.Name(proposal.Recommendation),
-                run = proposal.ReviewRun.Value,
-                open = PullRequestStateNames.Name(PullRequestState.Open),
-            },
+        var externalId = task.ExternalId;
+        var existing = await connection.QuerySingleAsync<StateRow>(
+            """select id, status from tasks where source = @source and external_id = @externalId""",
+            new { source = TaskSourceNames.Name(task.Source), externalId },
             transaction,
-            cancellationToken: ct));
-        if (!recorded)
-        {
-            throw new InvalidOperationException($"Review run {proposal.ReviewRun.Value} has no recorded verdict.");
-        }
+            ct);
+        return new EnqueueResult(
+            new TaskKey(existing.Id), false, TaskSql.StoredState(key: TaskSql.KeyOf(existing.Id), status: existing.Status));
     }
 
     private static async Task LinkAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, long id, TaskSpec spec, CancellationToken ct)
     {
         var slugs = spec.DependsOn.Select(d => d.Value).Concat(spec.Parent is null ? [] : [spec.Parent.Value]).ToArray();
-        var known = (await connection.QueryAsync<LinkedRow>(new CommandDefinition(
-            """select id, slug, kind from tasks where slug = any(@slugs)""", new { slugs }, transaction, cancellationToken: ct)))
+        var known = (await connection.QueryAsync<LinkedRow>(
+            """select id, slug, kind from tasks where slug = any(@slugs)""", new { slugs }, transaction, ct))
             .ToDictionary(row => row.Slug);
 
         foreach (var dependency in spec.DependsOn.Where(d => !known.ContainsKey(d.Value)))
@@ -379,28 +320,125 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
         if (spec.Parent is { } linked)
         {
-            await connection.ExecuteAsync(new CommandDefinition(
+            await connection.ExecuteAsync(
                 """update tasks set parent_id = @parentId where id = @id""",
                 new { parentId = known[linked.Value].Id, id },
                 transaction,
-                cancellationToken: ct));
+                ct);
         }
 
         foreach (var dependency in spec.DependsOn)
         {
-            await connection.ExecuteAsync(new CommandDefinition(
+            await connection.ExecuteAsync(
                 """insert into task_dependencies (task_id, depends_on_id) values (@id, @dependsOnId)""",
                 new { id, dependsOnId = known[dependency.Value].Id },
                 transaction,
-                cancellationToken: ct));
+                ct);
+        }
+    }
+
+    private static TaskKind StoredKind(string key, string kind) =>
+        TaskKindNames.TryParse(kind, out var parsed)
+            ? parsed
+            : throw TaskSql.Unknown(table: TaskSql.TasksTable, key: key, column: "kind", value: kind);
+
+    private static async Task LinkIssueAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, long id, NewTask task, CancellationToken ct)
+    {
+        var issueRepo = TaskSql.LowercaseRepository(task.Repository);
+        var linked = await connection.ExecuteAsync(
+            """
+            insert into issues (repo, number, task_id) values (@repo, @number, @taskId)
+            on conflict (repo, number) do update set task_id = excluded.task_id where issues.task_id is null
+            """,
+            new { repo = issueRepo, number = task.IssueNumber, taskId = id },
+            transaction,
+            ct);
+        if (linked == 0)
+        {
+            throw new InvalidInputException($"Issue {issueRepo}#{task.IssueNumber} already belongs to another task.");
+        }
+    }
+
+    private static async Task MoveAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, Lease lease, TaskState from, TaskState to, string? reason,
+        CancellationToken ct)
+    {
+        var updated = await connection.ExecuteAsync(
+            """
+            update tasks
+            set status = @to, status_reason = @reason, state_since = now(), updated_at = now(),
+                lease_owner = case when @keepLease then lease_owner end,
+                lease_expires_at = case when @keepLease then lease_expires_at end
+            where id = @taskId and attempt = @attempt and lease_owner = @owner and status = @from
+            """,
+            new
+            {
+                taskId = lease.TaskKey,
+                attempt = lease.Attempt,
+                owner = lease.Holder,
+                from = TaskStateNames.Name(from),
+                to = TaskStateNames.Name(to),
+                reason,
+                keepLease = to.IsLeased,
+            },
+            transaction,
+            ct);
+        if (updated == 0)
+        {
+            throw new LeaseLostException(lease);
+        }
+    }
+
+    // The unique index decisions_open keeps one open merge decision per task.
+    // The insert uses it as its conflict target.
+    // While the pull request is open the first proposal stands, because the owner's decision will compare it with that pull
+    // request.
+    // When the task has an open decision and no open pull request, an earlier delivery failed before the pull request existed,
+    // so the row is rewritten with this attempt's proposal.
+    // The proposal time is the time the review run recorded its verdict, read here and not taken from the delivery.
+    private static async Task InsertProposalAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, MergeProposal proposal, CancellationToken ct)
+    {
+        var recorded = await connection.QuerySingleAsync<bool>(
+            """
+            with run as (
+                select id, result from runs where id = @run and result->>'recordedAt' is not null
+            ),
+            written as (
+                insert into decisions (task_id, action, category, proposal, proposal_run_id, proposed_at, reviewed_sha)
+                select @taskId, @mergeAction, @category, @recommendation, run.id, (run.result->>'recordedAt')::timestamptz,
+                    run.result->>'commit'
+                from run
+                on conflict (task_id, action) where decision is null do update
+                set category = excluded.category, proposal = excluded.proposal, proposal_run_id = excluded.proposal_run_id,
+                    proposed_at = excluded.proposed_at, reviewed_sha = excluded.reviewed_sha
+                where (select merge_state from tasks where id = @taskId) is distinct from @open
+            )
+            select exists (select 1 from run)
+            """,
+            new
+            {
+                taskId = task,
+                category = proposal.Category,
+                recommendation = MergeRecommendationNames.Name(proposal.Recommendation),
+                run = proposal.ReviewRun.Value,
+                open = PullRequestStateNames.Name(PullRequestState.Open),
+                mergeAction = DecisionNames.MergeAction,
+            },
+            transaction,
+            ct);
+        if (!recorded)
+        {
+            throw new InvalidOperationException($"Review run {proposal.ReviewRun.Value} has no recorded verdict.");
         }
     }
 
     private async Task<TaskState?> StateOfAsync(TaskId task, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        var status = await connection.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
-            """select status from tasks where slug = @slug""", new { slug = task.Value }, cancellationToken: ct));
+        var status = await connection.QuerySingleOrDefaultAsync<string>(
+            """select status from tasks where slug = @slug""", new { slug = task.Value }, transaction: null, ct);
         return status is null ? null : TaskSql.StoredState(key: task.Value, status: status);
     }
 

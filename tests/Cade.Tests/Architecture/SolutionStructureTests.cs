@@ -15,11 +15,15 @@ public sealed class SolutionStructureTests
         var props = XDocument.Load(propsFile);
         var central = props.Descendants("ManagePackageVersionsCentrally").SingleOrDefault()?.Value;
         var overrides = props.Descendants("CentralPackageVersionOverrideEnabled").SingleOrDefault()?.Value;
-        Assert.True(central == "true", $"Directory.Packages.props sets ManagePackageVersionsCentrally to '{central}', not 'true'.");
-        Assert.True(overrides == "false", $"Directory.Packages.props sets CentralPackageVersionOverrideEnabled to '{overrides}', not 'false'.");
+        Assert.True(
+            central == "true", $"Directory.Packages.props sets ManagePackageVersionsCentrally to '{central}', not 'true'.");
+        Assert.True(
+            overrides == "false",
+            $"Directory.Packages.props sets CentralPackageVersionOverrideEnabled to '{overrides}', not 'false'.");
 
         var withVersion = ProjectFolders
-            .SelectMany(folder => Directory.GetFiles(Path.Combine(RepositoryRoot.Path, folder), "*.csproj", SearchOption.AllDirectories))
+            .SelectMany(
+                folder => Directory.GetFiles(Path.Combine(RepositoryRoot.Path, folder), "*.csproj", SearchOption.AllDirectories))
             .SelectMany(file => XDocument.Load(file).Descendants("PackageReference")
                 .Where(item => VersionNames.Any(name => item.Attribute(name) is not null || item.Element(name) is not null))
                 .Select(item => $"{Path.GetFileName(file)}: {item.Attribute("Include")!.Value}"))
@@ -43,7 +47,8 @@ public sealed class SolutionStructureTests
             .Where(relative => !relative.Split(Path.DirectorySeparatorChar).Any(excluded.Contains))
             .SelectMany(relative => XDocument.Load(Path.Combine(RepositoryRoot.Path, relative)).Descendants()
                 .Where(item => references.Contains(item.Name.LocalName))
-                .Select(item => $"{relative}: {item.Name.LocalName} {item.Attribute("Include")?.Value ?? item.Attribute("Update")?.Value}"))
+                .Select(item =>
+                    $"{relative}: {item.Name.LocalName} {item.Attribute("Include")?.Value ?? item.Attribute("Update")?.Value}"))
             .ToList();
 
         Assert.True(

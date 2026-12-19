@@ -8,7 +8,8 @@ public sealed class PendingScenariosTests
     [Fact]
     public void Lines_are_read_with_comments_and_blank_lines_ignored()
     {
-        const string text = "# Scenarios waiting for their implementation.\r\n\r\n   \r\nadd-document-approval Alice_adds_a_document.v2\n"
+        const string text =
+            "# Scenarios waiting for their implementation.\r\n\r\n   \r\nadd-document-approval Alice_adds_a_document.v2\n"
             + "# another comment\nadd-document-approval Bob_rejects_a_document\nother-spec Alice_adds_a_document\n";
 
         var lines = PendingScenarios.Parse(text, "pending.txt");

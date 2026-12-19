@@ -74,7 +74,9 @@ public sealed class DockerSandboxRuntimeTests : IAsyncLifetime
             await runtime.WaitAsync(spec.Name, CancellationToken.None);
             var inspect = await docker.Containers.InspectContainerAsync(spec.Name.Value, TestContext.Current.CancellationToken);
 
-            Assert.Equal([HostIds.Uid.ToString(CultureInfo.InvariantCulture)], lines.Where(l => l.Channel == OutputChannel.StdOut).Select(l => l.Text));
+            Assert.Equal(
+                [HostIds.Uid.ToString(CultureInfo.InvariantCulture)],
+                lines.Where(l => l.Channel == OutputChannel.StdOut).Select(l => l.Text));
             Assert.NotNull(inspect.HostConfig);
             Assert.Equal(Memory, inspect.HostConfig.Memory);
             Assert.Equal(1_000_000_000, inspect.HostConfig.NanoCPUs);

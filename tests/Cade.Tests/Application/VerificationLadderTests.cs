@@ -77,7 +77,11 @@ public sealed class VerificationLadderTests
     public void Recorded_and_skipped_rungs_do_not_fail_the_report()
     {
         var ladder = new VerificationLadder(
-            [new StubRung("a", RungStatus.Passed), new StubRung("b", RungStatus.Recorded), new StubRung("c", RungStatus.Skipped)]);
+            [
+                new StubRung("a", RungStatus.Passed),
+                new StubRung("b", RungStatus.Recorded),
+                new StubRung("c", RungStatus.Skipped)
+            ]);
 
         var report = ladder.Evaluate(Verifier, Evidence());
 
@@ -111,6 +115,7 @@ public sealed class VerificationLadderTests
                 typeof(ArchitectureRung),
             ],
             rungs.Select(rung => rung.GetType()));
-        Assert.Equal(["Checks", "Integrity", "Size limit", "Specification gate", "Architecture"], report.Rungs.Select(rung => rung.Rung));
+        Assert.Equal(
+            ["Checks", "Integrity", "Size limit", "Specification gate", "Architecture"], report.Rungs.Select(rung => rung.Rung));
     }
 }

@@ -88,7 +88,8 @@ public sealed class IssueActionHandlerTests
     {
         var refused = await Assert.ThrowsAsync<OutboxRefusedException>(
             () => _comments.ExecuteAsync(
-                Comment(IssueTarget.Issue(4), $"agent says {OutboxMarker.ForKey("task/2/attempt/1/post_comment/gate")}"), Secrets, Ct));
+                Comment(IssueTarget.Issue(4), $"agent says {OutboxMarker.ForKey("task/2/attempt/1/post_comment/gate")}"), Secrets,
+                Ct));
 
         Assert.Equal("Comment refused, it contains a CADE marker.", refused.Message);
         Assert.Empty(_host.Comments(4));
@@ -99,7 +100,8 @@ public sealed class IssueActionHandlerTests
     {
         var head = AgentBranch.Parse("agent/sample");
         var reference = await _host.CreatePullRequestAsync(
-            new PullRequestDraft(Repository, head, BranchName.Parse("main"), Cade.Domain.Tasks.TaskTitle.Parse("Add a sample thing"), "body"),
+            new PullRequestDraft(
+                Repository, head, BranchName.Parse("main"), Cade.Domain.Tasks.TaskTitle.Parse("Add a sample thing"), "body"),
             Secrets,
             Ct);
 
@@ -112,7 +114,8 @@ public sealed class IssueActionHandlerTests
     public async Task Gone_pull_request_target_fails_without_retry()
     {
         var exception = await Assert.ThrowsAsync<StateChangedException>(
-            () => _comments.ExecuteAsync(Comment(IssueTarget.PullRequestFor(AgentBranch.Parse("agent/none")), "Hello"), Secrets, Ct));
+            () => _comments.ExecuteAsync(
+                Comment(IssueTarget.PullRequestFor(AgentBranch.Parse("agent/none")), "Hello"), Secrets, Ct));
 
         Assert.Equal("No open pull request has the head agent/none.", exception.Message);
     }

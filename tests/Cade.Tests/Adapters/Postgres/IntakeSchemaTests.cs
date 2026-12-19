@@ -54,7 +54,8 @@ public sealed class IntakeSchemaTests : IAsyncLifetime
         "insert into issues (repo, number, task_id) values (@repo, @number, @taskId) returning id",
         new { repo, number, taskId });
 
-    private static string InsertAction(string taskId, string attempt, string issueId, string type = "post_comment", string key = "k1") =>
+    private static string InsertAction(
+        string taskId, string attempt, string issueId, string type = "post_comment", string key = "k1") =>
         $"""
         insert into outbox_actions (task_id, attempt, issue_id, seq, type, idempotency_key, payload)
         values ({taskId}, {attempt}, {issueId}, 1, '{type}', '{key}', '{Payload}'::jsonb)
@@ -93,7 +94,8 @@ public sealed class IntakeSchemaTests : IAsyncLifetime
         await InsertIssue("test/sample", 5, task);
 
         Assert.Equal(
-            "23505", await SqlStateOfAsync("insert into issues (repo, number, task_id) values ('test/sample', 6, @task)", new { task }));
+            "23505",
+            await SqlStateOfAsync("insert into issues (repo, number, task_id) values ('test/sample', 6, @task)", new { task }));
     }
 
     [Fact]

@@ -119,11 +119,11 @@ repository.
 
 ```sql
 update tasks
-set status = 'running', attempt = attempt + 1, lease_owner = @owner,
+set status = @running, attempt = attempt + 1, lease_owner = @owner,
     lease_expires_at = now() + @duration, status_reason = null, state_since = now(), updated_at = now()
 where id = (
     select t.id from tasks t
-    where t.status = 'queued' and t.available_at <= now()
+    where t.status = @queued and t.available_at <= now()
       and not exists (
           select 1 from task_dependencies d join tasks p on p.id = d.depends_on_id
           where d.task_id = t.id and p.merge_state is distinct from @merged)
@@ -133,7 +133,7 @@ where id = (
 returning id, slug, repo, base_branch, spec, attempt, labels, pull_request_number, pushed_sha, merge_state,
     (select i.number from issues i where i.task_id = tasks.id) as issue,
     (select c.argument from owner_commands c
-     where c.task_id = tasks.id and (c.command = 'fix' or (c.command = 'retry' and c.argument <> ''))
+     where c.task_id = tasks.id and (c.command = @fix or (c.command = @retry and c.argument <> ''))
      order by c.applied_at desc, c.comment_id desc limit 1) as request,
     (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at) as retried_after_finish
 ```
@@ -142,7 +142,8 @@ The order is the highest `priority` first, then the lowest `id`, which is the ol
 state is `queued`, its `available_at` has passed and every task it depends on has `merge_state` `merged`. A dependency
 with no pull request yet has a null `merge_state`, and `is distinct from` counts null as not merged, so the task keeps
 waiting. A dependency that is delivered but whose pull request is still open blocks its dependents in the same way.
-`@merged` is the database name of `PullRequestState.Merged`, which `PullRequestStateNames` gives.
+`@merged` is the database name of `PullRequestState.Merged`, which `PullRequestStateNames` gives. `@running` and `@queued`
+come from `TaskStateNames` and `@fix` and `@retry` from `OwnerCommandKindNames` in the same way.
 
 `for update of t skip locked` is what lets several workers claim at once. Each worker locks the row it picked, and a
 second worker skips a row that is locked and takes the next one. Without `skip locked` every concurrent claim would
@@ -283,7 +284,9 @@ records what it finds through three operations of `IDeliveryLedger`, see [Worker
 sets that state when it opens the pull request, see [Outbox](outbox.md). An `OpenDelivery` holds the `TaskKey`, the task
 id, the repository, the pull request number and `pushed_sha`, which is the last commit CADE pushed. It also holds `State`,
 `Attempt` and `StateSince` of the task, which the merge observer uses to repair the label of the pull request, see
-[Worker](worker.md#merge-observer).
+[Worker](worker.md#merge-observer). No check constraint ties `pushed_sha` to `merge_state`, so an open row can lack it.
+An open row whose `pushed_sha` is null or does not parse makes `OpenDeliveriesAsync` throw `StoredDataException`
+naming `pushed_sha`.
 
 `RecordPullRequestStateAsync` takes the `TaskKey`, a `PullRequestSnapshot`, which holds the state, the head commit that
 GitHub reports and the time of the change, and a list of `NewOutboxAction`. It runs in one transaction.
@@ -479,7 +482,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, the three partial pull request rows that the claim refuses as stored data, a pushed commit without a pull request that starts fresh, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the requeue without a spent attempt that keeps the attempt budget after a delay, raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry, the `TransitionResult` of each case of retry, and the database accepting every state name, which retry reads back |
 | `PostgresIssueLedgerTests` | the `TransitionResult` of each case of close and an owner command |
 | `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another holder, the proposal time that is the verdict time and not the delivery time, no second decision for an open pull request and a standing proposal whose proposal time and reviewed commit stay, the rewrite of a stale proposal with no pull request and with a closed one, no decision without a proposal, the rollback for a review run without a verdict, and the reviewed commit written with the proposal and compared with the merged head, so that an owner push followed by a continuation without a `fix` command is merged after changes, and a `/fix` without a new commit and a plain merge are merged as is |
-| `MergeStateTests` | a merge at the reviewed commit after a `fix` command is merged as is, a `fix` command written after the merge keeps `merged_as_is` (`Fix_command_written_after_the_merge_keeps_merged_as_is`), a merge with only `answer`, `retry` or an earlier `fix` command stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one after which `ParkBlockedTasksAsync` sends its queued dependents, a retried dependent and a task enqueued after the close to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, and the state, the attempt and `state_since` that each delivery carries |
+| `MergeStateTests` | a merge at the reviewed commit after a `fix` command is merged as is, a `fix` command written after the merge keeps `merged_as_is` (`Fix_command_written_after_the_merge_keeps_merged_as_is`), a merge with only `answer`, `retry` or an earlier `fix` command stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one after which `ParkBlockedTasksAsync` sends its queued dependents, a retried dependent and a task enqueued after the close to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, the state, the attempt and `state_since` that each delivery carries, and the `StoredDataException` of an open delivery without `pushed_sha` |
 | `IssueTaskQueueTests` | an issue task with its issue row and labels, the lowercase repository, a second enqueue, an issue row recorded earlier, the reserved id of a file task, a slug held by another task, the claim of the issue and the labels, the continuation of an open pull request, the refusal of a merged and a closed one, the fresh start after a retry and the latest command, the request of a fix and of a retry with and without text, closing from each state and the refusal in the others, an answer, a retry and a fix that queue the task with three more attempts, the same comment applied once, commands for another state or attempt, the actions written with the transition and not written when the command is refused, the list of issue tasks with the failure report of the current attempt and waiting period, and the pull request link of number and merge state |
 | `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |
 | `MirrorLockedWorkspaceStoreTests` | `CreateAsync` runs inside the lock, the lock is released when it throws, and `CheckOutAsync`, `Archive`, `DeleteWorkspace`, `DeleteGitDirectory` and `Sweep` skip the lock |

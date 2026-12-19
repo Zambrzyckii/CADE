@@ -9,7 +9,8 @@ public sealed class AgentTelemetryTests
     [InlineData(Termination.Exited, 1L, false, false)]
     [InlineData(Termination.Exited, 0L, true, false)]
     [InlineData(Termination.TimedOut, null, false, false)]
-    public void Finished_cleanly_needs_exit_0_and_a_result_without_error(Termination termination, long? exit, bool isError, bool clean)
+    public void Finished_cleanly_needs_exit_0_and_a_result_without_error(
+        Termination termination, long? exit, bool isError, bool clean)
     {
         var finished = new SessionFinished("s1", "success", isError, 3, 0.1m, 1000, null);
 

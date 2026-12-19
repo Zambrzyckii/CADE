@@ -10,7 +10,8 @@ namespace Cade.Tests.Application;
 public sealed class PullRequestBodyTests
 {
     private static readonly TaskSpec Task = new(
-        TaskId.Parse("t1"), TaskTitle.Parse("Fix the login page"), "# Fix the login page\n\n## Goal\nDo it.\n", TaskKind.Chore, null, []);
+        TaskId.Parse("t1"), TaskTitle.Parse("Fix the login page"), "# Fix the login page\n\n## Goal\nDo it.\n", TaskKind.Chore,
+        null, []);
 
     [Fact]
     public void Body_has_task_text_and_run_table()
@@ -19,7 +20,8 @@ public sealed class PullRequestBodyTests
         CultureInfo.CurrentCulture = new CultureInfo("pl-PL");
         try
         {
-            var body = PullRequestBody.Build(Task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), []);
+            var body = PullRequestBody.Build(
+                Task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), []);
 
             Assert.StartsWith("## Task\n", body);
             Assert.Contains(Task.Body.TrimEnd(), body);
@@ -61,9 +63,14 @@ public sealed class PullRequestBodyTests
     [Fact]
     public void Body_lists_step_notes_after_the_record()
     {
-        var notes = new[] { StageNote.Trusted("Verification", "not run in this version"), StageNote.Trusted("Review", "not run in this version") };
+        var notes = new[]
+        {
+            StageNote.Trusted("Verification", "not run in this version"),
+            StageNote.Trusted("Review", "not run in this version")
+        };
 
-        var body = PullRequestBody.Build(Task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
+        var body = PullRequestBody.Build(
+            Task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
 
         var lines = body.Split('\n');
         var cost = Array.IndexOf(lines, "| Cost (USD, estimate) | 0.12 |");
@@ -76,7 +83,8 @@ public sealed class PullRequestBodyTests
     {
         var notes = new[] { StageNote.Trusted("Size limit", "a | b\nc") };
 
-        var body = PullRequestBody.Build(Task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
+        var body = PullRequestBody.Build(
+            Task, null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
 
         Assert.Contains("\n| Size limit | a \\| b c |\n", body);
         Assert.Equal(1, body.Split('\n').Count(line => line.StartsWith("| Size limit |", StringComparison.Ordinal)));
@@ -85,12 +93,21 @@ public sealed class PullRequestBodyTests
     private const string Image = "![x](https://host/?d=1)";
 
     private static readonly TaskSpec IssueTask = TaskSpec.Parse(
-        TaskId.Parse("sample-issue-12"), "# Fix the login page\n\n## Goal\nDo it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "issue");
+        TaskId.Parse("sample-issue-12"),
+        "# Fix the login page\n\n## Goal\nDo it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "issue");
 
     private static string BuildIssue(int? issue, ChangeSet? changes, params StageNote[] notes) =>
-        PullRequestBody.Build(issue is null ? Task : IssueTask, issue, changes, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), notes);
+        PullRequestBody.Build(
+            issue is null ? Task : IssueTask,
+            issue,
+            changes,
+            SampleRun.Identity(),
+            SampleRun.Provenance(),
+            SampleRun.Agent(),
+            notes);
 
-    private static FileChange Change(string path, ChangeKind kind = ChangeKind.Modified, string? oldPath = null, bool binary = false) =>
+    private static FileChange Change(
+        string path, ChangeKind kind = ChangeKind.Modified, string? oldPath = null, bool binary = false) =>
         new(
             Path: path, Kind: kind, Rename: oldPath is null ? null : new Rename(oldPath), IsBinary: binary,
             AddedLines: ["a", "b"], RemovedLines: ["c"], Patch: "");
@@ -194,7 +211,8 @@ public sealed class PullRequestBodyTests
             var body = BuildIssue(null, null);
 
             Assert.Contains("Kind: chore.", body);
-            Assert.Equal("| Kind | chore |", body.Split('\n').Single(line => line.StartsWith("| Kind |", StringComparison.Ordinal)));
+            Assert.Equal(
+                "| Kind | chore |", body.Split('\n').Single(line => line.StartsWith("| Kind |", StringComparison.Ordinal)));
             Assert.Equal("| Field | Value |", body.Split('\n')[Array.IndexOf(body.Split('\n'), "## Evidence") + 2]);
             Assert.Equal("| Kind | chore |", body.Split('\n')[Array.IndexOf(body.Split('\n'), "## Evidence") + 4]);
         }
@@ -269,16 +287,19 @@ public sealed class PullRequestBodyTests
     [Fact]
     public void Long_task_text_is_replaced_by_a_line_naming_its_size()
     {
-        var text = "# Big task\n\n## Goal\n" + string.Join('\n', Enumerable.Repeat(new string('x', 99), 1_000)) + "\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
+        var text = "# Big task\n\n## Goal\n" + string.Join('\n', Enumerable.Repeat(new string('x', 99), 1_000))
+            + "\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
         var task = new TaskSpec(TaskId.Parse("big"), TaskTitle.Parse("A very big task"), text, TaskKind.Chore, null, []);
         var files = Enumerable.Range(0, 3_000).Select(i => Change($"src/generated/file-{i:D5}.cs")).ToList();
 
         var body = PullRequestBody.Build(
-            task, null, new ChangeSet(files), SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), [StageNote.Trusted("Fix rounds", "0")]);
+            task, null, new ChangeSet(files), SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(),
+            [StageNote.Trusted("Fix rounds", "0")]);
 
         var size = Encoding.UTF8.GetByteCount(text.Trim());
         Assert.True(size > 100_000);
-        Assert.Contains($"\n\nThe task text is {size} bytes, too long to show here. It is in the task file.\n\n## What changed", body);
+        Assert.Contains(
+            $"\n\nThe task text is {size} bytes, too long to show here. It is in the task file.\n\n## What changed", body);
         Assert.DoesNotContain(new string('x', 99), body);
         Assert.DoesNotContain("## Goal", body);
         Assert.DoesNotContain("[cut at", body.Split("## What changed")[0]);
@@ -297,7 +318,8 @@ public sealed class PullRequestBodyTests
     {
         TaskSpec Spec(string body) => new(TaskId.Parse("room"), TaskTitle.Parse("A room task"), body, TaskKind.Chore, null, []);
         string Build(string body) => PullRequestBody.Build(
-            Spec(body), null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(), [StageNote.Trusted("Fix rounds", "0")]);
+            Spec(body), null, null, SampleRun.Identity(), SampleRun.Provenance(), SampleRun.Agent(),
+            [StageNote.Trusted("Fix rounds", "0")]);
         var room = 60_000 - (Encoding.UTF8.GetByteCount(Build("x")) - 1);
 
         var fits = Build(new string('a', room));
@@ -337,7 +359,7 @@ public sealed class PullRequestBodyTests
 
         Assert.True(Encoding.UTF8.GetByteCount(body) <= 60_000);
         var row = EvidenceRow(body, "Verification");
-        Assert.Contains("[cut at 1024 bytes]", row);
+        Assert.Contains("[cut at 1022 bytes]", row);
         Assert.True(Encoding.UTF8.GetByteCount(row) < 1_200);
         Assert.Equal("| Field | Value |".Split('|').Length, EvidenceRow(body, "Integrity").Split('|').Length);
     }
@@ -345,7 +367,8 @@ public sealed class PullRequestBodyTests
     [Fact]
     public void Path_with_a_line_break_stays_on_one_line_inside_the_list_fence()
     {
-        var changes = new ChangeSet([Change("docs/a\n```\n@someone.md"), Change("b\r\nc.md", ChangeKind.Renamed, "old\n```\nname.md")]);
+        var changes = new ChangeSet(
+            [Change("docs/a\n```\n@someone.md"), Change("b\r\nc.md", ChangeKind.Renamed, "old\n```\nname.md")]);
 
         var lines = BuildIssue(null, changes).Split('\n').ToList();
 
@@ -359,7 +382,9 @@ public sealed class PullRequestBodyTests
     public void Step_note_cannot_be_trusted_from_outside_the_assembly()
     {
         var trusted = typeof(StageNote).GetMethod(
-            "Trusted", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+            "Trusted",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public
+            | System.Reflection.BindingFlags.NonPublic);
         Assert.False(trusted!.IsPublic);
         Assert.False(typeof(StageNote).GetProperty(nameof(StageNote.Result))!.SetMethod!.IsPublic);
     }
@@ -388,5 +413,14 @@ public sealed class PullRequestBodyTests
 
         Assert.Contains("\n\n" + text.Trim() + "\n\n## What changed", body);
         Assert.DoesNotContain("[cut at", body);
+    }
+
+    [Fact]
+    public void Quoted_cell_marker_names_the_budget_it_cut_to()
+    {
+        var body = BuildIssue(null, null, new StageNote(stage: "Verification", result: new string('x', 5_000)));
+
+        Assert.Equal(
+            $"| Verification | `{new string('x', 1_002)} [cut at 1022 bytes]` |", EvidenceRow(body: body, step: "Verification"));
     }
 }

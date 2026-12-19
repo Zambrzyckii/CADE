@@ -20,7 +20,8 @@ public sealed class PostgresRunRecordStoreTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _database = await PostgresTestDatabase.CreateAsync();
-        _store = new PostgresRunRecordStore(new FileRunRecordStore(new RunDirectoryLayout(_runs.Path), TestStorage.Under(_runs.Path)), _database.DataSource);
+        _store = new PostgresRunRecordStore(
+            new FileRunRecordStore(new RunDirectoryLayout(_runs.Path), TestStorage.Under(_runs.Path)), _database.DataSource);
     }
 
     public async ValueTask DisposeAsync()
@@ -38,7 +39,8 @@ public sealed class PostgresRunRecordStoreTests : IAsyncLifetime
     {
         var queue = new PostgresTaskQueue(_database.DataSource);
         await queue.EnqueueAsync(
-            new NewTask(TaskSource.File, "t1", SampleRun.Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), 0), Ct);
+            new NewTask(TaskSource.File, "t1", SampleRun.Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), 0),
+            Ct);
     }
 
     private async Task<RunRow> ReadRowAsync()
@@ -87,7 +89,9 @@ public sealed class PostgresRunRecordStoreTests : IAsyncLifetime
         Assert.Equal(0.054213m, row.TotalCostUsd);
         Assert.Equal(5, row.ToolCalls);
         Assert.Equal(0, row.ExitCode);
-        Assert.Equal(new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero), new DateTimeOffset(DateTime.SpecifyKind(row.StartedAt, DateTimeKind.Utc)));
+        Assert.Equal(
+            new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero),
+            new DateTimeOffset(DateTime.SpecifyKind(row.StartedAt, DateTimeKind.Utc)));
         Assert.Equal(95_000, row.DurationMs);
         Assert.Equal("agent_failed", row.Outcome);
         Assert.Equal("first. Also second", row.Error);
@@ -100,7 +104,8 @@ public sealed class PostgresRunRecordStoreTests : IAsyncLifetime
         await EnqueueTaskAsync();
         await using (var connection = await _database.DataSource.OpenConnectionAsync(Ct))
         {
-            await connection.ExecuteAsync(new CommandDefinition("update tasks set attempt = 2 where slug = 't1'", cancellationToken: Ct));
+            await connection.ExecuteAsync(
+                new CommandDefinition("update tasks set attempt = 2 where slug = 't1'", cancellationToken: Ct));
         }
 
         await _store.SaveAsync(SampleRun.Record(RunOutcome.NoChanges), Ct);

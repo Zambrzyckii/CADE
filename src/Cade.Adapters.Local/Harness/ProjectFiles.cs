@@ -1,5 +1,7 @@
+using System.Collections;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Cade.Application.Policy;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
@@ -27,12 +29,12 @@ internal static class ProjectFiles
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         RespectNullableAnnotations = true,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { RefuseNullListElements } },
     };
 
     public static VerificationRules ParseVerification(string project, string path, string json)
     {
         var document = Deserialize<VerificationDocument>(path, json);
-        RejectNullEntries(path, document);
         var names = new HashSet<string>(StringComparer.Ordinal);
         var verifiers = Checks(path, document.Verifiers, names);
         if (verifiers.Count == 0)
@@ -53,21 +55,31 @@ internal static class ProjectFiles
         RejectEmptyMarkers(path, "assertionMarkers", integrity.AssertionMarkers);
 
         return new VerificationRules(
-            project,
-            verifiers,
-            architecture,
-            Globs(path, document.TestFiles),
-            new SizeLimit(size.ProductionFiles, size.ProductionLines, size.TestFiles, size.TestLines, Globs(path, size.Ignored)),
-            new IntegrityRules(integrity.TestCaseMarkers, integrity.SkipMarkers, integrity.AssertionMarkers, Globs(path, integrity.ConfigFiles)),
-            document.Specification is null ? null : Specification(path, document.Specification),
-            new ReviewDiffRules(Globs(path, document.Review.ShownInFull), Globs(path, document.Review.NotShown), Globs(path, document.Review.PackageLocks)));
+            Project: project,
+            Checks: verifiers,
+            Architecture: architecture,
+            TestFiles: Globs(path, document.TestFiles),
+            SizeLimit: new SizeLimit(
+                ProductionFiles: size.ProductionFiles,
+                ProductionLines: size.ProductionLines,
+                TestFiles: size.TestFiles,
+                TestLines: size.TestLines,
+                Ignored: Globs(path, size.Ignored)),
+            Integrity: new IntegrityRules(
+                TestCaseMarkers: integrity.TestCaseMarkers,
+                SkipMarkers: integrity.SkipMarkers,
+                AssertionMarkers: integrity.AssertionMarkers,
+                ConfigFiles: Globs(path, integrity.ConfigFiles)),
+            Specification: document.Specification is null ? null : Specification(path, document.Specification),
+            Review: new ReviewDiffRules(
+                ShownInFull: Globs(path, document.Review.ShownInFull),
+                NotShown: Globs(path, document.Review.NotShown),
+                PackageLocks: Globs(path, document.Review.PackageLocks)));
     }
 
     public static ProjectPolicy ParsePolicy(string path, string json)
     {
         var document = Deserialize<PolicyDocument>(path, json);
-        RejectNulls(path, "neverAlone", document.NeverAlone);
-        RejectNulls(path, "routine", document.Routine);
         var neverAlone = NeverAloneRules(path, document.NeverAlone);
         var routine = RoutineCategories(path, document.Routine);
 
@@ -83,57 +95,12 @@ internal static class ProjectFiles
     public static IReadOnlyList<SidecarDefinition> ParseSidecars(string path, string json)
     {
         var document = Deserialize<SidecarsDocument>(path, json);
-        RejectNulls(path, "sidecars", document.Sidecars);
         var names = new HashSet<string>(StringComparer.Ordinal);
         var variables = new HashSet<string>(StringComparer.Ordinal);
         var sidecars = new List<SidecarDefinition>();
         foreach (var sidecar in document.Sidecars)
         {
-            var name = sidecar.Name;
-            if (!Slug.TryParse(name, out _))
-            {
-                throw Invalid(path, $"sidecar name '{name}' must be lowercase words joined by '-'");
-            }
-
-            if (!names.Add(name))
-            {
-                throw Invalid(path, $"sidecar name '{name}' is used twice");
-            }
-
-            RejectNulls(path, $"sidecar '{name}' ready", sidecar.Ready);
-            RejectNulls(path, $"sidecar '{name}' tmpfs", sidecar.Tmpfs);
-            RejectNulls(path, $"sidecar '{name}' environment", sidecar.Environment.Values);
-            var image = ImageWithTag(sidecar.Image) ?? throw Invalid(path, $"sidecar '{name}' image must name a tag");
-            if (sidecar.Ready.Count == 0)
-            {
-                throw Invalid(path, $"sidecar '{name}' needs a ready command");
-            }
-
-            if (sidecar.Tmpfs.Any(target => !target.StartsWith('/')))
-            {
-                throw Invalid(path, $"sidecar '{name}' tmpfs paths must be absolute");
-            }
-
-            if (sidecar.MemoryBytes < 1 || !(sidecar.Cpus > 0))
-            {
-                throw Invalid(path, $"sidecar '{name}' needs memoryBytes and cpus above 0");
-            }
-
-            var variable = sidecar.Connection.Variable;
-            if (!IsVariableName(variable))
-            {
-                throw Invalid(path,
-                    $"sidecar '{name}' variable must be upper-case letters, digits and '_' and must not start with CADE_, CLAUDE_ or ANTHROPIC_ or end with _PROXY and must not be BASH_DEFAULT_TIMEOUT_MS or BASH_MAX_TIMEOUT_MS");
-            }
-
-            if (!variables.Add(variable))
-            {
-                throw Invalid(path, $"variable '{variable}' is used twice");
-            }
-
-            sidecars.Add(new SidecarDefinition(
-                name, image, sidecar.Environment, sidecar.Ready, sidecar.Tmpfs,
-                new ResourceLimits(sidecar.MemoryBytes, sidecar.Cpus), variable, sidecar.Connection.Value));
+            sidecars.Add(Sidecar(path: path, document: sidecar, names: names, variables: variables));
         }
 
         return sidecars;
@@ -153,6 +120,98 @@ internal static class ProjectFiles
         }
     }
 
+    internal static InvalidInputException Invalid(string path, string rule) => new($"Harness file '{path}' is invalid, {rule}.");
+
+    // A modifier and not a converter, because a converter for List<T> reads the elements itself and the serializer then
+    // loses the JSON path of every error inside an element.
+    private static void RefuseNullListElements(JsonTypeInfo typeInfo)
+    {
+        foreach (var property in typeInfo.Properties)
+        {
+            if (property.Set is { } set && IsList(property.PropertyType))
+            {
+                property.Set = (document, list) => set(document, NonNullElements(list));
+            }
+        }
+    }
+
+    private static bool IsList(Type type) => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>);
+
+    // A JsonException without a message makes the serializer write its own, which names the list type and its JSON path.
+    private static object? NonNullElements(object? list) =>
+        list is IList elements && elements.Contains(null) ? throw new JsonException() : list;
+
+    private static List<CheckCommand> Checks(string path, List<CheckDocument> documents, HashSet<string> names)
+    {
+        var checks = new List<CheckCommand>();
+        foreach (var check in documents)
+        {
+            if (!Slug.TryParse(check.Name, out _) || check.Name.Length > MaxCheckNameLength)
+            {
+                throw Invalid(path,
+                    $"check name '{check.Name}' must be lowercase words joined by '-' "
+                    + $"and at most {MaxCheckNameLength} characters");
+            }
+
+            if (!names.Add(check.Name))
+            {
+                throw Invalid(path, $"check name '{check.Name}' is used twice");
+            }
+
+            if (string.IsNullOrWhiteSpace(check.Run))
+            {
+                throw Invalid(path, $"check '{check.Name}' needs a run command");
+            }
+
+            if (check.TimeoutSeconds is < 1 or > MaxTimeoutSeconds)
+            {
+                throw Invalid(path, $"check '{check.Name}' timeoutSeconds must be between 1 and {MaxTimeoutSeconds}");
+            }
+
+            checks.Add(new CheckCommand(check.Name, check.Run, check.TimeoutSeconds));
+        }
+
+        return checks;
+    }
+
+    private static void RejectEmptyMarkers(string path, string list, List<string> markers)
+    {
+        if (markers.Any(marker => marker.Length == 0))
+        {
+            throw Invalid(path, $"{list} must not hold an empty marker");
+        }
+    }
+
+    private static List<PathGlob> Globs(string path, List<string> patterns)
+    {
+        try
+        {
+            return patterns.Select(PathGlob.Parse).ToList();
+        }
+        catch (InvalidInputException error)
+        {
+            throw Invalid(path, error.Message.TrimEnd('.'));
+        }
+    }
+
+    private static SpecificationRules Specification(string path, SpecificationDocument document)
+    {
+        var pending = document.PendingFile;
+        if (pending.Length == 0 || pending.StartsWith('/') || pending.Contains('\\') || pending.Split('/').Contains(".."))
+        {
+            throw Invalid(path, "specification pendingFile must be a relative path without '..'");
+        }
+
+        var scenarios = Globs(path, document.Scenarios);
+        var driver = Globs(path, document.Driver);
+        if (scenarios.Concat(driver).Any(glob => glob.Matches(pending)))
+        {
+            throw Invalid(path, "specification pendingFile must not match a scenario or driver pattern");
+        }
+
+        return new SpecificationRules(scenarios, driver, pending);
+    }
+
     private static List<NeverAloneRule> NeverAloneRules(string path, List<NeverAloneDocument> documents)
     {
         var categories = new HashSet<string>(StringComparer.Ordinal);
@@ -162,7 +221,8 @@ internal static class ProjectFiles
             if (!NeverAloneCategory.Configurable.Contains(rule.Category))
             {
                 throw Invalid(path,
-                    $"category '{rule.Category}' does not take paths, the categories that do are {string.Join(", ", NeverAloneCategory.Configurable)}");
+                    $"category '{rule.Category}' does not take paths, the categories that do are "
+                    + $"{string.Join(", ", NeverAloneCategory.Configurable)}");
             }
 
             if (!categories.Add(rule.Category))
@@ -170,7 +230,6 @@ internal static class ProjectFiles
                 throw Invalid(path, $"category '{rule.Category}' is listed twice");
             }
 
-            RejectNulls(path, $"category '{rule.Category}' paths", rule.Paths);
             if (rule.Paths.Count == 0)
             {
                 throw Invalid(path, $"category '{rule.Category}' needs at least one path");
@@ -204,10 +263,7 @@ internal static class ProjectFiles
                 throw Invalid(path, $"routine category '{name}' is listed twice");
             }
 
-            RejectNulls(path, $"routine category '{name}' onlyPaths", category.OnlyPaths);
-            RejectNulls(path, $"routine category '{name}' kinds", category.Kinds);
-            RejectNulls(path, $"routine category '{name}' labels", category.Labels);
-            var kinds = category.Kinds.Select(kind => RoutineKind(path, name, kind)).ToList();
+            var kinds = category.Kinds.Select(kind => RoutineKind(path: path, name: name, kind: kind)).ToList();
             if (category.MaxLines < 1)
             {
                 throw Invalid(path, $"routine category '{name}' maxLines must be at least 1");
@@ -234,24 +290,59 @@ internal static class ProjectFiles
             ? parsed
             : throw Invalid(path, $"routine category '{name}' kind '{kind}' must be one of spec, feature, fix, chore");
 
-    private static void RejectNullEntries(string path, VerificationDocument document)
+    private static SidecarDefinition Sidecar(
+        string path, SidecarDocument document, HashSet<string> names, HashSet<string> variables)
     {
-        RejectNulls(path, "verifiers", document.Verifiers);
-        RejectNulls(path, "architecture", document.Architecture);
-        RejectNulls(path, "testFiles", document.TestFiles);
-        RejectNulls(path, "ignored", document.SizeLimit.Ignored);
-        RejectNulls(path, "testCaseMarkers", document.Integrity.TestCaseMarkers);
-        RejectNulls(path, "skipMarkers", document.Integrity.SkipMarkers);
-        RejectNulls(path, "assertionMarkers", document.Integrity.AssertionMarkers);
-        RejectNulls(path, "configFiles", document.Integrity.ConfigFiles);
-        RejectNulls(path, "shownInFull", document.Review.ShownInFull);
-        RejectNulls(path, "notShown", document.Review.NotShown);
-        RejectNulls(path, "packageLocks", document.Review.PackageLocks);
-        if (document.Specification is not null)
+        var name = document.Name;
+        if (!Slug.TryParse(name, out _))
         {
-            RejectNulls(path, "scenarios", document.Specification.Scenarios);
-            RejectNulls(path, "driver", document.Specification.Driver);
+            throw Invalid(path, $"sidecar name '{name}' must be lowercase words joined by '-'");
         }
+
+        if (!names.Add(name))
+        {
+            throw Invalid(path, $"sidecar name '{name}' is used twice");
+        }
+
+        // RespectNullableAnnotations does not check dictionary values, and RefuseNullListElements refuses null list
+        // elements only.
+        RejectNulls(path, $"sidecar '{name}' environment", document.Environment.Values);
+        var image = ImageWithTag(document.Image) ?? throw Invalid(path, $"sidecar '{name}' image must name a tag");
+        if (document.Ready.Count == 0)
+        {
+            throw Invalid(path, $"sidecar '{name}' needs a ready command");
+        }
+
+        if (document.Tmpfs.Any(target => !target.StartsWith('/')))
+        {
+            throw Invalid(path, $"sidecar '{name}' tmpfs paths must be absolute");
+        }
+
+        if (document.MemoryBytes < 1 || !(document.Cpus > 0))
+        {
+            throw Invalid(path, $"sidecar '{name}' needs memoryBytes and cpus above 0");
+        }
+
+        var variable = document.Connection.Variable;
+        if (!IsVariableName(variable))
+        {
+            throw Invalid(path, $"sidecar '{name}' variable {VariableNameRule()}");
+        }
+
+        if (!variables.Add(variable))
+        {
+            throw Invalid(path, $"variable '{variable}' is used twice");
+        }
+
+        return new SidecarDefinition(
+            Name: name,
+            Image: image,
+            Environment: document.Environment,
+            Ready: document.Ready,
+            Tmpfs: document.Tmpfs,
+            Limits: new ResourceLimits(document.MemoryBytes, document.Cpus),
+            ConnectionVariable: variable,
+            ConnectionValue: document.Connection.Value);
     }
 
     private static void RejectNulls(string path, string list, IEnumerable<object?> entries)
@@ -259,75 +350,6 @@ internal static class ProjectFiles
         if (entries.Any(entry => entry is null))
         {
             throw Invalid(path, $"{list} must not hold null");
-        }
-    }
-
-    private static List<CheckCommand> Checks(string path, List<CheckDocument> documents, HashSet<string> names)
-    {
-        var checks = new List<CheckCommand>();
-        foreach (var check in documents)
-        {
-            if (!Slug.TryParse(check.Name, out _) || check.Name.Length > MaxCheckNameLength)
-            {
-                throw Invalid(path, $"check name '{check.Name}' must be lowercase words joined by '-' and at most {MaxCheckNameLength} characters");
-            }
-
-            if (!names.Add(check.Name))
-            {
-                throw Invalid(path, $"check name '{check.Name}' is used twice");
-            }
-
-            if (string.IsNullOrWhiteSpace(check.Run))
-            {
-                throw Invalid(path, $"check '{check.Name}' needs a run command");
-            }
-
-            if (check.TimeoutSeconds is < 1 or > MaxTimeoutSeconds)
-            {
-                throw Invalid(path, $"check '{check.Name}' timeoutSeconds must be between 1 and {MaxTimeoutSeconds}");
-            }
-
-            checks.Add(new CheckCommand(check.Name, check.Run, check.TimeoutSeconds));
-        }
-
-        return checks;
-    }
-
-    private static SpecificationRules Specification(string path, SpecificationDocument document)
-    {
-        var pending = document.PendingFile;
-        if (pending.Length == 0 || pending.StartsWith('/') || pending.Contains('\\') || pending.Split('/').Contains(".."))
-        {
-            throw Invalid(path, "specification pendingFile must be a relative path without '..'");
-        }
-
-        var scenarios = Globs(path, document.Scenarios);
-        var driver = Globs(path, document.Driver);
-        if (scenarios.Concat(driver).Any(glob => glob.Matches(pending)))
-        {
-            throw Invalid(path, "specification pendingFile must not match a scenario or driver pattern");
-        }
-
-        return new SpecificationRules(scenarios, driver, pending);
-    }
-
-    private static void RejectEmptyMarkers(string path, string list, List<string> markers)
-    {
-        if (markers.Any(marker => marker.Length == 0))
-        {
-            throw Invalid(path, $"{list} must not hold an empty marker");
-        }
-    }
-
-    private static List<PathGlob> Globs(string path, List<string> patterns)
-    {
-        try
-        {
-            return patterns.Select(PathGlob.Parse).ToList();
-        }
-        catch (InvalidInputException error)
-        {
-            throw Invalid(path, error.Message.TrimEnd('.'));
         }
     }
 
@@ -351,5 +373,10 @@ internal static class ProjectFiles
         && !ReservedSuffixes.Any(suffix => name.EndsWith(suffix, StringComparison.Ordinal))
         && !ReservedNames.Contains(name);
 
-    internal static InvalidInputException Invalid(string path, string rule) => new($"Harness file '{path}' is invalid, {rule}.");
+    private static string VariableNameRule() =>
+        $"must be upper-case letters, digits and '_' and must not start with {Alternatives(ReservedPrefixes)} "
+        + $"or end with {Alternatives(ReservedSuffixes)} and must not be {Alternatives(ReservedNames)}";
+
+    private static string Alternatives(string[] words) =>
+        words.Length > 1 ? $"{string.Join(", ", words[..^1])} or {words[^1]}" : string.Concat(words);
 }

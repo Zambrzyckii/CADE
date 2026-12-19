@@ -32,7 +32,8 @@ public sealed class RepositoryMirrorTests
         source.CreateBranch("feature");
         using var data = new TempDir();
 
-        var path = new RepositoryMirror(TestStorage.Under(data.Path)).Fetch(RemoteUrl.Parse(source.Path), Widgets, CancellationToken.None);
+        var path = new RepositoryMirror(TestStorage.Under(data.Path)).Fetch(
+            RemoteUrl.Parse(source.Path), Widgets, CancellationToken.None);
 
         using var repo = new Repository(path);
         using var sourceRepo = new Repository(source.Path);

@@ -12,5 +12,12 @@ internal sealed class RunDirectoryLayout(string runsRoot)
 
     public string DirectoryFor(RunId run) => Path.Combine(runsRoot, run.Value);
 
+    public string Ensure(RunId run)
+    {
+        var directory = DirectoryFor(run);
+        Directory.CreateDirectory(directory);
+        return directory;
+    }
+
     public string HandoffDirectory(RunId run) => Path.Combine(DirectoryFor(run), HandoffFolder);
 }

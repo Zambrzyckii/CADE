@@ -64,6 +64,8 @@ directory already exists, so two runs never share a workspace. The result is a `
 3. The base commit is read from `HEAD`, then the branch of the request is created and checked out. The base commit is
    the commit the run started from.
 
+When step 2 or 3 throws, `Clone` deletes the folder it just made and rethrows the exception.
+
 `CreateAsync` also creates the orchestrator's git directory, after the clone and still inside the same call, so the
 mirror lock of `MirrorLockedWorkspaceStore` covers it. `OwnedGitDirectory.Create` makes the bare repository
 `<DataRoot>/gitdirs/<runId>.git` (`StorageLayout.GitDirFor(location)`) with `Repository.Init(path, isBare: true)`. It adds
@@ -152,10 +154,11 @@ git in the extracted folder would run whatever the agent wrote into `.git/config
    gives the owner read, write and execute permission on every directory and read permission on every file. It
    skips symbolic links and never follows one.
 3. The tar is written to `<runId>.tar.partial` in the Pax format. The entries are relative to the workspace root, for
-   example `README.md` and `.git/HEAD`. A symbolic link becomes a link entry and is never followed. An entry that the
-   tar writer refuses before it writes any byte, such as a Unix socket the agent bound, is left out and the archive goes
-   on. The code checks that the position of the archive stream did not move. Every other error, including a write that
-   fails in the middle of an entry, ends the archive as a failure. The file is then
+   example `README.md` and `.git/HEAD`. A symbolic link becomes a link entry and is never followed. A FIFO or a device
+   becomes a header entry without data. The tar writer refuses a Unix socket the agent bound before it writes any byte,
+   and an entry refused before its first byte is left out while the archive goes on. The code checks that the position
+   of the archive stream did not move. Every other error, including a write that fails in the middle of an entry, ends
+   the archive as a failure. The file is then
    moved to `<runId>.tar`, so a crash leaves no half archive under the final name.
 4. The folder is deleted.
 
@@ -208,12 +211,14 @@ library.
 
 What remains is a rule. Nothing opens the agent's `.git`, and only `OwnedGitDirectory` constructs a `Repository` on an
 orchestrator git directory. `WorkspaceCloner` reads one too, for a checkout and a continued workspace, but only as the
-source of `Repository.Clone`, and it constructs a `Repository` only on the new clone. Five types construct a `Repository` in `Cade.Adapters.Local`.
+source of `Repository.Clone`. It constructs a `Repository` on the new clone, and for a
+[continued pull request](#continued-pull-requests) also on the mirror, to check the branch and the last pushed commit
+before the clone. Five types construct a `Repository` in `Cade.Adapters.Local`.
 
 | Type | Opens |
 |---|---|
 | `OwnedGitDirectory` | an orchestrator git directory |
-| `WorkspaceCloner` | the fresh clone, before the agent runs or a check starts, to remove `origin`, check the commit and create the branch |
+| `WorkspaceCloner` | the fresh clone, before the agent runs or a check starts, to remove `origin`, check the commit and create the branch, and the mirror of a continued pull request, to check the branch and the last pushed commit before the clone |
 | `RepositoryMirror` | the mirror |
 | `GitHarness` | the CADE repository |
 | `GitConfigCommitAuthor` | the CADE repository |
@@ -230,7 +235,7 @@ scan to find `OwnedGitDirectory`, so a scan that sees nothing cannot pass.
 
 `LibGit2WorkspaceGit.CommitChanges(workspace, message, author, when)` turns the files of the workspace into one commit in the
 orchestrator's git directory and returns its `CommitId`. It runs after the sandbox container is removed
-(`SandboxSession` removes it in a `finally` block). `CommitChangesStep` calls `CommitChanges`, `ScanCommitStep` calls
+(`SandboxSession` removes it before `RunAsync` ends). `CommitChangesStep` calls `CommitChanges`, `ScanCommitStep` calls
 `FindSecret` with the needles from `SecretScanPolicy.NeedlesFor`, and `PushBranchHandler` calls `PushBranchAsync` with
 the commit of the action payload. The first two run only after `AgentRunner.RunAsync` has returned, and the push runs
 later, when the dispatcher reaches the action.
@@ -436,7 +441,8 @@ contract. Earlier bodies started with the task text and a line `---`.
    close another issue when the pull request is merged.
 3. `## What changed`, then one line for each file of the change set inside `CommentText.Fenced`, written as
    `<A, M, D or R> <path> (+<added> -<removed>)`. A rename adds ` from <old path>` and a binary file shows `(binary)`
-   instead of the counts. A carriage return or a line feed in a path becomes a space, so a path is always one line. Without a change set the section says `Not recorded.`.
+   instead of the counts. Every control character in a path, a carriage return or a line feed included, becomes a space,
+   so a path is always one line. Without a change set the section says `Not recorded.`.
 4. `## Evidence`, then the table of [Run records](run-records.md#pull-request-body), whose first row is `Kind`.
 
 The closing keyword closes the issue when the pull request is merged into the default branch of the repository, and
@@ -445,23 +451,24 @@ only then. A pull request against another base branch leaves the issue open.
 Text that CADE did not write cannot reach GitHub raw. Paths come from the agent, so they sit in a fence that is longer
 than any run of backticks in the list, and a path cannot mention a user, link or load an image. The rung summaries of
 the ladder can hold such paths too, and a table cell cannot hold a fence. A `StageNote` is quoted by default. The body
-writes its result as a code span through `CommentText.InlineCode`, after each `|` became `¦` (U+00A6) and each line
-break became a space. The pipe is replaced and not escaped, because GitHub splits a row on every unescaped `|` and a
-backslash in the text could pair with an added backslash and leave the pipe live. Only a note built through
-`StageNote.Trusted` is written as plain text, with `|` escaped as `\|`. `LadderNotes.For` builds the review note and the
-fix round note that way, `GatedStage` builds the `Policy gate` note that way, and the rung notes are built with
-the constructor, so they are quoted. The factory, the flag and the setter of `Result` are `internal`, so code outside `Cade.Application` can neither
-call `Trusted` nor carry the flag to new text with a `with` expression.
+writes its result as a code span through `CommentText.InlineCode`, after each `|` became `¦` (U+00A6) and every control
+character, a line break included, became a space. The pipe is replaced and not escaped, because GitHub splits a row on
+every unescaped `|` and a backslash in the text could pair with an added backslash and leave the pipe live. Only a note
+built through `StageNote.Trusted` is written as plain text, with `|` escaped as `\|`. `LadderNotes.For` builds the
+review note and the fix round note that way, `GatedStage` builds the `Policy gate` note that way, and the rung notes are
+built with the constructor, so they are quoted. The factory, the flag and the setter of `Result` are `internal`, so code
+outside `Cade.Application` can neither call `Trusted` nor carry the flag to new text with a `with` expression.
 
 GitHub refuses a body over 65 536 characters, so the body is kept within `CommentText.MaxBytes` (60 000 bytes). The
 list of files has no cap of its own, because ignored paths such as lock files do not count toward the size limit, and a
 file task text has none either. The method bounds every part in this order.
 
-1. Every cell of the table is cut to 1 024 bytes, and a cut cell ends with ` [cut at 1024 bytes]`. The cut happens
-   after the `|` is escaped or replaced, and a quoted cell is cut so that its code span, with its backtick fences,
-   stays within the same size. The table has 11 rows for the fields and at most 8 for the notes, which are the five rungs,
-   the review, the fix rounds and the policy gate, and a row is at most about 2 100 bytes, so the table has a fixed
-   maximum of about 40 000 bytes.
+1. Every cell of the table is cut to 1 024 bytes, and a cut cell ends with ` [cut at <n> bytes]`, where `<n>` is the
+   budget it was cut to. The cut happens after the `|` is escaped or replaced, and a quoted cell is cut so that its code
+   span, with its backtick fences, stays within the same size. Such a cell is cut to 1 024 bytes less its fences and
+   their padding, and names that budget, such as `1022` for one backtick on each side. The table has 11 rows for the
+   fields and at most 8 for the notes, which are the five rungs, the review, the fix rounds and the policy gate, and a
+   row is at most about 2 100 bytes, so the table has a fixed maximum of about 40 000 bytes.
 2. The method measures the fixed parts, which are the headings, the table and the room that the list needs for a fence
    of three backticks around the line `and <n> more files`. What is left is the room of the task text.
 3. The task text is shown whole or not at all, and the method never cuts the text of the owner. A file task text, trimmed,
@@ -666,6 +673,7 @@ the "everything else" category of [Testing](testing.md).
 | `Workspace_has_no_alternates` | the clone has no `objects/info/alternates` |
 | `Cancelled_token_creates_no_workspace` | `CreateAsync` with a cancelled token throws `OperationCanceledException` and creates neither the workspace nor the mirror |
 | `Create_throws_when_the_run_directory_exists` | a second `CreateAsync` with the same run id throws `InvalidOperationException` |
+| `Clone_deletes_the_folder_on_a_failed_check` | a base branch equal to the agent branch makes `CreateAsync` throw `NameConflictException` and leaves no workspace folder |
 | `Workspace_shares_no_object_files_with_the_mirror` | `find -links +1` over the workspace's objects prints nothing |
 | `Workspace_has_no_origin_remote` | the workspace has no remote |
 | `Reads_identity_from_repository_config` | `GitConfigCommitAuthor.Read` returns the local `user.name` and `user.email` |
@@ -744,6 +752,7 @@ the "everything else" category of [Testing](testing.md).
 | `Sweep_archives_the_good_folder_and_names_the_one_that_cannot_be_archived` | one folder is archived, the other stays and `Failures` has one line that starts with its path |
 | `Sweep_goes_on_after_a_git_directory_that_cannot_be_deleted` | the git directory that cannot be deleted is named in `Failures` and the next one is still removed |
 | `Archive_leaves_out_a_unix_socket_and_still_removes_the_folder` | a bound Unix socket is not in the tar, the result is `Archived` and the folder is gone |
+| `Unstorable_entry_is_skipped` | with a Unix socket, a FIFO and a file in a nested folder, the tar holds exactly the entries on disk except the socket, and the FIFO is a FIFO entry |
 | `Archive_that_fails_in_the_middle_of_an_entry_reports_a_failure_and_keeps_the_folder` | a write error after some bytes of a large file gives a `Failure`, leaves the folder and leaves no `.tar` |
 | `Sweep_of_an_empty_data_root_reports_nothing` | the report is zero, zero and no failures |
 | `Git_directory_of_a_location_outside_the_workspaces_is_refused` | `UntrustedWorkspaceException` from `DeleteGitDirectory` and `GitDirFor` |

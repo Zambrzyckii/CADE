@@ -102,13 +102,15 @@ internal static class SampleRun
             ArchiveResult: null);
 
     public static TaskSpec Task() => TaskSpec.Parse(
-        TaskId.Parse("t1"), "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "sample");
+        TaskId.Parse("t1"),
+        "# Update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "sample");
 
     public static Workspace Workspace() => new(
         WorkspaceLocation.Parse("/tmp/cade-sample-workspace"), AgentBranch.Parse("agent/t1"), CommitId.Parse(BaseCommit));
 
     public static Run NewRun() => Run.Start(
-        RunKind.Implement, Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
+        RunKind.Implement, Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"),
+        new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
 
     public static RunRequest Request(RunKind kind = RunKind.Implement)
     {

@@ -30,9 +30,10 @@ that implement `IRunStep`. The folder `Runs/Kinds/` holds `RunKindDefinition` an
 `ImplementKind`, `FixKind` and `ReviewKind`. A definition says which requests it serves, the `RunKind` its run records,
 the name of its `AgentProfileOptions` and the `AgentProfile` that `ProfileFrom` builds from them, its `PromptKind` and
 prompt values, and its steps. `FixKind` serves both the `FixRequest` and the `ContinueRequest` and holds the step list
-of `ImplementKind`. The step order of a kind is written in one place, its definition. A new step is one class, one
-`AddSingleton` line in `AddCadeApplication`, and a constructor parameter and a list entry in the definition that runs it.
-`AddCadeApplication` registers each definition with one `AddRunKind<T>` line. The task pipeline is in
+of `ImplementKind`. The step order of a kind is written in one place, its definition. `AddCadeApplication` registers
+its services by feature through the private `AddRunFlow`, `AddVerification`, `AddOutboxHandlers` and `AddTaskStages`.
+A new step is one class, one `AddSingleton` line in `AddRunFlow`, and a constructor parameter and a list entry in the
+definition that runs it. `AddRunFlow` registers each definition with one `AddRunKind<T>` line. The task pipeline is in
 `Tasks/`. It holds `TaskPipeline`, `ITaskStage` with the running, verifying, reviewing and fixing stages and the pass-through stage of the gate in `Tasks/Stages/`, `Attempt`, `FixPolicy`, `FixBriefs`, `LadderNotes` and
 `DeliveryActions`, see [Task pipeline](task-pipeline.md). `AddCadeApplication` also registers `TimeProvider.System` when nothing else is registered,
 and `AddRequiredSecret` registers the secret keys that the secrets file must hold. `SecretStores` holds the service key
@@ -46,7 +47,7 @@ registered service in a decorator, and `AddMirrorLock` uses it to wrap `IWorkspa
 | `Cade.Adapters.Docker` | `DockerSandboxRuntime` behind `ISandboxRuntime`, with its container factory, output reader, proxy environment and `DockerSandboxOptions` |
 | `Cade.Adapters.Local` | `SecretsFileStore` behind `ISecretStore`, `FileRunOutputStore` behind `IRunOutputStore`, `FileRunRecordStore` behind `IRunRecordStore`, `FileHandoffStore` behind `IHandoffStore`, `GitWorkspaceStore` behind `IWorkspaceStore`, `LibGit2WorkspaceGit` behind `IWorkspaceGit`, `NpmPackageLockReader` behind `IPackageLockReader`, `GitHarness` behind `IHarness`, `HarnessAutonomyPolicy` behind `IAutonomyPolicy` and `GitConfigCommitAuthor` behind `ICommitAuthorSource`, and a second `SecretsFileStore` for the database password file, registered under the service key `SecretStores.Postgres` |
 | `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost`, its `GitHubOptions`, and the secret key of the GitHub token |
-| `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator`, `PostgresTaskQueue` behind `ITaskQueue` in the folder `Queue`, `PostgresDeliveryLedger` behind `IDeliveryLedger` in the folder `Delivery`, `PostgresIssueLedger` behind `IIssueLedger` in the folder `Intake`, the three sharing the SQL helpers of `TaskSql` in `Queue`, `PostgresOutboxStore` and `PostgresOutboxClaim` behind `IOutboxStore` and `IOutboxClaim`, `PostgresRepositoryLock` behind `IRepositoryLock`, `PostgresRunEvidenceStore` behind `IRunEvidenceStore`, `PostgresRunRecordStore`, which decorates `IRunRecordStore`, the data source factory, `PostgresOptions`, the secret key of the database password, the migrations, `OutboxPayloadCodec` and `RunEvidenceCodec`. The name tables it uses live beside their enums in `Cade.Domain` and `Cade.Application`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
+| `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator`, `PostgresTaskQueue` behind `ITaskQueue` in the folder `Queue`, `PostgresDeliveryLedger` behind `IDeliveryLedger` in the folder `Delivery`, `PostgresIssueLedger` behind `IIssueLedger` in the folder `Intake`, the three sharing the SQL helpers of `TaskSql` in `Queue`, `PostgresOutboxStore` and `PostgresOutboxClaim` behind `IOutboxStore` and `IOutboxClaim`, `PostgresRepositoryLock` behind `IRepositoryLock`, `PostgresRunEvidenceStore` behind `IRunEvidenceStore`, `PostgresRunRecordStore`, which decorates `IRunRecordStore`, the data source factory, `PostgresOptions`, the secret key of the database password, the migrations, `OutboxPayloadCodec` and `RunEvidenceCodec`, the two sharing the JSON options of `Json`. The name tables it uses live beside their enums in `Cade.Domain` and `Cade.Application`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
 
 `Cade.Worker` is the composition root. `Program.cs` creates the host and calls the module extensions. The order of
 those calls is meaningful, and `AddGitWorkspaces` and `AddPostgres` each throw `InvalidOperationException` when
@@ -63,7 +64,7 @@ its class is in `Cade.Worker.Hosting`.
 
 | Project | Class | Extension methods |
 |---|---|---|
-| `Cade.Application` | `ApplicationServiceCollectionExtensions` | `AddCadeApplication`, `AddCadeQueue`, `AddMirrorLock`, `AddRequiredSecret` |
+| `Cade.Application` | `ApplicationServiceCollectionExtensions` | `AddCadeApplication`, `AddCadeQueue`, `AddCadeIntake`, `AddMirrorLock`, `AddRequiredSecret` |
 | `Cade.Adapters.ClaudeCode` | `ClaudeCodeServiceCollectionExtensions` | `AddClaudeCodeAgent` |
 | `Cade.Adapters.Docker` | `DockerServiceCollectionExtensions` | `AddDockerSandbox` |
 | `Cade.Adapters.Local` | `LocalServiceCollectionExtensions` | `AddFileStorage`, `AddGitWorkspaces`, `AddGitHarness` |

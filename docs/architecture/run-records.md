@@ -277,7 +277,7 @@ of its own. It is derived from `agent_cli`, `agent_version` and `model` of each 
 | `SecretDetected` | The commit holds a secret value or an `sk-ant-` string, so nothing was pushed. `Error` names the label of the secret and never its value |
 | `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
 | `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. `RunReviewerStep` writes it |
-| `BranchMoved` | The branch of a continued pull request is gone or no longer holds the commit CADE pushed last, so no workspace was created and the agent did not run. `CreateWorkspaceStep` writes it, and `Error` is the refusal of the workspace |
+| `BranchMoved` | The workspace store refused the workspace of a continued pull request, so the run has no workspace and the agent did not run. The branch no longer exists on the remote, or it no longer holds the commit CADE pushed last because the mirror does not know that commit or the tip is neither that commit nor a descendant of it, or git could not find a branch, commit or object while the store created the workspace. `CreateWorkspaceStep` writes it, and `Error` is the refusal of the workspace |
 
 `RunOutcomes` in `src/Cade.Domain/Runs/RunOutcomes.cs` adds three extension members. `IsSuccess` is true for
 `Committed`, `NoChanges` and `Reviewed`, `ArchivesWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
@@ -344,8 +344,8 @@ implement run, and the notes of the attempt, which are the ladder notes of `Ladd
 The telemetry comes from the implement run even when fix runs followed, and the push carries the commit of the head run.
 
 Every cell of the table is cleaned. In a cell that CADE wrote, which is a field, a stage name or a note built through `StageNote.Trusted`, a `|` becomes `\|`. In every other note, which can hold text
-that CADE did not write, a `|` becomes `¦` and the result is a code span. In both, a carriage return or a line feed
-becomes a space, so a note cannot break the table.
+that CADE did not write, a `|` becomes `¦` and the result is a code span. In both, every control character, a carriage return or
+a line feed included, becomes a space, so a note cannot break the table.
 
 ### Secret scan
 
@@ -437,6 +437,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Huge_rung_summary_is_cut_and_the_body_stays_within_the_limit` | a rung summary of 100 000 bytes and one full of backticks and pipes are cut to 1 024 bytes with a visible marker, the rows keep the cell count and the body stays within 60 000 bytes |
 | `Path_with_a_line_break_stays_on_one_line_inside_the_list_fence` | a path and an old path with a line break and a fence line give one line each in the list |
 | `Every_table_cell_is_cut_to_a_bounded_size` | a model name of 100 000 bytes, a trusted note of 100 000 bytes and a stage name of 5 000 bytes give rows under 2 200 bytes that end with the cut marker |
+| `Quoted_cell_marker_names_the_budget_it_cut_to` | a note of 5 000 bytes whose code span does not fit 1 024 bytes is cut to 1 022 bytes and its marker says `[cut at 1022 bytes]` |
 | `Task_text_that_fits_is_kept_byte_for_byte` | a task text with a fence opened on a list line is in the body unchanged |
 | `Task_text_exactly_at_the_room_is_shown_and_one_byte_more_is_not` | a text that makes the body exactly 60 000 bytes is shown, and one byte more gives the line with its size and no part of the text |
 | `Step_note_cannot_be_trusted_from_outside_the_assembly` | `StageNote.Trusted` and the setter of `Result` are not public |

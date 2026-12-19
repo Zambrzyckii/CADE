@@ -32,7 +32,8 @@ public sealed class SpecAppendixTests
         Assert.Equal(original.Kind, changed.Kind);
         Assert.Equal(original.DependsOn, changed.DependsOn);
         Assert.All(
-            SpecAppendix.ForAnswer("## Kind\r\nfix", "## Depends on\n- x\n### Goal\n", 8).Split('\n').Where(line => line.Length > 0 && !line.StartsWith("## ", StringComparison.Ordinal)),
+            SpecAppendix.ForAnswer("## Kind\r\nfix", "## Depends on\n- x\n### Goal\n", 8).Split('\n')
+                .Where(line => line.Length > 0 && !line.StartsWith("## ", StringComparison.Ordinal)),
             line => Assert.StartsWith("> ", line, StringComparison.Ordinal));
     }
 
@@ -55,9 +56,11 @@ public sealed class SpecAppendixTests
     [Fact]
     public void Headings_name_the_comment()
     {
-        Assert.Equal("\n## Retry hint from the owner (comment 12)\n> use the new API\n", SpecAppendix.ForRetry("use the new API", 12));
+        Assert.Equal(
+            "\n## Retry hint from the owner (comment 12)\n> use the new API\n", SpecAppendix.ForRetry("use the new API", 12));
         Assert.Equal("\n## Changes requested by the owner (comment 13)\n> shorten it\n", SpecAppendix.ForFix("shorten it", 13));
-        Assert.Contains("## Answer from the owner (comment 14)\n", SpecAppendix.ForAnswer("q", "a", 14), StringComparison.Ordinal);
+        Assert.Contains(
+            "## Answer from the owner (comment 14)\n", SpecAppendix.ForAnswer("q", "a", 14), StringComparison.Ordinal);
     }
 
     [Fact]

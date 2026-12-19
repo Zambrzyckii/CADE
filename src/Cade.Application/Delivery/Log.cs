@@ -9,7 +9,9 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Information, Message = "Pull request {Number} of task {Task} is now {State}")]
     public static partial void PullRequestFinished(ILogger logger, int number, string task, PullRequestState state);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Task {Task} needs a human, because its dependency {Dependency} was closed without merge")]
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Task {Task} needs a human, because its dependency {Dependency} was closed without merge")]
     public static partial void DependentNeedsHuman(ILogger logger, string task, string dependency);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not record pull request {Number} of task {Task}: {Error}")]

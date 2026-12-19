@@ -87,7 +87,8 @@ public static class PendingScenarios
         if (name.Length is 0 or > MaxScenarioLength)
         {
             problem = Invalid(
-                source, number, string.Create(CultureInfo.InvariantCulture, $"the scenario name must have 1 to {MaxScenarioLength} characters"));
+                source, number,
+                string.Create(CultureInfo.InvariantCulture, $"the scenario name must have 1 to {MaxScenarioLength} characters"));
             return false;
         }
 

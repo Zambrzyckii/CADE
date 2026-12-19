@@ -255,7 +255,8 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
             {
                 services.RemoveAll<ILoggerProvider>();
                 services.AddSingleton<ILoggerProvider>(
-                    provider => stopper = new StopAfterSweepProvider(() => provider.GetRequiredService<IHostApplicationLifetime>()));
+                    provider => stopper = new StopAfterSweepProvider(
+                        () => provider.GetRequiredService<IHostApplicationLifetime>()));
             });
 
         Assert.Equal(0, result.ExitCode);
@@ -284,7 +285,9 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
     public async Task Cancelled_call_that_is_not_a_stop_fails_the_worker()
     {
         var result = await _fixture.RunAsync(
-            ["worker"], services => services.AddSingleton<ISandboxRuntime>(new FailingSweepRuntime(new TaskCanceledException("The Docker call timed out."))));
+            ["worker"],
+            services => services.AddSingleton<ISandboxRuntime>(
+                new FailingSweepRuntime(new TaskCanceledException("The Docker call timed out."))));
 
         Assert.Equal(3, result.ExitCode);
         Assert.Equal("The Docker call timed out." + Environment.NewLine, result.Error);
@@ -294,17 +297,20 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
     {
         public string Name => "failing";
 
-        public Task<SandboxImage> ResolveImageAsync(ImageReference image, CancellationToken ct) => throw new NotSupportedException();
+        public Task<SandboxImage> ResolveImageAsync(ImageReference image, CancellationToken ct) =>
+            throw new NotSupportedException();
 
         public Task StartAsync(SandboxSpec spec, CancellationToken ct) => throw new NotSupportedException();
 
-        public IAsyncEnumerable<OutputLine> ReadOutputAsync(SandboxName name, CancellationToken ct) => throw new NotSupportedException();
+        public IAsyncEnumerable<OutputLine> ReadOutputAsync(SandboxName name, CancellationToken ct) =>
+            throw new NotSupportedException();
 
         public Task<long> WaitAsync(SandboxName name, CancellationToken ct) => throw new NotSupportedException();
 
         public Task RemoveAsync(SandboxName name, CancellationToken ct) => throw new NotSupportedException();
 
-        public Task<int> RemoveAllAsync(CancellationToken ct) => throw (failure ?? new InvalidInputException("The sandboxes cannot be listed."));
+        public Task<int> RemoveAllAsync(CancellationToken ct) =>
+            throw (failure ?? new InvalidInputException("The sandboxes cannot be listed."));
 
         public Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct) => throw new NotSupportedException();
 
@@ -337,7 +343,8 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
             public bool IsEnabled(LogLevel logLevel) => true;
 
             public void Log<TState>(
-                LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+                LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter)
             {
                 if (!formatter(state, exception).StartsWith("Startup sweep removed", StringComparison.Ordinal))
                 {

@@ -1,78 +1,32 @@
+using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
-using Cade.Domain.Errors;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
-using Dapper;
 using Npgsql;
 
 namespace Cade.Adapters.Postgres.Outbox;
 
 internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
 {
+    private static readonly string[] InUseNames =
+        [TaskStateNames.Name(TaskState.Delivering), TaskStateNames.Name(TaskState.NeedsHuman)];
+
     public async Task<IOutboxClaim?> ClaimNextAsync(CancellationToken ct)
     {
         while (true)
         {
-            var connection = await db.OpenAsync(ct);
-            var transaction = await connection.BeginTransactionAsync(ct);
-            var handedOver = false;
-            try
+            var attempt = await TryClaimAsync(ct);
+            switch (attempt)
             {
-                var row = await connection.QuerySingleOrDefaultAsync<ActionRow>(new CommandDefinition(
-                    """
-                    select id, task_id, attempt, issue_id, seq, type, idempotency_key, payload::text as payload, attempts, max_attempts
-                    from outbox_actions a
-                    where a.status = 'pending' and a.available_at <= now()
-                      and not exists (select 1 from outbox_actions b
-                                      where (b.task_id = a.task_id or b.issue_id = a.issue_id) and b.seq < a.seq and b.status = 'pending')
-                    order by a.id
-                    limit 1
-                    for update skip locked
-                    """,
-                    transaction: transaction,
-                    cancellationToken: ct));
-                if (row is null)
-                {
+                case ClaimAttempt.Claimed claimed:
+                    return claimed.Claim;
+                case ClaimAttempt.NothingLeft:
                     return null;
-                }
-
-                var type = StoredType(row.IdempotencyKey, row.Type);
-                object payload;
-                try
-                {
-                    payload = OutboxPayloadCodec.Deserialize(row.IdempotencyKey, type, row.Payload);
-                }
-                catch (Exception error) when (error is not OperationCanceledException)
-                {
-                    await PostgresOutboxClaim.WriteFailureAsync(
-                        connection, transaction, row.Id, row.TaskId, row.Attempt, type,
-                        $"could not read the payload: {error.Message}", null, ct);
-                    await transaction.CommitAsync(ct);
+                case ClaimAttempt.TryAgain:
                     continue;
-                }
-
-                var action = new OutboxAction(
-                    Id: row.Id,
-                    TaskKey: row.TaskId is { } task ? new TaskKey(task) : null,
-                    Attempt: row.Attempt,
-                    Seq: row.Seq,
-                    Type: type,
-                    IdempotencyKey: row.IdempotencyKey,
-                    Payload: payload,
-                    Tries: row.Attempts,
-                    MaxTries: row.MaxAttempts,
-                    IssueKey: row.IssueId is { } issue ? new IssueKey(issue) : null);
-                handedOver = true;
-                return new PostgresOutboxClaim(connection, transaction, action);
-            }
-            finally
-            {
-                if (!handedOver)
-                {
-                    await transaction.DisposeAsync();
-                    await connection.DisposeAsync();
-                }
+                default:
+                    throw new InvalidOperationException($"Unknown claim attempt {attempt.GetType().Name}.");
             }
         }
     }
@@ -80,14 +34,16 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
     public async Task<IReadOnlyList<WorkspaceLocation>> WorkspacesInUseAsync(CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        var locations = await connection.QueryAsync<string>(new CommandDefinition(
+        var locations = await connection.QueryAsync<string>(
             """
             select distinct a.payload ->> 'workspace'
             from outbox_actions a join tasks t on t.id = a.task_id
-            where a.type = 'push_branch' and t.status in ('delivering', 'needs_human')
+            where a.type = @pushBranch and t.status = any(@inUse)
               and a.payload ->> 'workspace' is not null
             """,
-            cancellationToken: ct));
+            new { pushBranch = OutboxActionTypeNames.Name(OutboxActionType.PushBranch), inUse = InUseNames },
+            transaction: null,
+            ct);
         return [.. locations.Select(WorkspaceLocation.Parse)];
     }
 
@@ -99,16 +55,16 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        await connection.ExecuteAsync(new CommandDefinition(
+        await connection.ExecuteAsync(
             """select id from issues where id = @issueId for update""",
             new { issueId = issue },
             transaction,
-            cancellationToken: ct));
+            ct);
 
         var inserted = 0;
         for (var i = 0; i < actions.Count; i++)
         {
-            inserted += await connection.ExecuteAsync(new CommandDefinition(
+            inserted += await connection.ExecuteAsync(
                 """
                 insert into outbox_actions (issue_id, seq, type, idempotency_key, payload)
                 select @issueId, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb
@@ -123,7 +79,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
                     payload = OutboxPayloadCodec.Serialize(actions[i].Payload),
                 },
                 transaction,
-                cancellationToken: ct));
+                ct);
         }
 
         await transaction.CommitAsync(ct);
@@ -139,11 +95,11 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        var current = await connection.QuerySingleOrDefaultAsync<TaskRow>(new CommandDefinition(
+        var current = await connection.QuerySingleOrDefaultAsync<TaskRow>(
             """select attempt, status from tasks where id = @taskId for update""",
             new { taskId = task },
             transaction,
-            cancellationToken: ct));
+            ct);
         if (current is null)
         {
             throw new InvalidOperationException($"Task {task} does not exist, so no outbox action can be written for it.");
@@ -151,13 +107,13 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
 
         if (current.Attempt != attempt || current.Status != TaskStateNames.Name(expected))
         {
-            return new OutboxWriteResult.TaskMovedOn(StoredState(task, current.Status));
+            return new OutboxWriteResult.TaskMovedOn(TaskSql.StoredState(key: task.ToString(), status: current.Status));
         }
 
         var inserted = 0;
         for (var i = 0; i < actions.Count; i++)
         {
-            inserted += await connection.ExecuteAsync(new CommandDefinition(
+            inserted += await connection.ExecuteAsync(
                 """
                 insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload)
                 select @taskId, @attempt, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb
@@ -173,22 +129,104 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
                     payload = OutboxPayloadCodec.Serialize(actions[i].Payload),
                 },
                 transaction,
-                cancellationToken: ct));
+                ct);
         }
 
         await transaction.CommitAsync(ct);
         return new OutboxWriteResult.Written(inserted);
     }
 
+    private async Task<ClaimAttempt> TryClaimAsync(CancellationToken ct)
+    {
+        var connection = await db.OpenAsync(ct);
+        var transaction = await connection.BeginTransactionAsync(ct);
+        PostgresOutboxClaim? claim = null;
+        try
+        {
+            if (await LockNextRowAsync(connection, transaction, ct) is not { } row)
+            {
+                return new ClaimAttempt.NothingLeft();
+            }
+
+            if (await ReadPayloadOrFailAsync(connection, transaction, row, ct) is not { } action)
+            {
+                await transaction.CommitAsync(ct);
+                return new ClaimAttempt.TryAgain();
+            }
+
+            claim = new PostgresOutboxClaim(connection, transaction, action);
+            return new ClaimAttempt.Claimed(claim);
+        }
+        finally
+        {
+            // The claim owns the connection and the transaction from its construction, so the store disposes them only
+            // when no claim was built.
+            if (claim is null)
+            {
+                await transaction.DisposeAsync();
+                await connection.DisposeAsync();
+            }
+        }
+    }
+
+    private static async Task<ActionRow?> LockNextRowAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
+    {
+        return await connection.QuerySingleOrDefaultAsync<ActionRow>(
+            """
+            select id, task_id, attempt, issue_id, seq, type, idempotency_key, payload::text as payload, attempts, max_attempts
+            from outbox_actions a
+            where a.status = @pending and a.available_at <= now()
+              and not exists (select 1 from outbox_actions b
+                              where (b.task_id = a.task_id or b.issue_id = a.issue_id)
+                                and b.seq < a.seq and b.status = @pending)
+            order by a.id
+            limit 1
+            for update skip locked
+            """,
+            new { pending = OutboxStatusNames.Pending },
+            transaction,
+            ct);
+    }
+
+    // A payload that does not read is failed for good in the transaction that read it, else its row would roll back on
+    // every poll and block its task with no signal. The type is read outside the catch, because outbox_actions_type_check
+    // keeps every stored type known.
+    private static async Task<OutboxAction?> ReadPayloadOrFailAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, ActionRow row, CancellationToken ct)
+    {
+        var type = StoredType(row.IdempotencyKey, row.Type);
+        TaskKey? task = row.TaskId is { } id ? new TaskKey(id) : null;
+        object payload;
+        try
+        {
+            payload = OutboxPayloadCodec.Deserialize(row.IdempotencyKey, type, row.Payload);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            var failure = new OutboxFailure(
+                Id: row.Id, Task: task, Attempt: row.Attempt, Type: type, Error: $"could not read the payload: {error.Message}");
+            await PostgresOutboxClaim.FailForGoodAsync(connection, transaction, failure, ct);
+            return null;
+        }
+
+        return new OutboxAction(
+            Id: row.Id,
+            TaskKey: task,
+            Attempt: row.Attempt,
+            Seq: row.Seq,
+            Type: type,
+            IdempotencyKey: row.IdempotencyKey,
+            Payload: payload,
+            Tries: row.Attempts,
+            MaxTries: row.MaxAttempts,
+            IssueKey: row.IssueId is { } issue ? new IssueKey(issue) : null);
+    }
+
     private static OutboxActionType StoredType(string key, string type) =>
         OutboxActionTypeNames.TryParse(type, out var parsed)
             ? parsed
-            : throw new StoredDataException(table: "outbox_actions", key: key, reason: $"its type '{type}' is unknown");
-
-    private static TaskState StoredState(TaskKey task, string status) =>
-        TaskStateNames.TryParse(status, out var state)
-            ? state
-            : throw new StoredDataException(table: "tasks", key: task.ToString(), reason: $"its status '{status}' is unknown");
+            : throw TaskSql.Unknown(table: "outbox_actions", key: key, column: "type", value: type);
 
     private sealed class TaskRow
     {
@@ -218,5 +256,14 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         public int Attempts { get; set; }
 
         public int MaxAttempts { get; set; }
+    }
+
+    private abstract record ClaimAttempt
+    {
+        public sealed record Claimed(PostgresOutboxClaim Claim) : ClaimAttempt;
+
+        public sealed record NothingLeft : ClaimAttempt;
+
+        public sealed record TryAgain : ClaimAttempt;
     }
 }

@@ -82,7 +82,9 @@ public sealed class CadeCheckTests : IAsyncLifetime
 
         Assert.Equal(1, result.Exit.ExitCode);
         Assert.Matches(@"^FAIL many \(exit 1, \d+ s\)$", result.StdOut[0]);
-        Assert.Equal(Enumerable.Range(11, 30).Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)), result.StdOut[1..^1]);
+        Assert.Equal(
+            Enumerable.Range(11, 30).Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            result.StdOut[1..^1]);
         Assert.Equal("full output: /tmp/cade-check/many.log", result.StdOut[^1]);
     }
 

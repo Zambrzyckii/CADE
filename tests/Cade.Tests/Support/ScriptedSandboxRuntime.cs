@@ -153,7 +153,10 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
                 break;
             case "lock-and-big-migration":
                 WritePackageLock(spec, PackageLockAtHead);
-                WriteFile(spec, "src/Data/Migrations/Big.cs", string.Concat(Enumerable.Repeat("// a long line of a generated looking migration body\n", 2000)));
+                WriteFile(
+                    spec,
+                    "src/Data/Migrations/Big.cs",
+                    string.Concat(Enumerable.Repeat("// a long line of a generated looking migration body\n", 2000)));
                 WriteHandoff(spec, HandoffText);
                 break;
             case "lock-broken":
@@ -322,10 +325,13 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         scenario switch
         {
             "fail" or "failed-question" => 1L,
-            "success" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => 0L,
-            "workflow" or "workflow-with-token" or "workflow-with-marker" or "renamed-into-workflows" or "fix-adds-workflow" => 0L,
+            "success" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test"
+                or "binary-pending" => 0L,
+            "workflow" or "workflow-with-token" or "workflow-with-marker" or "renamed-into-workflows"
+                or "fix-adds-workflow" => 0L,
             "lock-change" or "lock-broken" or "lock-and-big-migration" => 0L,
-            "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker" or "question-token" => 0L,
+            "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker"
+                or "question-token" => 0L,
             "review-approve" or "review-changes" or "review-none" or "review-leak" => 0L,
             _ => 2L,
         };
@@ -333,10 +339,13 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
     private IEnumerable<OutputLine> Output(string scenario) =>
         scenario switch
         {
-            "success" or "nochange" or "leak" or "fix-success" or "two-files" or "delete-test" or "binary-pending" => Lines("success.jsonl"),
-            "workflow" or "workflow-with-token" or "workflow-with-marker" or "renamed-into-workflows" or "fix-adds-workflow" => Lines("success.jsonl"),
+            "success" or "nochange" or "leak" or "fix-success" or "two-files" or "delete-test" or "binary-pending"
+                => Lines("success.jsonl"),
+            "workflow" or "workflow-with-token" or "workflow-with-marker" or "renamed-into-workflows" or "fix-adds-workflow"
+                => Lines("success.jsonl"),
             "lock-change" or "lock-broken" or "lock-and-big-migration" => Lines("success.jsonl"),
-            "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker" or "question-token" => Lines("success.jsonl"),
+            "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker" or "question-token"
+                => Lines("success.jsonl"),
             "failed-question" => Lines("failure.jsonl"),
             "hang" => Lines("success.jsonl").Take(1),
             "fail" => Lines("failure.jsonl"),

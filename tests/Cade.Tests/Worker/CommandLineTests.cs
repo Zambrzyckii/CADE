@@ -47,7 +47,8 @@ public sealed class CommandLineTests : IDisposable
     [Fact]
     public async Task Missing_option_exits_2()
     {
-        var result = await _fixture.RunAsync(["enqueue", "--repo", CommandLineFixture.RepositoryName, "--task", _fixture.TaskPath]);
+        var result = await _fixture.RunAsync(
+            ["enqueue", "--repo", CommandLineFixture.RepositoryName, "--task", _fixture.TaskPath]);
 
         Assert.Equal(2, result.ExitCode);
         Assert.Equal(CommandArguments.Usage + Environment.NewLine, result.Error);
@@ -116,7 +117,8 @@ public sealed class CommandLineTests : IDisposable
         _fixture.Set("Cade:MaxBudgetUsd", 0.01);
         var sandbox = new ScriptedSandboxRuntime("success");
 
-        var result = await _fixture.RunAsync(_fixture.ValidArguments, services => services.AddSingleton<ISandboxRuntime>(sandbox));
+        var result = await _fixture.RunAsync(
+            _fixture.ValidArguments, services => services.AddSingleton<ISandboxRuntime>(sandbox));
 
         Assert.Equal(3, result.ExitCode);
         Assert.Equal(
@@ -211,7 +213,8 @@ public sealed class CommandLineTests : IDisposable
         var line = Assert.Single(result.Error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
         Assert.Contains(path, line);
         Assert.Contains("does not exist", line);
-        Assert.DoesNotContain(result.Error.Split(Environment.NewLine), text => text.StartsWith("   at ", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            result.Error.Split(Environment.NewLine), text => text.StartsWith("   at ", StringComparison.Ordinal));
         Assert.Equal("", result.Out);
     }
 
@@ -233,10 +236,12 @@ public sealed class CommandLineTests : IDisposable
     [Fact]
     public async Task Invalid_task_title_exits_3_and_starts_nothing()
     {
-        _fixture.WriteTask("# update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n");
+        _fixture.WriteTask(
+            "# update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n");
         var sandbox = new ScriptedSandboxRuntime("success");
 
-        var result = await _fixture.RunAsync(_fixture.ValidArguments, services => services.AddSingleton<ISandboxRuntime>(sandbox));
+        var result = await _fixture.RunAsync(
+            _fixture.ValidArguments, services => services.AddSingleton<ISandboxRuntime>(sandbox));
 
         Assert.Equal(3, result.ExitCode);
         Assert.Contains($"Task file '{_fixture.TaskPath}' is invalid", result.Error);
@@ -273,7 +278,10 @@ public sealed class CommandLineTests : IDisposable
     public async Task Console_logging_includes_scopes()
     {
         _fixture.WriteAppsettings(File.ReadAllText(Path.Combine(RepositoryRoot.Path, "src", "Cade.Worker", "appsettings.json")));
-        var spec = TaskSpec.Parse(TaskId.Parse("scope-task"), "# Add a scope\n\n## Goal\nShow it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n", "scope-task");
+        var spec = TaskSpec.Parse(
+            TaskId.Parse("scope-task"),
+            "# Add a scope\n\n## Goal\nShow it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n",
+            "scope-task");
         var queue = new SingleClaimQueue(new Claim(
             new QueuedTask(new TaskKey(7), spec, RepositoryId.Parse("test/sample"), BranchName.Parse("main")),
             new Lease(new TaskKey(7), 2, "scope-test")));
@@ -332,7 +340,8 @@ public sealed class CommandLineTests : IDisposable
         Assert.Equal("30", configuration["Cade:Agent:MaxTurns"]);
         var file = Assert.Single(configuration.Providers.OfType<JsonConfigurationProvider>());
         Assert.Equal("appsettings.json", file.Source.Path);
-        Assert.Equal(_fixture.ContentRoot, Path.TrimEndingDirectorySeparator(((PhysicalFileProvider)file.Source.FileProvider!).Root));
+        Assert.Equal(
+            _fixture.ContentRoot, Path.TrimEndingDirectorySeparator(((PhysicalFileProvider)file.Source.FileProvider!).Root));
         Assert.Single(configuration.Providers.OfType<EnvironmentVariablesConfigurationProvider>());
         Assert.Equal(
             [typeof(JsonConfigurationProvider), typeof(EnvironmentVariablesConfigurationProvider)],

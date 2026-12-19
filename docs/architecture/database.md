@@ -122,8 +122,8 @@ with a lease by its end time, and `tasks_open_pull_requests` covers rows with an
 `DeliverAsync` runs too),
 `RequeueAsync`, `ReapAsync` and `RetryAsync`. In `PostgresDeliveryLedger` it is `ParkBlockedTasksAsync`, and in
 `PostgresIssueLedger` they are `CloseAsync` and `ApplyCommandAsync`. In `PostgresOutboxClaim` they are `CompleteAsync`, which
-delivers the task, and `WriteFailureAsync`, which sends it to `needs_human`. `FailAsync` and the store that cannot read
-a payload both reach `WriteFailureAsync`, so one assignment covers both paths. `RenewAsync` and the update of the
+delivers the task, and `FailForGoodAsync`, which sends it to `needs_human`. `FailAsync` without a retry delay and the store
+that cannot read a payload both reach `FailForGoodAsync`, so one assignment covers both paths. `RenewAsync` and the update of the
 finished task in `RecordPullRequestStateAsync` change no status and keep the value.
 
 There is no trigger. A trigger would set the column whatever statement ran, but the rule of this adapter is that the SQL
@@ -205,9 +205,10 @@ and `ReviewingStage` calls `SaveVerdictAsync` on the review run, each only after
 | `SaveVerdictAsync` | `verdict`, the review verdict, `commit`, the commit that was reviewed, and `recordedAt` |
 
 `RunEvidenceCodec` in `src/Cade.Adapters.Postgres/Runs/` writes the two documents with `System.Text.Json` and camelCase
-property names. An enumeration is written in lowercase snake_case, and a missing value is written as `null`. Every
-string is written with each NUL character replaced by U+FFFD, because `jsonb` rejects the escape `\u0000` with SQL state
-`22P05`. Check output and the text of a reviewer can hold such a character, and it would otherwise fail the whole save.
+property names. An enumeration is written in lowercase snake_case, and a missing value is written as `null`. Its options
+copy the shared `Json.Database`, see [Names and payloads](#names-and-payloads), so every string is written with each NUL
+character replaced by U+FFFD, because `jsonb` rejects the escape `\u0000` with SQL state `22P05`. Check output and the
+text of a reviewer can hold such a character, and it would otherwise fail the whole save.
 
 | Document | Properties |
 |---|---|
@@ -241,7 +242,7 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels` or `post_comment`. The pipeline writes all five. The issue poller and the merge observer write the label and comment types |
 | `idempotency_key` | Unique, so an action cannot be written twice |
 | `payload` | The arguments of the action as JSON |
-| `status` | `pending`, `done`, `failed` or `skipped` |
+| `status` | `pending`, `done`, `failed` or `skipped`, the values of the check `outbox_actions_status_check`. The adapter names them in `OutboxStatusNames` |
 | `attempts`, `max_attempts` | How many times the action ran and how many times it may run, 5 for a new action |
 | `available_at` | The earliest time the action may run again |
 | `last_error` | The message of the last failure, or null |
@@ -261,10 +262,10 @@ The owner's decisions, kept so that CADE's proposal can be compared with what th
 | Column | Meaning |
 |---|---|
 | `id`, `task_id` | The key and the task |
-| `action` | `merge`, the only value the check `decisions_action_check` allows |
+| `action` | `merge`, the only value the check `decisions_action_check` allows. The adapter names it `DecisionNames.MergeAction` |
 | `category` | The class of change the decision is about |
 | `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal, `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery leaves it while the pull request is open and rewrites it when no pull request is open. `proposal` and `proposed_at` are set together |
-| `decision`, `decided_at` | The owner's result, `merged_as_is`, `merged_after_changes` or `closed`, and when. The check `decisions_decision_check` lists the three values. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed. A merge is `merged_as_is` when the merged head equals `reviewed_sha` and `merged_after_changes` when it differs or `reviewed_sha` is null, see [Task queue](task-queue.md#dependencies-and-merges) |
+| `decision`, `decided_at` | The owner's result, `merged_as_is`, `merged_after_changes` or `closed`, and when. The check `decisions_decision_check` lists the three values, and the adapter names them in `DecisionNames`. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed. A merge is `merged_as_is` when the merged head equals `reviewed_sha` and `merged_after_changes` when it differs or `reviewed_sha` is null, see [Task queue](task-queue.md#dependencies-and-merges) |
 | `created_at` | Row time, set by the database |
 | `reviewed_sha` | The commit the review run of the proposal reviewed, or null. `0005_names_and_outcomes.sql` fills it for each open decision from `result->>'commit'` of its proposal run and leaves it null for a decided row. `DeliverAsync` writes it with the proposal from `result->>'commit'` of the review run, and the merge observer compares it with the merged head |
 
@@ -345,6 +346,16 @@ writes the `payload` column and reads it back through the `Parse` of each value 
 and the codec through the insert of outbox actions they share in `TaskSql`. `RunEvidenceCodec` writes the two result
 documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 
+Both codecs copy their `System.Text.Json` options from `Json.Database` in `src/Cade.Adapters.Postgres/Json.cs`. It holds
+the web defaults, which write camelCase property names and read them in any case, and a converter that writes each NUL
+character of a string as U+FFFD, because `jsonb` rejects the escape `\u0000`. Each codec adds its own flags.
+`OutboxPayloadCodec` refuses a `null` in a member that is not nullable and a missing member without a default.
+`RunEvidenceCodec` adds the snake_case converter for its enumerations and enforces neither rule, so a stored row that
+omits a member or holds `null` in a string still reads. Both read through `Json.Read`, which turns a `JsonException`
+into `StoredDataException` with the reason `its <what> is invalid: <message>`, where `<what>` is `payload`,
+`verification` or `verdict`. A document that is the JSON `null` throws `its payload is a null document` for a payload
+and `its <what> is empty` for a result document.
+
 ## Failure modes
 
 | Situation | What happens |
@@ -362,8 +373,8 @@ documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 |---|---|
 | `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store, the decoration of `IRunRecordStore` and the error without `AddFileStorage`. It needs no database |
 | `EnumNamesTests` | the round trip of every name table, the snake_case spelling of the task state, task source, owner command, pull request state, merge recommendation, run kind and run outcome names, and the error and the `false` of `TryParse` for an unknown name. It lives in `tests/Cade.Tests/Domain` and needs no database |
-| `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly` and the refusal of a label CADE does not write. It needs no database |
-| `RunEvidenceCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
+| `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly`, the refusal of a label CADE does not write and a NUL character in a payload written as U+FFFD. It needs no database |
+| `RunEvidenceCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents as written and as read back, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
 | `PostgresConnectionsTests` | a transient `NpgsqlException` and a `PostgresException` for too many connections become a `TransientException` with the message and the Npgsql exception inside, and a wrong password passes unchanged. It fakes each exception and needs no database |
 | `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |
 | `StateSinceTests` | each of the eight statements sets `state_since`, with the requeue driven once with a spent and once with an unspent attempt, and the renewal of a lease keeps it |

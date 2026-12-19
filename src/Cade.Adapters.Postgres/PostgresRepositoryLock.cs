@@ -1,6 +1,5 @@
 using Cade.Application.Ports;
 using Cade.Domain.Repositories;
-using Dapper;
 using Npgsql;
 
 namespace Cade.Adapters.Postgres;
@@ -13,8 +12,11 @@ internal sealed class PostgresRepositoryLock(NpgsqlDataSource db) : IRepositoryL
         try
         {
             var key = repository.ToString();
-            await connection.ExecuteAsync(new CommandDefinition(
-                """select pg_advisory_lock(hashtextextended('mirror:' || @repo, 0))""", new { repo = key }, cancellationToken: ct));
+            await connection.ExecuteAsync(
+                """select pg_advisory_lock(hashtextextended('mirror:' || @repo, 0))""",
+                new { repo = key },
+                transaction: null,
+                ct);
             return new Handle(connection, key);
         }
         catch
@@ -39,7 +41,10 @@ internal sealed class PostgresRepositoryLock(NpgsqlDataSource db) : IRepositoryL
             try
             {
                 await connection.ExecuteAsync(
-                    """select pg_advisory_unlock(hashtextextended('mirror:' || @repo, 0))""", new { repo });
+                    """select pg_advisory_unlock(hashtextextended('mirror:' || @repo, 0))""",
+                    new { repo },
+                    transaction: null,
+                    CancellationToken.None);
             }
             finally
             {

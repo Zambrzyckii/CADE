@@ -308,7 +308,8 @@ public sealed class RunScenarioTests
         var earlier = first.Report.Commit!;
 
         var fix = await scenario.RunAsync(
-            scenario.FixRequest(first, "the build failed", ScriptedSandboxRuntime.HandoffText), TestContext.Current.CancellationToken);
+            scenario.FixRequest(first, "the build failed", ScriptedSandboxRuntime.HandoffText),
+            TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.Committed, fix.Outcome);
         Assert.Equal(RunKind.Fix, fix.Record.Kind);
@@ -352,7 +353,8 @@ public sealed class RunScenarioTests
 
         await scenario.RunAsync(scenario.FixRequest(first, "the build failed", handoff), TestContext.Current.CancellationToken);
         await scenario.RunAsync(
-            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", handoff), TestContext.Current.CancellationToken);
+            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", handoff),
+            TestContext.Current.CancellationToken);
 
         foreach (var spec in scenario.Sandbox.StartedSpecs.Skip(1))
         {
@@ -371,7 +373,8 @@ public sealed class RunScenarioTests
         scenario.Sandbox!.Then("review-approve");
 
         var review = await scenario.RunAsync(
-            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", null), TestContext.Current.CancellationToken);
+            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", null),
+            TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.Reviewed, review.Outcome);
         Assert.Equal(RunKind.Review, review.Record.Kind);
@@ -399,7 +402,8 @@ public sealed class RunScenarioTests
         scenario.Sandbox!.Then("review-none");
 
         var review = await scenario.RunAsync(
-            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", null), TestContext.Current.CancellationToken);
+            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", null),
+            TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.AgentFailed, review.Outcome);
         Assert.Contains("the reviewer returned no verdict", scenario.SavedRecord!.Result.Errors);
@@ -413,7 +417,8 @@ public sealed class RunScenarioTests
         scenario.Sandbox!.Then("review-changes");
 
         var review = await scenario.RunAsync(
-            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", null), TestContext.Current.CancellationToken);
+            scenario.ReviewRequest(CommitId.Parse(SampleRun.BaseCommit), "the diff", null),
+            TestContext.Current.CancellationToken);
 
         Assert.Equal(RunOutcome.Reviewed, review.Outcome);
         Assert.Equal(ReviewApproval.RequestChanges, review.Report.Record.Telemetry?.Verdict?.Approval);

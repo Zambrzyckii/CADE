@@ -58,7 +58,12 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
             ct.ThrowIfCancellationRequested();
             layout.EnsureDataRoot();
             return WorkspaceCloner.CloneCommit(
-                layout.GitDirFor(source.Location), layout.WorkspaceFor(run), source.Branch, source.Branch, commit, ct);
+                gitDirectoryPath: layout.GitDirFor(source.Location),
+                workspacePath: layout.WorkspaceFor(run),
+                from: source.Branch,
+                branch: source.Branch,
+                commit: commit,
+                ct: ct);
         }, ct));
 
     public ArchiveResult Archive(Workspace workspace) => WorkspaceArchiver.Archive(layout, workspace.Location);

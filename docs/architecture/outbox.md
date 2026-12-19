@@ -64,7 +64,9 @@ on disk do.
 
 `OutboxPayloadCodec` in `src/Cade.Adapters.Postgres/Outbox/` turns a payload into the JSON of the `payload` column and back.
 It writes each payload through a private record of strings and numbers in camelCase, so the JSON holds the text of the
-value objects. It reads the JSON back through `Parse` of each value object, so a payload edited by hand in the database
+value objects. Its options copy the shared `Json.Database`, see [Database](database.md#names-and-payloads), so a NUL
+character in a string, such as a comment body, is written as U+FFFD instead of the escape `\u0000` that `jsonb` refuses.
+It reads the JSON back through `Parse` of each value object, so a payload edited by hand in the database
 cannot bypass their rules. `Deserialize` takes the idempotency key of the row and throws `StoredDataException` with the
 table `outbox_actions`, that key and the reason for a branch that does not start with `agent/`, a `null` document, a
 document with a missing field or any other value it cannot read. `Serialize` throws `InvalidOperationException` that
@@ -166,14 +168,16 @@ in `src/Cade.Adapters.Postgres/Outbox/` implement them.
 ```sql
 select id, task_id, attempt, issue_id, seq, type, idempotency_key, payload::text as payload, attempts, max_attempts
 from outbox_actions a
-where a.status = 'pending' and a.available_at <= now()
+where a.status = @pending and a.available_at <= now()
   and not exists (select 1 from outbox_actions b
-                  where (b.task_id = a.task_id or b.issue_id = a.issue_id) and b.seq < a.seq and b.status = 'pending')
+                  where (b.task_id = a.task_id or b.issue_id = a.issue_id)
+                    and b.seq < a.seq and b.status = @pending)
 order by a.id
 limit 1
 for update skip locked;
 ```
 
+`@pending` is `OutboxStatusNames.Pending`.
 `for update skip locked` gives each action to one dispatcher. A second dispatcher skips the locked row and, because that
 row is still pending, also finds no later action of the same task or issue, since the `not exists` clause holds it back. The
 action needs no lease column. Postgres releases the lock when the connection closes, so an action whose worker died is
@@ -239,7 +243,10 @@ like the refusal of `PullRequestPublisher.UpdateAsync`.
 The label handlers check no label themselves. A payload holds only `WritableLabel` values, so a label outside
 `AgentLabels.Writable` never reaches them, whether the payload came through the codec or not.
 
-`PostCommentHandler` calls `CommentChecks.Check` (`src/Cade.Application/Outbox/CommentChecks.cs`) for the first three checks, in this order. `RunningStage` calls the same method on the question comment before a task waits for an answer, see [Task pipeline](task-pipeline.md#questions).
+`PostCommentHandler` calls `CommentChecks.Check` (`src/Cade.Application/Outbox/CommentChecks.cs`) for the first three
+checks, in this order. When the secrets load, `RunningStage` and `GatedStage` prepare the comments they write with a
+transition through `CommentDraft.Prepare`, which redacts the comment and calls the same method, so the handler refuses
+such a comment only when the secrets changed in between, see [Task pipeline](task-pipeline.md#questions).
 
 1. A needle of `SecretScanPolicy.NeedlesFor(secrets)` found in the body throws `OutboxRefusedException` `Comment refused, it contains <label>.`
    The label is the secret key name or `Anthropic key prefix`, never a value.
@@ -315,7 +322,7 @@ changed. A `failed` action of an issue ends nothing else.
 | Class | What it covers |
 |---|---|
 | `OutboxKeysTests` | the key with and without a purpose, the refusal of a purpose that breaks the grammar by `OutboxPurpose.For`, the key of an issue, the unchanged key of every purpose builder and fixed purpose, and the marker text |
-| `OutboxPayloadCodecTests` | the round trip of a push, a pull request, a comment and a remove labels payload, a fast forward push, a push without the flag read as `Force`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly` read as `OpenPullRequestPayload`, a tampered branch, a missing field, a `null` document, an unknown payload type and the refusal of the label `agent` |
+| `OutboxPayloadCodecTests` | the round trip of a push, a pull request, a comment and a remove labels payload, a fast forward push, a push without the flag read as `Force`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly` read as `OpenPullRequestPayload`, a tampered branch, a missing field, a `null` document, an unknown payload type, the refusal of the label `agent` and a NUL character in a comment body written as U+FFFD |
 | `OutboxIssueActionsTests` | against `cade-postgres`. Issue actions are written once per key and run in `seq` order, task actions outside a lease need the expected state and follow the highest `seq`, concurrent writers never share a `seq`, an issue action completes without touching a task, and a failed issue action skips nothing else |
 | `PostgresOutboxStoreTests` | against `cade-postgres` with the Postgres trait. A task write for a task that moved on returns `TaskMovedOn` with the current state and writes nothing |
 | `EnumNamesTests` | the round trip and the spelling of the outbox type names |

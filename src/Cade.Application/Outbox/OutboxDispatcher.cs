@@ -1,4 +1,5 @@
 using Cade.Application.Ports;
+using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Secrets;
 using Cade.Domain.Workspaces;
@@ -57,7 +58,7 @@ public sealed class OutboxDispatcher(
                     await claim.FailAsync(error, OutboxRetryPolicy.RetryAfter(action.Tries, action.MaxTries), ct);
                     break;
                 default:
-                    Log.OutboxActionRefused(logger, action.IdempotencyKey, error);
+                    Log.OutboxActionRefused(logger: logger, key: action.IdempotencyKey, error: error);
                     await claim.FailAsync(error, null, ct);
                     break;
             }
@@ -77,13 +78,9 @@ public sealed class OutboxDispatcher(
 
     private void Release(Workspace workspace)
     {
-        try
+        if (WorkspaceCleanup.TryDeleteGitDirectory(workspaces, workspace) is { } failure)
         {
-            workspaces.DeleteGitDirectory(workspace);
-        }
-        catch (Exception exception)
-        {
-            Tasks.Log.GitDirectoryReleaseFailed(logger, workspace.Location.Value, exception.Message);
+            Tasks.Log.GitDirectoryReleaseFailed(logger: logger, location: workspace.Location.Value, error: failure);
         }
     }
 }

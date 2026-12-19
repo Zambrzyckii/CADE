@@ -114,9 +114,10 @@ inside the fence, where GitHub renders no mention, link, image or issue referenc
 may stand outside it. The verification text in the integrity entries was redacted when the report was made, see
 [Verification ladder](verification-ladder.md#how-the-stages-drive-the-ladder), and the comment does not redact it again.
 
-The comment is at most `CommentText.MaxBytes`. The fired rules are cut by lines to the room that is left. When a long run
-of backticks makes the fence longer and the comment still does not fit, the room is halved again until it does. The first
-and the last line are never cut.
+The comment is at most `CommentText.MaxBytes`, through `CommentBudget.Fit`, see [Intake](intake.md#comment-budget). The
+fired rules are cut by lines to the room that is left. When a long run of backticks makes the fence longer and the comment
+still does not fit, the room is halved again until it does, and below 64 bytes the fence is left empty. The first and the
+last line are never cut.
 
 ### Workflow changes
 
@@ -142,8 +143,9 @@ because the patch holds the paths. The patch is cut to the room that is left, wi
 
 The patch is text that the agent wrote and it reaches an issue comment, so `GatedStage` redacts the patch of each held
 change with the secrets of `ISecretStore` and the token patterns before it builds the comment. `WorkflowHoldComment.For`
-itself does not redact. The stage loads the secrets once with `ISecretStore.TryRead`, redacts the patches with them and checks the comment with
-`CommentChecks.Check`, as `PostCommentHandler` will. A refusal gives `WorkflowHoldComment.Withheld(<reason of the refusal>)`
+itself does not redact. The stage loads the secrets once with `ISecretStore.TryRead`, redacts the patches with them and
+checks the comment through `CommentDraft.Prepare` with `CommentChecks.Check`, as `PostCommentHandler` will. A refusal
+gives `WorkflowHoldComment.Withheld(<reason of the refusal>)`
 instead, and secrets that cannot be loaded give `WorkflowHoldComment.Withheld("the secrets could not be loaded")`. A withheld
 comment holds no patch, and no label of a secret check contains a needle of `SecretScanPolicy`, so the handler accepts it.
 
@@ -225,7 +227,7 @@ and the labels are constants in code, so no file can turn them off.
 | Class | What it covers |
 |---|---|
 | `PolicyGateTests` | the default category, every condition of a routine category, `maxLines` with ignored and binary files, a never-alone rule that wins over a routine one and that still sees an ignored path, the order of the categories, a held workflow file in any letter case and renamed into or out of the folder, a symlink at `.github/workflows` or at `.github`, the folder path in any letter case and a rename out of `.github`, other `.github` files that fire without a hold, a deleted file, fired integrity entries, a spec task and the cut path list |
-| `GateCommentTests` | the paths only inside the fence, a fence longer than a backtick run, the routine comment, the named proposal, the byte limit, the patch only inside the fence of the hold comment and its cut |
+| `GateCommentTests` | the paths only inside the fence, a fence longer than a backtick run, the routine comment, the named proposal, the byte limit, the patch only inside the fence of the hold comment and its cut, and for both comments a part that makes the comment exactly `CommentText.MaxBytes` kept whole while one byte more is cut to fit |
 | `HarnessAutonomyPolicyTests` | `Ask` for each never-alone category, `docs` and `code` |
 | `DeliveryDecisionTests` | the decision with the delivery or not at all, the proposal time, no second decision while the pull request is open, the rewrite of a stale proposal, a delivery without a proposal, the rollback without a verdict and the merge decision by the reviewed commit |
 | `TaskPipelineTests` | the labels, the comment and the decision of a routine delivery and of a fired rule, a held workflow change of an issue task and of a file task, a renamed workflow, a workflow added by a fix round, the redacted patch, a hold comment that is refused or that needs unreadable secrets, the review run of the proposal and an invalid policy |

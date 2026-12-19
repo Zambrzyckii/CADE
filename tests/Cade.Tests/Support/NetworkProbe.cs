@@ -59,7 +59,8 @@ public sealed class NetworkProbe : IAsyncDisposable
     public async Task<string> AddressOnAsync(RunNetworkName network, CancellationToken ct)
     {
         var inspected = await _docker.Containers.InspectContainerAsync(Name, ct);
-        var networks = inspected.NetworkSettings?.Networks ?? throw new InvalidOperationException($"Probe {Name} has no networks.");
+        var networks = inspected.NetworkSettings?.Networks
+            ?? throw new InvalidOperationException($"Probe {Name} has no networks.");
         return networks[network.Value].IPAddress;
     }
 
@@ -67,7 +68,8 @@ public sealed class NetworkProbe : IAsyncDisposable
     {
         try
         {
-            await _docker.Containers.RemoveContainerAsync(Name, new ContainerRemoveParameters { Force = true }, CancellationToken.None);
+            await _docker.Containers.RemoveContainerAsync(
+                Name, new ContainerRemoveParameters { Force = true }, CancellationToken.None);
         }
         catch (DockerContainerNotFoundException)
         {

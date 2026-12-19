@@ -20,9 +20,11 @@ public sealed class SizeLimitRungTests
 
     private RungResult Evaluate(IEnumerable<FileChange> changes) => _rung.Evaluate(Evidence(Project, changes));
 
-    private static FileChange Files(string path, int added, int removed = 0, ChangeKind kind = ChangeKind.Modified, string? oldPath = null) =>
+    private static FileChange Files(
+        string path, int added, int removed = 0, ChangeKind kind = ChangeKind.Modified, string? oldPath = null) =>
         Change(
-            path, kind, added: [.. Enumerable.Repeat("+", added)], removed: [.. Enumerable.Repeat("-", removed)], oldPath: oldPath);
+            path, kind, added: [.. Enumerable.Repeat("+", added)], removed: [.. Enumerable.Repeat("-", removed)],
+            oldPath: oldPath);
 
     private static IEnumerable<FileChange> Many(string folder, int count, int lines) =>
         Enumerable.Range(1, count).Select(number => Files($"{folder}/F{number}.cs", lines));
@@ -69,7 +71,8 @@ public sealed class SizeLimitRungTests
         var result = Evaluate([Files("src/Big.cs", 150, 51), .. Many("tests", 7, 100)]);
 
         Assert.Equal(
-            "over the limit: 201 production lines (limit 200), 7 test files (limit 6), 700 test lines (limit 400)", result.Summary);
+            "over the limit: 201 production lines (limit 200), 7 test files (limit 6), 700 test lines (limit 400)",
+            result.Summary);
         Assert.Contains("size limit of this project, 201 production lines (limit 200), 7 test files", result.Details);
     }
 

@@ -11,8 +11,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 |---|---|
 | Sandbox image | 6 |
 | Network and proxy | 9 |
-| Git and delivery | 15 |
-| Configuration and tests | 5 |
+| Git and delivery | 18 |
+| Configuration and tests | 6 |
 | Real runs | 6 |
 
 ## Sandbox image
@@ -441,6 +441,24 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   [Configuration](configuration.md#validation), and the retired keys are in
   [Configuration](configuration.md#retired-keys).
 
+### An issue with the start label gets no task
+
+- Symptom: an issue of the owner that carries the label `agent` gets no task and no comment, pass after pass. The worker
+  log on stderr shows `Intake of <repository> skipped, harness file problem: <message>` once per poll, which runs every
+  `Cade:Intake:PollSeconds`, 60 seconds by default.
+- Cause: before it takes the new issues of a repository, the issue poller runs the harness preflight. It reads
+  `harness/projects.json` and, when the repository has a project, every harness file of that project and every prompt
+  template, the files that a run of the task would read. A file that is missing or breaks a rule stops the preflight with
+  the message that `cade enqueue` prints for the same file, see
+  [A command exits with 3 before anything runs](#a-command-exits-with-3-before-anything-runs). The poller logs it
+  redacted and takes no new issue of that repository in that pass. The issue gets no comment, because the fault is in the
+  operator's harness and not in the issue. The closures, failure reports, label repairs and commands of the tasks of the
+  repository still run. A harness file that exists but cannot be read, for example for lack of permission, is logged as
+  `Intake of <repository> failed: <message>` instead, and the whole repository waits for the next pass. See
+  [Intake](../architecture/intake.md#harness-preflight).
+- Fix: correct the file that the message names. The next pass after the fix picks the issue up. A repository that
+  `projects.json` does not list is not this case, because each of its issues gets a comment that says so.
+
 ### A changed password file does not change the database
 
 - Symptom: after `postgres.env` was edited or replaced, every connection fails with SQL state `28P01`,
@@ -468,17 +486,19 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: `File.GetUnixFileMode` and `File.SetUnixFileMode` raise CA1416 (not supported on Windows), and
   `TreatWarningsAsErrors` in `Directory.Build.props` makes the build fail.
-- Fix: `SecretsFileStore.Read` checks `OperatingSystem.IsWindows()` before it reads the mode
-  (`src/Cade.Adapters.Local/Secrets/SecretsFileStore.cs`). The test classes that use Unix modes carry
+- Fix: `SecretsFileStore.Read` checks `StorageLayout.HasUnixFileModes` before it reads the mode
+  (`src/Cade.Adapters.Local/Secrets/SecretsFileStore.cs`). That property carries
+  `[UnsupportedOSPlatformGuard("windows")]` (`src/Cade.Adapters.Local/Storage/StorageLayout.cs`), so the analyzer
+  accepts the mode calls behind it. The test classes that use Unix modes carry
   `[SupportedOSPlatform("linux")]` (`tests/Cade.Tests/Adapters/Local/SecretsFileStoreTests.cs`).
 
 ### The parser throws on a valid line with an escaped lone surrogate
 
 - Symptom: found in review. `StreamJsonParser.Parse` threw `InvalidOperationException` for valid JSON with an escaped
   lone surrogate in a string, instead of returning no events.
-- Fix: the `catch` filter covers `JsonException`, `InvalidOperationException` and `ArgumentException`
-  (`src/Cade.Adapters.ClaudeCode/StreamJsonParser.cs`), and the tests have two lone surrogate cases. One unreadable string
-  now drops the whole line.
+- Fix: `Parse` catches `JsonException` only, and its DTOs read a string value that holds a lone surrogate as absent
+  (`src/Cade.Adapters.ClaudeCode/StreamJsonParser.cs`). The tests have lone surrogate cases in values and in property
+  names.
 
 ## Real runs
 

@@ -9,9 +9,8 @@ internal sealed class FileRunRecordStore(RunDirectoryLayout layout, StorageLayou
 {
     public async Task<string> SaveAsync(RunRecord record, CancellationToken ct)
     {
-        var directory = layout.DirectoryFor(record.Identity.Run);
         storage.EnsureDataRoot();
-        Directory.CreateDirectory(directory);
+        var directory = layout.Ensure(record.Identity.Run);
         var path = Path.Combine(directory, RunDirectoryLayout.RecordFile);
         await File.WriteAllTextAsync(
             path, JsonSerializer.Serialize(RunRecordDocument.From(record), RunRecordDocument.JsonOptions), ct);

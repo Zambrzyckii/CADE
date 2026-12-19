@@ -16,7 +16,8 @@ public static class WorkerServiceCollectionExtensions
         services.AddHostedService<ReaperService>();
         services.AddHostedService<OutboxDispatcherService>();
         services.AddHostedService<MergeObserverService>();
-        if (configuration.GetSection(IntakeOptions.SectionName).GetSection(nameof(IntakeOptions.Repositories)).GetChildren().Any())
+        if (configuration.GetSection(IntakeOptions.SectionName)
+            .GetSection(nameof(IntakeOptions.Repositories)).GetChildren().Any())
         {
             services.AddHostedService<IssuePollerService>();
         }

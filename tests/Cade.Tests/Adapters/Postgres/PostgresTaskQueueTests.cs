@@ -61,7 +61,13 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
     private Task<EnqueueResult> Add(
         string slug, TaskKind kind = TaskKind.Chore, int priority = 0, string[]? dependsOn = null, string? parent = null) =>
         _queue.EnqueueAsync(
-            new NewTask(TaskSource.File, slug, SpecOf(slug, kind, parent, dependsOn ?? []), Repository, BranchName.Parse("main"), priority),
+            new NewTask(
+                TaskSource.File,
+                slug,
+                SpecOf(slug, kind, parent, dependsOn ?? []),
+                Repository,
+                BranchName.Parse("main"),
+                priority),
             Ct);
 
     private async Task<Claim> ClaimAsync(string holder = "w1") =>
@@ -98,7 +104,8 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
     private static NewOutboxAction PullRequestAction() => new(
         OutboxActionType.OpenPullRequest,
         new OpenPullRequestPayload(new PullRequestDraft(
-            Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"), "body")));
+            Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"),
+            "body")));
 
     [Fact]
     public async Task Enqueue_twice_creates_one_task()
@@ -370,7 +377,8 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         var claim = await ClaimAsync();
         await Execute("update tasks set status = 'gated'");
 
-        await _queue.TransitionAsync(claim.Lease, TaskState.Gated, TaskState.Delivering, null, [PushAction(), PullRequestAction()], Ct);
+        await _queue.TransitionAsync(
+            claim.Lease, TaskState.Gated, TaskState.Delivering, null, [PushAction(), PullRequestAction()], Ct);
 
         await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
         var rows = (await connection.QueryAsync<ActionRow>(
@@ -378,7 +386,8 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         var id = claim.Lease.TaskKey.Value.ToString(CultureInfo.InvariantCulture);
         Assert.Equal([1, 2], rows.Select(r => r.Seq));
         Assert.Equal(["push_branch", "open_pull_request"], rows.Select(r => r.Type));
-        Assert.Equal([$"task/{id}/attempt/1/push_branch", $"task/{id}/attempt/1/open_pull_request"], rows.Select(r => r.IdempotencyKey));
+        Assert.Equal(
+            [$"task/{id}/attempt/1/push_branch", $"task/{id}/attempt/1/open_pull_request"], rows.Select(r => r.IdempotencyKey));
         Assert.Equal("/data/workspaces/sample", rows[0].Workspace);
     }
 

@@ -192,7 +192,8 @@ public sealed class TaskSpecTests
     [Fact]
     public void No_response_means_none()
     {
-        var spec = TaskSpec.Parse(IssueId, Issue("### Kind\nfix\n\n### Parent\n\n_No response_\n\n### Depends on\n\n_No response_"), Source);
+        var spec = TaskSpec.Parse(
+            IssueId, Issue("### Kind\nfix\n\n### Parent\n\n_No response_\n\n### Depends on\n\n_No response_"), Source);
 
         Assert.Null(spec.Parent);
         Assert.Empty(spec.DependsOn);
@@ -224,7 +225,8 @@ public sealed class TaskSpecTests
     [Fact]
     public void Issue_references_resolve_to_tasks_of_the_same_project()
     {
-        var spec = TaskSpec.Parse(IssueId, Issue("### Kind\nfix\n\n### Parent\n#3\n\n### Depends on\n- #12\n- add-spec\n"), Source);
+        var spec = TaskSpec.Parse(
+            IssueId, Issue("### Kind\nfix\n\n### Parent\n#3\n\n### Depends on\n- #12\n- add-spec\n"), Source);
 
         Assert.Equal([TaskId.Parse("claushh-issue-12"), TaskId.Parse("add-spec")], spec.DependsOn);
         Assert.Equal(TaskId.Parse("claushh-issue-3"), spec.Parent);

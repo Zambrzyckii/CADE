@@ -188,7 +188,9 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
     {
         var file = TaskId.Parse("other");
         var fileTask = await _queue.EnqueueAsync(
-            new NewTask(TaskSource.File, "other", TaskSpec.Parse(file, Markdown(), "other"), Repository, BranchName.Parse("main"), 0), Ct);
+            new NewTask(
+                TaskSource.File, "other", TaskSpec.Parse(file, Markdown(), "other"), Repository, BranchName.Parse("main"), 0),
+            Ct);
         await Execute("insert into issues (repo, number, task_id) values ('test/sample', 5, @id)", new { id = fileTask.Key });
 
         var error = await Assert.ThrowsAsync<InvalidInputException>(() => _queue.EnqueueAsync(IssueTask(5), Ct));
@@ -215,7 +217,9 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
     {
         var id = TaskId.Parse("sample");
         await _queue.EnqueueAsync(
-            new NewTask(TaskSource.File, "sample", TaskSpec.Parse(id, Markdown(), "sample"), Repository, BranchName.Parse("main"), 0), Ct);
+            new NewTask(
+                TaskSource.File, "sample", TaskSpec.Parse(id, Markdown(), "sample"), Repository, BranchName.Parse("main"), 0),
+            Ct);
 
         var claim = await ClaimAsync();
 
@@ -256,7 +260,8 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
     [InlineData("now()", "now() - interval '1 hour'", false)]
     [InlineData("now()", "null", false)]
     [InlineData("null", "now()", false)]
-    public async Task Claim_tells_whether_a_retry_came_after_the_pull_request_finished(string changedAt, string retriedAt, bool expected)
+    public async Task Claim_tells_whether_a_retry_came_after_the_pull_request_finished(
+        string changedAt, string retriedAt, bool expected)
     {
         var id = await AddIssueTask(5);
         await SetPullRequest(id, 7, "closed");
@@ -377,7 +382,8 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         Assert.IsNotType<TransitionResult.Applied>(await _issues.CloseAsync(new TaskKey(running), Ct));
 
         Assert.Equal("closed", await Scalar<string>("select status from tasks where id = @id", new { id = waiting }));
-        Assert.Equal("issue closed", await Scalar<string>("select status_reason from tasks where id = @id", new { id = waiting }));
+        Assert.Equal(
+            "issue closed", await Scalar<string>("select status_reason from tasks where id = @id", new { id = waiting }));
         Assert.InRange(await SecondsInState(waiting), -5, 5);
         Assert.Equal("running", await Scalar<string>("select status from tasks where id = @id", new { id = running }));
         Assert.InRange(await SecondsInState(running), 3500, 3700);
@@ -426,13 +432,16 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
             Command(id, OwnerCommandKind.Answer), "\n\n## Answer\nUse the second option.\n", [], Ct);
 
         Assert.Equal(new TransitionResult.Applied(From: TaskState.AwaitingAnswer, To: TaskState.Queued), outcome);
-        Assert.Equal(before + "\n\n## Answer\nUse the second option.\n", await Scalar<string>("select spec from tasks where id = @id", new { id }));
+        Assert.Equal(
+            before + "\n\n## Answer\nUse the second option.\n",
+            await Scalar<string>("select spec from tasks where id = @id", new { id }));
         Assert.Equal("queued", await Scalar<string>("select status from tasks where id = @id", new { id }));
         Assert.Equal(4, await Scalar<int>("select max_attempt from tasks where id = @id", new { id }));
         Assert.Null(await Scalar<string>("select status_reason from tasks where id = @id", new { id }));
         Assert.InRange(await SecondsInState(id), -5, 5);
         Assert.Equal(1, await Scalar<int>("select count(*) from owner_commands where comment_id = 100 and command = 'answer'"));
-        Assert.Equal("Use the second option.", await Scalar<string>("select argument from owner_commands where comment_id = 100"));
+        Assert.Equal(
+            "Use the second option.", await Scalar<string>("select argument from owner_commands where comment_id = 100"));
         Assert.Equal(
             new DateTime(2026, 12, 14, 9, 0, 0, DateTimeKind.Utc),
             await Scalar<DateTime>("select commented_at at time zone 'utc' from owner_commands where comment_id = 100"));

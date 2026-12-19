@@ -94,7 +94,7 @@ segment or a `..` segment, or has `**` inside a longer segment. The message is `
 | `pendingFile` is empty, absolute, holds `\` or has a `..` segment | `specification pendingFile must be a relative path without '..'` |
 | `pendingFile` matches a `scenarios` or `driver` pattern | `specification pendingFile must not match a scenario or driver pattern` |
 | A pattern is invalid | The `PathGlob` message |
-| A list holds `null` | `<list> must not hold null`, where `<list>` is the key such as `verifiers`, `testFiles` or `skipMarkers` |
+| A list holds `null` | `it is not valid JSON: The JSON value could not be converted to <list type>. Path: <path> \| LineNumber: <line> \| BytePositionInLine: <byte>`, where `<list type>` is the .NET type of the list and `<path>` its JSON path, such as `$.verifiers`, `$.testFiles` or `$.integrity.skipMarkers` |
 
 The check name follows the rule of `Slug`, with the extra limit of 40 characters.
 
@@ -127,7 +127,8 @@ The text `{password}` is the constant `SidecarDefinition.PasswordPlaceholder`. T
 | `memoryBytes` or `cpus` is missing or not above 0 | `sidecar '<n>' needs memoryBytes and cpus above 0` |
 | The variable is not made of upper-case letters, digits and `_`, or is reserved | `sidecar '<n>' variable must be upper-case letters, digits and '_' and must not start with CADE_, CLAUDE_ or ANTHROPIC_ or end with _PROXY and must not be BASH_DEFAULT_TIMEOUT_MS or BASH_MAX_TIMEOUT_MS` |
 | Two sidecars use one variable | `variable '<v>' is used twice` |
-| `sidecars`, or `ready`, `tmpfs` or `environment` of a sidecar, holds `null` | `sidecars must not hold null` or `sidecar '<n>' <key> must not hold null` |
+| `sidecars`, or `ready` or `tmpfs` of a sidecar, holds `null` | `it is not valid JSON: The JSON value could not be converted to <list type>. Path: <path> \| LineNumber: <line> \| BytePositionInLine: <byte>`, where `<path>` is `$.sidecars` or the path of the list in its sidecar, such as `$.sidecars[0].ready` |
+| `environment` of a sidecar holds a `null` value | `sidecar '<n>' environment must not hold null` |
 
 The reserved names are kept in three lists in `ProjectFiles`, the prefixes, the suffixes and the exact names. They keep
 a sidecar variable from taking a name that CADE, Claude Code or the proxy settings use. The exact names are
@@ -220,7 +221,7 @@ continued pull request `OwnChanges` is the change from the branch tip at the sta
 otherwise it is the same `ChangeSet` as `Changes`. The integrity and the size limit rungs read `OwnChanges`
 and every other rung reads `Changes`, so the owner's own commits never count against the agent. A rung
 is an `ILadderRung`, a pure policy with a `Name` and an `Evaluate` method. It never throws for evidence that it does not
-use. A new rung is one class and one registration line in `AddCadeApplication`.
+use. A new rung is one class and one registration line in `AddVerification`, which `AddCadeApplication` calls.
 
 The ladder runs every rung in registration order. A failed rung does not stop the next one, because the cheap rungs cost
 nothing and one fix round can then address every failure. `AddCadeApplication` registers the rungs in this order.
@@ -447,7 +448,7 @@ flowchart TD
 
 ### The diff the reviewer gets
 
-`ReviewDiff.Build(changes, leftOut, rules, locks)` in `src/Cade.Application/Verification/Diff/ReviewDiff.cs` turns the
+`ReviewDiff.Prepare(changes, leftOut, rules, locks)` in `src/Cade.Application/Verification/Diff/ReviewDiff.cs` turns the
 `ChangeSet` of a change, see [Git delivery](git-delivery.md#change-sets), into the text that the reviewer reads. `leftOut`
 is `sizeLimit.ignored`, `rules` is the `review` object of `verifiers.json` and `locks` holds one `PackageLockSummary` for
 each lock file, `Compared` with its changes or `Unreadable` with the problem. The prompt travels as one argument of
@@ -473,12 +474,12 @@ A project with no `review` object gets the layout it had before.
 3. When at least one file is left out, the first line is `Left out of this diff, generated or lock files: ` followed by their
    paths joined with `, `. The package lock blocks follow in path order, and then the patches in path order, line by
    line.
-4. `WholeLines.Fit` keeps whole lines while the UTF-8 size of the kept text, with one byte for each line break, stays
+4. `Text.WholeLines` keeps whole lines while the UTF-8 size of the kept text, with one byte for each line break, stays
    within `MaxBytes`. At the first line that does not fit, it adds the last line `[diff truncated]` and stops, so a line is
    never cut in the middle. The result has no final line break. A text of exactly `MaxBytes` is not cut.
 
 `ReviewDiff.Prepare` returns a `ReviewDiffText` with the text and a `Cut` flag that is true when a line had to be
-dropped. `ReviewDiff.Build` returns only the text. The review fails closed. A cut diff means the reviewer would judge code
+dropped. The review fails closed. A cut diff means the reviewer would judge code
 that it never saw, and that verdict would feed the recorded proposal. When `Cut` is true, `ReviewingStage` starts no review
 run, does not count a review and ends the attempt in `needs_human` with
 `the review diff is over 60000 bytes, CADE did not ask the reviewer`. The number is `ReviewDiff.MaxBytes`. The cut also
@@ -523,7 +524,7 @@ lock file text is agent written and reaches the reviewer model only, so the refu
 from adding lines to the summary. A missing commit or a head run
 without a workspace is not a fault of the text and ends the attempt in `needs_human` like any other orchestrator error.
 
-`WholeLines` is internal to `Cade.Application`.
+`Text.WholeLines` is internal to `Cade.Application`.
 
 ## Failure modes
 
@@ -575,6 +576,7 @@ because the agent has started by then, see [Task pipeline](task-pipeline.md#stag
 | `VerificationLadderTests` | The registration order, that every rung runs after a failure, the failures of a report, and the rungs that `AddCadeApplication` registers |
 | `VerificationReportTests` | `Redacted` rewrites the summary, the details and each fired entry, keeps a `null` detail and keeps names and statuses |
 | `ItemListTests` | The cut at 5 items with the count of the rest, and the replaced characters |
+| `TextTests` | The cut marker of `Text.Shorten` naming its budget, a surrogate pair kept whole by `Shorten` and `FirstLine`, and every control character that `OneLine` turns into a space |
 | `RunIdTests` and `SandboxNameTests` | `Verifier_run_id_carries_its_sequence` and `Check_name_extends_the_run_name` |
 | `RunPreparationTests` | An invalid `verifiers.json` fails before the run exists, so does a broken template, and a fix failure that holds a secret value or a token reaches the prompt as `***` |
 | `QueueCommandLineTests` | `cade enqueue` with an invalid `verifiers.json` exits with 3 |

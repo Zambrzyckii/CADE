@@ -110,7 +110,8 @@ public sealed class GitHarnessTests : IDisposable
     [Fact]
     public void Unrouted_repository_names_the_router_file()
     {
-        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadProjectInstructions(RepositoryId.Parse("test/absent")));
+        var error = Assert.Throws<InvalidInputException>(
+            () => Harness.ReadProjectInstructions(RepositoryId.Parse("test/absent")));
 
         Assert.Equal("Repository 'test/absent' has no project in harness/projects.json.", error.Message);
     }
@@ -164,6 +165,7 @@ public sealed class GitHarnessTests : IDisposable
         var error = Assert.Throws<InvalidInputException>(() => Harness.ReadReviewSkill(RepositoryId.Parse("test/sample")));
 
         Assert.Equal(
-            $"Harness file '{Path.Combine(HarnessPath, "projects", "sample", "review-skill.md")}' does not exist.", error.Message);
+            $"Harness file '{Path.Combine(HarnessPath, "projects", "sample", "review-skill.md")}' does not exist.",
+            error.Message);
     }
 }

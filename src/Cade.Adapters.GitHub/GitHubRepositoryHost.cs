@@ -15,6 +15,9 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
 {
     private const int PageSize = 100;
 
+    // The Octokit list calls only read the options they get, so every call can share one instance.
+    private static readonly ApiOptions Paging = new() { PageSize = PageSize };
+
     private readonly ConcurrentDictionary<string, HostUser> _identities = new();
 
     public RemoteUrl CloneUrl(RepositoryId repository) =>
@@ -104,7 +107,7 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
         request.Labels.Add(label);
         var issues = await GitHubCalls.Guard(
             () => ClientFor(secrets).Issue
-                .GetAllForRepository(repository.Owner, repository.Name, request, new ApiOptions { PageSize = PageSize })
+                .GetAllForRepository(repository.Owner, repository.Name, request, Paging)
                 .WaitAsync(ct),
             repository.ToString(),
             ct);
@@ -130,7 +133,7 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
                     repository.Name,
                     number.Value,
                     new IssueCommentRequest { Since = since },
-                    new ApiOptions { PageSize = PageSize })
+                    Paging)
                 .WaitAsync(ct),
             Subject(repository, number.Value),
             ct);
@@ -146,13 +149,14 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
     {
         var comments = await GitHubCalls.Guard(
             () => ClientFor(secrets).Issue.Comment
-                .GetAllForIssue(repository.Owner, repository.Name, number.Value, new ApiOptions { PageSize = PageSize })
+                .GetAllForIssue(repository.Owner, repository.Name, number.Value, Paging)
                 .WaitAsync(ct),
             Subject(repository, number.Value),
             ct);
         var ownId = await TokenUserIdAsync(secrets, ct);
         return comments
-            .FirstOrDefault(comment => comment.User?.Id == ownId && comment.Body?.Contains(marker, StringComparison.Ordinal) == true)
+            .FirstOrDefault(comment =>
+                comment.User?.Id == ownId && comment.Body?.Contains(marker, StringComparison.Ordinal) == true)
             ?.Id;
     }
 
@@ -206,13 +210,13 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
 
     private static IssueSnapshot ToSnapshot(Issue issue) =>
         new(
-            issue.Number,
-            issue.Title,
-            issue.Body ?? "",
-            issue.State.Value == ItemState.Closed ? IssueState.Closed : IssueState.Open,
-            new HostUser(issue.User.Id, issue.User.Login),
-            issue.Labels.Select(label => label.Name).ToList(),
-            issue.PullRequest is not null);
+            Number: issue.Number,
+            Title: issue.Title,
+            Body: issue.Body ?? "",
+            State: issue.State.Value == ItemState.Closed ? IssueState.Closed : IssueState.Open,
+            Author: new HostUser(issue.User.Id, issue.User.Login),
+            Labels: issue.Labels.Select(label => label.Name).ToList(),
+            IsPullRequest: issue.PullRequest is not null);
 
     private async Task<IReadOnlyList<PullRequest>> OpenPullRequestsAsync(
         RepositoryId repository, AgentBranch head, BranchName? baseBranch, SecretSet secrets, CancellationToken ct)
@@ -225,7 +229,7 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
         };
         return await GitHubCalls.Guard(
             () => ClientFor(secrets).PullRequest
-                .GetAllForRepository(repository.Owner, repository.Name, request, new ApiOptions { PageSize = PageSize })
+                .GetAllForRepository(repository.Owner, repository.Name, request, Paging)
                 .WaitAsync(ct),
             repository.ToString(),
             ct);

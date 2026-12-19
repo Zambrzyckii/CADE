@@ -26,7 +26,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     private const string BaseSha = "0123456789abcdef0123456789abcdef01234567";
     private const string HeadSha = "89abcdef0123456789abcdef0123456789abcdef";
     private const string GitHubToken = "test-github-token";
-    private const string TaskFile = "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
+    private const string TaskFile =
+        "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
 
     private static readonly RepositoryId Repository = RepositoryId.Parse("test/sample");
     private static readonly PullRequestRef SeventhPullRequest = new(7, new Uri("https://example.invalid/pr/7"));
@@ -69,13 +70,15 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     private static NewOutboxAction PullRequestAction() => new(
         OutboxActionType.OpenPullRequest,
         new OpenPullRequestPayload(new PullRequestDraft(
-            Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"), "body")));
+            Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"),
+            "body")));
 
     private static NewOutboxAction UpdateOnlyPullRequestAction() => new(
         OutboxActionType.OpenPullRequest,
         new UpdatePullRequestPayload(
             new PullRequestDraft(
-                Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"), "body"),
+                Repository, AgentBranch.Parse("agent/sample"), BranchName.Parse("main"), TaskTitle.Parse("Add a sample thing"),
+                "body"),
             7));
 
     private static FakeHandler Succeeding(OutboxActionType type, OutboxResult? result = null) =>
@@ -91,7 +94,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         var enqueued = await _queue.EnqueueAsync(
             new NewTask(
-                TaskSource.File, slug, TaskSpec.Parse(TaskId.Parse(slug), TaskFile, slug), Repository, BranchName.Parse("main"), 0),
+                TaskSource.File, slug, TaskSpec.Parse(TaskId.Parse(slug), TaskFile, slug), Repository, BranchName.Parse("main"),
+                0),
             Ct);
         var claim = await _queue.ClaimAsync("w1", TimeSpan.FromSeconds(60), Ct)
             ?? throw new InvalidOperationException("Nothing was claimed.");
@@ -111,7 +115,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         return enqueued.Key.Value;
     }
 
-    private Task<long> DeliveringTaskAsync(params NewOutboxAction[] actions) => TaskAtAsync("sample", TaskState.Delivering, actions);
+    private Task<long> DeliveringTaskAsync(params NewOutboxAction[] actions) =>
+        TaskAtAsync("sample", TaskState.Delivering, actions);
 
     private async Task<T?> Scalar<T>(string sql, object? parameters = null)
     {
@@ -125,7 +130,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         await connection.ExecuteAsync(sql, parameters);
     }
 
-    private Task<string?> ActionStatus(int seq) => Scalar<string>("select status from outbox_actions where seq = @seq", new { seq });
+    private Task<string?> ActionStatus(int seq) =>
+        Scalar<string>("select status from outbox_actions where seq = @seq", new { seq });
 
     private Task<string?> TaskStatus() => Scalar<string>("select status from tasks");
 
@@ -419,7 +425,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
 
         Assert.False(ran);
         Assert.Equal("failed", await ActionStatus(1));
-        Assert.StartsWith("could not read the payload: ", await Scalar<string>("select last_error from outbox_actions where seq = 1"));
+        Assert.StartsWith(
+            "could not read the payload: ", await Scalar<string>("select last_error from outbox_actions where seq = 1"));
         Assert.Equal("skipped", await ActionStatus(2));
         Assert.Equal("needs_human", await TaskStatus());
         Assert.StartsWith(
@@ -432,7 +439,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         await DeliveringTaskAsync(PushAction(), PullRequestAction());
         var refusing = new FakeHandler(
-            OutboxActionType.PushBranch, (_, _) => Task.FromException<OutboxResult>(new OutboxRefusedException("Comment refused, it has 9 bytes.")));
+            OutboxActionType.PushBranch,
+            (_, _) => Task.FromException<OutboxResult>(new OutboxRefusedException("Comment refused, it has 9 bytes.")));
 
         var ran = await DispatcherWith(refusing).DispatchOnceAsync(Ct);
 
@@ -440,7 +448,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         Assert.Equal(1, refusing.Calls);
         Assert.Equal("failed", await ActionStatus(1));
         Assert.Equal(1, await Scalar<int>("select attempts from outbox_actions where seq = 1"));
-        Assert.Equal("Comment refused, it has 9 bytes.", await Scalar<string>("select last_error from outbox_actions where seq = 1"));
+        Assert.Equal(
+            "Comment refused, it has 9 bytes.", await Scalar<string>("select last_error from outbox_actions where seq = 1"));
         Assert.Equal("skipped", await ActionStatus(2));
         Assert.Equal("needs_human", await TaskStatus());
     }
@@ -615,7 +624,8 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         }
     }
 
-    private sealed class FakeHandler(OutboxActionType type, Func<OutboxAction, CancellationToken, Task<OutboxResult>> run) : IOutboxHandler
+    private sealed class FakeHandler(
+        OutboxActionType type, Func<OutboxAction, CancellationToken, Task<OutboxResult>> run) : IOutboxHandler
     {
         private int _calls;
 

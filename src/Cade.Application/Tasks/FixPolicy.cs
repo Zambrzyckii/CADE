@@ -19,16 +19,15 @@ public static class FixPolicy
         }
 
         var first = report.Failures[0];
-        var sizeFailed = report.Failures.Any(rung => rung.Rung == SizeLimitRung.RungName);
-        if (sizeFailed && sizeRoundUsed)
+        var size = report.Failures.FirstOrDefault(rung => rung.Rung == SizeLimitRung.RungName);
+        if (size is not null && sizeRoundUsed)
         {
-            var size = report.Failures.First(rung => rung.Rung == SizeLimitRung.RungName);
             return Stop($"change is over the size limit after a fix round, split the task: {size.Summary}");
         }
 
         return fixRounds >= MaxRounds
             ? Stop($"verification failed after {MaxRounds} fix rounds: {first.Rung}: {first.Summary}")
-            : new FixPolicyResult.StartFix(FixBriefs.For(report), sizeFailed);
+            : new FixPolicyResult.StartFix(FixBriefs.For(report), size is not null);
     }
 
     public static FixPolicyResult AfterReview(ReviewVerdict verdict, int fixRounds)
@@ -39,21 +38,11 @@ public static class FixPolicy
         }
 
         return fixRounds >= MaxRounds
-            ? Stop($"reviewer requested changes after {MaxRounds} fix rounds: {OneLine(verdict.Reasons[0])}")
+            ? Stop($"reviewer requested changes after {MaxRounds} fix rounds: {ShortReason(verdict.Reasons[0])}")
             : new FixPolicyResult.StartFix(FixBriefs.For(verdict), false);
     }
 
     private static FixPolicyResult.Stop Stop(string reason) => new(new StageResult.Transition(TaskState.NeedsHuman, reason));
 
-    private static string OneLine(string text)
-    {
-        var line = text.Replace('\r', ' ').Replace('\n', ' ');
-        if (line.Length <= MaxReasonLength)
-        {
-            return line;
-        }
-
-        var length = char.IsHighSurrogate(line[MaxReasonLength - 1]) ? MaxReasonLength - 1 : MaxReasonLength;
-        return line[..length];
-    }
+    private static string ShortReason(string text) => Text.FirstLine(Text.OneLine(text), MaxReasonLength);
 }

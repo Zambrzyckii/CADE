@@ -1,5 +1,6 @@
 using Cade.Application.Ports;
 using Cade.Application.Runs;
+using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
@@ -8,7 +9,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Tasks.Stages;
 
-public sealed class FixingStage(RunService runs, IHandoffStore handoffs, IWorkspaceStore workspaces, ILogger<FixingStage> logger) : ITaskStage
+public sealed class FixingStage(
+    RunService runs, IHandoffStore handoffs, IWorkspaceStore workspaces, ILogger<FixingStage> logger) : ITaskStage
 {
     public TaskState State => TaskState.Fixing;
 
@@ -65,13 +67,9 @@ public sealed class FixingStage(RunService runs, IHandoffStore handoffs, IWorksp
 
     private void ReleaseQuietly(Workspace workspace)
     {
-        try
+        if (WorkspaceCleanup.TryDeleteGitDirectory(workspaces, workspace) is { } failure)
         {
-            workspaces.DeleteGitDirectory(workspace);
-        }
-        catch (Exception exception)
-        {
-            Log.GitDirectoryReleaseFailed(logger, workspace.Location.Value, exception.Message);
+            Log.GitDirectoryReleaseFailed(logger: logger, location: workspace.Location.Value, error: failure);
         }
     }
 }
