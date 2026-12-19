@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Cade.Adapters.Local.Storage;
 using Cade.Application.Ports;
 using Cade.Application.Secrets;
 using Cade.Domain.Errors;
@@ -19,7 +20,7 @@ internal sealed class SecretsFileStore(string path, IEnumerable<RequiredSecret> 
             throw new InvalidInputException($"Secrets file '{path}' does not exist.");
         }
 
-        if (OperatingSystem.IsWindows())
+        if (!StorageLayout.HasUnixFileModes)
         {
             throw new PlatformNotSupportedException("The secrets file mode can only be checked on Unix.");
         }

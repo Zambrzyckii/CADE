@@ -86,7 +86,7 @@ internal static class WorkspaceArchiver
 
     private static void AllowOwnerAccess(DirectoryInfo directory)
     {
-        if (OperatingSystem.IsWindows())
+        if (!StorageLayout.HasUnixFileModes)
         {
             return;
         }

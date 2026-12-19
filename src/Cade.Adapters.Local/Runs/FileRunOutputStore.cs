@@ -8,9 +8,8 @@ internal sealed class FileRunOutputStore(RunDirectoryLayout layout, StorageLayou
 {
     public Task<IRunOutput> OpenAsync(RunId run, CancellationToken ct)
     {
-        var directory = layout.DirectoryFor(run);
         storage.EnsureDataRoot();
-        Directory.CreateDirectory(directory);
+        var directory = layout.Ensure(run);
         return Task.FromResult<IRunOutput>(new FileRunOutput(
             new StreamWriter(Path.Combine(directory, RunDirectoryLayout.TranscriptFile)) { AutoFlush = true },
             new StreamWriter(Path.Combine(directory, RunDirectoryLayout.StderrFile)) { AutoFlush = true }));

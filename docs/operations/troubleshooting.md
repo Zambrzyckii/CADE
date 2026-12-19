@@ -468,8 +468,10 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: `File.GetUnixFileMode` and `File.SetUnixFileMode` raise CA1416 (not supported on Windows), and
   `TreatWarningsAsErrors` in `Directory.Build.props` makes the build fail.
-- Fix: `SecretsFileStore.Read` checks `OperatingSystem.IsWindows()` before it reads the mode
-  (`src/Cade.Adapters.Local/Secrets/SecretsFileStore.cs`). The test classes that use Unix modes carry
+- Fix: `SecretsFileStore.Read` checks `StorageLayout.HasUnixFileModes` before it reads the mode
+  (`src/Cade.Adapters.Local/Secrets/SecretsFileStore.cs`). That property carries
+  `[UnsupportedOSPlatformGuard("windows")]` (`src/Cade.Adapters.Local/Storage/StorageLayout.cs`), so the analyzer
+  accepts the mode calls behind it. The test classes that use Unix modes carry
   `[SupportedOSPlatform("linux")]` (`tests/Cade.Tests/Adapters/Local/SecretsFileStoreTests.cs`).
 
 ### The parser throws on a valid line with an escaped lone surrogate
