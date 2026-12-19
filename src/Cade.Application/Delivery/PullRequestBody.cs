@@ -73,6 +73,46 @@ public static class PullRequestBody
         return new BodyParts(Head: head, TaskText: text, Files: files, Evidence: evidence);
     }
 
+    private static string WithState(TreeVersion tree) =>
+        tree.Sha + (tree.State == WorkingTreeState.Dirty ? " (dirty)" : "");
+
+    private static string Row(string field, string cell) => $"| {Cell(field)} | {cell} |";
+
+    private static string Cell(string text) => Text.OneLine(Text.Shorten(text.Replace("|", "\\|"), MaxCellBytes));
+
+    private static string QuotedCell(string text)
+    {
+        var cleaned = Text.OneLine(text.Replace('|', PipeLookalike));
+        var shortened = Text.Shorten(cleaned, MaxCellBytes);
+        var span = CommentText.InlineCode(shortened);
+        var fences = Bytes(span) - Bytes(shortened);
+        return Bytes(span) > MaxCellBytes
+            ? CommentText.InlineCode(Text.Shorten(cleaned, Math.Max(0, MaxCellBytes - fences)))
+            : span;
+    }
+
+    private static int Bytes(string text) => Encoding.UTF8.GetByteCount(text);
+
+    private static string Describe(FileChange file)
+    {
+        var letter = file.Kind switch
+        {
+            ChangeKind.Added => 'A',
+            ChangeKind.Modified => 'M',
+            ChangeKind.Deleted => 'D',
+            ChangeKind.Renamed => 'R',
+            _ => throw new ArgumentOutOfRangeException(nameof(file), file.Kind, "Unknown change kind."),
+        };
+
+        var counts = file.IsBinary
+            ? "(binary)"
+            : string.Create(CultureInfo.InvariantCulture, $"(+{file.AddedLines.Count} -{file.RemovedLines.Count})");
+        var path = Text.OneLine(file.Path);
+        return file.Rename is { } rename
+            ? $"{letter} {path} {counts} from {Text.OneLine(rename.OldPath)}"
+            : $"{letter} {path} {counts}";
+    }
+
     // The text budget reserves the shortest list, so a task text that is shown never pushes the body past maxBytes.
     // The list budget is measured after the text is placed, so the list gets every byte a short or replaced text leaves.
     private static (string TaskText, string List) Fit(BodyParts parts, int maxBytes)
@@ -93,8 +133,6 @@ public static class PullRequestBody
     private static string Assemble(BodyParts parts, string taskText, string list) =>
         string.Join('\n', parts.Head) + "\n" + taskText + "\n\n## What changed\n\n" + list + "\n" +
         string.Join('\n', parts.Evidence) + "\n";
-
-    private static int Bytes(string text) => Encoding.UTF8.GetByteCount(text);
 
     private static string ChangeList(List<string> all, int budget)
     {
@@ -126,44 +164,6 @@ public static class PullRequestBody
     }
 
     private static string MoreFiles(int count) => string.Create(CultureInfo.InvariantCulture, $"and {count} more files");
-
-    private static string Describe(FileChange file)
-    {
-        var letter = file.Kind switch
-        {
-            ChangeKind.Added => 'A',
-            ChangeKind.Modified => 'M',
-            ChangeKind.Deleted => 'D',
-            ChangeKind.Renamed => 'R',
-            _ => throw new ArgumentOutOfRangeException(nameof(file), file.Kind, "Unknown change kind."),
-        };
-
-        var counts = file.IsBinary
-            ? "(binary)"
-            : string.Create(CultureInfo.InvariantCulture, $"(+{file.AddedLines.Count} -{file.RemovedLines.Count})");
-        var path = Text.OneLine(file.Path);
-        return file.Rename is { } rename
-            ? $"{letter} {path} {counts} from {Text.OneLine(rename.OldPath)}"
-            : $"{letter} {path} {counts}";
-    }
-
-    private static string Row(string field, string cell) => $"| {Cell(field)} | {cell} |";
-
-    private static string Cell(string text) => Text.OneLine(Text.Shorten(text.Replace("|", "\\|"), MaxCellBytes));
-
-    private static string QuotedCell(string text)
-    {
-        var cleaned = Text.OneLine(text.Replace('|', PipeLookalike));
-        var shortened = Text.Shorten(cleaned, MaxCellBytes);
-        var span = CommentText.InlineCode(shortened);
-        var fences = Bytes(span) - Bytes(shortened);
-        return Bytes(span) > MaxCellBytes
-            ? CommentText.InlineCode(Text.Shorten(cleaned, Math.Max(0, MaxCellBytes - fences)))
-            : span;
-    }
-
-    private static string WithState(TreeVersion tree) =>
-        tree.Sha + (tree.State == WorkingTreeState.Dirty ? " (dirty)" : "");
 
     private sealed record BodyParts(
         IReadOnlyList<string> Head, string TaskText, List<string>? Files, IReadOnlyList<string> Evidence);

@@ -308,7 +308,8 @@ The command checks the task file, the repository name and the base branch. It re
 the form `<project>-issue-<number>`, which is reserved for tasks that come from issues, with `Task id '<id>' is reserved
 for issue tasks.` Then it runs the harness preflight, `HarnessPreflight.Check`, which reads the harness files of the
 repository before the database is migrated. The issue poller runs the same preflight before it takes new issues, see
-[Intake](../architecture/intake.md#harness-preflight). The project is the one that `harness/projects.json` gives for the repository, so
+[Intake](../architecture/intake.md#harness-preflight). The project is the one that `harness/projects.json` gives for the
+repository, so
 `Zambrzyckii/Claushh` is `claushh`. The project instructions come from `harness/projects/claushh/CLAUDE.md`. The checks
 come from `harness/projects/claushh/verifiers.json` and the optional services from
 `harness/projects/claushh/sidecars.json` in the same folder, and the policy from `harness/projects/claushh/policy.json`. The prompt templates are `harness/prompts/task.md`, `fix.md`, `continue.md` and `review.md`, and the review rules are in `review-skill.md` of the project folder. A task

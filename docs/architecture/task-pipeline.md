@@ -225,7 +225,8 @@ and the labels are on [Trust ladder](trust-ladder.md).
 
 A held change leaves no `push_branch` and no `open_pull_request` action. The pipeline releases the git directory of the
 head run, because the state is not `delivering`. The stage loads the secrets once with `ISecretStore.TryRead`. It redacts the patch of each held change with
-them before `WorkflowHoldComment.For` builds the comment, and `CommentDraft.Prepare` checks the comment with `CommentChecks.Check`. When the
+them before `WorkflowHoldComment.For` builds the comment, and `CommentDraft.Prepare` checks the comment with
+`CommentChecks.Check`. When the
 secrets cannot be loaded, the comment is `WorkflowHoldComment.Withheld("the secrets could not be loaded")`, and a refused
 comment becomes `Withheld` with the reason of the refusal. Neither holds a patch.
 
@@ -543,6 +544,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Question_from_an_issue_task_waits_for_the_answer` | an issue task whose agent left a question is `awaiting_answer` with the reason `agent asked a question`, two outbox rows (the fenced question comment, then the label) with their keys, the question and `askedAt` in `runs.result`, no `push_branch` row and no git directory |
 | `Question_with_changes_still_waits_and_drops_the_commit` | a run that committed and asked is `awaiting_answer`, writes no push, starts no verifier or review run, leaves no git directory and no branch on the remote |
 | `Question_from_a_file_task_needs_a_human` | the reason is `agent asked a question: ` and the first line, no action is written and the question is in `runs.result` |
+| `Question_from_a_file_task_with_a_secret_needs_a_human` | a file task whose question holds the Claude token gives `needs_human` with the reason `agent asked a question: Is *** the right token?`, that redacted question in `runs.result`, no action written, and the token in no column of the task or the run |
 | `Long_first_line_of_a_question_is_cut_in_the_reason_of_a_file_task` | the first line of the reason is cut at 200 characters |
 | `Question_with_a_secret_is_posted_redacted` | a question holding the Claude token gives `awaiting_answer` with the reason `agent asked a question`, `Is *** the right token?` in `runs.result`, the comment of that question and then the label, and the token in no column of the task or the run |
 | `Question_with_the_marker_is_posted_withheld` | a question holding `<!-- cade` gives `awaiting_answer` with the reason `agent asked a question`, a comment that says the question could not be shown because it contains a CADE marker and that `CommentChecks.Check` accepts, then the label, and a stored question |

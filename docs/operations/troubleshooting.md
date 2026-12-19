@@ -11,7 +11,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 |---|---|
 | Sandbox image | 6 |
 | Network and proxy | 9 |
-| Git and delivery | 15 |
+| Git and delivery | 18 |
 | Configuration and tests | 6 |
 | Real runs | 6 |
 

@@ -441,7 +441,8 @@ contract. Earlier bodies started with the task text and a line `---`.
    close another issue when the pull request is merged.
 3. `## What changed`, then one line for each file of the change set inside `CommentText.Fenced`, written as
    `<A, M, D or R> <path> (+<added> -<removed>)`. A rename adds ` from <old path>` and a binary file shows `(binary)`
-   instead of the counts. Every control character in a path, a carriage return or a line feed included, becomes a space, so a path is always one line. Without a change set the section says `Not recorded.`.
+   instead of the counts. Every control character in a path, a carriage return or a line feed included, becomes a space,
+   so a path is always one line. Without a change set the section says `Not recorded.`.
 4. `## Evidence`, then the table of [Run records](run-records.md#pull-request-body), whose first row is `Kind`.
 
 The closing keyword closes the issue when the pull request is merged into the default branch of the repository, and

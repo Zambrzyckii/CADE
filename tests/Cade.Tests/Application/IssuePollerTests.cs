@@ -1,10 +1,13 @@
 using System.Runtime.Versioning;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
+using Cade.Application.Ports;
+using Cade.Domain.Errors;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Cade.Tests.Application;
@@ -866,16 +869,63 @@ public sealed class IssuePollerTests : IAsyncLifetime
         await WaitingAsync("needs_human");
         _fixture.Scenario.Host.AddComment(5, Comment(12, "/retry use the new API"));
         _fixture.Scenario.Host.AddIssue(Issue(6));
+        await EnqueueIssueTaskAsync(7);
+        _fixture.Scenario.Host.AddIssue(Issue(8));
+        await EnqueueIssueTaskAsync(8);
+        await _fixture.Execute(
+            "update tasks set status = 'awaiting_answer', state_since = @since::timestamptz where slug = 'sample-issue-8'",
+            new { since = Since });
         _fixture.Scenario.WithHarnessFile(
             relativePath: "projects/sample/policy.json", content: """{ "defaultCategory": "Code" }""");
 
         var report = await PollerFor(Sample).PollOnceAsync(Ct);
 
-        Assert.Equal(new IntakeReport(Issues: 0, Enqueued: 0, NotReady: 0, Closed: 0), report);
+        Assert.Equal(new IntakeReport(Issues: 0, Enqueued: 0, NotReady: 0, Closed: 1), report);
         Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks where slug = 'sample-issue-5'"));
         Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from owner_commands where command = 'retry'"));
-        Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from tasks"));
+        Assert.Equal(3, await _fixture.Scalar<int>("select count(*) from tasks"));
         Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from issues where number = 6"));
+        Assert.Equal("closed", await _fixture.Scalar<string>("select status from tasks where slug = 'sample-issue-7'"));
+        var keys = await _fixture.Strings("select idempotency_key from outbox_actions");
+        Assert.Contains($"task/{await TaskIdAsync()}/attempt/1/post_comment/failure-report-{SinceEpoch}", keys);
+        var repaired = await _fixture.Scalar<long>("select id from tasks where slug = 'sample-issue-8'");
+        Assert.Contains($"task/{repaired}/attempt/0/add_labels/restore-{SinceEpoch}", keys);
+    }
+
+    [Fact]
+    public async Task Unreadable_harness_file_skips_every_job_of_the_repository()
+    {
+        await WaitingAsync("needs_human");
+        _fixture.Scenario.Host.AddComment(5, Comment(12, "/retry use the new API"));
+        _fixture.Scenario.Host.AddIssue(Issue(6));
+        await EnqueueIssueTaskAsync(7);
+        _fixture.Scenario.Host.AddIssue(Issue(8));
+        await EnqueueIssueTaskAsync(8);
+        await _fixture.Execute(
+            "update tasks set status = 'awaiting_answer', state_since = @since::timestamptz where slug = 'sample-issue-8'",
+            new { since = Since });
+        // A dangling link passes the File.Exists check of the harness, so File.ReadAllText throws an IOException.
+        var harness = _fixture.Scenario.Services.GetRequiredService<IHarness>();
+        var project = Path.Combine(harness.Location.Value, "projects", "sample");
+        File.Delete(Path.Combine(project, "policy.json"));
+        File.CreateSymbolicLink(Path.Combine(project, "policy.json"), Path.Combine(project, "absent.json"));
+        var logs = new CapturingLoggerProvider();
+        _fixture.Scenario.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
+
+        var report = await PollerFor(Sample).PollOnceAsync(Ct);
+
+        var thrown = Assert.ThrowsAny<IOException>(() => HarnessPreflight.Check(harness, RepositoryId.Parse(Sample)));
+        Assert.IsNotType<InvalidInputException>(thrown);
+        Assert.Equal(new IntakeReport(Issues: 0, Enqueued: 0, NotReady: 0, Closed: 0), report);
+        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from issues where number = 6"));
+        Assert.Equal(3, await _fixture.Scalar<int>("select count(*) from tasks"));
+        Assert.Equal("needs_human", await _fixture.Scalar<string>("select status from tasks where slug = 'sample-issue-5'"));
+        Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks where slug = 'sample-issue-7'"));
+        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from owner_commands"));
+        Assert.Empty(await _fixture.ActionsAsync());
+        Assert.Single(
+            logs.Entries, entry => entry.Contains($"Intake of test/sample failed: {thrown.Message}", StringComparison.Ordinal));
+        Assert.DoesNotContain(logs.Entries, entry => entry.Contains("harness file problem", StringComparison.Ordinal));
     }
 
     [Fact]

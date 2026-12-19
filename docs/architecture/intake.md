@@ -109,7 +109,8 @@ For each repository the poller does these steps.
 `IssueGuard.RunAsync` runs the step of each issue in every job. A failure for one issue, in the checks of an issue, in the
 closure check of a task, in the report of a task, in its label repair or in the comments of its task, is logged as
 `Intake of issue <number> of <repository> failed` with the message redacted, and the pass goes on with the next issue.
-That issue counts in `Issues` and in no other count. The report, the repair and the comments of a task change no count. A failure of the list itself,
+That issue counts in `Issues` and in no other count. The report, the repair and the comments of a task change no count.
+A failure of the list itself,
 or an exception of the harness preflight that is not an `InvalidInputException`, is logged as
 `Intake of <repository> failed`, and the pass goes on with the next repository. A stop ends the pass and is not logged.
 
@@ -628,7 +629,8 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `Comment_by_another_user_is_ignored` | an author with another id and the owner's login changes nothing and gets no reply |
 | `Comment_with_the_cade_marker_is_ignored` | a comment of the owner's account that holds the marker changes nothing |
 | `Retry_command_requeues_with_its_hint`, `Retry_without_a_hint_adds_nothing_to_the_spec` | `/retry` queues a `needs_human` task and appends the hint, or nothing for an empty hint |
-| `Broken_harness_still_applies_commands` | with a `policy.json` that breaks a rule, `/retry` still queues its `needs_human` task, while a new ready issue gets no task and no `issues` row and the report counts nothing |
+| `Broken_harness_still_applies_commands` | with a `policy.json` that breaks a rule, a queued task whose issue is gone is closed, the `needs_human` task gets its failure report, an `awaiting_answer` task whose issue lacks `agent:awaiting-owner` gets its `restore` label repair and `/retry` still queues the `needs_human` task, while a new ready issue gets no task and no `issues` row and the report counts one closure and nothing else |
+| `Unreadable_harness_file_skips_every_job_of_the_repository` | with the tasks, issues and `/retry` of the row above, a `policy.json` that is a dangling link makes `HarnessPreflight.Check` throw an `IOException` that is not an `InvalidInputException`, so the pass runs none of the five jobs of the repository. The report counts nothing, the new issue gets no task and no `issues` row, the task whose issue is gone stays `queued`, the `needs_human` task stays `needs_human` with no command applied, no outbox action is written, and the log holds one `Intake of test/sample failed: <message>` line and no `harness file problem` line |
 | `Fix_command_on_the_pull_request_requeues_a_delivered_task` | `/fix` on the pull request queues the task, appends the request, and removes the label and replies on the pull request |
 | `Fix_command_on_the_issue_gets_one_reply_and_changes_nothing`, `Retry_on_the_pull_request_gets_one_reply_there`, `Retry_while_waiting_for_an_answer_gets_one_reply` | a command in the wrong place gets one reply with its reason, also after two passes |
 | `Unknown_command_gets_one_reply`, `Invalid_fix_gets_one_reply_on_the_pull_request` | the reply names the word inside a code span, or the invalid reason |

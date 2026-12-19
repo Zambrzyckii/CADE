@@ -300,7 +300,8 @@ the failure, so a removal failure is thrown then. A container whose creation was
 removal arrived is not covered, and the name `cade-run-<RunId>` then shows it in `docker ps -a`.
 
 The slots of the worker give the run the token of their lease keeper, which follows the `ApplicationStopping` token of the
-host, and `ConsoleLifetime` cancels that token on Ctrl+C, SIGTERM and SIGQUIT. The handlers of `ConsoleLifetime` keep the process alive, so the removal above runs, the container is
+host, and `ConsoleLifetime` cancels that token on Ctrl+C, SIGTERM and SIGQUIT. The handlers of `ConsoleLifetime` keep
+the process alive, so the removal above runs, the container is
 removed, `RunService` ends the run with `Cancelled` and `RunFinalizer` writes the record. The host stops its
 handlers when it is disposed, so a late signal never breaks the process.
 

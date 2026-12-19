@@ -1117,6 +1117,24 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
+    public async Task Question_from_a_file_task_with_a_secret_needs_a_human()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("question-secret"));
+        await using var fixture = await PipelineFixture.CreateAsync(scenario);
+        var claim = await fixture.EnqueueAndClaimAsync("pipeline-ask-secret");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        const string redacted = "Is *** the right token?";
+        Assert.Equal($"agent asked a question: {redacted}", await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Equal(redacted, await fixture.Scalar<string>("select result->>'question' from runs where kind = 'implement'"));
+        Assert.Empty(await fixture.ActionsAsync());
+        Assert.DoesNotContain(RunScenario.ClaudeToken, await fixture.Scalar<string>("select to_jsonb(t)::text from tasks t"));
+        Assert.DoesNotContain(RunScenario.ClaudeToken, await fixture.Scalar<string>("select to_jsonb(r)::text from runs r"));
+    }
+
+    [Fact]
     public async Task Long_first_line_of_a_question_is_cut_in_the_reason_of_a_file_task()
     {
         var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("question-long"));
