@@ -12,6 +12,9 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Warning, Message = "Intake of {Repository} failed: {Error}")]
     public static partial void IntakeRepositoryFailed(ILogger logger, string repository, string error);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Intake of {Repository} skipped, harness file problem: {Error}")]
+    public static partial void IntakeHarnessBroken(ILogger logger, RepositoryId repository, string error);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Intake of issue {Issue} of {Repository} failed: {Error}")]
     public static partial void IntakeIssueFailed(ILogger logger, int issue, RepositoryId repository, string error);
 

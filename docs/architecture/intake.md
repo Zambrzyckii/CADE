@@ -35,16 +35,21 @@ sequenceDiagram
         P->>G: list open issues with the label agent by the owner
         P->>L: IssueTasksAsync
         P->>J: IssueIngest.IngestAsync
-        loop each owner issue without a task
-            J->>L: RecordIssueAsync
-            J->>H: ProjectOf
-            alt no project
-                J->>O: post_comment no-project
-            else problems
-                J->>O: post_comment and add_labels, keyed by the problems
-            else ready
-                J->>Q: EnqueueAsync
-                J->>O: remove_labels when the issue carries agent:needs-spec
+        J->>H: ProjectOf, then HarnessPreflight.Check when the repository has a project
+        alt a harness file problem
+            J->>J: log the skip and take no issue in this pass
+        else the harness reads or the repository has no project
+            loop each owner issue without a task
+                J->>L: RecordIssueAsync
+                J->>H: ProjectOf
+                alt no project
+                    J->>O: post_comment no-project
+                else problems
+                    J->>O: post_comment and add_labels, keyed by the problems
+                else ready
+                    J->>Q: EnqueueAsync
+                    J->>O: remove_labels when the issue carries agent:needs-spec
+                end
             end
         end
         P->>J: IssueClosures.CloseAsync
@@ -75,7 +80,8 @@ One pass reads the secrets once. It then asks `IRepositoryHost.IdentityAsync` fo
 reads from GitHub once per token and keeps. The poller logs `Intake acts for <login> (<id>)` on the first pass and again
 only when the user differs from the one it logged last. A failed read is not kept, so the next pass tries again, and it
 fails the whole pass. Then it handles the repositories of `Cade:Intake:Repositories` in the order of the configuration. The pass
-returns an `IntakeReport` with four counts, summed over the repositories that finished.
+returns an `IntakeReport` with four counts, summed over the repositories that finished. A repository whose ingest the
+[Harness preflight](#harness-preflight) skipped adds nothing to the first three.
 
 | Count | Meaning |
 |---|---|
@@ -88,8 +94,9 @@ For each repository the poller does these steps.
 
 1. It lists the open issues of the repository that carry the label `agent` and that the owner opened, and reads the issue
    tasks of the repository with `IIssueLedger.IssueTasksAsync`.
-2. `IssueIngest` takes each issue in number order. It skips a pull request, an issue whose author is not the owner and an
-   issue that has a task in any state. The other issues go to the checks below.
+2. `IssueIngest` runs the [Harness preflight](#harness-preflight) and takes no issue in this pass when it finds a
+   problem. Otherwise it takes each issue in number order. It skips a pull request, an issue whose author is not the owner
+   and an issue that has a task in any state. The other issues go to the checks below.
 3. `IssueClosures` asks `IRepositoryHost.FindIssueAsync` for each task that is not closed and whose issue is not in the
    list. A missing issue or a closed one calls `IIssueLedger.CloseAsync`.
 4. `FailureReports` writes the report for each task in `needs_human` whose waiting period has no failure report, see
@@ -102,7 +109,8 @@ For each repository the poller does these steps.
 `IssueGuard.RunAsync` runs the step of each issue in every job. A failure for one issue, in the checks of an issue, in the
 closure check of a task, in the report of a task, in its label repair or in the comments of its task, is logged as
 `Intake of issue <number> of <repository> failed` with the message redacted, and the pass goes on with the next issue.
-That issue counts in `Issues` and in no other count. The report, the repair and the comments of a task change no count. A failure of the list itself is logged as
+That issue counts in `Issues` and in no other count. The report, the repair and the comments of a task change no count. A failure of the list itself,
+or an exception of the harness preflight that is not an `InvalidInputException`, is logged as
 `Intake of <repository> failed`, and the pass goes on with the next repository. A stop ends the pass and is not logged.
 
 ### Who counts as the owner
@@ -134,6 +142,27 @@ CADE never adds or removes the label `agent` itself. A label payload holds `Writ
 [Harness](harness.md#router). The list of repositories that the poller reads is operator configuration and the router is
 a harness file, so a polled repository can have no project. The issue then gets one comment, `ReadinessComment.NoProject`,
 under the purpose `no-project`, and no task. The poller still records the `issues` row, because the comment belongs to it.
+
+### Harness preflight
+
+`HarnessPreflight.Check` in `src/Cade.Application/Intake/` reads every harness file of a repository and every prompt
+template, in the order project instructions, verification, sidecars, policy, the template of each `PromptKind` and the
+review skill. Each read validates its file and the first problem throws, so the order decides which problem a harness
+with several broken files reports. Both ways in run it. `cade enqueue` runs it before it migrates the database, see
+[Setup](../operations/setup.md#enqueue-a-task), and `IssueIngest` runs it once per repository in every pass, before it
+takes any issue.
+
+`IssueIngest` first asks `IHarness.ProjectOf`, which reads `harness/projects.json`. A repository without a project is
+not checked, so that each of its issues gets the comment of the [Router](#router) section. For any other repository it
+runs the check. An `InvalidInputException` of either step, such as a missing `policy.json`, a `verifiers.json` that
+breaks a rule or a missing `projects.json`, is logged once as the warning
+`Intake of <repository> skipped, harness file problem: <message>` with the message redacted. The ingest then takes no
+issue of that repository in that pass, records no `issues` row, posts nothing on the issues and counts nothing. A task
+queued from such an issue would fail at its first claim, and the fault is in the operator's harness and not in the
+issue, so the issue gets no comment. The closures, failure reports, label repairs and commands of the repository still
+run in that pass. The warning repeats at every pass until the file is fixed, and the next pass after the fix takes the
+issue. Any other exception, such as a harness file that the worker may not read, fails the whole repository for that
+pass as a failed list does, see [Troubleshooting](../operations/troubleshooting.md#an-issue-with-the-start-label-gets-no-task).
 
 ### Definition of Ready
 
@@ -531,6 +560,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | One repository cannot be listed, for example GitHub answers 403 | The poller logs a warning with the redacted message and goes on with the next repository |
 | One issue fails, for example the database refuses its text or GitHub fails to read it | The poller logs a warning with the redacted message and goes on with the next issue. The issue is tried again in the next pass |
 | The repository has no project | The issue gets one comment and no task. The comment is not repeated |
+| A harness file of the repository is missing or breaks a rule, or `projects.json` is missing or invalid | The poller logs `Intake of <repository> skipped, harness file problem: <message>` once per pass and takes no new issue of the repository, and the issue gets no comment. Closures, failure reports, label repairs and commands still run. The next pass after the fix takes the issue |
 | The issue has problems | The issue gets one comment and the label for each distinct list of problems, and no task |
 | The issue is edited into a ready task | The next pass queues it and writes the removal of `agent:needs-spec` |
 | The issue is closed while its task runs | The task keeps its state, and a later pass closes it |
@@ -598,6 +628,7 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `Comment_by_another_user_is_ignored` | an author with another id and the owner's login changes nothing and gets no reply |
 | `Comment_with_the_cade_marker_is_ignored` | a comment of the owner's account that holds the marker changes nothing |
 | `Retry_command_requeues_with_its_hint`, `Retry_without_a_hint_adds_nothing_to_the_spec` | `/retry` queues a `needs_human` task and appends the hint, or nothing for an empty hint |
+| `Broken_harness_still_applies_commands` | with a `policy.json` that breaks a rule, `/retry` still queues its `needs_human` task, while a new ready issue gets no task and no `issues` row and the report counts nothing |
 | `Fix_command_on_the_pull_request_requeues_a_delivered_task` | `/fix` on the pull request queues the task, appends the request, and removes the label and replies on the pull request |
 | `Fix_command_on_the_issue_gets_one_reply_and_changes_nothing`, `Retry_on_the_pull_request_gets_one_reply_there`, `Retry_while_waiting_for_an_answer_gets_one_reply` | a command in the wrong place gets one reply with its reason, also after two passes |
 | `Unknown_command_gets_one_reply`, `Invalid_fix_gets_one_reply_on_the_pull_request` | the reply names the word inside a code span, or the invalid reason |
@@ -612,6 +643,8 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `Failing_comment_list_does_not_stop_the_next_task` | a failing list for one task still lets the next task apply its answer |
 | `IssueIngest_enqueues_a_ready_issue` | `IssueIngest` records the issue, queues the task `sample-issue-5` with the external id `test/sample#5`, logs it and counts it as enqueued |
 | `One_failing_issue_does_not_stop_the_others` | an issue whose step throws is logged once with the redacted message and counts in `Issues` only, and the next issue is still queued |
+| `Broken_harness_skips_ingest_of_the_repository` | an `InvalidInputException` of a harness read gives zero counts, no task, no `issues` row, no comment and one warning `Intake of test/sample skipped, harness file problem: <message>` with the secret redacted |
+| `Missing_project_still_comments_on_the_issue` | a repository without a project, whose every harness read throws, is not checked, so its issue still gets the `no-project` comment and no warning is logged |
 | `OwnerCommands_applies_a_retry` | `OwnerCommands` lists the comments from a minute before `state_since` and applies `/retry` with its hint, its appendix and the two actions under `command-<id>` |
 | `FailureReports_posts_once_per_waiting_period` | `FailureReports` writes the report and the label under `failure-report-<epoch>`, nothing once the report is recorded, and a new pair for a new `state_since` |
 | `LabelRepairs_restores_awaiting_owner` | `LabelRepairs` writes one `add_labels` of `agent:awaiting-owner` under `restore-<epoch>` for a task in `awaiting_answer` whose issue lacks it |

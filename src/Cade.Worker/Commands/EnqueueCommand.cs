@@ -1,6 +1,6 @@
 using System.Globalization;
+using Cade.Application.Intake;
 using Cade.Application.Ports;
-using Cade.Application.Prompts;
 using Cade.Application.Queue;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
@@ -21,16 +21,8 @@ internal sealed class EnqueueCommand(IHarness harness, ISchemaMigrator migrator,
             throw new InvalidInputException(reserved);
         }
 
-        harness.ReadProjectInstructions(repository);
-        harness.ReadVerification(repository);
-        harness.ReadSidecars(repository);
-        harness.ReadPolicy(repository);
-        foreach (var kind in Enum.GetValues<PromptKind>())
-        {
-            harness.ReadPromptTemplate(kind);
-        }
-
-        harness.ReadReviewSkill(repository);
+        // The command refuses a task that the worker could not run.
+        HarnessPreflight.Check(harness, repository);
 
         await migrator.MigrateAsync(ct);
         var result = await queue.EnqueueAsync(

@@ -16,11 +16,20 @@ public sealed class IssueIngest(
     internal static readonly OutboxPurpose NoProjectPurpose = OutboxPurpose.For("no-project");
     internal static readonly OutboxPurpose ReadyPurpose = OutboxPurpose.For("ready");
 
-    // Only an issue whose step finished counts in Enqueued or NotReady, so an issue whose step fails counts in Issues alone.
+    // No issue is queued while the read of a harness file of its repository fails, because its task would fail at its first
+    // claim. The fault is the operator's and not the issue author's, so the skip logs one line, posts nothing on the issues
+    // and counts no issue. Only an issue whose step finished counts in Enqueued or NotReady, so an issue whose step fails
+    // counts in Issues alone.
     public async Task<(int Issues, int Enqueued, int NotReady)> IngestAsync(
         RepositoryId repository, BranchName baseBranch, IReadOnlyList<IssueSnapshot> listed, IReadOnlyList<IssueTask> tasks,
         HostUser owner, SecretSet loaded, CancellationToken ct)
     {
+        if (HarnessProblem(repository) is { } problem)
+        {
+            Log.IntakeHarnessBroken(logger, repository, loaded.Redact(problem));
+            return (0, 0, 0);
+        }
+
         var numbersWithTask = tasks.Select(task => task.Issue).ToHashSet();
         var ownerIssues = listed
             .Where(issue => !issue.IsPullRequest && issue.Author.Id == owner.Id)
@@ -58,6 +67,25 @@ public sealed class IssueIngest(
 
     internal static PurposedOutboxAction Comment(RepositoryId repository, int number, string body, OutboxPurpose purpose) =>
         new(OutboxActionType.PostComment, new PostCommentPayload(repository, IssueTarget.Issue(number), body), purpose);
+
+    // A repository without a project is not checked, so that each of its issues gets the NoProject comment. Only an
+    // InvalidInputException is a harness file problem, and any other exception reaches the repository guard of the poller.
+    private string? HarnessProblem(RepositoryId repository)
+    {
+        try
+        {
+            if (harness.ProjectOf(repository) is not null)
+            {
+                HarnessPreflight.Check(harness, repository);
+            }
+
+            return null;
+        }
+        catch (InvalidInputException exception)
+        {
+            return exception.Message;
+        }
+    }
 
     // Returns true when the issue has its task, and false when it is not ready or its repository has no project.
     private async Task<bool> EnqueueIssueAsync(

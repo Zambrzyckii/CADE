@@ -6,6 +6,7 @@ using Cade.Application.Prompts;
 using Cade.Application.Queue;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
+using Cade.Domain.Errors;
 using Cade.Domain.Harness;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
@@ -61,6 +62,42 @@ public sealed class IntakeJobsTests
         Assert.Equal("sample-issue-6", Assert.Single(_queue.Enqueued).Spec.Id.Value);
         var failure = Assert.Single(_logger.Entries, entry => entry.Level == LogLevel.Warning);
         Assert.Equal("Intake of issue 5 of test/sample failed: issue 5 broke with ***", failure.Message);
+    }
+
+    [Fact]
+    public async Task Broken_harness_skips_ingest_of_the_repository()
+    {
+        var harness = new UnreadableHarness(project: ProjectName.Parse("sample"), problem: $"policy.json broke with {Token}");
+        var ingest = new IssueIngest(harness, _queue, _ledger, _outbox, _logger);
+
+        var counts = await ingest.IngestAsync(Repository, BranchName.Parse("main"), [Issue(5)], [], Owner, Loaded, Ct);
+
+        Assert.Equal((0, 0, 0), counts);
+        Assert.Empty(_queue.Enqueued);
+        Assert.Empty(_ledger.Recorded);
+        Assert.Empty(_outbox.IssueActions);
+        var entry = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Equal("Intake of test/sample skipped, harness file problem: policy.json broke with ***", entry.Message);
+    }
+
+    [Fact]
+    public async Task Missing_project_still_comments_on_the_issue()
+    {
+        var harness = new UnreadableHarness(
+            project: null, problem: "Repository 'test/sample' has no project in harness/projects.json.");
+        var ingest = new IssueIngest(harness, _queue, _ledger, _outbox, _logger);
+
+        var counts = await ingest.IngestAsync(Repository, BranchName.Parse("main"), [Issue(5)], [], Owner, Loaded, Ct);
+
+        Assert.Equal((1, 0, 1), counts);
+        Assert.Empty(_queue.Enqueued);
+        var action = Assert.Single(_outbox.IssueActions);
+        Assert.Equal("no-project", action.Purpose.Value);
+        var comment = Assert.IsType<PostCommentPayload>(action.Payload);
+        Assert.Equal(IssueTarget.Issue(5), comment.Target);
+        Assert.Equal(ReadinessComment.NoProject, comment.Body);
+        Assert.DoesNotContain(_logger.Entries, entry => entry.Level == LogLevel.Warning);
     }
 
     [Fact]
@@ -282,17 +319,38 @@ public sealed class IntakeJobsTests
 
         public HarnessVersion ReadVersion() => throw new NotSupportedException();
 
-        public PromptTemplate ReadPromptTemplate(PromptKind kind) => throw new NotSupportedException();
+        public PromptTemplate ReadPromptTemplate(PromptKind kind) => new(SampleRun.TaskTemplate);
 
-        public ProjectInstructions ReadProjectInstructions(RepositoryId repository) => throw new NotSupportedException();
+        public ProjectInstructions ReadProjectInstructions(RepositoryId repository) => new("Sample.\n");
 
-        public string ReadReviewSkill(RepositoryId repository) => throw new NotSupportedException();
+        public string ReadReviewSkill(RepositoryId repository) => SampleRun.ReviewSkill;
 
-        public VerificationRules ReadVerification(RepositoryId repository) => throw new NotSupportedException();
+        public VerificationRules ReadVerification(RepositoryId repository) => SampleRun.Verification();
 
-        public IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository) => throw new NotSupportedException();
+        public IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository) => [];
 
-        public ProjectPolicy ReadPolicy(RepositoryId repository) => throw new NotSupportedException();
+        public ProjectPolicy ReadPolicy(RepositoryId repository) => new([], [], "change");
+    }
+
+    private sealed class UnreadableHarness(ProjectName? project, string problem) : IHarness
+    {
+        public HarnessLocation Location => throw new NotSupportedException();
+
+        public ProjectName? ProjectOf(RepositoryId repository) => project;
+
+        public HarnessVersion ReadVersion() => throw new NotSupportedException();
+
+        public PromptTemplate ReadPromptTemplate(PromptKind kind) => throw new InvalidInputException(problem);
+
+        public ProjectInstructions ReadProjectInstructions(RepositoryId repository) => throw new InvalidInputException(problem);
+
+        public string ReadReviewSkill(RepositoryId repository) => throw new InvalidInputException(problem);
+
+        public VerificationRules ReadVerification(RepositoryId repository) => throw new InvalidInputException(problem);
+
+        public IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository) => throw new InvalidInputException(problem);
+
+        public ProjectPolicy ReadPolicy(RepositoryId repository) => throw new InvalidInputException(problem);
     }
 
     private sealed class NoEvidence : IRunEvidenceStore

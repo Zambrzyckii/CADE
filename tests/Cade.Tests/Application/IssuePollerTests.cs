@@ -850,6 +850,24 @@ public sealed class IssuePollerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Broken_harness_still_applies_commands()
+    {
+        await WaitingAsync("needs_human");
+        _fixture.Scenario.Host.AddComment(5, Comment(12, "/retry use the new API"));
+        _fixture.Scenario.Host.AddIssue(Issue(6));
+        _fixture.Scenario.WithHarnessFile(
+            relativePath: "projects/sample/policy.json", content: """{ "defaultCategory": "Code" }""");
+
+        var report = await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal(new IntakeReport(Issues: 0, Enqueued: 0, NotReady: 0, Closed: 0), report);
+        Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks where slug = 'sample-issue-5'"));
+        Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from owner_commands where command = 'retry'"));
+        Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from tasks"));
+        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from issues where number = 6"));
+    }
+
+    [Fact]
     public async Task Fix_command_on_the_pull_request_requeues_a_delivered_task()
     {
         await DeliveredAsync(pullRequest: 7);
