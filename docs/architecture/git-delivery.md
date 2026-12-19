@@ -235,7 +235,7 @@ scan to find `OwnedGitDirectory`, so a scan that sees nothing cannot pass.
 
 `LibGit2WorkspaceGit.CommitChanges(workspace, message, author, when)` turns the files of the workspace into one commit in the
 orchestrator's git directory and returns its `CommitId`. It runs after the sandbox container is removed
-(`SandboxSession` removes it in a `finally` block). `CommitChangesStep` calls `CommitChanges`, `ScanCommitStep` calls
+(`SandboxSession` removes it before `RunAsync` ends). `CommitChangesStep` calls `CommitChanges`, `ScanCommitStep` calls
 `FindSecret` with the needles from `SecretScanPolicy.NeedlesFor`, and `PushBranchHandler` calls `PushBranchAsync` with
 the commit of the action payload. The first two run only after `AgentRunner.RunAsync` has returned, and the push runs
 later, when the dispatcher reaches the action.

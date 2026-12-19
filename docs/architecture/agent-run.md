@@ -285,7 +285,7 @@ cancellation counts as a timeout only when the timeout source is cancelled and t
 then has `Termination` `TimedOut` and `ExitCode` `null`, and the runner keeps the session and tool count seen so far.
 When the caller's token is cancelled, the `OperationCanceledException` reaches the caller.
 
-`RemoveAsync` runs in a `finally` block after every run, a successful one included, and gets
+`SandboxSession` calls `RemoveAsync` once after every run, a successful one included, and gets
 `CancellationToken.None`. Docker.DotNet throws at once for a token that is already cancelled, and the container of
 a timed-out or cancelled run would stay behind.
 
@@ -300,7 +300,7 @@ the failure, so a removal failure is thrown then. A container whose creation was
 removal arrived is not covered, and the name `cade-run-<RunId>` then shows it in `docker ps -a`.
 
 The slots of the worker give the run the token of their lease keeper, which follows the `ApplicationStopping` token of the
-host, and `ConsoleLifetime` cancels that token on Ctrl+C, SIGTERM and SIGQUIT. The handlers of `ConsoleLifetime` keep the process alive, so the `finally` block above runs, the container is
+host, and `ConsoleLifetime` cancels that token on Ctrl+C, SIGTERM and SIGQUIT. The handlers of `ConsoleLifetime` keep the process alive, so the removal above runs, the container is
 removed, `RunService` ends the run with `Cancelled` and `RunFinalizer` writes the record. The host stops its
 handlers when it is disposed, so a late signal never breaks the process.
 

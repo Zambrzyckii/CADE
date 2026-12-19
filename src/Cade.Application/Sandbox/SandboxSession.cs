@@ -15,7 +15,6 @@ public sealed class SandboxSession(ISandboxRuntime runtime, TimeProvider clock, 
 
         long? exitCode = null;
         var timedOut = false;
-        var failing = false;
         try
         {
             await runtime.StartAsync(spec, linked.Token);
@@ -32,23 +31,25 @@ public sealed class SandboxSession(ISandboxRuntime runtime, TimeProvider clock, 
         }
         catch
         {
-            failing = true;
+            await RemoveQuietlyAsync(spec.Name, secrets);
             throw;
         }
-        finally
-        {
-            try
-            {
-                await runtime.RemoveAsync(spec.Name, CancellationToken.None);
-            }
-            catch (Exception exception) when (failing)
-            {
-                // The exception that is already leaving must reach the caller. After a timeout the run returns
-                // normally, so a removal failure is not swallowed there.
-                Log.SandboxRemovalFailed(logger, spec.Name.Value, secrets.Redact(exception.Message));
-            }
-        }
 
+        // After a timeout the run returns normally and nothing else would report a removal failure, so it is not swallowed.
+        await runtime.RemoveAsync(spec.Name, CancellationToken.None);
         return new SandboxExit(exitCode, timedOut ? Termination.TimedOut : Termination.Exited);
+    }
+
+    // The exception that is already leaving must reach the caller, so a removal failure here is only logged.
+    private async Task RemoveQuietlyAsync(SandboxName name, SecretSet secrets)
+    {
+        try
+        {
+            await runtime.RemoveAsync(name, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            Log.SandboxRemovalFailed(logger: logger, sandbox: name.Value, error: secrets.Redact(exception.Message));
+        }
     }
 }

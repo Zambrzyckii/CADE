@@ -134,7 +134,7 @@ created and rethrows the exception of the guard, so the name is free again. `Rem
 `RemoveAsync` and `RemoveAllAsync` pass `Force` and `RemoveVolumes`, so a volume that the image declares goes with its
 container.
 
-`RemoveAllAsync` lists the containers once for each filter of `DockerSandboxRuntime.ContainerFilters()`, which are the
+`RemoveAllAsync` lists the containers once for each filter of `DockerFilters.Containers()`, which are the
 label filters `cade.role=agent`, `cade.role=verifier` and `cade.role=sidecar`, with stopped ones included. For one release the sweep also removes containers with the retired `cade.role=sandbox` of an older worker. It removes
 each match as described above and counts it, and a container that vanished in between is skipped. It never lists or removes a container without the label, a network, a volume or an
 image. It exists for the case where a worker was killed and left its sandbox running. Any other exception reaches the
@@ -187,7 +187,7 @@ Any other exception, such as a cancel or a transport error, is rethrown unchange
 never have held it. It then deletes the network and ignores `DockerNetworkNotFoundException`, so it can be called twice
 and after a failed create.
 
-`RemoveAllNetworksAsync` lists the networks that match `DockerRunNetworks.Filter()`, which is the single label filter
+`RemoveAllNetworksAsync` lists the networks that match `DockerFilters.Networks()`, which is the single label filter
 `cade.role=run-network`, and removes each the same way. It counts the networks it deleted. A network can be deleted
 only when no container is attached, so the startup sweep calls it after `RemoveAllAsync`. Any other failure of the
 daemon reaches the caller as a `TransientException` or an `UnavailableException`.

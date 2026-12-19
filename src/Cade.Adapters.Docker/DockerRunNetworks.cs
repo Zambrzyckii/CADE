@@ -18,13 +18,4 @@ internal static class DockerRunNetworks
             Options = new Dictionary<string, string> { [GatewayModeOption] = GatewayMode },
             Labels = new Dictionary<string, string> { [DockerContainerFactory.RoleLabel] = Role }
         };
-
-    public static NetworksListParameters Filter() =>
-        new()
-        {
-            Filters = new Dictionary<string, IDictionary<string, bool>>
-            {
-                ["label"] = new Dictionary<string, bool> { [$"{DockerContainerFactory.RoleLabel}={Role}"] = true }
-            }
-        };
 }

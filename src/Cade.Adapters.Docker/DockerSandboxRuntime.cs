@@ -36,49 +36,24 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
         return new SandboxImage(image, inspected.ID);
     }
 
-    public async Task StartAsync(SandboxSpec spec, CancellationToken ct)
-    {
-        await DockerCalls.Guard(
-            () => docker.Containers.CreateContainerAsync(DockerContainerFactory.Create(spec, options.Value), ct));
-        try
-        {
-            await DockerCalls.Guard(
-                () => docker.Containers.StartContainerAsync(spec.Name.Value, new ContainerStartParameters(), ct));
-        }
-        catch
-        {
-            await RemoveAsync(spec.Name, CancellationToken.None);
-            throw;
-        }
-    }
+    public async Task StartAsync(SandboxSpec spec, CancellationToken ct) =>
+        await CreateThenAsync(
+            create: () => CreateContainerAsync(spec, ct),
+            use: () => StartContainerAsync(spec.Name, ct),
+            cleanup: () => RemoveAsync(spec.Name, CancellationToken.None));
 
-    public async Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct)
-    {
-        try
-        {
-            await DockerCalls.Guard(async () =>
+    // RunEnvironment records a sidecar only after this method returns, so no caller removes a sidecar whose start threw,
+    // while SandboxSession removes a sandbox after StartAsync throws. So the sidecar's create is part of the use.
+    public async Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct) =>
+        await CreateThenAsync(
+            create: () => Task.CompletedTask,
+            use: async () =>
             {
-                try
-                {
-                    await docker.Containers.CreateContainerAsync(DockerSidecarFactory.Create(spec), ct);
-                }
-                catch (DockerImageNotFoundException exception)
-                {
-                    throw new UnavailableException(
-                        $"Sidecar image '{spec.Image.Value}' is not on this machine. Run docker pull {spec.Image.Value}.",
-                        exception);
-                }
-            });
-            await DockerCalls.Guard(
-                () => docker.Containers.StartContainerAsync(spec.Name.Value, new ContainerStartParameters(), ct));
-            await WaitUntilHealthyAsync(spec, ct);
-        }
-        catch
-        {
-            await RemoveAsync(spec.Name, CancellationToken.None);
-            throw;
-        }
-    }
+                await CreateSidecarAsync(spec, ct);
+                await StartContainerAsync(spec.Name, ct);
+                await WaitUntilHealthyAsync(spec, ct);
+            },
+            cleanup: () => RemoveAsync(spec.Name, CancellationToken.None));
 
     public async IAsyncEnumerable<OutputLine> ReadOutputAsync(SandboxName name, [EnumeratorCancellation] CancellationToken ct)
     {
@@ -116,7 +91,7 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
     public async Task<int> RemoveAllAsync(CancellationToken ct)
     {
         var removed = 0;
-        foreach (var filters in ContainerFilters())
+        foreach (var filters in DockerFilters.Containers())
         {
             var containers = await DockerCalls.Guard(() => docker.Containers.ListContainersAsync(
                 new ContainersListParameters { All = true, Filters = filters }, ct));
@@ -139,30 +114,18 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
         return removed;
     }
 
-    public async Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct)
-    {
-        await DockerCalls.Guard(() => docker.Networks.CreateNetworkAsync(DockerRunNetworks.CreateParameters(network), ct));
-        try
-        {
-            await DockerCalls.Guard(
-                () => docker.Networks.ConnectNetworkAsync(
-                    network.Value, new NetworkConnectParameters { Container = options.Value.ProxyContainer }, ct),
-                $"The egress proxy container '{options.Value.ProxyContainer}' could not join run network '{network.Value}'. "
-                + "Start it with docker compose -f deploy/compose.yaml up -d --wait.");
-        }
-        catch
-        {
-            await DeleteNetworkAsync(network.Value, CancellationToken.None);
-            throw;
-        }
-    }
+    public async Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct) =>
+        await CreateThenAsync(
+            create: () => CreateRunNetworkAsync(network, ct),
+            use: () => ConnectProxyAsync(network, ct),
+            cleanup: () => DeleteNetworkAsync(network.Value, CancellationToken.None));
 
     public async Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct) =>
         await DeleteNetworkAsync(network.Value, ct);
 
     public async Task<int> RemoveAllNetworksAsync(CancellationToken ct)
     {
-        var networks = await DockerCalls.Guard(() => docker.Networks.ListNetworksAsync(DockerRunNetworks.Filter(), ct));
+        var networks = await DockerCalls.Guard(() => docker.Networks.ListNetworksAsync(DockerFilters.Networks(), ct));
         var removed = 0;
         foreach (var network in networks)
         {
@@ -174,6 +137,42 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
 
         return removed;
     }
+
+    private static async Task CreateThenAsync(Func<Task> create, Func<Task> use, Func<Task> cleanup)
+    {
+        await create();
+        try
+        {
+            await use();
+        }
+        catch
+        {
+            await cleanup();
+            throw;
+        }
+    }
+
+    private async Task CreateContainerAsync(SandboxSpec spec, CancellationToken ct) =>
+        await DockerCalls.Guard(
+            () => docker.Containers.CreateContainerAsync(DockerContainerFactory.Create(spec, options.Value), ct));
+
+    private async Task StartContainerAsync(SandboxName name, CancellationToken ct) =>
+        await DockerCalls.Guard(() => docker.Containers.StartContainerAsync(name.Value, new ContainerStartParameters(), ct));
+
+    private async Task CreateSidecarAsync(SidecarSpec spec, CancellationToken ct) =>
+        await DockerCalls.Guard(async () =>
+        {
+            try
+            {
+                await docker.Containers.CreateContainerAsync(DockerSidecarFactory.Create(spec), ct);
+            }
+            catch (DockerImageNotFoundException exception)
+            {
+                throw new UnavailableException(
+                    $"Sidecar image '{spec.Image.Value}' is not on this machine. Run docker pull {spec.Image.Value}.",
+                    exception);
+            }
+        });
 
     private async Task WaitUntilHealthyAsync(SidecarSpec spec, CancellationToken ct)
     {
@@ -204,6 +203,16 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
     private static UnavailableException NotReady(SidecarSpec spec, string state) =>
         new($"Sidecar {spec.Alias} did not become ready: {state}");
 
+    private async Task CreateRunNetworkAsync(RunNetworkName network, CancellationToken ct) =>
+        await DockerCalls.Guard(() => docker.Networks.CreateNetworkAsync(DockerRunNetworks.CreateParameters(network), ct));
+
+    private async Task ConnectProxyAsync(RunNetworkName network, CancellationToken ct) =>
+        await DockerCalls.Guard(
+            () => docker.Networks.ConnectNetworkAsync(
+                network.Value, new NetworkConnectParameters { Container = options.Value.ProxyContainer }, ct),
+            $"The egress proxy container '{options.Value.ProxyContainer}' could not join run network '{network.Value}'. "
+            + "Start it with docker compose -f deploy/compose.yaml up -d --wait.");
+
     private async Task<bool> DeleteNetworkAsync(string network, CancellationToken ct)
     {
         await DockerCalls.Guard(async () =>
@@ -231,18 +240,4 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
             }
         });
     }
-
-    internal static IReadOnlyList<IDictionary<string, IDictionary<string, bool>>> ContainerFilters() =>
-    [
-        RoleFilter(DockerContainerFactory.AgentRoleValue),
-        RoleFilter(DockerContainerFactory.VerifierRoleValue),
-        RoleFilter(DockerContainerFactory.SidecarRoleValue),
-        RoleFilter(DockerContainerFactory.RetiredAgentRoleValue)
-    ];
-
-    private static Dictionary<string, IDictionary<string, bool>> RoleFilter(string role) =>
-        new Dictionary<string, IDictionary<string, bool>>
-        {
-            ["label"] = new Dictionary<string, bool> { [$"{DockerContainerFactory.RoleLabel}={role}"] = true }
-        };
 }
