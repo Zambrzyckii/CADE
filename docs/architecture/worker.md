@@ -83,23 +83,38 @@ tell it from any other expiry. Every slot returns once its attempt is handed bac
 An exception that leaves an attempt is logged as `Queue slot <n> failed and goes on`, and the slot waits `PollSeconds`
 before it claims again, so one failing task does not stop the worker or spin it.
 
+### Polling services
+
+`ReaperService`, `OutboxDispatcherService`, `MergeObserverService` and `IssuePollerService` derive from `PollingService`
+in `src/Cade.Worker/Hosting/PollingService.cs`, which runs the same loop for all four. Each service passes the name of
+its loop, its wait and its logger to the base, and its `TickAsync` runs one pass of the type it drives. Each service
+reads its interval once, in its constructor. The loop runs the first tick as soon as the host starts the service and
+waits after every tick, so a wait runs from the end of one tick to the start of the next. An `OperationCanceledException`
+after the stop was requested ends the loop without a log line and without a wait. Any other exception is logged as
+`The <loop> loop failed and goes on`, with the loop name `reaper`, `outbox dispatcher`, `merge observer` or
+`issue poller`, and the loop waits before it ticks again, so one failed tick neither stops the worker nor makes it spin.
+A stop during the wait ends the loop. `WaitAfter(failed)` gives the wait after each tick. It is the wait the service
+passed, whether the tick failed or not, and only `ReaperService` overrides it.
+
 ### Reaper
 
-`ReaperService` calls `Reaper.ReapOnceAsync` every `ReaperPollSeconds`. The call runs `ITaskQueue.ReapAsync`, logs one
-line for each task it took back with the state it is in now and returns the count, see
-[Task queue](task-queue.md#reaper). Every worker runs a reaper, and the queue statement lets only one of them take a
-task. A failure is logged and the next call waits `PollSeconds`.
+`ReaperService` calls `Reaper.ReapOnceAsync` once per tick and waits `ReaperPollSeconds` after a call that succeeded. The
+call runs `ITaskQueue.ReapAsync`, logs one line for each task it took back with the state it is in now and returns the
+count, see [Task queue](task-queue.md#reaper). Every worker runs a reaper, and the queue statement lets only one of them
+take a task. A failure is logged and the next call waits `PollSeconds`, the wait that the override of `WaitAfter` gives
+after a failed tick.
 
 ### Outbox dispatcher
 
-`OutboxDispatcherService` calls `OutboxDispatcher.DispatchOnceAsync` until it returns `false`, which means no action was due, and
-then waits `PollSeconds`. A failure is logged and the loop goes on after the same wait. A stop cancels a handler that is
-running. The claim transaction is rolled back, so the action stays pending and a later run repeats it, which the
-handlers allow, see [Outbox](outbox.md).
+One tick of `OutboxDispatcherService` calls `OutboxDispatcher.DispatchOnceAsync` until it returns `false`, which means no
+action was due, and the loop then waits `PollSeconds`. A failure is logged and the loop goes on after the same wait. A
+stop cancels a handler that is running. The claim transaction is rolled back, so the action stays pending and a later
+run repeats it, which the handlers allow, see [Outbox](outbox.md).
 
 ### Merge observer
 
-`MergeObserverService` calls `MergeObserver.ObserveOnceAsync` every `MergePollSeconds`. A pass does these steps.
+`MergeObserverService` calls `MergeObserver.ObserveOnceAsync` once per tick and waits `MergePollSeconds` after each pass. A
+pass does these steps.
 
 1. It reads `IDeliveryLedger.OpenDeliveriesAsync`, the tasks whose pull request is open. With none, the pass skips steps 2
    and 3 and does not load the secrets.
@@ -149,11 +164,11 @@ is a human action.
 
 ### Issue poller
 
-`IssuePollerService` calls `IssuePoller.PollOnceAsync` every `Cade:Intake:PollSeconds` and starts with a pass at once. The pass
-reads the owner's issues, queues the ready ones, comments on the others and closes the tasks of closed issues, see
-[Intake](intake.md#how-it-works). A failure that ends a pass, such as an unreadable token user, is logged as
-`The issue poller loop failed and goes on`, and the loop waits the same interval. A failure of one repository is handled inside
-the pass. A stop ends the pass at once and is not logged.
+`IssuePollerService` calls `IssuePoller.PollOnceAsync` once per tick, starting with a pass at once, and waits
+`Cade:Intake:PollSeconds` after each pass. The pass reads the owner's issues, queues the ready ones, comments on the
+others and closes the tasks of closed issues, see [Intake](intake.md#how-it-works). A failure that ends a pass, such as
+an unreadable token user, is logged as `The issue poller loop failed and goes on`, and the loop waits the same interval.
+A failure of one repository is handled inside the pass. A stop ends the pass at once and is not logged.
 
 ### Startup sweep
 
@@ -231,6 +246,9 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Intake_loop_follows_the_four_loops_when_a_repository_is_configured` | with one entry under `Cade:Intake:Repositories`, `AddWorkerLoops` adds `IssuePollerService` after the four services |
 | `Worker_loops_are_registered_only_for_the_worker_command` | `AddCommand` registers the four services for `worker` and none for `enqueue` and `retry` |
 | `Intake_loop_is_registered_only_with_repositories` | `AddCommand` registers `IssuePollerService` for `worker` only when a repository is configured, and registers no loop for `retry` |
+| `Failure_waits_before_the_next_tick` | a `PollingService` whose tick throws logs `The test loop failed and goes on`, asks `WaitAfter` with `failed` true, gets the wait of an hour it was built with and ticks no second time within 200 milliseconds. A stop during that wait ends `ExecuteAsync` without an error |
+| `Reaper_waits_less_after_a_failure` | with `ReaperPollSeconds` at an hour and `PollSeconds` at 0, a reap that throws is logged as `The reaper loop failed and goes on` and the next reap follows at once. After that good reap no third reap comes within 200 milliseconds |
+| `Dispatcher_drains_before_waiting` | with `PollSeconds` at an hour, one tick dispatches three due actions and claims once more to find the outbox empty, and no fifth claim comes within 200 milliseconds |
 | `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies `0001_initial.sql`, `0002_review_outcome.sql`, `0003_intake.sql` and `0004_retried_at.sql`, logs the startup sweep, stops when the test asks it to and exits with 0 |
 | `Failed_startup_sweep_prints_one_line_and_exits_3` | a sweep that throws `InvalidInputException` prints its message as the only stderr line and exits with 3 |
 | `Cancelled_call_that_is_not_a_stop_fails_the_worker` | a `TaskCanceledException` from the sweep exits with 3 and does not read as a stop |
