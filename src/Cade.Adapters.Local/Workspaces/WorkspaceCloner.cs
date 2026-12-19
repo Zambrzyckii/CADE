@@ -12,76 +12,58 @@ internal static class WorkspaceCloner
 
     public static Workspace Clone(string mirrorPath, string workspacePath, BranchName baseBranch, AgentBranch branch, CancellationToken ct)
     {
-        CloneInto(mirrorPath, workspacePath, baseBranch.Value, ct);
-        using var repo = new Repository(workspacePath);
-        repo.Network.Remotes.Remove(OriginName);
-        var baseCommit = repo.Head.Tip.Sha;
-        var agentBranch = repo.CreateBranch(branch.Value);
-        Commands.Checkout(repo, agentBranch);
-        return new Workspace(WorkspaceLocation.Parse(workspacePath), branch, CommitId.Parse(baseCommit));
+        var baseCommit = CloneVerified(
+            sourcePath: mirrorPath,
+            workspacePath: workspacePath,
+            sourceBranch: baseBranch.Value,
+            settle: repo => StartAgentBranch(repo, branch),
+            ct: ct);
+        return new Workspace(WorkspaceLocation.Parse(workspacePath), branch, baseCommit);
     }
 
     public static Workspace CloneCommit(
         string gitDirectoryPath, string workspacePath, AgentBranch from, AgentBranch branch, CommitId commit, CancellationToken ct)
     {
-        CloneInto(gitDirectoryPath, workspacePath, from.Value, ct);
-        try
-        {
-            using var repo = new Repository(workspacePath);
-            repo.Network.Remotes.Remove(OriginName);
-            if (repo.Head.Tip.Sha != commit.Value)
-            {
-                throw new InvalidOperationException($"Branch '{from.Value}' is not at commit '{commit.Value}'.");
-            }
-
-            Commands.Checkout(repo, repo.Branches[branch.Value] ?? repo.CreateBranch(branch.Value));
-        }
-        catch
-        {
-            Directory.Delete(workspacePath, recursive: true);
-            throw;
-        }
-
-        return new Workspace(WorkspaceLocation.Parse(workspacePath), branch, commit);
+        var baseCommit = CloneVerified(
+            sourcePath: gitDirectoryPath,
+            workspacePath: workspacePath,
+            sourceBranch: from.Value,
+            settle: repo => CheckOutAtCommit(repo: repo, from: from, branch: branch, commit: commit),
+            ct: ct);
+        return new Workspace(WorkspaceLocation.Parse(workspacePath), branch, baseCommit);
     }
 
-    // Both refusals are decided on the mirror before anything is cloned, so they leave no folder behind. A LastPushed that the
-    // mirror does not know at all is the same refusal as one outside the branch, never a fallback to the base.
+    // Both refusals are decided on the mirror before anything is cloned, so they leave no folder behind.
     public static Workspace ClonePullRequest(
         string mirrorPath, string workspacePath, AgentBranch branch, CommitId lastPushed, CancellationToken ct)
     {
-        string tip;
-        using (var mirror = new Repository(mirrorPath))
-        {
-            var head = mirror.Branches[branch.Value]?.Tip
-                ?? throw new StateChangedException($"The branch {branch.Value} does not exist on the remote.");
-            var pushed = mirror.Lookup<Commit>(lastPushed.Value);
-            if (pushed is null || mirror.ObjectDatabase.FindMergeBase(pushed, head)?.Sha != pushed.Sha)
-            {
-                throw new StateChangedException(
-                    $"The branch {branch.Value} no longer holds the last pushed commit {lastPushed.Value}.");
-            }
+        var tip = TipHoldingLastPushed(mirrorPath, branch, lastPushed);
+        var baseCommit = CloneVerified(
+            sourcePath: mirrorPath,
+            workspacePath: workspacePath,
+            sourceBranch: branch.Value,
+            settle: repo => RequireTip(repo, branch, tip),
+            ct: ct);
+        return new Workspace(WorkspaceLocation.Parse(workspacePath), branch, baseCommit);
+    }
 
-            tip = head.Sha;
-        }
-
-        CloneInto(mirrorPath, workspacePath, branch.Value, ct);
+    private static CommitId CloneVerified(
+        string sourcePath, string workspacePath, string sourceBranch, Func<Repository, CommitId> settle, CancellationToken ct)
+    {
+        // Outside the try, so that a folder CloneInto refuses, which this call did not make, is never deleted.
+        CloneInto(sourcePath: sourcePath, workspacePath: workspacePath, sourceBranch: sourceBranch, ct: ct);
         try
         {
             using var repo = new Repository(workspacePath);
+            // The origin URL is a path on the host, which means nothing inside the sandbox.
             repo.Network.Remotes.Remove(OriginName);
-            if (repo.Head.Tip.Sha != tip)
-            {
-                throw new InvalidOperationException($"Branch '{branch.Value}' is not at commit '{tip}' after the clone.");
-            }
+            return settle(repo);
         }
         catch
         {
             Directory.Delete(workspacePath, recursive: true);
             throw;
         }
-
-        return new Workspace(WorkspaceLocation.Parse(workspacePath), branch, CommitId.Parse(tip));
     }
 
     private static void CloneInto(string sourcePath, string workspacePath, string sourceBranch, CancellationToken ct)
@@ -96,5 +78,51 @@ internal static class WorkspaceCloner
             BranchName = sourceBranch
         };
         Repository.Clone(CloneScheme + sourcePath, workspacePath, options);
+    }
+
+    private static CommitId StartAgentBranch(Repository repo, AgentBranch branch)
+    {
+        var baseCommit = repo.Head.Tip.Sha;
+        var agentBranch = repo.CreateBranch(branch.Value);
+        Commands.Checkout(repo, agentBranch);
+        return CommitId.Parse(baseCommit);
+    }
+
+    private static CommitId CheckOutAtCommit(Repository repo, AgentBranch from, AgentBranch branch, CommitId commit)
+    {
+        if (repo.Head.Tip.Sha != commit.Value)
+        {
+            throw new InvalidOperationException($"Branch '{from.Value}' is not at commit '{commit.Value}'.");
+        }
+
+        Commands.Checkout(repo, repo.Branches[branch.Value] ?? repo.CreateBranch(branch.Value));
+        return commit;
+    }
+
+    // A LastPushed that the mirror does not know at all is the same refusal as one outside the branch, never a fallback to
+    // the base.
+    private static CommitId TipHoldingLastPushed(string mirrorPath, AgentBranch branch, CommitId lastPushed)
+    {
+        using var mirror = new Repository(mirrorPath);
+        var head = mirror.Branches[branch.Value]?.Tip
+            ?? throw new StateChangedException($"The branch {branch.Value} does not exist on the remote.");
+        var pushed = mirror.Lookup<Commit>(lastPushed.Value);
+        if (pushed is null || mirror.ObjectDatabase.FindMergeBase(pushed, head)?.Sha != pushed.Sha)
+        {
+            throw new StateChangedException(
+                $"The branch {branch.Value} no longer holds the last pushed commit {lastPushed.Value}.");
+        }
+
+        return CommitId.Parse(head.Sha);
+    }
+
+    private static CommitId RequireTip(Repository repo, AgentBranch branch, CommitId tip)
+    {
+        if (repo.Head.Tip.Sha != tip.Value)
+        {
+            throw new InvalidOperationException($"Branch '{branch.Value}' is not at commit '{tip.Value}' after the clone.");
+        }
+
+        return tip;
     }
 }

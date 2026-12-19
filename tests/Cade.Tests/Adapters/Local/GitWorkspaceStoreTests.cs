@@ -115,6 +115,17 @@ public sealed class GitWorkspaceStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Clone_deletes_the_folder_on_a_failed_check()
+    {
+        _source.CreateBranch("agent/t1");
+        var request = TestStorage.RequestFor(_source.Path) with { BaseBranch = BranchName.Parse("agent/t1") };
+
+        await Assert.ThrowsAsync<NameConflictException>(() => _store.CreateAsync(request, CancellationToken.None));
+
+        Assert.False(Directory.Exists(_layout.WorkspaceFor(request.Run)));
+    }
+
+    [Fact]
     public async Task Workspace_shares_no_object_files_with_the_mirror()
     {
         var ws = await CreateWorkspace();

@@ -64,6 +64,8 @@ directory already exists, so two runs never share a workspace. The result is a `
 3. The base commit is read from `HEAD`, then the branch of the request is created and checked out. The base commit is
    the commit the run started from.
 
+When step 2 or 3 throws, `Clone` deletes the folder it just made and rethrows the exception.
+
 `CreateAsync` also creates the orchestrator's git directory, after the clone and still inside the same call, so the
 mirror lock of `MirrorLockedWorkspaceStore` covers it. `OwnedGitDirectory.Create` makes the bare repository
 `<DataRoot>/gitdirs/<runId>.git` (`StorageLayout.GitDirFor(location)`) with `Repository.Init(path, isBare: true)`. It adds
@@ -208,12 +210,14 @@ library.
 
 What remains is a rule. Nothing opens the agent's `.git`, and only `OwnedGitDirectory` constructs a `Repository` on an
 orchestrator git directory. `WorkspaceCloner` reads one too, for a checkout and a continued workspace, but only as the
-source of `Repository.Clone`, and it constructs a `Repository` only on the new clone. Five types construct a `Repository` in `Cade.Adapters.Local`.
+source of `Repository.Clone`. It constructs a `Repository` on the new clone, and for a
+[continued pull request](#continued-pull-requests) also on the mirror, to check the branch and the last pushed commit
+before the clone. Five types construct a `Repository` in `Cade.Adapters.Local`.
 
 | Type | Opens |
 |---|---|
 | `OwnedGitDirectory` | an orchestrator git directory |
-| `WorkspaceCloner` | the fresh clone, before the agent runs or a check starts, to remove `origin`, check the commit and create the branch |
+| `WorkspaceCloner` | the fresh clone, before the agent runs or a check starts, to remove `origin`, check the commit and create the branch, and the mirror of a continued pull request, to check the branch and the last pushed commit before the clone |
 | `RepositoryMirror` | the mirror |
 | `GitHarness` | the CADE repository |
 | `GitConfigCommitAuthor` | the CADE repository |
@@ -667,6 +671,7 @@ the "everything else" category of [Testing](testing.md).
 | `Workspace_has_no_alternates` | the clone has no `objects/info/alternates` |
 | `Cancelled_token_creates_no_workspace` | `CreateAsync` with a cancelled token throws `OperationCanceledException` and creates neither the workspace nor the mirror |
 | `Create_throws_when_the_run_directory_exists` | a second `CreateAsync` with the same run id throws `InvalidOperationException` |
+| `Clone_deletes_the_folder_on_a_failed_check` | a base branch equal to the agent branch makes `CreateAsync` throw `NameConflictException` and leaves no workspace folder |
 | `Workspace_shares_no_object_files_with_the_mirror` | `find -links +1` over the workspace's objects prints nothing |
 | `Workspace_has_no_origin_remote` | the workspace has no remote |
 | `Reads_identity_from_repository_config` | `GitConfigCommitAuthor.Read` returns the local `user.name` and `user.email` |
