@@ -136,7 +136,7 @@ The steps of `ImplementKind` are these.
 
 | Order | Step | Ends the run with |
 |---|---|---|
-| 1 | `CreateWorkspaceStep` | `BranchMoved` when the branch of a continued pull request is gone or no longer holds the last pushed commit |
+| 1 | `CreateWorkspaceStep` | `BranchMoved` when the branch of a continued pull request no longer exists on the remote, when it no longer holds the last pushed commit because the mirror does not know that commit or the tip is neither that commit nor a descendant of it, or when git cannot find a branch, commit or object while the workspace store creates the workspace, see [Continuing a pull request](#continuing-a-pull-request) |
 | 2 | `RunAgentStep` | `TimedOut`, or `AgentFailed` when the agent did not finish cleanly |
 | 3 | `CommitChangesStep` | `NoChanges` when the tree equals the base |
 | 4 | `ScanCommitStep` | `SecretDetected` |

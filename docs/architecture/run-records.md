@@ -277,7 +277,7 @@ of its own. It is derived from `agent_cli`, `agent_version` and `model` of each 
 | `SecretDetected` | The commit holds a secret value or an `sk-ant-` string, so nothing was pushed. `Error` names the label of the secret and never its value |
 | `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
 | `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. `RunReviewerStep` writes it |
-| `BranchMoved` | The branch of a continued pull request is gone or no longer holds the commit CADE pushed last, so no workspace was created and the agent did not run. `CreateWorkspaceStep` writes it, and `Error` is the refusal of the workspace |
+| `BranchMoved` | The workspace store refused the workspace of a continued pull request, so the run has no workspace and the agent did not run. The branch no longer exists on the remote, or it no longer holds the commit CADE pushed last because the mirror does not know that commit or the tip is neither that commit nor a descendant of it, or git could not find a branch, commit or object while the store created the workspace. `CreateWorkspaceStep` writes it, and `Error` is the refusal of the workspace |
 
 `RunOutcomes` in `src/Cade.Domain/Runs/RunOutcomes.cs` adds three extension members. `IsSuccess` is true for
 `Committed`, `NoChanges` and `Reviewed`, `ArchivesWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
