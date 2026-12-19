@@ -13,14 +13,13 @@ public sealed class TaskPipeline(
 {
     private readonly Dictionary<TaskState, ITaskStage> _stages = stages.ToDictionary(step => step.State);
 
-    // Runs the attempt until the task leaves the leased states. Returns the state the task was left in, or null when the
-    // lease was lost. Every write to the queue uses CancellationToken.None, because a cancelled attempt must still be
-    // handed back and a settled outcome must never be lost to a stop. A stop hands the task back with RequeueAsync and
-    // spendsAttempt false, which spends no attempt. A Cancelled result with no stop pending spends the attempt although its
-    // SpendsAttempt is false, so a stage that returns it for its own reason cannot retry for free.
+    // Runs the attempt until the task leaves the leased states.
+    // Returns the state the task was left in, or null when the lease was lost.
     public async Task<TaskState?> RunAsync(Claim claim, CancellationToken ct)
     {
         var attempt = new Attempt(claim);
+        // Without the secrets the redactor turns every text into WithheldReason.
+        // A stop hands back its constant reason unredacted, so it stays readable when the secrets cannot be loaded.
         var redact = SecretRedaction.For(secrets, SecretRedaction.WithheldReason);
         var state = TaskState.Running;
         try
@@ -30,67 +29,90 @@ public sealed class TaskPipeline(
                 var step = _stages.GetValueOrDefault(state)
                     ?? throw new InvalidOperationException($"No task stage is registered for state {state}.");
                 var result = await step.RunAsync(attempt, ct);
-                switch (result)
-                {
-                    case StageResult.Cancelled cancelled when !ct.IsCancellationRequested:
-                        return await queue.RequeueAsync(
-                            attempt.Lease, state, redact(cancelled.Reason), cancelled.Delay, spendsAttempt: true,
-                            CancellationToken.None);
-                    case StageResult.Requeue requeue:
-                        // A stop writes its constant reason as it is, so it stays readable when the secrets cannot be loaded.
-                        var reason = requeue is StageResult.Cancelled ? requeue.Reason : redact(requeue.Reason);
-                        return await queue.RequeueAsync(
-                            attempt.Lease, state, reason, requeue.Delay, requeue.SpendsAttempt, CancellationToken.None);
-                    case StageResult.Deliver:
-                        await queue.DeliverAsync(
-                            attempt.Lease, attempt.Proposal, DeliveryActions.For(attempt), CancellationToken.None);
-                        state = TaskState.Delivering;
-                        break;
-                    case StageResult.Transition transition:
-                        await queue.TransitionAsync(
-                            attempt.Lease, state, transition.Next, transition.Reason is null ? null : redact(transition.Reason),
-                            transition.Actions, CancellationToken.None);
-                        state = transition.Next;
-                        break;
-                    default:
-                        throw new InvalidOperationException($"Unknown stage result {result.GetType().Name}.");
-                }
+                state = await WriteAsync(attempt, state, result, redact, ct);
             }
 
             return state;
         }
-        catch (LeaseLostException)
+        catch (LeaseLostException exception)
         {
-            Log.AttemptLeaseLost(logger, attempt.Lease.TaskKey, state);
-            return null;
+            return await RecoverAsync(attempt, state, exception, redact, stopped: false);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (ct.IsCancellationRequested)
         {
-            return await HandBackAsync(
-                attempt, state, () => queue.RequeueAsync(
-                    attempt.Lease, state, new StageResult.Cancelled().Reason, TimeSpan.Zero, spendsAttempt: false,
-                    CancellationToken.None));
+            return await RecoverAsync(attempt, state, exception, redact, stopped: true);
         }
         catch (Exception exception)
         {
-            var text = redact(exception.Message);
-            Log.AttemptFailed(logger, attempt.Lease.TaskKey, state, text);
-            return await HandBackAsync(attempt, state, () => exception switch
-            {
-                TransientException => queue.RequeueAsync(
-                    attempt.Lease, state, $"transient failure: {text}", ImplementTransitions.ErrorRetryDelay,
-                    spendsAttempt: true, CancellationToken.None),
-                EnvironmentException => NeedsHumanAsync(attempt, state, text),
-                _ => attempt.AgentStarted
-                    ? NeedsHumanAsync(attempt, state, $"orchestrator error: {text}")
-                    : queue.RequeueAsync(
-                        attempt.Lease, state, $"orchestrator error before the agent: {text}",
-                        ImplementTransitions.ErrorRetryDelay, spendsAttempt: true, CancellationToken.None),
-            });
+            return await RecoverAsync(attempt, state, exception, redact, stopped: false);
         }
         finally
         {
             ReleaseUnlessDelivering(attempt, state);
+        }
+    }
+
+    // Every write uses CancellationToken.None, because a settled outcome must never be lost to a stop.
+    // A Cancelled result spends the attempt unless a stop is pending, so a stage cannot return it to retry for free.
+    // RequeueAsync leaves the task queued or in needs_human, so a requeue ends the attempt.
+    private async Task<TaskState> WriteAsync(
+        Attempt attempt, TaskState state, StageResult result, Func<string, string> redact, CancellationToken ct)
+    {
+        switch (result)
+        {
+            case StageResult.Cancelled cancelled when !ct.IsCancellationRequested:
+                return await queue.RequeueAsync(
+                    attempt.Lease, state, redact(cancelled.Reason), cancelled.Delay, spendsAttempt: true,
+                    CancellationToken.None);
+            case StageResult.Requeue requeue:
+                var reason = requeue is StageResult.Cancelled ? requeue.Reason : redact(requeue.Reason);
+                return await queue.RequeueAsync(
+                    attempt.Lease, state, reason, requeue.Delay, requeue.SpendsAttempt, CancellationToken.None);
+            case StageResult.Deliver:
+                await queue.DeliverAsync(
+                    attempt.Lease, attempt.Proposal, DeliveryActions.For(attempt), CancellationToken.None);
+                return TaskState.Delivering;
+            case StageResult.Transition transition:
+                await queue.TransitionAsync(
+                    lease: attempt.Lease, from: state, to: transition.Next,
+                    reason: transition.Reason is null ? null : redact(transition.Reason), actions: transition.Actions,
+                    ct: CancellationToken.None);
+                return transition.Next;
+            default:
+                throw new InvalidOperationException($"Unknown stage result {result.GetType().Name}.");
+        }
+    }
+
+    // Every hand-back uses CancellationToken.None, because a cancelled attempt must still be handed back.
+    // A stop hands the task back with RequeueAsync and spendsAttempt false, which spends no attempt.
+    private async Task<TaskState?> RecoverAsync(
+        Attempt attempt, TaskState state, Exception exception, Func<string, string> redact, bool stopped)
+    {
+        switch (exception)
+        {
+            case LeaseLostException:
+                Log.AttemptLeaseLost(logger, attempt.Lease.TaskKey, state);
+                return null;
+            case OperationCanceledException when stopped:
+                return await HandBackAsync(
+                    attempt, state, () => queue.RequeueAsync(
+                        attempt.Lease, state, new StageResult.Cancelled().Reason, TimeSpan.Zero, spendsAttempt: false,
+                        CancellationToken.None));
+            default:
+                var text = redact(exception.Message);
+                Log.AttemptFailed(logger, attempt.Lease.TaskKey, state, text);
+                return await HandBackAsync(attempt, state, () => exception switch
+                {
+                    TransientException => queue.RequeueAsync(
+                        attempt.Lease, state, $"transient failure: {text}", ImplementTransitions.ErrorRetryDelay,
+                        spendsAttempt: true, CancellationToken.None),
+                    EnvironmentException => NeedsHumanAsync(attempt, state, text),
+                    _ => attempt.AgentStarted
+                        ? NeedsHumanAsync(attempt, state, $"orchestrator error: {text}")
+                        : queue.RequeueAsync(
+                            attempt.Lease, state, $"orchestrator error before the agent: {text}",
+                            ImplementTransitions.ErrorRetryDelay, spendsAttempt: true, CancellationToken.None),
+                });
         }
     }
 
@@ -109,7 +131,8 @@ public sealed class TaskPipeline(
 
     private async Task<TaskState> NeedsHumanAsync(Attempt attempt, TaskState state, string reason)
     {
-        await queue.TransitionAsync(attempt.Lease, state, TaskState.NeedsHuman, reason, [], CancellationToken.None);
+        await queue.TransitionAsync(
+            lease: attempt.Lease, from: state, to: TaskState.NeedsHuman, reason: reason, actions: [], ct: CancellationToken.None);
         return TaskState.NeedsHuman;
     }
 
