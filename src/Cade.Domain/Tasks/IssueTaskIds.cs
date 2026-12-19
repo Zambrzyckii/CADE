@@ -40,16 +40,13 @@ public static class IssueTaskIds
         }
 
         var digits = value[(marker + Marker.Length)..];
-        if (digits.Length is 0 or > MaxNumberDigits
-            || digits[0] == '0'
-            || !digits.All(char.IsAsciiDigit)
-            || !int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out number))
+        if (digits.Length is 0 or > MaxNumberDigits || digits[0] == '0' || !digits.All(char.IsAsciiDigit))
         {
-            number = 0;
             return false;
         }
 
         project = value[..marker];
+        number = int.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture);
         return true;
     }
 }

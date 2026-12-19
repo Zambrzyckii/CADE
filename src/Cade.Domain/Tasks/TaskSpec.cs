@@ -118,9 +118,11 @@ public sealed record TaskSpec(
         }
 
         var value = found[0][0];
-        var reference = issueProject is not null && value.StartsWith(DependencyMarker + IssueReferenceMarker, StringComparison.Ordinal)
-            ? ParseReference(value[DependencyMarker.Length..], issueProject)
-            : ParseReference(value, issueProject);
+        // Without an issue project the '#' breaks the task id rule, so ParseReference refuses the stripped text.
+        var text = value.StartsWith(DependencyMarker + IssueReferenceMarker, StringComparison.Ordinal)
+            ? value[DependencyMarker.Length..]
+            : value;
+        var reference = ParseReference(text, issueProject);
 
         if (reference is null)
         {

@@ -37,19 +37,23 @@ public static class PullRequestBody
         };
 
         var head = new List<string>();
+        string text;
         if (issue is { } number)
         {
             head.Add(string.Create(CultureInfo.InvariantCulture, $"Closes #{number}"));
             head.Add("");
+            text = string.Create(
+                CultureInfo.InvariantCulture, $"The task is issue #{number}, with the answers and hints in its comments.");
+        }
+        else
+        {
+            text = task.Body.Trim();
         }
 
         head.Add("## Task");
         head.Add("");
         head.Add($"Kind: {kind}.");
         head.Add("");
-        var text = issue is { } reference
-            ? string.Create(CultureInfo.InvariantCulture, $"The task is issue #{reference}, with the answers and hints in its comments.")
-            : task.Body.Trim();
 
         var evidence = new List<string> { "", "## Evidence", "", "| Field | Value |", "|---|---|" };
         evidence.AddRange(rows.Select(r => Row(r.Field, Cell(r.Value))));
