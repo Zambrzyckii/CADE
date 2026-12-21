@@ -7,6 +7,7 @@ public static class RunKindNames
         [RunKind.Implement] = "implement",
         [RunKind.Review] = "review",
         [RunKind.Fix] = "fix",
+        [RunKind.Plan] = "plan",
     });
 
     public static string Name(RunKind kind) => Table.Name(kind);

@@ -38,7 +38,7 @@ directory, and no row in `runs` and no record. See [Verification ladder](verific
 
 `RunId.Parse(value)` reads an id back from text, for the run ids that `runs.id` and the stored verification report hold. It
 accepts exactly the ids that the methods above build, a task id, `-` and 14 digits, optionally followed by `-review-<n>`,
-`-fix-<n>` or `-verify-<n>` with `n` at least 1 and without a leading zero. The task id inside may itself hold words
+`-fix-<n>`, `-verify-<n>` or `-plan-<n>` with `n` at least 1 and without a leading zero. The task id inside may itself hold words
 such as `review` or `fix`. Anything else throws `InvalidInputException` with
 `Run id '<value>' is invalid, <rule>.` The Postgres adapter turns that exception into a `StoredDataException` that names
 the `runs` row, see [Database](database.md).
@@ -54,7 +54,7 @@ text. A broken rule throws `InvalidInputException` with the message `Task file '
 | `Id` | The file name without `.md`. `TaskId` allows lowercase letters `a` to `z`, digits and single `-` between words, so `fix-login-page` is valid and `fix_login` or `fix--login` is not |
 | `Title` | The first line, written `# <Title>`. `TaskTitle` requires no control or format characters, 3 to 8 words separated by single spaces, an uppercase first letter and no `.` at the end |
 | `Body` | The whole file. It must contain a heading `## Goal` or `### Goal`, a heading `## Acceptance criteria` or `### Acceptance criteria` and a heading `## Kind` or `### Kind` |
-| `Kind` | The first non-empty line of the section `## Kind`, one of `spec`, `feature`, `fix` and `chore` |
+| `Kind` | The first non-empty line of the section `## Kind`, one of `spec`, `feature`, `fix`, `chore` and `epic` |
 | `Parent` | The task id on the first non-empty line of the optional section `## Parent`, or none |
 | `DependsOn` | The task ids of the optional section `## Depends on`, one `- <task id>` line each, in file order. See [Task states](task-states.md#task-file-sections) |
 
@@ -101,7 +101,8 @@ marked, and its tree hash does not describe what actually ran.
 | `Telemetry` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
 | `Result` | `RunResult` | the `RunOutcome`, the list of error messages, the start time and the duration |
 
-`RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review` or `Fix`. `RunService` takes it from the
+`RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review`, `Fix` or `Plan`. No definition records `Plan`
+at this commit, and `Run.Start` maps it to `RunRole.Plan`, whose id ends in `-plan-<sequence>`. `RunService` takes it from the
 `RunKindDefinition` that serves the request and passes it to `Run.Start`, and `Run.Identity` returns it. An
 `ImplementRequest` records `Implement`, a `FixRequest` and a `ContinueRequest` record `Fix`, and a `ReviewRequest` records
 `Review`. A fix run continues from the head commit of an attempt and a review run has no workspace, see

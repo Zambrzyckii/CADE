@@ -188,7 +188,8 @@ set from the merge base, so a built-in rule such as deleted files also sees the 
 
 ### Autonomy levels
 
-`AutonomyLevel` has `Ask`, `ActAndReport` and `Act`, and `AutonomyAction` has `Merge`. `IAutonomyPolicy.LevelFor` returns
+`AutonomyLevel` has `Ask`, `ActAndReport` and `Act`, and `AutonomyAction` has `Merge` and `ApproveSplit`. No code asks
+for `ApproveSplit` at this commit. `IAutonomyPolicy.LevelFor` returns
 the level of an action in a category. `HarnessAutonomyPolicy` always returns `Ask`, see
 [Harness](harness.md#autonomy-levels). `GatedStage` asks for the level of `Merge` in the category and writes it into
 the `Policy gate` note of the pull request body, which reads `<category>, no rule fired, level Ask` or

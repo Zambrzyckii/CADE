@@ -7,4 +7,6 @@ public enum OutboxActionType
     AddLabels,
     RemoveLabels,
     PostComment,
+    CreateIssue,
+    CloseIssue,
 }

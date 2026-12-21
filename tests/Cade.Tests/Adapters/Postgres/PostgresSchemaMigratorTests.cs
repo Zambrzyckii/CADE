@@ -68,13 +68,13 @@ public sealed class PostgresSchemaMigratorTests : IAsyncLifetime
     {
         var applied = await Migrator().MigrateAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal([.. MigrationsBefore0005, "0005_names_and_outcomes.sql"], applied);
+        Assert.Equal([.. MigrationsBefore0005, "0005_names_and_outcomes.sql", "0006_stage_2_day.sql"], applied);
         await using var connection = await _database.DataSource.OpenConnectionAsync(TestContext.Current.CancellationToken);
         var tables = (await connection.QueryAsync<string>(
             "select table_name from information_schema.tables where table_schema = 'public' order by table_name")).ToList();
         Assert.Equal(
             ["decisions", "issues", "outbox_actions", "owner_commands",
-                "runs", "schema_migrations", "task_dependencies", "tasks"],
+                "review_rounds", "runs", "schema_migrations", "task_dependencies", "tasks"],
             tables);
     }
 
@@ -95,7 +95,9 @@ public sealed class PostgresSchemaMigratorTests : IAsyncLifetime
             Migrator().MigrateAsync(TestContext.Current.CancellationToken),
             Migrator().MigrateAsync(TestContext.Current.CancellationToken));
 
-        Assert.Equal([.. MigrationsBefore0005, "0005_names_and_outcomes.sql"], results.SelectMany(applied => applied).ToList());
+        Assert.Equal(
+            [.. MigrationsBefore0005, "0005_names_and_outcomes.sql", "0006_stage_2_day.sql"],
+            results.SelectMany(applied => applied).ToList());
     }
 
     [Fact]
@@ -175,7 +177,7 @@ public sealed class PostgresSchemaMigratorTests : IAsyncLifetime
 
         var applied = await Migrator().MigrateAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(["0005_names_and_outcomes.sql"], applied);
+        Assert.Equal(["0005_names_and_outcomes.sql", "0006_stage_2_day.sql"], applied);
         Assert.Equal("Claude Code", await connection.ExecuteScalarAsync<string>("select agent_cli from runs"));
         Assert.Equal("2.1.340", await connection.ExecuteScalarAsync<string>("select agent_version from runs"));
         Assert.Equal(

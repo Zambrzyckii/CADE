@@ -286,7 +286,7 @@ internal static class ProjectFiles
     }
 
     private static TaskKind RoutineKind(string path, string name, string kind) =>
-        TaskKindNames.TryParse(kind, out var parsed)
+        TaskKindNames.TryParse(kind, out var parsed) && parsed != TaskKind.Epic
             ? parsed
             : throw Invalid(path, $"routine category '{name}' kind '{kind}' must be one of spec, feature, fix, chore");
 

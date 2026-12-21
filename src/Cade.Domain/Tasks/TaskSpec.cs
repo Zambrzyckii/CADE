@@ -140,7 +140,7 @@ public sealed record TaskSpec(
 
         if (sections.FirstLine(KindName) is not { } name || !TaskKindNames.TryParse(name, out var kind))
         {
-            reading.Problems.Add("the kind must be one of spec, feature, fix, chore");
+            reading.Problems.Add("the kind must be one of spec, feature, fix, chore, epic");
             return;
         }
 

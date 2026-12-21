@@ -171,7 +171,7 @@ add-monitoring-plan
 - add-liveness-flag
 ```
 
-`## Kind` holds one of `spec`, `feature`, `fix` and `chore`. `## Parent` holds one task id and `## Depends on` holds one
+`## Kind` holds one of `spec`, `feature`, `fix`, `chore` and `epic`. `## Parent` holds one task id and `## Depends on` holds one
 `- <task id>` line per dependency. A heading may start with `## ` or `### `, matches in any letter case and ignores
 spaces at its end. A section whose only content is `_No response_` counts as empty. An empty `## Parent` and an empty
 `## Depends on` mean none, and an empty `## Goal` or `## Acceptance criteria` is refused. A section may appear once. A

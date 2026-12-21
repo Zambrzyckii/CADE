@@ -266,7 +266,7 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
         Assert.Equal(
             [
                 "0001_initial.sql", "0002_review_outcome.sql", "0003_intake.sql", "0004_retried_at.sql",
-                "0005_names_and_outcomes.sql",
+                "0005_names_and_outcomes.sql", "0006_stage_2_day.sql",
             ],
             (await connection.QueryAsync<string>("select name from schema_migrations")).ToList());
     }

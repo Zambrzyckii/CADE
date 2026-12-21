@@ -182,8 +182,8 @@ them. They are the source that the owner copies, see
 | `harness/templates/ISSUE_TEMPLATE/cade-task.yml` | `.github/ISSUE_TEMPLATE/cade-task.yml` | The issue form. It has the fields Goal, Acceptance criteria, Kind, Area, Out of scope, Parent and Depends on |
 | `harness/templates/pull_request_template.md` | `.github/pull_request_template.md` | The pull request template with the sections `## Task`, `## What changed` and `## Evidence` |
 
-Goal, Acceptance criteria and Kind are required fields. Kind is a dropdown with the four `TaskKind` names in lower case,
-`spec`, `feature`, `fix` and `chore`. A description that contains `#` is in single quotes, because YAML reads an
+Goal, Acceptance criteria and Kind are required fields. Kind is a dropdown with the five `TaskKind` names in lower case,
+`spec`, `feature`, `fix`, `chore` and `epic`. Its description says that CADE splits an epic into issues the owner approves. A description that contains `#` is in single quotes, because YAML reads an
 unquoted ` #` as the start of a comment and GitHub would show the text cut short.
 
 The form applies no label and sets no title. The label `agent` is the signal that an issue is ready, so the owner adds it

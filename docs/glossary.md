@@ -24,6 +24,7 @@
 | Delivery ledger | The port `IDeliveryLedger` in `src/Cade.Application/Ports/IDeliveryLedger.cs`. It lists the tasks whose pull request is open, records how a pull request finished together with the owner's decision, parks the queued dependents of a closed one and reads the merge state of a task. The merge observer and `GatedStage` call it, and `PostgresDeliveryLedger` implements it |
 | Dependency | A task that must be merged before another task may be claimed. The task file lists it in `## Depends on` |
 | Environment exception | A failure of the world not being as CADE expected, as opposed to a bug or bad input from a human, `EnvironmentException` in `src/Cade.Domain/Errors/EnvironmentException.cs`. It is abstract, and its four kinds are `TransientException`, `StateChangedException`, `UnavailableException` and `StoredDataException`. `TaskPipeline` requeues a `TransientException` and moves the task to `needs_human` for every other kind except a `LeaseLostException`, which it only logs, and `OutboxDispatcher` retries a `TransientException` and fails the action at once for every other kind |
+| Epic | A task too large for one pull request, of kind `epic`, `TaskKind.Epic` in `src/Cade.Domain/Tasks/TaskKind.cs`. It is meant to be split into issues that the owner approves. The issue form offers it in the Kind dropdown. No code splits an epic at this commit |
 | Evidence | What a run leaves for later stages, the verification report, the verdict and the question, stored in `runs.result` and read through `IRunEvidenceStore` |
 | Failure reports | The intake job `FailureReports` in `src/Cade.Application/Intake/FailureReports.cs`, which writes a failure report comment and the label `agent:awaiting-owner` for the issue of each task in `needs_human` whose waiting period has no report yet |
 | Fencing token | The attempt number of a task. Every write by a worker must match it, so a worker whose lease was taken over cannot write |
@@ -96,7 +97,7 @@
 | Stored data exception | The environment exception for a stored row that cannot be read, `StoredDataException` in `src/Cade.Domain/Errors/StoredDataException.cs`, which names the table, the key of the row and the reason. The Postgres adapter throws it for a stored value that does not parse or breaks a rule, and it waits for an operator to inspect that row |
 | Task file | A Markdown file that describes one task and is the input of stage 0. Its heading becomes the commit title |
 | Task key | The number in the `id` column of a `tasks` row, `TaskKey` in `src/Cade.Domain/Tasks/TaskKey.cs`, as opposed to the task id, which is the slug. Leases, idempotency keys and logs carry it |
-| Task kind | What a task is for, one of `spec`, `feature`, `fix` and `chore`. The task file names it in `## Kind` |
+| Task kind | What a task is for, one of `spec`, `feature`, `fix`, `chore` and `epic`. The task file names it in `## Kind` |
 | Task spec | The parsed task text with id, kind, title, body, dependencies and parent, `TaskSpec` in code and `tasks.spec` in SQL |
 | Task stage | One part of the task pipeline, one per leased state (`RunningStage`, `VerifyingStage`, `ReviewingStage`, `FixingStage`, `GatedStage`). Not a run step |
 | Task state | One of the twelve states of `TaskState`. A stage handles each of the leased states `running`, `verifying`, `reviewing`, `fixing` and `gated` |

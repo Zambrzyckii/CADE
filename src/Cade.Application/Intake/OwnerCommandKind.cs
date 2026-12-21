@@ -5,4 +5,6 @@ public enum OwnerCommandKind
     Answer,
     Retry,
     Fix,
+    Approve,
+    Reject,
 }

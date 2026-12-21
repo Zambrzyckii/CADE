@@ -87,6 +87,7 @@ public sealed class Run
         RunKind.Implement => RunRole.Implement,
         RunKind.Review => RunRole.Review,
         RunKind.Fix => RunRole.Fix,
+        RunKind.Plan => RunRole.Plan,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown run kind."),
     };
 

@@ -58,16 +58,16 @@ public sealed class TaskTransitionsTests
     [Fact]
     public void Ensure_names_both_states()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => TaskTransitions.Ensure(TaskState.Running, TaskState.Delivered));
+        var ex = Assert.Throws<InvalidOperationException>(() => TaskTransitions.Ensure(TaskState.Running, TaskState.Delivering));
 
         Assert.Contains("Running", ex.Message);
-        Assert.Contains("Delivered", ex.Message);
+        Assert.Contains("Delivering", ex.Message);
     }
 
     [Fact]
-    public void Table_has_31_transitions()
+    public void Table_has_34_transitions()
     {
-        Assert.Equal(31, TaskTransitions.All.Count);
+        Assert.Equal(34, TaskTransitions.All.Count);
     }
 
     [Fact]

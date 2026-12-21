@@ -16,7 +16,9 @@ see [Task pipeline](task-pipeline.md#delivery-actions). `OutboxDispatcherService
 
 ### Action types
 
-`OutboxActionType` in `src/Cade.Application/Outbox/OutboxActionType.cs` has five values.
+`OutboxActionType` in `src/Cade.Application/Outbox/OutboxActionType.cs` has seven values. The last two have no payload,
+no handler and no writer at this commit, and `OutboxPayloadCodec` throws `InvalidOperationException` with
+`Outbox action type <key name> is not supported.` when it reads a row of either.
 
 | Type | Key name | What it does |
 |---|---|---|
@@ -25,6 +27,8 @@ see [Task pipeline](task-pipeline.md#delivery-actions). `OutboxDispatcherService
 | `AddLabels` | `add_labels` | adds labels to an issue or a pull request |
 | `RemoveLabels` | `remove_labels` | removes labels from an issue or a pull request |
 | `PostComment` | `post_comment` | posts a comment on an issue or a pull request |
+| `CreateIssue` | `create_issue` | reserved for creating an issue |
+| `CloseIssue` | `close_issue` | reserved for closing an issue |
 
 `OutboxActionTypes.KeyName` gives the key name, which is the spelling in an idempotency key. It returns the name of
 `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`, the table that also spells the type in the database.
@@ -223,7 +227,8 @@ worker holds a lease in `delivering`. `PostgresTaskQueue.TransitionAsync` is not
 ### Handlers
 
 `IOutboxHandler` has the `Type` it serves and `ExecuteAsync(action, secrets, ct)`, which must be safe to run again after
-a crash at any point. `AddCadeApplication` registers one handler for each of the five types below.
+a crash at any point. `AddCadeApplication` registers one handler for each of the five types below, and none
+for `CreateIssue` and `CloseIssue`.
 
 | Handler | What it does | Why a second run is safe |
 |---|---|---|

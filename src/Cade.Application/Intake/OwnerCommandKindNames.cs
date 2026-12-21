@@ -9,6 +9,8 @@ public static class OwnerCommandKindNames
         [OwnerCommandKind.Answer] = "answer",
         [OwnerCommandKind.Retry] = "retry",
         [OwnerCommandKind.Fix] = "fix",
+        [OwnerCommandKind.Approve] = "approve",
+        [OwnerCommandKind.Reject] = "reject",
     });
 
     public static string Name(OwnerCommandKind kind) => Table.Name(kind);

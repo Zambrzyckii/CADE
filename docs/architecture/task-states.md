@@ -2,7 +2,7 @@
 
 ## Purpose
 
-A task has a state, and the state says what CADE does with it next. This page lists the twelve states, the 31
+A task has a state, and the state says what CADE does with it next. This page lists the twelve states, the 34
 transitions between them, which part of the worker moves a task out of each state, the task kinds and the rules for the
 task file sections that name a kind, a parent and dependencies. The task queue stores the state and moves a task along
 these transitions, see [Task queue](task-queue.md).
@@ -23,6 +23,8 @@ stateDiagram-v2
     running --> awaiting_answer
     running --> needs_human
     running --> queued
+    running --> awaiting_decision
+    running --> delivered
     verifying --> reviewing
     verifying --> fixing
     verifying --> needs_human
@@ -39,6 +41,7 @@ stateDiagram-v2
     gated --> needs_human
     gated --> queued
     awaiting_decision --> closed
+    awaiting_decision --> queued
     awaiting_answer --> queued
     awaiting_answer --> closed
     delivering --> delivered
@@ -59,12 +62,12 @@ operator input, so it is not a `CadeException`.
 | From | Allowed next states |
 |---|---|
 | `queued` | `running`, `needs_human`, `closed` |
-| `running` | `verifying`, `awaiting_answer`, `needs_human`, `queued` |
+| `running` | `verifying`, `awaiting_answer`, `needs_human`, `queued`, `awaiting_decision`, `delivered` |
 | `verifying` | `reviewing`, `fixing`, `needs_human`, `queued` |
 | `reviewing` | `gated`, `fixing`, `needs_human`, `queued` |
 | `fixing` | `verifying`, `needs_human`, `queued` |
 | `gated` | `delivering`, `awaiting_decision`, `needs_human`, `queued` |
-| `awaiting_decision` | `closed` |
+| `awaiting_decision` | `closed`, `queued` |
 | `awaiting_answer` | `queued`, `closed` |
 | `delivering` | `delivered`, `needs_human` |
 | `delivered` | `queued`, `closed` |
@@ -74,6 +77,9 @@ operator input, so it is not a `CadeException`.
 Every leased state can also return to `queued` or go to `needs_human`. A fix run ends in a commit that must be
 verified again, so `fixing` goes to `verifying` and not back to `running`. A delivered task goes back to `queued` when its
 pull request needs another round, and to `closed` when it is done.
+
+Three pairs of the table have no mover at this commit. They are `running` to `awaiting_decision`, `running` to
+`delivered` and `awaiting_decision` to `queued`.
 
 ### Leased states
 
@@ -122,8 +128,9 @@ today have a mover at this commit. `cade retry` calls `RetryAsync`, the issue po
 
 ### Task kinds
 
-`TaskKind` has four values, `Spec`, `Feature`, `Fix` and `Chore`. The task file names the kind in a `## Kind` or
-`### Kind` section.
+`TaskKind` has five values, `Spec`, `Feature`, `Fix`, `Chore` and `Epic`. The task file names the kind in a `## Kind` or
+`### Kind` section. An epic is a task too large for one pull request, meant to be split into issues the owner
+approves. No code splits an epic at this commit, and the specification gate rung throws `ArgumentOutOfRangeException` for it.
 
 ### Task file sections
 
@@ -146,7 +153,7 @@ none. An empty `Goal` or `Acceptance criteria` is a problem.
 | `Goal`, `Acceptance criteria` and `Kind` exist | `the task needs a section '<Name>' with the heading '## <Name>' or '### <Name>'` |
 | A known section appears once | `the section '<Name>' appears more than once` |
 | `Goal` and `Acceptance criteria` are not empty | `the section '<Name>' must not be empty` |
-| The first line of `Kind` is exactly `spec`, `feature`, `fix` or `chore` | `the kind must be one of spec, feature, fix, chore` |
+| The first line of `Kind` is exactly `spec`, `feature`, `fix`, `chore` or `epic` | `the kind must be one of spec, feature, fix, chore, epic` |
 | The first line of `Parent` is a reference | `the parent must be a task id` |
 | Every line of `Depends on` is `- <reference>` | `each dependency must be a line '- <task id>'` |
 | No dependency twice, none on the task itself, none on the parent | `dependency '<id>' is listed twice`, `a task cannot depend on itself`, `the parent cannot be a dependency` |
@@ -182,7 +189,7 @@ any other way, see [Database](database.md).
 | Class | What it covers |
 |---|---|
 | `TaskStatesTests` | the leased states and their order, and that `Delivering` is not leased |
-| `TaskTransitionsTests` | the happy path, the fix loop, the way back to `queued` and `needs_human` from every leased state, a queued task going to `needs_human`, no skip from `running` to `delivering`, no way out of `closed`, the message of `Ensure`, the 31 pairs, and that a delivered task may return to `queued` and may not go to `running` |
+| `TaskTransitionsTests` | the happy path, the fix loop, the way back to `queued` and `needs_human` from every leased state, a queued task going to `needs_human`, no skip from `running` to `delivering`, no way out of `closed`, the message of `Ensure`, the 34 pairs, and that a delivered task may return to `queued` and may not go to `running` |
 | `TaskSpecTests` | the kind, parent and dependency rules above, headings of both forms in any letter case or with spaces at their end, `_No response_`, a section that appears twice, issue references, the list of all problems, quoted headings and an appended section that ends `Depends on` |
 | `TaskTitleTests` | the rules of the title, including control and format characters |
 | `IssueTaskIdsTests` | building an issue task id, reading it back, the last marker, ids that are not issue ids, the arguments that throw and the refusal message |

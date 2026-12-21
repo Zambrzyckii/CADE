@@ -7,12 +7,12 @@ namespace Cade.Domain.Runs;
 public sealed record RunId
 {
     private const string Rule =
-        "it must be <task id>-<yyyyMMddHHmmss>, optionally followed by -review-<n>, -fix-<n> or -verify-<n> " +
+        "it must be <task id>-<yyyyMMddHHmmss>, optionally followed by -review-<n>, -fix-<n>, -verify-<n> or -plan-<n> " +
         "with n at least 1 and without a leading zero";
 
     private const int StampLength = 14;
 
-    private static readonly string[] SequenceKinds = ["review", "fix", "verify"];
+    private static readonly string[] SequenceKinds = ["review", "fix", "verify", "plan"];
 
     private RunId(string value) => Value = value;
 
@@ -39,6 +39,7 @@ public sealed record RunId
             RunRole.Review => new($"{implement.Value}-review-{number}"),
             RunRole.Fix => new($"{implement.Value}-fix-{number}"),
             RunRole.Verifier => new($"{implement.Value}-verify-{number}"),
+            RunRole.Plan => new($"{implement.Value}-plan-{number}"),
             _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown run role."),
         };
     }

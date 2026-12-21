@@ -66,7 +66,7 @@ the file name and passes the text on.
 |---|---|---|
 | `## Goal` | yes | What the change is for |
 | `## Acceptance criteria` | yes | What must be true when the task is done |
-| `## Kind` | yes | One of `spec`, `feature`, `fix` and `chore` |
+| `## Kind` | yes | One of `spec`, `feature`, `fix`, `chore` and `epic` |
 | `## Parent` | no | The id of the parent task |
 | `## Depends on` | no | One `- <task id>` line for each task that must be merged first |
 

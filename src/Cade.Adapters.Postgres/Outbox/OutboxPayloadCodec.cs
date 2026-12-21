@@ -41,6 +41,8 @@ internal static class OutboxPayloadCodec
                 OutboxActionType.AddLabels => Read<LabelsDto>(key: key, json: json).ToAddLabels(key),
                 OutboxActionType.RemoveLabels => Read<LabelsDto>(key: key, json: json).ToRemoveLabels(key),
                 OutboxActionType.PostComment => Read<CommentDto>(key: key, json: json).ToPayload(key),
+                OutboxActionType.CreateIssue or OutboxActionType.CloseIssue =>
+                    throw new InvalidOperationException($"Outbox action type {type.KeyName} is not supported."),
                 _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
             };
         }

@@ -11,4 +11,5 @@ public enum RunOutcome
     Cancelled,
     Reviewed,
     BranchMoved,
+    Planned,
 }

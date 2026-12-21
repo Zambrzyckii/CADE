@@ -68,7 +68,7 @@ a wrong password, passes unchanged.
 
 ### Schema
 
-The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by four migrations.
+The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by five migrations.
 `0002_review_outcome.sql` adds `reviewed` to the `check` constraint `runs_outcome_check` of `runs.outcome`.
 `0003_intake.sql` adds the tables `issues` and `owner_commands`, the columns `tasks.labels` and `tasks.state_since`,
 and the actions of an issue and the type `remove_labels` in `outbox_actions`.
@@ -76,6 +76,11 @@ and the actions of an issue and the type `remove_labels` in `outbox_actions`.
 `cade retry` of the operator. A closed pull request is started afresh only when it is later than `tasks.merge_changed_at`. The two sides come from the same clock for the owner's command, which is GitHub's. `merge_changed_at` falls back to the database's `now()` when GitHub reports no merge or close time.
 `0005_names_and_outcomes.sql` adds `branch_moved` to `runs_outcome_check`, renames `runs.claude_version` to
 `agent_version`, adds `runs.agent_cli` and changes `decisions` as the table below shows, see also [Migrations](#migrations).
+`0006_stage_2_day.sql` adds the words of stage 2 to the checks of `tasks`, `runs`, `decisions`, `owner_commands` and
+`outbox_actions`, the column `tasks.continuation_source`, the columns of a decision owned by a finding or carrying a
+payload, the columns of an issue that CADE created, and the table `review_rounds`. The tables below show each change.
+The one stage 2 word that code can write at this commit is `epic` in `tasks.kind`, because `TaskSpec` accepts it and
+`EnqueueAsync` stores the kind. No code writes a stage 2 column, except the defaults that every new row gets.
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -89,7 +94,7 @@ One row per task, with its state, its lease and its pull request.
 | `source` | Where the task came from, `file` or `github_issue`. `EnqueueAsync` writes `github_issue` for a task made from an issue |
 | `external_id` | The identifier of the task in its source. `(source, external_id)` is unique, so the same task enqueued twice is one row. For an issue it is `<owner>/<name>#<number>` with the repository in lowercase |
 | `slug` | The unique short name, lowercase words joined by single hyphens |
-| `kind` | `spec`, `feature`, `fix` or `chore` |
+| `kind` | `spec`, `feature`, `fix`, `chore` or `epic`, the values of the check `tasks_kind_check` |
 | `parent_id` | The task this one belongs to, or null. It never points to the task itself |
 | `repo` | The target repository as `<owner>/<name>` |
 | `base_branch` | The branch the pull request targets |
@@ -109,6 +114,7 @@ One row per task, with its state, its lease and its pull request.
 | `merge_changed_at` | When the pull request was merged or closed, as GitHub reports it, or `now()` when GitHub reports none. The merge observer sets it |
 | `labels` | The labels of the issue a task came from, a `text[]` that is empty for a file task. `EnqueueAsync` writes it when it creates the task |
 | `state_since` | When `status` last changed, see [State since](#state-since) |
+| `continuation_source` | Who asked for the continuation of an open pull request, `owner` or `external_review`, `owner` by default. `ContinuationSourceNames` in `src/Cade.Application/Queue/` names the values. No code reads or writes the column at this commit |
 | `retried_at` | When the task last left `needs_human` by an explicit retry. `RetryAsync` stamps it with the database time and a `/retry` command with `owner_commands.commented_at`, the time of the GitHub comment. Null when it never did. The claim compares it with `merge_changed_at`, which is GitHub's time of the close |
 | `created_at`, `updated_at` | Row times, set by the database |
 
@@ -149,7 +155,15 @@ and `IssueTasksAsync` compares in lowercase.
 | `id` | The key |
 | `repo`, `number` | The repository as `<owner>/<name>` and the issue number. `(repo, number)` is unique and `number` is above 0 |
 | `task_id` | The task made from the issue, or null. It is unique, so a task belongs to at most one issue |
+| `created_by` | Who wrote the issue, `owner` or `cade`, `owner` by default |
+| `approved_by_comment_id` | The id of the owner's comment that approved the issue CADE created, or null |
+| `finding_id` | The finding the issue CADE created comes from, or null. No table holds findings at this commit, so it has no foreign key |
+| `replaces_task_id` | The task whose issue CADE created this issue to replace, or null. It references `tasks` |
 | `created_at` | Row time, set by the database |
+
+The check `issues_created_by_check` holds two rules. `created_by` is `owner` or `cade`, and a row with `cade` names its
+reason in at least one of `approved_by_comment_id`, `finding_id` and `replaces_task_id`. Every row written before
+`0006_stage_2_day.sql` and every row CADE writes at this commit takes `owner` from the default.
 
 #### `owner_commands`
 
@@ -160,7 +174,7 @@ in the transaction that applies the command, and the claim reads it to find the 
 |---|---|
 | `comment_id` | The id of the GitHub comment. It is the key |
 | `task_id`, `attempt` | The task and the attempt the command was applied to |
-| `command` | `answer`, `retry` or `fix` |
+| `command` | `answer`, `retry`, `fix`, `approve` or `reject`, the values of the check `owner_commands_command_check`. The issue poller applies only the first three at this commit |
 | `argument` | The text of the command |
 | `commented_at`, `applied_at` | When the owner wrote the comment and when CADE applied it |
 
@@ -178,14 +192,14 @@ each run.
 |---|---|
 | `id` | The run id, the same text as `RunId` |
 | `task_id`, `attempt` | The task and the attempt that made the run |
-| `kind` | `implement`, `review` or `fix` |
+| `kind` | `implement`, `review`, `fix`, `plan`, `sweep` or `triage`, the values of the check `runs_kind_check`. `RunKindNames` names `plan` too. No run of `plan` is made at this commit, and `sweep` and `triage` have no `RunKind` |
 | `base_branch`, `base_commit` | The branch and the commit the run started from. The commit is null when the failure came before the workspace existed |
 | `repo_commit`, `repo_dirty`, `harness_tree`, `harness_dirty` | The version of CADE and of the harness |
 | `agent_cli`, `agent_version`, `model`, `image_id`, `runtime` | The name of the agent CLI, `Claude Code` so far, and the versions of the parts that took part |
 | `session_id`, `subtype`, `is_error`, `num_turns`, `total_cost_usd`, `exit_code` | The telemetry of the agent. Each is null when the agent never started or reported none |
 | `tool_calls` | The number of tool calls in the transcript |
 | `started_at`, `duration_ms` | When the run started and how long it took |
-| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled`, `reviewed` or `branch_moved`. `RunOutcomeNames` writes every `RunOutcome` |
+| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled`, `reviewed`, `branch_moved`, `planned`, `swept` or `triaged`. `RunOutcomeNames` writes every `RunOutcome`. No run ends in `planned` at this commit, and `swept` and `triaged` have no `RunOutcome` |
 | `error` | The error messages, or null |
 | `record_path` | Where `record.json` is |
 | `result` | A JSON document for a result that does not fit a column, null until something is stored. `PostgresRunEvidenceStore` writes it, see [Result document](#result-document) |
@@ -239,7 +253,7 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `task_id`, `attempt` | The task and the attempt that wrote the action. Both are null for the action of an issue |
 | `issue_id` | The `issues` row of an action that has no task, else null |
 | `seq` | The order of the actions of a task or of an issue. `(task_id, seq)` is unique, and so is `(issue_id, seq)` where `issue_id` is set |
-| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels` or `post_comment`. The pipeline writes all five. The issue poller and the merge observer write the label and comment types |
+| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue` or `close_issue`. The pipeline writes the first five. The issue poller and the merge observer write the label and comment types. No code writes `create_issue` or `close_issue` at this commit |
 | `idempotency_key` | Unique, so an action cannot be written twice |
 | `payload` | The arguments of the action as JSON |
 | `status` | `pending`, `done`, `failed` or `skipped`, the values of the check `outbox_actions_status_check`. The adapter names them in `OutboxStatusNames` |
@@ -261,15 +275,36 @@ The owner's decisions, kept so that CADE's proposal can be compared with what th
 
 | Column | Meaning |
 |---|---|
-| `id`, `task_id` | The key and the task |
-| `action` | `merge`, the only value the check `decisions_action_check` allows. The adapter names it `DecisionNames.MergeAction` |
+| `id` | The key |
+| `task_id`, `finding_id` | The task or the finding the decision is about. The check `decisions_owner_check` needs exactly one of them. `finding_id` has no foreign key, because no table holds findings at this commit |
+| `action` | `merge`, `approve_split` or `file_finding`, the values of the check `decisions_action_check`. The adapter names the first two in `DecisionNames`. Only `merge` is written at this commit |
 | `category` | The class of change the decision is about |
-| `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal, `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery leaves it while the pull request is open and rewrites it when no pull request is open. `proposal` and `proposed_at` are set together |
-| `decision`, `decided_at` | The owner's result, `merged_as_is`, `merged_after_changes` or `closed`, and when. The check `decisions_decision_check` lists the three values, and the adapter names them in `DecisionNames`. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed. A merge is `merged_as_is` when the merged head equals `reviewed_sha` and `merged_after_changes` when it differs or `reviewed_sha` is null, see [Task queue](task-queue.md#dependencies-and-merges) |
+| `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal and the run that made it and when. The check `decisions_proposal_check` allows `merge_as_is`, `needs_owner` or null for `merge`, `split` for `approve_split` and `file` for `file_finding`. For `merge` the proposal is `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery leaves it while the pull request is open and rewrites it when no pull request is open. `proposal` and `proposed_at` are set together |
+| `decision`, `decided_at` | The owner's result and when. The check `decisions_decision_check` allows null, `merged_as_is`, `merged_after_changes` or `closed` for `merge`, `approved` or `rejected` for `approve_split`, and `accepted` or `rejected` for `file_finding`. The adapter names the values of the first two actions in `DecisionNames`. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed. A merge is `merged_as_is` when the merged head equals `reviewed_sha` and `merged_after_changes` when it differs or `reviewed_sha` is null, see [Task queue](task-queue.md#dependencies-and-merges) |
 | `created_at` | Row time, set by the database |
-| `reviewed_sha` | The commit the review run of the proposal reviewed, or null. `0005_names_and_outcomes.sql` fills it for each open decision from `result->>'commit'` of its proposal run and leaves it null for a decided row. `DeliverAsync` writes it with the proposal from `result->>'commit'` of the review run, and the merge observer compares it with the merged head |
+| `payload` | A JSON document of the proposal, or null. The check `decisions_payload_check` allows it only for `approve_split` |
+| `reviewed_sha` | The commit the review run of the proposal reviewed, or null. The check `decisions_reviewed_sha_check` allows it only for `merge`. `0005_names_and_outcomes.sql` fills it for each open decision from `result->>'commit'` of its proposal run and leaves it null for a decided row. `DeliverAsync` writes it with the proposal from `result->>'commit'` of the review run, and the merge observer compares it with the merged head |
 
 The unique partial index `decisions_open` on `(task_id, action)` covers rows whose `decision` is null, so a task has at most one open decision of each action.
+A unique index treats nulls as distinct, so it never compares two rows owned by findings. The unique partial index
+`decisions_open_finding` on `(finding_id, action)` covers the open rows of a finding, so a finding has at most one open
+decision of each action.
+
+#### `review_rounds`
+
+One row per task and pull request whose window for external review was read. No code reads or writes the table at this
+commit.
+
+| Column | Meaning |
+|---|---|
+| `id` | The key |
+| `task_id`, `pull_request_number` | The task and its pull request. The pair is unique and the number is above 0. `task_id` references `tasks` |
+| `window_closed_at` | When the window for external review closed |
+| `started` | Whether the round started a continuation |
+| `reviewer_ids` | The numeric account ids of the reviewers whose text the round read, a `bigint[]` |
+| `texts` | The texts the round read, as JSON |
+| `request` | The request the round made of the agent |
+| `created_at` | Row time, set by the database |
 
 ### Migrations
 
@@ -293,6 +328,12 @@ decisions of one task and action. When a guard raises, the transaction rolls bac
 command prints the Postgres error on stderr, which holds the guard's message, for example
 `migration 0005: decisions holds an action other than merge`. It also logs the error through `CommandFailed` and exits
 with code 3.
+
+`0006_stage_2_day.sql` starts with one guard. It refuses a `decisions` row with an action other than `merge`, with the
+message `migration 0006: decisions holds an action other than merge`, and the database stays at
+`0005_names_and_outcomes.sql`. Every existing `decisions` row then passes the new checks, because it has the action
+`merge`, a task and no payload. Every existing `issues` row passes `issues_created_by_check`, because it takes
+`created_by` `owner` from the default, and that includes a row without a task that the issue poller recorded.
 
 Migrations are the one place where SQL is not a raw string literal next to the method that runs it. Every other
 statement is written in the adapter's code, in a raw string literal beside the method. The reason is readability.
@@ -372,13 +413,13 @@ and `its <what> is empty` for a result document.
 | Class | What it covers |
 |---|---|
 | `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store, the decoration of `IRunRecordStore` and the error without `AddFileStorage`. It needs no database |
-| `EnumNamesTests` | the round trip of every name table, the snake_case spelling of the task state, task source, owner command, pull request state, merge recommendation, run kind and run outcome names, and the error and the `false` of `TryParse` for an unknown name. It lives in `tests/Cade.Tests/Domain` and needs no database |
+| `EnumNamesTests` | the round trip of every name table, the snake_case spelling of the task state, task source, continuation source, owner command, pull request state, merge recommendation, run kind and run outcome names, and the error and the `false` of `TryParse` for an unknown name. It lives in `tests/Cade.Tests/Domain` and needs no database |
 | `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly`, the refusal of a label CADE does not write and a NUL character in a payload written as U+FFFD. It needs no database |
 | `RunEvidenceCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents as written and as read back, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
 | `PostgresConnectionsTests` | a transient `NpgsqlException` and a `PostgresException` for too many connections become a `TransientException` with the message and the Npgsql exception inside, and a wrong password passes unchanged. It fakes each exception and needs no database |
 | `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |
 | `StateSinceTests` | each of the eight statements sets `state_since`, with the requeue driven once with a spent and once with an unspent attempt, and the renewal of a lease keeps it |
-| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql` fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
+| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql` and then `0006_stage_2_day.sql` apply, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
 `IntakeSchemaTests`, `StateSinceTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
