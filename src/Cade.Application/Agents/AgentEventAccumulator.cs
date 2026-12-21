@@ -1,5 +1,4 @@
 using Cade.Domain.Agents;
-using Cade.Domain.Reviews;
 
 namespace Cade.Application.Agents;
 
@@ -7,7 +6,7 @@ public sealed class AgentEventAccumulator
 {
     private SessionStarted? _session;
     private SessionFinished? _finished;
-    private ReviewVerdict? _verdict;
+    private IStructuredAnswer? _answer;
     private int _toolCalls;
 
     public void AddRange(IEnumerable<AgentEvent> events)
@@ -25,8 +24,8 @@ public sealed class AgentEventAccumulator
                 case SessionFinished finished:
                     _finished = finished;
                     break;
-                case VerdictReturned returned:
-                    _verdict = returned.Verdict;
+                case AnswerReturned returned:
+                    _answer = returned.Answer;
                     break;
             }
         }
@@ -39,5 +38,5 @@ public sealed class AgentEventAccumulator
             ToolCalls: _toolCalls,
             ExitCode: exitCode,
             Termination: termination,
-            Verdict: _verdict);
+            Answer: _answer);
 }

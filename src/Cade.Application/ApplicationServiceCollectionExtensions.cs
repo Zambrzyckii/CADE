@@ -28,10 +28,11 @@ public static class ApplicationServiceCollectionExtensions
 {
     public static IServiceCollection AddCadeApplication(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddValidatedOptions<AgentProfileOptions, AgentProfileOptionsValidator>(
-            configuration, AgentProfileOptions.AgentSectionName, named: true);
-        services.AddValidatedOptions<AgentProfileOptions, AgentProfileOptionsValidator>(
-            configuration, AgentProfileOptions.ReviewSectionName, named: true);
+        foreach (var section in AgentProfileOptions.SectionNames)
+        {
+            services.AddValidatedOptions<AgentProfileOptions, AgentProfileOptionsValidator>(configuration, section, named: true);
+        }
+
         services.AddValidatedOptions<SandboxOptions, SandboxOptionsValidator>(configuration, SandboxOptions.SectionName);
 
         services.TryAddSingleton(TimeProvider.System);
@@ -57,6 +58,7 @@ public static class ApplicationServiceCollectionExtensions
     public static IServiceCollection AddCadeIntake(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddValidatedOptions<IntakeOptions, IntakeOptionsValidator>(configuration, IntakeOptions.SectionName);
+        services.AddSingleton<HarnessPreflight>();
         services.AddSingleton<IssueIngest>();
         services.AddSingleton<IssueClosures>();
         services.AddSingleton<FailureReports>();
@@ -92,7 +94,6 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<CommitChangesStep>();
         services.AddSingleton<ScanCommitStep>();
         services.AddSingleton<FinishCommittedStep>();
-        services.AddSingleton<RunReviewerStep>();
         services.AddRunKind<ImplementKind>();
         services.AddRunKind<FixKind>();
         services.AddRunKind<ReviewKind>();

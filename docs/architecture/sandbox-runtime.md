@@ -231,8 +231,9 @@ value, and it puts the connection value into `ActiveRunEnvironment.Variables` un
 The password is not part of the `SecretSet` and nothing logs it. The sidecar is reachable only on the run network, so the
 password opens nothing once the network is removed with the run.
 
-`AgentRunner` adds `ActiveRunEnvironment.Variables` and `CADE_PROJECT` (`SandboxLayout.ProjectVariable`) to the environment
-of the sandbox. It throws `InvalidOperationException` when the agent command already sets one of these names. The reader
+`AgentRunner` adds `ActiveRunEnvironment.Variables`, `CADE_PROJECT` (`SandboxLayout.ProjectVariable`) and `CADE_RUN_KIND`
+(`SandboxLayout.RunKindVariable`) to the environment of the sandbox. It throws `InvalidOperationException` when the
+agent command already sets one of these names. The reader
 of the project files rejects a sidecar variable that starts with `CADE_`, `CLAUDE_` or `ANTHROPIC_`, ends with `_PROXY` or is
 `BASH_DEFAULT_TIMEOUT_MS` or `BASH_MAX_TIMEOUT_MS`.
 

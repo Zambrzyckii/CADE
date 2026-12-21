@@ -914,7 +914,8 @@ public sealed class IssuePollerTests : IAsyncLifetime
 
         var report = await PollerFor(Sample).PollOnceAsync(Ct);
 
-        var thrown = Assert.ThrowsAny<IOException>(() => HarnessPreflight.Check(harness, RepositoryId.Parse(Sample)));
+        var preflight = ActivatorUtilities.CreateInstance<HarnessPreflight>(_fixture.Scenario.Services);
+        var thrown = Assert.ThrowsAny<IOException>(() => preflight.Check(RepositoryId.Parse(Sample)));
         Assert.IsNotType<InvalidInputException>(thrown);
         Assert.Equal(new IntakeReport(Issues: 0, Enqueued: 0, NotReady: 0, Closed: 0), report);
         Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from issues where number = 6"));
@@ -1314,13 +1315,14 @@ public sealed class IssuePollerTests : IAsyncLifetime
     {
         var services = _fixture.Scenario.Services;
         var failureReports = ActivatorUtilities.CreateInstance<FailureReports>(services);
+        var preflight = ActivatorUtilities.CreateInstance<HarnessPreflight>(services);
         return ActivatorUtilities.CreateInstance<IssuePoller>(
             services,
             Options.Create(new IntakeOptions
             {
                 Repositories = [.. repositories.Select(repository => new IntakeRepository { Repository = repository })],
             }),
-            ActivatorUtilities.CreateInstance<IssueIngest>(services),
+            ActivatorUtilities.CreateInstance<IssueIngest>(services, preflight),
             ActivatorUtilities.CreateInstance<IssueClosures>(services),
             failureReports,
             ActivatorUtilities.CreateInstance<LabelRepairs>(services, failureReports),

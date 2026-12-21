@@ -126,11 +126,11 @@ problem as the message. The pipeline therefore logs no `Attempt of task <id> fai
 the run with `RunKindDefinition.For` and runs its `Steps`. `AddCadeApplication` registers three definitions from
 `src/Cade.Application/Runs/Kinds`, one `AddRunKind<T>` line each.
 
-| Definition | Serves | Records | Profile | Prompt kind | Steps |
-|---|---|---|---|---|---|
-| `ImplementKind` | `ImplementRequest` | `RunKind.Implement` | `Cade:Agent` | `Implement` | the five below |
-| `FixKind` | `FixRequest`, `ContinueRequest` | `RunKind.Fix` | `Cade:Agent` | `Fix`, `Continue` | the list of `ImplementKind` |
-| `ReviewKind` | `ReviewRequest` | `RunKind.Review` | `Cade:Review` | `Review` | `RunReviewerStep` |
+| Definition | Serves | Records | Profile | Prompt kind | Shape | Steps |
+|---|---|---|---|---|---|---|
+| `ImplementKind` | `ImplementRequest` | `RunKind.Implement` | `Cade:Agent` | `Implement` | workspace and sidecars, no answer, no skill | the five below |
+| `FixKind` | `FixRequest`, `ContinueRequest` | `RunKind.Fix` | `Cade:Agent` | `Fix`, `Continue` | as `ImplementKind` | the list of `ImplementKind` |
+| `ReviewKind` | `ReviewRequest` | `RunKind.Review` | `Cade:Review` | `Review` | no workspace, no sidecars, the answer `Verdict`, the review skill required | `AnswerStep` |
 
 The steps of `ImplementKind` are these.
 
@@ -143,14 +143,18 @@ The steps of `ImplementKind` are these.
 | 5 | `FinishCommittedStep` | `Committed` |
 
 `FixKind` takes the very list of `ImplementKind`, so a fix run has the same five steps. `CreateWorkspaceStep` starts the
-workspace with the origin `WorkspaceOrigin.FromWorkspace` at the head commit of the attempt for a `FixRequest`, and with `FromBranch` at the branch of the open pull request for a
-`ContinueRequest`, see [Agent run](agent-run.md#fix-runs). The review list has one step,
-`RunReviewerStep`, which ends the run with `TimedOut`, `AgentFailed` or `Reviewed`, see [Agent run](agent-run.md#review-runs).
+workspace with the `Origin` of the request, `WorkspaceOrigin.FromWorkspace` at the head commit of the attempt for a
+`FixRequest`, and `FromBranch` at the branch of the open pull request for a `ContinueRequest`, see
+[Agent run](agent-run.md#fix-runs). A request without an origin is a bug there, and the step
+throws `InvalidOperationException` with `The run request <request type> has no workspace origin.` The review list has one
+step, `AnswerStep`, which `ReviewKind` builds with the outcome `Reviewed` and ends the run with `TimedOut`, `AgentFailed`
+or `Reviewed`, see [Agent run](agent-run.md#review-runs).
 
 A request that no registered definition serves is a bug. `RunKindDefinition.For` throws `InvalidOperationException` with
 `No run kind definition is registered for <request type>.`, and `RunPreparation` resolves the definition before the run
 exists. Each definition is built once, so a new run kind adds a request case, a definition and an `ITaskStage` without a
-change to `RunPipeline`. The last step of a list must finish the run, as before.
+change to `RunPipeline`. The last step of a list must finish the run, as before. The full checklist of a new kind is in
+[Agent run](agent-run.md#adding-a-run-kind).
 
 ### Verifying, reviewing and fixing
 
@@ -598,7 +602,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Environment_failure_takes_its_category_path` | a failing first stage requeues a `TransientException` and gives `needs_human` with the message for a `StateChangedException`, an `UnavailableException` and a `StoredDataException` |
 | `Fake_agent_in_docker_reaches_delivering` | the same success path against the containers, with five actions, a verifier run and a review run, the implement row holding `verification` passed, and no container or network of the run left. It needs the fake Claude image and the proxy container |
 | `Steps_of_the_run_kind_run_in_order` and `Missing_step_list_throws` | `RunPipeline` runs the steps of the definition that serves the request and throws `No run kind definition is registered for FixRequest.` when there is none |
-| `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers three definitions, the fix definition with the same five steps as the implement definition and the review definition with `RunReviewerStep` only |
+| `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers three definitions, the fix definition with the same five steps as the implement definition and the review definition with `AnswerStep` only |
 | `Body_names_the_runtime` and `Body_lists_step_notes_after_the_record` | the runtime row and the note rows of the pull request body |
 | `Note_with_a_pipe_cannot_break_the_table` | a `\|` and a line break in a trusted note give one row of the table |
 | `Plain_step_note_renders_quoted` | a note built with the constructor shows its result as a code span, see [Run records](run-records.md#tests) for the other cases of `PullRequestBodyTests` |

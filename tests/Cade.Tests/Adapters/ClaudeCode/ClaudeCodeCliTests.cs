@@ -18,7 +18,7 @@ public sealed class ClaudeCodeCliTests
         const string line =
             """{"type":"system","subtype":"init","session_id":"s-1","model":"claude-sonnet-5-5","claude_code_version":"2.1.340"}""";
 
-        Assert.Equal<AgentEvent>([new SessionStarted("s-1", "claude-sonnet-5-5", "2.1.340")], Cli.ParseLine(line));
+        Assert.Equal<AgentEvent>([new SessionStarted("s-1", "claude-sonnet-5-5", "2.1.340")], Cli.ParseLine(line, null));
     }
 
     [Fact]
@@ -27,7 +27,7 @@ public sealed class ClaudeCodeCliTests
         const string line =
             """{"type":"assistant","message":{"content":[{"type":"text","text":"x"},{"type":"tool_use","name":"Bash","input":{}},{"type":"tool_use","name":"Read","input":{}}]}}""";
 
-        Assert.Equal<AgentEvent>([new ToolCalled("Bash"), new ToolCalled("Read")], Cli.ParseLine(line));
+        Assert.Equal<AgentEvent>([new ToolCalled("Bash"), new ToolCalled("Read")], Cli.ParseLine(line, null));
     }
 
     [Fact]
@@ -36,7 +36,8 @@ public sealed class ClaudeCodeCliTests
         const string line =
             """{"type":"result","subtype":"success","is_error":false,"num_turns":2,"total_cost_usd":0.12,"duration_ms":5300,"session_id":"s-1","stop_reason":"end_turn"}""";
 
-        Assert.Equal<AgentEvent>([new SessionFinished("s-1", "success", false, 2, 0.12m, 5300, "end_turn")], Cli.ParseLine(line));
+        Assert.Equal<AgentEvent>(
+            [new SessionFinished("s-1", "success", false, 2, 0.12m, 5300, "end_turn")], Cli.ParseLine(line, null));
     }
 
     [Fact]
@@ -46,7 +47,7 @@ public sealed class ClaudeCodeCliTests
             """{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":30,"session_id":"s-1"}""";
 
         Assert.Equal<AgentEvent>(
-            [new SessionFinished("s-1", "error_max_turns", true, 30, null, null, null)], Cli.ParseLine(line));
+            [new SessionFinished("s-1", "error_max_turns", true, 30, null, null, null)], Cli.ParseLine(line, null));
     }
 
     [Theory]
@@ -64,7 +65,7 @@ public sealed class ClaudeCodeCliTests
     [InlineData("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"\\ud800\"}]}}")]
     public void Noise_and_unknown_lines_yield_nothing(string line)
     {
-        Assert.Empty(Cli.ParseLine(line));
+        Assert.Empty(Cli.ParseLine(line, null));
     }
 
     [Fact]
@@ -120,7 +121,7 @@ public sealed class ClaudeCodeCliTests
     public void Verdict_request_adds_the_json_schema()
     {
         var withVerdict = Cli.BuildCommand(
-            new AgentInvocation("Review it.", "claude-sonnet-5-5", 30, 2m, RequestsVerdict: true), Secrets());
+            new AgentInvocation("Review it.", "claude-sonnet-5-5", 30, 2m, Answer: AnswerKind.Verdict), Secrets());
         var without = Cli.BuildCommand(new AgentInvocation("Review it.", "claude-sonnet-5-5", 30, 2m), Secrets());
 
         var arguments = withVerdict.Arguments.ToList();
@@ -152,11 +153,11 @@ public sealed class ClaudeCodeCliTests
         const string line =
             """{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"s-1","structured_output":{"decision":"request_changes","reasons":["Missing guard"],"recommendation":"needs_owner","findings":[{"text":"Null is not handled","path":"src/A.cs"},{"text":"Naming"}]}}""";
 
-        var events = Cli.ParseLine(line);
+        var events = Cli.ParseLine(line, AnswerKind.Verdict);
 
         Assert.Equal(2, events.Count);
         Assert.IsType<SessionFinished>(events[0]);
-        var verdict = Assert.IsType<VerdictReturned>(events[1]).Verdict;
+        var verdict = Assert.IsType<ReviewVerdict>(Assert.IsType<AnswerReturned>(events[1]).Answer);
         Assert.Equal(ReviewApproval.RequestChanges, verdict.Approval);
         Assert.Equal(["Missing guard"], verdict.Reasons);
         Assert.Equal(MergeRecommendation.NeedsOwner, verdict.Recommendation);
@@ -170,7 +171,7 @@ public sealed class ClaudeCodeCliTests
         const string line =
             """{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"s-1"}""";
 
-        Assert.IsType<SessionFinished>(Assert.Single(Cli.ParseLine(line)));
+        Assert.IsType<SessionFinished>(Assert.Single(Cli.ParseLine(line, AnswerKind.Verdict)));
     }
 
     public static TheoryData<string> MalformedVerdicts => new()
@@ -206,7 +207,7 @@ public sealed class ClaudeCodeCliTests
         var line =
             $$"""{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"s-1","structured_output":{{structuredOutput}}}""";
 
-        Assert.IsType<SessionFinished>(Assert.Single(Cli.ParseLine(line)));
+        Assert.IsType<SessionFinished>(Assert.Single(Cli.ParseLine(line, AnswerKind.Verdict)));
     }
 
     [Fact]
@@ -216,7 +217,7 @@ public sealed class ClaudeCodeCliTests
             """{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"s-1","structured_output":"""
             + """{"decision":"request_changes","reasons":[],"recommendation":"needs_owner","findings":[]}}""";
 
-        var events = Cli.ParseLine(line);
+        var events = Cli.ParseLine(line, AnswerKind.Verdict);
 
         Assert.IsType<SessionFinished>(Assert.Single(events));
     }
@@ -227,7 +228,7 @@ public sealed class ClaudeCodeCliTests
         const string line =
             """{"type":"assistant","message":{"content":[{"type":"tool_use","name":"StructuredOutput","input":{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[]}}]}}""";
 
-        Assert.Equal<AgentEvent>([new ToolCalled("StructuredOutput")], Cli.ParseLine(line));
+        Assert.Equal<AgentEvent>([new ToolCalled("StructuredOutput")], Cli.ParseLine(line, AnswerKind.Verdict));
     }
 
     [Theory]
@@ -241,7 +242,7 @@ public sealed class ClaudeCodeCliTests
             """{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"s-1","structured_output":"""
             + structuredOutput + "}";
 
-        Assert.IsType<SessionFinished>(Assert.Single(Cli.ParseLine(line)));
+        Assert.IsType<SessionFinished>(Assert.Single(Cli.ParseLine(line, AnswerKind.Verdict)));
     }
 
     [Fact]
@@ -250,7 +251,7 @@ public sealed class ClaudeCodeCliTests
         const string line =
             """{"type":"result","subtype":"success","is_error":false,"num_turns":1,"session_id":"s","zz\ud800":1}""";
 
-        Assert.Empty(Cli.ParseLine(line));
+        Assert.Empty(Cli.ParseLine(line, null));
     }
 
     [Fact]
@@ -259,7 +260,7 @@ public sealed class ClaudeCodeCliTests
         const string line =
             """{"type":"system","subtype":"init","cwd":"/workspace","session_id":"s-1","model":"m","claude_code_version":2}""";
 
-        Assert.Equal<AgentEvent>([new SessionStarted(SessionId: "s-1", Model: "m", CliVersion: null)], Cli.ParseLine(line));
+        Assert.Equal<AgentEvent>([new SessionStarted(SessionId: "s-1", Model: "m", CliVersion: null)], Cli.ParseLine(line, null));
     }
 
     [Fact]
@@ -269,7 +270,7 @@ public sealed class ClaudeCodeCliTests
             """{"type":"assistant","message":{"id":"m-1","content":["x",{"type":"tool_use","name":"Bash","input":{}},"""
             + """{"type":"tool_use","name":7},{"type":"tool_use","name":"Read","input":{}}]}}""";
 
-        Assert.Equal<AgentEvent>([new ToolCalled("Bash"), new ToolCalled("Read")], Cli.ParseLine(line));
+        Assert.Equal<AgentEvent>([new ToolCalled("Bash"), new ToolCalled("Read")], Cli.ParseLine(line, null));
     }
 
     [Fact]
@@ -285,7 +286,7 @@ public sealed class ClaudeCodeCliTests
                     SessionId: "s-1", Subtype: "success", IsError: false, NumTurns: 2, TotalCostUsd: null, DurationMs: null,
                     StopReason: null)
             ],
-            Cli.ParseLine(line));
+            Cli.ParseLine(line, null));
     }
 
     private static SecretSet Secrets() =>

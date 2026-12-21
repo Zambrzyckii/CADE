@@ -4,6 +4,7 @@ using Cade.Application.Sandbox;
 using Cade.Application.Verification;
 using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 
 namespace Cade.Application.Ports;
 
@@ -17,7 +18,11 @@ public interface IHarness
 
     ProjectInstructions ReadProjectInstructions(RepositoryId repository);
 
-    string ReadReviewSkill(RepositoryId repository);
+    // The project skill of a run kind. ReadSkill throws InvalidInputException when the file is missing or holds no text.
+    // FindSkill returns null when the file is missing and validates it when it exists.
+    string ReadSkill(RepositoryId repository, RunKind kind);
+
+    string? FindSkill(RepositoryId repository, RunKind kind);
 
     VerificationRules ReadVerification(RepositoryId repository);
 

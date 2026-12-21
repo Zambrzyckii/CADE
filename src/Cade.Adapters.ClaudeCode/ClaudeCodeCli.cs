@@ -25,9 +25,9 @@ internal sealed class ClaudeCodeCli : IAgentCli
             "--max-turns", invocation.MaxTurns.ToString(CultureInfo.InvariantCulture),
             "--max-budget-usd", invocation.MaxBudgetUsd.ToString(CultureInfo.InvariantCulture)
         ];
-        if (invocation.RequestsVerdict)
+        if (invocation.Answer is { } answer)
         {
-            arguments.AddRange(["--json-schema", ReviewVerdictSchema.Json]);
+            arguments.AddRange(["--json-schema", StructuredAnswers.SchemaFor(answer)]);
         }
 
         arguments.AddRange(["--permission-mode", "bypassPermissions"]);
@@ -42,5 +42,5 @@ internal sealed class ClaudeCodeCli : IAgentCli
             });
     }
 
-    public IReadOnlyList<AgentEvent> ParseLine(string line) => StreamJsonParser.Parse(line);
+    public IReadOnlyList<AgentEvent> ParseLine(string line, AnswerKind? answer) => StreamJsonParser.Parse(line, answer);
 }

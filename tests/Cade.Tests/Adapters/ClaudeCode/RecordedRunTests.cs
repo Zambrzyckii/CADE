@@ -12,7 +12,7 @@ public sealed class RecordedRunTests
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Adapters", "ClaudeCode", "Recordings", "first-real-run.jsonl");
 
-        var events = File.ReadLines(path).SelectMany(StreamJsonParser.Parse).ToList();
+        var events = File.ReadLines(path).SelectMany(line => StreamJsonParser.Parse(line, null)).ToList();
 
         var session = Assert.Single(events.OfType<SessionStarted>());
         Assert.StartsWith("claude-sonnet-5-5", session.Model);
@@ -29,7 +29,7 @@ public sealed class RecordedRunTests
 
         foreach (var line in File.ReadLines(path))
         {
-            accumulator.AddRange(StreamJsonParser.Parse(line));
+            accumulator.AddRange(StreamJsonParser.Parse(line, AnswerKind.Verdict));
         }
 
         var telemetry = accumulator.ToTelemetry(0, Termination.Exited);

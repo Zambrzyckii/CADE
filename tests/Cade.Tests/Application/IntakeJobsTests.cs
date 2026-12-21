@@ -68,7 +68,7 @@ public sealed class IntakeJobsTests
     public async Task Broken_harness_skips_ingest_of_the_repository()
     {
         var harness = new UnreadableHarness(project: ProjectName.Parse("sample"), problem: $"policy.json broke with {Token}");
-        var ingest = new IssueIngest(harness, _queue, _ledger, _outbox, _logger);
+        var ingest = new IssueIngest(harness, Preflight(harness), _queue, _ledger, _outbox, _logger);
 
         var counts = await ingest.IngestAsync(Repository, BranchName.Parse("main"), [Issue(5)], [], Owner, Loaded, Ct);
 
@@ -86,7 +86,7 @@ public sealed class IntakeJobsTests
     {
         var harness = new UnreadableHarness(
             project: null, problem: "Repository 'test/sample' has no project in harness/projects.json.");
-        var ingest = new IssueIngest(harness, _queue, _ledger, _outbox, _logger);
+        var ingest = new IssueIngest(harness, Preflight(harness), _queue, _ledger, _outbox, _logger);
 
         var counts = await ingest.IngestAsync(Repository, BranchName.Parse("main"), [Issue(5)], [], Owner, Loaded, Ct);
 
@@ -180,7 +180,17 @@ public sealed class IntakeJobsTests
         Assert.Contains(_logger.Entries, entry => entry.Message == "Task sample-issue-5 closed with its issue 5 of test/sample");
     }
 
-    private IssueIngest Ingest() => new(new SampleHarness(), _queue, _ledger, _outbox, _logger);
+    private IssueIngest Ingest()
+    {
+        var harness = new SampleHarness();
+        return new IssueIngest(harness, Preflight(harness), _queue, _ledger, _outbox, _logger);
+    }
+
+    // The three kinds that AddCadeApplication registers, so that the preflight reads the review skill as it does there.
+    private static HarnessPreflight Preflight(IHarness harness) =>
+        new(
+            harness,
+            [new StubRunKind(RunKind.Implement, []), new StubRunKind(RunKind.Fix, []), new StubRunKind(RunKind.Review, [])]);
 
     private static IssueSnapshot Issue(int number) =>
         new(
@@ -323,7 +333,9 @@ public sealed class IntakeJobsTests
 
         public ProjectInstructions ReadProjectInstructions(RepositoryId repository) => new("Sample.\n");
 
-        public string ReadReviewSkill(RepositoryId repository) => SampleRun.ReviewSkill;
+        public string ReadSkill(RepositoryId repository, RunKind kind) => SampleRun.ReviewSkill;
+
+        public string? FindSkill(RepositoryId repository, RunKind kind) => null;
 
         public VerificationRules ReadVerification(RepositoryId repository) => SampleRun.Verification();
 
@@ -344,7 +356,9 @@ public sealed class IntakeJobsTests
 
         public ProjectInstructions ReadProjectInstructions(RepositoryId repository) => throw new InvalidInputException(problem);
 
-        public string ReadReviewSkill(RepositoryId repository) => throw new InvalidInputException(problem);
+        public string ReadSkill(RepositoryId repository, RunKind kind) => throw new InvalidInputException(problem);
+
+        public string? FindSkill(RepositoryId repository, RunKind kind) => throw new InvalidInputException(problem);
 
         public VerificationRules ReadVerification(RepositoryId repository) => throw new InvalidInputException(problem);
 

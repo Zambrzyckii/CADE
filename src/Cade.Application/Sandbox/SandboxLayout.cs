@@ -8,5 +8,6 @@ public static class SandboxLayout
     public const string HandoffFile = "/handoff/handoff.md";
     public const string QuestionFile = "/handoff/question.md";
     public const string ProjectVariable = "CADE_PROJECT";
+    public const string RunKindVariable = "CADE_RUN_KIND";
     public const string CheckCommand = "/harness/bin/cade-check";
 }

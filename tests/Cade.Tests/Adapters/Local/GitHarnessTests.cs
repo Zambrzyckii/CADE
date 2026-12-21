@@ -4,6 +4,7 @@ using Cade.Application.Prompts;
 using Cade.Domain.Errors;
 using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 
 namespace Cade.Tests.Adapters.Local;
 
@@ -156,13 +157,14 @@ public sealed class GitHarnessTests : IDisposable
     {
         _repo.Commit("harness/projects/sample/review-skill.md", "- Check the criteria.\n", "Add review skill");
 
-        Assert.Equal("- Check the criteria.\n", Harness.ReadReviewSkill(RepositoryId.Parse("test/Sample")));
+        Assert.Equal("- Check the criteria.\n", Harness.ReadSkill(RepositoryId.Parse("test/Sample"), RunKind.Review));
     }
 
     [Fact]
     public void Missing_review_skill_names_its_path()
     {
-        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadReviewSkill(RepositoryId.Parse("test/sample")));
+        var error = Assert.Throws<InvalidInputException>(
+            () => Harness.ReadSkill(RepositoryId.Parse("test/sample"), RunKind.Review));
 
         Assert.Equal(
             $"Harness file '{Path.Combine(HarnessPath, "projects", "sample", "review-skill.md")}' does not exist.",

@@ -199,13 +199,29 @@ against that id. A file task refuses these references.
 The form is a YAML document, and the tests read it by matching lines and not with a YAML package. That is why the form
 keeps one key on each line.
 
-### Review skill and the reviewer's view
+### Project skills
+
+A project skill is the file `harness/projects/<project>/<kind>-skill.md`, where `<kind>` is the `RunKindNames` name of a
+run kind. It holds the rules that runs of that kind apply to one project. `HarnessLayout.SkillFile(repository, kind)`
+builds its path. The shape of a run kind says whether it needs one, with `SkillNeed.None`, `Required` or `Optional`, see
+[Agent run](agent-run.md#adding-a-run-kind). `ReviewKind` is the only kind that needs one, and it requires it.
+
+| Member of `IHarness` | A missing file | A file with only white space |
+|---|---|---|
+| `ReadSkill(repository, kind)` | `InvalidInputException` with `Harness file '<path>' does not exist.` | `InvalidInputException` with `Harness file '<path>' is invalid, it holds no text.` |
+| `FindSkill(repository, kind)` | `null` | the same exception as `ReadSkill` |
+
+Both return the text of a valid file unchanged. `HarnessPreflight` calls `ReadSkill` for every registered kind whose
+shape says `Required` and `FindSkill` for every kind whose shape says `Optional`, see
+[Intake](intake.md#harness-preflight).
+
+#### The review skill and the reviewer's view
 
 `harness/projects/<project>/review-skill.md` holds the rules a reviewer applies to one project, as a list. For Claushh
 it asks for every acceptance criterion in the diff, no change outside the task, an update of `docs/ARCHITECTURE.md`,
 integration tests, authorization on every endpoint and hub, and English. Something wrong that the task did not touch is
-a finding and not a reason. `IHarness.ReadReviewSkill(repository)` reads it, and `ReviewPrompt` puts it into
-`{{review_skill}}`.
+a finding and not a reason. `ReviewKind` reads it with `IHarness.ReadSkill(repository, RunKind.Review)`, and
+`ReviewPrompt` puts it into `{{review_skill}}`.
 
 `review.md` does not mention `/workspace`. The reviewer has no repository, only the task, the handoff and the diff in its
 prompt. Claude Code loads `CLAUDE.md` and `.claude/` from its working directory, so a checkout of the agent's commit would
@@ -303,7 +319,8 @@ harness only through it.
 | `ReadVersion()` | The `HarnessVersion` stamp, see below |
 | `ReadPromptTemplate(kind)` | The `PromptTemplate` of the `PromptKind`, read from `prompts/task.md`, `prompts/fix.md`, `prompts/continue.md` or `prompts/review.md` |
 | `ReadProjectInstructions(repository)` | The `ProjectInstructions` read from `projects/<project>/CLAUDE.md` |
-| `ReadReviewSkill(repository)` | The text of `projects/<project>/review-skill.md` |
+| `ReadSkill(repository, kind)` | The text of `projects/<project>/<kind>-skill.md`, which must exist and hold text, see [Project skills](#project-skills) |
+| `FindSkill(repository, kind)` | The text of `projects/<project>/<kind>-skill.md`, or `null` when the file does not exist |
 | `ReadVerification(repository)` | The `VerificationRules` read from `projects/<project>/verifiers.json` |
 | `ReadSidecars(repository)` | The `SidecarDefinition` list read from `projects/<project>/sidecars.json`, empty when the file does not exist |
 | `ProjectOf(repository)` | The `ProjectName` that `projects.json` gives for the repository, compared ignoring letter case, or `null` |
@@ -320,7 +337,7 @@ current directory, and from a `ProjectRouter` for the same folder. It is the one
 |---|---|
 | `Root` | The harness folder |
 | `PromptTemplateFile(kind)` | `<root>/prompts/task.md`, `fix.md`, `continue.md` or `review.md`, one switch over `PromptKind` |
-| `ReviewSkillFile(repository)` | `<root>/projects/<name>/review-skill.md` |
+| `SkillFile(repository, kind)` | `<root>/projects/<name>/<kind>-skill.md`, where `<kind>` is `RunKindNames.Name(kind)`, so the review skill stays `review-skill.md` |
 | `ProjectInstructionsFile(repository)` | `<root>/projects/<name>/CLAUDE.md`, where `<name>` is the project of the router |
 | `VerificationFile(repository)` | `<root>/projects/<name>/verifiers.json` |
 | `SidecarsFile(repository)` | `<root>/projects/<name>/sidecars.json` |
@@ -342,8 +359,8 @@ delivery, see [Trust ladder](trust-ladder.md#autonomy-levels).
 
 `RunningStage` of the task pipeline starts `RunService`, and `RunPreparation` reads the project instructions, the
 verification file, the sidecar file, the template of the `PromptKind` of the request and the version through `IHarness`
-before the run id exists, and `ReviewKind` reads the review skill of a review run. `RunPreparation` renders the prompt,
-and the `PreparedRun` carries the prompt, the
+before the run id exists, and `ReviewKind` reads the review skill of a review run with `ReadSkill`. `RunPreparation`
+renders the prompt, and the `PreparedRun` carries the prompt, the
 verification and the sidecars. The project instructions, the verification file and the template must
 exist, and the sidecar file is optional. The router must name the repository. A prompt over
 `PromptTemplate.MaxPromptBytes`, 120 000 bytes in UTF-8, does not throw. `RunPreparation` returns
@@ -356,7 +373,7 @@ throws `InvalidInputException` with `Harness file '<path>' is invalid, <rule>.`,
 requeues the task after 60 seconds with `orchestrator error before the agent: <message>`, see
 [Task pipeline](task-pipeline.md#stages). Fixing the file lets the next attempt run. `cade enqueue` reads the same files
 before it inserts a task. It also reads `policy.json`, the template of each `PromptKind` in the order `Implement`, `Fix`,
-`Continue` and `Review`, and the
+`Continue` and `Review`, and the project skill of every run kind whose shape needs one, which today is the
 review skill, so a missing or broken file is found there, and the command exits with 3. A repository without a project
 fails there with the message of the router, and a task id of the form `<project>-issue-<number>` is refused before any
 harness file is read. It does not render a template, so a template with an

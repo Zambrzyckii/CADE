@@ -28,8 +28,9 @@ public sealed class RunService(
             repository: request.Repository,
             baseBranch: request.BaseBranch,
             startedAt: clock.GetUtcNow(),
-            sequence: SequenceOf(request));
-        var context = new RunContext(run, prepared, request, definition.ProfileFrom(profiles.Get(definition.OptionsName)));
+            sequence: request.Sequence);
+        var context = new RunContext(
+            run, prepared, request, definition.ProfileFrom(profiles.Get(definition.OptionsName)), definition.Shape);
 
         using var scope = Log.RunScope(logger, run.Id.Value, run.Spec.Id.Value);
         try
@@ -48,14 +49,4 @@ public sealed class RunService(
 
         return new RunServiceResult.Finished(await finalizer.FinishAsync(context, clock.GetElapsedTime(started)));
     }
-
-    // The number of the run among the runs of its kind in the attempt, which RunId.For puts in the run id.
-    private static int SequenceOf(RunRequest request) => request switch
-    {
-        ImplementRequest => 1,
-        FixRequest fix => fix.Round,
-        ContinueRequest continued => continued.Round,
-        ReviewRequest review => review.Round,
-        _ => throw new InvalidOperationException($"Unknown run request {request.GetType().Name}."),
-    };
 }

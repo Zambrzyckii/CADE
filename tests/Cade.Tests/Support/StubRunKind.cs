@@ -8,12 +8,17 @@ using Cade.Domain.Secrets;
 
 namespace Cade.Tests.Support;
 
-// A run kind with the given steps and options name. It serves the requests whose runs record its kind and asks for a
-// verdict in a review run, as ImplementKind, FixKind and ReviewKind do, and renders no prompt.
+// A run kind with the given steps and options name. It serves the requests whose runs record its kind and has the shape
+// of that kind, as ImplementKind, FixKind and ReviewKind do, and renders no prompt.
 internal sealed class StubRunKind(
     RunKind kind, IReadOnlyList<IRunStep> steps, string optionsName = AgentProfileOptions.AgentSectionName)
-    : RunKindDefinition(kind, optionsName, requestsVerdict: kind == RunKind.Review, steps)
+    : RunKindDefinition(kind, optionsName, ShapeOf(kind), steps)
 {
+    // A review has the shape of ReviewKind, and every other kind the shape of ImplementKind.
+    public static RunKindShape ShapeOf(RunKind kind) => kind == RunKind.Review
+        ? new RunKindShape(Workspace: false, Sidecars: false, Answer: AnswerKind.Verdict, Skill: SkillNeed.Required)
+        : new RunKindShape(Workspace: true, Sidecars: true, Answer: null, Skill: SkillNeed.None);
+
     public override bool Serves(RunRequest request) => request switch
     {
         ImplementRequest => Kind == RunKind.Implement,

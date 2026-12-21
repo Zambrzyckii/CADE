@@ -9,7 +9,10 @@ namespace Cade.Application.Runs.Kinds;
 public sealed class ImplementKind(
     CreateWorkspaceStep workspace, RunAgentStep agent, CommitChangesStep commit, ScanCommitStep scan, FinishCommittedStep finish)
     : RunKindDefinition(
-        RunKind.Implement, AgentProfileOptions.AgentSectionName, requestsVerdict: false, [workspace, agent, commit, scan, finish])
+        RunKind.Implement,
+        AgentProfileOptions.AgentSectionName,
+        new RunKindShape(Workspace: true, Sidecars: true, Answer: null, Skill: SkillNeed.None),
+        [workspace, agent, commit, scan, finish])
 {
     public override bool Serves(RunRequest request) => request is ImplementRequest;
 

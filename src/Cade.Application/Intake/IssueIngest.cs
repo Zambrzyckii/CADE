@@ -11,7 +11,8 @@ using Microsoft.Extensions.Logging;
 namespace Cade.Application.Intake;
 
 public sealed class IssueIngest(
-    IHarness harness, ITaskQueue queue, IIssueLedger issueLedger, IOutboxStore outbox, ILogger<IssuePoller> logger)
+    IHarness harness, HarnessPreflight preflight, ITaskQueue queue, IIssueLedger issueLedger, IOutboxStore outbox,
+    ILogger<IssuePoller> logger)
 {
     internal static readonly OutboxPurpose NoProjectPurpose = OutboxPurpose.For("no-project");
     internal static readonly OutboxPurpose ReadyPurpose = OutboxPurpose.For("ready");
@@ -76,7 +77,7 @@ public sealed class IssueIngest(
         {
             if (harness.ProjectOf(repository) is not null)
             {
-                HarnessPreflight.Check(harness, repository);
+                preflight.Check(repository);
             }
 
             return null;

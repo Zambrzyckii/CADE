@@ -12,13 +12,8 @@ public sealed class CreateWorkspaceStep(IWorkspaceStore workspaces, IRepositoryH
     {
         var run = context.Run;
         var request = context.Request;
-        WorkspaceOrigin origin = request switch
-        {
-            ImplementRequest => new WorkspaceOrigin.FromBase(),
-            FixRequest { Fix: var fix } => new WorkspaceOrigin.FromWorkspace(fix.Source, fix.Commit),
-            ContinueRequest { Continue: var continued } => new WorkspaceOrigin.FromBranch(continued.LastPushed),
-            _ => throw new InvalidOperationException($"Unknown run request {request.GetType().Name}."),
-        };
+        var origin = request.Origin
+            ?? throw new InvalidOperationException($"The run request {request.GetType().Name} has no workspace origin.");
         Workspace workspace;
         try
         {

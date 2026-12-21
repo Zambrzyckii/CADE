@@ -2,6 +2,7 @@ using Cade.Adapters.Local.Harness;
 using Cade.Application.Prompts;
 using Cade.Application.Sandbox;
 using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Shared;
@@ -31,7 +32,7 @@ public sealed class HarnessTemplatesTests
         {
             PromptKind.Implement => TaskPromptFor(),
             PromptKind.Fix => new FixPrompt(Prompt: TaskPromptFor(), Failure: "FAILURE-MARKER", Handoff: "HANDOFF-MARKER"),
-            _ => new ReviewPrompt(Task, Harness.ReadReviewSkill(Claushh), "DIFF-MARKER", "HANDOFF-MARKER")
+            _ => new ReviewPrompt(Task, Harness.ReadSkill(Claushh, RunKind.Review), "DIFF-MARKER", "HANDOFF-MARKER")
         };
 
         var rendered = Harness.ReadPromptTemplate(kind).Render(prompt);

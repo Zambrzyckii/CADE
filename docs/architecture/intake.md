@@ -146,12 +146,16 @@ under the purpose `no-project`, and no task. The poller still records the `issue
 
 ### Harness preflight
 
-`HarnessPreflight.Check` in `src/Cade.Application/Intake/` reads every harness file of a repository and every prompt
-template, in the order project instructions, verification, sidecars, policy, the template of each `PromptKind` and the
-review skill. Each read validates its file and the first problem throws, so the order decides which problem a harness
-with several broken files reports. Both ways in run it. `cade enqueue` runs it before it migrates the database, see
-[Setup](../operations/setup.md#enqueue-a-task), and `IssueIngest` runs it once per repository in every pass, before it
-takes any issue.
+`HarnessPreflight` in `src/Cade.Application/Intake/` is a class that takes the `IHarness` and every registered
+`RunKindDefinition`, and `AddCadeIntake` registers it. Its `Check(repository)` reads every harness file of a repository
+and every prompt template, in the order project instructions, verification, sidecars, policy and the template of each
+`PromptKind`. Then it reads the project skill of every registered kind in the order of registration, with
+`IHarness.ReadSkill` when the shape of the kind says `SkillNeed.Required` and with `IHarness.FindSkill` when it says
+`Optional`, see [Harness](harness.md#project-skills). Of the three kinds only `ReviewKind` needs a skill, so the review
+skill is the last read. Each read validates its file and the first problem throws, so the order decides which problem a
+harness with several broken files reports. Both ways in run it. `cade enqueue` runs it before it migrates the database,
+see [Setup](../operations/setup.md#enqueue-a-task), and `IssueIngest` runs it once per repository in every pass, before
+it takes any issue.
 
 `IssueIngest` first asks `IHarness.ProjectOf`, which reads `harness/projects.json`. A repository without a project is
 not checked, so that each of its issues gets the comment of the [Router](#router) section. For any other repository it

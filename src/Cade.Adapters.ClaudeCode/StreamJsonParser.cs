@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Cade.Application.Agents;
 using Cade.Domain.Agents;
 
 namespace Cade.Adapters.ClaudeCode;
@@ -23,7 +24,8 @@ internal static class StreamJsonParser
         },
     };
 
-    public static IReadOnlyList<AgentEvent> Parse(string line)
+    // Answer is the structured answer the run asked for. The result line yields an answer only for it.
+    public static IReadOnlyList<AgentEvent> Parse(string line, AnswerKind? answer)
     {
         try
         {
@@ -31,7 +33,7 @@ internal static class StreamJsonParser
             {
                 { Type: "system", Subtype: "init" } => ParseInit(line),
                 { Type: "assistant" } => ParseAssistant(line),
-                { Type: "result" } => ParseResult(line),
+                { Type: "result" } => ParseResult(line, answer),
                 _ => []
             };
         }
@@ -62,7 +64,7 @@ internal static class StreamJsonParser
         return events;
     }
 
-    private static IReadOnlyList<AgentEvent> ParseResult(string line)
+    private static IReadOnlyList<AgentEvent> ParseResult(string line, AnswerKind? answer)
     {
         var result = Read<ResultDto>(line);
         if (result is not { SessionId: { } sessionId, Subtype: { } subtype, IsError: { } isError, NumTurns: { } numTurns })
@@ -79,8 +81,8 @@ internal static class StreamJsonParser
             DurationMs: result.DurationMs,
             StopReason: result.StopReason);
 
-        return result.StructuredOutput is { } output && VerdictReader.Read(output) is { } verdict
-            ? [finished, new VerdictReturned(verdict)]
+        return answer is { } kind && result.StructuredOutput is { } output && StructuredAnswers.Read(kind, output) is { } read
+            ? [finished, new AnswerReturned(read)]
             : [finished];
     }
 

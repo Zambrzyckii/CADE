@@ -424,7 +424,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   cannot be read give the same symptom. The harness check means a missing prompt template (`task.md`, `fix.md`, `continue.md` or `review.md`),
   `projects.json`, project `CLAUDE.md`, project `review-skill.md`, project `verifiers.json` or project `policy.json`
   (`Harness file '<path>' does not exist.`), a `projects.json`, `policy.json`, `verifiers.json` or `sidecars.json` that
-  breaks a rule (`Harness file '<path>' is invalid, <rule>.`), and a repository that `projects.json` does not list
+  breaks a rule (`Harness file '<path>' is invalid, <rule>.`), a project `review-skill.md` that holds only white space
+  (`Harness file '<path>' is invalid, it holds no text.`), and a repository that `projects.json` does not list
   (`Repository '<owner/name>' has no project in harness/projects.json.`). The rules are in
   [Harness](../architecture/harness.md#router) and
   [Verification ladder](../architecture/verification-ladder.md#project-files). A task id of the form

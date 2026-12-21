@@ -9,6 +9,7 @@ namespace Cade.Application.Agents;
 
 public sealed record AgentRunRequest(
     RunId Run,
+    RunKind Kind,
     string Prompt,
     WorkspaceLocation? Workspace,
     HarnessLocation Harness,
