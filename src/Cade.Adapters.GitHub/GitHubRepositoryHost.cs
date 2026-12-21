@@ -160,6 +160,22 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
             ?.Id;
     }
 
+    public async Task<IssueNumber> CreateIssueAsync(
+        RepositoryId repository, IssueDraft draft, SecretSet secrets, CancellationToken ct)
+    {
+        var issue = new NewIssue(draft.Title) { Body = draft.Body };
+        foreach (var label in draft.Labels)
+        {
+            issue.Labels.Add(label);
+        }
+
+        var created = await GitHubCalls.Guard(
+            () => ClientFor(secrets).Issue.Create(repository.Owner, repository.Name, issue).WaitAsync(ct),
+            repository.ToString(),
+            ct);
+        return new IssueNumber(created.Number);
+    }
+
     public async Task<long> CreateCommentAsync(
         RepositoryId repository, IssueNumber number, string body, SecretSet secrets, CancellationToken ct)
     {

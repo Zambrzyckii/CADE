@@ -78,8 +78,7 @@ Every leased state can also return to `queued` or go to `needs_human`. A fix run
 verified again, so `fixing` goes to `verifying` and not back to `running`. A delivered task goes back to `queued` when its
 pull request needs another round, and to `closed` when it is done.
 
-Two pairs of the table have no mover at this commit. They are `running` to `delivered` and `awaiting_decision` to
-`queued`.
+One pair of the table has no mover at this commit, `running` to `delivered`.
 
 ### Leased states
 
@@ -98,16 +97,19 @@ Each state is left by the parts that the table names, see [Worker](worker.md).
 | `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action that fails for good moves it to `needs_human` |
 | `needs_human` | the command `cade retry`, which moves the task back to `queued` through `ITaskQueue.RetryAsync` |
 | `awaiting_answer`, `needs_human`, `delivered` | the issue poller of an issue task, which moves the task back to `queued` through `IIssueLedger.ApplyCommandAsync` when the owner answers, writes `/retry` or writes `/fix`, see [Intake](intake.md#owner-commands) |
+| `awaiting_decision` | the issue poller of an epic task with an open split, which moves the task through `IIssueLedger.ApplyCommandAsync` to `closed` when the owner writes `/approve` and back to `queued` when he writes `/reject`, see [Intake](intake.md#owner-commands) |
 | `queued`, `awaiting_answer`, `awaiting_decision`, `delivered`, `needs_human` | the issue poller of an issue task, which moves the task to `closed` through `IIssueLedger.CloseAsync` when its issue is closed or gone, see [Intake](intake.md#closed-issues) |
 
-The issue ledger can move a task out of `awaiting_answer`, `delivered` and `needs_human` with `ApplyCommandAsync` and out of
+The issue ledger can move a task out of `awaiting_answer`, `awaiting_decision`, `delivered` and `needs_human` with
+`ApplyCommandAsync` and out of
 `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` and `needs_human` with `CloseAsync`. The issue poller calls
 both. The issue poller and the merge observer also read the state of a task for their label repairs, and they move none
 by that. They write label and comment actions of the task through
 `IOutboxStore.EnqueueForTaskAsync`, which writes nothing for a task that is no longer in the state they read, see
 [Intake](intake.md#label-repair). So the owner moves a task out of `awaiting_answer`, `needs_human` and `delivered` with a
-comment that the poller applies, the operator moves a task out of `needs_human` with `cade retry`, the poller closes the
-task of a closed issue, and nothing else moves a task out of `awaiting_decision`. `VerifyingStage` and `ReviewingStage` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStage` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
+comment that the poller applies, and an epic out of `awaiting_decision` the same way, the operator moves a task out of
+`needs_human` with `cade retry`, the poller closes the task of a closed issue, and nothing else moves a task out of
+`awaiting_decision`. A held workflow change leaves it only when its issue is closed. `VerifyingStage` and `ReviewingStage` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStage` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
 
 ### What part 3 drives
 
@@ -126,6 +128,8 @@ and `ProposeSplitAsync` for the split of an epic.
 | `gated` to `delivering` | yes, by `TaskPipeline` through `ITaskQueue.DeliverAsync`, which also writes the delivery actions and the merge decision |
 | `needs_human` to `queued` | yes, by `cade retry` and by the issue poller through `ApplyCommandAsync` with a retry |
 | `delivered` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with a fix. The next attempt continues the open pull request, see [Task pipeline](task-pipeline.md#continuing-a-pull-request) |
+| `awaiting_decision` to `closed` | yes, by the issue poller through `ApplyCommandAsync` with `/approve` on an epic, which also writes the `create_issue` actions of the split |
+| `awaiting_decision` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with `/reject` on an epic |
 | `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` or `needs_human` to `closed` | yes, by `CloseAsync`, called by the issue poller |
 
 ### Task kinds
@@ -133,8 +137,9 @@ and `ProposeSplitAsync` for the split of an epic.
 `TaskKind` has five values, `Spec`, `Feature`, `Fix`, `Chore` and `Epic`. The task file names the kind in a `## Kind` or
 `### Kind` section. An epic is a task too large for one pull request, meant to be split into issues the owner
 approves. An epic task runs the planner in place of the agent and waits in `awaiting_decision` with the split it proposes,
-see [Task pipeline](task-pipeline.md#epics-and-the-split). No code opens the child issues at this commit, and the
-specification gate rung throws `ArgumentOutOfRangeException` for an epic.
+see [Task pipeline](task-pipeline.md#epics-and-the-split). The owner's `/approve` closes the epic task and opens the
+child issues, see [Intake](intake.md#issues-cade-creates). The specification gate rung throws
+`ArgumentOutOfRangeException` for an epic.
 
 ### Task file sections
 

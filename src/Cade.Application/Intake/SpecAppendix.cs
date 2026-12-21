@@ -16,6 +16,9 @@ public static class SpecAppendix
     public static string ForFix(string request, long commentId) =>
         Section("Changes requested by the owner", request, commentId);
 
+    public static string ForReject(string reason, long commentId) =>
+        Section("Split rejected by the owner", reason, commentId);
+
     private static string Section(string title, string text, long? commentId)
     {
         var heading = commentId is { } id ? $"{title} (comment {id.ToString(CultureInfo.InvariantCulture)})" : title;

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Cade.Application.Outbox;
 using Cade.Domain.Errors;
+using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
@@ -25,6 +26,7 @@ internal static class OutboxPayloadCodec
         AddLabelsPayload p => Write(LabelsDto.From(p)),
         RemoveLabelsPayload p => Write(LabelsDto.From(p)),
         PostCommentPayload p => Write(CommentDto.From(p)),
+        CreateIssuePayload p => Write(CreateIssueDto.From(p)),
         _ => throw new InvalidOperationException($"Outbox payload type {payload.GetType().FullName} is not supported."),
     };
 
@@ -41,7 +43,8 @@ internal static class OutboxPayloadCodec
                 OutboxActionType.AddLabels => Read<LabelsDto>(key: key, json: json).ToAddLabels(key),
                 OutboxActionType.RemoveLabels => Read<LabelsDto>(key: key, json: json).ToRemoveLabels(key),
                 OutboxActionType.PostComment => Read<CommentDto>(key: key, json: json).ToPayload(key),
-                OutboxActionType.CreateIssue or OutboxActionType.CloseIssue =>
+                OutboxActionType.CreateIssue => Read<CreateIssueDto>(key: key, json: json).ToPayload(key),
+                OutboxActionType.CloseIssue =>
                     throw new InvalidOperationException($"Outbox action type {type.KeyName} is not supported."),
                 _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
             };
@@ -134,6 +137,57 @@ internal static class OutboxPayloadCodec
             new(payload.Repository.ToString(), TargetDto.From(payload.Target), payload.Body);
 
         public PostCommentPayload ToPayload(string key) => new(RepositoryId.Parse(Repository), Target.ToIssueTarget(key), Body);
+    }
+
+    // The label is stored by its name, and the payload's constructor refuses agent without the approving comment again on
+    // every read.
+    private sealed record CreateIssueDto(
+        string Repository, string Title, string Goal, string AcceptanceCriteria, string Kind, string? Area, string? OutOfScope,
+        int? Parent, string[] DependsOnKeys, string Label, long? ApprovedByCommentId, long? ReplacesTask)
+    {
+        public static CreateIssueDto From(CreateIssuePayload payload) => new(
+            Repository: payload.Repository.ToString(),
+            Title: payload.Body.Title.Value,
+            Goal: payload.Body.Goal,
+            AcceptanceCriteria: payload.Body.AcceptanceCriteria,
+            Kind: TaskKindNames.Name(payload.Body.Kind),
+            Area: payload.Body.Area,
+            OutOfScope: payload.Body.OutOfScope,
+            Parent: payload.Parent?.Value,
+            DependsOnKeys: [.. payload.DependsOnKeys],
+            Label: payload.Label.LabelName,
+            ApprovedByCommentId: payload.ApprovedByCommentId,
+            ReplacesTask: payload.ReplacesTask?.Value);
+
+        public CreateIssuePayload ToPayload(string key) => new(
+            Repository: RepositoryId.Parse(Repository),
+            Body: new IssueBody(
+                Title: TaskTitle.Parse(Title),
+                Goal: Goal,
+                AcceptanceCriteria: AcceptanceCriteria,
+                Kind: TaskKindNames.TryParse(Kind, out var kind)
+                    ? kind
+                    : throw new StoredDataException(table: Table, key: key, reason: $"its payload kind '{Kind}' is unknown"),
+                Area: Area,
+                OutOfScope: OutOfScope),
+            Parent: Parent is { } parent ? new IssueNumber(parent) : null,
+            DependsOnKeys: DependsOnKeys,
+            Label: LabelKindOf(key),
+            ApprovedByCommentId: ApprovedByCommentId,
+            ReplacesTask: ReplacesTask is { } task ? new TaskKey(task) : null);
+
+        private IssueLabelKind LabelKindOf(string key)
+        {
+            foreach (var kind in Enum.GetValues<IssueLabelKind>())
+            {
+                if (kind.LabelName == Label)
+                {
+                    return kind;
+                }
+            }
+
+            throw new StoredDataException(table: Table, key: key, reason: $"its payload label '{Label}' is unknown");
+        }
     }
 
     private sealed record TargetDto(int? IssueNumber, string? PullRequestHead)

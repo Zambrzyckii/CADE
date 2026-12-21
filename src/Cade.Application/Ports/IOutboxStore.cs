@@ -11,6 +11,9 @@ public interface IOutboxStore
     // cannot be read is failed in the transaction that read it, so the claim returns the next eligible action.
     Task<IOutboxClaim?> ClaimNextAsync(CancellationToken ct);
 
+    // The results of the done actions among the keys, by key. A key with no done action is absent.
+    Task<IReadOnlyDictionary<string, OutboxResult>> ResultsOfAsync(IReadOnlyList<string> keys, CancellationToken ct);
+
     // Workspace locations named by push_branch actions of tasks in delivering or needs_human, for the startup sweep.
     Task<IReadOnlyList<WorkspaceLocation>> WorkspacesInUseAsync(CancellationToken ct);
 

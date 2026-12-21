@@ -259,6 +259,9 @@ public sealed class IntakeJobsTests
                 new TransitionResult.Applied(From: TaskState.NeedsHuman, To: TaskState.Closed));
         }
 
+        public Task<SplitProposal?> OpenSplitAsync(TaskKey task, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<TransitionResult> ApplyCommandAsync(
             OwnerCommand command, string appendix, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct)
         {
@@ -288,6 +291,10 @@ public sealed class IntakeJobsTests
         }
 
         public Task<IOutboxClaim?> ClaimNextAsync(CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<string, OutboxResult>> ResultsOfAsync(
+            IReadOnlyList<string> keys, CancellationToken ct) =>
+            throw new NotSupportedException();
 
         public Task<IReadOnlyList<WorkspaceLocation>> WorkspacesInUseAsync(CancellationToken ct) =>
             throw new NotSupportedException();

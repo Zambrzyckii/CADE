@@ -10,6 +10,8 @@ writes `tasks` and `task_dependencies` and writes `outbox_actions`, see [Task qu
 store writes `runs`, see [Run records](run-records.md#runs-table), and the run evidence store adds to `runs.result`, see
 [Result document](#result-document). `DeliverAsync` and `ProposeSplitAsync` of the task queue insert the rows of
 `decisions` and the merge observer sets the decision of a `merge` row, see [Trust ladder](trust-ladder.md#shadow-decisions).
+The issue ledger sets the decision of an `approve_split` row when the owner answers a split, see
+[Task queue](task-queue.md#owner-commands).
 
 ## How it works
 
@@ -81,8 +83,11 @@ and the actions of an issue and the type `remove_labels` in `outbox_actions`.
 payload, the columns of an issue that CADE created, and the table `review_rounds`. The tables below show each change.
 The stage 2 words that code can write at this commit are `epic` in `tasks.kind`, because `TaskSpec` accepts it and
 `EnqueueAsync` stores the kind, `plan` in `runs.kind` and `planned` in `runs.outcome` for the plan run of an epic, and
-`approve_split` and `split` in `decisions` for the split it proposes. The one stage 2 column that code writes is
-`decisions.payload`, and every other one takes its default.
+`approve_split` and `split` in `decisions` for the split it proposes, `approved` and `rejected` in `decisions` for the
+owner's answer to it, `approve` and `reject` in `owner_commands`, `create_issue` in `outbox_actions` for the issues of
+an approved split and `cade` in `issues.created_by` for the issues CADE created. The stage 2 columns that code writes are
+`decisions.payload`, `tasks.continuation_source` with `owner`, and `issues.created_by`, `issues.approved_by_comment_id`
+and `issues.replaces_task_id`. Every other one takes its default.
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -116,7 +121,7 @@ One row per task, with its state, its lease and its pull request.
 | `merge_changed_at` | When the pull request was merged or closed, as GitHub reports it, or `now()` when GitHub reports none. The merge observer sets it |
 | `labels` | The labels of the issue a task came from, a `text[]` that is empty for a file task. `EnqueueAsync` writes it when it creates the task |
 | `state_since` | When `status` last changed, see [State since](#state-since) |
-| `continuation_source` | Who asked for the continuation of an open pull request, `owner` or `external_review`, `owner` by default. `ContinuationSourceNames` in `src/Cade.Application/Queue/` names the values. No code reads or writes the column at this commit |
+| `continuation_source` | Who asked for the continuation of an open pull request, `owner` or `external_review`, `owner` by default. `ContinuationSourceNames` in `src/Cade.Application/Queue/` names the values. `ApplyCommandAsync` of the issue ledger writes `owner` with every command that queues the task. No code reads the column at this commit |
 | `retried_at` | When the task last left `needs_human` by an explicit retry. `RetryAsync` stamps it with the database time and a `/retry` command with `owner_commands.commented_at`, the time of the GitHub comment. Null when it never did. The claim compares it with `merge_changed_at`, which is GitHub's time of the close |
 | `created_at`, `updated_at` | Row times, set by the database |
 
@@ -146,9 +151,12 @@ index `task_dependencies_target` finds the tasks that wait for a given one.
 
 #### `issues`
 
-One row per GitHub issue that CADE has seen, so that an action can belong to an issue before a task exists. `PostgresTaskQueue`
-and `PostgresIssueLedger` write it. `EnqueueAsync` of the queue inserts the row of a new issue task, or sets `task_id` on a row
-that has none, and `RecordIssueAsync` of the issue ledger inserts a row without a task. Both write the repository in
+One row per GitHub issue that CADE has seen, so that an action can belong to an issue before a task exists. `PostgresTaskQueue`,
+`PostgresIssueLedger` and `PostgresOutboxClaim` write it. `EnqueueAsync` of the queue inserts the row of a new issue task, or sets `task_id` on a row
+that has none, and `RecordIssueAsync` of the issue ledger inserts a row without a task. `CompleteAsync` of the outbox
+claim inserts the row of an issue that a `create_issue` action opened, without a task, in the transaction that
+completes the action. On a conflict it sets `created_by`, `approved_by_comment_id` and `replaces_task_id` of a row whose
+`created_by` is `owner` and leaves `task_id` as it is. All three write the repository in
 lowercase, because GitHub repository names are case-insensitive,
 and `IssueTasksAsync` compares in lowercase.
 
@@ -157,15 +165,20 @@ and `IssueTasksAsync` compares in lowercase.
 | `id` | The key |
 | `repo`, `number` | The repository as `<owner>/<name>` and the issue number. `(repo, number)` is unique and `number` is above 0 |
 | `task_id` | The task made from the issue, or null. It is unique, so a task belongs to at most one issue |
-| `created_by` | Who wrote the issue, `owner` or `cade`, `owner` by default |
-| `approved_by_comment_id` | The id of the owner's comment that approved the issue CADE created, or null |
+| `created_by` | Who wrote the issue, `owner` or `cade`, `owner` by default. The completion of a `create_issue` action writes `cade`, and every other writer takes the default |
+| `approved_by_comment_id` | The id of the owner's comment that approved the issue CADE created, or null. The completion of a `create_issue` action writes the `ApprovedByCommentId` of its payload, the `/approve` comment for a child of a split |
 | `finding_id` | The finding the issue CADE created comes from, or null. No table holds findings at this commit, so it has no foreign key |
-| `replaces_task_id` | The task whose issue CADE created this issue to replace, or null. It references `tasks` |
+| `replaces_task_id` | The task whose issue CADE created this issue to replace, or null. It references `tasks`. The completion of a `create_issue` action writes the `ReplacesTask` of its payload, which is null for a child of a split |
 | `created_at` | Row time, set by the database |
 
 The check `issues_created_by_check` holds two rules. `created_by` is `owner` or `cade`, and a row with `cade` names its
 reason in at least one of `approved_by_comment_id`, `finding_id` and `replaces_task_id`. Every row written before
-`0006_stage_2_day.sql` and every row CADE writes at this commit takes `owner` from the default.
+`0006_stage_2_day.sql` takes `owner` from the default, and so does every row that the queue and the issue ledger write.
+An issue that a `create_issue` action opened ends with `cade` and the reason of its payload in either order of the two
+writers. When the completion comes first, `EnqueueAsync` later only sets `task_id` on the existing row. When the issue
+poller ingests the issue first, the enqueue writes the row with `owner`, and the completion then takes it over with its
+own values and keeps `task_id`. The number came from CADE's own create or from its marker search by the token's user,
+so the issue is CADE's, see [Intake](intake.md#issues-cade-creates).
 
 #### `owner_commands`
 
@@ -176,7 +189,7 @@ in the transaction that applies the command, and the claim reads it to find the 
 |---|---|
 | `comment_id` | The id of the GitHub comment. It is the key |
 | `task_id`, `attempt` | The task and the attempt the command was applied to |
-| `command` | `answer`, `retry`, `fix`, `approve` or `reject`, the values of the check `owner_commands_command_check`. The issue poller applies only the first three at this commit |
+| `command` | `answer`, `retry`, `fix`, `approve` or `reject`, the values of the check `owner_commands_command_check` |
 | `argument` | The text of the command |
 | `commented_at`, `applied_at` | When the owner wrote the comment and when CADE applied it |
 
@@ -264,7 +277,7 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `task_id`, `attempt` | The task and the attempt that wrote the action. Both are null for the action of an issue |
 | `issue_id` | The `issues` row of an action that has no task, else null |
 | `seq` | The order of the actions of a task or of an issue. `(task_id, seq)` is unique, and so is `(issue_id, seq)` where `issue_id` is set |
-| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue` or `close_issue`. The pipeline writes the first five. The issue poller and the merge observer write the label and comment types. No code writes `create_issue` or `close_issue` at this commit |
+| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue` or `close_issue`. The pipeline writes the first five. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split. No code writes `close_issue` at this commit |
 | `idempotency_key` | Unique, so an action cannot be written twice |
 | `payload` | The arguments of the action as JSON |
 | `status` | `pending`, `done`, `failed` or `skipped`, the values of the check `outbox_actions_status_check`. The adapter names them in `OutboxStatusNames` |
@@ -291,7 +304,7 @@ The owner's decisions, kept so that CADE's proposal can be compared with what th
 | `action` | `merge`, `approve_split` or `file_finding`, the values of the check `decisions_action_check`. The adapter names the first two in `DecisionNames`. `merge` and `approve_split` are written at this commit |
 | `category` | The class of change the decision is about |
 | `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal and the run that made it and when. The check `decisions_proposal_check` allows `merge_as_is`, `needs_owner` or null for `merge`, `split` for `approve_split` and `file` for `file_finding`. For `merge` the proposal is `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery leaves it while the pull request is open and rewrites it when no pull request is open. For `approve_split` the proposal is `split` and the run is the plan run. `ProposeSplitAsync` inserts all three with the row, in the transaction that moves the task from `running` to `awaiting_decision`, with `proposed_at` from `result->>'recordedAt'` of the plan run, and replaces an open `approve_split` row of the task. `proposal` and `proposed_at` are set together |
-| `decision`, `decided_at` | The owner's result and when. The check `decisions_decision_check` allows null, `merged_as_is`, `merged_after_changes` or `closed` for `merge`, `approved` or `rejected` for `approve_split`, and `accepted` or `rejected` for `file_finding`. The adapter names the values of the first two actions in `DecisionNames`. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed. A merge is `merged_as_is` when the merged head equals `reviewed_sha` and `merged_after_changes` when it differs or `reviewed_sha` is null, see [Task queue](task-queue.md#dependencies-and-merges) |
+| `decision`, `decided_at` | The owner's result and when. The check `decisions_decision_check` allows null, `merged_as_is`, `merged_after_changes` or `closed` for `merge`, `approved` or `rejected` for `approve_split`, and `accepted` or `rejected` for `file_finding`. The adapter names the values of the first two actions in `DecisionNames`. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed. A merge is `merged_as_is` when the merged head equals `reviewed_sha` and `merged_after_changes` when it differs or `reviewed_sha` is null, see [Task queue](task-queue.md#dependencies-and-merges). `ApplyCommandAsync` of the issue ledger sets both on the open `approve_split` decision of the task, `approved` for `/approve` and `rejected` for `/reject`, see [Task queue](task-queue.md#owner-commands) |
 | `created_at` | Row time, set by the database |
 | `payload` | A JSON document of the proposal, or null. The check `decisions_payload_check` allows it only for `approve_split`. `ProposeSplitAsync` writes the split there with `RunEvidenceCodec.Serialize`, the same document as `result.split` of the plan run, see [Result document](#result-document) |
 | `reviewed_sha` | The commit the review run of the proposal reviewed, or null. The check `decisions_reviewed_sha_check` allows it only for `merge`. `0005_names_and_outcomes.sql` fills it for each open decision from `result->>'commit'` of its proposal run and leaves it null for a decided row. `DeliverAsync` writes it with the proposal from `result->>'commit'` of the review run, and the merge observer compares it with the merged head |

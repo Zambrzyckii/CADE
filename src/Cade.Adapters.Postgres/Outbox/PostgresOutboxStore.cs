@@ -1,6 +1,7 @@
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
+using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 using Npgsql;
@@ -9,6 +10,8 @@ namespace Cade.Adapters.Postgres.Outbox;
 
 internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
 {
+    private const string Table = "outbox_actions";
+
     private static readonly string[] InUseNames =
         [TaskStateNames.Name(TaskState.Delivering), TaskStateNames.Name(TaskState.NeedsHuman)];
 
@@ -29,6 +32,21 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
                     throw new InvalidOperationException($"Unknown claim attempt {attempt.GetType().Name}.");
             }
         }
+    }
+
+    public async Task<IReadOnlyDictionary<string, OutboxResult>> ResultsOfAsync(
+        IReadOnlyList<string> keys, CancellationToken ct)
+    {
+        await using var connection = await db.OpenAsync(ct);
+        var rows = await connection.QueryAsync<ResultRow>(
+            """
+            select idempotency_key, result::text as result from outbox_actions
+            where idempotency_key = any(@keys) and status = @done
+            """,
+            new { keys = keys.ToArray(), done = OutboxStatusNames.Done },
+            transaction: null,
+            ct);
+        return rows.ToDictionary(row => row.IdempotencyKey, row => ReadResult(row.IdempotencyKey, row.Result));
     }
 
     public async Task<IReadOnlyList<WorkspaceLocation>> WorkspacesInUseAsync(CancellationToken ct)
@@ -223,10 +241,37 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
             IssueKey: row.IssueId is { } issue ? new IssueKey(issue) : null);
     }
 
+    // The fields that PostgresOutboxClaim writes, so a result with none of them is an action that returned Done.
+    private static OutboxResult ReadResult(string key, string? json)
+    {
+        var dto = json is null
+            ? null
+            : Json.Read<ResultDto>(json: json, options: Json.Database, table: Table, key: key, what: "result");
+        return dto switch
+        {
+            { Issue: { } issue } => new OutboxResult.IssueCreated(new IssueNumber(issue)),
+            { CommentId: { } comment } => new OutboxResult.CommentPosted(comment),
+            { PullRequest: { } pullRequest } => new OutboxResult.PullRequestOpened(
+                new PullRequestRef(pullRequest.Number, new Uri(pullRequest.Url))),
+            _ => new OutboxResult.Done(),
+        };
+    }
+
     private static OutboxActionType StoredType(string key, string type) =>
         OutboxActionTypeNames.TryParse(type, out var parsed)
             ? parsed
             : throw TaskSql.Unknown(table: "outbox_actions", key: key, column: "type", value: type);
+
+    private sealed class ResultRow
+    {
+        public string IdempotencyKey { get; set; } = "";
+
+        public string? Result { get; set; }
+    }
+
+    private sealed record ResultDto(int? Issue, long? CommentId, PullRequestResultDto? PullRequest);
+
+    private sealed record PullRequestResultDto(int Number, string Url);
 
     private sealed class TaskRow
     {

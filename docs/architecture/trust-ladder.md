@@ -93,7 +93,7 @@ A renamed file matches when either of its paths does, and the detail names the p
 | `post_comment` | the gate comment, see below |
 
 All three target the pull request through its head branch. The labels are in `AgentLabels.Writable`, and CADE
-never adds or removes `agent`. A finished pull request loses `agent:awaiting-owner`. The merge observer passes a
+never adds `agent` to a pull request or removes it. A finished pull request loses `agent:awaiting-owner`. The merge observer passes a
 `remove_labels` action with the purpose `finished` to `RecordPullRequestStateAsync` when it records a merge or a close, see
 [Task queue](task-queue.md#dependencies-and-merges). The two gate labels are not repaired afterwards, because only the gate
 result of the attempt knows which one applies, see [Intake](intake.md#label-repair).

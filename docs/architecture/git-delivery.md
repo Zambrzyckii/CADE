@@ -523,17 +523,18 @@ once the pull request is open. The dispatcher runs them after the pull request, 
 | 5 | `post_comment` | posts `GateComment.For(gate, proposal)` |
 
 `GateComment` names the category, lists the fired rules and states the reviewer's proposal. Every path, pattern and
-integrity entry stands inside one fenced block, see [Trust ladder](trust-ladder.md#gate-comment). The labels are the
-four that `AgentLabels.Writable` allows. A comment that holds a secret, or one the handler refuses for another reason,
+integrity entry stands inside one fenced block, see [Trust ladder](trust-ladder.md#gate-comment). The labels are
+among those that `AgentLabels.Writable` allows. A comment that holds a secret, or one the handler refuses for another reason,
 fails the action at once, and the task ends in `needs_human` with the pull request still open, see
 [Outbox](outbox.md#retries-and-failure).
 
 ### Issues, comments and labels
 
-Eight more members of `IRepositoryHost` read and write issues. The records are in `src/Cade.Domain/Issues/`.
+Nine more members of `IRepositoryHost` read and write issues. The records are in `src/Cade.Domain/Issues/`.
 `HostUser` is the numeric user id and the login. `IssueSnapshot` is the number, the title, the body, the `IssueState`
 (`Open` or `Closed`), the author, the label names and `IsPullRequest`. `IssueCommentSnapshot` is the comment id, the author,
-the body and the creation time. A missing body is an empty text. No Octokit type crosses the port.
+the body and the creation time. `IssueDraft` is the title, the body and the label names of an issue to create. A missing
+body is an empty text. No Octokit type crosses the port.
 
 Each member builds its client as the pull request members do. Every list reads every page with `ApiOptions.PageSize`
 100.
@@ -546,6 +547,7 @@ Each member builds its client as the pull request members do. Every list reads e
 | `ListCommentsAsync(repository, number, since, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, request, options)` with `Since` set | the comments ordered by creation time. `Since` filters on the update time, so an edited old comment comes back and the caller reads the creation time |
 | `FindCommentAsync(repository, number, marker, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, options)` | the id of the first comment of the token's own user whose body contains the marker, or `null`. The user id is the `Id` of `IdentityAsync`, so a comment of another user with the marker never counts |
 | `CreateCommentAsync(repository, number, body, secrets, ct)` | `Issue.Comment.Create(owner, name, number, body)` | the id of the new comment |
+| `CreateIssueAsync(repository, draft, secrets, ct)` | `Issue.Create(owner, name, issue)` with a `NewIssue` of the title, the body and every label of the draft | the `IssueNumber` of the new issue. Only `CreateIssueHandler` calls it, see [Outbox](outbox.md#handlers) |
 | `AddLabelsAsync(repository, number, labels, secrets, ct)` | `Issue.Labels.AddToIssue(owner, name, number, names)` with the `Value` of each `WritableLabel` | nothing. All names go in one request |
 | `RemoveLabelsAsync(repository, number, labels, secrets, ct)` | `Issue.Labels.RemoveFromIssue(owner, name, number, name)` once for each `WritableLabel`, in order | nothing |
 

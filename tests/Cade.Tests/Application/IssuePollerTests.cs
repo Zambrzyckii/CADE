@@ -1014,7 +1014,8 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.Equal("awaiting_answer", await _fixture.Scalar<string>("select status from tasks"));
         var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
         Assert.Equal(
-            CommandReplies.Ignored("`/merge` is not a command CADE knows, it knows /retry and /fix"), reply.Body);
+            CommandReplies.Ignored("`/merge` is not a command CADE knows, it knows /retry, /fix, /approve and /reject"),
+            reply.Body);
     }
 
     [Fact]
@@ -1056,7 +1057,8 @@ public sealed class IssuePollerTests : IAsyncLifetime
 
         var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
         Assert.Equal(
-            "CADE ignored this comment, `` /x`![a](https://host/?d=1)` `` is not a command CADE knows, it knows /retry and /fix",
+            "CADE ignored this comment, `` /x`![a](https://host/?d=1)` `` is not a command CADE knows, "
+            + "it knows /retry, /fix, /approve and /reject",
             reply.Body);
     }
 
@@ -1244,7 +1246,6 @@ public sealed class IssuePollerTests : IAsyncLifetime
 
     [Theory]
     [InlineData("queued")]
-    [InlineData("awaiting_decision")]
     [InlineData("delivering")]
     [InlineData("closed")]
     public async Task Task_that_does_not_listen_costs_no_comment_request(string status)

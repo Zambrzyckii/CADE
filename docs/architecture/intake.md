@@ -9,8 +9,9 @@ it, so the second way in needs no task file. An issue that is not ready gets one
 the label `agent:needs-spec`. `IssueClosures` closes a task whose issue was closed. `FailureReports` gives a task that
 stopped in `needs_human` one failure report on its issue, and `LabelRepairs` sets the labels `agent:awaiting-owner` and
 `agent:needs-spec` right again when they drifted from the state of the task. `OwnerCommands` reads the owner's comments on
-waiting issues and on open pull requests of CADE and applies each as a command, an answer, `/retry` or `/fix`, see
-[Owner commands](#owner-commands). `IssuePollerService` in
+waiting issues and on open pull requests of CADE and applies each as a command, an answer, `/retry`, `/fix`, `/approve`
+or `/reject`, see [Owner commands](#owner-commands). An approved split of an epic becomes issues that CADE opens with
+the label `agent`, see [Issues CADE creates](#issues-cade-creates). `IssuePollerService` in
 `src/Cade.Worker/Hosting/` calls the poller once a minute. The service exists only when a repository is configured, so a
 worker without intake sends GitHub no intake request. Every write to GitHub is an outbox action, see [Outbox](outbox.md).
 The calls the poller makes to the task queue and the issue ledger are in [Task queue](task-queue.md), and the task rules are in
@@ -67,9 +68,10 @@ sequenceDiagram
             J->>O: add_labels or remove_labels when the labels drifted
         end
         P->>J: OwnerCommands.ApplyAsync, with the tasks that the closures left open
-        loop each task in awaiting_answer or needs_human, and each delivered task with an open pull request
+        loop each task in awaiting_answer, awaiting_decision or needs_human, and each delivered task with an open pull request
             J->>G: list the comments of the issue or the pull request
             J->>R: ReadAttemptAsync, for an answer
+            J->>L: OpenSplitAsync, for /approve or /reject
             J->>L: ApplyCommandAsync for the first owner comment that acts
             J->>O: post_comment for a comment that is ignored
         end
@@ -133,9 +135,10 @@ row and no outbox action.
 | An issue by another author, even one whose login equals the owner's login | The id differs |
 | A pull request that carries the label `agent` | The issues API returns pull requests too, and `IssueSnapshot.IsPullRequest` marks them |
 
-CADE never adds or removes the label `agent` itself. A label payload holds `WritableLabel` values, whose `Parse` refuses
-`agent`, so no code builds such a payload and the payload codec refuses a stored one, see
-[Outbox](outbox.md#labels-cade-writes).
+CADE never adds the label `agent` to an issue and never removes it. A label payload holds `WritableLabel` values, whose
+`Parse` refuses `agent`, so no code builds such a payload and the payload codec refuses a stored one, see
+[Outbox](outbox.md#labels-cade-writes). CADE puts `agent` only on an issue it opens from a split the owner approved, see
+[Issues CADE creates](#issues-cade-creates).
 
 ### Router
 
@@ -340,6 +343,10 @@ white space.
 | First word `/retry` | `RetryComment` with the rest of the body, trimmed, which may be empty |
 | First word `/fix` and a rest | `FixComment` with the rest, trimmed |
 | First word `/fix` and no rest | `InvalidComment` with `/fix needs a description of the change` |
+| First word `/approve` and no rest | `ApproveComment` |
+| First word `/approve` and a rest | `InvalidComment` with `/approve takes no argument` |
+| First word `/reject` and a rest | `RejectComment` with the rest, trimmed, as the reason |
+| First word `/reject` and no rest | `InvalidComment` with `/reject needs a reason` |
 | Any other first word that starts with `/`, such as `/merge` or `/retrying` | `UnknownComment` with the word |
 | Anything else | `PlainComment` with the trimmed body |
 
@@ -352,12 +359,14 @@ The state of the task decides where the poller listens and which command it take
 |---|---|---|
 | `awaiting_answer` | the issue | a plain comment, as the answer |
 | `needs_human` | the issue | `/retry` |
+| `awaiting_decision` | the issue | `/approve` or `/reject`, when the task has an open split |
 | `delivered` with `merge_state` open and a pull request number | the pull request | `/fix` |
 
 A task that the same pass closed because its issue was closed or gone is skipped, so a closing remark gets no reply. A
 task whose issue only lost the label `agent` keeps listening. A task in any other state costs no comment request. That
-includes `awaiting_decision`, a `delivered` task whose pull
-request was merged or closed, and every leased state. For one task that listens the poller does these steps.
+includes a `delivered` task whose pull request was merged or closed, and every leased state. A task in
+`awaiting_decision` is listened to whatever it waits for, also a held workflow change, which takes no command. For one
+task that listens the poller does these steps.
 
 1. It calls `IRepositoryHost.ListCommentsAsync` once with the time `state_since` minus one minute, and keeps the comments
    that pass the three conditions above, oldest first, by creation time and then by id.
@@ -371,14 +380,21 @@ request was merged or closed, and every leased state. For one task that listens 
    of a failed task or on a pull request. An invalid comment gets its reply only when its trimmed body starts with `/`
    or the task is in `awaiting_answer`, where a plain comment is an answer.
 
+`/approve` and `/reject` first read the split of the task's open `approve_split` decision with
+`IIssueLedger.OpenSplitAsync`. A task without one, such as a held workflow change, gets the reply of the wrong place and
+nothing else.
+
 `ApplyCommandAsync` gets the `OwnerCommand` with the `TaskKey`, the attempt of the pass, the `CommentId`, the kind (`Answer`,
-`Retry` or `Fix`), the text and the creation time of the comment. It also gets the appendix for the spec and two actions
-that the issue ledger writes in the same transaction as the move to `queued`.
+`Retry`, `Fix`, `Approve` or `Reject`), the text and the creation time of the comment. The text of an approve is empty and
+the text of a reject is its reason. It also gets the appendix for the spec and two actions that the issue ledger writes in
+the same transaction as the move of the task.
 
 | Action | Payload | Purpose |
 |---|---|---|
 | `remove_labels` | `agent:awaiting-owner` on the issue, or on the pull request for `/fix` | `command-<comment id>` |
 | `post_comment` | the acknowledgement of the table below, on the place where the comment was written | `command-<comment id>` |
+
+An approve gets the `create_issue` actions of the split after these two, see [Issues CADE creates](#issues-cade-creates).
 
 The appendix is what `SpecAppendix` builds. Each part starts with a blank line and a `## ` heading, and every line of
 text that CADE did not write follows as `> ` and the line. A line of the question, the answer, the hint or the request
@@ -391,13 +407,18 @@ line break of any style in the text becomes `\n`.
 | Answer | `## Question from the agent` with the quoted question, then `## Answer from the owner (comment <id>)` with the quoted answer |
 | Retry | `## Retry hint from the owner (comment <id>)` with the quoted hint, and nothing for an empty hint |
 | Fix | `## Changes requested by the owner (comment <id>)` with the quoted request |
+| Reject | `## Split rejected by the owner (comment <id>)` with the quoted reason |
+| Approve | nothing, the task closes |
 
 The question comes from `IRunEvidenceStore.ReadAttemptAsync`, the latest question of the attempt. The poller reads it only
 when it is about to apply an answer. It uses the text `The question was not recorded.` when the attempt holds none, and
 also when the stored result cannot be read, which is logged like a failure of the report.
 
 A command applied through `ApplyCommandAsync` queues the task with three more attempts, the rule of `cade retry`, see
-[Task queue](task-queue.md#owner-commands).
+[Task queue](task-queue.md#owner-commands). An approve is the exception. It sets the decision to `approved` and closes
+the epic task with the reason `split approved`. A reject sets the decision to `rejected` and then queues the task like
+the other commands. The next plan run reads the reason in its task, and a task whose split was rejected twice goes to
+`needs_human` when it is claimed, see [Task pipeline](task-pipeline.md#epics-and-the-split).
 
 #### Replies
 
@@ -408,6 +429,8 @@ A command applied through `ApplyCommandAsync` queues the task with three more at
 | Answer applied | `CADE started a new attempt with your answer added to the task.` |
 | Retry applied | `CADE started a new attempt.` |
 | Fix applied | `CADE started a fix round on this pull request.` |
+| Approve applied | `CADE closed this epic and is opening its issues.` |
+| Reject applied | `CADE recorded your reason. It plans this epic again with the reason added, unless this was the second rejection, which stops the epic and asks you to write the issues.` |
 | Anything ignored | `CADE ignored this comment, ` and the reason |
 
 An ignored comment gets one `post_comment` on the place where it was written, written with
@@ -417,10 +440,11 @@ fixed by the comment, so later passes add nothing and each comment is answered o
 | Reason | When |
 |---|---|
 | `the task is now <state>` | `ApplyCommandAsync` returned `NotApplicable`, because the task moved on or began another attempt after the pass read it. The state is the name that the database uses, for example `needs_human` |
-| `<word> is not a command CADE knows, it knows /retry and /fix` | `UnknownComment` |
-| the reason of the `InvalidComment` | `/fix` without text, or a comment over 8 KiB that starts with `/` or that arrives in `awaiting_answer` |
-| `/retry works on the issue of a task that needs you` | `/retry` on a pull request, or on the issue of a task that waits for an answer. The reply comes only where CADE listens for that state, which is the issue of a task in `awaiting_answer` or `needs_human` and the pull request of a `delivered` task whose pull request is open. A `/retry` on any other pull request gets no reply |
+| `<word> is not a command CADE knows, it knows /retry, /fix, /approve and /reject` | `UnknownComment` |
+| the reason of the `InvalidComment` | `/fix` or `/reject` without text, `/approve` with text, or a comment over 8 KiB that starts with `/` or that arrives in `awaiting_answer` |
+| `/retry works on the issue of a task that needs you` | `/retry` on a pull request, or on the issue of a task that waits for an answer. The reply comes only where CADE listens for that state, which is the issue of a task in `awaiting_answer`, `awaiting_decision` or `needs_human` and the pull request of a `delivered` task whose pull request is open. A `/retry` on any other pull request gets no reply |
 | `/fix works on CADE's pull request while it is open` | `/fix` on an issue. The reply comes only where CADE listens, so a `/fix` on the issue of a task in any other state gets no reply |
+| `/approve and /reject work on an epic whose split waits for you` | `/approve` or `/reject` where CADE listens and the task has no open split, which is every state but `awaiting_decision` and a task in `awaiting_decision` for a held workflow change |
 
 The word of an unknown command is the owner's own text. It has no white space, but it can still hold markdown such as
 `/![x](https://host/p.png)`, which would load an image. The poller therefore posts the word through
@@ -428,14 +452,14 @@ The word of an unknown command is the owner's own text. It has no white space, b
 span. A word that starts or ends with a backtick gets one space inside the span on both sides, as CommonMark asks.
 GitHub renders no link, image or mention inside a code span. The reply text for an unknown command is a contract of the
 comments CADE posts, and the code span is a change of that contract, for example `CADE ignored this comment, `/merge` is
-not a command CADE knows, it knows /retry and /fix`.
+not a command CADE knows, it knows /retry, /fix, /approve and /reject`.
 
 CADE reads conversation comments only, the comments of an issue and the comments in the conversation tab of a pull
 request. It never reads review comments on a line of the diff, and it never reads the body of a review.
 
 #### Why only comments after the state began
 
-A task waits for a new thing each time it enters `awaiting_answer`, `needs_human` or `delivered`. A comment from before
+A task waits for a new thing each time it enters `awaiting_answer`, `awaiting_decision`, `needs_human` or `delivered`. A comment from before
 that is an answer to something else, for example talk on the issue before the agent asked, or a `/retry` that was applied
 in an earlier period. The poller compares the creation time of the comment with `state_since`, which the queue, the two ledgers
 and the outbox claim set with
@@ -453,6 +477,36 @@ compares are the clock of the database server, which sets `state_since`, and the
 comment. A server clock ahead of GitHub's dates `state_since` too late, so an answer written within that lead after the
 state change has a creation time before `state_since`. The poller treats it as older and never applies it, and the owner
 has to write it again. So the server runs with NTP time.
+
+### Issues CADE creates
+
+An approved split becomes one issue per child. `SplitIssues.ActionsFor` in `src/Cade.Application/Intake/SplitIssues.cs`
+builds one `create_issue` action per child of the open split, in the order of `SplitProposal.CreationOrder`, so every
+child comes after the children it depends on. Its payload is a `CreateIssuePayload` with the fields of the child, the
+issue of the epic as the parent, the label kind `Start`, the id of the approving comment and the idempotency keys of the
+actions of its dependencies. The issue ledger writes the actions with the approve, after the label removal and the
+reply, under the task and the attempt of the epic, each with the purpose `child-<position>`. The outbox runs the actions
+of one task in seq order, so the issues of the dependencies exist when a child is created, see
+[Outbox](outbox.md#handlers).
+
+A child names its dependencies by the keys that the ledger writes. `OwnerCommands` builds the keys and the command from
+the same attempt, the one that the pass read in `IssueTask.Attempt`, and the ledger applies the command only while the
+task is still at that attempt.
+
+Three rules hold for every issue CADE creates.
+
+| Rule | How |
+|---|---|
+| The label `agent` comes only from the owner's approval | `CreateIssuePayload` throws `InvalidInputException` with `An issue with the label agent needs the id of the owner's approving comment.` for the label kind `Start` without `ApprovedByCommentId`, also when the payload codec reads a stored payload. `CreateIssueHandler` is the only code that passes `agent` to GitHub |
+| The marker is the first line | The body is `IssueBody.Render` with the marker of the action's key first, before the first heading, where `TaskSpec` reads no section. The handler looks for the marker in the open issues with the label by the token's user before it creates one, so a retry after a crash opens no second issue |
+| The issue is recorded | The outbox claim inserts the `issues` row with `created_by` `cade` and the approving comment in the transaction that completes the action, see [Database](database.md#issues) |
+
+The body of a child follows the rendering of the issue form, with the sections `### Goal`, `### Acceptance criteria`,
+`### Kind`, `### Area`, `### Out of scope`, `### Parent` and `### Depends on`. The parent is `#<number>` and each
+dependency is a line `- #<number>`. The token's user opens the issue, so it is an issue of the owner. The next pass
+ingests it like an issue the owner wrote, and the enqueue links the new task to the `issues` row. The row keeps the
+creator `cade` and the approving comment in either order of the enqueue and the completion of the action, see
+[Database](database.md#issues).
 
 ### The agent's question
 
@@ -580,6 +634,8 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | The owner writes two commands before a pass | The first one acts. The second one is not read in that pass, and the next pass sees a task that no longer listens |
 | The owner's answer is dated before the state change because the clocks differ | The comment is ignored and gets no reply. The owner writes it again |
 | The worker stops after a command was applied and before its reply was delivered | The reply is an outbox action written in the transaction of the command, so the dispatcher sends it when the worker starts again |
+| The worker stops after GitHub created a child issue and before the outbox recorded it | The retry finds the marker of the action in the open issues with the label `agent` by the token's user and records that issue, so no second issue is opened |
+| A `create_issue` action fails for good, for example the body holds a secret | The action fails and the later pending actions of the epic's attempt are skipped, so the children after it are not opened. The epic stays `closed`, so no failure report is written, and the owner sees the issues that exist |
 
 ## Tests
 
@@ -646,7 +702,7 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `Only_the_first_command_of_a_pass_acts`, `Comments_are_taken_oldest_first` | the first comment by creation time acts and the second is neither applied nor answered |
 | `Edited_comment_acts_once` | the same comment id returned again after the task waits once more adds no row and no action |
 | `Command_on_a_task_that_moved_on_gets_a_reply_with_its_state`, `Command_on_a_task_that_started_another_attempt_is_not_applied` | a `NotApplicable` result gets the reply `the task is now <state>` and records nothing |
-| `Task_that_does_not_listen_costs_no_comment_request`, `Delivered_task_with_a_finished_pull_request_is_not_listened_to` | no comment list for `queued`, `awaiting_decision`, `delivering`, `closed` and for a delivered task whose pull request is merged or closed |
+| `Task_that_does_not_listen_costs_no_comment_request`, `Delivered_task_with_a_finished_pull_request_is_not_listened_to` | no comment list for `queued`, `delivering`, `closed` and for a delivered task whose pull request is merged or closed |
 | `Failing_comment_list_does_not_stop_the_next_task` | a failing list for one task still lets the next task apply its answer |
 | `IssueIngest_enqueues_a_ready_issue` | `IssueIngest` records the issue, queues the task `sample-issue-5` with the external id `test/sample#5`, logs it and counts it as enqueued |
 | `One_failing_issue_does_not_stop_the_others` | an issue whose step throws is logged once with the redacted message and counts in `Issues` only, and the next issue is still queued |

@@ -8,6 +8,8 @@ public abstract record OwnerComment
 
     private const string RetryWord = "/retry";
     private const string FixWord = "/fix";
+    private const string ApproveWord = "/approve";
+    private const string RejectWord = "/reject";
 
     // The first word of the trimmed body decides. The size limit comes first, so a body over MaxTextBytes in UTF-8 is
     // Invalid whatever its first word.
@@ -28,6 +30,10 @@ public abstract record OwnerComment
             RetryWord => new RetryComment(rest),
             FixWord when rest.Length == 0 => new InvalidComment("/fix needs a description of the change"),
             FixWord => new FixComment(rest),
+            ApproveWord when rest.Length == 0 => new ApproveComment(),
+            ApproveWord => new InvalidComment("/approve takes no argument"),
+            RejectWord when rest.Length == 0 => new InvalidComment("/reject needs a reason"),
+            RejectWord => new RejectComment(rest),
             _ when word.StartsWith('/') => new UnknownComment(word),
             _ => new PlainComment(trimmed),
         };

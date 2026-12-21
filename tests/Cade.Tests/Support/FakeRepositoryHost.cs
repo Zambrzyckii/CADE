@@ -23,6 +23,7 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     private readonly Dictionary<int, List<string>> _labels = [];
     private readonly Dictionary<int, List<IssueCommentSnapshot>> _comments = [];
     private readonly Dictionary<int, List<string>> _posted = [];
+    private readonly List<IssueSnapshot> _createdIssues = [];
     private readonly Dictionary<string, int> _calls = [];
     private readonly Dictionary<(string Member, string? Repository), string> _memberFailures = [];
     private int _nextNumber = 1;
@@ -33,6 +34,8 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     public IReadOnlyList<string> CreateTokens => _createTokens;
 
     public IReadOnlyList<ExistingPullRequest> Updated => _updated;
+
+    public IReadOnlyList<IssueSnapshot> CreatedIssues => _createdIssues;
 
     public HostUser TokenUser { get; set; } = new(1, "owner");
 
@@ -161,6 +164,20 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
             () => _issueReadFailures.TryGetValue(number.Value, out var failure)
                 ? throw new InvalidOperationException(failure)
                 : _issues.TryGetValue(number.Value, out var issue) ? WithLabels(issue) : null);
+
+    public Task<IssueNumber> CreateIssueAsync(
+        RepositoryId repository, IssueDraft draft, SecretSet secrets, CancellationToken ct) =>
+        Enter(
+            nameof(CreateIssueAsync),
+            repository,
+            () =>
+            {
+                var issue = new IssueSnapshot(
+                    _nextNumber, draft.Title, draft.Body, IssueState.Open, TokenUser, [.. draft.Labels], IsPullRequest: false);
+                AddIssue(issue);
+                _createdIssues.Add(issue);
+                return new IssueNumber(issue.Number);
+            });
 
     public async Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(
         RepositoryId repository, IssueNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct)

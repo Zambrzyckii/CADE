@@ -131,6 +131,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IOutboxHandler, AddLabelsHandler>();
         services.AddSingleton<IOutboxHandler, RemoveLabelsHandler>();
         services.AddSingleton<IOutboxHandler, PostCommentHandler>();
+        services.AddSingleton<IOutboxHandler, CreateIssueHandler>();
         services.AddSingleton<OutboxDispatcher>();
         return services;
     }

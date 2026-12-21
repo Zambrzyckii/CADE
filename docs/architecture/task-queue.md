@@ -167,7 +167,8 @@ The `QueuedTask` of an issue task carries `Issue`, the issue number, and `Labels
 `QueuedTask.SplitRejections` is `split_rejections`, the count of the task's `approve_split` decisions that were decided
 `rejected` after its `retried_at`, or all of them when the task was never retried. `RunningStage` stops an epic at
 `SplitDecision.MaxRejections` rejections, so a `/retry` gives the planner a fresh pair, see
-[Task pipeline](task-pipeline.md#epics-and-the-split). Nothing writes `rejected` at this commit, so the count is 0.
+[Task pipeline](task-pipeline.md#epics-and-the-split). `ApplyCommandAsync` writes `rejected` for `/reject`, see
+[Owner commands](#owner-commands).
 
 `QueuedTask.Start` is the `AttemptStart` of the attempt, and it is `Fresh` unless the queue sets another. When the task has `pull_request_number`,
 `pushed_sha` and `merge_state`, whatever the merge state is, `ClaimAsync` parses them and passes these facts to `AttemptStart.For`.
@@ -396,15 +397,15 @@ actions. One transaction does three things in this order.
    `decisions_open` as its conflict target, so an open `approve_split` row of the task is replaced by the new split.
 3. It writes the actions with the same insert as `TransitionAsync`.
 
-The task then waits in `awaiting_decision` for the owner's comment on the epic. The issue poller applies no command to
-it at this commit.
+The task then waits in `awaiting_decision` for the owner's `/approve` or `/reject` on the epic, which the issue poller
+applies through `ApplyCommandAsync`, see [Owner commands](#owner-commands).
 
 ### Owner commands
 
 `ApplyCommandAsync` applies one comment of the owner, already read as an `OwnerCommand` with the `TaskKey`, the attempt the
-owner saw, the GitHub comment id as a `CommentId`, the kind (`Answer`, `Retry` or `Fix`), the text and the time of the comment. The caller
-also gives the text to append to the spec and the outbox actions of the reply. Everything runs in one
-`NpgsqlTransaction`. The issue poller calls it for each comment of the owner that acts, see
+owner saw, the GitHub comment id as a `CommentId`, the kind (`Answer`, `Retry`, `Fix`, `Approve` or `Reject`), the text
+and the time of the comment. The caller also gives the text to append to the spec and the outbox actions of the reply,
+and for an approve the `create_issue` actions of the split. Everything runs in one `NpgsqlTransaction`. The issue poller calls it for each comment of the owner that acts, see
 [Intake](intake.md#owner-commands).
 
 ```mermaid
@@ -414,26 +415,46 @@ flowchart TD
     B -- yes --> D[lock the task row]
     D --> E{attempt and state fit}
     E -- no --> F[roll back, NotApplicable]
-    E -- yes --> G[append to the spec and queue the task]
-    G --> H[write the outbox actions]
+    E -- yes --> S{approve or reject}
+    S -- approve --> T[decide the split approved and close the task]
+    S -- reject --> U[decide the split rejected]
+    S -- other --> G[append to the spec and queue the task]
+    U --> G
+    T --> H[write the outbox actions]
+    G --> H
     H --> I[commit, Applied]
 ```
 
 1. It inserts the command into `owner_commands` with `on conflict (comment_id) do nothing`. When no row was inserted, the
    comment was applied before. The call returns `AlreadyThere` with the state of the task and changes nothing else.
-2. It reads `status`, `attempt` and `merge_state` of the task with `for no key update`, so two commands for one task run
-   one after the other. The weaker lock is enough, and it does not conflict with the key share lock that the insert of
+2. It reads `status`, `attempt`, `merge_state` and whether the task has an open `approve_split` decision with
+   `for no key update`, so two commands for one task run one after the other. The weaker lock is enough, and it does not conflict with the key share lock that the insert of
    step 1 took through the foreign key, so two concurrent commands cannot deadlock.
 3. The command applies when its attempt is the attempt of the task and the state fits. An answer needs `awaiting_answer`,
-   a retry needs `needs_human`, and a fix needs `delivered` with `merge_state` `open`. Otherwise the transaction rolls
-   back, so the comment is not recorded and the owner may write it again. The call returns `NotApplicable` with the state.
-4. It calls `TaskTransitions.Ensure` for the state and `queued`. Then one update appends the text to `spec`, sets
-   `status` to `queued`, sets `state_since` to `now()`, clears `status_reason`, sets `available_at` to `now()`, sets
-   `retried_at` to the time of the comment for a retry only and sets `max_attempt` to `attempt` plus 3. That is the rule of `RetryAsync`, and both use the constant `RetryGrant`, so every
-   command grants three fresh attempts. `attempt` stays where it is.
-5. It writes the actions with the same insert as `TransitionAsync`. The key is `OutboxKeys.For` of the task, the attempt,
-   the type and the purpose, and the `seq` is the next one of the task.
-6. It commits and returns `Applied` from the state it read to `queued`.
+   a retry needs `needs_human`, a fix needs `delivered` with `merge_state` `open`, and an approve or a reject needs
+   `awaiting_decision` with an open `approve_split` decision. Otherwise the transaction rolls back, so the comment is not
+   recorded and the owner may write it again. The call returns `NotApplicable` with the state.
+4. It calls `TaskTransitions.Ensure` for the state and the next state, `closed` for an approve and `queued` for every
+   other command. An approve or a reject then sets `decision` of the open `approve_split` row to `approved` or
+   `rejected` and `decided_at` to `now()`.
+5. An approve sets `status` to `closed`, `status_reason` to `split approved` and `state_since` to `now()`, and appends
+   nothing. Every other command runs one update that appends the text to `spec`, sets `status` to `queued`, sets
+   `state_since` to `now()`, clears `status_reason`, sets `available_at` to `now()`, sets `continuation_source` to
+   `owner`, sets `retried_at` to the time of the comment for a retry only and sets `max_attempt` to `attempt` plus 3.
+   That is the rule of `RetryAsync`, and both use the constant `RetryGrant`, so every such command grants three fresh
+   attempts. `attempt` stays where it is. A reject therefore queues the task also after the second rejection, and the
+   claim of the next attempt counts the rejections and stops the epic, see [Claim](#claim).
+6. It writes the actions with the same insert as `TransitionAsync`. The key is `OutboxKeys.For` of the task, the attempt
+   of the command, the type and the purpose, and the `seq` is the next one of the task. The attempt of the command is
+   the attempt of the task by step 3, so the keys that the `create_issue` payloads name as their dependencies are the
+   keys written here.
+7. It commits and returns `Applied` from the state it read to `closed` for an approve and to `queued` for every other
+   command.
+
+`OpenSplitAsync` reads the split of the task's open `approve_split` decision, or null when the task has none. It reads
+`payload` with `RunEvidenceCodec.ReadSplit`, so a payload that is not a valid split throws `StoredDataException` that
+names the plan run of `proposal_run_id`. The issue poller calls it before it applies `/approve` or `/reject`, to build
+the `create_issue` actions and to reply when no split waits.
 
 Every action needs a purpose, because a key without one could equal the key of an action of the pipeline in the same
 attempt, and `on conflict do nothing` would drop the reply. So the method takes `PurposedOutboxAction`, whose purpose
@@ -501,6 +522,8 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | An issue task has an id of another form or an external id that is not the lowercase repository and the number of its id | The constructor of `NewTask` throws `ArgumentException`, before the queue is called |
 | The issue of a new issue task already belongs to another task | `InvalidInputException`, and nothing is inserted |
 | An owner command is for another attempt or another state | `ApplyCommandAsync` returns `NotApplicable`, and nothing is written |
+| An approve or a reject finds no open `approve_split` decision | `ApplyCommandAsync` returns `NotApplicable`, and nothing is written |
+| The payload of an open split does not read as a split | `OpenSplitAsync` throws `StoredDataException` that names the plan run, and the poller logs it as a failure of the issue |
 | The same comment is applied twice | The second call returns `AlreadyThere`, and nothing is written |
 | A task is closed while a worker holds it | `CloseAsync` returns `NotApplicable` with the state and the task keeps its state |
 | The spec of a queued row no longer parses | `ClaimAsync` throws `StoredDataException` with the table `tasks` and the slug after the row was marked `running`, and the row stays `running` until `ReapAsync` takes it back after the lease expired |

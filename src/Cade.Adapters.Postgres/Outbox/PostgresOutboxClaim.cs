@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Cade.Adapters.Postgres.Intake;
+using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Domain.Repositories;
@@ -24,6 +26,12 @@ internal sealed class PostgresOutboxClaim(
             _ => null,
         };
         long? commentId = result is OutboxResult.CommentPosted posted ? posted.CommentId : null;
+        IssueNumber? issue = (action.Payload, result) switch
+        {
+            (CreateIssuePayload, OutboxResult.IssueCreated created) => created.Number,
+            (CreateIssuePayload, _) => throw new InvalidOperationException("A create_issue action must return the issue."),
+            _ => null,
+        };
 
         await connection.ExecuteAsync(
             """
@@ -31,9 +39,14 @@ internal sealed class PostgresOutboxClaim(
             set status = @done, attempts = attempts + 1, last_error = null, result = @result::jsonb, updated_at = now()
             where id = @id
             """,
-            new { id = action.Id, result = ResultJson(pullRequest, commentId), done = OutboxStatusNames.Done },
+            new { id = action.Id, result = ResultJson(pullRequest, commentId, issue), done = OutboxStatusNames.Done },
             transaction,
             ct);
+
+        if (action.Payload is CreateIssuePayload create && issue is { } number)
+        {
+            await RecordCreatedIssueAsync(create, number, ct);
+        }
 
         IReadOnlyList<PushBranchPayload> pushes = [];
         if (action.TaskKey is { } task && action.Attempt is { } attempt)
@@ -99,7 +112,7 @@ internal sealed class PostgresOutboxClaim(
         }
     }
 
-    private static string ResultJson(PullRequestRef? pullRequest, long? commentId)
+    private static string ResultJson(PullRequestRef? pullRequest, long? commentId, IssueNumber? issue)
     {
         var fields = new Dictionary<string, object>();
         if (pullRequest is not null)
@@ -112,7 +125,40 @@ internal sealed class PostgresOutboxClaim(
             fields["commentId"] = id;
         }
 
+        if (issue is { } number)
+        {
+            fields["issue"] = number.Value;
+        }
+
         return JsonSerializer.Serialize(fields);
+    }
+
+    // Written with the completion, so the record that explains why CADE put a label on the issue cannot be lost to a crash
+    // after the create. The intake may ingest the issue between the create and the completion and write the row as the
+    // owner's. The number came from CADE's own create or its marker search by the token's user, so the issue is CADE's
+    // and the completion takes the row over, leaving its task_id as it is.
+    private async Task RecordCreatedIssueAsync(CreateIssuePayload payload, IssueNumber number, CancellationToken ct)
+    {
+        await connection.ExecuteAsync(
+            """
+            insert into issues (repo, number, created_by, approved_by_comment_id, replaces_task_id)
+            values (@repo, @number, @cade, @approvedBy, @replaces)
+            on conflict (repo, number) do update
+            set created_by = excluded.created_by, approved_by_comment_id = excluded.approved_by_comment_id,
+                replaces_task_id = excluded.replaces_task_id
+            where issues.created_by = @owner
+            """,
+            new
+            {
+                repo = TaskSql.LowercaseRepository(payload.Repository),
+                number = number.Value,
+                cade = IssueCreatorNames.Cade,
+                owner = IssueCreatorNames.Owner,
+                approvedBy = payload.ApprovedByCommentId,
+                replaces = payload.ReplacesTask?.Value,
+            },
+            transaction,
+            ct);
     }
 
     private async Task<IReadOnlyList<PushBranchPayload>> CompleteTaskPartAsync(

@@ -394,8 +394,9 @@ When the comment would be over `CommentText.MaxBytes`, `CommentBudget.Fit` keeps
 `SplitComment.Withheld(reason)` opens with `CADE proposes to split this epic.`, says that the proposal could not be shown
 with the reason, and keeps the closing.
 
-The task waits in `awaiting_decision` for the owner's comment. The issue poller applies no `/approve` or `/reject` at
-this commit, so the task leaves `awaiting_decision` only when its issue is closed, see
+The task waits in `awaiting_decision` for the owner's comment. The issue poller applies `/approve`, which closes the
+task and opens the child issues, and `/reject <reason>`, which queues the task again with the reason appended to its
+spec, see [Intake](intake.md#owner-commands). A closed issue closes the task as in any other waiting state, see
 [Intake](intake.md#closed-issues).
 
 ### Continuing a pull request

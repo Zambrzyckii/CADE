@@ -176,6 +176,10 @@ public sealed class PollingServiceTests
             return Task.FromResult<IOutboxClaim?>(null);
         }
 
+        public Task<IReadOnlyDictionary<string, OutboxResult>> ResultsOfAsync(
+            IReadOnlyList<string> keys, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<IReadOnlyList<WorkspaceLocation>> WorkspacesInUseAsync(CancellationToken ct) =>
             throw new NotSupportedException();
 

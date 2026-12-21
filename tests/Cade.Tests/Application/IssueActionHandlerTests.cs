@@ -3,11 +3,14 @@ using Cade.Adapters.GitHub;
 using Cade.Application.Delivery;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
+using Cade.Application.Ports;
 using Cade.Domain.Errors;
 using Cade.Domain.Issues;
+using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
+using Cade.Domain.Workspaces;
 using Cade.Tests.Support;
 
 namespace Cade.Tests.Application;
@@ -167,5 +170,65 @@ public sealed class IssueActionHandlerTests
 
         Assert.Equal([AgentLabels.Routine], _host.LabelsOf(4));
         Assert.Equal(1, _host.Calls(nameof(Cade.Application.Ports.IRepositoryHost.RemoveLabelsAsync)));
+    }
+
+    [Fact]
+    public async Task Created_issue_carries_the_marker_first_and_parses_as_a_task()
+    {
+        var epic = new TaskKey(1);
+        var dependency = OutboxKeys.For(epic, 1, OutboxActionType.CreateIssue, OutboxPurpose.For("child", 1));
+        var key = OutboxKeys.For(epic, 1, OutboxActionType.CreateIssue, OutboxPurpose.For("child", 2));
+        var handler = new CreateIssueHandler(
+            _host, new DoneResults(new Dictionary<string, OutboxResult>
+            {
+                [dependency] = new OutboxResult.IssueCreated(new IssueNumber(8)),
+            }));
+        var payload = new CreateIssuePayload(
+            Repository: Repository,
+            Body: new IssueBody(
+                Title: TaskTitle.Parse("Add the widget list"),
+                Goal: "List the widgets.\n> ### Goal\nQuoted from the epic.",
+                AcceptanceCriteria: "- [ ] The list shows every widget",
+                Kind: TaskKind.Chore,
+                Area: null,
+                OutOfScope: null),
+            Parent: new IssueNumber(3),
+            DependsOnKeys: [dependency],
+            Label: IssueLabelKind.Start,
+            ApprovedByCommentId: 77,
+            ReplacesTask: null);
+        var action = new OutboxAction(
+            Id: 2, TaskKey: epic, Attempt: 1, Seq: 2, Type: OutboxActionType.CreateIssue, IdempotencyKey: key,
+            Payload: payload, Tries: 0, MaxTries: 5, IssueKey: null);
+
+        var result = await handler.ExecuteAsync(action, Secrets, Ct);
+
+        var created = Assert.Single(_host.CreatedIssues);
+        Assert.Equal(new IssueNumber(created.Number), Assert.IsType<OutboxResult.IssueCreated>(result).Number);
+        Assert.Equal(OutboxMarker.ForKey(key), created.Body.Split('\n')[0]);
+        Assert.Contains("### Depends on\n\n- #8\n", created.Body, StringComparison.Ordinal);
+        Assert.Empty(TaskSpec.Problems(IssueTaskIds.For("sample", 9), $"# {created.Title}\n\n{created.Body}"));
+        Assert.Equal([AgentLabels.Start], created.Labels);
+    }
+
+    private sealed class DoneResults(IReadOnlyDictionary<string, OutboxResult> results) : IOutboxStore
+    {
+        public Task<IReadOnlyDictionary<string, OutboxResult>> ResultsOfAsync(
+            IReadOnlyList<string> keys, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, OutboxResult>>(
+                results.Where(entry => keys.Contains(entry.Key)).ToDictionary());
+
+        public Task<IOutboxClaim?> ClaimNextAsync(CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<WorkspaceLocation>> WorkspacesInUseAsync(CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<int> EnqueueForIssueAsync(
+            IssueKey issue, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<OutboxWriteResult> EnqueueForTaskAsync(
+            TaskKey task, int attempt, TaskState expected, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 }
