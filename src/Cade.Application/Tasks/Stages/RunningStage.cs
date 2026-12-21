@@ -1,9 +1,14 @@
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
+using Cade.Application.Policy;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Runs;
+using Cade.Application.Runs.Kinds.Plan;
+using Cade.Domain.Planning;
+using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
+using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks.Stages;
@@ -13,13 +18,22 @@ public sealed class RunningStage(
 {
     private const int MaxFirstLineLength = 200;
 
+    internal const string EpicWithoutIssue = "an epic is split only from an issue, open it as an issue with the label agent";
+    internal const string SplitProposed = "split proposed, waiting for /approve or /reject";
+
     internal static readonly OutboxPurpose QuestionPurpose = OutboxPurpose.For("question");
+    internal static readonly OutboxPurpose SplitPurpose = OutboxPurpose.For("split");
 
     public TaskState State => TaskState.Running;
 
     public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
         var task = attempt.Task;
+        if (task.Spec.Kind == TaskKind.Epic)
+        {
+            return await PlanAsync(attempt, ct);
+        }
+
         if (attempt.Start is AttemptStart.Refused refused)
         {
             return new StageResult.Transition(TaskState.NeedsHuman, refused.Reason);
@@ -28,11 +42,7 @@ public sealed class RunningStage(
         var ran = await runs.RunAsync(RequestFor(attempt), ct);
         if (ran is not RunServiceResult.Finished { Report: var report })
         {
-            return ran is RunServiceResult.OversizedPrompt oversized
-                ? new StageResult.Requeue(
-                    $"orchestrator error before the agent: {oversized.Problem}", ImplementTransitions.ErrorRetryDelay,
-                    SpendsAttempt: true)
-                : throw new InvalidOperationException($"Unknown run service result {ran.GetType().Name}.");
+            return NotFinished(ran);
         }
 
         attempt.Implement = report;
@@ -44,6 +54,107 @@ public sealed class RunningStage(
         }
 
         return result;
+    }
+
+    // An epic never has a pull request, so it is planned whatever its start says. The refused problems of the previous
+    // attempt go back to the planner once.
+    private async Task<StageResult> PlanAsync(Attempt attempt, CancellationToken ct)
+    {
+        var task = attempt.Task;
+        if (task.SplitRejections >= SplitDecision.MaxRejections)
+        {
+            return new StageResult.Transition(TaskState.NeedsHuman, PlanTransitions.RejectedTwice);
+        }
+
+        if (task.Issue is not { } number)
+        {
+            return new StageResult.Transition(TaskState.NeedsHuman, EpicWithoutIssue);
+        }
+
+        var problems = attempt.Lease.Attempt > 1
+            ? (await results.ReadAttemptAsync(task.Key, attempt.Lease.Attempt - 1, ct)).SplitProblems
+            : null;
+        var feedback = problems is { Count: > 0 } ? string.Join('\n', problems.Select(problem => $"- {problem}")) : null;
+        var ran = await runs.RunAsync(
+            new PlanRequest(task.Spec, task.Repository, task.BaseBranch, new PlanInput(feedback)), ct);
+        if (ran is not RunServiceResult.Finished { Report: var report })
+        {
+            return NotFinished(ran);
+        }
+
+        attempt.Implement = report;
+        var run = report.Record.Identity.Run;
+        if (report is
+            { Save: SaveResult.Saved, Outcome: RunOutcome.Planned, Record.Telemetry: { Answer: SplitAnswer answer } telemetry })
+        {
+            var redacted = Redact(answer, secrets.Read());
+            await results.SaveSplitAsync(run, redacted, ct);
+            report = report with { Record = report.Record with { Telemetry = telemetry with { Answer = redacted } } };
+        }
+
+        return PlanTransitions.For(report, feedback is not null, proposal => Propose(task.Repository, number, proposal, run));
+    }
+
+    private static StageResult.Requeue NotFinished(RunServiceResult ran) =>
+        ran is RunServiceResult.OversizedPrompt oversized
+            ? new StageResult.Requeue(
+                $"orchestrator error before the agent: {oversized.Problem}", ImplementTransitions.ErrorRetryDelay,
+                SpendsAttempt: true)
+            : throw new InvalidOperationException($"Unknown run service result {ran.GetType().Name}.");
+
+    // The planner runs in a sandbox that holds the Claude token and its text is agent influenced, so its answer is redacted
+    // whole before it is stored or shown, as the reviewer's verdict is. A redaction that breaks a rule of the split refuses it.
+    private static SplitAnswer Redact(SplitAnswer answer, SecretSet loaded)
+    {
+        if (answer is not SplitAnswer.Accepted { Proposal: var proposal })
+        {
+            return answer is SplitAnswer.Refused refused
+                ? new SplitAnswer.Refused([.. refused.Problems.Select(loaded.Redact)])
+                : throw new InvalidOperationException($"Unknown split answer {answer.GetType().Name}.");
+        }
+
+        var children = new List<SplitChild>();
+        foreach (var child in proposal.Children)
+        {
+            var body = child.Body;
+            if (!TaskTitle.TryParse(loaded.Redact(body.Title.Value), out var title, out var rule))
+            {
+                return new SplitAnswer.Refused([$"a title held a secret and its redacted form is invalid, {rule}"]);
+            }
+
+            children.Add(child with
+            {
+                Body = body with
+                {
+                    Title = title,
+                    Goal = loaded.Redact(body.Goal),
+                    AcceptanceCriteria = loaded.Redact(body.AcceptanceCriteria),
+                    Area = body.Area is null ? null : loaded.Redact(body.Area),
+                    OutOfScope = body.OutOfScope is null ? null : loaded.Redact(body.OutOfScope),
+                },
+            });
+        }
+
+        return SplitProposal.TryCreate(children, out var redacted, out var problems)
+            ? new SplitAnswer.Accepted(redacted)
+            : new SplitAnswer.Refused(problems);
+    }
+
+    private StageResult.Propose Propose(RepositoryId repository, IssueNumber number, SplitProposal proposal, RunId run)
+    {
+        var target = IssueTarget.Issue(number.Value);
+        var comment = CommentDraft.Prepare(SplitComment.For(proposal), secrets.Read(), SplitComment.Withheld);
+        return new StageResult.Propose(
+            new SplitDecision(proposal, run),
+            SplitProposed,
+            [
+                new NewOutboxAction(
+                    OutboxActionType.PostComment, new PostCommentPayload(repository, target, comment), SplitPurpose),
+                new NewOutboxAction(
+                    OutboxActionType.AddLabels,
+                    new AddLabelsPayload(repository, target, [WritableLabel.AwaitingOwner]),
+                    SplitPurpose),
+            ]);
     }
 
     private static RunRequest RequestFor(Attempt attempt)

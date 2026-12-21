@@ -30,6 +30,8 @@ public interface ITaskQueue
     // and whether a retry came after the pull request was merged or closed.
     // A row with only one of the two throws StoredDataException.
     // A row with both and no pushed_sha throws StoredDataException.
+    // QueuedTask.SplitRejections counts the rejected approve_split decisions of the task decided after its last /retry, or
+    // all of them when it was never retried.
     Task<Claim?> ClaimAsync(string holder, TimeSpan duration, CancellationToken ct);
 
     // Extends the lease.
@@ -73,4 +75,16 @@ public interface ITaskQueue
     // nothing is written.
     // Throws LeaseLostException when the lease is no longer held, and then neither the decision nor an action is written.
     Task DeliverAsync(Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
+
+    // Moves the task from running to awaiting_decision with the reason and writes the actions in one transaction, as
+    // TransitionAsync does.
+    // The same transaction writes the approve_split decision (task_id, action approve_split, category, proposal split, the
+    // plan run as proposal_run_id, the split as payload).
+    // It takes proposed_at from result->>'recordedAt' of the plan run, read in SQL.
+    // An open approve_split decision of the task is replaced in place.
+    // A plan run without a recorded split throws InvalidOperationException "Plan run <id> has no recorded split." and
+    // nothing is written.
+    // Throws LeaseLostException when the lease is no longer held, and then neither the decision nor an action is written.
+    Task ProposeSplitAsync(
+        Lease lease, SplitDecision split, string reason, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 }

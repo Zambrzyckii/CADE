@@ -25,6 +25,7 @@ flowchart TD
     G -->|DeliverAsync with DeliveryActions.For| D[delivering, push, pull request and gate actions and the proposal written]
     G -->|workflow change of an issue task| Y[awaiting_decision, labels and patch comment written]
     R -->|question of an issue task| A[awaiting_answer, comment and label written]
+    R -->|split of an epic| Z[awaiting_decision, proposal comment, label and approve_split decision written]
     R -. NoChanges, AgentFailed, TimedOut, SecretDetected, BranchMoved, error after the agent .-> H[needs_human]
     R -. question of a file task .-> H
     G -. workflow change of a file task, invalid policy .-> H
@@ -46,8 +47,8 @@ the fallback `reason redacted because the secrets could not be loaded`. Then it 
 actions while the state is leased, which `TaskState.IsLeased` tests.
 
 1. It takes the stage whose `State` is the state. A leased state with no stage throws `InvalidOperationException`.
-2. It runs the stage and gets a `StageResult`, which is one of the cases `Transition`, `Requeue`, `Deliver` and
-   `Cancelled`. It redacts the reason with the redactor of the attempt before it writes it. The exception is a stop, which writes the constant reason
+2. It runs the stage and gets a `StageResult`, which is one of the cases `Transition`, `Requeue`, `Deliver`,
+   `Propose` and `Cancelled`. It redacts the reason with the redactor of the attempt before it writes it. The exception is a stop, which writes the constant reason
    `attempt cancelled` as it is. That holds for a stage that returns `StageResult.Cancelled` (step 3) and for an
    `OperationCanceledException` that reaches the pipeline while the token is cancelled.
 3. It switches on the case. A `Cancelled` result while the token is not cancelled calls `ITaskQueue.RequeueAsync` with
@@ -55,7 +56,8 @@ actions while the state is leased, which `TaskState.IsLeased` tests.
    other `Requeue` calls `ITaskQueue.RequeueAsync` with its `Delay` and its `SpendsAttempt`. That includes `Cancelled`
    under a stop, whose `SpendsAttempt` is false. Each call returns the state the queue reports.
 4. `Deliver` calls `ITaskQueue.DeliverAsync` with the proposal of the attempt and the
-   actions of `DeliveryActions.For`, and `Transition` calls `ITaskQueue.TransitionAsync` with its
+   actions of `DeliveryActions.For`. `Propose` calls `ITaskQueue.ProposeSplitAsync` with its split, its redacted reason
+   and its actions, see [Epics and the split](#epics-and-the-split). `Transition` calls `ITaskQueue.TransitionAsync` with its
    `Actions`, which is empty unless the stage wrote some, see [Questions](#questions) and
    [The gated stage](#the-gated-stage). Any other case throws `InvalidOperationException`.
 
@@ -74,7 +76,7 @@ the keeper, see [Worker](worker.md#slots-and-leases).
 
 | State | Stage | What it does | Next state |
 |---|---|---|---|
-| `running` | `RunningStage` | runs `RunService` with an `ImplementRequest` for the task, or with a `ContinueRequest` that continues the open pull request, see [Continuing a pull request](#continuing-a-pull-request). It keeps the `RunReport` on the attempt and reads the question file of the run | `awaiting_answer` or `needs_human` for a question, see [Questions](#questions), otherwise by `ImplementTransitions.For`, see below |
+| `running` | `RunningStage` | runs `RunService` with an `ImplementRequest` for the task, or with a `ContinueRequest` that continues the open pull request, see [Continuing a pull request](#continuing-a-pull-request). It keeps the `RunReport` on the attempt and reads the question file of the run. For an epic task it runs a `PlanRequest` instead, see [Epics and the split](#epics-and-the-split) | `awaiting_answer` or `needs_human` for a question, see [Questions](#questions), by `PlanTransitions.For` for an epic, otherwise by `ImplementTransitions.For`, see below |
 | `verifying` | `VerifyingStage` | compares the base commit with the head commit, runs the project checks in a verifier run, evaluates the ladder and stores the report. On a continuation it first checks that the head holds the last pushed commit | by `FixPolicy.AfterVerification`, or `needs_human` when the head does not hold it |
 | `reviewing` | `ReviewingStage` | runs a review run over the diff and the handoff and stores the verdict | by `FixPolicy.AfterReview` |
 | `fixing` | `FixingStage` | runs a fix run that continues from the head commit with the fix brief | `verifying`, `needs_human` when the run did not commit, or `queued` after a cancel |
@@ -105,7 +107,8 @@ with nested cases. `StageResult.Transition(Next, Reason, Actions)`
 moves on, and `StageResult.Requeue(Reason, Delay, SpendsAttempt)` asks for the task to be queued again. The
 `Actions` of a transition are a list of `NewOutboxAction` that the pipeline writes in the same transaction as the
 transition, and a transition built from the next state and a reason alone has none. `StageResult.Deliver` moves the
-task from `gated` to `delivering`. `StageResult.Cancelled` is
+task from `gated` to `delivering`. `StageResult.Propose(Split, Reason, Actions)` moves the task from `running` to
+`awaiting_decision` and records its `SplitDecision` as an open `approve_split` decision. `StageResult.Cancelled` is
 the requeue with the reason `attempt cancelled`, no delay and `SpendsAttempt` false. The pipeline turns it into a stop that spends no attempt when its
 token is cancelled, see [Cancellation and lost leases](#cancellation-and-lost-leases).
 
@@ -151,8 +154,8 @@ throws `InvalidOperationException` with `The run request <request type> has no w
 step, `AnswerStep`, which `ReviewKind` builds with the outcome `Reviewed` and ends the run with `TimedOut`, `AgentFailed`
 or `Reviewed`, see [Agent run](agent-run.md#review-runs). The plan list starts the workspace from the base branch with
 `CreateWorkspaceStep` and ends with `AnswerStep`, which `PlanKind` builds with the outcome `Planned`. It holds no step
-that commits, scans or pushes, so a plan run never leaves a commit, see [Agent run](agent-run.md#plan-runs). No stage
-sends a `PlanRequest` at this commit.
+that commits, scans or pushes, so a plan run never leaves a commit, see [Agent run](agent-run.md#plan-runs).
+`RunningStage` sends the `PlanRequest` of an epic task, see [Epics and the split](#epics-and-the-split).
 
 A request that no registered definition serves is a bug. `RunKindDefinition.For` throws `InvalidOperationException` with
 `No run kind definition is registered for <request type>.`, and `RunPreparation` resolves the definition before the run
@@ -324,6 +327,76 @@ The task waits in `awaiting_answer` until the owner replies on the issue. The re
 and the answer added to its spec, see [Intake](intake.md#the-agents-question). The orchestrator git directory of a run
 that committed and then asked is released like any other end that is not `delivering`, and the commit is never pushed.
 `NoChanges` with a question is the normal case, because the prompt asks the agent to leave the workspace unchanged.
+
+### Epics and the split
+
+An epic task never has a pull request. `RunningStage` checks `Spec.Kind` first, so an epic is planned whatever the
+`Start` of its attempt says, and it never gets an implement run or a continuation.
+
+```mermaid
+flowchart TD
+    C[running, epic task] -->|two rejected splits since the last /retry| H[needs_human]
+    C -->|file task| H
+    C --> P[plan run with the problems of the previous attempt as feedback]
+    P -->|Planned with an accepted split| D[awaiting_decision, proposal comment, label and approve_split decision written]
+    P -->|Planned with a refused split, the first time| Q[queued, the attempt spent]
+    P -->|Planned with a refused split after a refused split| H
+    P -. AgentFailed, the first error in the reason .-> H
+    P -. any other outcome .-> I[as ImplementTransitions.For]
+    D -->|the issue is closed| X[closed]
+```
+
+1. `QueuedTask.SplitRejections` counts the rejected `approve_split` decisions of the task since its last `/retry`, see
+   [Task queue](task-queue.md#claim). At `SplitDecision.MaxRejections` (2) or more the stage runs nothing and returns
+   `needs_human` with `split rejected twice, write the issues yourself or /retry with a hint`, which is
+   `PlanTransitions.RejectedTwice`.
+2. An epic without an issue goes to `needs_human` with
+   `an epic is split only from an issue, open it as an issue with the label agent`, because the owner approves the split
+   in a comment on the issue. No run starts.
+3. From the second attempt on, the stage reads the evidence of the previous attempt with
+   `IRunEvidenceStore.ReadAttemptAsync`. Its `SplitProblems`, one `- ` line per problem, become `PlanInput.Feedback`.
+   An attempt without refused problems before it sends no feedback.
+4. It runs `RunService` with `PlanRequest(spec, repository, baseBranch, input)` and keeps the report as the implement
+   report of the attempt, which `AgentStarted` and the error handler read. A prompt over the byte limit is requeued as
+   for an implement run.
+5. When the report holds `SaveResult.Saved`, the outcome `Planned` and a `SplitAnswer`, the stage redacts the answer
+   with `SecretSet.Redact` over the secrets of `ISecretStore.Read` and calls `IRunEvidenceStore.SaveSplitAsync` with it. The planner runs in a
+   sandbox that holds the Claude token, so every field of every child and every problem line is redacted before it is
+   stored or shown, as the verdict of a reviewer is. A redacted title that `TaskTitle` refuses, or a redacted split
+   that `SplitProposal.TryCreate` refuses, turns the answer into a refused split with that problem.
+6. `PlanTransitions.For(report, previousProblems, propose)` decides. `previousProblems` is true when the stage sent
+   feedback, so the previous attempt refused a split.
+
+| Report | Result |
+|---|---|
+| saved with `AgentFailed` | `needs_human` with `agent failed (<first error of the run>)`, or `agent failed (<subtype>)` or `agent failed (exit <code>)` when the run recorded no error. A planner that returned no split ends with the error `PlanKind.NoSplit`, so the reason is `agent failed (the planner returned no split)` |
+| not saved, or any other outcome | the result of `ImplementTransitions.For` |
+| `Planned` with an accepted split | `Propose` with the reason `split proposed, waiting for /approve or /reject` |
+| `Planned` with a refused split and no refused split before | `Requeue` with `the planner returned an invalid split: <first problem>`, no delay and the attempt spent, or `needs_human` at the attempt limit |
+| `Planned` with a refused split after a refused split | `needs_human` with `the planner returned an invalid split twice: <first problem>` |
+
+A `Planned` report always holds an answer, because `AnswerStep` ends a clean session without one with `AgentFailed`. A
+`Planned` report without a split answer is a bug and throws `InvalidOperationException`.
+
+`Propose` carries a `SplitDecision` with the redacted `SplitProposal` and the id of the plan run, and two actions on the
+issue of the epic with the purpose `split`. The first is `post_comment` with `SplitComment.For(proposal)`, prepared
+with `CommentDraft.Prepare`, which becomes `SplitComment.Withheld(<reason>)` when `CommentChecks.Check` refuses it. The
+second is `add_labels` with `agent:awaiting-owner`. The queue gives them the keys
+`task/<id>/attempt/<n>/post_comment/split` and `task/<id>/attempt/<n>/add_labels/split`. `ProposeSplitAsync` writes the
+decision, the move and both actions in one transaction, see [Task queue](task-queue.md#split-proposals).
+
+`SplitComment.For` opens with `CADE proposes to split this epic into <n> issues.` Each child follows as a heading
+`### <i>. <title>`, with the title in a code span, then one line `Depends on child <j>` per dependency, and then the
+body that `IssueBody.Render(null, null, [])` gives inside a `markdown` fence. The comment closes with
+`Reply /approve to open these issues with the label agent, or /reject <reason> to have CADE plan again. A second /reject stops the epic and asks you to write the issues.`
+When the comment would be over `CommentText.MaxBytes`, `CommentBudget.Fit` keeps whole children only and puts the line
+`The proposal was cut here. The full split is recorded and /approve opens every child.` after the last one kept.
+`SplitComment.Withheld(reason)` opens with `CADE proposes to split this epic.`, says that the proposal could not be shown
+with the reason, and keeps the closing.
+
+The task waits in `awaiting_decision` for the owner's comment. The issue poller applies no `/approve` or `/reject` at
+this commit, so the task leaves `awaiting_decision` only when its issue is closed, see
+[Intake](intake.md#closed-issues).
 
 ### Continuing a pull request
 
@@ -498,6 +571,8 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | The remote branch of a continuation gained a commit during the run | the fast-forward push is refused, the action fails at once and the task goes to `needs_human` with the failure report, see [Outbox](outbox.md#retries-and-failure) |
 | A stage result for `queued` or `delivering` carries actions | `InvalidOperationException`, handled like any other stage error. Nothing is written for the result |
 | The policy file or the verification file is invalid at the gate | `needs_human` with `orchestrator error before the policy gate: <message>`, and no action. An issue task reaches the gate without the checks of `cade enqueue`, so a broken file shows here |
+| The planner proposes a split that holds a secret | every secret value is stored, recorded in the decision and posted as `***`. A title whose redacted form breaks a title rule turns the split into a refused one |
+| `ProposeSplitAsync` gets a plan run without a recorded split | `InvalidOperationException` `Plan run <id> has no recorded split.`, handled like any other stage error after the agent started. Nothing is written for the result |
 | The change touches `.github/workflows/` | An issue task waits in `awaiting_decision` with the labels and the patch comment, and a file task goes to `needs_human`. Nothing is pushed in either case |
 | The gate comment or a gate label action fails for good, for example a comment that holds a secret | The action is `failed` and the task goes to `needs_human`, because a gate action is a delivery action. The pull request stays open, see [Outbox](outbox.md#retries-and-failure) |
 | The task has a leased state with no registered stage | `InvalidOperationException`, handled like any other stage error |

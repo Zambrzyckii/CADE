@@ -410,8 +410,9 @@ the init line does not show the model of the agent.
 
 A plan run is a Claude Code session that reads a checkout of the base branch of an epic and returns the split of the
 epic into child issues. `PlanKind` in `src/Cade.Application/Runs/Kinds/Plan/` serves a `PlanRequest`, whose `Plan` is a
-`PlanInput`. Its `Feedback` holds the problems of the split that the previous attempt refused, or `null`. No stage starts
-a plan run at this commit, and no stage stores its answer.
+`PlanInput`. Its `Feedback` holds the problems of the split that the previous attempt refused, or `null`.
+`RunningStage` starts a plan run for an epic task, redacts its answer and stores it with
+`IRunEvidenceStore.SaveSplitAsync`, see [Task pipeline](task-pipeline.md#epics-and-the-split).
 
 | Step | What it does for a plan run |
 |---|---|

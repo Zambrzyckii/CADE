@@ -135,7 +135,10 @@ returning id, slug, repo, base_branch, spec, attempt, labels, pull_request_numbe
     (select c.argument from owner_commands c
      where c.task_id = tasks.id and (c.command = @fix or (c.command = @retry and c.argument <> ''))
      order by c.applied_at desc, c.comment_id desc limit 1) as request,
-    (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at) as retried_after_finish
+    (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at) as retried_after_finish,
+    (select count(*)::int from decisions d
+     where d.task_id = tasks.id and d.action = @approveSplit and d.decision = @rejected
+       and (tasks.retried_at is null or d.decided_at > tasks.retried_at)) as split_rejections
 ```
 
 The order is the highest `priority` first, then the lowest `id`, which is the oldest task. A task is claimable when its
@@ -143,7 +146,8 @@ state is `queued`, its `available_at` has passed and every task it depends on ha
 with no pull request yet has a null `merge_state`, and `is distinct from` counts null as not merged, so the task keeps
 waiting. A dependency that is delivered but whose pull request is still open blocks its dependents in the same way.
 `@merged` is the database name of `PullRequestState.Merged`, which `PullRequestStateNames` gives. `@running` and `@queued`
-come from `TaskStateNames` and `@fix` and `@retry` from `OwnerCommandKindNames` in the same way.
+come from `TaskStateNames` and `@fix` and `@retry` from `OwnerCommandKindNames` in the same way. `@approveSplit` and
+`@rejected` are `DecisionNames.ApproveSplitAction` and `DecisionNames.Rejected`.
 
 `for update of t skip locked` is what lets several workers claim at once. Each worker locks the row it picked, and a
 second worker skips a row that is locked and takes the next one. Without `skip locked` every concurrent claim would
@@ -159,6 +163,11 @@ The result is a `Claim` that holds the `QueuedTask` and the `Lease`. The lease i
 and the owner.
 
 The `QueuedTask` of an issue task carries `Issue`, the issue number, and `Labels`. A file task has no issue and no labels.
+
+`QueuedTask.SplitRejections` is `split_rejections`, the count of the task's `approve_split` decisions that were decided
+`rejected` after its `retried_at`, or all of them when the task was never retried. `RunningStage` stops an epic at
+`SplitDecision.MaxRejections` rejections, so a `/retry` gives the planner a fresh pair, see
+[Task pipeline](task-pipeline.md#epics-and-the-split). Nothing writes `rejected` at this commit, so the count is 0.
 
 `QueuedTask.Start` is the `AttemptStart` of the attempt, and it is `Fresh` unless the queue sets another. When the task has `pull_request_number`,
 `pushed_sha` and `merge_state`, whatever the merge state is, `ClaimAsync` parses them and passes these facts to `AttemptStart.For`.
@@ -369,6 +378,27 @@ lease, the `MergeProposal` of the attempt, which is null when the stage made non
 A lost lease therefore leaves no orphan decision, see [Trust ladder](trust-ladder.md#shadow-decisions). The pipeline passes
 `CancellationToken.None`, like every write after the agent's work is done.
 
+### Split proposals
+
+`ProposeSplitAsync` is the write of the pipeline for the move from `running` to `awaiting_decision` of an epic task.
+`TaskPipeline` calls it with the lease, the `SplitDecision` of `StageResult.Propose`, its redacted reason and its
+actions. One transaction does three things in this order.
+
+1. It runs the update of `TransitionAsync` for `running` to `awaiting_decision` with the reason, fenced by the attempt,
+   the lease holder and the state, and clears the lease. No row changed means `LeaseLostException`, and nothing else
+   is written.
+2. It inserts one `decisions` row with the action `approve_split`, the category `split` (`SplitDecision.Category`), the
+   proposal `split`, the plan run as `proposal_run_id`, `proposed_at` taken from `result->>'recordedAt'` of that run in
+   SQL, and the split as `payload`. `RunEvidenceCodec.Serialize` writes the payload with the document of `result.split`
+   of the run, see [Database](database.md#decisions). A plan run without `result.split` and `recordedAt`, such
+   as one that recorded only refused problems, throws `InvalidOperationException` with
+   `Plan run <id> has no recorded split.` and the whole transaction rolls back. The insert takes the index
+   `decisions_open` as its conflict target, so an open `approve_split` row of the task is replaced by the new split.
+3. It writes the actions with the same insert as `TransitionAsync`.
+
+The task then waits in `awaiting_decision` for the owner's comment on the epic. The issue poller applies no command to
+it at this commit.
+
 ### Owner commands
 
 `ApplyCommandAsync` applies one comment of the owner, already read as an `OwnerCommand` with the `TaskKey`, the attempt the
@@ -465,6 +495,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | The review run of a proposal has no `recordedAt` | `DeliverAsync` throws `InvalidOperationException`, the task stays `gated` and nothing is written |
 | The task has an open merge decision and its pull request is open | `DeliverAsync` delivers and writes no second decision |
 | The task has an open merge decision and no open pull request | `DeliverAsync` rewrites that row with the new proposal |
+| The plan run of a split has no recorded split | `ProposeSplitAsync` throws `InvalidOperationException`, the task stays `running` and nothing is written |
 | The id of a new task is already used by a task with another source or external id | `InvalidInputException` with `Task <id> already exists for another issue or file.`, and nothing is inserted |
 | A file task has the id of an issue task | `InvalidInputException`, and nothing is inserted |
 | An issue task has an id of another form or an external id that is not the lowercase repository and the number of its id | The constructor of `NewTask` throws `ArgumentException`, before the queue is called |

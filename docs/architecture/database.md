@@ -8,8 +8,8 @@ describes the service, the password file, the schema, the migrations and the tes
 migrator, the task queue, the repository lock, the run record store and the run evidence store use the database. The task queue reads and
 writes `tasks` and `task_dependencies` and writes `outbox_actions`, see [Task queue](task-queue.md). The run record
 store writes `runs`, see [Run records](run-records.md#runs-table), and the run evidence store adds to `runs.result`, see
-[Result document](#result-document). `DeliverAsync` of the task queue inserts the rows of `decisions` and the merge observer
-sets their decision, see [Trust ladder](trust-ladder.md#shadow-decisions).
+[Result document](#result-document). `DeliverAsync` and `ProposeSplitAsync` of the task queue insert the rows of
+`decisions` and the merge observer sets the decision of a `merge` row, see [Trust ladder](trust-ladder.md#shadow-decisions).
 
 ## How it works
 
@@ -79,8 +79,10 @@ and the actions of an issue and the type `remove_labels` in `outbox_actions`.
 `0006_stage_2_day.sql` adds the words of stage 2 to the checks of `tasks`, `runs`, `decisions`, `owner_commands` and
 `outbox_actions`, the column `tasks.continuation_source`, the columns of a decision owned by a finding or carrying a
 payload, the columns of an issue that CADE created, and the table `review_rounds`. The tables below show each change.
-The one stage 2 word that code can write at this commit is `epic` in `tasks.kind`, because `TaskSpec` accepts it and
-`EnqueueAsync` stores the kind. No code writes a stage 2 column, except the defaults that every new row gets.
+The stage 2 words that code can write at this commit are `epic` in `tasks.kind`, because `TaskSpec` accepts it and
+`EnqueueAsync` stores the kind, `plan` in `runs.kind` and `planned` in `runs.outcome` for the plan run of an epic, and
+`approve_split` and `split` in `decisions` for the split it proposes. The one stage 2 column that code writes is
+`decisions.payload`, and every other one takes its default.
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -192,14 +194,14 @@ each run.
 |---|---|
 | `id` | The run id, the same text as `RunId` |
 | `task_id`, `attempt` | The task and the attempt that made the run |
-| `kind` | `implement`, `review`, `fix`, `plan`, `sweep` or `triage`, the values of the check `runs_kind_check`. `RunKindNames` names `plan` too. No run of `plan` is made at this commit, and `sweep` and `triage` have no `RunKind` |
+| `kind` | `implement`, `review`, `fix`, `plan`, `sweep` or `triage`, the values of the check `runs_kind_check`. `RunKindNames` names `plan` too. `RunningStage` makes a run of `plan` for an epic task, and `sweep` and `triage` have no `RunKind` |
 | `base_branch`, `base_commit` | The branch and the commit the run started from. The commit is null when the failure came before the workspace existed |
 | `repo_commit`, `repo_dirty`, `harness_tree`, `harness_dirty` | The version of CADE and of the harness |
 | `agent_cli`, `agent_version`, `model`, `image_id`, `runtime` | The name of the agent CLI, `Claude Code` so far, and the versions of the parts that took part |
 | `session_id`, `subtype`, `is_error`, `num_turns`, `total_cost_usd`, `exit_code` | The telemetry of the agent. Each is null when the agent never started or reported none |
 | `tool_calls` | The number of tool calls in the transcript |
 | `started_at`, `duration_ms` | When the run started and how long it took |
-| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled`, `reviewed`, `branch_moved`, `planned`, `swept` or `triaged`. `RunOutcomeNames` writes every `RunOutcome`. No run ends in `planned` at this commit, and `swept` and `triaged` have no `RunOutcome` |
+| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled`, `reviewed`, `branch_moved`, `planned`, `swept` or `triaged`. `RunOutcomeNames` writes every `RunOutcome`. A plan run that answered ends in `planned`, and `swept` and `triaged` have no `RunOutcome` |
 | `error` | The error messages, or null |
 | `record_path` | Where `record.json` is |
 | `result` | A JSON document for a result that does not fit a column, null until something is stored. `PostgresRunEvidenceStore` writes it, see [Result document](#result-document) |
@@ -212,7 +214,8 @@ into `result` with `coalesce(result, '{}'::jsonb) || jsonb_build_object(...)`, s
 first. When no row has the id, the method throws `InvalidOperationException` with `No run <id> exists.`. The
 timestamps come from the database's `now()`, never from the worker's clock. `VerifyingStage` calls `SaveVerificationAsync` on the head run,
 `ReviewingStage` calls `SaveVerdictAsync` on the review run and `RunningStage` calls `SaveQuestionAsync` on the run whose
-agent asked, each only after `RunService` returned that run. No stage calls `SaveSplitAsync` at this commit.
+agent asked, each only after `RunService` returned that run. `RunningStage` calls `SaveSplitAsync` on the plan run of an
+epic that ended in `planned` with a saved record, after it redacted the answer.
 
 | Method | Keys it sets in `result` |
 |---|---|
@@ -285,12 +288,12 @@ The owner's decisions, kept so that CADE's proposal can be compared with what th
 |---|---|
 | `id` | The key |
 | `task_id`, `finding_id` | The task or the finding the decision is about. The check `decisions_owner_check` needs exactly one of them. `finding_id` has no foreign key, because no table holds findings at this commit |
-| `action` | `merge`, `approve_split` or `file_finding`, the values of the check `decisions_action_check`. The adapter names the first two in `DecisionNames`. Only `merge` is written at this commit |
+| `action` | `merge`, `approve_split` or `file_finding`, the values of the check `decisions_action_check`. The adapter names the first two in `DecisionNames`. `merge` and `approve_split` are written at this commit |
 | `category` | The class of change the decision is about |
-| `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal and the run that made it and when. The check `decisions_proposal_check` allows `merge_as_is`, `needs_owner` or null for `merge`, `split` for `approve_split` and `file` for `file_finding`. For `merge` the proposal is `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery leaves it while the pull request is open and rewrites it when no pull request is open. `proposal` and `proposed_at` are set together |
+| `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal and the run that made it and when. The check `decisions_proposal_check` allows `merge_as_is`, `needs_owner` or null for `merge`, `split` for `approve_split` and `file` for `file_finding`. For `merge` the proposal is `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery leaves it while the pull request is open and rewrites it when no pull request is open. For `approve_split` the proposal is `split` and the run is the plan run. `ProposeSplitAsync` inserts all three with the row, in the transaction that moves the task from `running` to `awaiting_decision`, with `proposed_at` from `result->>'recordedAt'` of the plan run, and replaces an open `approve_split` row of the task. `proposal` and `proposed_at` are set together |
 | `decision`, `decided_at` | The owner's result and when. The check `decisions_decision_check` allows null, `merged_as_is`, `merged_after_changes` or `closed` for `merge`, `approved` or `rejected` for `approve_split`, and `accepted` or `rejected` for `file_finding`. The adapter names the values of the first two actions in `DecisionNames`. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed. A merge is `merged_as_is` when the merged head equals `reviewed_sha` and `merged_after_changes` when it differs or `reviewed_sha` is null, see [Task queue](task-queue.md#dependencies-and-merges) |
 | `created_at` | Row time, set by the database |
-| `payload` | A JSON document of the proposal, or null. The check `decisions_payload_check` allows it only for `approve_split` |
+| `payload` | A JSON document of the proposal, or null. The check `decisions_payload_check` allows it only for `approve_split`. `ProposeSplitAsync` writes the split there with `RunEvidenceCodec.Serialize`, the same document as `result.split` of the plan run, see [Result document](#result-document) |
 | `reviewed_sha` | The commit the review run of the proposal reviewed, or null. The check `decisions_reviewed_sha_check` allows it only for `merge`. `0005_names_and_outcomes.sql` fills it for each open decision from `result->>'commit'` of its proposal run and leaves it null for a decided row. `DeliverAsync` writes it with the proposal from `result->>'commit'` of the review run, and the merge observer compares it with the merged head |
 
 The unique partial index `decisions_open` on `(task_id, action)` covers rows whose `decision` is null, so a task has at most one open decision of each action.

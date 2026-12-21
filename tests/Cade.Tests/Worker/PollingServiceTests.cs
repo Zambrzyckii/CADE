@@ -142,6 +142,10 @@ public sealed class PollingServiceTests
             Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
             throw new NotSupportedException();
 
+        public Task ProposeSplitAsync(
+            Lease lease, SplitDecision split, string reason, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<TaskState> RequeueAsync(

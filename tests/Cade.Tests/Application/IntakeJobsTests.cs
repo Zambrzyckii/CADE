@@ -324,6 +324,10 @@ public sealed class IntakeJobsTests
         public Task DeliverAsync(
             Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
             throw new NotSupportedException();
+
+        public Task ProposeSplitAsync(
+            Lease lease, SplitDecision split, string reason, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 
     private sealed class SampleHarness : IHarness

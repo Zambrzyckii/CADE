@@ -74,6 +74,10 @@ public sealed class TaskPipeline(
                 await queue.DeliverAsync(
                     attempt.Lease, attempt.Proposal, DeliveryActions.For(attempt), CancellationToken.None);
                 return TaskState.Delivering;
+            case StageResult.Propose propose:
+                await queue.ProposeSplitAsync(
+                    attempt.Lease, propose.Split, redact(propose.Reason), propose.Actions, CancellationToken.None);
+                return TaskState.AwaitingDecision;
             case StageResult.Transition transition:
                 await queue.TransitionAsync(
                     lease: attempt.Lease, from: state, to: transition.Next,

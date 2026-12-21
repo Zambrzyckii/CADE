@@ -186,6 +186,17 @@ tip it started at, so the owner's own commits cannot fire `weakened-tests` or fa
 set from the merge base, so a built-in rule such as deleted files also sees the owner's commits, see
 [Task pipeline](task-pipeline.md#continuing-a-pull-request).
 
+The split of an epic is a second kind of decision. `RunningStage` returns `StageResult.Propose` with a `SplitDecision`,
+the redacted split and the id of the plan run, and `ITaskQueue.ProposeSplitAsync` writes it in the transaction that moves
+the task from `running` to `awaiting_decision`, see [Task queue](task-queue.md#split-proposals). The `decisions` row has
+the action `approve_split`, the category `split` (`SplitDecision.Category`), the proposal `split`, the plan run as
+`proposal_run_id`, `result->>'recordedAt'` of the plan run as `proposed_at`, and the split as `payload`. The words of
+its `decision` are `approved` and `rejected`, `DecisionNames.Approved` and `DecisionNames.Rejected`. Nothing sets them at
+this commit, so the row stays open while the task waits for the owner. The claim counts the rejected rows, and two
+rejections since the last `/retry` stop the epic in `needs_human`, see
+[Task pipeline](task-pipeline.md#epics-and-the-split). A split row is never compared with a pull request, and the merge
+observer decides only `merge` rows.
+
 ### Autonomy levels
 
 `AutonomyLevel` has `Ask`, `ActAndReport` and `Act`, and `AutonomyAction` has `Merge` and `ApproveSplit`. No code asks

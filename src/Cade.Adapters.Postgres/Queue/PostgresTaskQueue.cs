@@ -1,4 +1,5 @@
 using Cade.Adapters.Postgres.Delivery;
+using Cade.Adapters.Postgres.Runs;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Policy;
@@ -69,7 +70,10 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                  where c.task_id = tasks.id and (c.command = @fix or (c.command = @retry and c.argument <> ''))
                  order by c.applied_at desc, c.comment_id desc limit 1) as request,
                 (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at)
-                as retried_after_finish
+                as retried_after_finish,
+                (select count(*)::int from decisions d
+                 where d.task_id = tasks.id and d.action = @approveSplit and d.decision = @rejected
+                   and (tasks.retried_at is null or d.decided_at > tasks.retried_at)) as split_rejections
             """,
             new
             {
@@ -80,6 +84,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 queued = QueuedName,
                 fix = OwnerCommandKindNames.Name(OwnerCommandKind.Fix),
                 retry = OwnerCommandKindNames.Name(OwnerCommandKind.Retry),
+                approveSplit = DecisionNames.ApproveSplitAction,
+                rejected = DecisionNames.Rejected,
             },
             transaction: null,
             ct);
@@ -111,6 +117,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             Issue = row.Issue is { } issue ? new IssueNumber(issue) : null,
             Labels = row.Labels,
             Start = start,
+            SplitRejections = row.SplitRejections,
         };
         return new Claim(task, new Lease(task.Key, row.Attempt, holder));
     }
@@ -158,6 +165,20 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             await InsertProposalAsync(connection, transaction, lease.TaskKey, proposal, ct);
         }
 
+        await TaskSql.InsertActionsAsync(connection, transaction, lease.TaskKey, lease.Attempt, actions, ct);
+
+        await transaction.CommitAsync(ct);
+    }
+
+    public async Task ProposeSplitAsync(
+        Lease lease, SplitDecision split, string reason, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
+    {
+        TaskTransitions.Ensure(TaskState.Running, TaskState.AwaitingDecision);
+        await using var connection = await db.OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+
+        await MoveAsync(connection, transaction, lease, TaskState.Running, TaskState.AwaitingDecision, reason, ct);
+        await InsertSplitAsync(connection, transaction, lease.TaskKey, split, ct);
         await TaskSql.InsertActionsAsync(connection, transaction, lease.TaskKey, lease.Attempt, actions, ct);
 
         await transaction.CommitAsync(ct);
@@ -434,6 +455,45 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         }
     }
 
+    // The proposal time is the time the plan run recorded its split. A run that recorded only refused problems has no split
+    // to approve.
+    private static async Task InsertSplitAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, SplitDecision split, CancellationToken ct)
+    {
+        var recorded = await connection.QuerySingleAsync<bool>(
+            """
+            with run as (
+                select id, result from runs
+                where id = @run and result->'split' is not null and result->>'recordedAt' is not null
+            ),
+            written as (
+                insert into decisions (task_id, action, category, proposal, proposal_run_id, proposed_at, payload)
+                select @taskId, @approveSplit, @category, @proposal, run.id, (run.result->>'recordedAt')::timestamptz,
+                    @payload::jsonb
+                from run
+                on conflict (task_id, action) where decision is null do update
+                set category = excluded.category, proposal = excluded.proposal, proposal_run_id = excluded.proposal_run_id,
+                    proposed_at = excluded.proposed_at, payload = excluded.payload
+            )
+            select exists (select 1 from run)
+            """,
+            new
+            {
+                taskId = task,
+                approveSplit = DecisionNames.ApproveSplitAction,
+                category = SplitDecision.Category,
+                proposal = DecisionNames.SplitProposal,
+                run = split.PlanRun.Value,
+                payload = RunEvidenceCodec.Serialize(split.Proposal),
+            },
+            transaction,
+            ct);
+        if (!recorded)
+        {
+            throw new InvalidOperationException($"Plan run {split.PlanRun.Value} has no recorded split.");
+        }
+    }
+
     private async Task<TaskState?> StateOfAsync(TaskId task, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
@@ -485,6 +545,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         public string? Request { get; set; }
 
         public bool RetriedAfterFinish { get; set; }
+
+        public int SplitRejections { get; set; }
     }
 
     private sealed class ReapedRow
