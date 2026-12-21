@@ -206,19 +206,22 @@ each run.
 
 ##### Result document
 
-`IRunEvidenceStore` in `src/Cade.Application/Ports/IRunEvidenceStore.cs` has three methods, and `PostgresRunEvidenceStore`
-implements all of them. The two writers each run a single `update runs ... where id = @run`. The statement merges new keys
+`IRunEvidenceStore` in `src/Cade.Application/Ports/IRunEvidenceStore.cs` has five methods, and `PostgresRunEvidenceStore`
+implements all of them. The four writers each run a single `update runs ... where id = @run`. The statement merges new keys
 into `result` with `coalesce(result, '{}'::jsonb) || jsonb_build_object(...)`, so a second write keeps the keys of the
 first. When no row has the id, the method throws `InvalidOperationException` with `No run <id> exists.`. The
-timestamps come from the database's `now()`, never from the worker's clock. `VerifyingStage` calls `SaveVerificationAsync` on the head run
-and `ReviewingStage` calls `SaveVerdictAsync` on the review run, each only after `RunService` returned that run.
+timestamps come from the database's `now()`, never from the worker's clock. `VerifyingStage` calls `SaveVerificationAsync` on the head run,
+`ReviewingStage` calls `SaveVerdictAsync` on the review run and `RunningStage` calls `SaveQuestionAsync` on the run whose
+agent asked, each only after `RunService` returned that run. No stage calls `SaveSplitAsync` at this commit.
 
 | Method | Keys it sets in `result` |
 |---|---|
 | `SaveVerificationAsync` | `verification`, the report of the verification ladder, and `verifiedAt`. `VerifyingStage` redacts the report before it calls this method, so `summary`, `details` and `fired` hold no loaded secret value and no token of a known format |
 | `SaveVerdictAsync` | `verdict`, the review verdict, `commit`, the commit that was reviewed, and `recordedAt` |
+| `SaveQuestionAsync` | `question`, the agent's question, and `askedAt` |
+| `SaveSplitAsync` | `split`, the accepted split of a plan run, or `splitProblems`, the problem lines of a refused one, and `recordedAt` |
 
-`RunEvidenceCodec` in `src/Cade.Adapters.Postgres/Runs/` writes the two documents with `System.Text.Json` and camelCase
+`RunEvidenceCodec` in `src/Cade.Adapters.Postgres/Runs/` writes the four documents with `System.Text.Json` and camelCase
 property names. An enumeration is written in lowercase snake_case, and a missing value is written as `null`. Its options
 copy the shared `Json.Database`, see [Names and payloads](#names-and-payloads), so every string is written with each NUL
 character replaced by U+FFFD, because `jsonb` rejects the escape `\u0000` with SQL state `22P05`. Check output and the
@@ -228,20 +231,25 @@ text of a reviewer can hold such a character, and it would otherwise fail the wh
 |---|---|
 | `verification` | `verifierRun`, the id of the verifier run or `null`, `passed`, and `rungs`, a list of `rung`, `status`, `summary`, `details` and `fired`. `status` is `passed`, `failed`, `skipped` or `recorded` |
 | `verdict` | `decision`, `approve` or `request_changes`, `reasons`, `recommendation`, `merge_as_is` or `needs_owner`, and `findings`, a list of `text` and `path`. `path` is `null` for a finding without a file |
+| `split` | `children`, a list of `title`, `goal`, `acceptanceCriteria`, `kind`, `area`, `outOfScope` and `dependsOn`. `kind` is `spec`, `feature`, `fix` or `chore`, `area` and `outOfScope` are `null` when the planner left them out, and `dependsOn` is a list of 1-based positions |
+| `splitProblems` | a list of the problem lines of the refused split |
 
 The values of `decision` and `recommendation` are the spellings of `decisions.proposal`.
 
 `ReadAttemptAsync(task, attempt)`, with the `TaskKey` of the task, reads the evidence of one attempt for the failure report of the issue poller, see
 [Intake](intake.md#failure-reports). One select returns every run of the task with that attempt in the order of
-`started_at` and then `id`, with `result->'verification'`, `result->'verdict'` and `result->>'question'` of each. The
+`started_at` and then `id`, with `result->'verification'`, `result->'verdict'`, `result->>'question'`, `result->'split'` and
+`result->'splitProblems'` of each. The
 method takes the last run that holds each key, so the evidence of a fix run wins over the one of the implement run. It
 returns the ids of all those runs, read with `RunEvidenceCodec.ReadRunId` through `RunId.Parse`.
-`RunEvidenceCodec.ReadVerification` and `ReadVerdict` read the two documents with the id of the run that holds each, and
-`ReadVerdict` builds the verdict with `ReviewVerdict.TryCreate` and turns its problem into the reason. An id or a
+`RunEvidenceCodec.ReadVerification`, `ReadVerdict`, `ReadSplit` and `ReadSplitProblems` read the documents with the id
+of the run that holds each. `ReadVerdict` builds the verdict with `ReviewVerdict.TryCreate` and turns its problem into the
+reason, and `ReadSplit` builds the split with `TaskTitle.Parse` and `SplitProposal.TryCreate` and turns the first problem
+into the reason. An id or a
 document that is not valid throws `StoredDataException` with the table `runs`, that run id as the key and the reason,
 for example
-`The runs row <run id> cannot be read, its verdict is invalid: <message>.` No code writes the key `question` at this
-commit, so it reads as `null`. A task or an attempt without runs gives empty evidence.
+`The runs row <run id> cannot be read, its verdict is invalid: <message>.` A key that no run of the attempt holds reads
+as `null`. A task or an attempt without runs gives empty evidence.
 
 #### `outbox_actions`
 

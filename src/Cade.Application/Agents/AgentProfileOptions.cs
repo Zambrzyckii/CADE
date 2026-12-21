@@ -4,8 +4,9 @@ public sealed class AgentProfileOptions
 {
     public const string AgentSectionName = "Cade:Agent";
     public const string ReviewSectionName = "Cade:Review";
+    public const string PlanSectionName = "Cade:Plan";
 
-    public static IReadOnlyList<string> SectionNames { get; } = [AgentSectionName, ReviewSectionName];
+    public static IReadOnlyList<string> SectionNames { get; } = [AgentSectionName, ReviewSectionName, PlanSectionName];
 
     public string Model { get; set; } = "";
     public int MaxTurns { get; set; }

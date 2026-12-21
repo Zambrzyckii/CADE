@@ -70,6 +70,8 @@ internal sealed class RunScenario : IAsyncDisposable
         _harnessRepo.Commit("harness/prompts/continue.md", SampleRun.ContinueTemplate, "Add continue prompt");
         _harnessRepo.Commit("harness/prompts/review.md", SampleRun.ReviewTemplate, "Add review prompt");
         _harnessRepo.Commit("harness/projects/sample/review-skill.md", SampleRun.ReviewSkill, "Add sample review skill");
+        _harnessRepo.Commit("harness/prompts/plan.md", SampleRun.PlanTemplate, "Add plan prompt");
+        _harnessRepo.Commit("harness/projects/sample/plan-skill.md", SampleRun.PlanSkill, "Add sample plan skill");
 
         _seed.Commit("tests/a.test", "Assert.True(x)\n", "Add sample test");
 
@@ -354,6 +356,10 @@ internal sealed class RunScenario : IAsyncDisposable
                 ["Cade:Review:MaxTurns"] = "15",
                 ["Cade:Review:MaxBudgetUsd"] = "1",
                 ["Cade:Review:TimeoutSeconds"] = "600",
+                ["Cade:Plan:Model"] = "claude-opus-5-5",
+                ["Cade:Plan:MaxTurns"] = "40",
+                ["Cade:Plan:MaxBudgetUsd"] = "3",
+                ["Cade:Plan:TimeoutSeconds"] = "1800",
                 ["Cade:Sandbox:Image"] = TestImages.FakeClaude,
                 ["Cade:Sandbox:MemoryBytes"] = "536870912",
                 ["Cade:Sandbox:Cpus"] = "1",

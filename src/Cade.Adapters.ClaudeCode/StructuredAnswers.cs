@@ -10,6 +10,7 @@ internal static class StructuredAnswers
     public static string SchemaFor(AnswerKind kind) => kind switch
     {
         AnswerKind.Verdict => ReviewVerdictSchema.Json,
+        AnswerKind.Split => SplitSchema.Json,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown answer kind."),
     };
 
@@ -17,6 +18,7 @@ internal static class StructuredAnswers
     public static IStructuredAnswer? Read(AnswerKind kind, JsonElement output) => kind switch
     {
         AnswerKind.Verdict => VerdictReader.Read(output),
+        AnswerKind.Split => SplitReader.Read(output),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown answer kind."),
     };
 }

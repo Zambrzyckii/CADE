@@ -3,7 +3,8 @@
 This page lists every setting of the worker, where the worker reads settings from, how the data and secrets paths are
 resolved, and the format of the secrets file. The settings are in `src/Cade.Worker/appsettings.json` under the section
 `Cade`, one nested section for each module. Each section is bound to one options class that names it in a constant,
-`SectionName`, or `AgentSectionName` and `ReviewSectionName` for the two sections of `AgentProfileOptions`. Creating the
+`SectionName`, or `AgentSectionName`, `ReviewSectionName` and `PlanSectionName` for the three sections of
+`AgentProfileOptions`. Creating the
 secrets is described in [Setup](setup.md).
 
 ## Settings
@@ -22,6 +23,10 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Review:MaxTurns` | `15` | The value of `claude --max-turns` for a review run |
 | `Cade:Review:MaxBudgetUsd` | `1` | The value of `claude --max-budget-usd` for a review run, in US dollars |
 | `Cade:Review:TimeoutSeconds` | `600` | How long one review run may take before it is stopped |
+| `Cade:Plan:Model` | `claude-opus-5-5` | The model of the planner, passed to `claude --model` for a plan run |
+| `Cade:Plan:MaxTurns` | `40` | The value of `claude --max-turns` for a plan run |
+| `Cade:Plan:MaxBudgetUsd` | `3` | The value of `claude --max-budget-usd` for a plan run, in US dollars |
+| `Cade:Plan:TimeoutSeconds` | `1800` | How long one plan run may take before it is stopped |
 | `Cade:Sandbox:Image` | `cade/sandbox:2.1.340` | The sandbox image that runs Claude Code |
 | `Cade:Sandbox:MemoryBytes` | `4294967296` | The memory limit of the sandbox container, 4 GiB |
 | `Cade:Sandbox:Cpus` | `2` | The CPU limit of the sandbox container |
@@ -108,6 +113,10 @@ the line and `Unconvertible_value_names_its_section` the whole line.
 | `Cade:Review:MaxTurns` | at least 1 |
 | `Cade:Review:MaxBudgetUsd` | above 0 |
 | `Cade:Review:TimeoutSeconds` | at least 1 |
+| `Cade:Plan:Model` | not empty |
+| `Cade:Plan:MaxTurns` | at least 1 |
+| `Cade:Plan:MaxBudgetUsd` | above 0 |
+| `Cade:Plan:TimeoutSeconds` | at least 1 |
 | `Cade:Sandbox:Image` | an image reference without whitespace |
 | `Cade:Sandbox:MemoryBytes` | above 0 |
 | `Cade:Sandbox:Cpus` | above 0 |

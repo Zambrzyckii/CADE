@@ -151,8 +151,9 @@ under the purpose `no-project`, and no task. The poller still records the `issue
 and every prompt template, in the order project instructions, verification, sidecars, policy and the template of each
 `PromptKind`. Then it reads the project skill of every registered kind in the order of registration, with
 `IHarness.ReadSkill` when the shape of the kind says `SkillNeed.Required` and with `IHarness.FindSkill` when it says
-`Optional`, see [Harness](harness.md#project-skills). Of the three kinds only `ReviewKind` needs a skill, so the review
-skill is the last read. Each read validates its file and the first problem throws, so the order decides which problem a
+`Optional`, see [Harness](harness.md#project-skills). Of the four kinds `ReviewKind` and `PlanKind` need a skill and
+both require it, so every project needs `review-skill.md` and `plan-skill.md`, and they are the last two reads, the
+review skill first. Each read validates its file and the first problem throws, so the order decides which problem a
 harness with several broken files reports. Both ways in run it. `cade enqueue` runs it before it migrates the database,
 see [Setup](../operations/setup.md#enqueue-a-task), and `IssueIngest` runs it once per repository in every pass, before
 it takes any issue.

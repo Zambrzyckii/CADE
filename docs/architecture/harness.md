@@ -19,11 +19,13 @@ the CADE repository.
 | `harness/projects/<project>/verifiers.json` | The checks, the test file patterns, the size limit, the integrity markers, the optional specification rules and the optional `review` object of the project. The `review` object holds the lists `shownInFull`, `notShown` and `packageLocks`, which decide what the reviewer sees of the files that the size limit ignores. See [Verification ladder](verification-ladder.md#project-files) and [The diff the reviewer gets](verification-ladder.md#the-diff-the-reviewer-gets). |
 | `harness/projects/<project>/sidecars.json` | The services that the checks of the project need, optional. See [Verification ladder](verification-ladder.md#project-files). |
 | `harness/projects/<project>/review-skill.md` | The review rules of one target project. At this commit there is `claushh`. |
+| `harness/projects/<project>/plan-skill.md` | The rules for splitting an epic of one target project. See [The plan skill](#the-plan-skill). |
 | `harness/projects/<project>/policy.json` | The never-alone paths, the routine categories and the default category of the project. See [Project policy](#project-policy). |
 | `harness/prompts/task.md` | The prompt template of an implement run, shared by all projects. |
 | `harness/prompts/fix.md` | The prompt template of a fix run. |
 | `harness/prompts/continue.md` | The prompt template of a fix run that continues an open pull request. |
 | `harness/prompts/review.md` | The prompt template of a review run. |
+| `harness/prompts/plan.md` | The prompt template of a plan run. |
 | `harness/templates/ISSUE_TEMPLATE/cade-task.yml` | The issue form of a CADE task. See [Templates](#templates). |
 | `harness/templates/pull_request_template.md` | The pull request template of a target repository. See [Templates](#templates). |
 
@@ -145,7 +147,8 @@ The Claushh file has six never-alone rules, two routine categories and the defau
 ### Prompt templates
 
 There is one template for each `PromptKind`. `IHarness.ReadPromptTemplate(kind)` reads `prompts/task.md` for `Implement`,
-`prompts/fix.md` for `Fix`, `prompts/continue.md` for `Continue` and `prompts/review.md` for `Review`. The
+`prompts/fix.md` for `Fix`, `prompts/continue.md` for `Continue`, `prompts/review.md` for `Review` and `prompts/plan.md`
+for `Plan`. The
 `RunKindDefinition` that serves a request gives its prompt kind. Each placeholder is `{{name}}`, and the template and
 its values must agree, see [Agent run](agent-run.md#prompt).
 
@@ -155,6 +158,7 @@ its values must agree, see [Agent run](agent-run.md#prompt).
 | `fix.md` | `Fix` | the four of `task.md`, `failure`, `handoff` | `FixPrompt` |
 | `continue.md` | `Fix`, a continuation of an open pull request | the four of `task.md`, `request`, `question` | `ContinuePrompt` |
 | `review.md` | `Review` | `task`, `review_skill`, `diff`, `handoff` | `ReviewPrompt` |
+| `plan.md` | `Plan` | `repo`, `project_instructions`, `plan_skill`, `task`, `feedback` | `PlanPrompt` |
 
 `task.md`, `fix.md` and `continue.md` tell the agent to run `/harness/bin/cade-check` and to write `/handoff/handoff.md` before it
 finishes. `fix.md` also shows the failure and the handoff of the earlier run. The `failure` value is a failed check or the reasons of
@@ -168,8 +172,14 @@ Only `task.md` offers the question file. Its last paragraph tells the agent to w
 make, and not to ask about anything it can decide itself. It is one paragraph with no placeholder, and its text is
 `QuestionOffer.Paragraph` in code. A continuation of an open pull request is a fix run that may wait for an answer, so
 `continue.md` has the placeholder `question`, which `ContinuePrompt` fills with the same paragraph, and a test keeps it
-equal to the text of `task.md`. `fix.md` and `review.md` do not mention the file, because a ladder fix round or a review run
-never waits for an answer, see [Task pipeline](task-pipeline.md#questions).
+equal to the text of `task.md`. `fix.md`, `review.md` and `plan.md` do not mention the file, because a ladder fix round, a
+review run or a plan run never waits for an answer, see [Task pipeline](task-pipeline.md#questions).
+
+`plan.md` tells the planner that it works in a clone of the base branch at `/workspace` and changes nothing in it, shows
+the project instructions, the plan skill, the epic and the earlier feedback, and asks for the split as the structured
+output. It names the fields of the schema with one line each, asks for at least two children and says that each child
+becomes one pull request that must fit the project's size limit. `feedback` holds the problems of the split that the
+previous attempt refused, or `PlanPrompt.NoFeedback`, see [Agent run](agent-run.md#plan-runs).
 
 ### Templates
 
@@ -204,7 +214,8 @@ keeps one key on each line.
 A project skill is the file `harness/projects/<project>/<kind>-skill.md`, where `<kind>` is the `RunKindNames` name of a
 run kind. It holds the rules that runs of that kind apply to one project. `HarnessLayout.SkillFile(repository, kind)`
 builds its path. The shape of a run kind says whether it needs one, with `SkillNeed.None`, `Required` or `Optional`, see
-[Agent run](agent-run.md#adding-a-run-kind). `ReviewKind` is the only kind that needs one, and it requires it.
+[Agent run](agent-run.md#adding-a-run-kind). `ReviewKind` and `PlanKind` need one, and both require it, so every
+project has `review-skill.md` and `plan-skill.md`.
 
 | Member of `IHarness` | A missing file | A file with only white space |
 |---|---|---|
@@ -226,6 +237,17 @@ a finding and not a reason. `ReviewKind` reads it with `IHarness.ReadSkill(repos
 `review.md` does not mention `/workspace`. The reviewer has no repository, only the task, the handoff and the diff in its
 prompt. Claude Code loads `CLAUDE.md` and `.claude/` from its working directory, so a checkout of the agent's commit would
 let the agent write the reviewer's instructions. The prompt also calls the handoff the agent's own account, which may be wrong.
+
+#### The plan skill
+
+`harness/projects/<project>/plan-skill.md` holds the rules for splitting an epic of one project, one rule per line in
+the form of `review-skill.md`. `PlanKind` reads it with `IHarness.ReadSkill(repository, RunKind.Plan)`, and `PlanPrompt`
+puts it into `{{plan_skill}}`. For Claushh it asks that a child touches one module that `docs/ARCHITECTURE.md` lists, that
+a child adding an endpoint or a hub also adds its integration test and its line in `docs/ARCHITECTURE.md`, that a
+migration is a child of its own and comes first, that the web client and the API of one feature are two children with the
+API first, that no child exceeds the size limit of `verifiers.json`, that a feature child depends on its spec child and
+that each acceptance criterion names one behaviour a test or the diff shows. The file states the numbers of the size
+limit, so a change to `sizeLimit` in `verifiers.json` must be made there too.
 
 ### cade-check
 
@@ -317,7 +339,7 @@ harness only through it.
 |---|---|
 | `Location` | The `HarnessLocation`, the host folder of the harness |
 | `ReadVersion()` | The `HarnessVersion` stamp, see below |
-| `ReadPromptTemplate(kind)` | The `PromptTemplate` of the `PromptKind`, read from `prompts/task.md`, `prompts/fix.md`, `prompts/continue.md` or `prompts/review.md` |
+| `ReadPromptTemplate(kind)` | The `PromptTemplate` of the `PromptKind`, read from `prompts/task.md`, `prompts/fix.md`, `prompts/continue.md`, `prompts/review.md` or `prompts/plan.md` |
 | `ReadProjectInstructions(repository)` | The `ProjectInstructions` read from `projects/<project>/CLAUDE.md` |
 | `ReadSkill(repository, kind)` | The text of `projects/<project>/<kind>-skill.md`, which must exist and hold text, see [Project skills](#project-skills) |
 | `FindSkill(repository, kind)` | The text of `projects/<project>/<kind>-skill.md`, or `null` when the file does not exist |
@@ -336,7 +358,7 @@ current directory, and from a `ProjectRouter` for the same folder. It is the one
 | Member | Path |
 |---|---|
 | `Root` | The harness folder |
-| `PromptTemplateFile(kind)` | `<root>/prompts/task.md`, `fix.md`, `continue.md` or `review.md`, one switch over `PromptKind` |
+| `PromptTemplateFile(kind)` | `<root>/prompts/task.md`, `fix.md`, `continue.md`, `review.md` or `plan.md`, one switch over `PromptKind` |
 | `SkillFile(repository, kind)` | `<root>/projects/<name>/<kind>-skill.md`, where `<kind>` is `RunKindNames.Name(kind)`, so the review skill stays `review-skill.md` |
 | `ProjectInstructionsFile(repository)` | `<root>/projects/<name>/CLAUDE.md`, where `<name>` is the project of the router |
 | `VerificationFile(repository)` | `<root>/projects/<name>/verifiers.json` |
@@ -359,7 +381,8 @@ delivery, see [Trust ladder](trust-ladder.md#autonomy-levels).
 
 `RunningStage` of the task pipeline starts `RunService`, and `RunPreparation` reads the project instructions, the
 verification file, the sidecar file, the template of the `PromptKind` of the request and the version through `IHarness`
-before the run id exists, and `ReviewKind` reads the review skill of a review run with `ReadSkill`. `RunPreparation`
+before the run id exists, and `ReviewKind` reads the review skill of a review run and `PlanKind` the plan skill of a
+plan run with `ReadSkill`. `RunPreparation`
 renders the prompt, and the `PreparedRun` carries the prompt, the
 verification and the sidecars. The project instructions, the verification file and the template must
 exist, and the sidecar file is optional. The router must name the repository. A prompt over
@@ -373,8 +396,8 @@ throws `InvalidInputException` with `Harness file '<path>' is invalid, <rule>.`,
 requeues the task after 60 seconds with `orchestrator error before the agent: <message>`, see
 [Task pipeline](task-pipeline.md#stages). Fixing the file lets the next attempt run. `cade enqueue` reads the same files
 before it inserts a task. It also reads `policy.json`, the template of each `PromptKind` in the order `Implement`, `Fix`,
-`Continue` and `Review`, and the project skill of every run kind whose shape needs one, which today is the
-review skill, so a missing or broken file is found there, and the command exits with 3. A repository without a project
+`Continue`, `Review` and `Plan`, and the project skill of every run kind whose shape needs one, which today are the
+review skill and the plan skill, so a missing or broken file is found there, and the command exits with 3. A repository without a project
 fails there with the message of the router, and a task id of the form `<project>-issue-<number>` is refused before any
 harness file is read. It does not render a template, so a template with an
 unknown placeholder is found when the run is prepared.

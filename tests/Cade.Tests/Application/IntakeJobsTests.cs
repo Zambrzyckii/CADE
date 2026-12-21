@@ -9,6 +9,7 @@ using Cade.Application.Verification;
 using Cade.Domain.Errors;
 using Cade.Domain.Harness;
 using Cade.Domain.Issues;
+using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
@@ -186,11 +187,15 @@ public sealed class IntakeJobsTests
         return new IssueIngest(harness, Preflight(harness), _queue, _ledger, _outbox, _logger);
     }
 
-    // The three kinds that AddCadeApplication registers, so that the preflight reads the review skill as it does there.
+    // The four kinds that AddCadeApplication registers, so that the preflight reads the review and plan skills as it does
+    // there.
     private static HarnessPreflight Preflight(IHarness harness) =>
         new(
             harness,
-            [new StubRunKind(RunKind.Implement, []), new StubRunKind(RunKind.Fix, []), new StubRunKind(RunKind.Review, [])]);
+            [
+                new StubRunKind(RunKind.Implement, []), new StubRunKind(RunKind.Fix, []), new StubRunKind(RunKind.Review, []),
+                new StubRunKind(RunKind.Plan, []),
+            ]);
 
     private static IssueSnapshot Issue(int number) =>
         new(
@@ -379,5 +384,7 @@ public sealed class IntakeJobsTests
             throw new NotSupportedException();
 
         public Task SaveQuestionAsync(RunId run, string question, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task SaveSplitAsync(RunId run, SplitAnswer answer, CancellationToken ct) => throw new NotSupportedException();
     }
 }

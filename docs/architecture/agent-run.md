@@ -28,7 +28,7 @@ model. The parser keeps no state between lines, so the caller feeds it one line 
 | `SessionStarted` | `type` `system` with `subtype` `init` | `session_id`, `model`, `claude_code_version` (optional, kept as `CliVersion`) |
 | `ToolCalled` | each `tool_use` item in `message.content` of a `type` `assistant` line | `name` |
 | `SessionFinished` | `type` `result` | `session_id`, `subtype`, `is_error`, `num_turns`, and optional `total_cost_usd`, `duration_ms`, `stop_reason` |
-| `AnswerReturned` | `structured_output` of the `type` `result` line, when the run asked for an answer and the output is a valid answer of that kind | the `IStructuredAnswer`, a `ReviewVerdict` for `AnswerKind.Verdict`, see [Structured answers](#structured-answers) |
+| `AnswerReturned` | `structured_output` of the `type` `result` line, when the run asked for an answer and the output is a valid answer of that kind | the `IStructuredAnswer`, a `ReviewVerdict` for `AnswerKind.Verdict` and a `SplitAnswer` for `AnswerKind.Split`, see [Structured answers](#structured-answers) |
 
 One assistant line can carry several tool calls, so it yields one `ToolCalled` per `tool_use` item, in the order of
 the items. Items of other types, such as `text`, are skipped.
@@ -81,11 +81,11 @@ Names inside a value the parser skips are not decoded.
 ### Structured answers
 
 A run kind whose agent must return one structured answer names it in its shape, as `RunKindShape.Answer`, a value of
-`AnswerKind` in `src/Cade.Application/Agents/AnswerKind.cs`. `AnswerKind` has one value, `Verdict`, and only
-`ReviewKind` asks for it. `RunKindDefinition.ProfileFrom` copies the answer kind into `AgentProfile.Answer`,
+`AnswerKind` in `src/Cade.Application/Agents/AnswerKind.cs`. `AnswerKind` has two values. `ReviewKind` asks for
+`Verdict` and `PlanKind` for `Split`. `RunKindDefinition.ProfileFrom` copies the answer kind into `AgentProfile.Answer`,
 `AgentProfile.ToInvocation` copies it into `AgentInvocation.Answer`, and `AgentRunner` passes it to `IAgentCli.ParseLine`
 with every stdout line. Every answer implements the marker interface `IStructuredAnswer` in
-`src/Cade.Domain/Agents/IStructuredAnswer.cs`, and `ReviewVerdict` is the only one.
+`src/Cade.Domain/Agents/IStructuredAnswer.cs`, which `ReviewVerdict` and `SplitAnswer` do.
 
 `StructuredAnswers` in `src/Cade.Adapters.ClaudeCode/` is the one place that maps an `AnswerKind` to its schema and to
 its reader, with one switch for each direction. `ClaudeCodeCli.BuildCommand` adds `--json-schema` and
@@ -99,6 +99,7 @@ the result line holds. An `AnswerKind` without its line in a switch of `Structur
 | `AnswerKind` | Schema | Reader | Answer |
 |---|---|---|---|
 | `Verdict` | `ReviewVerdictSchema.Json` | `VerdictReader.Read` | `ReviewVerdict` |
+| `Split` | `SplitSchema.Json` | `SplitReader.Read` | `SplitAnswer`, see [Plan runs](#plan-runs) |
 
 `AgentEventAccumulator` keeps the last `AnswerReturned`. `AgentTelemetry.Answer` is `null` when none came, and
 `AgentTelemetry.Verdict` is the answer as a `ReviewVerdict`, or `null` when there is no answer or it is of another kind.
@@ -140,11 +141,11 @@ data.
 ### Prompt
 
 The prompt comes from the template of the request, `harness/prompts/task.md` for an implement run. See
-[Harness](harness.md#prompt-templates) for the other three. `IHarness.ReadPromptTemplate(kind)` takes the `PromptKind`
+[Harness](harness.md#prompt-templates) for the other four. `IHarness.ReadPromptTemplate(kind)` takes the `PromptKind`
 that the `RunKindDefinition` of the request gives and returns the template as a
 `PromptTemplate`, and `PromptTemplate.Render(IPromptValues)` replaces each placeholder of the form `{{name}}`, where
-`name` matches `[a-z_]+`, with the value of the same name. `TaskPrompt`, `FixPrompt` and `ReviewPrompt` implement
-`IPromptValues`. A `TaskPrompt` holds the `RepositoryId`, the `AgentBranch`,
+`name` matches `[a-z_]+`, with the value of the same name. `TaskPrompt`, `FixPrompt`, `ContinuePrompt`, `ReviewPrompt`
+and `PlanPrompt` implement `IPromptValues`. A `TaskPrompt` holds the `RepositoryId`, the `AgentBranch`,
 the `ProjectInstructions` and the `TaskSpec`, and its `Values` property maps the four placeholder names to text. The
 names are the constants `TaskPrompt.RepositoryPlaceholder`, `BranchPlaceholder`, `InstructionsPlaceholder` and
 `TaskPlaceholder`.
@@ -166,13 +167,13 @@ prompt and not as a file in the workspace, because they live in the harness fold
 
 A `FixPrompt` adds `{{failure}}` and `{{handoff}}` to the four values of its `TaskPrompt`. A `ReviewPrompt` has
 `{{task}}`, `{{review_skill}}`, `{{diff}}` and `{{handoff}}`. Both use `EarlierHandoff.None` when there is no handoff.
-`RunRequest` is abstract with four cases. `ImplementRequest` carries the task only, and `FixRequest.Fix`,
-`ContinueRequest.Continue` and `ReviewRequest.Review` carry the input of their run as a positional member, so no request
-misses its input or carries the input of another kind. Each case also answers the two questions that `RunService` and
+`RunRequest` is abstract with five cases. `ImplementRequest` carries the task only, and `FixRequest.Fix`,
+`ContinueRequest.Continue`, `ReviewRequest.Review` and `PlanRequest.Plan` carry the input of their run as a positional
+member, so no request misses its input or carries the input of another kind. Each case also answers the two questions that `RunService` and
 `CreateWorkspaceStep` ask of every request. `Sequence` is the number that `RunId.For` puts in the run id, 1 by default and
 the `Round` of a `FixRequest`, `ContinueRequest` or `ReviewRequest`. `Origin` is the `WorkspaceOrigin` of the run,
-`FromBase` for an `ImplementRequest`, `FromWorkspace` for a `FixRequest`, `FromBranch` for a `ContinueRequest` and `null`
-for a `ReviewRequest`, whose kind has no workspace.
+`FromBase` for an `ImplementRequest` and a `PlanRequest`, `FromWorkspace` for a `FixRequest`, `FromBranch` for a
+`ContinueRequest` and `null` for a `ReviewRequest`, whose kind has no workspace.
 
 `FixKind` and `ReviewKind` pass the handoff text through `SecretSet.Redact` before it fills `{{handoff}}`, in both prompts. The
 handoff is written by the agent in a sandbox that holds the Claude token, and the prompt reaches the container as an
@@ -405,6 +406,80 @@ The verdict is in `AgentTelemetry.Verdict`. `ProvenanceFactory` stores the model
 `AgentProfileOptions` as the model of a review run when the session reported none, so a review run that fails before
 the init line does not show the model of the agent.
 
+### Plan runs
+
+A plan run is a Claude Code session that reads a checkout of the base branch of an epic and returns the split of the
+epic into child issues. `PlanKind` in `src/Cade.Application/Runs/Kinds/Plan/` serves a `PlanRequest`, whose `Plan` is a
+`PlanInput`. Its `Feedback` holds the problems of the split that the previous attempt refused, or `null`. No stage starts
+a plan run at this commit, and no stage stores its answer.
+
+| Step | What it does for a plan run |
+|---|---|
+| `RunPreparation` | Renders `plan.md` with a `PlanPrompt`. Its values are `{{repo}}`, `{{project_instructions}}`, `{{plan_skill}}` with the text that `IHarness.ReadSkill(repository, RunKind.Plan)` reads from `plan-skill.md`, `{{task}}` with the epic, and `{{feedback}}` with the feedback redacted with the secrets, or `PlanPrompt.NoFeedback` when there is none |
+| `CreateWorkspaceStep` | Passes `PlanRequest.Origin`, which is `WorkspaceOrigin.FromBase`, so the workspace is a clone of the base branch as for an implement run |
+| `AnswerStep` | Runs the planner through `AgentRunner` with the `Cade:Plan` profile and no handoff folder, and then ends the run |
+
+The shape of `PlanKind` has `Workspace` `true`, `Sidecars` `false`, `Answer` `AnswerKind.Split` and `Skill`
+`SkillNeed.Required`. The planner reads the code the epic touches. It may write in its workspace, but the kind has no
+step that commits, scans or pushes, so nothing it writes leaves the sandbox. It runs no checks, so no sidecar starts.
+`PlanRequest` keeps the `Sequence` 1, so the run id ends in `-plan-1`.
+
+| Result of the session | Outcome |
+|---|---|
+| Stopped at the timeout | `TimedOut` |
+| Not finished cleanly | `AgentFailed` |
+| Finished cleanly without a split, or with output that breaks the schema | `AgentFailed`, with the error `the planner returned no split`, which is `PlanKind.NoSplit` |
+| Finished cleanly with a split, accepted or refused | `Planned`, a success that keeps no workspace and no git directory |
+
+The answer is in `AgentTelemetry.Answer` as a `SplitAnswer` in `src/Cade.Domain/Planning/`. It is `Accepted` with a
+`SplitProposal` or `Refused` with the problem lines. A refused split still ends the run with `Planned`, because the
+planner answered and its problems are the feedback of the next attempt.
+
+#### Split
+
+The planner answers with `SplitSchema.Json`. The schema is closed. The root and each child have `additionalProperties`
+`false`, and `SplitReader` reads it with the options of `VerdictReader`. It refuses unmapped members, duplicate
+properties and a `null` anywhere.
+
+| Field | Values |
+|---|---|
+| `children` | the list of children, required |
+| `title` | a string, required, read with `TaskTitle.TryParse` |
+| `goal` | a string, required |
+| `acceptance_criteria` | a string with one line per criterion, required |
+| `kind` | `spec`, `feature`, `fix` or `chore`, required, read with `TaskKindNames.TryParse` |
+| `area` | a string, optional |
+| `out_of_scope` | a string, optional |
+| `depends_on` | a list of integers, required, the 1-based positions of the children that must be merged first |
+
+`SplitReader.Read` returns `null` for output that breaks the schema, and the parser then returns only `SessionFinished`.
+That happens for output that is no object, a property that is missing, extra or given twice, a value of the wrong JSON
+type, `null` included, a `null` child and a kind that `TaskKindNames` does not know. Every other output is an answer. A
+title that `TaskTitle` refuses gives `Refused` with one line `child <i>: <rule>` for each such title, and no other rule
+is checked, because no child can be built without its title. Otherwise the children go to `SplitProposal.TryCreate`,
+which gives `Accepted` or `Refused` with every problem it finds.
+
+| Rule of `SplitProposal.TryCreate` | Problem line |
+|---|---|
+| The split has `SplitProposal.MinChildren` (2) to `MaxChildren` (12) children | `the split must have 2 to 12 children` |
+| No child is an epic. The word `epic` is outside the enum of the schema, but the reader reads it, so this rule names the child | `child <i>: a child cannot be an epic` |
+| Every position in `depends_on` is another child of the split, listed once | `child <i>: a child cannot depend on itself`, `child <i>: depends on <n>, which is not a child of the split` or `child <i>: depends on <n> twice` |
+| A feature depends on a spec child of the split | `child <i>: a feature needs a spec child among its dependencies` |
+| A child reads as a task spec | each problem of `TaskSpec.Problems` for the id `split-child-<i>` and the markdown `# <title>`, a blank line and `IssueBody.Render(null, null, [])`, prefixed `child <i>: ` |
+| The dependencies form no cycle. It is checked only when every position is another child | `the dependencies form a cycle` |
+
+`IssueBody` holds the fields of the issue form without Parent and Depends on, and every issue CADE creates is rendered
+from one. `Render(marker, parent, dependsOn)` writes the marker first when one is given, then `### Goal`,
+`### Acceptance criteria`, `### Kind`, `### Area` and `### Out of scope`, each with a blank line and its text trimmed, then
+`### Parent` with `#<number>` and `### Depends on` with one line `- #<number>` per issue. A blank line separates the
+blocks, and a section without text is left out. This is the rendering of the issue form, so `TaskSpec` reads it as it
+reads an issue the owner filled in, and the marker sits before the first heading, where `TaskSpec` reads no section. A
+heading inside the text of a field opens a section of its own. When it names a section that `TaskSpec` knows, that
+section appears twice and the child is refused.
+
+`SplitProposal.CreationOrder()` gives the positions in an order where every child comes after its dependencies, the
+lower position first among the children that are ready.
+
 ### Outcomes of follow-up runs
 
 `FollowUpTransitions.TryFail(report, label, out failure)` turns the report of a fix or review run into the next state of the task. The
@@ -426,24 +501,26 @@ follow-up run can end with it.
 
 ### Adding a run kind
 
-`ImplementKind`, `FixKind` and `ReviewKind` are three instances of one template. A `RunKindDefinition` names its
+`ImplementKind`, `FixKind`, `ReviewKind` and `PlanKind` are four instances of one template. A `RunKindDefinition` names its
 `RunKind`, its options section, its `RunKindShape` and its steps, and the request case it serves gives its `Sequence` and
 its `Origin`. `RunService`, `RunPipeline`, `RunPreparation`, `ProvenanceFactory`, `AgentRunner`, `CreateWorkspaceStep`
 and `HarnessPreflight` read these members and switch on no request type and no run kind.
 
-| Member of `RunKindShape` | Meaning | `ImplementKind`, `FixKind` | `ReviewKind` |
-|---|---|---|---|
-| `Workspace` | The sandbox mounts the workspace of the run | `true` | `false` |
-| `Sidecars` | The sidecars of the project start on the run network | `true` | `false` |
-| `Answer` | The `AnswerKind` the agent must return, or `null`, see [Structured answers](#structured-answers) | `null` | `Verdict` |
-| `Skill` | A `SkillNeed`. `Required` makes `harness/projects/<project>/<kind>-skill.md` a file every project must have, `Optional` validates it when it exists, and `None` reads none | `None` | `Required` |
+| Member of `RunKindShape` | Meaning | `ImplementKind`, `FixKind` | `ReviewKind` | `PlanKind` |
+|---|---|---|---|---|
+| `Workspace` | The sandbox mounts the workspace of the run | `true` | `false` | `true` |
+| `Sidecars` | The sidecars of the project start on the run network | `true` | `false` | `false` |
+| `Answer` | The `AnswerKind` the agent must return, or `null`, see [Structured answers](#structured-answers) | `null` | `Verdict` | `Split` |
+| `Skill` | A `SkillNeed`. `Required` makes `harness/projects/<project>/<kind>-skill.md` a file every project must have, `Optional` validates it when it exists, and `None` reads none | `None` | `Required` | `Required` |
 
 A kind whose agent answers once can end with `AnswerStep`. The kind builds it with its own outcome and its own error for
-a clean session without an answer, as `ReviewKind` does with `Reviewed` and `ReviewKind.NoVerdict`.
+a clean session without an answer, as `ReviewKind` does with `Reviewed` and `ReviewKind.NoVerdict` and `PlanKind` with
+`Planned` and `PlanKind.NoSplit`.
 
-A new kind touches the places in this checklist. The three kinds above keep their definitions in
-`src/Cade.Application/Runs/Kinds/` and their requests and inputs in `src/Cade.Application/Runs/`, and a new kind gets a
-folder of its own.
+A new kind touches the places in this checklist. `ImplementKind`, `FixKind` and `ReviewKind` keep their definitions in
+`src/Cade.Application/Runs/Kinds/` and their requests and inputs in `src/Cade.Application/Runs/`. A new kind gets a
+folder of its own, as `PlanKind` has `src/Cade.Application/Runs/Kinds/Plan/` with `PlanRequest`, `PlanInput` and
+`PlanPrompt`.
 
 | Element | Where |
 |---|---|
@@ -464,8 +541,9 @@ folder of its own.
 
 `AgentProfileOptions` in `src/Cade.Application/Agents/` holds the settings that are the same for every run of one
 agent profile. It is bound once as named options for each section in `AgentProfileOptions.SectionNames`, under
-`Cade:Agent` for the agent and under `Cade:Review` for the reviewer, and the options name of each profile is its
-section, held by `AgentProfileOptions.AgentSectionName` and `ReviewSectionName`. A reader resolves a profile with
+`Cade:Agent` for the agent, under `Cade:Review` for the reviewer and under `Cade:Plan` for the planner, and the options
+name of each profile is its section, held by `AgentProfileOptions.AgentSectionName`, `ReviewSectionName` and
+`PlanSectionName`. A reader resolves a profile with
 `IOptionsMonitor<AgentProfileOptions>.Get(<section>)`.
 `RunService` does it once per run with the `OptionsName` of the `RunKindDefinition` that serves the request, and
 `ProfileFrom` of that definition turns the options into the `AgentProfile` that `RunContext.Profile` carries to the steps.
@@ -491,6 +569,19 @@ The `Cade:Review` profile holds the same four settings for the reviewer. `Review
 
 The reviewer reads one diff and has no files to explore, so it gets 15 turns and a budget of 1 USD, and its timeout is 600 seconds against 2400 for the agent.
 
+The `Cade:Plan` profile holds the same four settings for the planner. `PlanKind` turns it into an `AgentProfile` whose
+`Answer` is `AnswerKind.Split`, which adds `--json-schema` with `SplitSchema.Json` to the command.
+
+| Field | Default in `appsettings.json` |
+|---|---|
+| `Model` | `claude-opus-5-5` |
+| `MaxTurns` | 40 |
+| `MaxBudgetUsd` | 3 |
+| `TimeoutSeconds` | 1800 |
+
+A split reads the repository and answers once, so the planner gets more turns than the reviewer's 15 and the agent's 30,
+which leaves room for a large repository.
+
 `SandboxOptions` holds the container settings.
 
 | Field | Meaning |
@@ -510,19 +601,20 @@ becomes `CADE_RUN_KIND`), `Prompt`, `Workspace` (a
 `AgentRunner.RunAsync(RunContext, HandoffLocation?, CancellationToken)` builds the request from the run context. It takes
 the kind from `Run.Kind`, the project from the `PreparedRun`, from its `VerificationRules`, and the profile from
 `RunContext.Profile`. That profile
-is built from the `Cade:Agent` instance of `AgentProfileOptions` for an implement or fix run and from the `Cade:Review`
-instance for a review run. `RunContext.Shape` is the `RunKindShape` of the definition that serves the request, which
+is built from the `Cade:Agent` instance of `AgentProfileOptions` for an implement or fix run, from the `Cade:Review`
+instance for a review run and from the `Cade:Plan` instance for a plan run. `RunContext.Shape` is the `RunKindShape` of the definition that serves the request, which
 `RunService` puts on the context. When `Shape.Workspace` is `true` the run takes the workspace from
 `RunContext.Workspace`, which throws when no earlier step attached one, and otherwise it gets none. When
 `Shape.Sidecars` is `true` it takes the sidecars from `PreparedRun.Sidecars`, and otherwise it gets none. The implement
-and fix shapes have both, and the review shape has neither, see [Review runs](#review-runs). The overload records the
+and fix shapes have both, the review shape has neither, see [Review runs](#review-runs), and the plan shape has a
+workspace and no sidecars, see [Plan runs](#plan-runs). The overload records the
 `AgentTelemetry` on the run and returns `TimedOut`, `AgentFailed`, or `null` when the agent finished cleanly.
 `RunAgentStep` creates the handoff folder and passes it, and `AnswerStep` passes no handoff.
 
 `RunAgentStep` calls the `AgentRunner` that `AddCadeApplication` registers. `AddCadeApplication` binds
-`AgentProfileOptions` to each section of `AgentProfileOptions.SectionNames`, which are `Cade:Agent` and `Cade:Review`, and
-`SandboxOptions` to `Cade:Sandbox`, each through `AddValidatedOptions`, and validates all three sections when the host
-starts. The runs root of the output store is
+`AgentProfileOptions` to each section of `AgentProfileOptions.SectionNames`, which are `Cade:Agent`, `Cade:Review` and
+`Cade:Plan`, and `SandboxOptions` to `Cade:Sandbox`, each through `AddValidatedOptions`, and validates all four sections
+when the host starts. The runs root of the output store is
 `StorageLayout.Runs`, the harness is the
 `Harness` of the `PreparedRun` and the secrets are the set that `ISecretStore.Read` returned.
 
@@ -539,6 +631,7 @@ starts. The runs root of the output store is
 | The run network cannot be created, for example because the proxy container does not exist | `RunAsync` throws before anything starts. The exception reaches the caller, and the run network is not left behind. |
 | A sidecar is not ready, or its image is missing | `RunAsync` throws before the sandbox starts. The sidecars that were started and the run network are removed first, see [Sandbox runtime](sandbox-runtime.md#sidecars). |
 | A review run returns no verdict | The run ends with `AgentFailed` and the error `the reviewer returned no verdict`, which is `ReviewKind.NoVerdict`. `FollowUpTransitions.TryFail` maps that to `needs_human`, because a fix run would have nothing to fix. |
+| A plan run returns no split | The run ends with `AgentFailed` and the error `the planner returned no split`, which is `PlanKind.NoSplit`. Output that follows the schema and breaks a rule of the split is no such case. It ends the run with `Planned` and a `SplitAnswer.Refused` |
 | The removal of the run network fails | It is logged as a warning that names the network and is not thrown. The next startup sweep removes the network. |
 
 ## Tests

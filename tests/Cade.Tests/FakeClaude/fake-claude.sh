@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -eu
 
+case "${CADE_RUN_KIND:-}" in
+  plan)
+    cat /opt/fake-claude/plan-split.jsonl
+    exit 0
+    ;;
+esac
+
 for argument in "$@"; do
   if [ "$argument" = "--json-schema" ]; then
     cat /opt/fake-claude/review-approve.jsonl
@@ -22,6 +29,10 @@ case "$scenario" in
     ;;
   nochange)
     cat /opt/fake-claude/success.jsonl
+    ;;
+  many)
+    cat /opt/fake-claude/success.jsonl
+    for i in 1 2 3 4 5 6 7; do echo "changed by the fake agent" > "/workspace/fake-change-$i.txt"; done
     ;;
   leak)
     printf '%s\n' "$CLAUDE_CODE_OAUTH_TOKEN" > /workspace/leak.txt

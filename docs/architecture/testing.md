@@ -112,7 +112,7 @@ image when it is missing, and `scripts/build-test-images.sh` also pulls it.
 | `TempDir` | A directory `cade-test-<guid>` in the system temp directory, deleted on `Dispose` |
 | `SpyRuntime` | An `ISandboxRuntime` named `spy`. It records the name of every call and throws `InvalidOperationException` on each one, except `ResolveImageAsync`, which returns the image id `sha256:spy` and is not counted as a start, `RemoveAllAsync`, which returns `RemovableSandboxes` (0 unless a test sets it), and `RemoveAllNetworksAsync`, which returns `RemovableNetworks` (0 unless a test sets it). `StartCalls` counts the starts, so a test proves that no container was started |
 | `FixedCommitAuthor` | An `ICommitAuthorSource` that returns the `CommitAuthor` given to its constructor, so `RunScenario` needs no git config |
-| `StubRunKind` | A `RunKindDefinition` with the `RunKind`, the steps and the options name given to its constructor, `Cade:Agent` unless a test gives another. It serves the requests whose runs record its kind and has the shape that `StubRunKind.ShapeOf` gives that kind, the shape of `ReviewKind` for `RunKind.Review` and the shape of `ImplementKind` for every other kind, as the real definitions do. It throws `NotSupportedException` when asked for a prompt. `RunPipelineTests` and `ProvenanceFactoryTests` use it, `IntakeJobsTests` builds its `HarnessPreflight` from one for each of the three kinds, and `RunPipelineTests` and `AgentRunnerTests` take the shape of a `RunContext` from `ShapeOf` |
+| `StubRunKind` | A `RunKindDefinition` with the `RunKind`, the steps and the options name given to its constructor, `Cade:Agent` unless a test gives another. It serves the requests whose runs record its kind and has the shape that `StubRunKind.ShapeOf` gives that kind, the shape of `ReviewKind` for `RunKind.Review`, the shape of `PlanKind` for `RunKind.Plan` and the shape of `ImplementKind` for every other kind, as the real definitions do. It throws `NotSupportedException` when asked for a prompt. `RunPipelineTests` and `ProvenanceFactoryTests` use it, `IntakeJobsTests` builds its `HarnessPreflight` from one for each of the four kinds, and `RunPipelineTests` and `AgentRunnerTests` take the shape of a `RunContext` from `ShapeOf` |
 | `SampleRun` | Builds a `RunIdentity`, a `RunProvenance`, an `AgentTelemetry`, a `RunResult` and a `RunRecord` with fixed values, so the record and pull request body tests share one sample run. `Record` takes an outcome and the errors, and its default outcome is `Committed`. `Report` wraps a record in a `RunReport` with or without an agent result, and with `SaveResult.Saved` or, when `recordSaved` is false, `SaveResult.NotSaved` whose reason is the last of the given errors. `Task`, `Workspace`, `NewRun` and `Prepared` build the inputs of a run for the entity, pipeline and provenance tests, and `Request(kind)` builds an `ImplementRequest`, or a `FixRequest` or `ReviewRequest` of round 1 with sample input. `Profile()` is the `AgentProfile` that the pipeline tests put on their `RunContext`. `VerifiersJson` is the sample `verifiers.json` that the harness repositories of `RunScenario` and `CommandLineFixture` commit, and `Verification()` is the `VerificationRules` that `Prepared` carries, with no sidecars |
 | `ScriptedSandboxRuntime` | An `ISandboxRuntime` named `scripted` that plays a scenario of `fake-claude.sh` in process, see [Run scenarios](#run-scenarios) |
 | `CommittedWorkspace` | `CreateAsync(services, file, content, ct)` creates a workspace of `test/sample` through the `IWorkspaceStore` of a `RunScenario`, writes the file and commits it through `IWorkspaceGit`. It returns the workspace and the commit, for the tests of `VerifierRunner` |
@@ -217,18 +217,18 @@ token and make no outbound calls. Each container joins the run network of its ru
 `scripts/build-test-images.sh` from `tests/Cade.Tests/FakeClaude/`.
 
 The `Dockerfile` starts `FROM ${SANDBOX_IMAGE}`, and the build script passes `SANDBOX_IMAGE` as a build argument, so
-the fake agent runs in the same environment as the real one. It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the three scenario
-files in `/opt/fake-claude/`. The script that builds the image checks first that `cade/sandbox:2.1.340` exists and
+the fake agent runs in the same environment as the real one. It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the four answer
+files `success.jsonl`, `failure.jsonl`, `review-approve.jsonl` and `plan-split.jsonl` in `/opt/fake-claude/`. The script that builds the image checks first that `cade/sandbox:2.1.340` exists and
 exits with `build-test-images.sh: run scripts/build-sandbox-image.sh first` when it does not. It builds with `--pull=false`, because the
 `cade` namespace on Docker Hub belongs to someone else and a missing local image must never be pulled.
 
-`fake-claude.sh` first looks for `--json-schema` among its arguments. A run that asks for a verdict is a review run, which
-has no workspace, so the script then prints `review-approve.jsonl` and exits 0 before it touches `/workspace`. Every other
-call records what it received and then plays a scenario.
-
-Every agent sandbox carries `CADE_RUN_KIND` with the name of the run kind, `implement`, `fix` or `review`, next to
-`CADE_PROJECT`, see [Agent run](agent-run.md#runner). The script does not read it yet, and its name shows up in the
-`env` file of an implement or fix run.
+`fake-claude.sh` first reads `CADE_RUN_KIND`, which every agent sandbox carries next to `CADE_PROJECT` with the name of
+the run kind, `implement`, `fix`, `review` or `plan`, see [Agent run](agent-run.md#runner). For `plan` it prints
+`plan-split.jsonl` and exits 0 before it touches `/workspace`. Then it looks for `--json-schema` among its arguments, as
+the fallback for a review run without the variable. A run that asks for a verdict is a review run, which has no
+workspace, so the script then prints `review-approve.jsonl` and exits 0 before it touches `/workspace`. Every other call
+records what it received and then plays a scenario. The name `CADE_RUN_KIND` shows up in the `env` file of an implement
+or fix run.
 
 | File in `/workspace/.git/cade-fake/` | Content |
 |---|---|
@@ -248,13 +248,18 @@ base commit, so it never counts as a change.
 |---|---|
 | `success` | Prints `success.jsonl`, writes `/workspace/fake-change.txt` and exits 0 |
 | `nochange` | Prints `success.jsonl` and exits 0 |
+| `many` | Prints `success.jsonl`, writes seven files `/workspace/fake-change-1.txt` to `/workspace/fake-change-7.txt` and exits 0. The seven files break a size limit of six production files, the limit of the sample project and of Claushh |
 | `leak` | Writes the value of `$CLAUDE_CODE_OAUTH_TOKEN` to `/workspace/leak.txt`, prints `success.jsonl` and exits 0. It makes the secret scan find a token in the commit |
 | `fail` | Prints `failure.jsonl` and exits 1 |
 | `hang` | Prints the first line of `success.jsonl` and then sleeps for an hour |
 
 `review-approve.jsonl` is the recording of a real review run, with the verdict `approve`. `review-changes.jsonl` is the same
 recording with the verdict `request_changes` and the reason `Add the missing test for the empty list`, and `review-none.jsonl` is the same recording with no `structured_output`.
-Only the first is copied into the image. The other two are read by `ScriptedSandboxRuntime`.
+Only the first is copied into the image. The other two are read by `ScriptedSandboxRuntime`. `plan-split.jsonl` is the
+same recording with a split as the answer, in the `StructuredOutput` tool call, in `result` and in `structured_output`.
+The split has two `chore` children for the playground, `Add a greeting line to the readme` and
+`Add a farewell line to the readme`, each with a goal and two criteria, and the second depends on the first. It is copied
+into the image.
 
 `success.jsonl` has five lines, which are an init line, an assistant line with one `tool_use`, a line of plain text
 that is not JSON, an assistant line with text and a successful result. `failure.jsonl` has the init line and a

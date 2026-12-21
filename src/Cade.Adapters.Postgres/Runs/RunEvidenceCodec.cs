@@ -5,8 +5,10 @@ using Cade.Application.Verification.Checks;
 using Cade.Application.Verification.Ladder;
 using Cade.Application.Verification.Ladder.Rungs;
 using Cade.Domain.Errors;
+using Cade.Domain.Planning;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
+using Cade.Domain.Tasks;
 
 namespace Cade.Adapters.Postgres.Runs;
 
@@ -36,6 +38,20 @@ internal static class RunEvidenceCodec
             verdict.Approval, [.. verdict.Reasons], verdict.Recommendation,
             [.. verdict.Findings.Select(finding => new FindingDto(Text: finding.Text, Path: finding.Path))]),
         Options);
+
+    public static string Serialize(SplitProposal split) => JsonSerializer.Serialize(
+        new SplitDto(
+            [.. split.Children.Select(child => new SplitChildDto(
+                Title: child.Body.Title.Value,
+                Goal: child.Body.Goal,
+                AcceptanceCriteria: child.Body.AcceptanceCriteria,
+                Kind: child.Body.Kind,
+                Area: child.Body.Area,
+                OutOfScope: child.Body.OutOfScope,
+                DependsOn: [.. child.DependsOn]))]),
+        Options);
+
+    public static string Serialize(IReadOnlyList<string> splitProblems) => JsonSerializer.Serialize(splitProblems, Options);
 
     // PostgreSQL text cannot hold a NUL byte, and a text parameter that is no JSON document does not pass Json.Database.
     internal static string? Clean(string? text) => text?.Replace("\0", Replacement, StringComparison.Ordinal);
@@ -72,6 +88,26 @@ internal static class RunEvidenceCodec
             : throw new StoredDataException(table: Table, key: run, reason: $"its verdict is invalid: {problem.TrimEnd('.')}");
     }
 
+    public static SplitProposal ReadSplit(string run, string json)
+    {
+        var dto = Read<SplitDto>(run: run, json: json, what: "split");
+        var children = (dto.Children ?? []).Select(child => new SplitChild(
+            new IssueBody(
+                Title: Stored(run: run, what: "split", read: () => TaskTitle.Parse(child.Title ?? "")),
+                Goal: child.Goal ?? "",
+                AcceptanceCriteria: child.AcceptanceCriteria ?? "",
+                Kind: child.Kind,
+                Area: child.Area,
+                OutOfScope: child.OutOfScope),
+            [.. child.DependsOn ?? []])).ToList();
+        return SplitProposal.TryCreate(children, out var split, out var problems)
+            ? split
+            : throw new StoredDataException(table: Table, key: run, reason: $"its split is invalid: {problems[0]}");
+    }
+
+    public static IReadOnlyList<string> ReadSplitProblems(string run, string json) =>
+        [.. Read<string?[]>(run: run, json: json, what: "split problems").Select(problem => problem ?? "")];
+
     private static T Stored<T>(string run, string what, Func<T> read)
     {
         try
@@ -101,4 +137,9 @@ internal static class RunEvidenceCodec
         ReviewApproval Decision, string[]? Reasons, MergeRecommendation Recommendation, FindingDto[]? Findings);
 
     private sealed record FindingDto(string Text, string? Path);
+
+    private sealed record SplitDto(SplitChildDto[]? Children);
+
+    private sealed record SplitChildDto(
+        string Title, string Goal, string AcceptanceCriteria, TaskKind Kind, string? Area, string? OutOfScope, int[]? DependsOn);
 }

@@ -1,6 +1,8 @@
 using System.Runtime.Versioning;
+using Cade.Application.Agents;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Kinds;
+using Cade.Application.Runs.Kinds.Plan;
 using Cade.Application.Runs.Steps;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
@@ -125,7 +127,19 @@ public sealed class RunPipelineTests
             ],
             lists[RunKind.Fix].Steps.Select(step => step.GetType()));
         Assert.Equal([typeof(AnswerStep)], lists[RunKind.Review].Steps.Select(step => step.GetType()));
-        Assert.Equal(3, lists.Count);
+        Assert.Equal(4, lists.Count);
+    }
+
+    [Fact]
+    public async Task Plan_list_has_no_commit_scan_or_push_step()
+    {
+        await using var scenario = RunScenario.InProcess();
+
+        var plan = scenario.Services.GetRequiredService<PlanKind>();
+
+        Assert.Equal([typeof(CreateWorkspaceStep), typeof(AnswerStep)], plan.Steps.Select(step => step.GetType()));
+        Assert.False(plan.Shape.Sidecars);
+        Assert.Equal(AnswerKind.Split, plan.Shape.Answer);
     }
 
     private static RunPipeline PipelineOf(RunKind kind, params IRunStep[] steps) =>
