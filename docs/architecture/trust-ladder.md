@@ -214,6 +214,31 @@ poller then sets `accepted` when the issue carries `agent` and `rejected` when i
 `AcceptFindingAsync` and `RejectFindingAsync` of the issue ledger, see
 [Intake](intake.md#filed-issues-and-the-owners-verdict). A finding whose issue was never created keeps an open row.
 
+### Self-start gate
+
+The self-start gate decides whether CADE may sweep a repository and file its findings as issues without being asked. It
+governs nothing else, so it changes no task, no pull request and no autonomy level. `SelfStartCheck.CheckAsync` in
+`src/Cade.Application/Night/SelfStartCheck.cs` checks it for one repository. No code calls it at this commit.
+
+The gate is `selfStart` of the project's `policy.json`, see [Harness](harness.md#project-policy). `ProjectPolicy.SelfStart`
+holds it as one of the two cases of `SelfStartGate`.
+
+| Case | The gate is open when |
+|---|---|
+| `Open` | always. The check reads no decision |
+| `Thresholds` | the repository has at least `MinimumPullRequests` decided merge decisions, and at least `MinimumMergedAsIsPercent` percent of the last `MinimumPullRequests` of them are `merged_as_is` |
+
+`RecentMergeDecisionsAsync` of the delivery ledger counts the decisions. It takes the `decisions` rows with the action
+`merge` and a `decision`, newest first by `decided_at` and then by `id`. The letter case of the repository name does not
+matter. A `closed` and a `merged_after_changes` decision count toward the number of pull requests and against the share. A
+pull request that is still open has no decision and does not count. The share is rounded down to a whole percent, which
+never changes the result, because the threshold is a whole number.
+
+The result is a `SelfStartResult`. It holds whether the gate is open, the number of decisions read, how many of them are
+`merged_as_is`, the share in percent and the rule as text. The rule is `open` or
+`<n> pull requests, <p> percent merged as is`. The case `Open` gives 0 for both numbers, and the share is null when
+no decision was read.
+
 ### Autonomy levels
 
 `AutonomyLevel` has `Ask`, `ActAndReport` and `Act`, and `AutonomyAction` has `Merge`, `ApproveSplit` and `FileFinding`.
@@ -232,10 +257,11 @@ through the action of the merge observer.
 
 ## Configuration
 
-The gate has no setting of its own. The categories, the paths and the routine conditions come from
+The policy gate has no setting of its own. The categories, the paths and the routine conditions come from
 `harness/projects/<project>/policy.json`, and the ignored paths for `maxLines` come from `sizeLimit.ignored` of
 `harness/projects/<project>/verifiers.json`. The names `.github/workflows/`, `PolicyGate.MaxPathsShown`, the category names
-and the labels are constants in code, so no file can turn them off.
+and the labels are constants in code, so no file can turn them off. The self-start gate is `selfStart` of the same
+`policy.json`, and its default is `SelfStartGate.Default` in code.
 
 ## Failure modes
 

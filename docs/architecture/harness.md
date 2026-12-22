@@ -21,7 +21,7 @@ the CADE repository.
 | `harness/projects/<project>/review-skill.md` | The review rules of one target project, see [The review skill](#the-review-skill-and-the-reviewers-view). |
 | `harness/projects/<project>/plan-skill.md` | The rules for splitting an epic of one target project. See [The plan skill](#the-plan-skill). |
 | `harness/projects/<project>/sweep-skill.md` | What a sweep looks at in one target project, optional. See [The sweep skill](#the-sweep-skill). |
-| `harness/projects/<project>/policy.json` | The never-alone paths, the routine categories and the default category of the project. See [Project policy](#project-policy). |
+| `harness/projects/<project>/policy.json` | The never-alone paths, the routine categories, the default category, the external reviewers and the self-start gate of the project. See [Project policy](#project-policy). |
 | `harness/prompts/task.md` | The prompt template of an implement run, shared by all projects. |
 | `harness/prompts/fix.md` | The prompt template of a fix run. |
 | `harness/prompts/continue.md` | The prompt template of a fix run that continues an open pull request. |
@@ -58,7 +58,7 @@ rules allow.
 | `CLAUDE.md` | The repository is a test range, `dotnet build playground.slnx` must stay green and the text files in the repository root are fixtures |
 | `verifiers.json` | One check, `build`, and a size limit of 5 production files and 200 lines and of 5 test files and 200 lines. Seven changed files in the root are over it, which the trial uses |
 | `sidecars.json` | An empty list, because the build needs no service |
-| `policy.json` | `.github/**` is never alone, a change of only `docs/**` and `*.md` is routine, the default category is `code` and no external reviewer is listed |
+| `policy.json` | `.github/**` is never alone, a change of only `docs/**` and `*.md` is routine, the default category is `code`, no external reviewer is listed and the self-start gate is open |
 | `review-skill.md` | Every acceptance criterion against the diff, nothing outside the task's area, English only |
 | `plan-skill.md` | One file for each child, and a child names the children it depends on in `depends_on` |
 | `sweep-skill.md` | One focus area for every night, the readme and the console project in `src/Playground/` |
@@ -100,11 +100,11 @@ folder that `cade-check` reads. A new target project needs a line in this file, 
 
 ### Project policy
 
-`harness/projects/<project>/policy.json` holds the rules that classify a change. At this commit the file is read and
-validated by `IHarness.ReadPolicy`, and `cade enqueue` reads it so that a broken file stops at enqueue. `GatedStage`
+`harness/projects/<project>/policy.json` holds the rules that classify a change and the self-start gate of the project.
+At this commit the file is read and validated by `IHarness.ReadPolicy`, and `cade enqueue` reads it so that a broken file stops at enqueue. `GatedStage`
 reads it again at the gate and `PolicyGate.Evaluate` applies the rules, see [Trust ladder](trust-ladder.md). `ReviewRounds`
 reads it for the external reviewers when a review window ended. A missing file is `Harness file '<path>' does not exist.`
-`neverAlone`, `routine` and `externalReviewers` may be left out, `defaultCategory` is required.
+`neverAlone`, `routine`, `externalReviewers` and `selfStart` may be left out, `defaultCategory` is required.
 
 | Key | Meaning |
 |---|---|
@@ -116,10 +116,21 @@ reads it for the external reviewers when a review window ended. A missing file i
 | `routine[].maxLines` | At most this many lines changed, at least 1 |
 | `defaultCategory` | The category of a change that is neither never-alone nor routine |
 | `externalReviewers` | The numeric GitHub ids of the accounts whose review of a pull request CADE answers once, such as a review bot. A comment or review of any other account starts no run. The owner's account does not belong here, because his way is `/fix`. See [Task pipeline](task-pipeline.md#the-external-review-round) |
+| `selfStart` | When CADE may sweep the repository and file findings on its own, in one of the two forms below. See [Trust ladder](trust-ladder.md#self-start-gate) |
 
 `maxLines` counts the added and the removed lines of every non-binary file that `sizeLimit.ignored` of `verifiers.json`
 does not cover. Production lines and test lines are not counted apart, unlike the size rung of the
 [Verification ladder](verification-ladder.md).
+
+`selfStart` has two forms, which `SelfStartConverter` reads.
+
+| Form | Meaning |
+|---|---|
+| `"open"` | The gate is always open |
+| `{ "minimumPullRequests": 20, "minimumMergedAsIsPercent": 60 }` | The gate opens by the owner's merge decisions. Both members are required. The first is at least 1 and the second is from 1 to 100 |
+
+A file without the key gets `SelfStartGate.Default`, which is 20 pull requests and 60 percent, the numbers of the example.
+An explicit `null` means the same as a missing key, so it gives the default and not an open gate.
 
 `NeverAloneCategory` in `src/Cade.Application/Policy/` holds the eight names, in the order that decides which one wins
 when several apply.
@@ -135,8 +146,9 @@ when several apply.
 | `specification` | no, only code can fire it |
 | `harness` | yes |
 
-`ProjectFiles.ParsePolicy` checks the text and maps it to `ProjectPolicy`, `NeverAloneRule` and `RoutineCategory`. The
-patterns are `PathGlob` patterns. These are the rules, each reported as `Harness file '<path>' is invalid, <rule>.`
+`ProjectFiles.ParsePolicy` checks the text and maps it to `ProjectPolicy`, `NeverAloneRule`, `RoutineCategory` and
+`SelfStartGate`. The patterns are `PathGlob` patterns. These are the rules, each reported as
+`Harness file '<path>' is invalid, <rule>.`
 
 | Problem | Rule |
 |---|---|
@@ -154,10 +166,14 @@ patterns are `PathGlob` patterns. These are the rules, each reported as `Harness
 | `defaultCategory` is not lowercase words joined by `-`, or is one of the eight names | `defaultCategory '<d>' must be lowercase words joined by '-' and not a never-alone name` |
 | An `externalReviewers` id is below 1 | `externalReviewers id <id> must be at least 1` |
 | An `externalReviewers` id appears twice | `externalReviewers id <id> is listed twice` |
+| `selfStart` is another text or type, or its object has an unknown, a missing or a repeated member or a value that is no integer | `it is not valid JSON: selfStart must be 'open' or an object that holds the integers minimumPullRequests and minimumMergedAsIsPercent, each once, and nothing else` |
+| `minimumPullRequests` is below 1 | `selfStart minimumPullRequests must be at least 1` |
+| `minimumMergedAsIsPercent` is below 1 or above 100 | `selfStart minimumMergedAsIsPercent must be between 1 and 100` |
 | A pattern is not a valid `PathGlob` | The message of `PathGlob.Parse`, without its final period |
 | A list holds `null` | `it is not valid JSON: The JSON value could not be converted to <list type>. Path: <path> \| LineNumber: <line> \| BytePositionInLine: <byte>`, where `<list type>` is the .NET type of the list and `<path>` its JSON path, such as `$.neverAlone` or `$.routine[0].kinds` |
 
-The Claushh file has six never-alone rules, two routine categories, the default category `code` and no external reviewer.
+The Claushh file has six never-alone rules, two routine categories, the default category `code`, no external reviewer
+and an open self-start gate.
 
 | Entry | Paths | Reason |
 |---|---|---|
@@ -555,7 +571,7 @@ All three are `InvalidInputException`, because each one describes a harness that
 | Class | Covers |
 |---|---|
 | `ProjectRouterTests` | The lookup, its case rule, an unlisted repository, every rule of `projects.json` and a missing file |
-| `PolicyFilesTests` | A full policy, a policy with empty lists left out, every rule of `policy.json`, including the routine category without a condition, and a missing file |
+| `PolicyFilesTests` | A full policy, a policy with empty lists left out, the rules of the never-alone and routine categories and of `defaultCategory`, including the routine category without a condition, and a missing file. No test covers the rules of `selfStart` |
 | `HarnessAutonomyPolicyTests` | One row for each never-alone category and for `docs` and `code`, each answered with `Ask` |
 | `NeverAloneCategoryTests` | The order of the eight names and the six that take paths |
 | `GitHarnessTests` | The version stamp, the files of a project found through the router, the case rule of the project folder and the message of an unrouted repository |

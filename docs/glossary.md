@@ -97,6 +97,7 @@
 | Save result | Whether the record of a run was saved, `SaveResult` in `src/Cade.Application/Runs/SaveResult.cs`, `Saved` with the location of the record or `NotSaved` with the reason. `RunFinalizer` puts it in the `RunReport`, and the reason of `NotSaved` is also the last error of the record. `ImplementTransitions` and `FollowUpTransitions` move the task to `needs_human` with that reason when the record was not saved |
 | Secret key | The name under which a secret is stored and reported. Never the secret's value |
 | Secret needle | A text the secret scan and the comment checks search for, a secret's value or the Anthropic key prefix, reported by its label |
+| Self-start gate | The rule of a project that says when CADE may sweep its repository and file findings on its own, `SelfStartGate` in `src/Cade.Application/Policy/SelfStartGate.cs`. It is `selfStart` of `policy.json`, either open or a least number of decided pull requests and a least share of them merged as is. `SelfStartCheck` checks it, and no code calls that at this commit. It is not the policy gate, which classifies one change |
 | Session | One agent CLI session inside a run, as the agent reports it. A run has at most one session |
 | Shadow mode | The state of the trust ladder at the level `Ask`. CADE records its proposal and acts on none of it, so the owner still merges every pull request himself |
 | Sidecar definition | A helper container as `sidecars.json` declares it, before `RunEnvironment` turns it into a sidecar spec |

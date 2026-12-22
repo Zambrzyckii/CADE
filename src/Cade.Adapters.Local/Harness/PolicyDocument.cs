@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Cade.Adapters.Local.Harness;
 
 internal sealed class PolicyDocument
@@ -9,6 +11,9 @@ internal sealed class PolicyDocument
     public required string DefaultCategory { get; init; }
 
     public List<long> ExternalReviewers { get; init; } = [];
+
+    [JsonConverter(typeof(SelfStartConverter))]
+    public SelfStartDocument? SelfStart { get; init; }
 }
 
 internal sealed class NeverAloneDocument

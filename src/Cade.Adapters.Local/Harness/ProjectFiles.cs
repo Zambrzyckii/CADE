@@ -89,7 +89,9 @@ internal static class ProjectFiles
             throw Invalid(path, $"defaultCategory '{fallback}' must be lowercase words joined by '-' and not a never-alone name");
         }
 
-        return new ProjectPolicy(neverAlone, routine, fallback, ExternalReviewers(path, document.ExternalReviewers));
+        return new ProjectPolicy(
+            neverAlone, routine, fallback, ExternalReviewers(path, document.ExternalReviewers),
+            SelfStart(path, document.SelfStart));
     }
 
     public static IReadOnlyList<SidecarDefinition> ParseSidecars(string path, string json)
@@ -303,6 +305,20 @@ internal static class ProjectFiles
 
         return ids;
     }
+
+    private static SelfStartGate SelfStart(string path, SelfStartDocument? document) => document switch
+    {
+        null => SelfStartGate.Default,
+        SelfStartDocument.Open => new SelfStartGate.Open(),
+        SelfStartDocument.Thresholds { MinimumPullRequests: < 1 } =>
+            throw Invalid(path, "selfStart minimumPullRequests must be at least 1"),
+        SelfStartDocument.Thresholds { MinimumMergedAsIsPercent: < 1 or > 100 } =>
+            throw Invalid(path, "selfStart minimumMergedAsIsPercent must be between 1 and 100"),
+        SelfStartDocument.Thresholds thresholds => new SelfStartGate.Thresholds(
+            MinimumPullRequests: thresholds.MinimumPullRequests,
+            MinimumMergedAsIsPercent: thresholds.MinimumMergedAsIsPercent),
+        _ => throw new ArgumentOutOfRangeException(nameof(document), document, "Unknown self-start document."),
+    };
 
     private static TaskKind RoutineKind(string path, string name, string kind) =>
         TaskKindNames.TryParse(kind, out var parsed) && parsed != TaskKind.Epic

@@ -42,6 +42,7 @@ A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval
 | `IDeliveryLedger` | `EpicsAsync` | lists the closed epics with an approved split and no `close_issue` action, with their children that are not epics and the titles of the children that are not confirmed as opened |
 | `IDeliveryLedger` | `ParkBlockedTasksAsync` | moves every queued task with a dependency closed without a merge to `needs_human` |
 | `IDeliveryLedger` | `MergeStateOfAsync` | reads `merge_state` of a task |
+| `IDeliveryLedger` | `RecentMergeDecisionsAsync` | counts the last decided merge decisions of a repository and those that are `merged_as_is`, see [Trust ladder](trust-ladder.md#self-start-gate) |
 | `IIssueLedger` | `IssueTasksAsync` | lists the issue tasks of a repository, closed ones included |
 | `IIssueLedger` | `RecordIssueAsync` | returns the `issues` row of a repository and an issue number, and inserts it when missing |
 | `IIssueLedger` | `CloseAsync` | closes the task of a closed issue when its state allows it |
