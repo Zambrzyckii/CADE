@@ -45,7 +45,7 @@ type exists today.
 | `Names` | The one wire-name table of an enum, beside the enum (`TaskStateNames`) |
 | `Policy` | A decision rule, configured (`ProjectPolicy`) or fixed in code (`FixPolicy`, `OutboxRetryPolicy`) |
 | `Request` | The input record of one operation (`RunRequest` and its cases such as `FixRequest`, `AgentRunRequest`, `WorkspaceRequest`) |
-| `Brief` | The text handed to a fix or continuation run. The owner's `/fix` text is `Request` until it is rendered |
+| `Brief` | The text handed to a fix or continuation run. The owner's `/fix` text is `Request` until it is rendered. The `Request` of an external review round is recorded already rendered |
 | `Input` | The kind-specific part of a run request (`FixInput`, `ReviewInput`, `ContinueInput`) |
 | `Payload` | The stored body of one outbox action. One record per kind, never a defaulted flag |
 | `Handler` | Executes one outbox action type |

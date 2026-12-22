@@ -357,7 +357,7 @@ public sealed class IntakeJobsTests
 
         public IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository) => [];
 
-        public ProjectPolicy ReadPolicy(RepositoryId repository) => new([], [], "change");
+        public ProjectPolicy ReadPolicy(RepositoryId repository) => new([], [], "change", []);
     }
 
     private sealed class UnreadableHarness(ProjectName? project, string problem) : IHarness

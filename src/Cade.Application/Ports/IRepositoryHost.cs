@@ -50,6 +50,18 @@ public interface IRepositoryHost
     Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(
         RepositoryId repository, IssueNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct);
 
+    // Every review of the pull request, every page, ordered by submit time.
+    // Body is "" when the host has none.
+    // A review whose account no longer exists is left out.
+    Task<IReadOnlyList<ReviewSnapshot>> ListReviewsAsync(
+        RepositoryId repository, PullRequestNumber number, SecretSet secrets, CancellationToken ct);
+
+    // The inline review comments of the pull request created at or after the time, every page, ordered by creation time.
+    // Body is "" when the host has none.
+    // A comment whose account no longer exists is left out.
+    Task<IReadOnlyList<ReviewCommentSnapshot>> ListReviewCommentsAsync(
+        RepositoryId repository, PullRequestNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct);
+
     // The id of the first comment whose body contains the marker, or null.
     Task<long?> FindCommentAsync(
         RepositoryId repository, IssueNumber number, string marker, SecretSet secrets, CancellationToken ct);

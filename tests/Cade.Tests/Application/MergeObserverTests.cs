@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Outbox;
@@ -6,9 +7,16 @@ using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Delivery;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
+using Cade.Application.Policy;
 using Cade.Application.Ports;
+using Cade.Application.Prompts;
 using Cade.Application.Queue;
+using Cade.Application.Sandbox;
+using Cade.Application.Verification;
+using Cade.Domain.Harness;
+using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Dapper;
@@ -23,6 +31,8 @@ public sealed class MergeObserverTests : IAsyncLifetime
         "# Add a sample thing\n\n## Goal\nDo the thing.\n\n## Acceptance criteria\n- It is done.\n\n## Kind\nchore\n";
     private const string PushedSha = "0123456789abcdef0123456789abcdef01234567";
     private const string Token = "test-github-token";
+    private const long ListedReviewer = 42;
+    private const long Stranger = 7;
 
     private static readonly RepositoryId Repository = RepositoryId.Parse("test/sample");
     private static readonly DateTimeOffset Changed = new(2026, 12, 12, 10, 30, 0, TimeSpan.Zero);
@@ -45,6 +55,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
             _host,
             new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
             new EpicLifecycle(_deliveries, new PostgresOutboxStore(_database.DataSource), _logger),
+            ReviewRoundsOn(_host),
             _logger);
     }
 
@@ -57,6 +68,15 @@ public sealed class MergeObserverTests : IAsyncLifetime
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private ReviewRounds ReviewRoundsOn(IRepositoryHost host) => new(
+        _deliveries,
+        host,
+        new PolicyHarness(ListedReviewer),
+        new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
+        Options.Create(new DeliveryOptions()),
+        TimeProvider.System,
+        _logger);
 
     private static PullRequestSnapshot Merged() => new(PullRequestState.Merged, CommitId.Parse(PushedSha), Changed);
 
@@ -158,6 +178,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
             host,
             new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
             new EpicLifecycle(_deliveries, new PostgresOutboxStore(_database.DataSource), _logger),
+            ReviewRoundsOn(host),
             _logger);
 
         var unreachable = await observer.ObserveOnceAsync(Ct);
@@ -337,6 +358,57 @@ public sealed class MergeObserverTests : IAsyncLifetime
         await _observer.ObserveOnceAsync(Ct);
 
         Assert.Equal(2, (await ActionsAsync()).Count);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Unlisted_or_late_review_text_starts_no_round(bool listed, bool inside)
+    {
+        await DeliveredAsync("task-a", 1);
+        var now = DateTimeOffset.UtcNow;
+        await SetStateAsync("task-a", "delivered", 1, now.AddMinutes(-20).ToString("O", CultureInfo.InvariantCulture));
+        _host.SetState(1, OpenWith(AgentLabels.AwaitingOwner));
+        var author = new HostUser(listed ? ListedReviewer : Stranger, "reviewer");
+        var writtenAt = now.AddMinutes(inside ? -10 : -2);
+        _host.AddComment(1, new IssueCommentSnapshot(1, author, "Rename it.", writtenAt));
+        _host.AddReview(1, new ReviewSnapshot(2, author, "Rename it.", ReviewState.ChangesRequested, writtenAt));
+        _host.AddReviewComment(1, new ReviewCommentSnapshot(3, author, "Rename it.", "src/Sample.cs", writtenAt));
+
+        await _observer.ObserveOnceAsync(Ct);
+
+        Assert.Equal(
+            "false,0,0",
+            await Scalar(
+                """
+                select started::text || ',' || jsonb_array_length(texts) || ',' || cardinality(reviewer_ids)
+                from review_rounds
+                """));
+        Assert.Equal("delivered", await Scalar("select status from tasks where slug = 'task-a'"));
+        Assert.Empty(await ActionsAsync());
+    }
+
+    private sealed class PolicyHarness(params long[] reviewers) : IHarness
+    {
+        public HarnessLocation Location => throw new NotSupportedException();
+
+        public ProjectName? ProjectOf(RepositoryId repository) => throw new NotSupportedException();
+
+        public HarnessVersion ReadVersion() => throw new NotSupportedException();
+
+        public PromptTemplate ReadPromptTemplate(PromptKind kind) => throw new NotSupportedException();
+
+        public ProjectInstructions ReadProjectInstructions(RepositoryId repository) => throw new NotSupportedException();
+
+        public string ReadSkill(RepositoryId repository, RunKind kind) => throw new NotSupportedException();
+
+        public string? FindSkill(RepositoryId repository, RunKind kind) => throw new NotSupportedException();
+
+        public VerificationRules ReadVerification(RepositoryId repository) => throw new NotSupportedException();
+
+        public IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository) => throw new NotSupportedException();
+
+        public ProjectPolicy ReadPolicy(RepositoryId repository) => new([], [], "code", reviewers);
     }
 
     private sealed class SecretStore(SecretSet secrets) : ISecretStore

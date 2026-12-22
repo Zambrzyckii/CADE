@@ -109,6 +109,68 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
             Children: [.. children[row.Id].Select(ToChild)]))];
     }
 
+    public async Task<IReadOnlyList<ReviewWindow>> ClosedReviewWindowsAsync(DateTimeOffset closedBefore, CancellationToken ct)
+    {
+        await using var connection = await db.OpenAsync(ct);
+        var rows = await connection.QueryAsync<ReviewWindowRow>(
+            """
+            select t.id, t.slug, t.repo, t.pull_request_number, t.state_since,
+                exists (select 1 from issues i where i.task_id = t.id) as listens_to_owner
+            from tasks t
+            where t.status = @delivered and t.merge_state = @open and t.state_since < @closedBefore
+              and not exists (
+                  select 1 from review_rounds r
+                  where r.task_id = t.id and r.pull_request_number = t.pull_request_number)
+            order by t.id
+            """,
+            new
+            {
+                delivered = TaskStateNames.Name(TaskState.Delivered),
+                open = PullRequestStateNames.Name(PullRequestState.Open),
+                closedBefore = closedBefore.ToUniversalTime(),
+            },
+            transaction: null,
+            ct);
+        return [.. rows.Select(row => new ReviewWindow(
+            TaskKey: new TaskKey(row.Id),
+            Task: TaskSql.StoredSlug(row.Slug),
+            Repository: TaskSql.Stored(key: row.Slug, column: "repo", parse: () => RepositoryId.Parse(row.Repo)),
+            PullRequestNumber: new PullRequestNumber(row.PullRequestNumber),
+            StateSince: TaskSql.ToUtc(row.StateSince),
+            ListensToOwner: row.ListensToOwner))];
+    }
+
+    public async Task<ReviewRoundResult> RecordReviewRoundAsync(
+        ReviewRound round, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct)
+    {
+        TaskTransitions.Ensure(TaskState.Delivered, TaskState.Queued);
+        await using var connection = await db.OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+
+        if (!await InsertRoundAsync(connection, transaction, round, ct))
+        {
+            return ReviewRoundResult.Recorded;
+        }
+
+        var result = ReviewRoundResult.Recorded;
+        if (round.Started)
+        {
+            if (await QueueRoundAsync(connection, transaction, round, appendix, ct) is { } attempt)
+            {
+                await TaskSql.InsertActionsAsync(connection, transaction, round.TaskKey, attempt, actions, ct);
+                result = ReviewRoundResult.Started;
+            }
+            else
+            {
+                await MarkNotStartedAsync(connection, transaction, round, ct);
+                result = ReviewRoundResult.TaskMovedOn;
+            }
+        }
+
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
     public async Task<IReadOnlyList<BlockedTask>> ParkBlockedTasksAsync(CancellationToken ct)
     {
         TaskTransitions.Ensure(TaskState.Queued, TaskState.NeedsHuman);
@@ -166,6 +228,72 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
         MergeState: row.MergeState is { } mergeState
             ? TaskSql.StoredMergeState(key: row.Slug, mergeState: mergeState)
             : null);
+
+    // The unique pair of task and pull request number keeps one round per pull request, whoever writes it first.
+    private static async Task<bool> InsertRoundAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, ReviewRound round, CancellationToken ct)
+    {
+        var inserted = await connection.ExecuteAsync(
+            """
+            insert into review_rounds
+                (task_id, pull_request_number, window_closed_at, started, reviewer_ids, texts, request)
+            values (@taskId, @number, @windowClosedAt, @started, @reviewerIds, @texts::jsonb, @request)
+            on conflict (task_id, pull_request_number) do nothing
+            """,
+            new
+            {
+                taskId = round.TaskKey,
+                number = round.PullRequestNumber,
+                windowClosedAt = round.WindowClosedAt.ToUniversalTime(),
+                started = round.Started,
+                reviewerIds = round.ReviewerIds.ToArray(),
+                texts = ReviewTextCodec.Serialize(round.Texts),
+                request = round.Request,
+            },
+            transaction,
+            ct);
+        return inserted > 0;
+    }
+
+    // One statement checks the state and moves the task, so an owner command that holds the row first wins.
+    private static async Task<int?> QueueRoundAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, ReviewRound round, string appendix, CancellationToken ct)
+    {
+        return await connection.QuerySingleOrDefaultAsync<int?>(
+            """
+            update tasks
+            set spec = spec || @appendix, status = @queued, state_since = now(), status_reason = null,
+                available_at = now(), max_attempt = attempt + @grant, continuation_source = @externalReview,
+                updated_at = now()
+            where id = @taskId and status = @delivered and merge_state = @open and pull_request_number = @number
+            returning attempt
+            """,
+            new
+            {
+                taskId = round.TaskKey,
+                number = round.PullRequestNumber,
+                appendix,
+                grant = TaskSql.RetryGrant,
+                externalReview = ContinuationSourceNames.Name(ContinuationSource.ExternalReview),
+                queued = TaskStateNames.Name(TaskState.Queued),
+                delivered = TaskStateNames.Name(TaskState.Delivered),
+                open = PullRequestStateNames.Name(PullRequestState.Open),
+            },
+            transaction,
+            ct);
+    }
+
+    private static async Task MarkNotStartedAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, ReviewRound round, CancellationToken ct)
+    {
+        await connection.ExecuteAsync(
+            """
+            update review_rounds set started = false where task_id = @taskId and pull_request_number = @number
+            """,
+            new { taskId = round.TaskKey, number = round.PullRequestNumber },
+            transaction,
+            ct);
+    }
 
     private static async Task<int?> SetMergeStateAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, PullRequestSnapshot state, CancellationToken ct)
@@ -236,6 +364,21 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
         public int Attempt { get; set; }
 
         public DateTime StateSince { get; set; }
+    }
+
+    private sealed class ReviewWindowRow
+    {
+        public long Id { get; set; }
+
+        public string Slug { get; set; } = "";
+
+        public string Repo { get; set; } = "";
+
+        public int PullRequestNumber { get; set; }
+
+        public DateTime StateSince { get; set; }
+
+        public bool ListensToOwner { get; set; }
     }
 
     private sealed class EpicRow

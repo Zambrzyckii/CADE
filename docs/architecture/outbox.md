@@ -12,7 +12,8 @@ seven action types exist. `TaskPipeline` writes the push, the pull request and t
 see [Task pipeline](task-pipeline.md#delivery-actions). The issue ledger writes the `create_issue` actions of a split
 that the owner approved, see [Intake](intake.md#issues-cade-creates), and `TaskPipeline` writes the one of a proposed epic in
 the transition of an oversized issue task to `needs_human`, see [Intake](intake.md#the-proposed-epic). `EpicLifecycle` writes the `close_issue` action of a finished epic, see
-[Task pipeline](task-pipeline.md#the-end-of-an-epic). `OutboxDispatcherService` calls the dispatcher in a loop, see
+[Task pipeline](task-pipeline.md#the-end-of-an-epic). The delivery ledger writes the label and the comment of an external
+review round with the move of the task, see [Task queue](task-queue.md#review-rounds). `OutboxDispatcherService` calls the dispatcher in a loop, see
 [Worker](worker.md#outbox-dispatcher).
 
 ## How it works

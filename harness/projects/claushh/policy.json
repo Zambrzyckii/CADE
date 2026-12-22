@@ -11,5 +11,6 @@
     { "name": "docs", "onlyPaths": ["docs/**", "*.md"] },
     { "name": "tests", "onlyPaths": ["tests/**"] }
   ],
-  "defaultCategory": "code"
+  "defaultCategory": "code",
+  "externalReviewers": []
 }

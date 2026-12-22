@@ -26,6 +26,21 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not record pull request {Number} of task {Task}: {Error}")]
     public static partial void PullRequestObservationFailed(ILogger logger, int number, string task, string error);
 
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Read {Texts} external review texts on pull request {Number} of task {Task}, result {Result}")]
+    public static partial void ReviewWindowRead(ILogger logger, int number, string task, int texts, ReviewRoundResult result);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Left the external review of pull request {Number} of task {Task} unread, because a /fix of the owner waits")]
+    public static partial void ReviewWindowLeft(ILogger logger, int number, string task);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Could not read the external review of pull request {Number} of task {Task}: {Error}")]
+    public static partial void ReviewRoundFailed(ILogger logger, int number, string task, string error);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "Task {Task} is now {State}, so its outbox actions were not written")]
     public static partial void OutboxWriteSkipped(ILogger logger, string task, TaskState state);
 }

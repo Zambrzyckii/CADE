@@ -65,10 +65,14 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 for update of t skip locked
                 limit 1)
             returning id, slug, repo, base_branch, spec, attempt, labels, pull_request_number, pushed_sha, merge_state,
+                continuation_source,
                 (select i.number from issues i where i.task_id = tasks.id) as issue,
+                (select r.request from review_rounds r
+                 where r.task_id = tasks.id and r.pull_request_number = tasks.pull_request_number and r.started)
+                as review_request,
                 (select c.argument from owner_commands c
                  where c.task_id = tasks.id and (c.command = @fix or (c.command = @retry and c.argument <> ''))
-                 order by c.applied_at desc, c.comment_id desc limit 1) as request,
+                 order by c.applied_at desc, c.comment_id desc limit 1) as owner_request,
                 (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at)
                 as retried_after_finish,
                 (select count(*)::int from decisions d
@@ -97,6 +101,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         var id = TaskSql.StoredSlug(row.Slug);
         var spec = TaskSql.Stored(
             key: row.Slug, column: "spec", parse: () => TaskSpec.Parse(id, row.Spec, "the spec"));
+        var (source, request) = RequestOf(row);
         // A row without a pull request starts fresh, also with the pushed commit of a push whose pull request never opened.
         var link = TaskSql.StoredLink(key: row.Slug, number: row.PullRequestNumber, mergeState: row.MergeState);
         var start = link is null
@@ -108,7 +113,8 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                     : throw new StoredDataException(
                         table: TaskSql.TasksTable, key: row.Slug,
                         reason: $"its pull_request_number {link.Number} has no pushed_sha"),
-                row.Request,
+                request,
+                source,
                 row.RetriedAfterFinish);
         var task = new QueuedTask(
             new TaskKey(row.Id), spec, TaskSql.Stored(key: row.Slug, column: "repo", parse: () => RepositoryId.Parse(row.Repo)),
@@ -117,6 +123,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             Issue = row.Issue is { } issue ? new IssueNumber(issue) : null,
             Labels = row.Labels,
             Start = start,
+            Source = source,
             SplitRejections = row.SplitRejections,
         };
         return new Claim(task, new Lease(task.Key, row.Attempt, holder));
@@ -263,6 +270,21 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         return await StateOfAsync(task, ct) is { } current
             ? new TransitionResult.NotApplicable(current)
             : new TransitionResult.Missing();
+    }
+
+    // The stored source outlives the pull request it was written for. Without a started round of the current one the
+    // continuation is the owner's.
+    private static (ContinuationSource Source, string? Request) RequestOf(ClaimRow row)
+    {
+        if (!ContinuationSourceNames.TryParse(row.ContinuationSource, out var stored))
+        {
+            throw TaskSql.Unknown(
+                table: TaskSql.TasksTable, key: row.Slug, column: "continuation_source", value: row.ContinuationSource);
+        }
+
+        return stored == ContinuationSource.ExternalReview && row.ReviewRequest is { } review
+            ? (ContinuationSource.ExternalReview, review)
+            : (ContinuationSource.Owner, row.OwnerRequest);
     }
 
     private static async Task<long?> InsertTaskAsync(
@@ -413,10 +435,9 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     // The unique index decisions_open keeps one open merge decision per task.
     // The insert uses it as its conflict target.
-    // While the pull request is open the first proposal stands, because the owner's decision will compare it with that pull
-    // request.
-    // When the task has an open decision and no open pull request, an earlier delivery failed before the pull request existed,
-    // so the row is rewritten with this attempt's proposal.
+    // An attempt that proposes nothing passes no proposal, so the first proposal stands through a continuation the owner
+    // asked for.
+    // Any other attempt rewrites the open row, because the owner decides on the commit that this attempt delivers.
     // The proposal time is the time the review run recorded its verdict, read here and not taken from the delivery.
     private static async Task InsertProposalAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, MergeProposal proposal, CancellationToken ct)
@@ -434,7 +455,6 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 on conflict (task_id, action) where decision is null do update
                 set category = excluded.category, proposal = excluded.proposal, proposal_run_id = excluded.proposal_run_id,
                     proposed_at = excluded.proposed_at, reviewed_sha = excluded.reviewed_sha
-                where (select merge_state from tasks where id = @taskId) is distinct from @open
             )
             select exists (select 1 from run)
             """,
@@ -444,7 +464,6 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
                 category = proposal.Category,
                 recommendation = MergeRecommendationNames.Name(proposal.Recommendation),
                 run = proposal.ReviewRun.Value,
-                open = PullRequestStateNames.Name(PullRequestState.Open),
                 mergeAction = DecisionNames.MergeAction,
             },
             transaction,
@@ -540,9 +559,13 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
         public string? MergeState { get; set; }
 
+        public string ContinuationSource { get; set; } = "";
+
         public int? Issue { get; set; }
 
-        public string? Request { get; set; }
+        public string? ReviewRequest { get; set; }
+
+        public string? OwnerRequest { get; set; }
 
         public bool RetriedAfterFinish { get; set; }
 

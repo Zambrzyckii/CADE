@@ -9,7 +9,7 @@ namespace Cade.Application.Delivery;
 
 public sealed class MergeObserver(
     IDeliveryLedger deliveryLedger, IOutboxStore outbox, IRepositoryHost host, ISecretStore secrets,
-    EpicLifecycle epics, ILogger<MergeObserver> logger)
+    EpicLifecycle epics, ReviewRounds reviewRounds, ILogger<MergeObserver> logger)
 {
     internal static readonly OutboxPurpose FinishedPurpose = OutboxPurpose.For("finished");
 
@@ -17,6 +17,7 @@ public sealed class MergeObserver(
     {
         var recorded = await ObserveDeliveriesAsync(ct);
         await epics.ObserveAsync(ct);
+        await reviewRounds.ObserveAsync(ct);
         foreach (var blocked in await deliveryLedger.ParkBlockedTasksAsync(ct))
         {
             Log.DependentNeedsHuman(logger, blocked.Id.Value, blocked.Dependency.Value);

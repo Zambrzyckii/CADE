@@ -48,11 +48,13 @@ public static class ApplicationServiceCollectionExtensions
     public static IServiceCollection AddCadeQueue(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddValidatedOptions<QueueOptions, QueueOptionsValidator>(configuration, QueueOptions.SectionName);
+        services.AddValidatedOptions<DeliveryOptions, DeliveryOptionsValidator>(configuration, DeliveryOptions.SectionName);
 
         services.AddSingleton<QueueWorker>();
         services.AddSingleton<Reaper>();
         services.AddSingleton<StartupSweep>();
         services.AddSingleton<EpicLifecycle>();
+        services.AddSingleton<ReviewRounds>();
         services.AddSingleton<MergeObserver>();
         return services;
     }

@@ -40,8 +40,10 @@ public interface IIssueLedger
     // An approve sets the decision to approved, closes the task with the reason "split approved", appends nothing and
     // writes the actions, all together. Its result is Applied from awaiting_decision to closed.
     // A reject sets the decision to rejected and then applies like every other command.
-    // Every other command appends the appendix to the spec, queues the task with three more attempts, sets its
-    // continuation source to owner and writes the actions, all together.
+    // Every other command appends the appendix to the spec, queues the task with three more attempts and writes the actions,
+    // all together.
+    // A fix, a retry with text and a reject also set the continuation source to owner.
+    // An answer and a retry without text keep it, so an external review round goes on as one.
     // The result of queueing is Applied from the state it read to queued.
     // AlreadyThere and NotApplicable carry the current state.
     Task<TransitionResult> ApplyCommandAsync(

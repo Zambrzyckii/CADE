@@ -144,6 +144,49 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
             .ToList();
     }
 
+    public async Task<IReadOnlyList<ReviewSnapshot>> ListReviewsAsync(
+        RepositoryId repository, PullRequestNumber number, SecretSet secrets, CancellationToken ct)
+    {
+        var reviews = await GitHubCalls.Guard(
+            () => ClientFor(secrets).PullRequest.Review
+                .GetAll(repository.Owner, repository.Name, number.Value, Paging)
+                .WaitAsync(ct),
+            Subject(repository, number.Value),
+            ct);
+        return reviews
+            .Where(review => review.User is not null)
+            .Select(review => new ReviewSnapshot(
+                Id: review.Id,
+                Author: new HostUser(review.User.Id, review.User.Login),
+                Body: review.Body ?? "",
+                State: ToReviewState(review.State.Value),
+                SubmittedAt: review.SubmittedAt))
+            .OrderBy(review => review.SubmittedAt)
+            .ToList();
+    }
+
+    // Octokit takes no time on this call, so every page is read and filtered here.
+    public async Task<IReadOnlyList<ReviewCommentSnapshot>> ListReviewCommentsAsync(
+        RepositoryId repository, PullRequestNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct)
+    {
+        var comments = await GitHubCalls.Guard(
+            () => ClientFor(secrets).PullRequest.ReviewComment
+                .GetAll(repository.Owner, repository.Name, number.Value, Paging)
+                .WaitAsync(ct),
+            Subject(repository, number.Value),
+            ct);
+        return comments
+            .Where(comment => comment.User is not null && comment.CreatedAt >= since)
+            .Select(comment => new ReviewCommentSnapshot(
+                Id: comment.Id,
+                Author: new HostUser(comment.User.Id, comment.User.Login),
+                Body: comment.Body ?? "",
+                Path: comment.Path,
+                CreatedAt: comment.CreatedAt))
+            .OrderBy(comment => comment.CreatedAt)
+            .ToList();
+    }
+
     public async Task<long?> FindCommentAsync(
         RepositoryId repository, IssueNumber number, string marker, SecretSet secrets, CancellationToken ct)
     {
@@ -249,6 +292,16 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
             Author: new HostUser(issue.User.Id, issue.User.Login),
             Labels: issue.Labels.Select(label => label.Name).ToList(),
             IsPullRequest: issue.PullRequest is not null);
+
+    private static ReviewState ToReviewState(PullRequestReviewState state) => state switch
+    {
+        PullRequestReviewState.Approved => ReviewState.Approved,
+        PullRequestReviewState.ChangesRequested => ReviewState.ChangesRequested,
+        PullRequestReviewState.Commented => ReviewState.Commented,
+        PullRequestReviewState.Dismissed => ReviewState.Dismissed,
+        PullRequestReviewState.Pending => ReviewState.Pending,
+        _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
+    };
 
     private async Task<IReadOnlyList<PullRequest>> OpenPullRequestsAsync(
         RepositoryId repository, AgentBranch head, BranchName? baseBranch, SecretSet secrets, CancellationToken ct)

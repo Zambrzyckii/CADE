@@ -320,9 +320,9 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   task is `delivered`, because the dispatcher releases it only then, and `IOutboxStore.WorkspacesInUseAsync` lists it for
   the startup sweep of the worker, which must keep it. See [Outbox](../architecture/outbox.md#retries-and-failure).
 
-### A task is in `needs_human` after `/fix`
+### A task is in `needs_human` after `/fix` or an external review
 
-- Symptom: the owner wrote `/fix` on a pull request and the task is in `needs_human`. `tasks.status_reason` reads one of these.
+- Symptom: the owner wrote `/fix` on a pull request, or CADE started a fix round for an external review, and the task is in `needs_human`. `tasks.status_reason` reads one of these.
   - `The branch agent/<task> does not exist on the remote.`
   - `The branch agent/<task> no longer holds the last pushed commit <sha>.`
   - `pull request #<n> was merged before CADE continued it` or `pull request #<n> was closed before CADE continued it`
@@ -335,7 +335,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   run was going, so the push was not a fast-forward of the remote tip `<sha>`, and CADE refused it before it pushed.
 - Fix: look at the pull request and the branch on GitHub. For a pull request that is open, restore or fix the branch and
   write `/retry` on the issue, or run `cade retry`, which continues from the branch as it is then, with the request of the
-  `/retry` when it has text and otherwise the request of the last `/fix`. A pull request that was closed without a merge
+  `/retry` when it has text and otherwise the request of the last `/fix`. After an external review round `cade retry` and a
+  `/retry` without text repeat that round with the texts of the reviewers, and a `/retry` with text replaces them. A pull request that was closed without a merge
   starts afresh from the base branch after `/retry` or `cade retry`, with a new pull request. Only a retry that comes after
   the close counts, so a retry from before it leaves the task in `needs_human` again. A `/retry` counts by the time of its
   comment and the close by the time GitHub gives, so the order does not depend on when the worker saw either. `cade retry`

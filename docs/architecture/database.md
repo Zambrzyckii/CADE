@@ -86,9 +86,10 @@ The stage 2 words that code can write at this commit are `epic` in `tasks.kind`,
 `approve_split` and `split` in `decisions` for the split it proposes, `approved` and `rejected` in `decisions` for the
 owner's answer to it, `approve` and `reject` in `owner_commands`, `create_issue` in `outbox_actions` for the issues of
 an approved split and for a proposed epic, `close_issue` in `outbox_actions` for the issue of a finished epic, and `cade` in
-`issues.created_by` for the issues CADE created. The stage 2 columns that code writes are
-`decisions.payload`, `tasks.continuation_source` with `owner`, and `issues.created_by`, `issues.approved_by_comment_id`
-and `issues.replaces_task_id`. Every other one takes its default.
+`issues.created_by` for the issues CADE created, and `external_review` in `tasks.continuation_source` for an external
+review round. The stage 2 columns that code writes are `decisions.payload`, `tasks.continuation_source`,
+`issues.created_by`, `issues.approved_by_comment_id` and `issues.replaces_task_id`, and it writes the table
+`review_rounds`. Every other one takes its default.
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -122,7 +123,7 @@ One row per task, with its state, its lease and its pull request.
 | `merge_changed_at` | When the pull request was merged or closed, as GitHub reports it, or `now()` when GitHub reports none. The merge observer sets it |
 | `labels` | The labels of the issue a task came from, a `text[]` that is empty for a file task. `EnqueueAsync` writes it when it creates the task |
 | `state_since` | When `status` last changed, see [State since](#state-since) |
-| `continuation_source` | Who asked for the continuation of an open pull request, `owner` or `external_review`, `owner` by default. `ContinuationSourceNames` in `src/Cade.Application/Queue/` names the values. `ApplyCommandAsync` of the issue ledger writes `owner` with every command that queues the task. No code reads the column at this commit |
+| `continuation_source` | Who asked for the continuation of an open pull request, `owner` or `external_review`, `owner` by default. `ContinuationSourceNames` in `src/Cade.Application/Queue/` names the values. `ApplyCommandAsync` of the issue ledger writes `owner` with a fix, a retry with text and a reject, and `RecordReviewRoundAsync` of the delivery ledger writes `external_review`. An answer, a retry without text, `RetryAsync`, a requeue and the reaper leave it. The claim reads it with the review round of the current pull request to choose the request, see [Task queue](task-queue.md#claim) |
 | `retried_at` | When the task last left `needs_human` by an explicit retry. `RetryAsync` stamps it with the database time and a `/retry` command with `owner_commands.commented_at`, the time of the GitHub comment. Null when it never did. The claim compares it with `merge_changed_at`, which is GitHub's time of the close |
 | `created_at`, `updated_at` | Row times, set by the database |
 
@@ -132,9 +133,9 @@ with a lease by its end time, and `tasks_open_pull_requests` covers rows with an
 ##### State since
 
 `state_since` is set by the column default when a row is inserted. Every statement that assigns `status` also assigns
-`state_since = now()`. There are ten of them. In `PostgresTaskQueue` they are the claim, `TransitionAsync` (the statement that
+`state_since = now()`. There are eleven of them. In `PostgresTaskQueue` they are the claim, `TransitionAsync` (the statement that
 `DeliverAsync` runs too),
-`RequeueAsync`, `ReapAsync` and `RetryAsync`. In `PostgresDeliveryLedger` it is `ParkBlockedTasksAsync`, and in
+`RequeueAsync`, `ReapAsync` and `RetryAsync`. In `PostgresDeliveryLedger` they are `ParkBlockedTasksAsync` and `RecordReviewRoundAsync`, and in
 `PostgresIssueLedger` they are `CloseAsync` and `ApplyCommandAsync`. In `PostgresOutboxClaim` they are `CompleteAsync`, which
 delivers the task, and `FailForGoodAsync`, which sends it to `needs_human`. `FailAsync` without a retry delay and the store
 that cannot read a payload both reach `FailForGoodAsync`, so one assignment covers both paths. `RenewAsync` and the update of the
@@ -143,7 +144,8 @@ finished task in `RecordPullRequestStateAsync` change no status and keep the val
 There is no trigger. A trigger would set the column whatever statement ran, but the rule of this adapter is that the SQL
 that changes a row stays in a raw string beside the method that runs it, so a reader sees the whole effect there.
 The price is that a new statement that sets `status` must set `state_since` too. `StateSinceTests` drives eight of the
-ten to catch one that does not, and `IssueTaskQueueTests` checks the time that `CloseAsync` and `ApplyCommandAsync` set.
+eleven to catch one that does not, and `IssueTaskQueueTests` checks the time that `CloseAsync` and `ApplyCommandAsync` set.
+No test checks the one in `RecordReviewRoundAsync`.
 
 #### `task_dependencies`
 
@@ -304,7 +306,7 @@ The owner's decisions, kept so that CADE's proposal can be compared with what th
 | `task_id`, `finding_id` | The task or the finding the decision is about. The check `decisions_owner_check` needs exactly one of them. `finding_id` has no foreign key, because no table holds findings at this commit |
 | `action` | `merge`, `approve_split` or `file_finding`, the values of the check `decisions_action_check`. The adapter names the first two in `DecisionNames`. `merge` and `approve_split` are written at this commit |
 | `category` | The class of change the decision is about |
-| `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal and the run that made it and when. The check `decisions_proposal_check` allows `merge_as_is`, `needs_owner` or null for `merge`, `split` for `approve_split` and `file` for `file_finding`. For `merge` the proposal is `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery leaves it while the pull request is open and rewrites it when no pull request is open. For `approve_split` the proposal is `split` and the run is the plan run. `ProposeSplitAsync` inserts all three with the row, in the transaction that moves the task from `running` to `awaiting_decision`, with `proposed_at` from `result->>'recordedAt'` of the plan run, and replaces an open `approve_split` row of the task. `proposal` and `proposed_at` are set together |
+| `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal and the run that made it and when. The check `decisions_proposal_check` allows `merge_as_is`, `needs_owner` or null for `merge`, `split` for `approve_split` and `file` for `file_finding`. For `merge` the proposal is `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery rewrites it when its attempt makes a proposal, and leaves it when the attempt continues a pull request on the owner's request. For `approve_split` the proposal is `split` and the run is the plan run. `ProposeSplitAsync` inserts all three with the row, in the transaction that moves the task from `running` to `awaiting_decision`, with `proposed_at` from `result->>'recordedAt'` of the plan run, and replaces an open `approve_split` row of the task. `proposal` and `proposed_at` are set together |
 | `decision`, `decided_at` | The owner's result and when. The check `decisions_decision_check` allows null, `merged_as_is`, `merged_after_changes` or `closed` for `merge`, `approved` or `rejected` for `approve_split`, and `accepted` or `rejected` for `file_finding`. The adapter names the values of the first two actions in `DecisionNames`. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed. A merge is `merged_as_is` when the merged head equals `reviewed_sha` and `merged_after_changes` when it differs or `reviewed_sha` is null, see [Task queue](task-queue.md#dependencies-and-merges). `ApplyCommandAsync` of the issue ledger sets both on the open `approve_split` decision of the task, `approved` for `/approve` and `rejected` for `/reject`, see [Task queue](task-queue.md#owner-commands) |
 | `created_at` | Row time, set by the database |
 | `payload` | A JSON document of the proposal, or null. The check `decisions_payload_check` allows it only for `approve_split`. `ProposeSplitAsync` writes the split there with `RunEvidenceCodec.Serialize`, the same document as `result.split` of the plan run, see [Result document](#result-document) |
@@ -317,18 +319,20 @@ decision of each action.
 
 #### `review_rounds`
 
-One row per task and pull request whose window for external review was read. No code reads or writes the table at this
-commit.
+One row per task and pull request whose window for external review was read. `RecordReviewRoundAsync` of the delivery
+ledger writes it, whether or not the window held a text. `ClosedReviewWindowsAsync` leaves out a task that has a row for its
+pull request, so each pull request gets one round at most. The claim reads `request`, see
+[Task queue](task-queue.md#review-rounds).
 
 | Column | Meaning |
 |---|---|
 | `id` | The key |
 | `task_id`, `pull_request_number` | The task and its pull request. The pair is unique and the number is above 0. `task_id` references `tasks` |
-| `window_closed_at` | When the window for external review closed |
-| `started` | Whether the round started a continuation |
-| `reviewer_ids` | The numeric account ids of the reviewers whose text the round read, a `bigint[]` |
-| `texts` | The texts the round read, as JSON |
-| `request` | The request the round made of the agent |
+| `window_closed_at` | The end of the window, `state_since` of the delivery plus `Cade:Delivery:ExternalReviewWindowMinutes`. It is not the time the window was read |
+| `started` | Whether the round started a continuation. It is false when the window held no text and when the task had moved on before the round was recorded |
+| `reviewer_ids` | The numeric account ids of the reviewers whose text counted, each once, a `bigint[]` |
+| `texts` | The texts that counted, by time, as a JSON list that `ReviewTextCodec` in `src/Cade.Adapters.Postgres/Delivery/` writes. Each has `source` (`comment`, `review` or `review_comment`), `id`, `authorId`, `authorLogin`, `at` and `body`. No code reads it |
+| `request` | The brief of the continuation, which `FixBriefs.ForExternalReview` built, or an empty text when no text counted |
 | `created_at` | Row time, set by the database |
 
 ### Migrations

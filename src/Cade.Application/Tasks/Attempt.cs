@@ -34,8 +34,9 @@ public sealed class Attempt(Claim claim)
     public int NextSequence(RunKind kind, int round) =>
         kind == RunKind.Fix && Start is AttemptStart.ContinuePullRequest ? round + 1 : round;
 
-    // A continued pull request already has its decision, so its attempt proposes nothing.
-    public bool MakesProposal => Start is not AttemptStart.ContinuePullRequest;
+    // A continuation the owner asked for leaves the open decision as it is, so its attempt proposes nothing. An external
+    // review round proposes again, because the owner has not decided on the commit it makes.
+    public bool MakesProposal => Start is not AttemptStart.ContinuePullRequest { Source: ContinuationSource.Owner };
 
     // The merge base of the branch and the base branch, set by the running stage of a continuation.
     public CommitId? PullRequestBase { get; set; }

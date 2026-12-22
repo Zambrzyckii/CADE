@@ -254,7 +254,8 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
             """
             update tasks
             set spec = spec || @appendix, status = @queued, state_since = now(), status_reason = null,
-                available_at = now(), max_attempt = attempt + @grant, continuation_source = @owner, updated_at = now(),
+                available_at = now(), max_attempt = attempt + @grant, updated_at = now(),
+                continuation_source = case when @asksForChange then @owner else continuation_source end,
                 retried_at = case when @retry then @commentedAt else retried_at end
             where id = @taskId
             """,
@@ -264,6 +265,7 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
                 appendix,
                 grant = TaskSql.RetryGrant,
                 owner = ContinuationSourceNames.Name(ContinuationSource.Owner),
+                asksForChange = AsksForChange(command),
                 retry = command.Kind == OwnerCommandKind.Retry,
                 commentedAt = command.CommentedAt.ToUniversalTime(),
                 queued = TaskStateNames.Name(TaskState.Queued),
@@ -271,6 +273,14 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
             transaction,
             ct);
     }
+
+    // An answer and a bare /retry carry on with what the task was doing, so an external review round stays one.
+    private static bool AsksForChange(OwnerCommand command) => command.Kind switch
+    {
+        OwnerCommandKind.Fix or OwnerCommandKind.Reject => true,
+        OwnerCommandKind.Retry => command.Text.Length > 0,
+        _ => false,
+    };
 
     private static string FailureReportKey(TaskKey task, int attempt, DateTimeOffset stateSince) =>
         OutboxKeys.For(task, attempt, OutboxActionType.PostComment, FailureComment.PurposeFor(stateSince));

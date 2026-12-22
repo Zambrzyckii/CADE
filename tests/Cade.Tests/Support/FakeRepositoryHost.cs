@@ -22,6 +22,8 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     private readonly Dictionary<int, IssueSnapshot> _issues = [];
     private readonly Dictionary<int, List<string>> _labels = [];
     private readonly Dictionary<int, List<IssueCommentSnapshot>> _comments = [];
+    private readonly Dictionary<int, List<ReviewSnapshot>> _reviews = [];
+    private readonly Dictionary<int, List<ReviewCommentSnapshot>> _reviewComments = [];
     private readonly Dictionary<int, List<string>> _posted = [];
     private readonly List<IssueSnapshot> _createdIssues = [];
     private readonly List<IssueNumber> _closedIssues = [];
@@ -84,6 +86,12 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
         CommentsOf(number).Add(comment);
         _nextCommentId = Math.Max(_nextCommentId, comment.Id + 1);
     }
+
+    public void AddReview(int number, ReviewSnapshot review) =>
+        _reviews[number] = [.. _reviews.GetValueOrDefault(number) ?? [], review];
+
+    public void AddReviewComment(int number, ReviewCommentSnapshot comment) =>
+        _reviewComments[number] = [.. _reviewComments.GetValueOrDefault(number) ?? [], comment];
 
     public IReadOnlyList<string> Comments(int number) => _posted.GetValueOrDefault(number) ?? [];
 
@@ -211,6 +219,25 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
                 .ThenBy(comment => comment.Id)
                 .ToList());
     }
+
+    public Task<IReadOnlyList<ReviewSnapshot>> ListReviewsAsync(
+        RepositoryId repository, PullRequestNumber number, SecretSet secrets, CancellationToken ct) =>
+        Enter(
+            nameof(ListReviewsAsync),
+            repository,
+            () => (IReadOnlyList<ReviewSnapshot>)(_reviews.GetValueOrDefault(number.Value) ?? [])
+                .OrderBy(review => review.SubmittedAt)
+                .ToList());
+
+    public Task<IReadOnlyList<ReviewCommentSnapshot>> ListReviewCommentsAsync(
+        RepositoryId repository, PullRequestNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct) =>
+        Enter(
+            nameof(ListReviewCommentsAsync),
+            repository,
+            () => (IReadOnlyList<ReviewCommentSnapshot>)(_reviewComments.GetValueOrDefault(number.Value) ?? [])
+                .Where(comment => comment.CreatedAt >= since)
+                .OrderBy(comment => comment.CreatedAt)
+                .ToList());
 
     public Task<long?> FindCommentAsync(
         RepositoryId repository, IssueNumber number, string marker, SecretSet secrets, CancellationToken ct) =>

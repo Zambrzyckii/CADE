@@ -45,10 +45,11 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Queue:ReaperPollSeconds` | `30` | How often the reaper takes back tasks whose lease expired |
 | `Cade:Queue:PollSeconds` | `2` | How long an idle slot and the outbox dispatcher wait before they look again |
 | `Cade:Queue:MergePollSeconds` | `60` | How often the merge observer reads the pull requests of delivered tasks |
+| `Cade:Delivery:ExternalReviewWindowMinutes` | `15` | How many minutes after a delivery the external reviewers of the project policy may write on the pull request before CADE reads it once, see [Task pipeline](../architecture/task-pipeline.md#the-external-review-round) |
 | `Cade:Intake:PollSeconds` | `60` | How often the issue poller reads the owner's issues. It must be at least 30 |
 | `Cade:Intake:Repositories` | empty | The repositories whose issues the issue poller reads. Each entry has `Repository` as `<owner>/<name>` and `BaseBranch`, which is `main` by default. With no entry the worker starts no issue poller |
 
-The `Cade:Queue` values are explained in [Worker](../architecture/worker.md#configuration) and the `Cade:Intake` values in
+The `Cade:Queue` and `Cade:Delivery` values are explained in [Worker](../architecture/worker.md#configuration) and the `Cade:Intake` values in
 [Intake](../architecture/intake.md#configuration). An entry of the list is set with an index, for example
 `Cade__Intake__Repositories__0__Repository=Zambrzyckii/Claushh`.
 
@@ -75,7 +76,7 @@ Each module reads its own section, through an extension method on `IServiceColle
 | Extension | Project | Section |
 |---|---|---|
 | `AddCadeApplication` | `Cade.Application` | `Cade:Agent`, `Cade:Review`, `Cade:Sandbox` |
-| `AddCadeQueue` | `Cade.Application` | `Cade:Queue` |
+| `AddCadeQueue` | `Cade.Application` | `Cade:Queue`, `Cade:Delivery` |
 | `AddCadeIntake` | `Cade.Application` | `Cade:Intake` |
 | `AddDockerSandbox` | `Cade.Adapters.Docker` | `Cade:Docker` |
 | `AddFileStorage` | `Cade.Adapters.Local` | `Cade:Storage` |
@@ -127,6 +128,7 @@ the line and `Unconvertible_value_names_its_section` the whole line.
 | `Cade:GitHub:CloneUrlTemplate` | contains `{0}` |
 | `Cade:GitHub:ApiBaseUrl` | an absolute `https` URL |
 | `Cade:Queue:Concurrency`, `LeaseSeconds`, `RenewSeconds`, `ReaperPollSeconds`, `PollSeconds`, `MergePollSeconds` | at least 1, and `RenewSeconds` below `LeaseSeconds` |
+| `Cade:Delivery:ExternalReviewWindowMinutes` | at least 1 |
 | `Cade:Intake:PollSeconds` | at least 30 |
 | `Cade:Intake:Repositories` | each `Repository` is `<owner>/<name>`, each `BaseBranch` has no whitespace or control character, and no repository is listed twice, whatever the letter case |
 | `Cade:Postgres:ConnectionString` | not empty, a valid Npgsql connection string, and without a password |

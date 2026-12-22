@@ -242,7 +242,8 @@ edit. The poller ignores issues and pull requests of other authors, whatever lab
 ## Answer, retry and ask for a fix
 
 The owner steers a task with comments. CADE reads them in the same minute pass as the issues. It acts only on comments
-that your own account wrote, and it ignores comments by other users and its own comments.
+that your own account wrote, and it ignores comments by other users and its own comments. The one exception is a review
+bot that you list, see below.
 
 | When | Where | Write | What CADE does |
 |---|---|---|---|
@@ -261,8 +262,8 @@ A few rules to know.
 - One comment acts once. When you write several commands before CADE reads them, only the oldest one that CADE can apply acts.
 - `/fix` needs a description. A comment over 8 KiB is refused with a reply when it starts with `/` or when CADE waits
   for your answer. A long log that you paste as plain talk on a failed task or on a pull request gets no reply.
-- CADE reads conversation comments only. Comments on a line of the diff and the text of a review are never read, so write
-  `/fix` in the conversation tab of the pull request.
+- CADE reads your conversation comments only. Your comments on a line of the diff and the text of your review are never
+  read, so write `/fix` in the conversation tab of the pull request.
 - CADE compares the time of your comment with the time that its own server set for the waiting state, so the server must
   keep NTP time. When the server clock is ahead of GitHub's, an answer written within that lead is treated as older and
   ignored. Write it again.
@@ -270,6 +271,16 @@ A few rules to know.
 When you close a pull request without merging it, the task stays `delivered` with the pull request closed. No command
 starts it again and CADE no longer reads its comments. Close the issue to end the task, and open a new issue with the
 spec written again to try once more.
+
+CADE can answer a review bot for you. Put the numeric GitHub id of its account into `externalReviewers` of
+`harness/projects/<project>/policy.json`. CADE then waits 15 minutes after a delivery, reads what that account wrote on the
+pull request and starts one fix round with it. It does so once for each pull request, and it says so in a comment when the
+round starts and when the round changes nothing. A later comment of the bot is yours to answer with `/fix`. Never list your
+own account. See [Task pipeline](../architecture/task-pipeline.md#the-external-review-round).
+
+A `/fix` that you write before the round starts goes first, and the bot then gets its turn after the next delivery. When the
+round asks you a question or stops, an answer or a plain `/retry` lets it go on, and a `/retry` with text replaces the bot's
+request with yours.
 
 ## Run the worker
 

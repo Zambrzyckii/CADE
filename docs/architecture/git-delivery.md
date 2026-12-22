@@ -285,7 +285,8 @@ part in it.
 
 ### Continued pull requests
 
-`CreateAsync` with the origin `WorkspaceOrigin.FromBranch` makes the workspace of an owner's `/fix` on an open CADE pull request.
+`CreateAsync` with the origin `WorkspaceOrigin.FromBranch` makes the workspace of a continuation of an open CADE pull
+request, after the owner's `/fix` or for an external review.
 `FromBranch` holds the commit CADE pushed last (`LastPushed`), and the branch it starts from is the `AgentBranch` of the
 request. A request has exactly one origin, so a workspace has one starting point.
 
@@ -530,10 +531,13 @@ fails the action at once, and the task ends in `needs_human` with the pull reque
 
 ### Issues, comments and labels
 
-Ten more members of `IRepositoryHost` read and write issues. The records are in `src/Cade.Domain/Issues/`.
+Twelve more members of `IRepositoryHost` read and write issues, comments and reviews. The records are in `src/Cade.Domain/Issues/`.
 `HostUser` is the numeric user id and the login. `IssueSnapshot` is the number, the title, the body, the `IssueState`
 (`Open` or `Closed`), the author, the label names and `IsPullRequest`. `IssueCommentSnapshot` is the comment id, the author,
-the body and the creation time. `IssueDraft` is the title, the body and the label names of an issue to create. A missing
+the body and the creation time. `ReviewSnapshot` is the id, the author, the body, the `ReviewState` (`Approved`,
+`ChangesRequested`, `Commented`, `Dismissed` or `Pending`) and the submit time of a pull request review, and
+`ReviewCommentSnapshot` is the id, the author, the body, the file path and the creation time of a comment on a line of the
+diff. `IssueDraft` is the title, the body and the label names of an issue to create. A missing
 body is an empty text. No Octokit type crosses the port.
 
 Each member builds its client as the pull request members do. Every list reads every page with `ApiOptions.PageSize`
@@ -545,6 +549,8 @@ Each member builds its client as the pull request members do. Every list reads e
 | `ListOpenIssuesAsync(repository, label, creator, secrets, ct)` | `Issue.GetAllForRepository(owner, name, request, options)` with state `Open`, the label, `Creator` set to the login of `creator`, sorted by creation time ascending | the issues, with `IsPullRequest` true for an item that holds a `pull_request` object, because the issues API also returns pull requests |
 | `FindIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)` | the issue, or `null` when GitHub answers 404 or 410 |
 | `ListCommentsAsync(repository, number, since, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, request, options)` with `Since` set | the comments ordered by creation time. `Since` filters on the update time, so an edited old comment comes back and the caller reads the creation time |
+| `ListReviewsAsync(repository, number, secrets, ct)` | `PullRequest.Review.GetAll(owner, name, number, options)` | every review of the pull request ordered by submit time. A review whose account no longer exists has no user in the answer and is left out |
+| `ListReviewCommentsAsync(repository, number, since, secrets, ct)` | `PullRequest.ReviewComment.GetAll(owner, name, number, options)` | the review comments created at or after `since`, ordered by creation time. Octokit takes no time on this call, so the adapter reads every page and filters. A comment whose account no longer exists is left out |
 | `FindCommentAsync(repository, number, marker, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, options)` | the id of the first comment of the token's own user whose body contains the marker, or `null`. The user id is the `Id` of `IdentityAsync`, so a comment of another user with the marker never counts |
 | `CreateCommentAsync(repository, number, body, secrets, ct)` | `Issue.Comment.Create(owner, name, number, body)` | the id of the new comment |
 | `CreateIssueAsync(repository, draft, secrets, ct)` | `Issue.Create(owner, name, issue)` with a `NewIssue` of the title, the body and every label of the draft | the `IssueNumber` of the new issue. Only `CreateIssueHandler` calls it, see [Outbox](outbox.md#handlers) |
@@ -644,8 +650,8 @@ and pushes the branch again in its `PushMode`.
 | A workspace location is not a direct child of `<DataRoot>/workspaces/` | `GitDirFor` and `ArchiveFor` throw `UntrustedWorkspaceException`, so a commit, scan, push, `DeleteGitDirectory` or archive never touches another folder |
 | The remote refuses the ref, for example because `refs/heads/agent/<taskId>.lock` exists there | `PushBranchAsync` throws `PushRejectedException` naming the reference and the message |
 | A fast-forward push meets a remote branch that gained a commit after the workspace was made | `PushBranchAsync` throws `PushRejectedException` with `<branch> is not a fast-forward of <tip>` before it pushes, and the remote branch is unchanged. A fast-forward push that the remote refuses for another reason keeps the remote's message. `PushRejectedException` is a `StateChangedException`, so the dispatcher fails the action at once and the task goes to `needs_human` |
-| `/fix` runs on a pull request whose branch is gone from the mirror | `CreateAsync` throws `StateChangedException` `The branch <branch> does not exist on the remote.` and the task goes to `needs_human` with that text |
-| `/fix` runs on a branch that no longer holds the last pushed commit | `CreateAsync` throws `StateChangedException` `The branch <branch> no longer holds the last pushed commit <sha>.` and the task goes to `needs_human` with that text |
+| A continuation runs on a pull request whose branch is gone from the mirror | `CreateAsync` throws `StateChangedException` `The branch <branch> does not exist on the remote.` and the task goes to `needs_human` with that text |
+| A continuation runs on a branch that no longer holds the last pushed commit | `CreateAsync` throws `StateChangedException` `The branch <branch> no longer holds the last pushed commit <sha>.` and the task goes to `needs_human` with that text |
 | The agent branch and the base branch share no history | `MergeBase` throws `StateChangedException` and the attempt ends in `needs_human` with its message |
 | GitHub limits the rate, answers 5xx, cannot be reached or times out | the call throws `TransientException`, see [Failures of GitHub](#failures-of-github) |
 | GitHub refuses the token with 401 or 403 | the call throws `UnavailableException` |

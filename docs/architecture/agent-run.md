@@ -354,7 +354,8 @@ so the prompt takes that text and the fix run never reads the handoff store. `Fi
 
 A fix run can also continue an open pull request.
 `ContinueRequest.Continue` is a `ContinueInput` with the commit CADE pushed last and
-the brief, which is `FixBriefs.ForOwnerRequest` of the owner's `/fix` text. `FixKind` serves both the `FixRequest` and the
+the brief, which is `FixBriefs.ForOwnerRequest` of the owner's `/fix` text, or the brief that an external review round
+recorded. `FixKind` serves both the `FixRequest` and the
 `ContinueRequest`, so a continuation records `RunKind.Fix` and runs the steps of a fix run.
 `RunningStage` sends this request with round 1, so the run id ends in `-fix-1`. A ladder fix round of
 the same attempt then has round 2 or 3, see [Task pipeline](task-pipeline.md#continuing-a-pull-request).

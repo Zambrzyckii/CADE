@@ -33,6 +33,22 @@ public interface IDeliveryLedger
     // A child of kind epic is left out, because /approve closes its task without a merge while its own children still run.
     Task<IReadOnlyList<EpicStatus>> EpicsAsync(CancellationToken ct);
 
+    // The tasks in delivered whose pull request is open and whose state_since is before closedBefore, by task id.
+    // A task that has a review_rounds row for its pull request number is left out, so a window is read once.
+    // ReviewWindow.ListensToOwner is true when an issue belongs to the task.
+    Task<IReadOnlyList<ReviewWindow>> ClosedReviewWindowsAsync(DateTimeOffset closedBefore, CancellationToken ct);
+
+    // Records a round in one transaction, with the review_rounds row first.
+    // A pull request that already has a row changes nothing and returns Recorded.
+    // A round that is not Started writes the row alone and returns Recorded.
+    // A Started round moves the task from delivered to queued with three more attempts, available now, while its pull
+    // request is still that one and open.
+    // The same update appends the appendix to the spec and sets continuation_source to external_review.
+    // The actions are written with the task's current attempt, and the result is Started.
+    // When the task has moved on, the row stays with started false, no action is written and the result is TaskMovedOn.
+    Task<ReviewRoundResult> RecordReviewRoundAsync(
+        ReviewRound round, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
+
     // Moves every queued task that has a dependency closed without a merge to needs_human.
     // That is a dependency whose pull request was closed, or a closed task that never had a pull request.
     // An epic whose split was approved is such a closed task.

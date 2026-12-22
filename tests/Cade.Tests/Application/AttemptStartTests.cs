@@ -13,15 +13,20 @@ public sealed class AttemptStartTests
     [Fact]
     public void Open_pull_request_is_continued()
     {
-        var start = AttemptStart.For(Link(PullRequestState.Open), Pushed, "Shorter please", retriedAfterFinish: false);
+        var start = AttemptStart.For(
+            Link(PullRequestState.Open), Pushed, "Shorter please", ContinuationSource.ExternalReview, retriedAfterFinish: false);
 
-        Assert.Equal(new AttemptStart.ContinuePullRequest(new PullRequestNumber(7), Pushed, "Shorter please"), start);
+        Assert.Equal(
+            new AttemptStart.ContinuePullRequest(
+                new PullRequestNumber(7), Pushed, "Shorter please", ContinuationSource.ExternalReview),
+            start);
     }
 
     [Fact]
     public void Merged_pull_request_is_refused()
     {
-        var start = AttemptStart.For(Link(PullRequestState.Merged), Pushed, null, retriedAfterFinish: true);
+        var start = AttemptStart.For(
+            Link(PullRequestState.Merged), Pushed, null, ContinuationSource.Owner, retriedAfterFinish: true);
 
         Assert.Equal(new AttemptStart.Refused("pull request #7 was merged before CADE continued it"), start);
     }
@@ -29,7 +34,8 @@ public sealed class AttemptStartTests
     [Fact]
     public void Closed_pull_request_without_retry_is_refused()
     {
-        var start = AttemptStart.For(Link(PullRequestState.Closed), Pushed, null, retriedAfterFinish: false);
+        var start = AttemptStart.For(
+            Link(PullRequestState.Closed), Pushed, null, ContinuationSource.Owner, retriedAfterFinish: false);
 
         Assert.Equal(new AttemptStart.Refused("pull request #7 was closed before CADE continued it"), start);
     }
@@ -37,7 +43,9 @@ public sealed class AttemptStartTests
     [Fact]
     public void Closed_pull_request_after_retry_starts_fresh()
     {
-        var start = AttemptStart.For(Link(PullRequestState.Closed), Pushed, "Start again with tests.", retriedAfterFinish: true);
+        var start = AttemptStart.For(
+            Link(PullRequestState.Closed), Pushed, "Start again with tests.", ContinuationSource.Owner,
+            retriedAfterFinish: true);
 
         Assert.IsType<AttemptStart.Fresh>(start);
     }
@@ -45,7 +53,8 @@ public sealed class AttemptStartTests
     [Fact]
     public void No_pull_request_starts_fresh()
     {
-        var start = AttemptStart.For(link: null, lastPushed: null, request: null, retriedAfterFinish: false);
+        var start = AttemptStart.For(
+            link: null, lastPushed: null, request: null, source: ContinuationSource.Owner, retriedAfterFinish: false);
 
         Assert.IsType<AttemptStart.Fresh>(start);
     }

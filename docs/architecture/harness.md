@@ -80,8 +80,9 @@ folder that `cade-check` reads. A new target project needs a line in this file, 
 
 `harness/projects/<project>/policy.json` holds the rules that classify a change. At this commit the file is read and
 validated by `IHarness.ReadPolicy`, and `cade enqueue` reads it so that a broken file stops at enqueue. `GatedStage`
-reads it again at the gate and `PolicyGate.Evaluate` applies the rules, see [Trust ladder](trust-ladder.md). A missing file is `Harness file '<path>' does not exist.` `neverAlone` and `routine` may be left out,
-`defaultCategory` is required.
+reads it again at the gate and `PolicyGate.Evaluate` applies the rules, see [Trust ladder](trust-ladder.md). `ReviewRounds`
+reads it for the external reviewers when a review window ended. A missing file is `Harness file '<path>' does not exist.`
+`neverAlone`, `routine` and `externalReviewers` may be left out, `defaultCategory` is required.
 
 | Key | Meaning |
 |---|---|
@@ -92,6 +93,7 @@ reads it again at the gate and `PolicyGate.Evaluate` applies the rules, see [Tru
 | `routine[].labels` | The issue carried one of these labels when CADE took it in |
 | `routine[].maxLines` | At most this many lines changed, at least 1 |
 | `defaultCategory` | The category of a change that is neither never-alone nor routine |
+| `externalReviewers` | The numeric GitHub ids of the accounts whose review of a pull request CADE answers once, such as a review bot. A comment or review of any other account starts no run. The owner's account does not belong here, because his way is `/fix`. See [Task pipeline](task-pipeline.md#the-external-review-round) |
 
 `maxLines` counts the added and the removed lines of every non-binary file that `sizeLimit.ignored` of `verifiers.json`
 does not cover. Production lines and test lines are not counted apart, unlike the size rung of the
@@ -128,10 +130,12 @@ patterns are `PathGlob` patterns. These are the rules, each reported as `Harness
 | A routine label is empty or only spaces | `routine category '<n>' has an empty label` |
 | A routine category sets none of `onlyPaths`, `kinds`, `labels` and `maxLines` | `routine category '<n>' needs at least one condition` |
 | `defaultCategory` is not lowercase words joined by `-`, or is one of the eight names | `defaultCategory '<d>' must be lowercase words joined by '-' and not a never-alone name` |
+| An `externalReviewers` id is below 1 | `externalReviewers id <id> must be at least 1` |
+| An `externalReviewers` id appears twice | `externalReviewers id <id> is listed twice` |
 | A pattern is not a valid `PathGlob` | The message of `PathGlob.Parse`, without its final period |
 | A list holds `null` | `it is not valid JSON: The JSON value could not be converted to <list type>. Path: <path> \| LineNumber: <line> \| BytePositionInLine: <byte>`, where `<list type>` is the .NET type of the list and `<path>` its JSON path, such as `$.neverAlone` or `$.routine[0].kinds` |
 
-The Claushh file has six never-alone rules, two routine categories and the default category `code`.
+The Claushh file has six never-alone rules, two routine categories, the default category `code` and no external reviewer.
 
 | Entry | Paths | Reason |
 |---|---|---|
@@ -164,8 +168,11 @@ its values must agree, see [Agent run](agent-run.md#prompt).
 finishes. `fix.md` also shows the failure and the handoff of the earlier run. The `failure` value is a failed check or the reasons of
 the reviewer, and `fix.md` tells the agent to keep the change as it is. When the earlier run wrote no handoff, the value
 is `EarlierHandoff.None`. `continue.md` is the template of a fix run that continues an open pull request. It shows the
-request of the owner in the `request` value, which `FixBriefs.ForOwnerRequest` builds, and says nothing of failed checks or of
-keeping the change small, because the owner may ask for more.
+brief in the `request` value, which `FixBriefs.ForOwnerRequest` builds from the owner's text and `FixBriefs.ForExternalReview`
+from the texts of external reviewers. The template says that the request names who reviewed the pull request and how to
+treat what they wrote. Only the owner's brief tells the agent to do what the request asks, and the other one calls the
+texts input to judge. The template says nothing of failed checks or of keeping the change small, because the owner may ask
+for more.
 
 Only `task.md` offers the question file. Its last paragraph tells the agent to write the question to
 `/handoff/question.md`, leave the workspace unchanged and stop when the task leaves a choice open that only the owner can

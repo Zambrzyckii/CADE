@@ -14,7 +14,8 @@ using Cade.Domain.Tasks;
 namespace Cade.Application.Tasks.Stages;
 
 public sealed class RunningStage(
-    RunService runs, IHandoffStore handoffs, IRunEvidenceStore results, ISecretStore secrets, IWorkspaceGit git) : ITaskStage
+    RunService runs, IHandoffStore handoffs, IRunEvidenceStore results, ISecretStore secrets, IWorkspaceGit git,
+    IDeliveryLedger deliveryLedger) : ITaskStage
 {
     private const int MaxFirstLineLength = 200;
 
@@ -167,22 +168,31 @@ public sealed class RunningStage(
                 task.Spec,
                 task.Repository,
                 task.BaseBranch,
-                new ContinueInput(continued.LastPushed, FixBriefs.ForOwnerRequest(continued.Request)),
+                new ContinueInput(continued.LastPushed, BriefFor(continued)),
                 Round: 1),
             _ => throw new InvalidOperationException($"Unknown attempt start {attempt.Start.GetType().Name}."),
         };
     }
 
+    // An external review round recorded its brief when it started, with every text in a fence.
+    private static string BriefFor(AttemptStart.ContinuePullRequest continued) => continued.Source switch
+    {
+        ContinuationSource.Owner => FixBriefs.ForOwnerRequest(continued.Request),
+        ContinuationSource.ExternalReview => continued.Request
+            ?? throw new InvalidOperationException(
+                $"The external review round of pull request #{continued.Number} recorded no request."),
+        _ => throw new InvalidOperationException($"Unknown continuation source {continued.Source}."),
+    };
+
     // Only a run that finished cleanly with a saved record can ask, so a failed or timed out run keeps its failure. The
-    // question reaches GitHub only through the outbox, where PostCommentHandler checks it again. When the run did not ask,
-    // ImplementTransitions.For gives the result.
+    // question reaches GitHub only through the outbox, where PostCommentHandler checks it again.
     private async Task<StageResult> AskedAsync(Attempt attempt, RunReport report, CancellationToken ct)
     {
         if (report.Save is not SaveResult.Saved
             || report.Outcome is not (RunOutcome.Committed or RunOutcome.NoChanges)
             || handoffs.ReadQuestion(report.Record.Identity.Run) is not { } question)
         {
-            return ImplementTransitions.For(report);
+            return await NotAskedAsync(attempt, report, ct);
         }
 
         var loaded = secrets.Read();
@@ -208,4 +218,11 @@ public sealed class RunningStage(
                     QuestionPurpose),
             ]);
     }
+
+    // An external review that needs no change leaves the pull request as the owner got it, so nothing waits for a human.
+    private async Task<StageResult> NotAskedAsync(Attempt attempt, RunReport report, CancellationToken ct) =>
+        report is { Save: SaveResult.Saved, Outcome: RunOutcome.NoChanges }
+        && attempt.Start is AttemptStart.ContinuePullRequest { Source: ContinuationSource.ExternalReview }
+            ? ReviewRoundTransitions.NoChangeFor(attempt, await deliveryLedger.MergeStateOfAsync(attempt.Task.Key, ct))
+            : ImplementTransitions.For(report);
 }

@@ -78,7 +78,7 @@ Every leased state can also return to `queued` or go to `needs_human`. A fix run
 verified again, so `fixing` goes to `verifying` and not back to `running`. A delivered task goes back to `queued` when its
 pull request needs another round, and to `closed` when it is done.
 
-One pair of the table has no mover at this commit, `running` to `delivered`.
+Every pair of the table has a mover at this commit.
 
 ### Leased states
 
@@ -92,11 +92,12 @@ Each state is left by the parts that the table names, see [Worker](worker.md).
 | State | Moved out by |
 |---|---|
 | `queued` | a queue slot of the worker, whose claim moves the task to `running`, and the merge observer, which on every pass moves a task to `needs_human` when a task it depends on was closed without a merge, with or without a pull request, see [Task queue](task-queue.md#dependencies-and-merges). That includes a task that `cade retry` queued again or that was enqueued after the close |
-| `running`, `verifying`, `reviewing`, `fixing`, `gated` | `TaskPipeline` in the slot that holds the lease. It moves the task along the path to `delivering`, to `needs_human` or back to `queued`. `RunningStage` moves a `running` issue task to `awaiting_answer` when the agent asks a question, and a `running` epic task to `awaiting_decision` when the planner proposes a split |
+| `running`, `verifying`, `reviewing`, `fixing`, `gated` | `TaskPipeline` in the slot that holds the lease. It moves the task along the path to `delivering`, to `needs_human` or back to `queued`. `RunningStage` moves a `running` issue task to `awaiting_answer` when the agent asks a question, and a `running` epic task to `awaiting_decision` when the planner proposes a split. It moves a `running` task to `delivered` when an external review round changed nothing |
 | any leased state | the reaper, when the lease has expired. It moves the task to `queued`, or to `needs_human` at the attempt limit |
 | `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action that fails for good moves it to `needs_human` |
 | `needs_human` | the command `cade retry`, which moves the task back to `queued` through `ITaskQueue.RetryAsync` |
 | `awaiting_answer`, `needs_human`, `delivered` | the issue poller of an issue task, which moves the task back to `queued` through `IIssueLedger.ApplyCommandAsync` when the owner answers, writes `/retry` or writes `/fix`, see [Intake](intake.md#owner-commands) |
+| `delivered` | the merge observer, which moves the task back to `queued` through `IDeliveryLedger.RecordReviewRoundAsync` once per pull request, when a listed external reviewer wrote on it inside the window after the delivery, see [Task pipeline](task-pipeline.md#the-external-review-round) |
 | `awaiting_decision` | the issue poller of an epic task with an open split, which moves the task through `IIssueLedger.ApplyCommandAsync` to `closed` when the owner writes `/approve` and back to `queued` when he writes `/reject`, see [Intake](intake.md#owner-commands) |
 | `queued`, `awaiting_answer`, `awaiting_decision`, `delivered`, `needs_human` | the issue poller of an issue task, which moves the task to `closed` through `IIssueLedger.CloseAsync` when its issue is closed or gone, see [Intake](intake.md#closed-issues) |
 
@@ -108,26 +109,28 @@ by that. They write label and comment actions of the task through
 `IOutboxStore.EnqueueForTaskAsync`, which writes nothing for a task that is no longer in the state they read, see
 [Intake](intake.md#label-repair). So the owner moves a task out of `awaiting_answer`, `needs_human` and `delivered` with a
 comment that the poller applies, and an epic out of `awaiting_decision` the same way, the operator moves a task out of
-`needs_human` with `cade retry`, the poller closes the task of a closed issue, and nothing else moves a task out of
-`awaiting_decision`. A held workflow change leaves it only when its issue is closed. `VerifyingStage` and `ReviewingStage` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStage` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
+`needs_human` with `cade retry`, the poller closes the task of a closed issue, the merge observer starts the one external
+review round of a `delivered` task, and nothing else moves a task out of `awaiting_decision`. A held workflow change leaves it only when its issue is closed. `VerifyingStage` and `ReviewingStage` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStage` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
 
 ### What part 3 drives
 
 Part 3 of the MVP uses these transitions. The table in `TaskTransitions` allows all of them. The rows marked as moved
 today have a mover at this commit. `cade retry` calls `RetryAsync`, the issue poller calls `CloseAsync` and
 `ApplyCommandAsync`, and the pipeline calls `TransitionAsync` for the question and the gate, `DeliverAsync` for the delivery
-and `ProposeSplitAsync` for the split of an epic.
+and `ProposeSplitAsync` for the split of an epic. The merge observer calls `RecordReviewRoundAsync` for the external
+review round.
 
 | Transition | Moved today |
 |---|---|
 | `running` to `awaiting_answer` | yes, by `TaskPipeline` for the result of `RunningStage`, which writes the question comment and the label with the move |
 | `awaiting_answer` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with an answer |
 | `running` to `awaiting_decision` | yes, by `TaskPipeline` through `ITaskQueue.ProposeSplitAsync` for the split of an epic, which `RunningStage` writes with the proposal comment and the label |
+| `running` to `delivered` | yes, by `TaskPipeline` for an external review round whose run changed nothing, which `RunningStage` writes with the label and a comment on the pull request |
 | `gated` to `awaiting_decision` | yes, by `TaskPipeline` for a held workflow change of an issue task, which `GatedStage` writes with the labels and the patch comment |
 | `gated` to `needs_human` | yes, by `TaskPipeline` for a workflow change of a file task and for a policy file that is invalid at the gate |
 | `gated` to `delivering` | yes, by `TaskPipeline` through `ITaskQueue.DeliverAsync`, which also writes the delivery actions and the merge decision |
 | `needs_human` to `queued` | yes, by `cade retry` and by the issue poller through `ApplyCommandAsync` with a retry |
-| `delivered` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with a fix. The next attempt continues the open pull request, see [Task pipeline](task-pipeline.md#continuing-a-pull-request) |
+| `delivered` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with a fix, and by the merge observer through `RecordReviewRoundAsync` for an external review round. The next attempt continues the open pull request, see [Task pipeline](task-pipeline.md#continuing-a-pull-request) |
 | `awaiting_decision` to `closed` | yes, by the issue poller through `ApplyCommandAsync` with `/approve` on an epic, which also writes the `create_issue` actions of the split |
 | `awaiting_decision` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with `/reject` on an epic |
 | `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` or `needs_human` to `closed` | yes, by `CloseAsync`, called by the issue poller |

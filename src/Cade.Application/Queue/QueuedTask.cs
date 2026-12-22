@@ -11,5 +11,7 @@ public sealed record QueuedTask(TaskKey Key, TaskSpec Spec, RepositoryId Reposit
 
     public AttemptStart Start { get; init; } = new AttemptStart.Fresh();
 
+    public ContinuationSource Source { get; init; }
+
     public int SplitRejections { get; init; }
 }

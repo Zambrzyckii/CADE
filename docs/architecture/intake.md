@@ -406,7 +406,8 @@ the same transaction as the move of the task.
 An approve gets the `create_issue` actions of the split after these two, see [Issues CADE creates](#issues-cade-creates).
 
 The appendix is what `SpecAppendix` builds. Each part starts with a blank line and a `## ` heading, and every line of
-text that CADE did not write follows as `> ` and the line. A line of the question, the answer, the hint or the request
+text that CADE did not write follows as `> ` and the line. `ForExternalReview` quotes the texts of external reviewers the
+same way. A line of the question, the answer, the hint or the request
 therefore never starts with `## ` or `### `, and it cannot open a section of the task spec. `TaskSpec` reads the
 appended headings as unknown sections, so the kind, the parent and the dependencies of the task stay as they were. A
 line break of any style in the text becomes `\n`.
@@ -428,6 +429,9 @@ A command applied through `ApplyCommandAsync` queues the task with three more at
 the epic task with the reason `split approved`. A reject sets the decision to `rejected` and then queues the task like
 the other commands. The next plan run reads the reason in its task, and a task whose split was rejected twice goes to
 `needs_human` when it is claimed, see [Task pipeline](task-pipeline.md#epics-and-the-split).
+
+A `/fix` and a `/retry` with text make the continuation of an open pull request the owner's. An answer and a `/retry`
+without text leave it what it was, so an external review round goes on with the texts of the reviewers.
 
 #### Replies
 
@@ -463,8 +467,15 @@ GitHub renders no link, image or mention inside a code span. The reply text for 
 comments CADE posts, and the code span is a change of that contract, for example `CADE ignored this comment, `/merge` is
 not a command CADE knows, it knows /retry, /fix, /approve and /reject`.
 
-CADE reads conversation comments only, the comments of an issue and the comments in the conversation tab of a pull
+The poller reads conversation comments only, the comments of an issue and the comments in the conversation tab of a pull
 request. It never reads review comments on a line of the diff, and it never reads the body of a review.
+
+The external reviewers that the project's `policy.json` lists do not go through this job. The merge observer reads their
+comments, reviews and review comments on a delivered pull request once and starts one continuation with them, see
+[Task pipeline](task-pipeline.md#the-external-review-round). It writes no `owner_commands` row. The owner's comments on a
+pull request keep going through `/fix`, and his account does not belong in that list. A `/fix` that waits when the merge
+observer reads the pull request goes first. The observer leaves the review for a later pass, so this job still finds the
+task in `delivered` and applies the `/fix`.
 
 #### Why only comments after the state began
 
@@ -612,7 +623,8 @@ A pass sends one list request for each configured repository, with one request f
 listed. It sends the comment list of each task that listens, one request for each page of 100 comments, which covers the tasks in `awaiting_answer` or `needs_human`
 and the delivered tasks with an open pull request. A comment or a label that the outbox delivers costs the requests of its
 handler. The merge observer reads each open pull request on its own interval, see
-[Worker](worker.md#merge-observer). The requests per hour are
+[Worker](worker.md#merge-observer). For a project that lists external reviewers it also sends three list requests once for
+each pull request, one request for each page of 100, which the formula leaves out. The requests per hour are
 
 ```text
 3600 / PollSeconds * (repositories + tasks whose issue is not listed + tasks that listen)

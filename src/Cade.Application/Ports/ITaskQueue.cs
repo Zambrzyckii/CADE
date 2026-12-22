@@ -26,8 +26,12 @@ public interface ITaskQueue
     // Returns null when there is none.
     // QueuedTask carries the issue number and the labels of an issue task.
     // Its Start is Fresh when the task has neither a pull request number nor a merge_state.
-    // Otherwise its Start is AttemptStart.For of the two, pushed_sha, the argument of the latest /fix or /retry with text,
-    // and whether a retry came after the pull request was merged or closed.
+    // Otherwise its Start is AttemptStart.For of the two, pushed_sha, the request, the source, and whether a retry came after
+    // the pull request was merged or closed.
+    // QueuedTask.Source is ExternalReview when continuation_source is external_review and a review round of the current pull
+    // request started, and Owner otherwise.
+    // For ExternalReview the request is the one of that round.
+    // For Owner it is the argument of the latest /fix or /retry with text.
     // A row with only one of the two throws StoredDataException.
     // A row with both and no pushed_sha throws StoredDataException.
     // QueuedTask.SplitRejections counts the rejected approve_split decisions of the task decided after its last /retry, or
@@ -59,6 +63,7 @@ public interface ITaskQueue
     Task<IReadOnlyList<ReapedTask>> ReapAsync(CancellationToken ct);
 
     // Moves a needs_human task back to queued with three more attempts and returns Applied.
+    // continuation_source stays, so a retried continuation repeats the request it had.
     // Any other state is left alone and returns NotApplicable with that state.
     // An id that no task has returns Missing.
     Task<TransitionResult> RetryAsync(TaskId task, CancellationToken ct);
@@ -68,9 +73,8 @@ public interface ITaskQueue
     // proposal_run_id).
     // It takes proposed_at from result->>'recordedAt' and reviewed_sha from result->>'commit' of the review run, read in SQL.
     // A task with no open merge decision gets a new one.
-    // An open decision is replaced in place when the pull request is no longer open (merge_state is not open), because the
-    // proposal is stale then.
-    // An open decision is left as it is while merge_state is open.
+    // An open decision is replaced in place, also while the pull request is open, because the owner decides on the commit
+    // that this attempt delivers.
     // A review run without recordedAt throws InvalidOperationException "Review run <id> has no recorded verdict." and
     // nothing is written.
     // Throws LeaseLostException when the lease is no longer held, and then neither the decision nor an action is written.
