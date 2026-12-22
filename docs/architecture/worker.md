@@ -245,7 +245,7 @@ at 02:00 in a window from 22:00 belongs to the night of the day before.
 
 Two limits are checked before the sweep and again before the triage. A night without an untriaged finding ends before the
 second check. The open issues for the triage are listed on GitHub only after it, so a failure of that list never hides the
-outcome of a limit.
+outcome of a limit. A triage that passed the check just before the end of the window can therefore start a moment after it.
 
 | Limit | Outcome |
 |---|---|
@@ -343,7 +343,7 @@ makes it independent of the run length, so a dead worker is noticed within about
 | Key | Default | Meaning |
 |---|---|---|
 | `WindowStart` | `01:00` | When the window opens, as `HH:mm` in the local time of the worker's process |
-| `WindowEnd` | `05:00` | When the window closes. No run starts at or after it |
+| `WindowEnd` | `05:00` | When the window closes. The check before each run refuses the run at or after it |
 | `MaxCostUsdPerNight` | 30 | No run starts once the runs started in the night have cost this much, in US dollars. A run without a reported cost counts with its budget |
 | `MaxRunsPerNight` | 3 | No run starts once this many runs were started in the night |
 | `PollSeconds` | 300 | How often the night loop looks at the clock |

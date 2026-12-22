@@ -57,7 +57,7 @@
 | Mirror | The orchestrator's local bare copy of a target repository, fetched from GitHub. Workspaces are cloned from it |
 | Never-alone category | One of eight fixed categories of change that always need the owner's decision, such as workflow files, dependencies or a spec task. `NeverAloneCategory.All` lists them in the order that decides which one wins. The project policy adds paths to six of them |
 | Night | The local date on which a window of `Cade:Night` starts, `NightWindow.Night` and `jobs.night`. A repository has at most one job per night, with at most one sweep and one triage, and the job holds the start and the end of its window |
-| Night loop | The loop that gives each intake repository its night, `NightLoop` in `src/Cade.Application/Night/NightLoop.cs`, hosted by `NightLoopService`. It starts runs only inside the window and below the caps of `Cade:Night` |
+| Night loop | The loop that gives each intake repository its night, `NightLoop` in `src/Cade.Application/Night/NightLoop.cs`, hosted by `NightLoopService`. Before each run it checks that the window is open and that the caps of `Cade:Night` are not reached |
 | Orchestrator | The CADE host process, as opposed to the agent. Code comments, state reasons and the outcome `orchestrator_error` use the word |
 | Orchestrator git directory | The bare repository `<DataRoot>/gitdirs/<runId>.git` that the orchestrator creates for a run outside the workspace. The commit, the secret scan and the push use it, and nothing opens the agent's `.git` |
 | Outbox action | One side effect on the repository host, written in a transaction that locks its task, issue or finding row and performed by the outbox dispatcher |

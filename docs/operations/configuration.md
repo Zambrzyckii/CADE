@@ -57,7 +57,7 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Intake:PollSeconds` | `60` | How often the issue poller reads the owner's issues. It must be at least 30 |
 | `Cade:Intake:Repositories` | empty | The repositories whose issues the issue poller reads. Each entry has `Repository` as `<owner>/<name>` and `BaseBranch`, which is `main` by default. With no entry the worker starts no issue poller and no night loop |
 | `Cade:Night:WindowStart` | `01:00` | When the night window opens, as `HH:mm`, see [The night window](#the-night-window) |
-| `Cade:Night:WindowEnd` | `05:00` | When the night window closes, as `HH:mm`. No night run starts at or after it |
+| `Cade:Night:WindowEnd` | `05:00` | When the night window closes, as `HH:mm`. The check before each night run refuses the run at or after it. A triage lists the open issues after its check, so it can start a moment later |
 | `Cade:Night:MaxCostUsdPerNight` | `30` | No night run starts once the runs started in the night have cost this much over all repositories, in US dollars. A run without a reported cost counts with its budget |
 | `Cade:Night:MaxRunsPerNight` | `3` | No night run starts once this many runs were started in the night over all repositories |
 | `Cade:Night:PollSeconds` | `300` | How often the night loop looks at the clock |
