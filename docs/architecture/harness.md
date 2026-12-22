@@ -176,11 +176,11 @@ its values must agree, see [Agent run](agent-run.md#prompt).
 
 | Template | Run kind | Placeholders | Values come from |
 |---|---|---|---|
-| `task.md` | `Implement` | `repo`, `branch`, `project_instructions`, `task` | `TaskPrompt` |
-| `fix.md` | `Fix` | the four of `task.md`, `failure`, `handoff` | `FixPrompt` |
-| `continue.md` | `Fix`, a continuation of an open pull request | the four of `task.md`, `request`, `question` | `ContinuePrompt` |
-| `review.md` | `Review` | `task`, `review_skill`, `diff`, `handoff` | `ReviewPrompt` |
-| `plan.md` | `Plan` | `repo`, `project_instructions`, `plan_skill`, `task`, `feedback` | `PlanPrompt` |
+| `task.md` | `Implement` | `repo`, `branch`, `project_instructions`, `size_limit`, `task` | `TaskPrompt` |
+| `fix.md` | `Fix` | the five of `task.md`, `failure`, `handoff` | `FixPrompt` |
+| `continue.md` | `Fix`, a continuation of an open pull request | the five of `task.md`, `request`, `question` | `ContinuePrompt` |
+| `review.md` | `Review` | `task`, `review_skill`, `size_limit`, `diff`, `handoff` | `ReviewPrompt` |
+| `plan.md` | `Plan` | `repo`, `project_instructions`, `plan_skill`, `size_limit`, `task`, `feedback` | `PlanPrompt` |
 
 `task.md`, `fix.md` and `continue.md` tell the agent to run `/harness/bin/cade-check` and to write `/handoff/handoff.md` before it
 finishes. `fix.md` also shows the failure and the handoff of the earlier run. The `failure` value is a failed check or the reasons of
@@ -189,8 +189,8 @@ is `EarlierHandoff.None`. `continue.md` is the template of a fix run that contin
 brief in the `request` value, which `FixBriefs.ForOwnerRequest` builds from the owner's text and `FixBriefs.ForExternalReview`
 from the texts of external reviewers. The template says that the request names who reviewed the pull request and how to
 treat what they wrote. Only the owner's brief tells the agent to do what the request asks, and the other one calls the
-texts input to judge. The template says nothing of failed checks or of keeping the change small, because the owner may ask
-for more.
+texts input to judge. The template says nothing of failed checks or of keeping to the earlier change, because the owner may
+ask for more. It does state the size limit, because the ladder judges the round by it.
 
 Only `task.md` offers the question file. Its last paragraph tells the agent to write the question to
 `/handoff/question.md`, leave the workspace unchanged and stop when the task leaves a choice open that only the owner can
@@ -201,10 +201,29 @@ equal to the text of `task.md`. `fix.md`, `review.md` and `plan.md` do not menti
 review run or a plan run never waits for an answer, see [Task pipeline](task-pipeline.md#questions).
 
 `plan.md` tells the planner that it works in a clone of the base branch at `/workspace` and changes nothing in it, shows
-the project instructions, the plan skill, the epic and the earlier feedback, and asks for the split as the structured
+the project instructions, the plan skill, the size limit, the epic and the earlier feedback, and asks for the split as the structured
 output. It names the fields of the schema with one line each, asks for at least two children and says that each child
-becomes one pull request that must fit the project's size limit. `feedback` holds the problems of the split that the
+becomes one pull request that must fit the size limit, its tests included. `feedback` holds the problems of the split that the
 previous attempt refused, or `PlanPrompt.NoFeedback`, see [Agent run](agent-run.md#plan-runs).
+
+#### The size limit in the prompts
+
+Every template has the placeholder `size_limit`, so an agent knows the limit before it starts and not after a failed round.
+`SizeLimitText.For` in `src/Cade.Application/Prompts/SizeLimitText.cs` builds the value from the `VerificationRules` of the
+project, which are the rules that `SizeLimitRung` applies. It gives the four numbers of `sizeLimit`, the `testFiles`
+patterns, the `ignored` patterns and how files and lines are counted, see
+[Verification ladder](verification-ladder.md#size-limit). An empty pattern list reads `none`. No number and no pattern is
+typed into a template, so a change to `verifiers.json` reaches every prompt.
+
+The sentences around the value belong to the template, because the limit means something else to each reader.
+
+| Template | What it adds to the limit |
+|---|---|
+| `task.md` | Plan the change to fit. When the task cannot be met within the limit, make a smaller change and say so in the handoff |
+| `fix.md` | The earlier attempt and the fix count together, so a new test goes into an existing test file when a new file would break the limit |
+| `continue.md` | Only the changes of this round count, not the commits that are already on the branch |
+| `review.md` | CADE has checked the size, so the size alone is never a reason. The reviewer never drops a request the task needs, but asks for the smallest change that meets it |
+| `plan.md` | Each child must fit the limit with its tests |
 
 ### Templates
 
@@ -270,9 +289,10 @@ the form of `review-skill.md`. `PlanKind` reads it with `IHarness.ReadSkill(repo
 puts it into `{{plan_skill}}`. For Claushh it asks that a child touches one module that `docs/ARCHITECTURE.md` lists, that
 a child adding an endpoint or a hub also adds its integration test and its line in `docs/ARCHITECTURE.md`, that a
 migration is a child of its own and comes first, that the web client and the API of one feature are two children with the
-API first, that no child exceeds the size limit of `verifiers.json`, that a feature child depends on its spec child and
-that each acceptance criterion names one behaviour a test or the diff shows. The file states the numbers of the size
-limit, so a change to `sizeLimit` in `verifiers.json` must be made there too.
+API first, that no child exceeds the size limit, that a feature child depends on its spec child and
+that each acceptance criterion names one behaviour a test or the diff shows. The numbers and the patterns of the size limit
+come from `{{size_limit}}` and are not in the file. It only adds that the mock backend in `web/e2e/mock-api/` counts as test
+files, which an agent may take for production code.
 
 ### cade-check
 
