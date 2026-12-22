@@ -1,0 +1,10 @@
+{
+  "neverAlone": [
+    { "category": "workflows-or-ci", "paths": [".github/**"] }
+  ],
+  "routine": [
+    { "name": "docs", "onlyPaths": ["docs/**", "*.md"] }
+  ],
+  "defaultCategory": "code",
+  "externalReviewers": []
+}

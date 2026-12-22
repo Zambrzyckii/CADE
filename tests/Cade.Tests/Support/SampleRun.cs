@@ -30,6 +30,11 @@ internal static class SampleRun
 
     public const string ReviewSkill = "Sample review rules.\n";
 
+    public const string PlanTemplate =
+        "PLAN {{repo}} {{project_instructions}} SKILL {{plan_skill}} TASK {{task}} FEEDBACK {{feedback}}";
+
+    public const string PlanSkill = "Sample plan rules.\n";
+
     public const string VerifiersJson = """
         {
           "verifiers": [ { "name": "ok", "run": "true", "timeoutSeconds": 60 } ],
@@ -141,7 +146,7 @@ internal static class SampleRun
         Verification(),
         []);
 
-    public static AgentProfile Profile() => new("claude-sonnet-5-5", 30, 2m, TimeSpan.FromSeconds(60), false);
+    public static AgentProfile Profile() => new("claude-sonnet-5-5", 30, 2m, TimeSpan.FromSeconds(60), null);
 
     public static VerificationRules Verification() => new(
         "widgets",

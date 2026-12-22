@@ -35,6 +35,10 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
         Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
         Task.CompletedTask;
 
+    public Task ProposeSplitAsync(
+        Lease lease, SplitDecision split, string reason, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
+        Task.CompletedTask;
+
     public Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<TaskState> RequeueAsync(

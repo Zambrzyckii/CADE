@@ -31,7 +31,7 @@ public sealed class AgentEventAccumulatorTests
         var verdict = ReviewVerdict.Create(ReviewApproval.Approve, [], MergeRecommendation.MergeAsIs, []);
         var accumulator = new AgentEventAccumulator();
 
-        accumulator.AddRange([new VerdictReturned(verdict)]);
+        accumulator.AddRange([new AnswerReturned(verdict)]);
 
         Assert.Same(verdict, accumulator.ToTelemetry(0, Termination.Exited).Verdict);
     }
@@ -43,8 +43,8 @@ public sealed class AgentEventAccumulatorTests
         var last = ReviewVerdict.Create(ReviewApproval.RequestChanges, ["Fix it"], MergeRecommendation.NeedsOwner, []);
         var accumulator = new AgentEventAccumulator();
 
-        accumulator.AddRange([new VerdictReturned(first)]);
-        accumulator.AddRange([new VerdictReturned(last)]);
+        accumulator.AddRange([new AnswerReturned(first)]);
+        accumulator.AddRange([new AnswerReturned(last)]);
 
         Assert.Same(last, accumulator.ToTelemetry(0, Termination.Exited).Verdict);
         Assert.Null(new AgentEventAccumulator().ToTelemetry(0, Termination.Exited).Verdict);

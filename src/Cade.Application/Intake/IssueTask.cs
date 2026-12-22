@@ -14,4 +14,11 @@ public sealed record IssueTask(
     DateTimeOffset StateSince,
     string? StateReason,
     PullRequestLink? PullRequest,
-    bool FailureReported);
+    bool FailureReported)
+{
+    // The newest issue that CADE filed to replace this one, or null.
+    public IssueNumber? ProposedSplit { get; init; }
+
+    // True while the outbox has not finished a create_issue action of the task.
+    public bool ProposalPending { get; init; }
+}

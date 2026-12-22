@@ -172,7 +172,8 @@ public sealed class AgentRunnerTests : IDisposable
         var run = NewRun(RunKind.Review);
 
         var outcome = await RunFromContext(
-            run, SampleRun.Profile() with { RequestsVerdict = true }, [AbsentSidecar()], TestContext.Current.CancellationToken);
+            run, SampleRun.Profile() with { Answer = AnswerKind.Verdict }, [AbsentSidecar()],
+            TestContext.Current.CancellationToken);
 
         Assert.Null(outcome);
     }
@@ -207,12 +208,13 @@ public sealed class AgentRunnerTests : IDisposable
         return await runner.RunAsync(
             new AgentRunRequest(
                 Run: _run,
+                Kind: RunKind.Implement,
                 Prompt: "Do the thing.",
                 Workspace: _workspace.Location,
                 Harness: HarnessLocation.Parse(_harness.Path),
                 Secrets: new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-token")]),
                 Image: ImageReference.Parse(TestImages.FakeClaude),
-                Profile: new AgentProfile("claude-sonnet-5-5", 30, 2m, timeout ?? TimeSpan.FromSeconds(60), false),
+                Profile: new AgentProfile("claude-sonnet-5-5", 30, 2m, timeout ?? TimeSpan.FromSeconds(60), null),
                 Project: ProjectName.Parse("sample"),
                 Sidecars: sidecars ?? [],
                 Handoff: null),
@@ -246,7 +248,8 @@ public sealed class AgentRunnerTests : IDisposable
             Sidecars = sidecars,
         };
 
-        return await runner.RunAsync(new RunContext(run, prepared, SampleRun.Request(run.Kind), profile), handoff: null, ct);
+        var context = new RunContext(run, prepared, SampleRun.Request(run.Kind), profile, StubRunKind.ShapeOf(run.Kind));
+        return await runner.RunAsync(context, handoff: null, ct);
     }
 
     // Its image is not on the host, so starting it would throw and fail the run.

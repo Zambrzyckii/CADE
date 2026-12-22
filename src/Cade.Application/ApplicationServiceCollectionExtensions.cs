@@ -7,6 +7,7 @@ using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Kinds;
+using Cade.Application.Runs.Kinds.Plan;
 using Cade.Application.Runs.Steps;
 using Cade.Application.Sandbox;
 using Cade.Application.Secrets;
@@ -28,10 +29,11 @@ public static class ApplicationServiceCollectionExtensions
 {
     public static IServiceCollection AddCadeApplication(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddValidatedOptions<AgentProfileOptions, AgentProfileOptionsValidator>(
-            configuration, AgentProfileOptions.AgentSectionName, named: true);
-        services.AddValidatedOptions<AgentProfileOptions, AgentProfileOptionsValidator>(
-            configuration, AgentProfileOptions.ReviewSectionName, named: true);
+        foreach (var section in AgentProfileOptions.SectionNames)
+        {
+            services.AddValidatedOptions<AgentProfileOptions, AgentProfileOptionsValidator>(configuration, section, named: true);
+        }
+
         services.AddValidatedOptions<SandboxOptions, SandboxOptionsValidator>(configuration, SandboxOptions.SectionName);
 
         services.TryAddSingleton(TimeProvider.System);
@@ -46,10 +48,13 @@ public static class ApplicationServiceCollectionExtensions
     public static IServiceCollection AddCadeQueue(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddValidatedOptions<QueueOptions, QueueOptionsValidator>(configuration, QueueOptions.SectionName);
+        services.AddValidatedOptions<DeliveryOptions, DeliveryOptionsValidator>(configuration, DeliveryOptions.SectionName);
 
         services.AddSingleton<QueueWorker>();
         services.AddSingleton<Reaper>();
         services.AddSingleton<StartupSweep>();
+        services.AddSingleton<EpicLifecycle>();
+        services.AddSingleton<ReviewRounds>();
         services.AddSingleton<MergeObserver>();
         return services;
     }
@@ -57,6 +62,7 @@ public static class ApplicationServiceCollectionExtensions
     public static IServiceCollection AddCadeIntake(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddValidatedOptions<IntakeOptions, IntakeOptionsValidator>(configuration, IntakeOptions.SectionName);
+        services.AddSingleton<HarnessPreflight>();
         services.AddSingleton<IssueIngest>();
         services.AddSingleton<IssueClosures>();
         services.AddSingleton<FailureReports>();
@@ -92,10 +98,10 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<CommitChangesStep>();
         services.AddSingleton<ScanCommitStep>();
         services.AddSingleton<FinishCommittedStep>();
-        services.AddSingleton<RunReviewerStep>();
         services.AddRunKind<ImplementKind>();
         services.AddRunKind<FixKind>();
         services.AddRunKind<ReviewKind>();
+        services.AddRunKind<PlanKind>();
         return services;
     }
 
@@ -128,6 +134,8 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IOutboxHandler, AddLabelsHandler>();
         services.AddSingleton<IOutboxHandler, RemoveLabelsHandler>();
         services.AddSingleton<IOutboxHandler, PostCommentHandler>();
+        services.AddSingleton<IOutboxHandler, CreateIssueHandler>();
+        services.AddSingleton<IOutboxHandler, CloseIssueHandler>();
         services.AddSingleton<OutboxDispatcher>();
         return services;
     }

@@ -1,8 +1,9 @@
 using System.Diagnostics.CodeAnalysis;
+using Cade.Domain.Agents;
 
 namespace Cade.Domain.Reviews;
 
-public sealed record ReviewVerdict
+public sealed record ReviewVerdict : IStructuredAnswer
 {
     public const int MaxTextLength = 2000;
     public const int MaxItems = 50;

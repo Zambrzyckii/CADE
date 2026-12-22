@@ -1,5 +1,6 @@
 using Cade.Application.Intake;
 using Cade.Application.Verification;
+using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
@@ -19,8 +20,13 @@ public interface IRunEvidenceStore
     // Sets result.question and result.askedAt (the database's now()) of the run. Same error.
     Task SaveQuestionAsync(RunId run, string question, CancellationToken ct);
 
-    // The runs of the task's attempt by start time, and the latest verification report, verdict and question that any of
-    // them holds. A task or an attempt without runs gives empty evidence. A stored run id, verification report or verdict
-    // that cannot be read throws StoredDataException with the table runs and the run id of the row.
+    // Sets result.split (the proposal document) or result.splitProblems, and result.recordedAt (the database's now()) of
+    // the plan run. Same error.
+    Task SaveSplitAsync(RunId run, SplitAnswer answer, CancellationToken ct);
+
+    // The runs of the task's attempt by start time, and the latest verification report, verdict, question, split and split
+    // problems that any of them holds. A task or an attempt without runs gives empty evidence. A stored run id,
+    // verification report, verdict or split that cannot be read throws StoredDataException with the table runs and the run
+    // id of the row.
     Task<AttemptEvidence> ReadAttemptAsync(TaskKey task, int attempt, CancellationToken ct);
 }

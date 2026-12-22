@@ -1,4 +1,7 @@
 using System.Text.Json;
+using Cade.Adapters.Postgres.Intake;
+using Cade.Adapters.Postgres.Queue;
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Domain.Repositories;
@@ -24,6 +27,12 @@ internal sealed class PostgresOutboxClaim(
             _ => null,
         };
         long? commentId = result is OutboxResult.CommentPosted posted ? posted.CommentId : null;
+        IssueNumber? issue = (action.Payload, result) switch
+        {
+            (CreateIssuePayload, OutboxResult.IssueCreated created) => created.Number,
+            (CreateIssuePayload, _) => throw new InvalidOperationException("A create_issue action must return the issue."),
+            _ => null,
+        };
 
         await connection.ExecuteAsync(
             """
@@ -31,9 +40,14 @@ internal sealed class PostgresOutboxClaim(
             set status = @done, attempts = attempts + 1, last_error = null, result = @result::jsonb, updated_at = now()
             where id = @id
             """,
-            new { id = action.Id, result = ResultJson(pullRequest, commentId), done = OutboxStatusNames.Done },
+            new { id = action.Id, result = ResultJson(pullRequest, commentId, issue), done = OutboxStatusNames.Done },
             transaction,
             ct);
+
+        if (action.Payload is CreateIssuePayload create && issue is { } number)
+        {
+            await RecordCreatedIssueAsync(create, number, ct);
+        }
 
         IReadOnlyList<PushBranchPayload> pushes = [];
         if (action.TaskKey is { } task && action.Attempt is { } attempt)
@@ -48,7 +62,8 @@ internal sealed class PostgresOutboxClaim(
     public async Task FailAsync(string error, TimeSpan? retryAfter, CancellationToken ct)
     {
         var failure = new OutboxFailure(
-            Id: action.Id, Task: action.TaskKey, Attempt: action.Attempt, Type: action.Type, Error: error);
+            Id: action.Id, IdempotencyKey: action.IdempotencyKey, Task: action.TaskKey, Attempt: action.Attempt,
+            Type: action.Type, Error: error);
         if (retryAfter is { } delay)
         {
             await RetryLaterAsync(connection, transaction, failure, delay, ct);
@@ -93,13 +108,13 @@ internal sealed class PostgresOutboxClaim(
             new { id = failure.Id, error = failure.Error, failed = OutboxStatusNames.Failed },
             transaction,
             ct);
-        if (failure.Task is not null)
+        if (failure is { Task: { } task, Attempt: { } attempt })
         {
-            await ParkTaskAsync(connection, transaction, failure, ct);
+            await ParkTaskAsync(connection, transaction, failure, task, attempt, ct);
         }
     }
 
-    private static string ResultJson(PullRequestRef? pullRequest, long? commentId)
+    private static string ResultJson(PullRequestRef? pullRequest, long? commentId, IssueNumber? issue)
     {
         var fields = new Dictionary<string, object>();
         if (pullRequest is not null)
@@ -112,7 +127,40 @@ internal sealed class PostgresOutboxClaim(
             fields["commentId"] = id;
         }
 
+        if (issue is { } number)
+        {
+            fields["issue"] = number.Value;
+        }
+
         return JsonSerializer.Serialize(fields);
+    }
+
+    // Written with the completion, so the record that explains why CADE put a label on the issue cannot be lost to a crash
+    // after the create. The intake may ingest the issue between the create and the completion and write the row as the
+    // owner's. The number came from CADE's own create or its marker search by the token's user, so the issue is CADE's
+    // and the completion takes the row over, leaving its task_id as it is.
+    private async Task RecordCreatedIssueAsync(CreateIssuePayload payload, IssueNumber number, CancellationToken ct)
+    {
+        await connection.ExecuteAsync(
+            """
+            insert into issues (repo, number, created_by, approved_by_comment_id, replaces_task_id)
+            values (@repo, @number, @cade, @approvedBy, @replaces)
+            on conflict (repo, number) do update
+            set created_by = excluded.created_by, approved_by_comment_id = excluded.approved_by_comment_id,
+                replaces_task_id = excluded.replaces_task_id
+            where issues.created_by = @owner
+            """,
+            new
+            {
+                repo = TaskSql.LowercaseRepository(payload.Repository),
+                number = number.Value,
+                cade = IssueCreatorNames.Cade,
+                owner = IssueCreatorNames.Owner,
+                approvedBy = payload.ApprovedByCommentId,
+                replaces = payload.ReplacesTask?.Value,
+            },
+            transaction,
+            ct);
     }
 
     private async Task<IReadOnlyList<PushBranchPayload>> CompleteTaskPartAsync(
@@ -169,17 +217,22 @@ internal sealed class PostgresOutboxClaim(
         return delivered == 0 ? [] : await PushPayloadsAsync(task, attempt, ct);
     }
 
+    // An epic already waits for the owner when its proposal is posted, so a lost proposal parks it from there. Its label has
+    // a key of its own and parks nothing, because the owner can still read the proposal.
     private static async Task ParkTaskAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, OutboxFailure failure, CancellationToken ct)
+        NpgsqlConnection connection, NpgsqlTransaction transaction, OutboxFailure failure, TaskKey task, int attempt,
+        CancellationToken ct)
     {
-        var taskId = failure.Task?.Value;
-        var attempt = failure.Attempt;
+        var from = failure.IdempotencyKey == SplitComment.KeyOf(task, attempt)
+            ? TaskState.AwaitingDecision
+            : TaskState.Delivering;
+        TaskTransitions.Ensure(from, TaskState.NeedsHuman);
         await connection.ExecuteAsync(
             """
             update outbox_actions set status = @skipped, updated_at = now()
             where task_id = @taskId and attempt = @attempt and status = @pending
             """,
-            new { taskId, attempt, skipped = OutboxStatusNames.Skipped, pending = OutboxStatusNames.Pending },
+            new { taskId = task, attempt, skipped = OutboxStatusNames.Skipped, pending = OutboxStatusNames.Pending },
             transaction,
             ct);
         await connection.ExecuteAsync(
@@ -187,15 +240,15 @@ internal sealed class PostgresOutboxClaim(
             update tasks
             set status = @needsHuman, status_reason = @reason, lease_owner = null, lease_expires_at = null,
                 state_since = now(), updated_at = now()
-            where id = @taskId and attempt = @attempt and status = @delivering
+            where id = @taskId and attempt = @attempt and status = @from
             """,
             new
             {
-                taskId,
+                taskId = task,
                 attempt,
                 reason = $"outbox action {failure.Type.KeyName} failed: {failure.Error}",
                 needsHuman = TaskStateNames.Name(TaskState.NeedsHuman),
-                delivering = DeliveringName,
+                from = TaskStateNames.Name(from),
             },
             transaction,
             ct);

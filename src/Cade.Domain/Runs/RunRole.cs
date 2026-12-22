@@ -6,4 +6,5 @@ public enum RunRole
     Review,
     Fix,
     Verifier,
+    Plan,
 }

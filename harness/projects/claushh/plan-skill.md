@@ -1,0 +1,7 @@
+- A child touches one of the modules that docs/ARCHITECTURE.md lists. A change that spans two modules is two children.
+- A child that adds an endpoint or a hub also adds its integration test over HTTP or SignalR and its line in docs/ARCHITECTURE.md.
+- A migration under src/Data/Migrations/ is a child of its own and comes first. Every child that needs the new schema depends on it.
+- The web client in web/ and the API in src/ of one feature are two children, and the web child depends on the API child.
+- No child exceeds the size limit of verifiers.json, 6 production files with 200 changed lines and 6 test files with 400 changed lines. web/package-lock.json and src/Data/Migrations/ do not count.
+- A feature child depends on the spec child of the same split that adds its scenarios.
+- Each acceptance criterion names one behaviour that a test or the diff shows.

@@ -2,6 +2,7 @@ using Cade.Application.Prompts;
 using Cade.Domain.Errors;
 using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 
 namespace Cade.Adapters.Local.Harness;
 
@@ -18,14 +19,15 @@ internal sealed class HarnessLayout(string root, ProjectRouter router)
         PromptKind.Fix => "fix.md",
         PromptKind.Continue => "continue.md",
         PromptKind.Review => "review.md",
+        PromptKind.Plan => "plan.md",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown prompt kind.")
     });
 
     public string ProjectInstructionsFile(RepositoryId repository) =>
         Path.Combine(Root, "projects", ProjectName(repository), "CLAUDE.md");
 
-    public string ReviewSkillFile(RepositoryId repository) =>
-        Path.Combine(Root, "projects", ProjectName(repository), "review-skill.md");
+    public string SkillFile(RepositoryId repository, RunKind kind) =>
+        Path.Combine(Root, "projects", ProjectName(repository), $"{RunKindNames.Name(kind)}-skill.md");
 
     public ProjectName? ProjectOf(RepositoryId repository) => router.ProjectOf(repository);
 

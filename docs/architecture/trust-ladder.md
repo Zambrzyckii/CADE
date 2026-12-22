@@ -93,7 +93,7 @@ A renamed file matches when either of its paths does, and the detail names the p
 | `post_comment` | the gate comment, see below |
 
 All three target the pull request through its head branch. The labels are in `AgentLabels.Writable`, and CADE
-never adds or removes `agent`. A finished pull request loses `agent:awaiting-owner`. The merge observer passes a
+never adds `agent` to a pull request or removes it. A finished pull request loses `agent:awaiting-owner`. The merge observer passes a
 `remove_labels` action with the purpose `finished` to `RecordPullRequestStateAsync` when it records a merge or a close, see
 [Task queue](task-queue.md#dependencies-and-merges). The two gate labels are not repaired afterwards, because only the gate
 result of the attempt knows which one applies, see [Intake](intake.md#label-repair).
@@ -166,29 +166,47 @@ category, the proposal `merge_as_is` or `needs_owner`, and the review run. The e
 | `decision`, `decided_at` | empty until the pull request is merged or closed. The merge observer then sets them, see [Task queue](task-queue.md#dependencies-and-merges) |
 
 The proposal is written with the delivery or not at all. A lost lease writes no row and no action. A review run without
-`recordedAt` throws and rolls the delivery back. A task has one open `merge` row, meaning one whose `decision` is null. While its pull request is open,
-`tasks.merge_state` is `open`, the first proposal stands and a later delivery writes no second row, because the owner's
-decision will be compared with that pull request. When the task has an open decision and no open pull request,
-an earlier delivery failed before the pull request existed. The row is then rewritten in the same transaction with the new
-category, proposal, review run, `proposed_at` and `reviewed_sha`, so the decision is never compared with the code of a failed attempt. The database column rules are in
+`recordedAt` throws and rolls the delivery back. A task has one open `merge` row, meaning one whose `decision` is null. An
+attempt that makes a proposal rewrites that row in the same transaction with the new category, proposal, review run,
+`proposed_at` and `reviewed_sha`. That is an attempt after a delivery that failed before the pull request existed, so the
+decision is never compared with the code of a failed attempt, and an external review round. The database column rules are in
 [Database](database.md#decisions).
 
+An external review round proposes again. The owner did not ask for it and has not decided yet, so the new proposal is as
+independent of him as the first one, and its `reviewed_sha` is the commit he finds on the pull request. The commit of the
+round therefore counts neither for nor against CADE. A merge at that commit is `merged_as_is` when the owner applied no
+`/fix` on the task. See [Task pipeline](task-pipeline.md#the-external-review-round).
+
 A continuation after `/fix` writes no decision and sets no proposal, because a proposal made after the owner's request would
-not be independent of it. The first proposal stays, and the owner's decision is read from it. The decision is `merged_as_is`
-only when the merged head equals `reviewed_sha`, the commit the review of that proposal saw. A merge
-after a continuation pushed a new commit is `merged_after_changes`, and one after a `/fix` whose run made no new commit
-is `merged_as_is` when the owner pushed no commit either, see [Task queue](task-queue.md#dependencies-and-merges).
+not be independent of it. The first proposal stays, and the owner's decision is recorded on it. The decision is `merged_as_is`
+only when the merged head equals `reviewed_sha`, the commit the review of that proposal saw, and the owner applied no `/fix`
+on the task. Every other merge is `merged_after_changes`. That covers a commit of the owner on the branch and every merge
+after an applied `/fix`, also when its run made no new commit or when it was on an earlier pull request of the same task. See
+[Task queue](task-queue.md#dependencies-and-merges).
 A closed pull request is `closed` after a `/fix` as well. The gate still runs on a continuation, so a workflow change added by the agent is held. Only the agent's own changes are held, because CADE pushes nothing else, and a workflow file that the owner committed to the branch does not hold the pull request. It still counts for the category, so the pull request gets `workflows-or-ci`. `PolicyGate.Evaluate` takes the agent's own changes as its `ownChanges` argument for this. The gate labels and the gate comment
-are written again for the new attempt, without the proposal sentence.
+are written again for the new attempt, without the proposal sentence. After an external review round the gate comment has it.
 
 On a continuation the integrity rules and the size limit judge only what the agent changed in this attempt, from the branch
 tip it started at, so the owner's own commits cannot fire `weakened-tests` or fail the size limit. The gate reads the change
 set from the merge base, so a built-in rule such as deleted files also sees the owner's commits, see
 [Task pipeline](task-pipeline.md#continuing-a-pull-request).
 
+The split of an epic is a second kind of decision. `RunningStage` returns `StageResult.Propose` with a `SplitDecision`,
+the redacted split and the id of the plan run, and `ITaskQueue.ProposeSplitAsync` writes it in the transaction that moves
+the task from `running` to `awaiting_decision`, see [Task queue](task-queue.md#split-proposals). The `decisions` row has
+the action `approve_split`, the category `split` (`SplitDecision.Category`), the proposal `split`, the plan run as
+`proposal_run_id`, `result->>'recordedAt'` of the plan run as `proposed_at`, and the split as `payload`. The words of
+its `decision` are `approved` and `rejected`, `DecisionNames.Approved` and `DecisionNames.Rejected`. The row
+stays open while the task waits for the owner. `ApplyCommandAsync` of the issue ledger sets `approved` for his
+`/approve` and `rejected` for his `/reject`, see [Intake](intake.md#owner-commands). The claim counts the rejected rows, and two
+rejections since the last `/retry` stop the epic in `needs_human`, see
+[Task pipeline](task-pipeline.md#epics-and-the-split). A split row is never compared with a pull request, and the merge
+observer decides only `merge` rows.
+
 ### Autonomy levels
 
-`AutonomyLevel` has `Ask`, `ActAndReport` and `Act`, and `AutonomyAction` has `Merge`. `IAutonomyPolicy.LevelFor` returns
+`AutonomyLevel` has `Ask`, `ActAndReport` and `Act`, and `AutonomyAction` has `Merge` and `ApproveSplit`. No code asks
+for `ApproveSplit` at this commit. `IAutonomyPolicy.LevelFor` returns
 the level of an action in a category. `HarnessAutonomyPolicy` always returns `Ask`, see
 [Harness](harness.md#autonomy-levels). `GatedStage` asks for the level of `Merge` in the category and writes it into
 the `Policy gate` note of the pull request body, which reads `<category>, no rule fired, level Ask` or
@@ -229,7 +247,7 @@ and the labels are constants in code, so no file can turn them off.
 | `PolicyGateTests` | the default category, every condition of a routine category, `maxLines` with ignored and binary files, a never-alone rule that wins over a routine one and that still sees an ignored path, the order of the categories, a held workflow file in any letter case and renamed into or out of the folder, a symlink at `.github/workflows` or at `.github`, the folder path in any letter case and a rename out of `.github`, other `.github` files that fire without a hold, a deleted file, fired integrity entries, a spec task and the cut path list |
 | `GateCommentTests` | the paths only inside the fence, a fence longer than a backtick run, the routine comment, the named proposal, the byte limit, the patch only inside the fence of the hold comment and its cut, and for both comments a part that makes the comment exactly `CommentText.MaxBytes` kept whole while one byte more is cut to fit |
 | `HarnessAutonomyPolicyTests` | `Ask` for each never-alone category, `docs` and `code` |
-| `DeliveryDecisionTests` | the decision with the delivery or not at all, the proposal time, no second decision while the pull request is open, the rewrite of a stale proposal, a delivery without a proposal, the rollback without a verdict and the merge decision by the reviewed commit |
+| `DeliveryDecisionTests` | the decision with the delivery or not at all, the proposal time, the rewrite of the open proposal with and without an open pull request, a delivery without a proposal, the rollback without a verdict and the merge decision by the reviewed commit and the `/fix` command |
 | `TaskPipelineTests` | the labels, the comment and the decision of a routine delivery and of a fired rule, a held workflow change of an issue task and of a file task, a renamed workflow, a workflow added by a fix round, the redacted patch, a hold comment that is refused or that needs unreadable secrets, the review run of the proposal and an invalid policy |
 | `MergeStateTests` and `MergeObserverTests` | the `remove_labels` action of a finished pull request, written once and for a merge and a close only, and the decision of a merge after a `/fix` command |
 | `PolicyFilesTests` | the routine category without a condition is refused |

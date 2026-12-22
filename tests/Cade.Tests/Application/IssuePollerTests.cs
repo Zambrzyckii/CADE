@@ -914,7 +914,8 @@ public sealed class IssuePollerTests : IAsyncLifetime
 
         var report = await PollerFor(Sample).PollOnceAsync(Ct);
 
-        var thrown = Assert.ThrowsAny<IOException>(() => HarnessPreflight.Check(harness, RepositoryId.Parse(Sample)));
+        var preflight = ActivatorUtilities.CreateInstance<HarnessPreflight>(_fixture.Scenario.Services);
+        var thrown = Assert.ThrowsAny<IOException>(() => preflight.Check(RepositoryId.Parse(Sample)));
         Assert.IsNotType<InvalidInputException>(thrown);
         Assert.Equal(new IntakeReport(Issues: 0, Enqueued: 0, NotReady: 0, Closed: 0), report);
         Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from issues where number = 6"));
@@ -1013,7 +1014,8 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.Equal("awaiting_answer", await _fixture.Scalar<string>("select status from tasks"));
         var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
         Assert.Equal(
-            CommandReplies.Ignored("`/merge` is not a command CADE knows, it knows /retry and /fix"), reply.Body);
+            CommandReplies.Ignored("`/merge` is not a command CADE knows, it knows /retry, /fix, /approve and /reject"),
+            reply.Body);
     }
 
     [Fact]
@@ -1055,7 +1057,8 @@ public sealed class IssuePollerTests : IAsyncLifetime
 
         var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
         Assert.Equal(
-            "CADE ignored this comment, `` /x`![a](https://host/?d=1)` `` is not a command CADE knows, it knows /retry and /fix",
+            "CADE ignored this comment, `` /x`![a](https://host/?d=1)` `` is not a command CADE knows, "
+            + "it knows /retry, /fix, /approve and /reject",
             reply.Body);
     }
 
@@ -1243,7 +1246,6 @@ public sealed class IssuePollerTests : IAsyncLifetime
 
     [Theory]
     [InlineData("queued")]
-    [InlineData("awaiting_decision")]
     [InlineData("delivering")]
     [InlineData("closed")]
     public async Task Task_that_does_not_listen_costs_no_comment_request(string status)
@@ -1314,13 +1316,14 @@ public sealed class IssuePollerTests : IAsyncLifetime
     {
         var services = _fixture.Scenario.Services;
         var failureReports = ActivatorUtilities.CreateInstance<FailureReports>(services);
+        var preflight = ActivatorUtilities.CreateInstance<HarnessPreflight>(services);
         return ActivatorUtilities.CreateInstance<IssuePoller>(
             services,
             Options.Create(new IntakeOptions
             {
                 Repositories = [.. repositories.Select(repository => new IntakeRepository { Repository = repository })],
             }),
-            ActivatorUtilities.CreateInstance<IssueIngest>(services),
+            ActivatorUtilities.CreateInstance<IssueIngest>(services, preflight),
             ActivatorUtilities.CreateInstance<IssueClosures>(services),
             failureReports,
             ActivatorUtilities.CreateInstance<LabelRepairs>(services, failureReports),

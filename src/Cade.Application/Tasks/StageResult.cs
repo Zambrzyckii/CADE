@@ -1,4 +1,5 @@
 using Cade.Application.Outbox;
+using Cade.Application.Policy;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Tasks;
@@ -26,6 +27,10 @@ public abstract record StageResult
 
     // Moves the task from gated to delivering with the delivery actions of the attempt.
     public sealed record Deliver : StageResult;
+
+    // Records the split as an open approve_split decision and moves the task from running to awaiting_decision with the
+    // reason and the actions, in one transaction.
+    public sealed record Propose(SplitDecision Split, string Reason, IReadOnlyList<NewOutboxAction> Actions) : StageResult;
 
     // The run was cancelled. TaskPipeline spends no attempt for it only while the token of the attempt is cancelled.
     public sealed record Cancelled() : Requeue("attempt cancelled", TimeSpan.Zero, SpendsAttempt: false);

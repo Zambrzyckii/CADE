@@ -8,8 +8,10 @@ public sealed record AgentTelemetry(
     int ToolCalls,
     long? ExitCode,
     Termination Termination,
-    ReviewVerdict? Verdict = null)
+    IStructuredAnswer? Answer = null)
 {
     public bool FinishedCleanly =>
         Termination == Termination.Exited && ExitCode == 0 && Finished is { IsError: false };
+
+    public ReviewVerdict? Verdict => Answer as ReviewVerdict;
 }

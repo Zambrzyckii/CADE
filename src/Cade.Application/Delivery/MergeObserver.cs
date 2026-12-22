@@ -1,6 +1,8 @@
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
+using Cade.Application.Tasks;
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Microsoft.Extensions.Logging;
@@ -9,13 +11,15 @@ namespace Cade.Application.Delivery;
 
 public sealed class MergeObserver(
     IDeliveryLedger deliveryLedger, IOutboxStore outbox, IRepositoryHost host, ISecretStore secrets,
-    ILogger<MergeObserver> logger)
+    EpicLifecycle epics, ReviewRounds reviewRounds, ILogger<MergeObserver> logger)
 {
     internal static readonly OutboxPurpose FinishedPurpose = OutboxPurpose.For("finished");
 
     public async Task<int> ObserveOnceAsync(CancellationToken ct)
     {
         var recorded = await ObserveDeliveriesAsync(ct);
+        await ObserveEpicsAsync(ct);
+        await reviewRounds.ObserveAsync(ct);
         foreach (var blocked in await deliveryLedger.ParkBlockedTasksAsync(ct))
         {
             Log.DependentNeedsHuman(logger, blocked.Id.Value, blocked.Dependency.Value);
@@ -61,6 +65,19 @@ public sealed class MergeObserver(
         }
 
         return recorded;
+    }
+
+    private async Task ObserveEpicsAsync(CancellationToken ct)
+    {
+        try
+        {
+            await epics.ObserveAsync(ct);
+        }
+        catch (EnvironmentException exception)
+        {
+            var redact = SecretRedaction.For(secrets, SecretRedaction.WithheldReason);
+            Log.EpicObservationFailed(logger, redact(exception.Message));
+        }
     }
 
     private static NewOutboxAction FinishedActionFor(OpenDelivery delivery) => new(

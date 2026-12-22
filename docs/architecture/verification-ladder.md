@@ -440,7 +440,7 @@ flowchart TD
 | Where the report goes | `IRunEvidenceStore.SaveVerificationAsync` writes the redacted report it into `runs.result` of the head run, the implement run or the last fix run, under `verification`. The verifier run has no row of its own |
 | Where the verdict goes | `IRunEvidenceStore.SaveVerdictAsync` writes it into `runs.result` of the review run, with the commit and the database time |
 | Rounds | `FixPolicy.MaxRounds` is 2 for the whole attempt. A failed rung and a request for changes draw from the same two rounds |
-| Size limit | A failed `Size limit` rung gets one fix round that asks for a smaller change. When the change is over the limit again, the task goes to `needs_human` with a suggestion to split it. This happens even with a round left |
+| Size limit | A failed `Size limit` rung gets one fix round that asks for a smaller change. When the change is over the limit again, the task goes to `needs_human` with a suggestion to split it, and for an issue task CADE files a [proposed epic](intake.md#the-proposed-epic). This happens even with a round left |
 | No verdict | A review run with no valid verdict is a reviewer failure. The task goes to `needs_human` with `review <n> failed (...)` and no fix round is spent |
 | Pending file at the base | An unparseable pending file at the base commit makes `SpecificationGateRung` throw, and a binary one makes `VerifyingStage` throw before the checks run. The stage lets the exception end the attempt in `needs_human` without a fix round |
 | Fix brief | `FixBriefs.For` lists every failed rung, led by the first, or the reasons of the reviewer, see [Task pipeline](task-pipeline.md#fix-policy) |
@@ -545,7 +545,7 @@ because the agent has started by then, see [Task pipeline](task-pipeline.md#stag
 | A verifier run throws, for example a check container cannot start | the attempt ends in `needs_human` with `orchestrator error: <message>`, and no fix round is spent |
 | The secrets cannot be loaded when the report is redacted | every summary, detail and fired entry of the stored report is `reason redacted because the secrets could not be loaded`, so the fix prompt, the task reason and the pull request notes carry no check output |
 | The change fails a rung twice after two fix rounds | `needs_human` with `verification failed after 2 fix rounds: <rung>: <summary>` |
-| The change is over the size limit after the size round | `needs_human` with `change is over the size limit after a fix round, split the task: <summary>` |
+| The change is over the size limit after the size round | `needs_human` with `change is over the size limit after a fix round, split the task: <summary>`, and a [proposed epic](intake.md#the-proposed-epic) for an issue task |
 | The reviewer asks for changes after two fix rounds | `needs_human` with `reviewer requested changes after 2 fix rounds: <first reason>` |
 | The reviewer returns no verdict | `needs_human` with `review <n> failed (...)` |
 | The review diff has to be cut at `ReviewDiff.MaxBytes` | `needs_human` with `the review diff is over 60000 bytes, CADE did not ask the reviewer`. No review run starts and no fix round is spent |

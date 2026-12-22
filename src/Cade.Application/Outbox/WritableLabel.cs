@@ -11,6 +11,7 @@ public sealed record WritableLabel
     public static readonly WritableLabel Routine = Parse(AgentLabels.Routine);
     public static readonly WritableLabel NeedsDecision = Parse(AgentLabels.NeedsDecision);
     public static readonly WritableLabel AwaitingOwner = Parse(AgentLabels.AwaitingOwner);
+    public static readonly WritableLabel Proposed = Parse(AgentLabels.Proposed);
 
     private WritableLabel(string value) => Value = value;
 

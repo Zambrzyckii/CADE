@@ -40,9 +40,27 @@ public interface IRepositoryHost
     // Null when the host answers 404 or 410.
     Task<IssueSnapshot?> FindIssueAsync(RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct);
 
+    // Opens the issue with its labels and returns its number. Only CreateIssueHandler calls it.
+    Task<IssueNumber> CreateIssueAsync(RepositoryId repository, IssueDraft draft, SecretSet secrets, CancellationToken ct);
+
+    // Closes the issue. Closing a closed issue changes nothing.
+    Task CloseIssueAsync(RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct);
+
     // The comments updated since the time, every page, ordered by creation time.
     Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(
         RepositoryId repository, IssueNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct);
+
+    // Every review of the pull request, every page, ordered by submit time.
+    // Body is "" when the host has none.
+    // A review whose account no longer exists is left out.
+    Task<IReadOnlyList<ReviewSnapshot>> ListReviewsAsync(
+        RepositoryId repository, PullRequestNumber number, SecretSet secrets, CancellationToken ct);
+
+    // The inline review comments of the pull request created at or after the time, every page, ordered by creation time.
+    // Body is "" when the host has none.
+    // A comment whose account no longer exists is left out.
+    Task<IReadOnlyList<ReviewCommentSnapshot>> ListReviewCommentsAsync(
+        RepositoryId repository, PullRequestNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct);
 
     // The id of the first comment whose body contains the marker, or null.
     Task<long?> FindCommentAsync(

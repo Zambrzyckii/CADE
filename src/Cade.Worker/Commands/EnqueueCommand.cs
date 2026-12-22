@@ -9,7 +9,8 @@ using Cade.Worker.CommandLine;
 
 namespace Cade.Worker.Commands;
 
-internal sealed class EnqueueCommand(IHarness harness, ISchemaMigrator migrator, ITaskQueue queue, CommandOutput output)
+internal sealed class EnqueueCommand(
+    HarnessPreflight preflight, ISchemaMigrator migrator, ITaskQueue queue, CommandOutput output)
 {
     public async Task<ExitCode> RunAsync(EnqueueArguments arguments, CancellationToken ct)
     {
@@ -22,7 +23,7 @@ internal sealed class EnqueueCommand(IHarness harness, ISchemaMigrator migrator,
         }
 
         // The command refuses a task that the worker could not run.
-        HarnessPreflight.Check(harness, repository);
+        preflight.Check(repository);
 
         await migrator.MigrateAsync(ct);
         var result = await queue.EnqueueAsync(

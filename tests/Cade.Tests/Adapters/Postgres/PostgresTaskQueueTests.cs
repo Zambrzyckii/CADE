@@ -324,7 +324,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
         var claim = await ClaimAsync();
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _queue.TransitionAsync(claim.Lease, TaskState.Running, TaskState.Delivered, null, [], Ct));
+            () => _queue.TransitionAsync(claim.Lease, TaskState.Running, TaskState.Delivering, null, [], Ct));
 
         Assert.Equal("running", await StatusOf(claim.Lease.TaskKey.Value));
     }

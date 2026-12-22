@@ -38,7 +38,7 @@ directory, and no row in `runs` and no record. See [Verification ladder](verific
 
 `RunId.Parse(value)` reads an id back from text, for the run ids that `runs.id` and the stored verification report hold. It
 accepts exactly the ids that the methods above build, a task id, `-` and 14 digits, optionally followed by `-review-<n>`,
-`-fix-<n>` or `-verify-<n>` with `n` at least 1 and without a leading zero. The task id inside may itself hold words
+`-fix-<n>`, `-verify-<n>` or `-plan-<n>` with `n` at least 1 and without a leading zero. The task id inside may itself hold words
 such as `review` or `fix`. Anything else throws `InvalidInputException` with
 `Run id '<value>' is invalid, <rule>.` The Postgres adapter turns that exception into a `StoredDataException` that names
 the `runs` row, see [Database](database.md).
@@ -54,7 +54,7 @@ text. A broken rule throws `InvalidInputException` with the message `Task file '
 | `Id` | The file name without `.md`. `TaskId` allows lowercase letters `a` to `z`, digits and single `-` between words, so `fix-login-page` is valid and `fix_login` or `fix--login` is not |
 | `Title` | The first line, written `# <Title>`. `TaskTitle` requires no control or format characters, 3 to 8 words separated by single spaces, an uppercase first letter and no `.` at the end |
 | `Body` | The whole file. It must contain a heading `## Goal` or `### Goal`, a heading `## Acceptance criteria` or `### Acceptance criteria` and a heading `## Kind` or `### Kind` |
-| `Kind` | The first non-empty line of the section `## Kind`, one of `spec`, `feature`, `fix` and `chore` |
+| `Kind` | The first non-empty line of the section `## Kind`, one of `spec`, `feature`, `fix`, `chore` and `epic` |
 | `Parent` | The task id on the first non-empty line of the optional section `## Parent`, or none |
 | `DependsOn` | The task ids of the optional section `## Depends on`, one `- <task id>` line each, in file order. See [Task states](task-states.md#task-file-sections) |
 
@@ -101,18 +101,20 @@ marked, and its tree hash does not describe what actually ran.
 | `Telemetry` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
 | `Result` | `RunResult` | the `RunOutcome`, the list of error messages, the start time and the duration |
 
-`RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review` or `Fix`. `RunService` takes it from the
+`RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review`, `Fix` or `Plan`. `Run.Start` maps
+`Plan` to `RunRole.Plan`, whose id ends in `-plan-<sequence>`. `RunService` takes the kind from the
 `RunKindDefinition` that serves the request and passes it to `Run.Start`, and `Run.Identity` returns it. An
-`ImplementRequest` records `Implement`, a `FixRequest` and a `ContinueRequest` record `Fix`, and a `ReviewRequest` records
-`Review`. A fix run continues from the head commit of an attempt and a review run has no workspace, see
+`ImplementRequest` records `Implement`, a `FixRequest` and a `ContinueRequest` record `Fix`, a `ReviewRequest` records
+`Review`, and a `PlanRequest` records `Plan`. A plan run has a fresh workspace from the base branch, like an implement
+run. A fix run continues from the head commit of an attempt and a review run has no workspace, see
 [Agent run](agent-run.md#fix-runs). `RunPipeline` runs the steps of the same definition,
 see [Task pipeline](task-pipeline.md#run-step-lists).
 
 `ProvenanceFactory.For(prepared, telemetry, request)` builds the `RunProvenance`. `AgentVersion` holds the name of the agent CLI,
 `Claude Code`, taken from `IAgentCli.Name`, and a version. The version is the one in the init line of the session when
 it reports one. Otherwise it is the tag of the image reference, or the whole reference when it has no tag. The model is
-the one in the init line, or else the `Model` of the `Cade:Review` instance of `AgentProfileOptions` for a review run and
-of its `Cade:Agent` instance for every other kind. The runtime name is `ISandboxRuntime.Name` and the image id is
+the one in the init line, or else the `Model` of the `AgentProfileOptions` instance that the definition of the run's kind
+names, `Cade:Agent` for an implement or fix run, `Cade:Review` for a review run and `Cade:Plan` for a plan run. The runtime name is `ISandboxRuntime.Name` and the image id is
 the one that `RunPreparation` resolved. `RunFinalizer` builds the record when the outcome is known, from the telemetry
 the run has by then.
 
@@ -185,7 +187,7 @@ only in the report.
 | the message of an exception | `RunService`, when the pipeline throws anything but a cancel. It adds the raw message and finishes the run with `OrchestratorError` |
 | the refusal of the workspace of a continuation, such as `The branch <branch> no longer holds the last pushed commit <sha>.` | `CreateWorkspaceStep`, when a `StateChangedException` refuses the origin `FromBranch`. It finishes the run with `BranchMoved` |
 | `secret found in commit: <label>` | `ScanCommitStep`, when it finishes the run with `SecretDetected` |
-| `the reviewer returned no verdict` | `RunReviewerStep`, when the reviewer finished cleanly without a verdict. It finishes the run with `AgentFailed` |
+| `the reviewer returned no verdict` | `AnswerStep` of `ReviewKind`, as `ReviewKind.NoVerdict`, when the reviewer finished cleanly without a verdict. It finishes the run with `AgentFailed` |
 | `could not archive the workspace: <message>` | `RunFinalizer`, for a workspace to be archived that could not be written to its archive. The folder stays on disk. It comes after the entries that are already there |
 | `could not delete the workspace: <message>` | `RunFinalizer`, for a workspace that could not be removed. The outcome stays as it was, and the workspace is archived, so an archive failure can follow this entry |
 | `could not delete the git directory: <message>` | `RunFinalizer`, when `IWorkspaceStore.DeleteGitDirectory` throws. The outcome stays as it was |
@@ -276,7 +278,7 @@ of its own. It is derived from `agent_cli`, `agent_version` and `model` of each 
 | `OrchestratorError` | The worker itself failed, and the agent did not |
 | `SecretDetected` | The commit holds a secret value or an `sk-ant-` string, so nothing was pushed. `Error` names the label of the secret and never its value |
 | `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
-| `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. `RunReviewerStep` writes it |
+| `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. `AnswerStep` of `ReviewKind` writes it |
 | `BranchMoved` | The workspace store refused the workspace of a continued pull request, so the run has no workspace and the agent did not run. The branch no longer exists on the remote, or it no longer holds the commit CADE pushed last because the mirror does not know that commit or the tip is neither that commit nor a descendant of it, or git could not find a branch, commit or object while the store created the workspace. `CreateWorkspaceStep` writes it, and `Error` is the refusal of the workspace |
 
 `RunOutcomes` in `src/Cade.Domain/Runs/RunOutcomes.cs` adds three extension members. `IsSuccess` is true for

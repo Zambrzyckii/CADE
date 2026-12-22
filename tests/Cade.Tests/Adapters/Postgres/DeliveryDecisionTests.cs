@@ -173,7 +173,7 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
 
         Assert.Equal(1, await Count("decisions"));
         Assert.Equal(
-            "code,needs_owner,old-run",
+            "docs,merge_as_is," + ReviewRun.Value,
             await Scalar<string>("select category || ',' || proposal || ',' || proposal_run_id from decisions"));
         Assert.Equal("delivering", await Scalar<string>("select status from tasks"));
         Assert.Equal(2, await Count("outbox_actions"));
@@ -217,7 +217,7 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Proposal_stands_while_the_pull_request_is_open()
+    public async Task Proposal_is_rewritten_while_the_pull_request_is_open()
     {
         await InsertOldRunAndDecisionAsync();
         await Execute("update decisions set reviewed_sha = @EarlierSha", new { EarlierSha });
@@ -225,16 +225,15 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
         await Execute(
             "update runs set result = result || jsonb_build_object('commit', @ReviewedSha) where id = @id",
             new { id = ReviewRun.Value, ReviewedSha });
-        var proposedAt = await Scalar<DateTime>("select proposed_at from decisions");
 
         await _queue.DeliverAsync(Lease(), Proposal(), Actions(), Ct);
 
         Assert.Equal(1, await Count("decisions"));
         Assert.Equal(
-            "code,needs_owner,old-run",
+            "docs,merge_as_is," + ReviewRun.Value,
             await Scalar<string>("select category || ',' || proposal || ',' || proposal_run_id from decisions"));
-        Assert.Equal(proposedAt, await Scalar<DateTime>("select proposed_at from decisions"));
-        Assert.Equal(EarlierSha, await Scalar<string>("select reviewed_sha from decisions"));
+        Assert.True(await Scalar<bool>("select proposed_at = '2026-12-12T09:30:00Z'::timestamptz from decisions"));
+        Assert.Equal(ReviewedSha, await Scalar<string>("select reviewed_sha from decisions"));
         Assert.Null(await Scalar<string>("select decision from decisions"));
     }
 
@@ -302,14 +301,14 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Fix_without_a_new_commit_is_merged_as_is()
+    public async Task Fix_without_a_new_commit_is_merged_after_changes()
     {
         await DeliverReviewedCommitAsync();
         await CommandAsync("fix");
 
         await MergeAtAsync(ReviewedSha);
 
-        Assert.Equal("merged_as_is", await Scalar<string>("select decision from decisions"));
+        Assert.Equal("merged_after_changes", await Scalar<string>("select decision from decisions"));
     }
 
     [Fact]

@@ -142,6 +142,10 @@ public sealed class PollingServiceTests
             Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
             throw new NotSupportedException();
 
+        public Task ProposeSplitAsync(
+            Lease lease, SplitDecision split, string reason, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<TaskState> RequeueAsync(
@@ -171,6 +175,10 @@ public sealed class PollingServiceTests
             _drained.TrySetResult();
             return Task.FromResult<IOutboxClaim?>(null);
         }
+
+        public Task<IReadOnlyDictionary<string, OutboxResult>> ResultsOfAsync(
+            IReadOnlyList<string> keys, CancellationToken ct) =>
+            throw new NotSupportedException();
 
         public Task<IReadOnlyList<WorkspaceLocation>> WorkspacesInUseAsync(CancellationToken ct) =>
             throw new NotSupportedException();

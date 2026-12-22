@@ -2,6 +2,7 @@ using System.Text.Json;
 using Cade.Adapters.ClaudeCode;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
+using Cade.Application.Queue;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
@@ -52,6 +53,21 @@ public sealed class EnumNamesTests
     }
 
     [Fact]
+    public void Continuation_source_names_round_trip()
+    {
+        Assert.All(
+            Enum.GetValues<ContinuationSource>(),
+            source => Assert.Equal(source, ContinuationSourceNames.Parse(ContinuationSourceNames.Name(source))));
+    }
+
+    [Fact]
+    public void Continuation_source_names_are_snake_case()
+    {
+        Assert.Equal("owner", ContinuationSourceNames.Name(ContinuationSource.Owner));
+        Assert.Equal("external_review", ContinuationSourceNames.Name(ContinuationSource.ExternalReview));
+    }
+
+    [Fact]
     public void Owner_command_kind_names_round_trip()
     {
         Assert.All(
@@ -65,6 +81,8 @@ public sealed class EnumNamesTests
         Assert.Equal("answer", OwnerCommandKindNames.Name(OwnerCommandKind.Answer));
         Assert.Equal("retry", OwnerCommandKindNames.Name(OwnerCommandKind.Retry));
         Assert.Equal("fix", OwnerCommandKindNames.Name(OwnerCommandKind.Fix));
+        Assert.Equal("approve", OwnerCommandKindNames.Name(OwnerCommandKind.Approve));
+        Assert.Equal("reject", OwnerCommandKindNames.Name(OwnerCommandKind.Reject));
     }
 
     [Fact]
@@ -144,6 +162,7 @@ public sealed class EnumNamesTests
     {
         Assert.Equal("implement", RunKindNames.Name(RunKind.Implement));
         Assert.Equal("fix", RunKindNames.Name(RunKind.Fix));
+        Assert.Equal("plan", RunKindNames.Name(RunKind.Plan));
     }
 
     [Fact]
@@ -159,6 +178,7 @@ public sealed class EnumNamesTests
     {
         Assert.Equal("committed", RunOutcomeNames.Name(RunOutcome.Committed));
         Assert.Equal("orchestrator_error", RunOutcomeNames.Name(RunOutcome.OrchestratorError));
+        Assert.Equal("planned", RunOutcomeNames.Name(RunOutcome.Planned));
     }
 
     [Fact]

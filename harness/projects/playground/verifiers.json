@@ -1,0 +1,17 @@
+{
+  "verifiers": [
+    { "name": "build", "run": "dotnet build playground.slnx", "timeoutSeconds": 600 }
+  ],
+  "testFiles": ["tests/**"],
+  "sizeLimit": {
+    "productionFiles": 5, "productionLines": 200, "testFiles": 5, "testLines": 200,
+    "ignored": []
+  },
+  "integrity": {
+    "testCaseMarkers": ["[Fact", "[Theory"],
+    "skipMarkers": ["Skip ="],
+    "assertionMarkers": ["Assert."],
+    "configFiles": [".github/**", "Directory.Build.props", "global.json"]
+  },
+  "review": { "shownInFull": [], "notShown": [], "packageLocks": [] }
+}

@@ -89,7 +89,7 @@ internal static class ProjectFiles
             throw Invalid(path, $"defaultCategory '{fallback}' must be lowercase words joined by '-' and not a never-alone name");
         }
 
-        return new ProjectPolicy(neverAlone, routine, fallback);
+        return new ProjectPolicy(neverAlone, routine, fallback, ExternalReviewers(path, document.ExternalReviewers));
     }
 
     public static IReadOnlyList<SidecarDefinition> ParseSidecars(string path, string json)
@@ -285,8 +285,27 @@ internal static class ProjectFiles
         return categories;
     }
 
+    private static List<long> ExternalReviewers(string path, List<long> ids)
+    {
+        var listed = new HashSet<long>();
+        foreach (var id in ids)
+        {
+            if (id < 1)
+            {
+                throw Invalid(path, $"externalReviewers id {id} must be at least 1");
+            }
+
+            if (!listed.Add(id))
+            {
+                throw Invalid(path, $"externalReviewers id {id} is listed twice");
+            }
+        }
+
+        return ids;
+    }
+
     private static TaskKind RoutineKind(string path, string name, string kind) =>
-        TaskKindNames.TryParse(kind, out var parsed)
+        TaskKindNames.TryParse(kind, out var parsed) && parsed != TaskKind.Epic
             ? parsed
             : throw Invalid(path, $"routine category '{name}' kind '{kind}' must be one of spec, feature, fix, chore");
 

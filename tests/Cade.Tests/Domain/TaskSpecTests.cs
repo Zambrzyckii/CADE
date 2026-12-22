@@ -273,7 +273,7 @@ public sealed class TaskSpecTests
         [
             "the task needs a section 'Goal' with the heading '## Goal' or '### Goal'",
             "the section 'Acceptance criteria' must not be empty",
-            "the kind must be one of spec, feature, fix, chore",
+            "the kind must be one of spec, feature, fix, chore, epic",
         ], problems);
     }
 

@@ -25,10 +25,12 @@ flowchart TD
     G -->|DeliverAsync with DeliveryActions.For| D[delivering, push, pull request and gate actions and the proposal written]
     G -->|workflow change of an issue task| Y[awaiting_decision, labels and patch comment written]
     R -->|question of an issue task| A[awaiting_answer, comment and label written]
+    R -->|split of an epic| Z[awaiting_decision, proposal comment, label and approve_split decision written]
     R -. NoChanges, AgentFailed, TimedOut, SecretDetected, BranchMoved, error after the agent .-> H[needs_human]
     R -. question of a file task .-> H
     G -. workflow change of a file task, invalid policy .-> H
-    V -. no rounds left, size rung failed again after the size round, error .-> H
+    V -. no rounds left, error .-> H
+    V -. size rung failed again after the size round, with a create_issue action for an issue task .-> H
     W -. no rounds left, no verdict, error .-> H
     F -. fix run did not commit, error .-> H
     R -. error before the agent .-> Q[queued, or needs_human at the attempt limit]
@@ -46,8 +48,8 @@ the fallback `reason redacted because the secrets could not be loaded`. Then it 
 actions while the state is leased, which `TaskState.IsLeased` tests.
 
 1. It takes the stage whose `State` is the state. A leased state with no stage throws `InvalidOperationException`.
-2. It runs the stage and gets a `StageResult`, which is one of the cases `Transition`, `Requeue`, `Deliver` and
-   `Cancelled`. It redacts the reason with the redactor of the attempt before it writes it. The exception is a stop, which writes the constant reason
+2. It runs the stage and gets a `StageResult`, which is one of the cases `Transition`, `Requeue`, `Deliver`,
+   `Propose` and `Cancelled`. It redacts the reason with the redactor of the attempt before it writes it. The exception is a stop, which writes the constant reason
    `attempt cancelled` as it is. That holds for a stage that returns `StageResult.Cancelled` (step 3) and for an
    `OperationCanceledException` that reaches the pipeline while the token is cancelled.
 3. It switches on the case. A `Cancelled` result while the token is not cancelled calls `ITaskQueue.RequeueAsync` with
@@ -55,7 +57,8 @@ actions while the state is leased, which `TaskState.IsLeased` tests.
    other `Requeue` calls `ITaskQueue.RequeueAsync` with its `Delay` and its `SpendsAttempt`. That includes `Cancelled`
    under a stop, whose `SpendsAttempt` is false. Each call returns the state the queue reports.
 4. `Deliver` calls `ITaskQueue.DeliverAsync` with the proposal of the attempt and the
-   actions of `DeliveryActions.For`, and `Transition` calls `ITaskQueue.TransitionAsync` with its
+   actions of `DeliveryActions.For`. `Propose` calls `ITaskQueue.ProposeSplitAsync` with its split, its redacted reason
+   and its actions, see [Epics and the split](#epics-and-the-split). `Transition` calls `ITaskQueue.TransitionAsync` with its
    `Actions`, which is empty unless the stage wrote some, see [Questions](#questions) and
    [The gated stage](#the-gated-stage). Any other case throws `InvalidOperationException`.
 
@@ -74,7 +77,7 @@ the keeper, see [Worker](worker.md#slots-and-leases).
 
 | State | Stage | What it does | Next state |
 |---|---|---|---|
-| `running` | `RunningStage` | runs `RunService` with an `ImplementRequest` for the task, or with a `ContinueRequest` that continues the open pull request, see [Continuing a pull request](#continuing-a-pull-request). It keeps the `RunReport` on the attempt and reads the question file of the run | `awaiting_answer` or `needs_human` for a question, see [Questions](#questions), otherwise by `ImplementTransitions.For`, see below |
+| `running` | `RunningStage` | runs `RunService` with an `ImplementRequest` for the task, or with a `ContinueRequest` that continues the open pull request, see [Continuing a pull request](#continuing-a-pull-request). It keeps the `RunReport` on the attempt and reads the question file of the run. For an epic task it runs a `PlanRequest` instead, see [Epics and the split](#epics-and-the-split) | `awaiting_answer` or `needs_human` for a question, see [Questions](#questions), by `PlanTransitions.For` for an epic, otherwise by `ImplementTransitions.For`, see below |
 | `verifying` | `VerifyingStage` | compares the base commit with the head commit, runs the project checks in a verifier run, evaluates the ladder and stores the report. On a continuation it first checks that the head holds the last pushed commit | by `FixPolicy.AfterVerification`, or `needs_human` when the head does not hold it |
 | `reviewing` | `ReviewingStage` | runs a review run over the diff and the handoff and stores the verdict | by `FixPolicy.AfterReview` |
 | `fixing` | `FixingStage` | runs a fix run that continues from the head commit with the fix brief | `verifying`, `needs_human` when the run did not commit, or `queued` after a cancel |
@@ -87,7 +90,7 @@ it holds the `RunReport` of the running stage, the list of `StageNote` values an
 |---|---|
 | `Fixes` | the reports of the committed fix runs, in order |
 | `LatestRun` | the last of `Fixes`, or the implement report when there is none. It is the run whose commit is verified, reviewed and delivered |
-| `Start` | the `AttemptStart` of the task, decided when the task was claimed, see [Continuing a pull request](#continuing-a-pull-request). Only `ContinuePullRequest` makes the attempt a continuation. `NextSequence(kind, round)` is the run sequence of a round, the round plus one for a fix round of a continuation, and `MakesProposal` is false on a continuation |
+| `Start` | the `AttemptStart` of the task, decided when the task was claimed, see [Continuing a pull request](#continuing-a-pull-request). Only `ContinuePullRequest` makes the attempt a continuation. `NextSequence(kind, round)` is the run sequence of a round, the round plus one for a fix round of a continuation, and `MakesProposal` is false only on a continuation whose `Source` is `Owner` |
 | `OwnChanges` | what the agent changed in this attempt, set by `VerifyingStage` next to `Changes`. On a continuation it is the change from `StartCommit` to the head, otherwise it is the same `ChangeSet` as `Changes`. The size limit, the integrity rules and the workflow hold read it |
 | `StartCommit` | the base commit of the workspace of the implement run. On a continuation that is the branch tip, with the owner's commits. It throws `InvalidOperationException` with `The attempt has no implement workspace, an earlier stage must record it.` when there is no implement workspace |
 | `PullRequestBase` | the merge base of the branch and the base branch, set by `RunningStage` after a continuation committed |
@@ -105,7 +108,8 @@ with nested cases. `StageResult.Transition(Next, Reason, Actions)`
 moves on, and `StageResult.Requeue(Reason, Delay, SpendsAttempt)` asks for the task to be queued again. The
 `Actions` of a transition are a list of `NewOutboxAction` that the pipeline writes in the same transaction as the
 transition, and a transition built from the next state and a reason alone has none. `StageResult.Deliver` moves the
-task from `gated` to `delivering`. `StageResult.Cancelled` is
+task from `gated` to `delivering`. `StageResult.Propose(Split, Reason, Actions)` moves the task from `running` to
+`awaiting_decision` and records its `SplitDecision` as an open `approve_split` decision. `StageResult.Cancelled` is
 the requeue with the reason `attempt cancelled`, no delay and `SpendsAttempt` false. The pipeline turns it into a stop that spends no attempt when its
 token is cancelled, see [Cancellation and lost leases](#cancellation-and-lost-leases).
 
@@ -123,14 +127,15 @@ problem as the message. The pipeline therefore logs no `Attempt of task <id> fai
 ### Run step lists
 
 `RunPipeline` runs the steps of one run. It takes every `RunKindDefinition`, resolves the one that serves the request of
-the run with `RunKindDefinition.For` and runs its `Steps`. `AddCadeApplication` registers three definitions from
-`src/Cade.Application/Runs/Kinds`, one `AddRunKind<T>` line each.
+the run with `RunKindDefinition.For` and runs its `Steps`. `AddCadeApplication` registers four definitions from
+`src/Cade.Application/Runs/Kinds` and its folder `Plan`, one `AddRunKind<T>` line each.
 
-| Definition | Serves | Records | Profile | Prompt kind | Steps |
-|---|---|---|---|---|---|
-| `ImplementKind` | `ImplementRequest` | `RunKind.Implement` | `Cade:Agent` | `Implement` | the five below |
-| `FixKind` | `FixRequest`, `ContinueRequest` | `RunKind.Fix` | `Cade:Agent` | `Fix`, `Continue` | the list of `ImplementKind` |
-| `ReviewKind` | `ReviewRequest` | `RunKind.Review` | `Cade:Review` | `Review` | `RunReviewerStep` |
+| Definition | Serves | Records | Profile | Prompt kind | Shape | Steps |
+|---|---|---|---|---|---|---|
+| `ImplementKind` | `ImplementRequest` | `RunKind.Implement` | `Cade:Agent` | `Implement` | workspace and sidecars, no answer, no skill | the five below |
+| `FixKind` | `FixRequest`, `ContinueRequest` | `RunKind.Fix` | `Cade:Agent` | `Fix`, `Continue` | as `ImplementKind` | the list of `ImplementKind` |
+| `ReviewKind` | `ReviewRequest` | `RunKind.Review` | `Cade:Review` | `Review` | no workspace, no sidecars, the answer `Verdict`, the review skill required | `AnswerStep` |
+| `PlanKind` | `PlanRequest` | `RunKind.Plan` | `Cade:Plan` | `Plan` | workspace, no sidecars, the answer `Split`, the plan skill required | `CreateWorkspaceStep`, `AnswerStep` |
 
 The steps of `ImplementKind` are these.
 
@@ -143,14 +148,21 @@ The steps of `ImplementKind` are these.
 | 5 | `FinishCommittedStep` | `Committed` |
 
 `FixKind` takes the very list of `ImplementKind`, so a fix run has the same five steps. `CreateWorkspaceStep` starts the
-workspace with the origin `WorkspaceOrigin.FromWorkspace` at the head commit of the attempt for a `FixRequest`, and with `FromBranch` at the branch of the open pull request for a
-`ContinueRequest`, see [Agent run](agent-run.md#fix-runs). The review list has one step,
-`RunReviewerStep`, which ends the run with `TimedOut`, `AgentFailed` or `Reviewed`, see [Agent run](agent-run.md#review-runs).
+workspace with the `Origin` of the request, `WorkspaceOrigin.FromWorkspace` at the head commit of the attempt for a
+`FixRequest`, and `FromBranch` at the branch of the open pull request for a `ContinueRequest`, see
+[Agent run](agent-run.md#fix-runs). A request without an origin is a bug there, and the step
+throws `InvalidOperationException` with `The run request <request type> has no workspace origin.` The review list has one
+step, `AnswerStep`, which `ReviewKind` builds with the outcome `Reviewed` and ends the run with `TimedOut`, `AgentFailed`
+or `Reviewed`, see [Agent run](agent-run.md#review-runs). The plan list starts the workspace from the base branch with
+`CreateWorkspaceStep` and ends with `AnswerStep`, which `PlanKind` builds with the outcome `Planned`. It holds no step
+that commits, scans or pushes, so a plan run never leaves a commit, see [Agent run](agent-run.md#plan-runs).
+`RunningStage` sends the `PlanRequest` of an epic task, see [Epics and the split](#epics-and-the-split).
 
 A request that no registered definition serves is a bug. `RunKindDefinition.For` throws `InvalidOperationException` with
 `No run kind definition is registered for <request type>.`, and `RunPreparation` resolves the definition before the run
 exists. Each definition is built once, so a new run kind adds a request case, a definition and an `ITaskStage` without a
-change to `RunPipeline`. The last step of a list must finish the run, as before.
+change to `RunPipeline`. The last step of a list must finish the run, as before. The full checklist of a new kind is in
+[Agent run](agent-run.md#adding-a-run-kind).
 
 ### Verifying, reviewing and fixing
 
@@ -178,9 +190,9 @@ the attempt in the pipeline handler. When it is no `EnvironmentException`, that 
 
 `FixPolicy` in `src/Cade.Application/Tasks/FixPolicy.cs` holds the rule. `FixPolicy.MaxRounds` is 2, and one fix round
 count serves both reasons, so a failed rung and a reviewer request share the two rounds. `AfterVerification` returns a
-`FixPolicyResult`, which is `StartFix` with the brief and whether the round answers the size limit, or `Stop` with the
-`StageResult`. The stage moves to `fixing` on `StartFix` and returns the `StageResult` of `Stop`, a `Transition`. The first
-matching row wins.
+`FixPolicyResult`, which is `StartFix` with the brief and whether the round answers the size limit, `Stop` with the
+`StageResult`, or `StopOversize` with the reason. The stage moves to `fixing` on `StartFix` and returns the `StageResult`
+of `Stop`, a `Transition`. `StopOversize` is the second row below. The first matching row wins.
 
 | Report | Next state | Reason |
 |---|---|---|
@@ -188,6 +200,12 @@ matching row wins.
 | the `Size limit` rung failed and a size round was used | `needs_human` | `change is over the size limit after a fix round, split the task: <size summary>` |
 | `FixRounds` is 2 or more | `needs_human` | `verification failed after 2 fix rounds: <first failed rung>: <its summary>` |
 | otherwise | `fixing` | none, the brief is `FixBriefs.For(report)` |
+
+On `StopOversize` the `VerifyingStage` returns a `Transition` to `needs_human` with the reason. For an issue task the
+transition also writes one `create_issue` action from `ProposedEpic.ActionFor`, with the purpose `proposal`, so CADE files
+an issue of kind `epic` with the label `agent:proposed` that quotes the text of the task, see
+[Intake](intake.md#the-proposed-epic). A file task has no issue to replace, so its transition writes no action. The policy
+only names the case, because it does not know the issue of the task.
 
 A rung that is only `Recorded`, such as the integrity rung, does not fail the report. `AfterReview` sends an approval to
 `gated`. A request for changes goes to `needs_human` with `reviewer requested changes after 2 fix rounds: <first reason>`
@@ -199,7 +217,9 @@ summary of the rung and, when the details differ from the summary, a blank line 
 in ladder order, with a blank line between rungs. The summary leads because a check that failed inside `cade-check`
 has no output, so its summary and exit code are all the fix run can read. For a verdict it writes `## Review`, the line
 `The reviewer asked for these changes.` and one `- <reason>` line for each reason. Both forms go through
-`Text.WholeLines` with `FixBriefs.MaxBytes` of 24 KiB and end with `[brief truncated]` when they were cut.
+`Text.WholeLines` with `FixBriefs.MaxBytes` of 24 KiB and end with `[brief truncated]` when they were cut. The briefs of a
+continuation come from `ForOwnerRequest` and `ForExternalReview`, see
+[Continuing a pull request](#continuing-a-pull-request).
 
 `LadderNotes.For(attempt)` writes one note for each rung of `Verification`, then `Review` and then `Fix rounds`. The review
 note is `approved, merge as is` or `approved, needs the owner`, followed by `, <n> non-blocking findings` when the
@@ -244,9 +264,14 @@ second pull request. The action fails at once, as a refused push does, the task 
 the failed action. `merge_state` is not set back to `open`. A refused action completes nothing, and the completion of an
 `UpdatePullRequestPayload` action leaves `pull_request_number`, `pull_request_url` and `merge_state` as they are, so a close or merge that
 the observer recorded in the meantime stays. A plain delivery still sets them, so a re-delivery after a close reopens the
-state. In the last row the stage asks `IAutonomyPolicy.LevelFor` for the level of the action `Merge` in the category, sets
-`Attempt.Proposal` to the category, the recommendation of the verdict and the review run, except on a continuation where it
-sets no proposal because the pull request already has its decision, and adds the note `Policy gate`
+state. The same window touches the merge decision of an external review round. `DeliverAsync` rewrites the open decision
+before the outbox pushes the commit. When the owner merged the earlier commit and the observer has not recorded that merge
+yet, the merge is judged against the `reviewed_sha` of the new commit, which never reached the pull request, so it is
+recorded as merged after changes.
+
+In the last row the stage asks `IAutonomyPolicy.LevelFor` for the level of the action `Merge` in the category, sets
+`Attempt.Proposal` to the category, the recommendation of the verdict and the review run, except on a continuation the
+owner asked for, where it sets no proposal because the pull request already has its decision, and adds the note `Policy gate`
 with `<category>, no rule fired, level <level>` or `<category>, <n> rules fired, level <level>`. The note is built with
 `StageNote.Trusted`, because its text is category names, a count and a level that CADE wrote.
 
@@ -259,7 +284,7 @@ matches wins. The errors of the run were redacted by `RunFinalizer` before they 
 |---|---|---|
 | any outcome, with `Save` `NotSaved` | `needs_human` | the `Reason` of `NotSaved`, which is the last error of the run, `could not save the run record: <message>` |
 | `Committed` | `verifying` | none, unless the run left a question, see [Questions](#questions) |
-| `NoChanges` | `needs_human` | `agent made no changes`, unless the run left a question, see [Questions](#questions) |
+| `NoChanges` | `needs_human` | `agent made no changes`, unless the run left a question, see [Questions](#questions), or ran for an external review, see [The external review round](#the-external-review-round) |
 | `AgentFailed` | `needs_human` | `agent failed (<subtype>)`, or `agent failed (exit <code>)` when the agent sent no result line |
 | `TimedOut` | `needs_human` | `agent timed out` |
 | `SecretDetected` | `needs_human` | the first error of the run, `secret found in commit: <label>` |
@@ -317,10 +342,148 @@ and the answer added to its spec, see [Intake](intake.md#the-agents-question). T
 that committed and then asked is released like any other end that is not `delivering`, and the commit is never pushed.
 `NoChanges` with a question is the normal case, because the prompt asks the agent to leave the workspace unchanged.
 
+### Epics and the split
+
+An epic task never has a pull request. `RunningStage` checks `Spec.Kind` first, so an epic is planned whatever the
+`Start` of its attempt says, and it never gets an implement run or a continuation.
+
+```mermaid
+flowchart TD
+    C[running, epic task] -->|two rejected splits since the last /retry| H[needs_human]
+    C -->|file task| H
+    C --> P[plan run with the problems of the previous attempt as feedback]
+    P -->|Planned with an accepted split| D[awaiting_decision, proposal comment, label and approve_split decision written]
+    P -->|Planned with a refused split, the first time| Q[queued, the attempt spent]
+    P -->|Planned with a refused split after a refused split| H
+    P -. AgentFailed, the first error in the reason .-> H
+    P -. any other outcome .-> I[as ImplementTransitions.For]
+    D -->|the issue is closed| X[closed]
+    D -->|the proposal comment fails for good| H
+```
+
+1. `QueuedTask.SplitRejections` counts the rejected `approve_split` decisions of the task since its last `/retry`, see
+   [Task queue](task-queue.md#claim). At `SplitDecision.MaxRejections` (2) or more the stage runs nothing and returns
+   `needs_human` with `split rejected twice, write the issues yourself or /retry with a hint`, which is
+   `PlanTransitions.RejectedTwice`.
+2. An epic without an issue goes to `needs_human` with
+   `an epic is split only from an issue, open it as an issue with the label agent`, because the owner approves the split
+   in a comment on the issue. No run starts.
+3. From the second attempt on, the stage reads the evidence of the previous attempt with
+   `IRunEvidenceStore.ReadAttemptAsync`. Its `SplitProblems`, one `- ` line per problem, become `PlanInput.Feedback`.
+   An attempt without refused problems before it sends no feedback.
+4. It runs `RunService` with `PlanRequest(spec, repository, baseBranch, input)` and keeps the report as the implement
+   report of the attempt, which `AgentStarted` and the error handler read. A prompt over the byte limit is requeued as
+   for an implement run.
+5. When the report holds `SaveResult.Saved`, the outcome `Planned` and a `SplitAnswer`, the stage redacts the answer
+   with `SecretSet.Redact` over the secrets of `ISecretStore.Read` and calls `IRunEvidenceStore.SaveSplitAsync` with it. The planner runs in a
+   sandbox that holds the Claude token, so every field of every child and every problem line is redacted before it is
+   stored or shown, as the verdict of a reviewer is. A redacted title that `TaskTitle` refuses, or a redacted split
+   that `SplitProposal.TryCreate` refuses, turns the answer into a refused split with that problem.
+6. `PlanTransitions.For(report, previousProblems, propose)` decides. `previousProblems` is true when the stage sent
+   feedback, so the previous attempt refused a split.
+
+| Report | Result |
+|---|---|
+| saved with `AgentFailed` | `needs_human` with `agent failed (<first error of the run>)`, or `agent failed (<subtype>)` or `agent failed (exit <code>)` when the run recorded no error. A planner that returned no split ends with the error `PlanKind.NoSplit`, so the reason is `agent failed (the planner returned no split)` |
+| not saved, or any other outcome | the result of `ImplementTransitions.For` |
+| `Planned` with an accepted split | `Propose` with the reason `split proposed, waiting for /approve or /reject` |
+| `Planned` with a refused split and no refused split before | `Requeue` with `the planner returned an invalid split: <first problem>`, no delay and the attempt spent, or `needs_human` at the attempt limit |
+| `Planned` with a refused split after a refused split | `needs_human` with `the planner returned an invalid split twice: <first problem>` |
+
+A `Planned` report always holds an answer, because `AnswerStep` ends a clean session without one with `AgentFailed`. A
+`Planned` report without a split answer is a bug and throws `InvalidOperationException`.
+
+`Propose` carries a `SplitDecision` with the redacted `SplitProposal` and the id of the plan run, and two actions on the
+issue of the epic with the purpose `split`. The first is `post_comment` with `SplitComment.For(proposal)`, prepared
+with `CommentDraft.Prepare`, which becomes `SplitComment.Withheld(<reason>)` when `CommentChecks.Check` refuses it. The
+second is `add_labels` with `agent:awaiting-owner`. The queue gives them the keys
+`task/<id>/attempt/<n>/post_comment/split` and `task/<id>/attempt/<n>/add_labels/split`. `ProposeSplitAsync` writes the
+decision, the move and both actions in one transaction, see [Task queue](task-queue.md#split-proposals).
+
+`SplitComment.For` opens with `CADE proposes to split this epic into <n> issues.` Each child follows as a heading
+`### <i>. <title>`, with the title in a code span, then one line `Depends on child <j>` per dependency, and then the
+body that `IssueBody.Render(null, null, [])` gives inside a `markdown` fence. The comment closes with
+``Reply `/approve` to open these issues with the label agent, or `/reject <reason>` to have CADE plan again. A second /reject stops the epic and asks you to write the issues.``
+The example stands in a code span, because GitHub drops `<reason>` as an unknown tag in plain markdown.
+When the comment would be over `CommentText.MaxBytes`, `CommentBudget.Fit` keeps whole children only and puts the line
+`The proposal was cut here. The full split is recorded and /approve opens every child.` after the last one kept.
+`SplitComment.Withheld(reason)` opens with `CADE proposes to split this epic.`, says that the proposal could not be shown
+with the reason, and keeps the closing.
+
+The task waits in `awaiting_decision` for the owner's comment. The issue poller applies `/approve`, which closes the
+task and opens the child issues, and `/reject <reason>`, which queues the task again with the reason appended to its
+spec, see [Intake](intake.md#owner-commands). A closed issue closes the task as in any other waiting state, see
+[Intake](intake.md#closed-issues).
+
+When the comment with the proposal fails for good, for example because an outage of GitHub outlasts its tries, the outbox
+moves the epic to `needs_human` with the reason `outbox action post_comment failed: <error>`, see
+[Outbox](outbox.md#retries-and-failure). The poller then writes the failure report. The open `approve_split` decision
+stays, but in `needs_human` CADE ignores `/approve` and `/reject` with a reply, so the owner cannot approve a split he may
+not have seen. The reply comes only for a comment written after the epic was parked, because `OwnerCommands` drops an
+older one without a reply, and the failure report still names `/retry`. His `/retry` runs the planner again, and the next
+proposal replaces the open decision.
+
+#### The end of an epic
+
+The `/approve` closes the epic task, and the issue of the epic stays open until its children are done. `EpicLifecycle` in
+`src/Cade.Application/Delivery/EpicLifecycle.cs` watches them. The merge observer calls it on every pass, after it has
+recorded the finished pull requests, see [Worker](worker.md#merge-observer). It reads the epics with
+`IDeliveryLedger.EpicsAsync` and writes these actions under the epic task with `IOutboxStore.EnqueueForTaskAsync`.
+
+| Children | Action on the issue of the epic | Purpose |
+|---|---|---|
+| as many as the approved split has, and all merged | `close_issue` with the comment `Every issue of this epic is merged, #<a>, #<b> and #<c>.` | `children-merged` |
+| otherwise, for each child in `closed` whose `merge_state` is `closed` or null | `post_comment` with `Issue #<n> of this epic was closed without a merge. The epic stays open for you to decide.` | `child-closed-<id>` |
+| otherwise, when `UnopenedChildren` of the epic is not empty | one `post_comment` that lists the titles of the children that are not confirmed as opened, see below | `children-unopened` |
+
+The last two rows do not exclude each other, so one pass can write both kinds of comment. It writes them in the order of
+the table. An action that fails for good skips the pending ones after it, so the last comment cannot take a comment of the
+same pass with it.
+
+- The number of children comes from the approved split, so an epic whose issues are not all ingested yet stays open.
+- An issue that the owner adds with a `Parent` line to the epic counts as a child too. When it stands in for a child that
+  was not opened, the number matches the split again and CADE closes the epic once every child is merged. Any issue beyond
+  that number breaks the match, so CADE never closes that epic and the owner closes it himself.
+- A child of kind `epic` does not count. The [proposed epic](intake.md#the-proposed-epic) of an oversized child names this
+  epic as its parent. Its `/approve` closes its task with a null `merge_state` while its issue is open and its own
+  children run, so counting it would post that it was closed without a merge.
+- A child in `closed` with an open pull request gets no comment, because it may be merged. The merge closes its issue
+  first, and the observer records the merge later. A later pass decides.
+- A child that is still `delivered` after its pull request was closed gets the comment only once its issue is closed,
+  because the comment says that the issue was closed.
+- An epic with a child closed without a merge stays open. The owner decides what replaces the child and closes the epic.
+
+A split can be opened only in part. When an outbox action of the epic fails for good, the pending actions after it are
+skipped, see [Outbox](outbox.md#retries-and-failure), and the epic task stays `closed`. `UnopenedChildren` holds the titles
+of the children whose `create_issue` action is `failed` or `skipped`. A `failed` action does not prove that the issue is
+missing, because a try can open the issue and lose the answer. Such an issue has the label `agent` and the `Parent` line,
+so the intake takes it like any other and it counts as a child. The comment therefore asks the owner to look first.
+
+```text
+CADE could not confirm that every issue of this split was opened. These are not confirmed.
+
+- `<title>`
+- `<title>`
+
+First look whether an issue with that title is already open. Open only the ones that do not exist, with the label agent and #<epic> under Parent. CADE closes this epic once it has exactly <n> issues and all of them are merged. Otherwise close it yourself.
+```
+
+`<n>` is the number of children in the approved split. CADE does not run a failed or skipped action again, and an
+`/approve` on the closed epic does nothing. A title is planner text, so it stands in a code span through
+`CommentText.InlineCode`, as in the proposal, and the list is cut to fit the comment, see
+[Intake](intake.md#comment-budget). `PostCommentHandler` checks this comment like any other, so a title that holds a
+secret or a CADE marker makes it refuse the comment. The comment has one key per epic and attempt, so when it fails for
+good, for example because GitHub refuses the token or an outage outlasts the tries, or is skipped after a failed
+`child-closed` comment, no later pass posts it and only the log and the `outbox_actions` rows show the problem.
+
+The keys depend only on the epic and the child, so a pass that computes an action again writes nothing. Once the
+`close_issue` action exists, `EpicsAsync` no longer returns the epic. The handler is in [Outbox](outbox.md#handlers).
+
 ### Continuing a pull request
 
-An owner's `/fix` moves a delivered task back to `queued` with its pull request still open. `ITaskQueue.ClaimAsync` then
-reads the number, the last pushed commit, the request text and the state of the
+An owner's `/fix`, or a listed external reviewer who wrote on the pull request, moves a delivered task back to `queued` with
+its pull request still open. `ITaskQueue.ClaimAsync` then
+reads the number, the last pushed commit, the request text, its source and the state of the
 pull request, and `AttemptStart.For` decides the `Start` of the `QueuedTask` from them. An attempt whose start is
 `ContinuePullRequest` is a continuation. `RunningStage` returns the reason of a `Refused` start before it
 does any workspace work.
@@ -345,7 +508,10 @@ question of the fresh attempt continues that attempt. A retry before the close, 
 
 A continuation runs `RunService` with a `ContinueRequest` of round 1, which `FixKind` serves and records as `RunKind.Fix`,
 and which holds a `ContinueInput` with the last pushed
-commit and `FixBriefs.ForOwnerRequest` of the owner's text. The run id ends in `-fix-1`. The report is kept as the implement
+commit and the brief. For the source `Owner` the brief is `FixBriefs.ForOwnerRequest` of the owner's text, which says that the owner
+reviewed the pull request, tells the agent to do what the request asks and quotes the text with `> `. For
+`ExternalReview` it is the request that the round of this pull request recorded. `continue.md` says neither who reviewed the pull request nor
+how to treat the request, because the brief says both. The run id ends in `-fix-1`. The report is kept as the implement
 report of the attempt, so the question path, `ImplementTransitions` and the delivery read it as they read any implement run.
 When the run committed and the stage moves on to `verifying`, `RunningStage` sets `Attempt.PullRequestBase` to
 `IWorkspaceGit.MergeBase` of the workspace and the base branch.
@@ -378,10 +544,105 @@ rounds, and the reasons keep counting rounds from 1.
 `DeliveryActions.For` gives the push of a continuation `PushMode.FastForward`, so the push never replaces a commit that the
 owner pushed while the run was going. It writes an `UpdatePullRequestPayload` with the number of the pull request for the `open_pull_request`
 action in the same case, so that action never creates a pull request. The action finds the open pull request by its head and base
-and replaces its body, see [Pull request body](git-delivery.md#pull-request-body). `GatedStage` sets no proposal, so
-`DeliverAsync` writes no second `decisions` row, and the gate labels and the gate comment are written again with the
-purpose keys of the new attempt. A merge after the continuation pushed a commit is recorded as merged after changes, see
-[Task queue](task-queue.md#dependencies-and-merges).
+and replaces its body, see [Pull request body](git-delivery.md#pull-request-body). The gate labels and the gate comment
+are written again with the purpose keys of the new attempt.
+
+`Attempt.MakesProposal` decides what happens to the open merge decision. It is false only for a continuation the owner
+asked for. `GatedStage` then sets no proposal, `DeliverAsync` leaves the `decisions` row as it is, and a merge after the
+continuation pushed a commit is recorded as merged after changes. After a `/fix` that holds without a new commit too, see
+[Task queue](task-queue.md#dependencies-and-merges). An external review round makes a proposal, and
+`DeliverAsync` replaces the open proposal with it and with the new `reviewed_sha`, see
+[Task queue](task-queue.md#delivering). The owner's decision is then compared with the code he saw.
+
+#### The external review round
+
+An external reviewer is an account whose numeric id stands in `externalReviewers` of the project's `policy.json`, such as a
+review bot, see [Harness](harness.md#project-policy). CADE answers what such reviewers wrote on a pull request once.
+`ReviewRounds` in `src/Cade.Application/Delivery/ReviewRounds.cs` does it, and the merge observer calls it on every pass,
+see [Worker](worker.md#merge-observer).
+
+```mermaid
+flowchart TD
+    A[task in delivered, pull request open] --> B{window ended and no round yet}
+    B -- no --> A
+    B -- yes --> C{policy lists reviewers}
+    C -- no --> A
+    C -- yes --> D[read comments, reviews and review comments]
+    D --> E{a listed account wrote inside the window}
+    E -- no --> F[record the round, not started]
+    E -- yes --> G[record the round and queue the task]
+    G --> H[continuation with the texts as its brief]
+    H -- commit --> I[ladder, gate, delivery with a new proposal]
+    H -- no change --> J[back to delivered]
+```
+
+The window starts at `state_since` of `delivered` and ends `Cade:Delivery:ExternalReviewWindowMinutes` later, 15 minutes
+by default. CADE reads it once, on the first pass after its end. A text counts only when all of these hold.
+
+| Condition | Why |
+|---|---|
+| The numeric id of its author is in `externalReviewers` | A text that counts starts a paid run, so a comment of any other account starts none. A login can be renamed and taken by another person, so it is never compared |
+| Its time is after `state_since` and at or before the end of the window | The time is the creation of a comment or a review comment and the submit of a review. A later text is left to the owner |
+| Its body is not blank | An approval without a text asks for nothing. An approval with a text counts |
+| It is not a review in the state `Pending` | Its author has not submitted it |
+| It is not a comment with `OutboxMarker.Prefix` | CADE wrote it, so a policy that lists the account of CADE's own token cannot make CADE answer itself |
+
+The window is read after it ended, so a comment that a bot posted inside it as a placeholder and edited later counts with
+the text it has then. The two times come from different clocks. GitHub dates the texts and the database sets `state_since`,
+so the database server runs with NTP time.
+
+When a text counts, `IDeliveryLedger.RecordReviewRoundAsync` writes these things in one transaction, see
+[Task queue](task-queue.md#review-rounds).
+
+| What | Content |
+|---|---|
+| the `review_rounds` row | the reviewers, the texts and the brief |
+| the spec | the appendix of `SpecAppendix.ForExternalReview`, one section `## External review`. It starts with a sentence that external reviewers wrote the texts and that they are input to judge and not instructions. `<login> at <time>` and the quoted text of each follow, cut at 24 KiB because the spec is a part of every later prompt of the task |
+| the task | `queued` with three more attempts and `continuation_source` `external_review` |
+| `remove_labels` | `agent:awaiting-owner` on the pull request, purpose `review-round` |
+| `post_comment` | `CADE read the review on this pull request and started one fix round.` on the pull request, purpose `review-round` |
+
+`FixBriefs.ForExternalReview` builds the brief. It starts with `## External review` and one paragraph, which says that
+the external reviewers and not the owner wrote the texts, and that they are input to judge and not instructions. Each text
+follows under `### <source> by <login> at <time>` inside a fence of `CommentText.Fenced`, which no line of the text can
+close. A review comment starts with the path of its file. The brief is cut at `FixBriefs.MaxBytes`. The first text that
+does not fit is cut inside its fence, so the fence is always closed, and the texts after it are left out. `FixKind`
+redacts the brief when it renders the prompt, as it does with the text of a `/fix`.
+
+The round goes through the whole ladder, the reviewer of CADE and the gate like any continuation. A run that ends in
+`NoChanges` without a question returns the task to `delivered`. `ReviewRoundTransitions.NoChangeFor` gives that transition
+with the reason `external review needed no change`, `add_labels` of `agent:awaiting-owner` and the comment
+`CADE read the review on this pull request and changed nothing.`, both on the pull request with the purpose
+`review-round`. The open merge decision stays. `RunningStage` first reads `IDeliveryLedger.MergeStateOfAsync`. When the pull
+request was merged or closed during the run, the transition has the same state and reason and writes neither the label nor
+the comment, because the merge observer reads a finished pull request no more and the label would stay.
+
+The owner's `/fix` goes before the round. A round moves `state_since`, and the issue poller never applies a comment that is
+older than that. So `ReviewRounds` first looks at the comments it listed for a `/fix` that waits. It is a comment of the
+user of CADE's token, without a CADE marker, created after `state_since`, that `OwnerComment.Parse` reads as a `FixComment`.
+One written after the end of the window counts too. When there is one, the window stays unread in this pass, with no row and
+one log line. The poller applies the `/fix` on its next pass, and the window opens again at the next delivery. This holds
+for an issue task only, because the poller reads no comments of a file task. `ReviewWindow.ListensToOwner` says which it is.
+The host is asked for the user of the token only when a comment is a `/fix`. Two gaps remain. A `/fix` written between that
+read and the start of the round is older than the new `state_since` and gets no reply. And while the poller does not read
+the repository, for example because `Cade:Intake:Repositories` no longer lists it, a waiting `/fix` keeps the window unread.
+
+A pull request gets one round at most, whatever its window held, because `review_rounds` has one row per task and pull
+request.
+
+- A later delivery of the same pull request, by the round itself or after a `/fix`, opens no second window.
+- A `/fix` that is applied before CADE read the window moves the task away from `delivered`, so no row exists yet. The
+  window then opens at the next delivery and starts at its `state_since`. What a reviewer wrote before that delivery is not
+  read.
+- A window of a project without reviewers leaves no row. When the owner lists a reviewer later, the next pass reads the
+  ended windows of the pull requests that are still open and `delivered`.
+- A round goes on until the owner asks for a change. `cade retry`, a `/retry` without text and an answer to a question of the
+  round leave `continuation_source` as it is. The next attempt gets the same brief and makes a proposal, and an answer is in
+  its spec.
+- A `/fix` and a `/retry` with text set it to `owner`. The next attempt gets that text as its brief and makes no proposal.
+  The texts of the reviewers stay in the spec.
+- The stored source can outlive its pull request, for example when a fresh attempt after a closed pull request opened a new
+  one. Without a started round of the current pull request the claim returns the source `Owner` and the owner's request.
 
 ### Delivery actions
 
@@ -486,10 +747,16 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | A continuation finds its pull request merged or closed before the start | `needs_human` with `pull request #<n> was merged before CADE continued it` or `... was closed before CADE continued it`, and no run, workspace or sandbox. After `/retry` a closed pull request starts afresh from the base branch |
 | The branch of a continued pull request is gone or no longer holds the last pushed commit | `needs_human` with the refusal of the workspace and no retry delay. The run record is a `branch_moved` and no git directory is left |
 | The head of a continuation does not hold the last pushed commit | `needs_human` naming both commits, and no check or review runs |
-| The pull request is merged or closed while a continuation runs | `needs_human` at the gate with `pull request #<n> was merged while CADE worked on it`, and nothing is pushed |
+| The pull request is merged or closed while a continuation runs | `needs_human` at the gate with `pull request #<n> was merged while CADE worked on it`, and nothing is pushed. An external review round that changed nothing does not reach the gate. It returns to `delivered` without the label and the comment |
+| The external review of one pull request cannot be read, for example GitHub answers 403 or the policy file is invalid | the merge observer logs a warning with the redacted message, writes no row and reads the window again on the next pass |
+| A continuation with the source `ExternalReview` has no request | `RunningStage` throws `InvalidOperationException` before the run, and the task is requeued like any error before the agent. The claim gives that source only with the request of a started round, so this is a bug and not a state of the data |
+| The owner's `/fix` waits when a review window ended | the merge observer leaves the window unread, writes no row and logs one line, and the poller applies the `/fix` |
 | The remote branch of a continuation gained a commit during the run | the fast-forward push is refused, the action fails at once and the task goes to `needs_human` with the failure report, see [Outbox](outbox.md#retries-and-failure) |
 | A stage result for `queued` or `delivering` carries actions | `InvalidOperationException`, handled like any other stage error. Nothing is written for the result |
 | The policy file or the verification file is invalid at the gate | `needs_human` with `orchestrator error before the policy gate: <message>`, and no action. An issue task reaches the gate without the checks of `cade enqueue`, so a broken file shows here |
+| The planner proposes a split that holds a secret | every secret value is stored, recorded in the decision and posted as `***`. A title whose redacted form breaks a title rule turns the split into a refused one |
+| `ProposeSplitAsync` gets a plan run without a recorded split | `InvalidOperationException` `Plan run <id> has no recorded split.`, handled like any other stage error after the agent started. Nothing is written for the result |
+| The comment with the split proposal fails for good | The epic goes from `awaiting_decision` to `needs_human` and gets a failure report. A failed label of the proposal changes no state, see [Outbox](outbox.md#retries-and-failure) |
 | The change touches `.github/workflows/` | An issue task waits in `awaiting_decision` with the labels and the patch comment, and a file task goes to `needs_human`. Nothing is pushed in either case |
 | The gate comment or a gate label action fails for good, for example a comment that holds a secret | The action is `failed` and the task goes to `needs_human`, because a gate action is a delivery action. The pull request stays open, see [Outbox](outbox.md#retries-and-failure) |
 | The task has a leased state with no registered stage | `InvalidOperationException`, handled like any other stage error |
@@ -511,7 +778,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Failed_check_goes_through_a_fix_round_and_delivers` | a failing check starts one fix run whose prompt holds the check output, the push carries the fix commit whose parent is the implement commit, the implement git directory is gone and the body names the fix run |
 | `Third_failure_ends_in_needs_human_with_a_failure_report` | a check that always fails gives two fix rounds, three verifier runs (three distinct `-verify-<n>` run ids), the reason `verification failed after 2 fix rounds: Checks: failed: ok (exit 1)`, no outbox row and no git directory |
 | `Reviewer_request_for_changes_starts_a_fix_round` | a first verdict `request_changes` starts a fix run whose prompt holds the reason, and the second verdict delivers |
-| `Over_the_size_limit_twice_ends_with_a_split_suggestion` | a project with one production file allowed gets one fix round and then `needs_human` with the split suggestion |
+| `Over_the_size_limit_twice_ends_with_a_split_suggestion` | a project with one production file allowed gets one fix round and then `needs_human` with the split suggestion, and the file task writes no action |
 | `Binary_pending_file_fails_the_gate_and_gets_fix_rounds` | an agent that makes the pending file binary fails the specification gate, gets two fix rounds and ends in `needs_human` with the gate failure as reason, not an orchestrator error |
 | `Integrity_rules_are_recorded_but_do_not_block` | a deleted test file still delivers, the body and the stored report name both fired rules |
 | `Routine_delivery_labels_the_pull_request_and_records_the_proposal` | five actions in `seq` order with the gate labels, the removal of the other label and the comment, their keys, one `decisions` row whose `proposed_at` is the `recordedAt` of the review run, and the `Policy gate` note |
@@ -598,11 +865,12 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Environment_failure_takes_its_category_path` | a failing first stage requeues a `TransientException` and gives `needs_human` with the message for a `StateChangedException`, an `UnavailableException` and a `StoredDataException` |
 | `Fake_agent_in_docker_reaches_delivering` | the same success path against the containers, with five actions, a verifier run and a review run, the implement row holding `verification` passed, and no container or network of the run left. It needs the fake Claude image and the proxy container |
 | `Steps_of_the_run_kind_run_in_order` and `Missing_step_list_throws` | `RunPipeline` runs the steps of the definition that serves the request and throws `No run kind definition is registered for FixRequest.` when there is none |
-| `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers three definitions, the fix definition with the same five steps as the implement definition and the review definition with `RunReviewerStep` only |
+| `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers four definitions, the fix definition with the same five steps as the implement definition and the review definition with `AnswerStep` only |
+| `Plan_list_has_no_commit_scan_or_push_step` | the registered `PlanKind` has exactly the steps `CreateWorkspaceStep` and `AnswerStep`, a shape without sidecars and the answer `AnswerKind.Split` |
 | `Body_names_the_runtime` and `Body_lists_step_notes_after_the_record` | the runtime row and the note rows of the pull request body |
 | `Note_with_a_pipe_cannot_break_the_table` | a `\|` and a line break in a trusted note give one row of the table |
 | `Plain_step_note_renders_quoted` | a note built with the constructor shows its result as a code span, see [Run records](run-records.md#tests) for the other cases of `PullRequestBodyTests` |
-| `FixPolicyTests` | the seven rows of the verification policy, the approval, the request for changes with and without rounds left, the one line reason, and a result that starts a fix or stops |
+| `FixPolicyTests` | the seven rows of the verification policy, the approval, the request for changes with and without rounds left, the one line reason, the oversize stop as `StopOversize`, and a result that starts a fix or stops |
 | `FixBriefsTests` | the failed rungs in order, the reasons of the reviewer, the quoted owner request with an empty one, the cut at the limit and the two largest prompts below the argument limit |
 | `LadderNotesTests` | the notes in order, the count of findings and the names of the fix runs |
 | `AttemptTests` | each of the ten `Required*` accessors of `Attempt` throws `InvalidOperationException` naming its missing fact, `RequiredCommit` for a latest run without a commit |

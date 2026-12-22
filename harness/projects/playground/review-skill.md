@@ -1,0 +1,3 @@
+- Check every acceptance criterion of the task against the diff. A criterion the diff does not show is a reason.
+- A change outside the task's Area is a reason.
+- Code, comments and docs are in English.

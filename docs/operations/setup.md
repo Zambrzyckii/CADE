@@ -171,7 +171,7 @@ add-monitoring-plan
 - add-liveness-flag
 ```
 
-`## Kind` holds one of `spec`, `feature`, `fix` and `chore`. `## Parent` holds one task id and `## Depends on` holds one
+`## Kind` holds one of `spec`, `feature`, `fix`, `chore` and `epic`. `## Parent` holds one task id and `## Depends on` holds one
 `- <task id>` line per dependency. A heading may start with `## ` or `### `, matches in any letter case and ignores
 spaces at its end. A section whose only content is `_No response_` counts as empty. An empty `## Parent` and an empty
 `## Depends on` mean none, and an empty `## Goal` or `## Acceptance criteria` is refused. A section may appear once. A
@@ -211,7 +211,9 @@ turn it on for one repository, for example `Zambrzyckii/Claushh`.
    poller lists issues with the read permission, and the labels and comments that CADE writes need the write permission.
 2. Make sure the repository has a line in `harness/projects.json`, see [Harness](../architecture/harness.md#router). A
    repository without one gets a comment on each issue and no task.
-3. Create the five labels in the repository. CADE adds and removes only the last four, and `agent` stays yours.
+3. Create the six labels in the repository. CADE adds and removes the middle four on its own. It puts `agent:proposed` on
+   an epic it proposes and removes it once you start the epic with `agent`. The label `agent` starts work, and CADE puts it
+   only on the issues of a split that you approved, see [Intake](../architecture/intake.md#issues-cade-creates).
 
    ```bash
    gh label create agent --repo Zambrzyckii/Claushh --color 1d76db --description "CADE may start this issue"
@@ -219,6 +221,7 @@ turn it on for one repository, for example `Zambrzyckii/Claushh`.
    gh label create agent:routine --repo Zambrzyckii/Claushh --color 0e8a16 --description "CADE pull request, no gate rule fired"
    gh label create agent:needs-decision --repo Zambrzyckii/Claushh --color d93f0b --description "CADE pull request or change that needs the owner's decision"
    gh label create agent:awaiting-owner --repo Zambrzyckii/Claushh --color 5319e7 --description "Waits for the owner"
+   gh label create agent:proposed --repo Zambrzyckii/Claushh --color c5def5 --description "Proposed by CADE, add agent to start it or close it"
    ```
 
 4. Name the repository in the environment of the worker, then start the worker as in the next section. The base branch is
@@ -239,7 +242,8 @@ edit. The poller ignores issues and pull requests of other authors, whatever lab
 ## Answer, retry and ask for a fix
 
 The owner steers a task with comments. CADE reads them in the same minute pass as the issues. It acts only on comments
-that your own account wrote, and it ignores comments by other users and its own comments.
+that your own account wrote, and it ignores comments by other users and its own comments. The one exception is a review
+bot that you list, see below.
 
 | When | Where | Write | What CADE does |
 |---|---|---|---|
@@ -258,8 +262,8 @@ A few rules to know.
 - One comment acts once. When you write several commands before CADE reads them, only the oldest one that CADE can apply acts.
 - `/fix` needs a description. A comment over 8 KiB is refused with a reply when it starts with `/` or when CADE waits
   for your answer. A long log that you paste as plain talk on a failed task or on a pull request gets no reply.
-- CADE reads conversation comments only. Comments on a line of the diff and the text of a review are never read, so write
-  `/fix` in the conversation tab of the pull request.
+- CADE reads your conversation comments only. Your comments on a line of the diff and the text of your review are never
+  read, so write `/fix` in the conversation tab of the pull request.
 - CADE compares the time of your comment with the time that its own server set for the waiting state, so the server must
   keep NTP time. When the server clock is ahead of GitHub's, an answer written within that lead is treated as older and
   ignored. Write it again.
@@ -267,6 +271,16 @@ A few rules to know.
 When you close a pull request without merging it, the task stays `delivered` with the pull request closed. No command
 starts it again and CADE no longer reads its comments. Close the issue to end the task, and open a new issue with the
 spec written again to try once more.
+
+CADE can answer a review bot for you. Put the numeric GitHub id of its account into `externalReviewers` of
+`harness/projects/<project>/policy.json`. CADE then waits 15 minutes after a delivery, reads what that account wrote on the
+pull request and starts one fix round with it. It does so once for each pull request, and it says so in a comment when the
+round starts and when the round changes nothing. A later comment of the bot is yours to answer with `/fix`. Never list your
+own account. See [Task pipeline](../architecture/task-pipeline.md#the-external-review-round).
+
+A `/fix` that you write before the round starts goes first, and the bot then gets its turn after the next delivery. When the
+round asks you a question or stops, an answer or a plain `/retry` lets it go on, and a `/retry` with text replaces the bot's
+request with yours.
 
 ## Run the worker
 
@@ -312,7 +326,7 @@ repository before the database is migrated. The issue poller runs the same prefl
 repository, so
 `Zambrzyckii/Claushh` is `claushh`. The project instructions come from `harness/projects/claushh/CLAUDE.md`. The checks
 come from `harness/projects/claushh/verifiers.json` and the optional services from
-`harness/projects/claushh/sidecars.json` in the same folder, and the policy from `harness/projects/claushh/policy.json`. The prompt templates are `harness/prompts/task.md`, `fix.md`, `continue.md` and `review.md`, and the review rules are in `review-skill.md` of the project folder. A task
+`harness/projects/claushh/sidecars.json` in the same folder, and the policy from `harness/projects/claushh/policy.json`. The prompt templates are `harness/prompts/task.md`, `fix.md`, `continue.md`, `review.md` and `plan.md`. The review rules are in `review-skill.md` of the project folder and the rules for splitting an epic in `plan-skill.md`. A task
 that fails one of these checks is never inserted. The
 command then inserts the task with the source `file` and the task id as its external id, and prints one line on stdout.
 
@@ -327,7 +341,7 @@ refuses a task that depends on an unknown task and a `feature` task that depends
 exits with 3 and inserts nothing.
 
 A new target project needs a line in `harness/projects.json` that maps its repository to a project name, and a folder
-`harness/projects/<project>/` with `CLAUDE.md`, `verifiers.json`, `review-skill.md` and `policy.json`. A repository that
+`harness/projects/<project>/` with `CLAUDE.md`, `verifiers.json`, `review-skill.md`, `plan-skill.md` and `policy.json`. A repository that
 has no line fails the command with `Repository '<owner/name>' has no project in harness/projects.json.` and exit code 3.
 The formats are in [Harness](../architecture/harness.md#router).
 
@@ -348,7 +362,7 @@ pull request until it is merged or closed.
 
 `cade retry <task>` moves a task from `needs_human` back to `queued` and grants it three more attempts. It does not
 need a running worker, and a worker that runs claims it at its next poll. The exception is a task that depends on a
-task whose pull request was closed without merge. The merge observer moves it back to `needs_human` within
+task that was closed without a merge, with or without a pull request. The merge observer moves it back to `needs_human` within
 `MergePollSeconds`, with the reason `dependency <task id> was closed without merge`, so it is never claimed.
 
 ```bash

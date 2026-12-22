@@ -307,7 +307,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: the task is in `needs_human` and `tasks.status_reason` reads `outbox action <key name> failed: <error>`, for
   example `outbox action push_branch failed: <message>`. In `outbox_actions` the action is `failed` with the same error
-  in `last_error`, and the later actions of that attempt are `skipped`.
+  in `last_error`, and the later actions of that attempt are `skipped`. An epic whose split proposal could not be posted
+  shows the same with `post_comment`. The proposal is then missing on the issue, or it was posted and CADE lost the answer.
 - Cause: a handler failed five times with backoffs of 10, 20, 40 and 80 seconds, or a handler threw a
   `StateChangedException`, an `UnavailableException` or a `StoredDataException`, which fails the action at once, or no
   handler exists for the type (`no handler for <key name>`), or the payload could not be read
@@ -315,14 +316,15 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   it is stored.
 - Fix: read the rows of the task with `select seq, type, status, attempts, last_error from outbox_actions where task_id =
   <id> order by seq`, and remove the cause. `cade retry <task>` moves a `needs_human` task back to `queued`, see
-  [Setup](setup.md#retry-a-task). The failed rows stay as history. The git directory of the push is `<DataRoot>/gitdirs/<workspace folder>.git`,
+  [Setup](setup.md#retry-a-task). For an epic the retry runs the planner again and posts a new proposal, and CADE
+  ignores `/approve` and `/reject` until the epic waits for them again. The failed rows stay as history. The git directory of the push is `<DataRoot>/gitdirs/<workspace folder>.git`,
   where the folder is the last part of the `workspace` in the payload of the push action. It stays on disk until a
   task is `delivered`, because the dispatcher releases it only then, and `IOutboxStore.WorkspacesInUseAsync` lists it for
   the startup sweep of the worker, which must keep it. See [Outbox](../architecture/outbox.md#retries-and-failure).
 
-### A task is in `needs_human` after `/fix`
+### A task is in `needs_human` after `/fix` or an external review
 
-- Symptom: the owner wrote `/fix` on a pull request and the task is in `needs_human`. `tasks.status_reason` reads one of these.
+- Symptom: the owner wrote `/fix` on a pull request, or CADE started a fix round for an external review, and the task is in `needs_human`. `tasks.status_reason` reads one of these.
   - `The branch agent/<task> does not exist on the remote.`
   - `The branch agent/<task> no longer holds the last pushed commit <sha>.`
   - `pull request #<n> was merged before CADE continued it` or `pull request #<n> was closed before CADE continued it`
@@ -335,7 +337,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   run was going, so the push was not a fast-forward of the remote tip `<sha>`, and CADE refused it before it pushed.
 - Fix: look at the pull request and the branch on GitHub. For a pull request that is open, restore or fix the branch and
   write `/retry` on the issue, or run `cade retry`, which continues from the branch as it is then, with the request of the
-  `/retry` when it has text and otherwise the request of the last `/fix`. A pull request that was closed without a merge
+  `/retry` when it has text and otherwise the request of the last `/fix`. After an external review round `cade retry` and a
+  `/retry` without text repeat that round with the texts of the reviewers, and a `/retry` with text replaces them. A pull request that was closed without a merge
   starts afresh from the base branch after `/retry` or `cade retry`, with a new pull request. Only a retry that comes after
   the close counts, so a retry from before it leaves the task in `needs_human` again. A `/retry` counts by the time of its
   comment and the close by the time GitHub gives, so the order does not depend on when the worker saw either. `cade retry`
@@ -349,7 +352,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Symptom: an `outbox_actions` row of type `post_comment` is `failed` after one attempt, and `last_error` reads
   `Comment refused, it contains <label>.`, `Comment refused, it contains a CADE marker.` or
   `Comment refused, it has <n> bytes.` Nothing was posted. When the action
-  belongs to a task in `delivering`, the task is in `needs_human` with the reason `outbox action post_comment failed: <error>`.
+  belongs to a task in `delivering`, or is the split proposal of an epic, the task is in `needs_human` with the reason
+  `outbox action post_comment failed: <error>`.
 - Cause: the handler checks every comment body before it posts. A body that holds the value of a loaded secret, or the
   text `sk-ant-`, is refused, and the label in the message names the secret key or `Anthropic key prefix`, never the value.
   A body that holds the text `<!-- cade` is refused with `it contains a CADE marker`, which is not a secret. The
@@ -371,7 +375,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 | Reason starts with | Cause | Look at |
 |---|---|---|
 | `verification failed after 2 fix rounds: <rung>: <summary>` | a rung still failed after two fix runs | `select id, result->'verification' from runs where task_id = <id> order by started_at` |
-| `change is over the size limit after a fix round, split the task` | the size round did not make the change small enough | the summary names the exceeded values. Split the task into smaller tasks |
+| `change is over the size limit after a fix round, split the task` | the size round did not make the change small enough | the summary names the exceeded values. For an issue task the failure report names the epic that CADE filed. Add the label `agent` to that epic to have it split, or close it. For a file task split the task into smaller tasks |
 | `reviewer requested changes after 2 fix rounds` | the reviewer still asked for changes after two fix runs. The first reason follows | `result->'verdict'->'reasons'` of the last review run |
 | `review <n> failed (...)` or `review <n> timed out` | the review run did not give a valid verdict, it failed or it timed out. No fix round was spent | the record of the run `<task>-<yyyyMMddHHmmss>-review-<n>`, see [Run records](../architecture/run-records.md) |
 | `the review diff is over 60000 bytes, CADE did not ask the reviewer` | the text of the diff for the reviewer was longer than `ReviewDiff.MaxBytes` and had to be cut, so CADE did not ask the reviewer for a verdict on code it would not see. No review run exists. Nothing of the attempt is kept. The workspace of the committed run is discarded, the git directory is deleted when the task goes to `needs_human` and no `push_branch` is written, so the change cannot be inspected | `tasks.status_reason`, and for an issue task the failure report on the issue. Split the work into smaller tasks. For an issue task reply `/retry` with a hint that names a smaller part of the work, because a hint is added to the stored task and editing the issue does not change it. For a file task enqueue the smaller tasks with `cade enqueue` |
@@ -391,8 +395,9 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Cause: the issue poller writes one report for each waiting period of a task in `needs_human`, see
   [Intake](../architecture/intake.md#failure-reports). The comment holds, in this order, the state reason of the task in a
   fenced block, for each failed check the name of the rung and a fenced block with its summary and details, the reasons of the
-  reviewer when the last verdict requested changes, the ids of the runs of the attempt in inline code, and the line that
-  names the reply. A task that was parked because a task it depends on was closed has no run, so its report holds the
+  reviewer when the last verdict requested changes, every problem of the split when the planner returned an invalid one, the
+  ids of the runs of the attempt in inline code, the proposed epic when CADE filed one for the task, and the line that names
+  the reply. A task that was parked because a task it depends on was closed has no run, so its report holds the
   reason and the closing line only. Every fenced part is cut to 8 KiB, and the whole comment stays under 60 000 bytes. When the evidence is too large for that, it is left out and the reason is cut instead, and the closing line stays.
 - Where the full output lives: the details of a failed check are the tail of the output that the verification report
   stored, so the rest is on disk. `select id, result->'verification'->>'verifierRun' from runs where task_id = <id> order by
@@ -421,10 +426,11 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   least 1.`, and a value of the wrong type prints `Failed to convert configuration value ...`. A malformed or unreadable
   `appsettings.json` prints its path. For `cade enqueue`, an invalid task file, a task file that does not exist or cannot
   be read (`Task file '<path>' does not exist.`), an invalid repository name or base branch, and a harness that
-  cannot be read give the same symptom. The harness check means a missing prompt template (`task.md`, `fix.md`, `continue.md` or `review.md`),
-  `projects.json`, project `CLAUDE.md`, project `review-skill.md`, project `verifiers.json` or project `policy.json`
+  cannot be read give the same symptom. The harness check means a missing prompt template (`task.md`, `fix.md`, `continue.md`, `review.md` or `plan.md`),
+  `projects.json`, project `CLAUDE.md`, project `review-skill.md` or `plan-skill.md`, project `verifiers.json` or project `policy.json`
   (`Harness file '<path>' does not exist.`), a `projects.json`, `policy.json`, `verifiers.json` or `sidecars.json` that
-  breaks a rule (`Harness file '<path>' is invalid, <rule>.`), and a repository that `projects.json` does not list
+  breaks a rule (`Harness file '<path>' is invalid, <rule>.`), a project `review-skill.md` or `plan-skill.md` that holds only white space
+  (`Harness file '<path>' is invalid, it holds no text.`), and a repository that `projects.json` does not list
   (`Repository '<owner/name>' has no project in harness/projects.json.`). The rules are in
   [Harness](../architecture/harness.md#router) and
   [Verification ladder](../architecture/verification-ladder.md#project-files). A task id of the form

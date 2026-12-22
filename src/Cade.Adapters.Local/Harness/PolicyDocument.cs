@@ -7,6 +7,8 @@ internal sealed class PolicyDocument
     public List<RoutineDocument> Routine { get; init; } = [];
 
     public required string DefaultCategory { get; init; }
+
+    public List<long> ExternalReviewers { get; init; } = [];
 }
 
 internal sealed class NeverAloneDocument

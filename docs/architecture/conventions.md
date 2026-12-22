@@ -30,7 +30,7 @@ type exists today.
 
 | Suffix or verb | The meaning it must carry |
 |---|---|
-| `Result` | The value one operation hands back to its caller, as a closed hierarchy of cases when there is more than one shape (`StageResult`, `TransitionResult`, `ArchiveResult` with `Archived` and `NotArchived`, `FixPolicyResult` with `StartFix` and `Stop`) |
+| `Result` | The value one operation hands back to its caller, as a closed hierarchy of cases when there is more than one shape (`StageResult`, `TransitionResult`, `ArchiveResult` with `Archived` and `NotArchived`, `FixPolicyResult` with `StartFix`, `Stop` and `StopOversize`) |
 | `Report` | A record written after a whole pass for a log or a reader (`RunReport`, `VerificationReport`, `IntakeReport`, `SweepReport`) |
 | `Outcome` | A closed enum that says how one thing ended (`RunOutcome`) |
 | `Decision` | The owner's merge decision, stored in `decisions`. The reviewer never decides |
@@ -45,7 +45,7 @@ type exists today.
 | `Names` | The one wire-name table of an enum, beside the enum (`TaskStateNames`) |
 | `Policy` | A decision rule, configured (`ProjectPolicy`) or fixed in code (`FixPolicy`, `OutboxRetryPolicy`) |
 | `Request` | The input record of one operation (`RunRequest` and its cases such as `FixRequest`, `AgentRunRequest`, `WorkspaceRequest`) |
-| `Brief` | The text handed to a fix or continuation run. The owner's `/fix` text is `Request` until it is rendered |
+| `Brief` | The text handed to a fix or continuation run. The owner's `/fix` text is `Request` until it is rendered. The `Request` of an external review round is recorded already rendered |
 | `Input` | The kind-specific part of a run request (`FixInput`, `ReviewInput`, `ContinueInput`) |
 | `Payload` | The stored body of one outbox action. One record per kind, never a defaulted flag |
 | `Handler` | Executes one outbox action type |
@@ -58,7 +58,7 @@ type exists today.
 | `Layout`, `Location` | Where files live on disk or in the container, and a validated path that always comes from `Parse` |
 | `Kind` | A closed enum of what a thing is for (`TaskKind`, `RunKind`, `PromptKind`, `ChangeKind`) |
 | `Mode` | A closed enum of how one action is performed (`PushMode`) |
-| `Options` | A bound configuration section, a pure DTO with `SectionName` and compact properties, validated by an `IValidateOptions<T>` class beside it. `AgentProfileOptions` serves two sections as named options, so it has `AgentSectionName` and `ReviewSectionName` in place of `SectionName` |
+| `Options` | A bound configuration section, a pure DTO with `SectionName` and compact properties, validated by an `IValidateOptions<T>` class beside it. `AgentProfileOptions` serves three sections as named options, so it has `AgentSectionName`, `ReviewSectionName` and `PlanSectionName` in place of `SectionName` |
 | `New*` | A record not yet stored (`NewTask`, `NewOutboxAction`) |
 | `Open*` | An adjective, a thing that is still open (`OpenDelivery`). The verb forms `OpenPullRequest*` stay because `open_pull_request` is persisted |
 | `Key` against `Id` | `Key` is the database row key (`TaskKey`, `IssueKey`). `Id` is the domain identifier (`TaskId` slug, `RunId`, `CommitId`, `RepositoryId`) |
@@ -95,7 +95,7 @@ corruption, never thrown as input.
 |---|---|---|---|
 | Bug | `InvalidOperationException`, `ArgumentException`, `ArgumentOutOfRangeException` | Invariant checks, switch default arms | Nobody by type. The loop boundary logs it with its stack |
 | Human input | `InvalidInputException : CadeException` | CLI parsing, task file, options binding and validation, harness files, secrets file, `Parse` of a value object | The command host prints it without a stack. The intake posts it as a readiness comment, or logs it and skips the ingest of the repository for that pass when the harness preflight throws it |
-| World not as expected | `EnvironmentException : CadeException`, abstract, with the categories `TransientException` (retry), `StateChangedException` (a human decides), `UnavailableException` (an operator fixes the machine) and `StoredDataException(table, key, reason)` (an operator inspects the row). Named subtypes sit under a category (`PushRejectedException : StateChangedException`, `LeaseLostException : StateChangedException`, `OutboxRefusedException : StateChangedException`, `UntrustedWorkspaceException : UnavailableException`) | Adapters, at one translation seam per adapter (`GitHubCalls.Guard`, `GitCall.Run`, `DockerCalls.Guard`, the Postgres row readers). `Cade.Application` throws `OutboxRefusedException` when it refuses an outbox action, and a plain `StateChangedException` in `PullRequestPublisher.UpdateAsync` for a pull request that is no longer open and in `IssueTargetResolver` for a head with no open pull request. Ports document CADE types only | `TaskPipeline` only logs a `LeaseLostException`, maps `TransientException` to a requeue and every other category to `NeedsHuman`. `OutboxDispatcher` maps `TransientException` to a retry with backoff and every other category to a failure without retry. A stage or rung catches a named category only where it turns it into a `TaskState` |
+| World not as expected | `EnvironmentException : CadeException`, abstract, with the categories `TransientException` (retry), `StateChangedException` (a human decides), `UnavailableException` (an operator fixes the machine) and `StoredDataException(table, key, reason)` (an operator inspects the row). Named subtypes sit under a category (`PushRejectedException : StateChangedException`, `LeaseLostException : StateChangedException`, `OutboxRefusedException : StateChangedException`, `UntrustedWorkspaceException : UnavailableException`) | Adapters, at one translation seam per adapter (`GitHubCalls.Guard`, `GitCall.Run`, `DockerCalls.Guard`, the Postgres row readers). `Cade.Application` throws `OutboxRefusedException` when it refuses an outbox action, and a plain `StateChangedException` in `PullRequestPublisher.UpdateAsync` for a pull request that is no longer open and in `IssueTargetResolver` for a head with no open pull request. Ports document CADE types only | `TaskPipeline` only logs a `LeaseLostException`, maps `TransientException` to a requeue and every other category to `NeedsHuman`. `OutboxDispatcher` maps `TransientException` to a retry with backoff and every other category to a failure without retry. `MergeObserver` logs one that the epic step throws as a warning and goes on with the pass. A stage or rung catches a named category only where it turns it into a `TaskState` |
 | Agent output | No exception. `T?` for "no usable output", or a closed result with the problem as a case (`PackageLockSummary.Unreadable`) | Adapters and rungs | The stage decides the `TaskState` from the case |
 
 The two switches decide by category, whether or not the agent has started. `TaskPipeline` only logs a
@@ -168,8 +168,8 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   `src/Cade.Application/Intake/CommentBudget.cs`, so that the comment stays within `CommentText.MaxBytes`, above which
   `PostCommentHandler` refuses it. The composer passes a function that builds the comment with the part cut to a given
   room by `CommentText.Cut`. `GateComment`, `QuestionComment`, `ReadinessComment` and `WorkflowHoldComment` fit their
-  part this way. Two comments with untrusted text have a bound of their own. `FailureComment` cuts each of its parts to
-  the same limit and keeps a halving of its own, see [Comment budget](intake.md#comment-budget). The reply of
+  part this way, and so does `EpicLifecycle` for the titles of the children that are not confirmed as opened. Two comments with
+  untrusted text have a bound of their own. `FailureComment` cuts each of its parts to the same limit and keeps a halving of its own, see [Comment budget](intake.md#comment-budget). The reply of
   `OwnerCommands` to an unknown command quotes the first word of the owner's comment, which is at most
   `OwnerComment.MaxTextBytes` of 8 KiB, because `OwnerComment.Parse` gives `InvalidComment` for a longer comment.
 - A stage prepares the comment it writes with a transition, and `PostCommentHandler` checks it. When the secrets load,

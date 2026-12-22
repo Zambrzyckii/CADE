@@ -66,7 +66,7 @@ the file name and passes the text on.
 |---|---|---|
 | `## Goal` | yes | What the change is for |
 | `## Acceptance criteria` | yes | What must be true when the task is done |
-| `## Kind` | yes | One of `spec`, `feature`, `fix` and `chore` |
+| `## Kind` | yes | One of `spec`, `feature`, `fix`, `chore` and `epic` |
 | `## Parent` | no | The id of the parent task |
 | `## Depends on` | no | One `- <task id>` line for each task that must be merged first |
 
@@ -122,7 +122,7 @@ of the code.
    and parsed the repository and the base branch when the task was queued, so a run reads no task file.
 2. `RunPreparation.PrepareAsync` loads the secrets file, loads `harness/projects/<project>/CLAUDE.md`,
    `verifiers.json` and `sidecars.json` of the same folder, resolves the `RunKindDefinition` that serves the request, loads
-   the prompt template of its `PromptKind` and, for a review, `review-skill.md`, renders the prompt, reads the harness
+   the prompt template of its `PromptKind` and, for a review, `review-skill.md` or, for a plan, `plan-skill.md`, renders the prompt, reads the harness
    version, reads the commit author through `ICommitAuthorSource` and
    asks the sandbox runtime for the image id. A failure here throws and leaves no run id, no run directory and no
    record, so a missing git identity fails before a container starts. A prompt over the byte limit stops right after the
@@ -130,8 +130,9 @@ of the code.
    passes on as `RunServiceResult.OversizedPrompt`. Otherwise it returns `RunPreparationResult.Prepared` with a
    `PreparedRun`, which holds the author, the verification files and the sidecars.
 3. `RunService` creates the `Run` with `Run.Start`, which builds the run id from the task id and the time of its
-   `TimeProvider`. The `RunKind` of the run is the one that the definition records, and the `RunContext` carries the
-   `AgentProfile` that `ProfileFrom` of the definition builds. It opens a log scope with the run id and the task id.
+   `TimeProvider`. The `RunKind` of the run is the one that the definition records, its sequence is the `Sequence` of the
+   request, and the `RunContext` carries the `AgentProfile` that `ProfileFrom` of the definition builds and the
+   `RunKindShape` of the definition. It opens a log scope with the run id and the task id.
 4. `RunPipeline` picks the `Steps` of the same definition, checks the cancellation token before each step, runs the steps in
    order and stops at the first one that finishes the run. Each step records its facts
    on the `Run` and returns `StepResult.Continue` or `StepResult.Finish(outcome)`. The order is written in one place,

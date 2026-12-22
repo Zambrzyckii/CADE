@@ -1,4 +1,4 @@
-You are working in a clone of {{repo}} at /workspace, on branch {{branch}}. The branch is the open pull request for the task below. It holds CADE's earlier work and may hold commits that the owner added. The owner reviewed it and wrote the request that follows the task. Do what the request asks. Keep the commits that are already on the branch, and add your change on top.
+You are working in a clone of {{repo}} at /workspace, on branch {{branch}}. The branch is the open pull request for the task below. It holds CADE's earlier work and may hold commits that the owner added. The request that follows the task says who reviewed it and how to treat what they wrote. Keep the commits that are already on the branch, and add your change on top.
 
 Project instructions:
 

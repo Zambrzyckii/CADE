@@ -11,10 +11,12 @@ namespace Cade.Application.Intake;
 public sealed class FailureReports(IRunEvidenceStore results, IOutboxStore outbox, ILogger<IssuePoller> logger)
 {
     // One report for each waiting period of a task in needs_human. The key holds the attempt and the state_since, so a
-    // task that fails again is reported again and a repeated pass writes nothing.
+    // task that fails again is reported again and a repeated pass writes nothing. A task whose proposed epic is not filed
+    // yet waits for a later pass, so that its report can name the issue.
     public async Task WriteAsync(RepositoryId repository, IReadOnlyList<IssueTask> tasks, SecretSet loaded, CancellationToken ct)
     {
-        foreach (var task in tasks.Where(task => task.State == TaskState.NeedsHuman && !task.FailureReported))
+        foreach (var task in tasks.Where(
+            task => task is { State: TaskState.NeedsHuman, FailureReported: false, ProposalPending: false }))
         {
             await IssueGuard.RunAsync(
                 logger,
@@ -64,7 +66,8 @@ public sealed class FailureReports(IRunEvidenceStore results, IOutboxStore outbo
         var target = IssueTarget.Issue(task.Issue.Value);
         return
         [
-            IssueIngest.Comment(repository, task.Issue.Value, FailureComment.For(task.StateReason, evidence), purpose),
+            IssueIngest.Comment(
+                repository, task.Issue.Value, FailureComment.For(task.StateReason, evidence, task.ProposedSplit), purpose),
             new PurposedOutboxAction(
                 OutboxActionType.AddLabels,
                 new AddLabelsPayload(repository, target, [WritableLabel.AwaitingOwner]),

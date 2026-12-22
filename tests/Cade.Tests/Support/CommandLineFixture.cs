@@ -46,6 +46,8 @@ internal sealed class CommandLineFixture : IDisposable
         _harness.Commit("harness/prompts/continue.md", SampleRun.ContinueTemplate, "Add continue prompt");
         _harness.Commit("harness/prompts/review.md", SampleRun.ReviewTemplate, "Add review prompt");
         _harness.Commit("harness/projects/sample/review-skill.md", SampleRun.ReviewSkill, "Add sample review skill");
+        _harness.Commit("harness/prompts/plan.md", SampleRun.PlanTemplate, "Add plan prompt");
+        _harness.Commit("harness/projects/sample/plan-skill.md", SampleRun.PlanSkill, "Add sample plan skill");
 
         using (var seed = new Repository(_seed.Path))
         {
@@ -79,6 +81,13 @@ internal sealed class CommandLineFixture : IDisposable
                     ["Model"] = "claude-sonnet-5-5",
                     ["MaxTurns"] = 15,
                     ["MaxBudgetUsd"] = 1,
+                    ["TimeoutSeconds"] = 60,
+                },
+                ["Plan"] = new JsonObject
+                {
+                    ["Model"] = "claude-opus-5-5",
+                    ["MaxTurns"] = 40,
+                    ["MaxBudgetUsd"] = 3,
                     ["TimeoutSeconds"] = 60,
                 },
                 ["Sandbox"] = new JsonObject

@@ -6,4 +6,5 @@ public enum TaskKind
     Feature,
     Fix,
     Chore,
+    Epic,
 }

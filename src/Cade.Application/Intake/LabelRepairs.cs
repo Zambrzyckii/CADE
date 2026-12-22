@@ -10,6 +10,7 @@ namespace Cade.Application.Intake;
 public sealed class LabelRepairs(FailureReports failureReports, ILogger<IssuePoller> logger)
 {
     internal static readonly OutboxPurpose ClearNeedsSpecPurpose = OutboxPurpose.For("clear-needs-spec");
+    internal static readonly OutboxPurpose ClearProposedPurpose = OutboxPurpose.For("clear-proposed");
 
     // Compares the labels of the pass's list with the state each task had when the pass read the tasks. The pass reads the
     // labels before the tasks, so a repair can only follow the newer state, and EnqueueForTaskAsync checks the state again.
@@ -68,6 +69,15 @@ public sealed class LabelRepairs(FailureReports failureReports, ILogger<IssuePol
                 OutboxActionType.RemoveLabels,
                 new RemoveLabelsPayload(repository, target, [WritableLabel.NeedsSpec]),
                 ClearNeedsSpecPurpose));
+        }
+
+        // A purpose of its own, because a used key of clear-needs-spec would hide this removal for the whole attempt.
+        if (labels.Contains(AgentLabels.Proposed))
+        {
+            actions.Add(new PurposedOutboxAction(
+                OutboxActionType.RemoveLabels,
+                new RemoveLabelsPayload(repository, target, [WritableLabel.Proposed]),
+                ClearProposedPurpose));
         }
 
         return actions;

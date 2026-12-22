@@ -63,8 +63,8 @@ public sealed class FixBriefsTests
         var brief = FixBriefs.ForOwnerRequest("Rename the helper.\r\n\r\nKeep the tests.\n");
 
         Assert.Equal(
-            "## Owner request\n\nThe owner reviewed the open pull request and asked for these changes.\n\n"
-            + "> Rename the helper.\n>\n> Keep the tests.",
+            "## Owner request\n\nThe owner reviewed the open pull request and asked for these changes. "
+            + "Do what the request asks.\n\n> Rename the helper.\n>\n> Keep the tests.",
             brief);
     }
 

@@ -13,6 +13,7 @@ public static class RunOutcomeNames
         [RunOutcome.Cancelled] = "cancelled",
         [RunOutcome.Reviewed] = "reviewed",
         [RunOutcome.BranchMoved] = "branch_moved",
+        [RunOutcome.Planned] = "planned",
     });
 
     public static string Name(RunOutcome outcome) => Table.Name(outcome);

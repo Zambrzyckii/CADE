@@ -6,7 +6,8 @@ The task queue is the part of CADE that decides which task a worker runs next, w
 holder disappears. It is the port `ITaskQueue` in `src/Cade.Application/Ports/ITaskQueue.cs` and its Postgres
 implementation `PostgresTaskQueue` in `src/Cade.Adapters.Postgres/Queue/`. Two more ports work on the same `tasks` rows.
 `IDeliveryLedger` in `src/Cade.Application/Ports/IDeliveryLedger.cs` lists the tasks whose pull request is open, records
-how a pull request finished, parks the dependents of a closed one and reads the merge state of a task, for the merge
+how a pull request finished, lists the epics whose split was approved, lists the review windows that ended and records
+their rounds, parks the dependents of a task closed without a merge and reads the merge state of a task, for the merge
 observer and `GatedStage`. `PostgresDeliveryLedger` in `src/Cade.Adapters.Postgres/Delivery/` implements it.
 `IIssueLedger` in `src/Cade.Application/Ports/IIssueLedger.cs` lists the issue tasks, records issues, closes the task of
 a closed issue and applies owner commands, for the issue poller. `PostgresIssueLedger` in
@@ -38,7 +39,8 @@ A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval
 | `ITaskQueue` | `RetryAsync` | moves a `needs_human` task back to `queued` |
 | `IDeliveryLedger` | `OpenDeliveriesAsync` | lists the tasks whose pull request is open |
 | `IDeliveryLedger` | `RecordPullRequestStateAsync` | records that a pull request was merged or closed and writes the actions that go with it |
-| `IDeliveryLedger` | `ParkBlockedTasksAsync` | moves every queued task with a closed dependency to `needs_human` |
+| `IDeliveryLedger` | `EpicsAsync` | lists the closed epics with an approved split and no `close_issue` action, with their children that are not epics and the titles of the children that are not confirmed as opened |
+| `IDeliveryLedger` | `ParkBlockedTasksAsync` | moves every queued task with a dependency closed without a merge to `needs_human` |
 | `IDeliveryLedger` | `MergeStateOfAsync` | reads `merge_state` of a task |
 | `IIssueLedger` | `IssueTasksAsync` | lists the issue tasks of a repository, closed ones included |
 | `IIssueLedger` | `RecordIssueAsync` | returns the `issues` row of a repository and an issue number, and inserts it when missing |
@@ -107,7 +109,9 @@ It includes closed tasks. The repository is compared in lowercase. Each entry ho
 `pull_request_number` and `merge_state` throws `StoredDataException`. `FailureReported` is true when an outbox row
 exists with the key of a comment with the purpose `FailureComment.PurposeFor(StateSince)` for the task and its current attempt, which `OutboxKeys.For` builds. The purpose
 is `failure-report-` and the Unix seconds of `state_since`, so a report of an earlier waiting period at the same attempt
-does not count. The issue poller writes the report with the same purpose, see [Intake](intake.md#failure-reports). The
+does not count. `ProposedSplit` is the highest issue number among the `issues` rows whose `replaces_task_id` is the task,
+or null, and `ProposalPending` is true while the task has a pending `create_issue` action. Both come from the query that
+reads the state. The issue poller writes the report with the same purpose, see [Intake](intake.md#failure-reports). The
 method reads those keys with one query for the whole list. The issue poller reads it at the start of the pass for each
 repository.
 
@@ -131,11 +135,17 @@ where id = (
     for update of t skip locked
     limit 1)
 returning id, slug, repo, base_branch, spec, attempt, labels, pull_request_number, pushed_sha, merge_state,
+    continuation_source,
     (select i.number from issues i where i.task_id = tasks.id) as issue,
+    (select r.request from review_rounds r
+     where r.task_id = tasks.id and r.pull_request_number = tasks.pull_request_number and r.started) as review_request,
     (select c.argument from owner_commands c
      where c.task_id = tasks.id and (c.command = @fix or (c.command = @retry and c.argument <> ''))
-     order by c.applied_at desc, c.comment_id desc limit 1) as request,
-    (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at) as retried_after_finish
+     order by c.applied_at desc, c.comment_id desc limit 1) as owner_request,
+    (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at) as retried_after_finish,
+    (select count(*)::int from decisions d
+     where d.task_id = tasks.id and d.action = @approveSplit and d.decision = @rejected
+       and (tasks.retried_at is null or d.decided_at > tasks.retried_at)) as split_rejections
 ```
 
 The order is the highest `priority` first, then the lowest `id`, which is the oldest task. A task is claimable when its
@@ -143,7 +153,8 @@ state is `queued`, its `available_at` has passed and every task it depends on ha
 with no pull request yet has a null `merge_state`, and `is distinct from` counts null as not merged, so the task keeps
 waiting. A dependency that is delivered but whose pull request is still open blocks its dependents in the same way.
 `@merged` is the database name of `PullRequestState.Merged`, which `PullRequestStateNames` gives. `@running` and `@queued`
-come from `TaskStateNames` and `@fix` and `@retry` from `OwnerCommandKindNames` in the same way.
+come from `TaskStateNames` and `@fix` and `@retry` from `OwnerCommandKindNames` in the same way. `@approveSplit` and
+`@rejected` are `DecisionNames.ApproveSplitAction` and `DecisionNames.Rejected`.
 
 `for update of t skip locked` is what lets several workers claim at once. Each worker locks the row it picked, and a
 second worker skips a row that is locked and takes the next one. Without `skip locked` every concurrent claim would
@@ -160,6 +171,17 @@ and the owner.
 
 The `QueuedTask` of an issue task carries `Issue`, the issue number, and `Labels`. A file task has no issue and no labels.
 
+`QueuedTask.SplitRejections` is `split_rejections`, the count of the task's `approve_split` decisions that were decided
+`rejected` after its `retried_at`, or all of them when the task was never retried. `RunningStage` stops an epic at
+`SplitDecision.MaxRejections` rejections, so a `/retry` gives the planner a fresh pair, see
+[Task pipeline](task-pipeline.md#epics-and-the-split). `ApplyCommandAsync` writes `rejected` for `/reject`, see
+[Owner commands](#owner-commands).
+
+`QueuedTask.Source` is the `ContinuationSource` that says who asked for the continuation. It is `ExternalReview` when
+`continuation_source` is `external_review` and the review round of the current pull request started. Otherwise it is
+`Owner`, also when the stored source belongs to an earlier pull request of the task. A value that
+`ContinuationSourceNames` does not know throws `StoredDataException`.
+
 `QueuedTask.Start` is the `AttemptStart` of the attempt, and it is `Fresh` unless the queue sets another. When the task has `pull_request_number`,
 `pushed_sha` and `merge_state`, whatever the merge state is, `ClaimAsync` parses them and passes these facts to `AttemptStart.For`.
 A task with neither `pull_request_number` nor `merge_state` starts `Fresh`, also when it has `pushed_sha`, which a push
@@ -170,11 +192,13 @@ pull request row, and `ClaimAsync` throws `StoredDataException` for it as for an
 |---|---|
 | `link` | the `PullRequestLink` of `pull_request_number` and `merge_state` |
 | `lastPushed` | `pushed_sha`, the last commit CADE pushed |
-| `request` | the text of the latest applied `fix` command, or of a later applied `retry` command whose text is not empty, else null. An `answer` never counts |
+| `request` | for `ExternalReview` the `request` of the started review round of the current pull request, see [Review rounds](#review-rounds). For `Owner` the text of the latest applied `fix` command, or of a later applied `retry` command whose text is not empty, else null. An `answer` never counts |
+| `source` | `QueuedTask.Source` |
 | `retriedAfterFinish` | true when `retried_at` is later than `merge_changed_at`, so an explicit retry came after the pull request was merged or closed. `cade retry` sets `retried_at` to the database time and `/retry` to the time of its comment, an answer or a fix does not |
 
-`AttemptStart.For` decides once. An open pull request is `ContinuePullRequest` with `Number`, `LastPushed` and `Request`,
-which stays null when the request is null. `FixBriefs.ForOwnerRequest` renders a null request as it renders an empty one.
+`AttemptStart.For` decides once. An open pull request is `ContinuePullRequest` with `Number`, `LastPushed`, `Request` and
+`Source`. The request stays null when it is null. `FixBriefs.ForOwnerRequest` renders a null request of the owner as it
+renders an empty one, and `RunningStage` throws `InvalidOperationException` for a null request of an external review.
 A merged pull request, and a closed one without a later retry, is `Refused` with its reason, and a closed one after a retry is `Fresh`. Commands are
 ordered by `applied_at` and then by the comment id, so the order is the same when two rows share a time. `RunningStage` returns the reason of a `Refused` start, see [Task pipeline](task-pipeline.md#continuing-a-pull-request).
 
@@ -269,7 +293,10 @@ lock, then finds the lease cleared and skips the row. The reaper writes no outbo
 
 `RetryAsync` takes a task id and acts only on a task in `needs_human`. It sets the state to `queued`, clears
 `status_reason`, sets `available_at` to now, sets `retried_at` to now (the database time) and sets `max_attempt` to `attempt` plus 3. `attempt` stays where it is, so
-idempotency keys of the new attempts never collide with the old ones, and the task still gets three fresh attempts. The
+idempotency keys of the new attempts never collide with the old ones, and the task still gets three fresh attempts.
+`continuation_source` stays too, because `cade retry` carries no text of the owner. A task whose external review round
+failed therefore repeats that round, with the same brief and a new proposal. A `/retry` without text does the same, and a
+`/retry` with text makes the continuation the owner's, see [Task pipeline](task-pipeline.md#the-external-review-round). The
 `TransitionResult` is `Applied` from `needs_human` to `queued` for a requeued task. Otherwise the method reads the state
 with the private `StateOfAsync` of `PostgresTaskQueue` and returns `NotApplicable` with it, or `Missing` when no task has the
 id. A task in any other state is left unchanged. The command `cade retry` calls it and turns the result into its three
@@ -278,7 +305,8 @@ answers, see [Setup](../operations/setup.md#retry-a-task).
 ### Dependencies and merges
 
 A task waits until every task it depends on is merged. The merge observer reads the pull requests from GitHub and
-records what it finds through three operations of `IDeliveryLedger`, see [Worker](worker.md#merge-observer).
+records what it finds through six operations of `IDeliveryLedger`, see [Worker](worker.md#merge-observer). Four of them are
+described here and the two of the external review in [Review rounds](#review-rounds).
 
 `OpenDeliveriesAsync` returns one `OpenDelivery` for each task whose `merge_state` is `open`, oldest first. The outbox
 sets that state when it opens the pull request, see [Outbox](outbox.md). An `OpenDelivery` holds the `TaskKey`, the task
@@ -301,8 +329,8 @@ GitHub reports and the time of the change, and a list of `NewOutboxAction`. It r
 
    | Pull request | Decision |
    |---|---|
-   | merged, and the head equals `reviewed_sha` of the decision | `merged_as_is` |
-   | merged, and the head differs from `reviewed_sha` or `reviewed_sha` is null | `merged_after_changes` |
+   | merged, the head equals `reviewed_sha` of the decision, and the task has no applied `/fix` | `merged_as_is` |
+   | merged, and the head differs from `reviewed_sha`, `reviewed_sha` is null or the task has an applied `/fix` | `merged_after_changes` |
    | closed without a merge | `closed` |
 
 4. It writes the actions with the task's current attempt, with the same insert as `TransitionAsync`. The merge observer
@@ -310,16 +338,27 @@ GitHub reports and the time of the change, and a list of `NewOutboxAction`. It r
    pull request loses the label, and its key is `task/<task key>/attempt/<n>/remove_labels/finished`. Because step 2 matches no
    row for a state that was recorded before, a second recording writes no action either, and an `Open` state writes none.
 
-The decision compares the head with `reviewed_sha`, the commit that the review of the proposal saw, because the owner may
-push commits to the branch before the merge, and
-GitHub refuses an approval from the author of the pull request. `DeliverAsync` writes `reviewed_sha` with the proposal,
-see [Delivering](#delivering). A continuation that pushes a new commit on top of the branch moves `pushed_sha` but not
-`reviewed_sha`, so a merge at its head is merged after changes. A `/fix` whose run made no new commit, when the owner
-pushed no commit either, leaves the head at the reviewed commit, and that merge is merged as is. A null `reviewed_sha`
-counts as merged after changes, see
-[Database](database.md#decisions). A continuation writes no second decision, so the
-proposal stays the one of the first delivery. The decision is updated in one statement, and owner commands
-play no part. CADE acts with the owner's token, so review
+A merge is `merged_as_is` only when the owner took the reviewed code and asked for no change. The trust ladder counts these
+words, see [Trust ladder](trust-ladder.md#shadow-decisions). Two things count as a change by the owner.
+
+- **A commit on the branch.** It moves the head away from `reviewed_sha`, the commit that the review of the proposal saw.
+  `DeliverAsync` writes `reviewed_sha` with the proposal, see [Delivering](#delivering).
+- **An applied `/fix`.** It is a row of the task in `owner_commands` with the command `fix`. It counts even when its run
+  made no new commit and the head still equals `reviewed_sha`.
+
+The rule reads every applied `/fix` of the task when it writes the decision. A `/fix` on an earlier pull request of the same
+task therefore counts too, and an external review round after a `/fix` does not clear it. A `/fix` that the owner wrote
+after the merge counts when the poller applied it before the merge was recorded. A `/fix` that was refused has no row and
+does not count.
+
+The other owner commands are not read. An answer or a `/retry` changes the decision only through the commits that follow it.
+A continuation the owner asked for, by a `/fix` or by a `/retry` with text, makes no proposal. A commit it pushes moves
+`pushed_sha` but not `reviewed_sha`, so a merge at its head is merged after changes. An external review round proposes again,
+so its delivery moves both. Its commit counts neither way, and a merge at its head is merged as is when the task has no
+applied `/fix`.
+
+A null `reviewed_sha` counts as merged after changes, see [Database](database.md#decisions). The decision is updated in one
+statement. CADE acts with the owner's token and GitHub refuses an approval from the author of the pull request, so review
 states carry no signal. The state of the task itself stays `delivered`. Only `merge_state` changes.
 
 A merge needs no further write for its dependents. `ClaimAsync` reads `merge_state` of the dependencies, so the next
@@ -330,7 +369,7 @@ task would all wait in `queued` with no reason, because `ClaimAsync` skips them.
 
 `ParkBlockedTasksAsync` is the one path that moves them. The merge observer calls it once on every pass, after it has
 recorded the finished pull requests of that pass, and also when no delivery is open. In one
-statement it moves every `queued` task that has a dependency with `merge_state` `closed` to `needs_human`, with the
+statement it moves every `queued` task that has a dependency closed without a merge to `needs_human`, with the
 reason `dependency <task id> was closed without merge` naming one such dependency. `TaskTransitions.Ensure` checks the move
 first. The method returns one `BlockedTask` for each moved task, with the task and the dependency. A moved task is no
 longer `queued`, so a second call leaves it alone. A dependent that is `queued` at the close is in `needs_human` at the
@@ -338,8 +377,37 @@ end of the same pass, and a retried dependent is back in `needs_human` at the ne
 the worker stops or the parking call fails after a close was recorded, the dependent stays `queued`, `ClaimAsync` skips
 it, and the next pass parks it.
 
-Only the direct dependents move. A task that depends on a moved task stays `queued`, because the moved task has no
-`merge_state` of `closed`, and `ClaimAsync` skips it because its dependency is not merged. A dependent that is not `queued`
+A dependency counts as closed without a merge in two cases.
+
+| Dependency | `status` | `merge_state` |
+|---|---|---|
+| its pull request was closed | any | `closed` |
+| it was closed without a pull request, for example because the owner closed its issue | `closed` | null |
+
+An epic whose split was approved is in `closed` with a null `merge_state`, so a task that depends on an epic is parked
+when the split is approved. A task that needs the work of an epic depends on its children instead.
+
+A `closed` task whose `merge_state` is still `open` does not count. A merge closes the issue through the `Closes #<n>` of
+the pull request first, and the observer records the merge later. In between the issue poller may already have moved the
+task to `closed`. Parking on that state would stop the dependents of a merged task with a false reason. The dependents
+wait until a later pass records how the pull request ended. When the owner closes an issue and leaves its pull request
+open, the dependents therefore stay `queued` until that pull request is merged or closed.
+
+`EpicsAsync` returns one `EpicStatus` for each task of kind `epic` in `closed` that has an `approve_split` decision with
+`approved` and no `close_issue` action yet, by task id. It holds the `TaskKey`, the attempt, the repository, the issue
+number, `ExpectedChildren`, `UnopenedChildren` and one `ChildStatus` per child, by task id. `ExpectedChildren` is the
+number of children in the `payload` of the decision, not the number of ingested children. `UnopenedChildren` holds the
+titles of the children in that payload whose `create_issue` action of the epic's attempt is `failed` or `skipped`, by
+position. The ledger finds them by the key `SplitIssues.KeyOf` and reads no payload of an action, because an action can
+have failed for a payload that does not read. The children are the issue tasks whose `parent_id` is
+the epic, with their task id, issue number, state and merge state. A child of kind `epic` is left out, because its own
+`/approve` closes its task with a null `merge_state` while its children still run. A split never holds an epic child, so
+the count of the split children stays right. A `payload` that cannot be read throws
+`StoredDataException`, which names the plan run. What the merge observer does with the list is in
+[Task pipeline](task-pipeline.md#the-end-of-an-epic).
+
+Only the direct dependents move. A task that depends on a moved task stays `queued`, because the moved task is in
+`needs_human` and not closed, and `ClaimAsync` skips it because its dependency is not merged. A dependent that is not `queued`
 is left alone. A pull request that is reopened after its close was recorded is not observed again, because
 `OpenDeliveriesAsync` reads only tasks whose `merge_state` is `open` and a recorded state is never overwritten.
 
@@ -360,21 +428,44 @@ lease, the `MergeProposal` of the attempt, which is null when the stage made non
    `(task_id, action) where decision is null` allows no second one. The proposal is written by one
    `insert ... on conflict (task_id, action) where decision is null do update`, which reads the review run in a `with`
    clause and takes that index as its conflict target, so an existing open row turns the insert into an update of that row.
-   The update runs only when the task's `merge_state` is distinct from `open`, so while the pull request is open an existing
-   open row is left as it is. When
-   such a decision exists and the pull request is not open, the row is updated with the new category, proposal, review run,
-   `proposed_at` and `reviewed_sha`, so a retry after a failed delivery replaces the stale proposal.
+   The update sets the new category, proposal, review run, `proposed_at` and `reviewed_sha`, whatever the `merge_state` of
+   the task is. A retry after a failed delivery replaces the stale proposal this way, and an external review round replaces
+   the proposal of the open pull request. An attempt that continues the pull request on the owner's request passes no
+   proposal, so the open row stays.
 3. It writes the actions with the same insert as `TransitionAsync`.
 
 A lost lease therefore leaves no orphan decision, see [Trust ladder](trust-ladder.md#shadow-decisions). The pipeline passes
 `CancellationToken.None`, like every write after the agent's work is done.
 
+### Split proposals
+
+`ProposeSplitAsync` is the write of the pipeline for the move from `running` to `awaiting_decision` of an epic task.
+`TaskPipeline` calls it with the lease, the `SplitDecision` of `StageResult.Propose`, its redacted reason and its
+actions. One transaction does three things in this order.
+
+1. It runs the update of `TransitionAsync` for `running` to `awaiting_decision` with the reason, fenced by the attempt,
+   the lease holder and the state, and clears the lease. No row changed means `LeaseLostException`, and nothing else
+   is written.
+2. It inserts one `decisions` row with the action `approve_split`, the category `split` (`SplitDecision.Category`), the
+   proposal `split`, the plan run as `proposal_run_id`, `proposed_at` taken from `result->>'recordedAt'` of that run in
+   SQL, and the split as `payload`. `RunEvidenceCodec.Serialize` writes the payload with the document of `result.split`
+   of the run, see [Database](database.md#decisions). A plan run without `result.split` and `recordedAt`, such
+   as one that recorded only refused problems, throws `InvalidOperationException` with
+   `Plan run <id> has no recorded split.` and the whole transaction rolls back. The insert takes the index
+   `decisions_open` as its conflict target, so an open `approve_split` row of the task is replaced by the new split.
+3. It writes the actions with the same insert as `TransitionAsync`.
+
+The task then waits in `awaiting_decision` for the owner's `/approve` or `/reject` on the epic, which the issue poller
+applies through `ApplyCommandAsync`, see [Owner commands](#owner-commands). When the comment with the proposal fails for
+good, the outbox claim moves the task to `needs_human` and leaves the `decisions` row open, see
+[Outbox](outbox.md#retries-and-failure). The proposal of the attempt after a `/retry` replaces that row in step 2.
+
 ### Owner commands
 
 `ApplyCommandAsync` applies one comment of the owner, already read as an `OwnerCommand` with the `TaskKey`, the attempt the
-owner saw, the GitHub comment id as a `CommentId`, the kind (`Answer`, `Retry` or `Fix`), the text and the time of the comment. The caller
-also gives the text to append to the spec and the outbox actions of the reply. Everything runs in one
-`NpgsqlTransaction`. The issue poller calls it for each comment of the owner that acts, see
+owner saw, the GitHub comment id as a `CommentId`, the kind (`Answer`, `Retry`, `Fix`, `Approve` or `Reject`), the text
+and the time of the comment. The caller also gives the text to append to the spec and the outbox actions of the reply,
+and for an approve the `create_issue` actions of the split. Everything runs in one `NpgsqlTransaction`. The issue poller calls it for each comment of the owner that acts, see
 [Intake](intake.md#owner-commands).
 
 ```mermaid
@@ -384,33 +475,83 @@ flowchart TD
     B -- yes --> D[lock the task row]
     D --> E{attempt and state fit}
     E -- no --> F[roll back, NotApplicable]
-    E -- yes --> G[append to the spec and queue the task]
-    G --> H[write the outbox actions]
+    E -- yes --> S{approve or reject}
+    S -- approve --> T[decide the split approved and close the task]
+    S -- reject --> U[decide the split rejected]
+    S -- other --> G[append to the spec and queue the task]
+    U --> G
+    T --> H[write the outbox actions]
+    G --> H
     H --> I[commit, Applied]
 ```
 
 1. It inserts the command into `owner_commands` with `on conflict (comment_id) do nothing`. When no row was inserted, the
    comment was applied before. The call returns `AlreadyThere` with the state of the task and changes nothing else.
-2. It reads `status`, `attempt` and `merge_state` of the task with `for no key update`, so two commands for one task run
-   one after the other. The weaker lock is enough, and it does not conflict with the key share lock that the insert of
+2. It reads `status`, `attempt`, `merge_state` and whether the task has an open `approve_split` decision with
+   `for no key update`, so two commands for one task run one after the other. The weaker lock is enough, and it does not conflict with the key share lock that the insert of
    step 1 took through the foreign key, so two concurrent commands cannot deadlock.
 3. The command applies when its attempt is the attempt of the task and the state fits. An answer needs `awaiting_answer`,
-   a retry needs `needs_human`, and a fix needs `delivered` with `merge_state` `open`. Otherwise the transaction rolls
-   back, so the comment is not recorded and the owner may write it again. The call returns `NotApplicable` with the state.
-4. It calls `TaskTransitions.Ensure` for the state and `queued`. Then one update appends the text to `spec`, sets
-   `status` to `queued`, sets `state_since` to `now()`, clears `status_reason`, sets `available_at` to `now()`, sets
-   `retried_at` to the time of the comment for a retry only and sets `max_attempt` to `attempt` plus 3. That is the rule of `RetryAsync`, and both use the constant `RetryGrant`, so every
-   command grants three fresh attempts. `attempt` stays where it is.
-5. It writes the actions with the same insert as `TransitionAsync`. The key is `OutboxKeys.For` of the task, the attempt,
-   the type and the purpose, and the `seq` is the next one of the task.
-6. It commits and returns `Applied` from the state it read to `queued`.
+   a retry needs `needs_human`, a fix needs `delivered` with `merge_state` `open`, and an approve or a reject needs
+   `awaiting_decision` with an open `approve_split` decision. Otherwise the transaction rolls back, so the comment is not
+   recorded and the owner may write it again. The call returns `NotApplicable` with the state.
+4. It calls `TaskTransitions.Ensure` for the state and the next state, `closed` for an approve and `queued` for every
+   other command. An approve or a reject then sets `decision` of the open `approve_split` row to `approved` or
+   `rejected` and `decided_at` to `now()`.
+5. An approve sets `status` to `closed`, `status_reason` to `split approved` and `state_since` to `now()`, and appends
+   nothing. Every other command runs one update that appends the text to `spec`, sets `status` to `queued`, sets
+   `state_since` to `now()`, clears `status_reason`, sets `available_at` to `now()`, sets `retried_at`
+   to the time of the comment for a retry only and sets `max_attempt` to `attempt` plus 3.
+   That is the rule of `RetryAsync`, and both use the constant `RetryGrant`, so every such command grants three fresh
+   attempts. `attempt` stays where it is. A fix, a retry with text and a
+   reject also set `continuation_source` to `owner`. An answer and a retry without text keep it, because they carry on with
+   what the task was doing, so an external review round stays one. A reject queues the task also after the second rejection, and the
+   claim of the next attempt counts the rejections and stops the epic, see [Claim](#claim).
+6. It writes the actions with the same insert as `TransitionAsync`. The key is `OutboxKeys.For` of the task, the attempt
+   of the command, the type and the purpose, and the `seq` is the next one of the task. The attempt of the command is
+   the attempt of the task by step 3, so the keys that the `create_issue` payloads name as their dependencies are the
+   keys written here.
+7. It commits and returns `Applied` from the state it read to `closed` for an approve and to `queued` for every other
+   command.
+
+`OpenSplitAsync` reads the split of the task's open `approve_split` decision, or null when the task has none. It reads
+`payload` with `RunEvidenceCodec.ReadSplit`, so a payload that is not a valid split throws `StoredDataException` that
+names the plan run of `proposal_run_id`. The issue poller calls it before it applies `/approve` or `/reject`, to build
+the `create_issue` actions and to reply when no split waits.
 
 Every action needs a purpose, because a key without one could equal the key of an action of the pipeline in the same
 attempt, and `on conflict do nothing` would drop the reply. So the method takes `PurposedOutboxAction`, whose purpose
 cannot be missing. A `TaskKey` that does not exist is a bug of the caller and surfaces as the foreign key error of `owner_commands`.
 
 The table `owner_commands` is the only record that a comment was used. It also tells the claim which request the next
-attempt continues, see [Claim](#claim).
+attempt continues, see [Claim](#claim), and the merge decision whether the owner asked for a change, see
+[Dependencies and merges](#dependencies-and-merges).
+
+### Review rounds
+
+The window for external review opens when a task enters `delivered` and ends `Cade:Delivery:ExternalReviewWindowMinutes`
+later, so its end is `state_since` plus that time. `ReviewRounds` reads a window once after it ended, see
+[Task pipeline](task-pipeline.md#the-external-review-round). Two operations of `IDeliveryLedger` serve it.
+
+`ClosedReviewWindowsAsync` takes the time `closedBefore`, which is now minus the length of the window. It returns one
+`ReviewWindow` for each task in `delivered` whose `merge_state` is `open`, whose `state_since` is before `closedBefore`
+and that has no `review_rounds` row for its `pull_request_number`, by task id. `ListensToOwner` of the window is true when
+an `issues` row names the task.
+
+`RecordReviewRoundAsync` takes the `ReviewRound`, the appendix for the spec and the actions. It runs in one transaction.
+
+1. It inserts the `review_rounds` row with `on conflict (task_id, pull_request_number) do nothing`. When the pull request
+   already has a row, it returns `Recorded` and changes nothing.
+2. A round without a text ends here. The row is kept with `started` false, and the result is `Recorded`.
+3. One update moves the task from `delivered` to `queued` when its `merge_state` is `open` and its `pull_request_number` is
+   the one of the round. It appends the appendix to `spec`, sets `state_since` and `available_at` to `now()`, clears
+   `status_reason`, sets `continuation_source` to `external_review` and sets `max_attempt` to `attempt` plus 3 with the
+   constant `RetryGrant`. The check and the move are one statement, so an owner command that locked the row first wins.
+4. When the update matched no row, the task has moved on. The row gets `started` false, no action is written, and the
+   result is `TaskMovedOn`.
+5. Otherwise it writes the actions with the attempt of the task, with the same insert as `TransitionAsync`, and the result
+   is `Started`.
+
+`owner_commands` holds no row for a round, because it holds the owner's words alone.
 
 ### Closing
 
@@ -459,17 +600,22 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | A worker writes after its lease was taken over | `LeaseLostException`, nothing is written |
 | A worker writes from a state the task has left | The state in the fence does not match, so `LeaseLostException` |
 | A transition outside the table | `InvalidOperationException` from `TaskTransitions.Ensure`, nothing is written |
-| An outbox payload is not one of the four payload records | `InvalidOperationException` from `OutboxPayloadCodec`, and the state change rolls back with it |
+| An outbox payload is not one of the eight payload records | `InvalidOperationException` from `OutboxPayloadCodec`, and the state change rolls back with it |
 | A dependency or the parent does not exist | `InvalidInputException`, nothing is inserted |
 | A pull request state is recorded for a task that is no longer `open` | Nothing is written, so the first recorded state stands |
 | The review run of a proposal has no `recordedAt` | `DeliverAsync` throws `InvalidOperationException`, the task stays `gated` and nothing is written |
-| The task has an open merge decision and its pull request is open | `DeliverAsync` delivers and writes no second decision |
-| The task has an open merge decision and no open pull request | `DeliverAsync` rewrites that row with the new proposal |
+| The task has an open merge decision and the attempt makes a proposal | `DeliverAsync` rewrites that row with the new proposal and writes no second one |
+| The task has an open merge decision and the attempt makes no proposal | `DeliverAsync` delivers and leaves the row as it is |
+| The task moved on between the read of its review window and the record of the round | `RecordReviewRoundAsync` returns `TaskMovedOn`, the row stays with `started` false, no action is written, and the pull request gets no other round |
+| A pull request already has a `review_rounds` row | `RecordReviewRoundAsync` returns `Recorded` and changes nothing |
+| The plan run of a split has no recorded split | `ProposeSplitAsync` throws `InvalidOperationException`, the task stays `running` and nothing is written |
 | The id of a new task is already used by a task with another source or external id | `InvalidInputException` with `Task <id> already exists for another issue or file.`, and nothing is inserted |
 | A file task has the id of an issue task | `InvalidInputException`, and nothing is inserted |
 | An issue task has an id of another form or an external id that is not the lowercase repository and the number of its id | The constructor of `NewTask` throws `ArgumentException`, before the queue is called |
 | The issue of a new issue task already belongs to another task | `InvalidInputException`, and nothing is inserted |
 | An owner command is for another attempt or another state | `ApplyCommandAsync` returns `NotApplicable`, and nothing is written |
+| An approve or a reject finds no open `approve_split` decision | `ApplyCommandAsync` returns `NotApplicable`, and nothing is written |
+| The payload of an open split does not read as a split | `OpenSplitAsync` throws `StoredDataException` that names the plan run, and the poller logs it as a failure of the issue |
 | The same comment is applied twice | The second call returns `AlreadyThere`, and nothing is written |
 | A task is closed while a worker holds it | `CloseAsync` returns `NotApplicable` with the state and the task keeps its state |
 | The spec of a queued row no longer parses | `ClaimAsync` throws `StoredDataException` with the table `tasks` and the slug after the row was marked `running`, and the row stays `running` until `ReapAsync` takes it back after the lease expired |
@@ -481,8 +627,8 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 |---|---|
 | `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, the three partial pull request rows that the claim refuses as stored data, a pushed commit without a pull request that starts fresh, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the requeue without a spent attempt that keeps the attempt budget after a delay, raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry, the `TransitionResult` of each case of retry, and the database accepting every state name, which retry reads back |
 | `PostgresIssueLedgerTests` | the `TransitionResult` of each case of close and an owner command |
-| `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another holder, the proposal time that is the verdict time and not the delivery time, no second decision for an open pull request and a standing proposal whose proposal time and reviewed commit stay, the rewrite of a stale proposal with no pull request and with a closed one, no decision without a proposal, the rollback for a review run without a verdict, and the reviewed commit written with the proposal and compared with the merged head, so that an owner push followed by a continuation without a `fix` command is merged after changes, and a `/fix` without a new commit and a plain merge are merged as is |
-| `MergeStateTests` | a merge at the reviewed commit after a `fix` command is merged as is, a `fix` command written after the merge keeps `merged_as_is` (`Fix_command_written_after_the_merge_keeps_merged_as_is`), a merge with only `answer`, `retry` or an earlier `fix` command stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one after which `ParkBlockedTasksAsync` sends its queued dependents, a retried dependent and a task enqueued after the close to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, the state, the attempt and `state_since` that each delivery carries, and the `StoredDataException` of an open delivery without `pushed_sha` |
+| `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another holder, the proposal time that is the verdict time and not the delivery time, one decision row after a second delivery of an open pull request, the rewrite of the open proposal with no pull request, with an open one and with a closed one, no decision without a proposal, the rollback for a review run without a verdict, and the reviewed commit written with the proposal and compared with the merged head, so that an owner push followed by a continuation without a `fix` command is merged after changes, a `/fix` without a new commit is merged after changes too, and a plain merge is merged as is |
+| `MergeStateTests` | a merge at the reviewed commit after a `fix` command is merged after changes, also when the command was written after the merge and applied before the merge was recorded, a merge with only `answer` and `retry` commands stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one after which `ParkBlockedTasksAsync` sends its queued dependents, a retried dependent and a task enqueued after the close to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, the state, the attempt and `state_since` that each delivery carries, and the `StoredDataException` of an open delivery without `pushed_sha` |
 | `IssueTaskQueueTests` | an issue task with its issue row and labels, the lowercase repository, a second enqueue, an issue row recorded earlier, the reserved id of a file task, a slug held by another task, the claim of the issue and the labels, the continuation of an open pull request, the refusal of a merged and a closed one, the fresh start after a retry and the latest command, the request of a fix and of a retry with and without text, closing from each state and the refusal in the others, an answer, a retry and a fix that queue the task with three more attempts, the same comment applied once, commands for another state or attempt, the actions written with the transition and not written when the command is refused, the list of issue tasks with the failure report of the current attempt and waiting period, and the pull request link of number and merge state |
 | `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |
 | `MirrorLockedWorkspaceStoreTests` | `CreateAsync` runs inside the lock, the lock is released when it throws, and `CheckOutAsync`, `Archive`, `DeleteWorkspace`, `DeleteGitDirectory` and `Sweep` skip the lock |

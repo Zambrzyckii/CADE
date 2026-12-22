@@ -112,7 +112,7 @@ image when it is missing, and `scripts/build-test-images.sh` also pulls it.
 | `TempDir` | A directory `cade-test-<guid>` in the system temp directory, deleted on `Dispose` |
 | `SpyRuntime` | An `ISandboxRuntime` named `spy`. It records the name of every call and throws `InvalidOperationException` on each one, except `ResolveImageAsync`, which returns the image id `sha256:spy` and is not counted as a start, `RemoveAllAsync`, which returns `RemovableSandboxes` (0 unless a test sets it), and `RemoveAllNetworksAsync`, which returns `RemovableNetworks` (0 unless a test sets it). `StartCalls` counts the starts, so a test proves that no container was started |
 | `FixedCommitAuthor` | An `ICommitAuthorSource` that returns the `CommitAuthor` given to its constructor, so `RunScenario` needs no git config |
-| `StubRunKind` | A `RunKindDefinition` with the `RunKind`, the steps and the options name given to its constructor, `Cade:Agent` unless a test gives another. It serves the requests whose runs record its kind and asks for a verdict only as `RunKind.Review`, as the real definitions do, and throws `NotSupportedException` when asked for a prompt. `RunPipelineTests` and `ProvenanceFactoryTests` use it |
+| `StubRunKind` | A `RunKindDefinition` with the `RunKind`, the steps and the options name given to its constructor, `Cade:Agent` unless a test gives another. It serves the requests whose runs record its kind and has the shape that `StubRunKind.ShapeOf` gives that kind, the shape of `ReviewKind` for `RunKind.Review`, the shape of `PlanKind` for `RunKind.Plan` and the shape of `ImplementKind` for every other kind, as the real definitions do. It throws `NotSupportedException` when asked for a prompt. `RunPipelineTests` and `ProvenanceFactoryTests` use it, `IntakeJobsTests` builds its `HarnessPreflight` from one for each of the four kinds, and `RunPipelineTests` and `AgentRunnerTests` take the shape of a `RunContext` from `ShapeOf` |
 | `SampleRun` | Builds a `RunIdentity`, a `RunProvenance`, an `AgentTelemetry`, a `RunResult` and a `RunRecord` with fixed values, so the record and pull request body tests share one sample run. `Record` takes an outcome and the errors, and its default outcome is `Committed`. `Report` wraps a record in a `RunReport` with or without an agent result, and with `SaveResult.Saved` or, when `recordSaved` is false, `SaveResult.NotSaved` whose reason is the last of the given errors. `Task`, `Workspace`, `NewRun` and `Prepared` build the inputs of a run for the entity, pipeline and provenance tests, and `Request(kind)` builds an `ImplementRequest`, or a `FixRequest` or `ReviewRequest` of round 1 with sample input. `Profile()` is the `AgentProfile` that the pipeline tests put on their `RunContext`. `VerifiersJson` is the sample `verifiers.json` that the harness repositories of `RunScenario` and `CommandLineFixture` commit, and `Verification()` is the `VerificationRules` that `Prepared` carries, with no sidecars |
 | `ScriptedSandboxRuntime` | An `ISandboxRuntime` named `scripted` that plays a scenario of `fake-claude.sh` in process, see [Run scenarios](#run-scenarios) |
 | `CommittedWorkspace` | `CreateAsync(services, file, content, ct)` creates a workspace of `test/sample` through the `IWorkspaceStore` of a `RunScenario`, writes the file and commits it through `IWorkspaceGit`. It returns the workspace and the commit, for the tests of `VerifierRunner` |
@@ -122,7 +122,7 @@ image when it is missing, and `scripts/build-test-images.sh` also pulls it.
 | `RunScenario`, `ScenarioResult`, `WorkspaceState` | The driver of the run scenarios, see [Run scenarios](#run-scenarios) |
 | `PipelineFixture` | The driver of the task pipeline tests, see [Task pipeline](#task-pipeline) |
 | `StubGitHubServer` | An `HttpListener` on `http://127.0.0.1:<free port>/` that stands in for the GitHub API in adapter tests. Octokit sends every request for a base address other than github.com under `/api/v3/`, so the stub removes that prefix. `Start()` returns it, `BaseAddress` is what a test gives to `GitHubOptions.ApiBaseUrl`, and the host is built directly because only the module checks for https. `Answer(method, path, status, json)` registers a route, keyed by the method and the unescaped path after the prefix, such as `/user`. Every request is kept in `Requests` as a `StubRequest` with the method, the path, the raw query, the `Authorization` header and the body. A request for an unknown route or for a path outside `/api/v3/` gets a 404 with `{"message":"Not Found"}`. `DisposeAsync` closes the listener |
-| `FakeRepositoryHost` | An `IRepositoryHost` over a remote path given to its constructor. `CloneUrl` and `PushTarget` return that path with no credentials. It keeps its open pull requests by head and base. `FindOpenPullRequestAsync` returns the first pull request with the head, and with the base when one is given, that has no state other than open, or `null`. `CreatePullRequestAsync` keeps the draft in `Created` and the GitHub token it received in `CreateTokens`, numbers the pull requests from the shared counter, which starts at 1, returns `https://example.invalid/pr/<n>` and opens it with the body of the draft. `UpdatePullRequestBodyAsync` replaces the body and adds the number and the new body to `Updated`. `BodyOf(head)` returns the body of the open pull request of an agent branch. The issue members keep their state in memory. `TokenUser` is the user that `IdentityAsync` returns and defaults to `HostUser(1, "owner")`. `AddIssue` adds an issue under the number it carries and moves the counter that pull requests also use past it, so an issue and a pull request never share a number, and with no issue added the first pull request is number 1. `SetIssueState` closes or reopens an issue. `AddComment` adds a comment as if it were on GitHub. `Comments(number)` returns the bodies that `CreateCommentAsync` was asked to post, markers included, and a posted comment is also found by `FindCommentAsync` and `ListCommentsAsync`. `LabelsOf(number)` returns the labels of an issue or a pull request, which `AddLabelsAsync` and `RemoveLabelsAsync` change. `ListOpenIssuesAsync` keeps the open issues with the label and the login of the creator, or every one with the label when `IgnoreCreatorFilter` is set, so a test can check the author check of the caller. `Calls(member)` counts the calls of an issue member or of `FindOpenPullRequestAsync` by its name, such as `nameof(IRepositoryHost.ListOpenIssuesAsync)`, and `Fail(member, repository, message)` makes that member throw an `InvalidOperationException` for the repository, or for `IdentityAsync` with a `null` repository. A test needs no GitHub |
+| `FakeRepositoryHost` | An `IRepositoryHost` over a remote path given to its constructor. `CloneUrl` and `PushTarget` return that path with no credentials. It keeps its open pull requests by head and base. `FindOpenPullRequestAsync` returns the first pull request with the head, and with the base when one is given, that has no state other than open, or `null`. `CreatePullRequestAsync` keeps the draft in `Created` and the GitHub token it received in `CreateTokens`, numbers the pull requests from the shared counter, which starts at 1, returns `https://example.invalid/pr/<n>` and opens it with the body of the draft. `UpdatePullRequestBodyAsync` replaces the body and adds the number and the new body to `Updated`. `BodyOf(head)` returns the body of the open pull request of an agent branch. The issue members keep their state in memory. `TokenUser` is the user that `IdentityAsync` returns and defaults to `HostUser(1, "owner")`. `AddIssue` adds an issue under the number it carries and moves the counter that pull requests also use past it, so an issue and a pull request never share a number, and with no issue added the first pull request is number 1. `SetIssueState` closes or reopens an issue. `AddComment` adds a comment as if it were on GitHub, and `AddReview` and `AddReviewComment` do the same for a review and a review comment of a pull request, which `ListReviewsAsync` and `ListReviewCommentsAsync` return. `Comments(number)` returns the bodies that `CreateCommentAsync` was asked to post, markers included, and a posted comment is also found by `FindCommentAsync` and `ListCommentsAsync`. `LabelsOf(number)` returns the labels of an issue or a pull request, which `AddLabelsAsync` and `RemoveLabelsAsync` change. `CreateIssueAsync` adds an open issue with the next number of the shared counter, the `TokenUser` as its author and the labels of the draft, keeps it in `CreatedIssues` and returns its number. `CloseIssueAsync` closes the issue and adds its number to `ClosedIssues`. `ListOpenIssuesAsync` keeps the open issues with the label and the login of the creator, or every one with the label when `IgnoreCreatorFilter` is set, so a test can check the author check of the caller. `Calls(member)` counts the calls of an issue member or of `FindOpenPullRequestAsync` by its name, such as `nameof(IRepositoryHost.ListOpenIssuesAsync)`, and `Fail(member, repository, message)` makes that member throw an `InvalidOperationException` for the repository, or for `IdentityAsync` with a `null` repository. A test needs no GitHub |
 
 Every Docker test that starts a container names it after its run id. An agent container is `cade-run-<run id>` from
 `SandboxName.For`, a check container is `cade-run-<run id>-check-<name>` from `SandboxName.ForCheck` and a sidecar
@@ -191,7 +191,7 @@ set.
 
 `CommandLineFixture` builds a content root with a valid nested `appsettings.json` whose paths point into temporary
 directories, a secrets file, a database password file with a fake password, a task file, a harness repository and a bare
-remote that holds `main`. The harness repository holds the project instructions, `verifiers.json`, the three prompt templates and the review skill of `test/sample`, and `WriteHarnessFile` replaces a file of it on disk. The connection string points at a database that does not exist, so the tests that stay away
+remote that holds `main`. The harness repository holds the project instructions, `verifiers.json`, `policy.json`, the five prompt templates, the review skill and the plan skill of `test/sample`, and `WriteHarnessFile` replaces a file of it on disk. The connection string points at a database that does not exist, so the tests that stay away
 from the database never connect. `UseDatabase` points it at a `PostgresTestDatabase` and at the real password file. `Set` changes one
 key of the settings file and `WriteAppsettings` replaces the whole file, so a test never sets an environment variable.
 The console logger is switched off in that file, so the test output stays clean. `RunAsync(args, replace)` builds the
@@ -217,14 +217,18 @@ token and make no outbound calls. Each container joins the run network of its ru
 `scripts/build-test-images.sh` from `tests/Cade.Tests/FakeClaude/`.
 
 The `Dockerfile` starts `FROM ${SANDBOX_IMAGE}`, and the build script passes `SANDBOX_IMAGE` as a build argument, so
-the fake agent runs in the same environment as the real one. It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the three scenario
-files in `/opt/fake-claude/`. The script that builds the image checks first that `cade/sandbox:2.1.340` exists and
+the fake agent runs in the same environment as the real one. It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the four answer
+files `success.jsonl`, `failure.jsonl`, `review-approve.jsonl` and `plan-split.jsonl` in `/opt/fake-claude/`. The script that builds the image checks first that `cade/sandbox:2.1.340` exists and
 exits with `build-test-images.sh: run scripts/build-sandbox-image.sh first` when it does not. It builds with `--pull=false`, because the
 `cade` namespace on Docker Hub belongs to someone else and a missing local image must never be pulled.
 
-`fake-claude.sh` first looks for `--json-schema` among its arguments. A run that asks for a verdict is a review run, which
-has no workspace, so the script then prints `review-approve.jsonl` and exits 0 before it touches `/workspace`. Every other
-call records what it received and then plays a scenario.
+`fake-claude.sh` first reads `CADE_RUN_KIND`, which every agent sandbox carries next to `CADE_PROJECT` with the name of
+the run kind, `implement`, `fix`, `review` or `plan`, see [Agent run](agent-run.md#runner). For `plan` it prints
+`plan-split.jsonl` and exits 0 before it touches `/workspace`. Then it looks for `--json-schema` among its arguments, as
+the fallback for a review run without the variable. A run that asks for a verdict is a review run, which has no
+workspace, so the script then prints `review-approve.jsonl` and exits 0 before it touches `/workspace`. Every other call
+records what it received and then plays a scenario. The name `CADE_RUN_KIND` shows up in the `env` file of an implement
+or fix run.
 
 | File in `/workspace/.git/cade-fake/` | Content |
 |---|---|
@@ -242,15 +246,29 @@ base commit, so it never counts as a change.
 
 | Scenario | Behaviour |
 |---|---|
-| `success` | Prints `success.jsonl`, writes `/workspace/fake-change.txt` and exits 0 |
+| `success` | Prints `success.jsonl`, writes one line that names the branch to `/workspace/fake-change.txt` and exits 0 |
 | `nochange` | Prints `success.jsonl` and exits 0 |
+| `many` | Prints `success.jsonl`, writes one line that names the branch and the run kind to each of the seven files `/workspace/fake-change-1.txt` to `/workspace/fake-change-7.txt` and exits 0. The seven files break a size limit of six production files, the limit of the sample project and of Claushh, and the limit of five of the playground |
 | `leak` | Writes the value of `$CLAUDE_CODE_OAUTH_TOKEN` to `/workspace/leak.txt`, prints `success.jsonl` and exits 0. It makes the secret scan find a token in the commit |
 | `fail` | Prints `failure.jsonl` and exits 1 |
 | `hang` | Prints the first line of `success.jsonl` and then sleeps for an hour |
 
+The script reads the branch from `/workspace/.git/HEAD`. The content differs where a second run has to change something.
+
+- Two tasks with `success` write different lines, because each task has its own branch. The second one still changes the
+  file when its base already holds the merged file of the first.
+- A later run on the same branch with `success` writes the same line, so a continuation of a pull request changes nothing.
+- An implement run and a fix run with `many` write different lines on the same branch, because the line names
+  `CADE_RUN_KIND`. The fix round then makes a commit and the size limit stops the task. With equal lines the task would
+  end with `fix round 1 made no changes`.
+
 `review-approve.jsonl` is the recording of a real review run, with the verdict `approve`. `review-changes.jsonl` is the same
 recording with the verdict `request_changes` and the reason `Add the missing test for the empty list`, and `review-none.jsonl` is the same recording with no `structured_output`.
-Only the first is copied into the image. The other two are read by `ScriptedSandboxRuntime`.
+Only the first is copied into the image. The other two are read by `ScriptedSandboxRuntime`. `plan-split.jsonl` is the
+same recording with a split as the answer, in the `StructuredOutput` tool call, in `result` and in `structured_output`.
+The split has two `chore` children for the playground, `Add a greeting line to the readme` and
+`Add a farewell line to the readme`, each with a goal and two criteria, and the second depends on the first. It is copied
+into the image.
 
 `success.jsonl` has five lines, which are an init line, an assistant line with one `tool_use`, a line of plain text
 that is not JSON, an assistant line with text and a successful result. `failure.jsonl` has the init line and a
@@ -274,7 +292,7 @@ Assert.Equal(RunOutcome.NoChanges, run.Outcome);
 Assert.Equal(WorkspaceState.Deleted, run.Workspace);
 ```
 
-`RunScenario` holds the setup. It creates a harness repository with the three prompt templates, the project instructions, the review skill and `verifiers.json`
+`RunScenario` holds the setup. It creates a harness repository with the five prompt templates, the project instructions, the review skill, the plan skill, `policy.json` and `verifiers.json`
 of `test/sample`, a secrets file with the two test tokens, in Docker a committed copy of `harness/bin/cade-check`, the task `update-readme-file`, a data root, a seed
 repository and a bare remote that receives its `main`. The clock is a `FixedClock`. `RunTaskAsync` registers the
 module extensions of `Program.cs` in a `ServiceCollection` over an in-memory configuration with the same keys as
@@ -310,8 +328,8 @@ to `fix-change.txt` and writes a handoff, so every round changes the tree), `two
 `delete-test` (deletes `tests/a.test`) and `binary-pending` (writes a binary `pending.txt`) exist only here, and so do `lock-change` and `lock-broken`, which write `web/package-lock.json` as a changed lock file and as text that is not JSON, and `review-approve`, `review-changes` and `review-none` print the
 file of the same name. The scenario `review-leak` prints `review-changes.jsonl` with a first reason of 190 characters, a space
 and the text of the property `LeakedSecret`, so a secret crosses character 200 of the reason. Only a review scenario runs without a workspace. An agent scenario whose spec has no workspace throws `InvalidOperationException`. An agent scenario writes
-the same files into the workspace of the spec, `fake-change.txt` for `success` and `leak.txt` with the Claude token
-from the command environment for `leak`, and it yields the lines of `FakeClaude/success.jsonl` or `failure.jsonl`,
+the same files into the workspace of the spec, `fake-change.txt` for `success`, with a line that names no branch, and
+`leak.txt` with the Claude token from the command environment for `leak`, and it yields the lines of `FakeClaude/success.jsonl` or `failure.jsonl`,
 which it reads through `RepositoryRoot`. It returns exit code 0, or 1 for `fail`. For `hang` it yields the first line,
 completes `FirstLineSent` and then waits until its token is cancelled. `Started` lists the container names it was asked to
 start, `StartedSpecs` the specs, and `Removed` the names it was asked to remove. `NetworkRemovalFailure`, when set, makes
@@ -344,6 +362,148 @@ test passes its own services action to change a part, for example to decorate `I
 Every test uses a slug of its own, because the run id comes from the fixed clock. Two classes that run in parallel with
 the same slug would start the same container name in Docker.
 
+### Trial of a day
+
+The trial runs the whole path from an epic to its merged pull requests on the real GitHub, with the fake agent in the
+sandbox. It spends no Claude tokens. It shows what no test covers, because no test calls GitHub. The repository is
+`Zambrzyckii/cade-playground`, see [The playground project](harness.md#the-playground-project).
+
+#### What the trial needs
+
+- Everything that a worker needs, see [Setup](../operations/setup.md#run-the-worker), and the image
+  `cade/fake-claude:test`, built from the current `fake-claude.sh` with `scripts/build-test-images.sh`.
+- The playground repository with the default branch `main`, the solution `playground.slnx` that builds, and the six
+  labels of [Enable intake for a repository](../operations/setup.md#enable-intake-for-a-repository).
+- The token `CADE_GITHUB_TOKEN` with access to the playground, with Contents, Issues and Pull requests set to read and
+  write.
+- `gh` logged in as the user of that token. CADE takes issues and commands only from that account.
+- No other worker on the host. The startup sweep removes every sandbox and run network on the host, whichever worker
+  started it, see [Worker](worker.md#startup-sweep). Stop the other worker first, and run no Docker tests during the trial.
+
+#### Prepare the trial
+
+Set `trial` to the absolute path of a new empty folder outside the CADE repository. Run every command from the root of
+the CADE repository.
+
+1. Create the trial database. The worker migrates it.
+
+   ```bash
+   docker exec cade-postgres psql -U cade -d cade -c "create database cade_trial"
+   ```
+
+2. Copy the harness into a git repository of its own.
+
+   ```bash
+   git init "$trial/cade"
+   cp -a harness "$trial/cade/harness"
+   gh api user --jq .id
+   ```
+
+   Put the printed id into `externalReviewers` of `$trial/cade/harness/projects/playground/policy.json`. The trial has no
+   second account, so the owner plays the review bot in scenario D. The committed policy never lists him. Then commit the
+   copy.
+
+   ```bash
+   git -C "$trial/cade" add harness
+   git -C "$trial/cade" commit -m "Add trial harness"
+   ```
+
+   The commit is needed because `GitHarness.ReadVersion` stamps each run with the harness folder at `HEAD` of the
+   repository that holds it, and refuses a folder that is not committed there.
+
+3. Start the worker with these settings.
+
+   ```bash
+   export Cade__Postgres__ConnectionString='Host=127.0.0.1;Port=55432;Database=cade_trial;Username=cade'
+   export Cade__Storage__DataRoot="$trial/data"
+   export Cade__Harness__Path="$trial/cade/harness"
+   export Cade__Sandbox__Image=cade/fake-claude:test
+   export Cade__Intake__Repositories__0__Repository=Zambrzyckii/cade-playground
+   export Cade__Intake__Repositories__0__BaseBranch=main
+   export Cade__Delivery__ExternalReviewWindowMinutes=2
+   dotnet run --project src/Cade.Worker -- worker 2> "$trial/worker.log"
+   ```
+
+   The data root must be a scratch folder. The startup sweep archives every workspace under it and removes every git
+   directory that the trial database does not know, so the default folder would lose the work of the real worker. Leave
+   `Cade__Storage__SecretsFile` and `Cade__Storage__PostgresEnvFile` unset, so both files keep their default paths.
+
+The log names the account with `Intake acts for <login> (<id>)`. A line `Intake of Zambrzyckii/cade-playground failed` means
+that the token or the repository is not ready. The poller and the merge observer each run once a minute, so most steps
+below take a minute or two. This command shows the tasks. The tables `decisions`, `issues` and `review_rounds` hold the
+rest, see [Database](database.md).
+
+```bash
+docker exec cade-postgres psql -U cade -d cade_trial -c "select slug, kind, status, attempt, status_reason, continuation_source, merge_state from tasks order by id"
+```
+
+Write each issue with the sections of the issue form, see [Templates](harness.md#templates), and add the label `agent`.
+The scenarios can run in any order. Scenario C changes `main` for every implement run while it lasts, so finish it before
+another one starts. The owner is a listed reviewer in the trial, so a plain comment he writes on an open pull request
+within the window starts a round in every scenario.
+
+#### Scenario A, a whole day
+
+It shows that one epic and one comment become two merged pull requests, in the order of their dependency.
+
+1. Open an issue of kind `epic`. The planner answers with the split of `plan-split.jsonl`. The task waits in
+   `awaiting_decision` with an open `approve_split` decision, and the epic has a comment with two children and the label
+   `agent:awaiting-owner`.
+2. Comment `/approve` on the epic. The task is `closed` with the reason `split approved`. Two issues exist with the label
+   `agent`. Each has the marker of CADE as its first line and the epic under `### Parent`, and the second names the first
+   under `### Depends on`. Their `issues` rows have `created_by` `cade` and the id of the comment.
+3. The first child opens a pull request and the second stays `queued`. Merge the pull request with
+   `gh pr merge <number> --repo Zambrzyckii/cade-playground --merge`. Its decision becomes `merged_as_is`, and the second
+   child runs and opens its own pull request. Merge that one too.
+4. CADE closes the epic with a comment that lists both children.
+
+#### Scenario B, two rejections
+
+It shows that the owner's reason starts a second plan and that a second rejection stops the epic.
+
+1. Open another epic and wait for the proposal.
+2. Comment `/reject the split is too fine`. The planner runs again and a second proposal appears. It is the same split,
+   because the fake planner has only one.
+3. Comment `/reject still too fine`. The task goes to `needs_human` with
+   `split rejected twice, write the issues yourself or /retry with a hint`, and the failure report on the epic says so.
+4. Close the epic. Its task is `closed`.
+
+#### Scenario C, a change that stays too large
+
+It shows that a change over the size limit after a fix round comes back as a proposed epic.
+
+1. Merge a pull request of your own that adds the file `.cade-fake-script` with the line `many` to `main`.
+2. Open an issue of kind `chore`. The implement run changes seven files, the size limit fails, and the fix round changes
+   the same seven files again. The task goes to `needs_human` with a reason that starts with
+   `change is over the size limit after a fix round, split the task`.
+3. CADE opens an issue with the label `agent:proposed`, a title that starts with `Split of` and the quoted text of the
+   first issue. The failure report on the first issue names it.
+4. Add the label `agent` to the proposed epic. CADE removes `agent:proposed`, and the planner runs and posts a proposal.
+5. Close both issues, and merge a pull request that removes `.cade-fake-script`.
+
+#### Scenario D, the external review round
+
+It shows that a comment of a listed reviewer starts one continuation and that a round without a change returns the pull
+request to the owner.
+
+1. Open an issue of kind `chore` and wait for its pull request.
+2. Within two minutes after the delivery, write the plain comment `Please rename the file` on the pull request. It holds no
+   command, so the poller applies nothing and the log has no line `Comment <id> applied as` for it.
+3. After the window ends, a `review_rounds` row has `started` set, the label `agent:awaiting-owner` is gone, CADE comments
+   that it started one fix round, and the task runs with `continuation_source` `external_review`.
+4. The fake agent writes the same line on the same branch, so the run changes nothing. The task is `delivered` again, the
+   label is back and CADE comments that it changed nothing.
+5. Merge the pull request. Its decision becomes `merged_as_is`.
+
+#### After the trial
+
+Stop the worker as in [Setup](../operations/setup.md#stop-the-worker) and unset the variables, or close the shell. Keep the
+log and the database for as long as you need the evidence, then drop the database and delete the trial folder.
+
+```bash
+docker exec cade-postgres psql -U cade -d cade -c "drop database cade_trial"
+```
+
 ### CI
 
 `.github/workflows/ci.yml` runs on every push to `main` and on every pull request, with the permission
@@ -354,7 +514,7 @@ the same slug would start the same container name in Docker.
 | `actions/checkout` | the source |
 | `shellcheck -x` over `scripts/`, `scripts/lib/`, the push hook and `fake-claude.sh` | lints every shell script, and any finding fails the job |
 | `node --check` on `cade-check` and `read-command.js` | a syntax error in either fails before an image is built |
-| `jq empty` on the five JSON files | a broken JSON file fails before an image is built |
+| `jq empty` on the eight JSON files | a broken JSON file fails before an image is built |
 | `actions/setup-dotnet` for `10.0.x` | the SDK |
 | `scripts/build-sandbox-image.sh` | builds `cade/sandbox:2.1.340` |
 | `scripts/verify-sandbox-image.sh` | runs the checks on the image, such as the managed settings and the push hook |

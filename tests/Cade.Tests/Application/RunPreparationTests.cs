@@ -245,7 +245,7 @@ public sealed class RunPreparationTests
         Assert.Equal(RunKind.Implement, implement.Kind);
         Assert.Equal(AgentProfileOptions.AgentSectionName, implement.OptionsName);
         Assert.Equal(
-            new AgentProfile("claude-sonnet-5-5", 30, 2m, TimeSpan.FromSeconds(60), false), implement.ProfileFrom(options));
+            new AgentProfile("claude-sonnet-5-5", 30, 2m, TimeSpan.FromSeconds(60), null), implement.ProfileFrom(options));
         Assert.Equal(PromptKind.Implement, implement.PromptKindFor(request));
         Assert.Equal(
             [
@@ -270,7 +270,7 @@ public sealed class RunPreparationTests
         Assert.Equal(RunKind.Fix, definition.Kind);
         Assert.Equal(AgentProfileOptions.AgentSectionName, definition.OptionsName);
         Assert.Equal(
-            new AgentProfile("claude-sonnet-5-5", 30, 2m, TimeSpan.FromSeconds(60), false), definition.ProfileFrom(options));
+            new AgentProfile("claude-sonnet-5-5", 30, 2m, TimeSpan.FromSeconds(60), null), definition.ProfileFrom(options));
         Assert.Equal(PromptKind.Fix, definition.PromptKindFor(fix));
         Assert.Equal(PromptKind.Continue, definition.PromptKindFor(continued));
         Assert.Same(RunKindDefinition.For(kinds, Request()).Steps, definition.Steps);
@@ -289,9 +289,10 @@ public sealed class RunPreparationTests
         Assert.Equal(RunKind.Review, review.Kind);
         Assert.Equal(AgentProfileOptions.ReviewSectionName, review.OptionsName);
         Assert.Equal(
-            new AgentProfile("claude-sonnet-5-5", 15, 1m, TimeSpan.FromSeconds(600), true), review.ProfileFrom(options));
+            new AgentProfile("claude-sonnet-5-5", 15, 1m, TimeSpan.FromSeconds(600), AnswerKind.Verdict),
+            review.ProfileFrom(options));
         Assert.Equal(PromptKind.Review, review.PromptKindFor(request));
-        Assert.Equal([typeof(RunReviewerStep)], review.Steps.Select(step => step.GetType()));
+        Assert.Equal([typeof(AnswerStep)], review.Steps.Select(step => step.GetType()));
     }
 
     private static CommitId Commit() => CommitId.Parse(SampleRun.BaseCommit);

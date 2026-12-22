@@ -11,6 +11,8 @@ public static class OutboxActionTypeNames
         [OutboxActionType.AddLabels] = "add_labels",
         [OutboxActionType.RemoveLabels] = "remove_labels",
         [OutboxActionType.PostComment] = "post_comment",
+        [OutboxActionType.CreateIssue] = "create_issue",
+        [OutboxActionType.CloseIssue] = "close_issue",
     });
 
     public static string Name(OutboxActionType type) => Table.Name(type);

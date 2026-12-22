@@ -6,4 +6,5 @@ public enum PromptKind
     Fix,
     Continue,
     Review,
+    Plan,
 }

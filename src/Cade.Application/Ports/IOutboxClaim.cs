@@ -15,6 +15,6 @@ public interface IOutboxClaim : IAsyncDisposable
 
     // Counts the attempt and keeps the error. With retryAfter the action stays pending until then. Without it the action
     // is failed, every pending action of the same task and attempt is skipped, and a delivering task becomes needs_human.
-    // Commits.
+    // So does an epic in awaiting_decision when the action is the comment with its split proposal. Commits.
     Task FailAsync(string error, TimeSpan? retryAfter, CancellationToken ct);
 }

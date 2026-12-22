@@ -1,7 +1,9 @@
 using Cade.Adapters.Local.Harness;
 using Cade.Application.Prompts;
+using Cade.Application.Runs.Kinds.Plan;
 using Cade.Application.Sandbox;
 using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Shared;
@@ -25,13 +27,20 @@ public sealed class HarnessTemplatesTests
     [InlineData(PromptKind.Implement)]
     [InlineData(PromptKind.Fix)]
     [InlineData(PromptKind.Review)]
+    [InlineData(PromptKind.Plan)]
     public void Every_template_renders_with_its_values(PromptKind kind)
     {
         IPromptValues prompt = kind switch
         {
             PromptKind.Implement => TaskPromptFor(),
             PromptKind.Fix => new FixPrompt(Prompt: TaskPromptFor(), Failure: "FAILURE-MARKER", Handoff: "HANDOFF-MARKER"),
-            _ => new ReviewPrompt(Task, Harness.ReadReviewSkill(Claushh), "DIFF-MARKER", "HANDOFF-MARKER")
+            PromptKind.Plan => new PlanPrompt(
+                Repository: Claushh,
+                Instructions: Harness.ReadProjectInstructions(Claushh),
+                PlanSkill: Harness.ReadSkill(Claushh, RunKind.Plan),
+                Spec: Task,
+                Feedback: "FEEDBACK-MARKER"),
+            _ => new ReviewPrompt(Task, Harness.ReadSkill(Claushh, RunKind.Review), "DIFF-MARKER", "HANDOFF-MARKER")
         };
 
         var rendered = Harness.ReadPromptTemplate(kind).Render(prompt);

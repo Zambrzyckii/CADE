@@ -6,6 +6,7 @@ using Cade.Application.Verification;
 using Cade.Domain.Errors;
 using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
+using Cade.Domain.Runs;
 using LibGit2Sharp;
 
 namespace Cade.Adapters.Local.Harness;
@@ -39,7 +40,17 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
     public ProjectInstructions ReadProjectInstructions(RepositoryId repository) =>
         new(ReadFile(layout.ProjectInstructionsFile(repository)));
 
-    public string ReadReviewSkill(RepositoryId repository) => ReadFile(layout.ReviewSkillFile(repository));
+    public string ReadSkill(RepositoryId repository, RunKind kind)
+    {
+        var path = layout.SkillFile(repository, kind);
+        return SkillText(path, ReadFile(path));
+    }
+
+    public string? FindSkill(RepositoryId repository, RunKind kind)
+    {
+        var path = layout.SkillFile(repository, kind);
+        return ReadOptional(path) is { } text ? SkillText(path, text) : null;
+    }
 
     public VerificationRules ReadVerification(RepositoryId repository)
     {
@@ -62,6 +73,9 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
     }
 
     private static WorkingTreeState StateOf(bool dirty) => dirty ? WorkingTreeState.Dirty : WorkingTreeState.Clean;
+
+    private static string SkillText(string path, string text) =>
+        string.IsNullOrWhiteSpace(text) ? throw ProjectFiles.Invalid(path, "it holds no text") : text;
 
     private static string ReadFile(string path) =>
         File.Exists(path)

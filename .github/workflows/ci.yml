@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - run: shellcheck -x scripts/*.sh scripts/lib/*.sh harness/managed/hooks/block-push.sh tests/Cade.Tests/FakeClaude/fake-claude.sh
       - run: node --check harness/bin/cade-check && node --check harness/managed/hooks/read-command.js
-      - run: jq empty harness/projects.json harness/managed/managed-settings.json harness/projects/claushh/policy.json harness/projects/claushh/sidecars.json harness/projects/claushh/verifiers.json
+      - run: jq empty harness/projects.json harness/managed/managed-settings.json harness/projects/claushh/policy.json harness/projects/claushh/sidecars.json harness/projects/claushh/verifiers.json harness/projects/playground/policy.json harness/projects/playground/sidecars.json harness/projects/playground/verifiers.json
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 10.0.x

@@ -5,7 +5,7 @@
 The worker host is what keeps CADE running between commands. Four hosted services run beside each other. The queue
 slots claim tasks and run them through the task pipeline, the reaper takes back tasks whose worker died, the outbox
 dispatcher delivers the pushes and pull requests that the pipeline wrote, and the merge observer records which of those pull
-requests were merged or closed. A fifth service, the issue poller, runs only when a repository is configured under
+requests were merged or closed and starts the fix round of an external review. A fifth service, the issue poller, runs only when a repository is configured under
 `Cade:Intake:Repositories`. It turns the owner's issues into tasks, see [Intake](intake.md). Before the first claim, a
 startup sweep clears what a dead worker left on the host. The loops are in `src/Cade.Application/Queue/`,
 `src/Cade.Application/Outbox/`, `src/Cade.Application/Intake/` and `src/Cade.Application/Delivery/`, and the hosted
@@ -35,8 +35,8 @@ flowchart TD
     RP -->|take back expired leases| DB
     D -->|claim and complete actions| DB
     D -->|push, open pull request| GH[GitHub]
-    MO -->|list open deliveries, record merged or closed| DB
-    MO -->|read pull request state| GH
+    MO -->|list open deliveries, record merged or closed, record review rounds| DB
+    MO -->|read pull request state and external reviews| GH
     IP -->|list and read issues| GH
     IP -->|enqueue tasks, close tasks| DB
     IP -->|write comment and label actions| DB
@@ -47,7 +47,8 @@ flowchart TD
 adds `IssuePollerService` after them when `Cade:Intake:Repositories` has at least one entry. `AddCommand` calls it only for
 the command `worker`, so `enqueue` and `retry` start no loop. It also sets `HostOptions.ShutdownTimeout` to
 60 seconds, so a stopping worker has time to hand its tasks back. `AddCadeQueue` in `Cade.Application` binds and
-validates `QueueOptions` and registers `QueueWorker`, `Reaper`, `StartupSweep` and `MergeObserver`. `AddCadeIntake` binds
+validates `QueueOptions` and `DeliveryOptions` and registers `QueueWorker`, `Reaper`, `StartupSweep`, `EpicLifecycle`,
+`ReviewRounds` and `MergeObserver`. `AddCadeIntake` binds
 and validates `IntakeOptions` and registers `IssueIngest`, `IssueClosures`, `FailureReports`, `LabelRepairs`,
 `OwnerCommands` and `IssuePoller`, which runs its pass through the other five. The queue services read their intervals
 from `QueueOptions` and `IssuePollerService` reads its interval from `IntakeOptions`. All of them use the system clock for every wait, never the
@@ -115,7 +116,8 @@ run repeats it, which the handlers allow, see [Outbox](outbox.md).
 ### Merge observer
 
 `MergeObserverService` calls `MergeObserver.ObserveOnceAsync` once per tick and waits `MergePollSeconds` after each pass. A
-pass does these steps.
+pass has four parts, the open pull requests (steps 1 to 3), the epics (step 4), the external reviews (step 5) and the
+blocked tasks (step 6).
 
 1. It reads `IDeliveryLedger.OpenDeliveriesAsync`, the tasks whose pull request is open. With none, the pass skips steps 2
    and 3 and does not load the secrets.
@@ -126,11 +128,31 @@ pass does these steps.
    the same `PullRequest.Get` returns.
 3. For `Merged` and `Closed` it calls `IDeliveryLedger.RecordPullRequestStateAsync` with one `remove_labels` action for
    `agent:awaiting-owner` on the pull request, purpose `finished`, so a finished pull request loses the label, and logs
-   one line. Recording a close moves no dependent. Step 4 parks the dependents.
+   one line. Recording a close moves no dependent. Step 6 parks the dependents.
    `Open` does not change the merge state, and the next pass asks
    again. It repairs the label `agent:awaiting-owner` of the open pull request, see below.
-4. It calls `IDeliveryLedger.ParkBlockedTasksAsync` once, also when no delivery is open, and logs a line for every task that
-   it moves to `needs_human` because a task it depends on has a pull request closed without merge. This is the one path
+4. It calls `EpicLifecycle.ObserveAsync` once, also when no delivery is open. That writes the action that closes the issue
+   of an epic whose children are all merged, or else one comment on the epic for each child closed without a merge and one
+   for the children that are not confirmed as opened, and logs a line for each action it wrote, see
+   [Task pipeline](task-pipeline.md#the-end-of-an-epic). It runs after step 3, so a merge recorded in this pass counts.
+   An `EnvironmentException` of this step, such as the `StoredDataException` for a stored split that cannot be read, is
+   logged as the warning `Could not observe the epics: <message>` and the pass goes on with step 5. The step is one unit,
+   so one such split stops the work on every epic in each pass until an operator repairs its row. The secrets are loaded
+   only to redact the message. When they cannot be loaded, the warning holds
+   `reason redacted because the secrets could not be loaded` instead. Any other exception of this step, such as an
+   `InvalidOperationException` for a bug or an Npgsql error of a query, ends the pass.
+5. It calls `ReviewRounds.ObserveAsync` once. That asks `IDeliveryLedger.ClosedReviewWindowsAsync` for the delivered tasks
+   whose window for external review ended and was not read yet. For each one it reads `externalReviewers` of the project
+   policy. Without a reviewer it does nothing. Otherwise it reads the comments of the pull request, and when a `/fix` of
+   the owner waits there it logs one line and leaves the window for a later pass. Else it reads the reviews and the review
+   comments too, records the round, which may queue the task again, and logs one line, see
+   [Task pipeline](task-pipeline.md#the-external-review-round). It runs after step 3, so a pull request that this pass
+   recorded as merged or closed gets no round. A failure for one window is logged as a warning with the secrets redacted,
+   and the pass goes on with the next window. Whether a window ended is decided with the `TimeProvider` of the
+   application.
+6. It calls `IDeliveryLedger.ParkBlockedTasksAsync` once, also when no delivery is open, and logs a line for every task that
+   it moves to `needs_human` because a task it depends on was closed without a merge, with or without a pull request, see
+   [Task queue](task-queue.md#dependencies-and-merges). This is the one path
    that parks a dependent and logs it. It takes a dependent that was `queued` when step 3 recorded the close in the same
    pass, and it catches a dependent that `cade retry` queued again or that was enqueued after the close was recorded.
 
@@ -154,13 +176,14 @@ error or a missing pull request, is logged as a warning with the secrets redacte
 GitHub adapter has turned it into a `TransientException`, an `UnavailableException` or a `StateChangedException`, so the
 warning holds the message of CADE, such as
 `GitHub answered 404 for <owner>/<name>#<number>, which does not exist or is gone.`, and not the text of Octokit. The
-pass goes on with the next delivery, and the failed one is tried again at the next pass. A failure outside a delivery,
-such as unreadable secrets or an unreachable database, ends the pass. The service logs it as
+pass goes on with the next delivery, and the failed one is tried again at the next pass. Any failure that
+the pass does not log itself ends it. Examples are an unreachable database, a bug in the epic step, and unreadable secrets
+while a delivery is open or a review window waits to be read. The service logs it with its stack as
 `The merge observer loop failed and goes on` and waits `MergePollSeconds` before the next pass. A stop ends the pass
 at once and is not logged.
 
 What the delivery ledger writes for each result, and why a merge counts as "merged as is" only when the head equals the reviewed
-commit, is in [Task queue](task-queue.md#dependencies-and-merges). The delay of a minute costs nothing, because a merge
+commit and the owner applied no `/fix`, is in [Task queue](task-queue.md#dependencies-and-merges). The delay of a minute costs nothing, because a merge
 is a human action.
 
 ### Issue poller
@@ -211,6 +234,12 @@ Every value must be at least 1, and the message is `Cade:Queue:<Key> must be at 
 below the lease gives `Cade:Queue:RenewSeconds must be below LeaseSeconds.` The lease is short on purpose. Renewal
 makes it independent of the run length, so a dead worker is noticed within about 90 seconds, which is the lease plus one reaper interval.
 
+`DeliveryOptions` binds the section `Cade:Delivery`, and `AddCadeQueue` validates it when the host starts.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `ExternalReviewWindowMinutes` | 15 | How long after a delivery the listed external reviewers may write on the pull request before CADE reads it once. It must be at least 1, and the message is `Cade:Delivery:ExternalReviewWindowMinutes must be at least 1.` |
+
 ## Failure modes
 
 | Situation | What happens |
@@ -224,7 +253,9 @@ makes it independent of the run length, so a dead worker is noticed within about
 | An attempt throws out of the pipeline | The error is logged with its stack and the slot waits `PollSeconds` before it claims again |
 | The reaper or the outbox dispatcher throws | The error is logged and the loop goes on after `PollSeconds` |
 | GitHub cannot be reached, or refuses a read, for one pull request | The merge observer logs a warning for that delivery, records the others and tries the failed one at the next pass |
-| The merge observer throws outside a delivery | The error is logged and the loop goes on after `MergePollSeconds` |
+| The external review of one pull request cannot be read or recorded | The merge observer logs a warning for that pull request, goes on with the next window and reads the failed one again at the next pass, because no row was written for it |
+| The epic step throws an `EnvironmentException`, for example because the stored split of one epic cannot be read | The merge observer logs a warning, writes no further action for any epic in this pass, and goes on with the review windows and the blocked tasks. Every pass tries the epics again, and a split that cannot be read fails the step until an operator has repaired its row |
+| The merge observer throws outside a delivery and a review window, and it is no `EnvironmentException` of the epic step | The pass ends, the error is logged with its stack and the loop goes on after `MergePollSeconds` |
 | The intake pass throws, or one repository fails | The loop logs a failed pass and goes on after `PollSeconds` of `Cade:Intake`. A failed repository is logged and the pass goes on with the next one, see [Intake](intake.md#failure-modes) |
 
 ## Tests
@@ -265,6 +296,7 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Pull_request_of_a_task_that_does_not_wait_loses_the_label` | a `queued` task whose open pull request carries the label gets one `remove_labels` with the key `clear-pr-<epoch>` |
 | `Pull_request_of_a_task_in_a_leased_state_or_delivering_is_left_alone` | the five leased states and `delivering` get no action |
 | `Restore_follows_a_new_waiting_period` | a new `state_since` gives a second restore |
+| `Unlisted_or_late_review_text_starts_no_round` | a comment, a review with changes requested and a review comment on a pull request delivered 20 minutes ago, with a window of 15 minutes. Written inside the window by an account the policy does not list, or by a listed account after the window, they give a round that did not start and holds no text, the task stays `delivered` and no action is written |
 
 `WorkerHostTests` builds a host on the services of `PipelineFixture` and adds `AddCadeQueue`, `AddWorkerLoops` and
 `AddMirrorLock` through its configure hook, with a configuration that lists no intake repository. No test calls `RemoveAllAsync` of `DockerSandboxRuntime`, because it would

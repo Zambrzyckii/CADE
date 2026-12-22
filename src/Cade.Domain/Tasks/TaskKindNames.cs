@@ -8,6 +8,7 @@ public static class TaskKindNames
         [TaskKind.Feature] = "feature",
         [TaskKind.Fix] = "fix",
         [TaskKind.Chore] = "chore",
+        [TaskKind.Epic] = "epic",
     });
 
     public static string Name(TaskKind kind) => Table.Name(kind);

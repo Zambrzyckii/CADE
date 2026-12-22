@@ -1,8 +1,13 @@
+using Cade.Adapters.Postgres.Delivery;
+using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
+using Cade.Adapters.Postgres.Runs;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
+using Cade.Domain.Errors;
+using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Npgsql;
@@ -11,18 +16,29 @@ namespace Cade.Adapters.Postgres.Intake;
 
 internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
 {
+    private const string DecisionsTable = "decisions";
+    private const string SplitApprovedReason = "split approved";
+
     public async Task<IReadOnlyList<IssueTask>> IssueTasksAsync(RepositoryId repository, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
         var rows = (await connection.QueryAsync<IssueTaskRow>(
             """
             select t.id as task_id, t.slug, i.id as issue_row, i.number as issue, t.status, t.attempt, t.state_since,
-                   t.status_reason, t.pull_request_number, t.merge_state
+                   t.status_reason, t.pull_request_number, t.merge_state,
+                   (select max(p.number) from issues p where p.replaces_task_id = t.id) as proposed_split,
+                   exists (select 1 from outbox_actions a
+                           where a.task_id = t.id and a.type = @createIssue and a.status = @pending) as proposal_pending
             from issues i join tasks t on t.id = i.task_id
             where i.repo = @repo
             order by i.number
             """,
-            new { repo = TaskSql.LowercaseRepository(repository) },
+            new
+            {
+                repo = TaskSql.LowercaseRepository(repository),
+                createIssue = OutboxActionTypeNames.Name(OutboxActionType.CreateIssue),
+                pending = OutboxStatusNames.Pending,
+            },
             transaction: null,
             ct)).ToList();
 
@@ -44,7 +60,11 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
             StateSince: TaskSql.ToUtc(row.StateSince),
             StateReason: row.StatusReason,
             PullRequest: TaskSql.StoredLink(key: row.Slug, number: row.PullRequestNumber, mergeState: row.MergeState),
-            FailureReported: reported.Contains(keys[row.TaskId])))];
+            FailureReported: reported.Contains(keys[row.TaskId]))
+        {
+            ProposedSplit = row.ProposedSplit is { } number ? new IssueNumber(number) : null,
+            ProposalPending = row.ProposalPending,
+        })];
     }
 
     public async Task<IssueKey> RecordIssueAsync(RepositoryId repository, IssueNumber number, CancellationToken ct)
@@ -99,6 +119,31 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
         return new TransitionResult.Applied(From: current, To: TaskState.Closed);
     }
 
+    public async Task<SplitProposal?> OpenSplitAsync(TaskKey task, CancellationToken ct)
+    {
+        await using var connection = await db.OpenAsync(ct);
+        var row = await connection.QuerySingleOrDefaultAsync<OpenSplitRow>(
+            """
+            select proposal_run_id, payload::text as payload from decisions
+            where task_id = @taskId and action = @approveSplit and decision is null
+            """,
+            new { taskId = task, approveSplit = DecisionNames.ApproveSplitAction },
+            transaction: null,
+            ct);
+        if (row is null)
+        {
+            return null;
+        }
+
+        // The payload is the split the plan run recorded, so a broken one is named by that run.
+        var run = row.ProposalRunId ?? throw new StoredDataException(
+            table: DecisionsTable, key: TaskSql.KeyOf(task.Value), reason: "its open split names no plan run");
+        return RunEvidenceCodec.ReadSplit(
+            run: run,
+            json: row.Payload ?? throw new StoredDataException(
+                table: DecisionsTable, key: TaskSql.KeyOf(task.Value), reason: "its open split has no payload"));
+    }
+
     public async Task<TransitionResult> ApplyCommandAsync(
         OwnerCommand command, string appendix, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct)
     {
@@ -124,8 +169,13 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
             ct);
 
         var task = await connection.QuerySingleAsync<CommandTargetRow>(
-            """select status, attempt, merge_state from tasks where id = @taskId for no key update""",
-            new { taskId = command.TaskKey },
+            """
+            select status, attempt, merge_state,
+                exists (select 1 from decisions d
+                        where d.task_id = tasks.id and d.action = @approveSplit and d.decision is null) as open_split
+            from tasks where id = @taskId for no key update
+            """,
+            new { taskId = command.TaskKey, approveSplit = DecisionNames.ApproveSplitAction },
             transaction,
             ct);
         var state = TaskSql.StoredState(key: TaskSql.KeyOf(command.TaskKey.Value), status: task.Status);
@@ -134,18 +184,78 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
             return new TransitionResult.AlreadyThere(state);
         }
 
-        if (task.Attempt != command.Attempt || !Fits(command.Kind, state, task.MergeState))
+        if (task.Attempt != command.Attempt || !Fits(command.Kind, state, task))
         {
             await transaction.RollbackAsync(ct);
             return new TransitionResult.NotApplicable(state);
         }
 
-        TaskTransitions.Ensure(state, TaskState.Queued);
+        var next = command.Kind == OwnerCommandKind.Approve ? TaskState.Closed : TaskState.Queued;
+        TaskTransitions.Ensure(state, next);
+        if (command.Kind is OwnerCommandKind.Approve or OwnerCommandKind.Reject)
+        {
+            await DecideSplitAsync(connection, transaction, command, ct);
+        }
+
+        if (next == TaskState.Closed)
+        {
+            await CloseApprovedAsync(connection, transaction, command.TaskKey, ct);
+        }
+        else
+        {
+            await QueueAsync(connection, transaction, command, appendix, ct);
+        }
+
+        await TaskSql.InsertActionsAsync(
+            connection, transaction, command.TaskKey, command.Attempt,
+            [.. actions.Select(action => new NewOutboxAction(action.Type, action.Payload, action.Purpose))], ct);
+
+        await transaction.CommitAsync(ct);
+        return new TransitionResult.Applied(From: state, To: next);
+    }
+
+    private static async Task DecideSplitAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, OwnerCommand command, CancellationToken ct)
+    {
+        await connection.ExecuteAsync(
+            """
+            update decisions set decision = @decision, decided_at = now()
+            where task_id = @taskId and action = @approveSplit and decision is null
+            """,
+            new
+            {
+                taskId = command.TaskKey,
+                approveSplit = DecisionNames.ApproveSplitAction,
+                decision = command.Kind == OwnerCommandKind.Approve ? DecisionNames.Approved : DecisionNames.Rejected,
+            },
+            transaction,
+            ct);
+    }
+
+    private static async Task CloseApprovedAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, CancellationToken ct)
+    {
+        await connection.ExecuteAsync(
+            """
+            update tasks
+            set status = @closed, status_reason = @reason, state_since = now(), updated_at = now()
+            where id = @taskId
+            """,
+            new { taskId = task, closed = TaskStateNames.Name(TaskState.Closed), reason = SplitApprovedReason },
+            transaction,
+            ct);
+    }
+
+    private static async Task QueueAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, OwnerCommand command, string appendix,
+        CancellationToken ct)
+    {
         await connection.ExecuteAsync(
             """
             update tasks
             set spec = spec || @appendix, status = @queued, state_since = now(), status_reason = null,
                 available_at = now(), max_attempt = attempt + @grant, updated_at = now(),
+                continuation_source = case when @asksForChange then @owner else continuation_source end,
                 retried_at = case when @retry then @commentedAt else retried_at end
             where id = @taskId
             """,
@@ -154,28 +264,34 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
                 taskId = command.TaskKey,
                 appendix,
                 grant = TaskSql.RetryGrant,
+                owner = ContinuationSourceNames.Name(ContinuationSource.Owner),
+                asksForChange = AsksForChange(command),
                 retry = command.Kind == OwnerCommandKind.Retry,
                 commentedAt = command.CommentedAt.ToUniversalTime(),
                 queued = TaskStateNames.Name(TaskState.Queued),
             },
             transaction,
             ct);
-        await TaskSql.InsertActionsAsync(
-            connection, transaction, command.TaskKey, command.Attempt,
-            [.. actions.Select(action => new NewOutboxAction(action.Type, action.Payload, action.Purpose))], ct);
-
-        await transaction.CommitAsync(ct);
-        return new TransitionResult.Applied(From: state, To: TaskState.Queued);
     }
+
+    // An answer and a bare /retry carry on with what the task was doing, so an external review round stays one.
+    private static bool AsksForChange(OwnerCommand command) => command.Kind switch
+    {
+        OwnerCommandKind.Fix or OwnerCommandKind.Reject => true,
+        OwnerCommandKind.Retry => command.Text.Length > 0,
+        _ => false,
+    };
 
     private static string FailureReportKey(TaskKey task, int attempt, DateTimeOffset stateSince) =>
         OutboxKeys.For(task, attempt, OutboxActionType.PostComment, FailureComment.PurposeFor(stateSince));
 
-    private static bool Fits(OwnerCommandKind kind, TaskState state, string? mergeState) => kind switch
+    private static bool Fits(OwnerCommandKind kind, TaskState state, CommandTargetRow task) => kind switch
     {
         OwnerCommandKind.Answer => state == TaskState.AwaitingAnswer,
         OwnerCommandKind.Retry => state == TaskState.NeedsHuman,
-        OwnerCommandKind.Fix => state == TaskState.Delivered && mergeState == PullRequestStateNames.Name(PullRequestState.Open),
+        OwnerCommandKind.Fix =>
+            state == TaskState.Delivered && task.MergeState == PullRequestStateNames.Name(PullRequestState.Open),
+        OwnerCommandKind.Approve or OwnerCommandKind.Reject => state == TaskState.AwaitingDecision && task.OpenSplit,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
@@ -200,6 +316,10 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
         public int? PullRequestNumber { get; set; }
 
         public string? MergeState { get; set; }
+
+        public int? ProposedSplit { get; set; }
+
+        public bool ProposalPending { get; set; }
     }
 
     private sealed class CommandTargetRow
@@ -209,5 +329,14 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
         public int Attempt { get; set; }
 
         public string? MergeState { get; set; }
+
+        public bool OpenSplit { get; set; }
+    }
+
+    private sealed class OpenSplitRow
+    {
+        public string? ProposalRunId { get; set; }
+
+        public string? Payload { get; set; }
     }
 }

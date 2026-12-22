@@ -238,7 +238,8 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         var claim = await ClaimAsync();
 
         Assert.Equal(
-            new AttemptStart.ContinuePullRequest(new PullRequestNumber(7), CommitId.Parse(Sha), "Shorter please"),
+            new AttemptStart.ContinuePullRequest(
+                new PullRequestNumber(7), CommitId.Parse(Sha), "Shorter please", ContinuationSource.Owner),
             claim.Task.Start);
     }
 

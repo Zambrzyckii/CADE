@@ -36,6 +36,6 @@ public static class FollowUpTransitions
         return failure is not null;
     }
 
-    private static string FailureText(RunRecord record) =>
+    internal static string FailureText(RunRecord record) =>
         record.Result.Errors.Count > 0 ? record.Result.Errors[0] : RunReportText.AgentFailure(record);
 }

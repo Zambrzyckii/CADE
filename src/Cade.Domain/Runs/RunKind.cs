@@ -5,4 +5,5 @@ public enum RunKind
     Implement,
     Review,
     Fix,
+    Plan,
 }

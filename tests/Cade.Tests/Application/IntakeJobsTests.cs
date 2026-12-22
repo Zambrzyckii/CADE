@@ -9,6 +9,7 @@ using Cade.Application.Verification;
 using Cade.Domain.Errors;
 using Cade.Domain.Harness;
 using Cade.Domain.Issues;
+using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
@@ -68,7 +69,7 @@ public sealed class IntakeJobsTests
     public async Task Broken_harness_skips_ingest_of_the_repository()
     {
         var harness = new UnreadableHarness(project: ProjectName.Parse("sample"), problem: $"policy.json broke with {Token}");
-        var ingest = new IssueIngest(harness, _queue, _ledger, _outbox, _logger);
+        var ingest = new IssueIngest(harness, Preflight(harness), _queue, _ledger, _outbox, _logger);
 
         var counts = await ingest.IngestAsync(Repository, BranchName.Parse("main"), [Issue(5)], [], Owner, Loaded, Ct);
 
@@ -86,7 +87,7 @@ public sealed class IntakeJobsTests
     {
         var harness = new UnreadableHarness(
             project: null, problem: "Repository 'test/sample' has no project in harness/projects.json.");
-        var ingest = new IssueIngest(harness, _queue, _ledger, _outbox, _logger);
+        var ingest = new IssueIngest(harness, Preflight(harness), _queue, _ledger, _outbox, _logger);
 
         var counts = await ingest.IngestAsync(Repository, BranchName.Parse("main"), [Issue(5)], [], Owner, Loaded, Ct);
 
@@ -180,7 +181,21 @@ public sealed class IntakeJobsTests
         Assert.Contains(_logger.Entries, entry => entry.Message == "Task sample-issue-5 closed with its issue 5 of test/sample");
     }
 
-    private IssueIngest Ingest() => new(new SampleHarness(), _queue, _ledger, _outbox, _logger);
+    private IssueIngest Ingest()
+    {
+        var harness = new SampleHarness();
+        return new IssueIngest(harness, Preflight(harness), _queue, _ledger, _outbox, _logger);
+    }
+
+    // The four kinds that AddCadeApplication registers, so that the preflight reads the review and plan skills as it does
+    // there.
+    private static HarnessPreflight Preflight(IHarness harness) =>
+        new(
+            harness,
+            [
+                new StubRunKind(RunKind.Implement, []), new StubRunKind(RunKind.Fix, []), new StubRunKind(RunKind.Review, []),
+                new StubRunKind(RunKind.Plan, []),
+            ]);
 
     private static IssueSnapshot Issue(int number) =>
         new(
@@ -244,6 +259,9 @@ public sealed class IntakeJobsTests
                 new TransitionResult.Applied(From: TaskState.NeedsHuman, To: TaskState.Closed));
         }
 
+        public Task<SplitProposal?> OpenSplitAsync(TaskKey task, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<TransitionResult> ApplyCommandAsync(
             OwnerCommand command, string appendix, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct)
         {
@@ -273,6 +291,10 @@ public sealed class IntakeJobsTests
         }
 
         public Task<IOutboxClaim?> ClaimNextAsync(CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<string, OutboxResult>> ResultsOfAsync(
+            IReadOnlyList<string> keys, CancellationToken ct) =>
+            throw new NotSupportedException();
 
         public Task<IReadOnlyList<WorkspaceLocation>> WorkspacesInUseAsync(CancellationToken ct) =>
             throw new NotSupportedException();
@@ -309,6 +331,10 @@ public sealed class IntakeJobsTests
         public Task DeliverAsync(
             Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
             throw new NotSupportedException();
+
+        public Task ProposeSplitAsync(
+            Lease lease, SplitDecision split, string reason, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 
     private sealed class SampleHarness : IHarness
@@ -323,13 +349,15 @@ public sealed class IntakeJobsTests
 
         public ProjectInstructions ReadProjectInstructions(RepositoryId repository) => new("Sample.\n");
 
-        public string ReadReviewSkill(RepositoryId repository) => SampleRun.ReviewSkill;
+        public string ReadSkill(RepositoryId repository, RunKind kind) => SampleRun.ReviewSkill;
+
+        public string? FindSkill(RepositoryId repository, RunKind kind) => null;
 
         public VerificationRules ReadVerification(RepositoryId repository) => SampleRun.Verification();
 
         public IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository) => [];
 
-        public ProjectPolicy ReadPolicy(RepositoryId repository) => new([], [], "change");
+        public ProjectPolicy ReadPolicy(RepositoryId repository) => new([], [], "change", []);
     }
 
     private sealed class UnreadableHarness(ProjectName? project, string problem) : IHarness
@@ -344,7 +372,9 @@ public sealed class IntakeJobsTests
 
         public ProjectInstructions ReadProjectInstructions(RepositoryId repository) => throw new InvalidInputException(problem);
 
-        public string ReadReviewSkill(RepositoryId repository) => throw new InvalidInputException(problem);
+        public string ReadSkill(RepositoryId repository, RunKind kind) => throw new InvalidInputException(problem);
+
+        public string? FindSkill(RepositoryId repository, RunKind kind) => throw new InvalidInputException(problem);
 
         public VerificationRules ReadVerification(RepositoryId repository) => throw new InvalidInputException(problem);
 
@@ -365,5 +395,7 @@ public sealed class IntakeJobsTests
             throw new NotSupportedException();
 
         public Task SaveQuestionAsync(RunId run, string question, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task SaveSplitAsync(RunId run, SplitAnswer answer, CancellationToken ct) => throw new NotSupportedException();
     }
 }
