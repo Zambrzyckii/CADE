@@ -12,6 +12,7 @@ public static class WorkerServiceCollectionExtensions
     public static IServiceCollection AddWorkerLoops(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddSingleton<WorkerFailure>();
+        services.AddSingleton<StartupSignal>();
         services.AddHostedService<QueueWorkerService>();
         services.AddHostedService<ReaperService>();
         services.AddHostedService<OutboxDispatcherService>();
@@ -20,6 +21,7 @@ public static class WorkerServiceCollectionExtensions
             .GetSection(nameof(IntakeOptions.Repositories)).GetChildren().Any())
         {
             services.AddHostedService<IssuePollerService>();
+            services.AddHostedService<NightLoopService>();
         }
 
         services.Configure<HostOptions>(options => options.ShutdownTimeout = ShutdownTimeout);

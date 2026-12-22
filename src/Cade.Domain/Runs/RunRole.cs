@@ -7,4 +7,6 @@ public enum RunRole
     Fix,
     Verifier,
     Plan,
+    Sweep,
+    Triage,
 }

@@ -7,6 +7,7 @@ using Cade.Adapters.Postgres;
 using Cade.Application;
 using Cade.Application.Delivery;
 using Cade.Application.Intake;
+using Cade.Application.Night;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Runs;
@@ -42,6 +43,14 @@ public sealed class CompositionTests
                 ["Cade:Plan:MaxTurns"] = "40",
                 ["Cade:Plan:MaxBudgetUsd"] = "3",
                 ["Cade:Plan:TimeoutSeconds"] = "60",
+                ["Cade:Sweep:Model"] = "claude-sonnet-5-5",
+                ["Cade:Sweep:MaxTurns"] = "40",
+                ["Cade:Sweep:MaxBudgetUsd"] = "4",
+                ["Cade:Sweep:TimeoutSeconds"] = "60",
+                ["Cade:Triage:Model"] = "claude-sonnet-5-5",
+                ["Cade:Triage:MaxTurns"] = "25",
+                ["Cade:Triage:MaxBudgetUsd"] = "2",
+                ["Cade:Triage:TimeoutSeconds"] = "60",
                 ["Cade:Sandbox:Image"] = TestImages.FakeClaude,
                 ["Cade:Sandbox:MemoryBytes"] = "536870912",
                 ["Cade:Sandbox:Cpus"] = "1",
@@ -89,6 +98,7 @@ public sealed class CompositionTests
         Assert.NotNull(provider.GetRequiredService<QueueWorker>());
         Assert.NotNull(provider.GetRequiredService<MergeObserver>());
         Assert.NotNull(provider.GetRequiredService<IssuePoller>());
+        Assert.NotNull(provider.GetRequiredService<NightLoop>());
     }
 
     [Fact]
@@ -102,16 +112,17 @@ public sealed class CompositionTests
     }
 
     [Fact]
-    public void Intake_loop_is_registered_only_with_repositories()
+    public void Intake_and_night_loops_are_registered_only_with_repositories()
     {
-        Assert.DoesNotContain("IssuePollerService", LoopsRegisteredFor(["worker"]));
-        Assert.DoesNotContain(
-            "IssuePollerService",
-            LoopsRegisteredFor(["worker"], new Dictionary<string, string?> { ["Cade:Intake:PollSeconds"] = "60" }));
+        string[] loops = ["IssuePollerService", "NightLoopService"];
+        Assert.Empty(LoopsRegisteredFor(["worker"]).Intersect(loops));
+        Assert.Empty(
+            LoopsRegisteredFor(["worker"], new Dictionary<string, string?> { ["Cade:Intake:PollSeconds"] = "60" })
+                .Intersect(loops));
         Assert.Equal(
-            "IssuePollerService",
+            loops,
             LoopsRegisteredFor(
-                ["worker"], new Dictionary<string, string?> { ["Cade:Intake:Repositories:0:Repository"] = "a/b" }).Last());
+                ["worker"], new Dictionary<string, string?> { ["Cade:Intake:Repositories:0:Repository"] = "a/b" }).TakeLast(2));
         Assert.Empty(
             LoopsRegisteredFor(
                 ["retry", "some-task"], new Dictionary<string, string?> { ["Cade:Intake:Repositories:0:Repository"] = "a/b" }));

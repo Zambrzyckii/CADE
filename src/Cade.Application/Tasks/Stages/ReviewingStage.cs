@@ -1,19 +1,23 @@
 using System.Globalization;
 using Cade.Application.Ports;
+using Cade.Application.Queue;
 using Cade.Application.Runs;
 using Cade.Application.Verification;
 using Cade.Application.Verification.Changes;
 using Cade.Application.Verification.Diff;
 using Cade.Domain.Errors;
+using Cade.Domain.Findings;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
+using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
+using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Tasks.Stages;
 
 public sealed class ReviewingStage(
-    RunService runs, IHarness harness, IHandoffStore handoffs, IRunEvidenceStore results, ISecretStore secrets, IWorkspaceGit git,
-    IPackageLockReader locks) : ITaskStage
+    RunService runs, IHarness harness, IHandoffStore handoffs, IRunEvidenceStore results, IFindingStore findingStore,
+    ISecretStore secrets, IWorkspaceGit git, IPackageLockReader locks, ILogger<ReviewingStage> logger) : ITaskStage
 {
     public TaskState State => TaskState.Reviewing;
 
@@ -71,6 +75,7 @@ public sealed class ReviewingStage(
         var verdict = Redact(report.Record.Telemetry?.Verdict
             ?? throw new InvalidOperationException($"The review run {report.Record.Identity.Run} finished without a verdict."));
         await results.SaveVerdictAsync(report.Record.Identity.Run, commit, verdict, ct);
+        await RecordFindingsAsync(task, report.Record.Identity.Run, verdict, ct);
 
         attempt.Verdict = verdict;
         attempt.ReviewRun = report.Record.Identity.Run;
@@ -133,6 +138,27 @@ public sealed class ReviewingStage(
         FileAtCommit.Binary => throw new InvalidOperationException("A binary lock file got past the binary check."),
         _ => throw new InvalidOperationException($"Unknown file at commit {file.GetType().Name}."),
     };
+
+    // A lost finding costs less than a lost review, so a failure to record them never ends the stage.
+    private async Task RecordFindingsAsync(QueuedTask task, RunId run, ReviewVerdict verdict, CancellationToken ct)
+    {
+        try
+        {
+            await findingStore.RecordAsync(
+                [.. verdict.Findings.Select(finding => new NewFinding.FromReviewer(
+                    Run: run, Task: task.Key, Repository: task.Repository, Text: finding.Text, Path: finding.Path))],
+                ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            var redact = SecretRedaction.For(secrets, SecretRedaction.WithheldReason);
+            Log.FindingsNotRecorded(logger, run.Value, redact(exception.Message));
+        }
+    }
 
     // The reviewer runs in a sandbox that holds the Claude token and its text is agent influenced, so the verdict is
     // redacted whole before it is stored, before FixPolicy cuts a reason and before a brief is built from it.

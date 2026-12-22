@@ -11,6 +11,7 @@ internal static class StructuredAnswers
     {
         AnswerKind.Verdict => ReviewVerdictSchema.Json,
         AnswerKind.Split => SplitSchema.Json,
+        AnswerKind.Triage => TriageSchema.Json,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown answer kind."),
     };
 
@@ -19,6 +20,7 @@ internal static class StructuredAnswers
     {
         AnswerKind.Verdict => VerdictReader.Read(output),
         AnswerKind.Split => SplitReader.Read(output),
+        AnswerKind.Triage => TriageReader.Read(output),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown answer kind."),
     };
 }

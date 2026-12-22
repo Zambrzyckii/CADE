@@ -37,8 +37,18 @@ public interface IRepositoryHost
     Task<IReadOnlyList<IssueSnapshot>> ListOpenIssuesAsync(
         RepositoryId repository, string label, HostUser creator, SecretSet secrets, CancellationToken ct);
 
+    // The open issues of the repository with any label from any account, every page, oldest first.
+    // Pull requests come back too, marked by IsPullRequest.
+    // An issue whose account no longer exists is left out.
+    Task<IReadOnlyList<IssueSnapshot>> ListOpenIssuesAsync(RepositoryId repository, SecretSet secrets, CancellationToken ct);
+
     // Null when the host answers 404 or 410.
     Task<IssueSnapshot?> FindIssueAsync(RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct);
+
+    // The first issue of the token's user whose body contains the marker, in any state and with any label, or null.
+    // A pull request does not count.
+    Task<IssueNumber?> FindIssueByMarkerAsync(
+        RepositoryId repository, string marker, SecretSet secrets, CancellationToken ct);
 
     // Opens the issue with its labels and returns its number. Only CreateIssueHandler calls it.
     Task<IssueNumber> CreateIssueAsync(RepositoryId repository, IssueDraft draft, SecretSet secrets, CancellationToken ct);

@@ -25,7 +25,8 @@ public sealed class PolicyGateTests
             new RoutineCategory("tests", [PathGlob.Parse("tests/**")], [], [], null),
         ],
         "code",
-        []);
+        [],
+        SelfStartGate.Default);
 
     private static readonly VerificationReport Passed = new(
         null, [new RungResult("Verification", RungStatus.Passed, "ok", null, [])]);
@@ -60,12 +61,14 @@ public sealed class PolicyGateTests
         Assert.Equal("docs", Evaluate(Change("docs/x.md")).Category);
         Assert.Equal("docs", Evaluate(Change("README.md"), Change("docs/x.md")).Category);
 
-        var choreOnly = new ProjectPolicy([], [new RoutineCategory("chores", [], [TaskKind.Chore], [], null)], "code", []);
+        var choreOnly = new ProjectPolicy(
+            [], [new RoutineCategory("chores", [], [TaskKind.Chore], [], null)], "code", [], SelfStartGate.Default);
         var fix = SampleRun.Task() with { Kind = TaskKind.Fix };
         Assert.Equal("code", Evaluate(choreOnly, fix, null, null, null, Change("src/a.cs")).Category);
         Assert.Equal("chores", Evaluate(choreOnly, SampleRun.Task(), null, null, null, Change("src/a.cs")).Category);
 
-        var labelled = new ProjectPolicy([], [new RoutineCategory("tidy", [], [], ["tidy", "cleanup"], null)], "code", []);
+        var labelled = new ProjectPolicy(
+            [], [new RoutineCategory("tidy", [], [], ["tidy", "cleanup"], null)], "code", [], SelfStartGate.Default);
         Assert.Equal("code", Evaluate(labelled, null, ["other"], null, null, Change("src/a.cs")).Category);
         Assert.Equal("tidy", Evaluate(labelled, null, ["cleanup"], null, null, Change("src/a.cs")).Category);
     }
@@ -73,7 +76,7 @@ public sealed class PolicyGateTests
     [Fact]
     public void Routine_max_lines_leave_out_ignored_paths()
     {
-        var policy = new ProjectPolicy([], [new RoutineCategory("small", [], [], [], 5)], "code", []);
+        var policy = new ProjectPolicy([], [new RoutineCategory("small", [], [], [], 5)], "code", [], SelfStartGate.Default);
         var small = Change("src/a.cs", added: ["1", "2", "3"], removed: ["x", "y"]);
         var lockFile = Change("package-lock.json", added: [.. Enumerable.Repeat("l", 100)]);
         var binary = Change("logo.png", binary: true, added: [.. Enumerable.Repeat("b", 100)]);
@@ -196,7 +199,7 @@ public sealed class PolicyGateTests
     {
         var added = Change(path, ChangeKind.Added);
         var renamedFrom = Change("docs/moved", ChangeKind.Renamed, oldPath: path);
-        var noRules = new ProjectPolicy([], [], "code", []);
+        var noRules = new ProjectPolicy([], [], "code", [], SelfStartGate.Default);
 
         var gate = Evaluate(policy: noRules, changes: [added, renamedFrom, Change("src/a.cs")]);
 

@@ -72,6 +72,8 @@ internal sealed class RunScenario : IAsyncDisposable
         _harnessRepo.Commit("harness/projects/sample/review-skill.md", SampleRun.ReviewSkill, "Add sample review skill");
         _harnessRepo.Commit("harness/prompts/plan.md", SampleRun.PlanTemplate, "Add plan prompt");
         _harnessRepo.Commit("harness/projects/sample/plan-skill.md", SampleRun.PlanSkill, "Add sample plan skill");
+        _harnessRepo.Commit("harness/prompts/sweep.md", SampleRun.SweepTemplate, "Add sweep prompt");
+        _harnessRepo.Commit("harness/prompts/triage.md", SampleRun.TriageTemplate, "Add triage prompt");
 
         _seed.Commit("tests/a.test", "Assert.True(x)\n", "Add sample test");
 
@@ -360,6 +362,14 @@ internal sealed class RunScenario : IAsyncDisposable
                 ["Cade:Plan:MaxTurns"] = "40",
                 ["Cade:Plan:MaxBudgetUsd"] = "3",
                 ["Cade:Plan:TimeoutSeconds"] = "1800",
+                ["Cade:Sweep:Model"] = "claude-sonnet-5-5",
+                ["Cade:Sweep:MaxTurns"] = "40",
+                ["Cade:Sweep:MaxBudgetUsd"] = "4",
+                ["Cade:Sweep:TimeoutSeconds"] = "1800",
+                ["Cade:Triage:Model"] = "claude-sonnet-5-5",
+                ["Cade:Triage:MaxTurns"] = "25",
+                ["Cade:Triage:MaxBudgetUsd"] = "2",
+                ["Cade:Triage:TimeoutSeconds"] = "1200",
                 ["Cade:Sandbox:Image"] = TestImages.FakeClaude,
                 ["Cade:Sandbox:MemoryBytes"] = "536870912",
                 ["Cade:Sandbox:Cpus"] = "1",

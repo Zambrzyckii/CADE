@@ -4,5 +4,6 @@ FROM ${SANDBOX_IMAGE}
 USER root
 RUN rm /home/agent/.local/bin/claude
 COPY --chmod=0755 fake-claude.sh /home/agent/.local/bin/claude
-COPY success.jsonl failure.jsonl review-approve.jsonl plan-split.jsonl /opt/fake-claude/
+COPY success.jsonl failure.jsonl review-approve.jsonl review-findings.jsonl plan-split.jsonl sweep-findings.jsonl \
+     /opt/fake-claude/
 USER agent

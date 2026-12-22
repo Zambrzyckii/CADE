@@ -6,5 +6,6 @@
     { "name": "docs", "onlyPaths": ["docs/**", "*.md"] }
   ],
   "defaultCategory": "code",
-  "externalReviewers": []
+  "externalReviewers": [],
+  "selfStart": "open"
 }

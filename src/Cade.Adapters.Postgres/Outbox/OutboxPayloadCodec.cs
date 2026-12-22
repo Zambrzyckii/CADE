@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Cade.Application.Outbox;
 using Cade.Domain.Errors;
+using Cade.Domain.Findings;
 using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
@@ -139,11 +140,12 @@ internal static class OutboxPayloadCodec
         public PostCommentPayload ToPayload(string key) => new(RepositoryId.Parse(Repository), Target.ToIssueTarget(key), Body);
     }
 
-    // The label is stored by its name, and the payload's constructor refuses agent without the approving comment again on
-    // every read.
+    // The label is stored by its name, and the payload's constructor refuses agent without the approving comment, or for a
+    // finding, again on every read. A row written before findings were filed has no finding member.
     private sealed record CreateIssueDto(
         string Repository, string Title, string Goal, string AcceptanceCriteria, string Kind, string? Area, string? OutOfScope,
-        int? Parent, string[] DependsOnKeys, string Label, long? ApprovedByCommentId, long? ReplacesTask)
+        int? Parent, string[] DependsOnKeys, string Label, long? ApprovedByCommentId, long? ReplacesTask,
+        long? Finding = null)
     {
         public static CreateIssueDto From(CreateIssuePayload payload) => new(
             Repository: payload.Repository.ToString(),
@@ -157,7 +159,8 @@ internal static class OutboxPayloadCodec
             DependsOnKeys: [.. payload.DependsOnKeys],
             Label: payload.Label.LabelName,
             ApprovedByCommentId: payload.ApprovedByCommentId,
-            ReplacesTask: payload.ReplacesTask?.Value);
+            ReplacesTask: payload.ReplacesTask?.Value,
+            Finding: payload.Finding?.Value);
 
         public CreateIssuePayload ToPayload(string key) => new(
             Repository: RepositoryId.Parse(Repository),
@@ -174,7 +177,8 @@ internal static class OutboxPayloadCodec
             DependsOnKeys: DependsOnKeys,
             Label: LabelKindOf(key),
             ApprovedByCommentId: ApprovedByCommentId,
-            ReplacesTask: ReplacesTask is { } task ? new TaskKey(task) : null);
+            ReplacesTask: ReplacesTask is { } task ? new TaskKey(task) : null,
+            Finding: Finding is { } finding ? new FindingKey(finding) : null);
 
         private IssueLabelKind LabelKindOf(string key)
         {

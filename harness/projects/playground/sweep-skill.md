@@ -1,0 +1,4 @@
+- Read the readme and the console project in `src/Playground/`.
+- A finding names the file and the lines, and says what goes wrong because of them.
+- A remark on style is no finding.
+- Never change a file of the project. The only file you write is /handoff/findings.jsonl.

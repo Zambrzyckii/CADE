@@ -7,6 +7,7 @@ using Cade.Application.Queue;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
 using Cade.Domain.Errors;
+using Cade.Domain.Findings;
 using Cade.Domain.Harness;
 using Cade.Domain.Issues;
 using Cade.Domain.Planning;
@@ -187,14 +188,14 @@ public sealed class IntakeJobsTests
         return new IssueIngest(harness, Preflight(harness), _queue, _ledger, _outbox, _logger);
     }
 
-    // The four kinds that AddCadeApplication registers, so that the preflight reads the review and plan skills as it does
-    // there.
+    // The six kinds that AddCadeApplication registers, so that the preflight reads the review, plan and sweep skills as it
+    // does there.
     private static HarnessPreflight Preflight(IHarness harness) =>
         new(
             harness,
             [
                 new StubRunKind(RunKind.Implement, []), new StubRunKind(RunKind.Fix, []), new StubRunKind(RunKind.Review, []),
-                new StubRunKind(RunKind.Plan, []),
+                new StubRunKind(RunKind.Plan, []), new StubRunKind(RunKind.Sweep, []), new StubRunKind(RunKind.Triage, []),
             ]);
 
     private static IssueSnapshot Issue(int number) =>
@@ -258,6 +259,15 @@ public sealed class IntakeJobsTests
             return Task.FromResult<TransitionResult>(
                 new TransitionResult.Applied(From: TaskState.NeedsHuman, To: TaskState.Closed));
         }
+
+        public Task<IReadOnlyList<FiledIssue>> FiledIssuesAsync(RepositoryId repository, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<FindingDecisionResult> AcceptFindingAsync(FindingKey finding, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<FindingDecisionResult> RejectFindingAsync(FindingKey finding, CancellationToken ct) =>
+            throw new NotSupportedException();
 
         public Task<SplitProposal?> OpenSplitAsync(TaskKey task, CancellationToken ct) =>
             throw new NotSupportedException();
@@ -357,7 +367,7 @@ public sealed class IntakeJobsTests
 
         public IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository) => [];
 
-        public ProjectPolicy ReadPolicy(RepositoryId repository) => new([], [], "change", []);
+        public ProjectPolicy ReadPolicy(RepositoryId repository) => new([], [], "change", [], SelfStartGate.Default);
     }
 
     private sealed class UnreadableHarness(ProjectName? project, string problem) : IHarness
@@ -397,5 +407,7 @@ public sealed class IntakeJobsTests
         public Task SaveQuestionAsync(RunId run, string question, CancellationToken ct) => throw new NotSupportedException();
 
         public Task SaveSplitAsync(RunId run, SplitAnswer answer, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task SaveTriageAsync(RunId run, TriageAnswer answer, CancellationToken ct) => throw new NotSupportedException();
     }
 }

@@ -141,26 +141,39 @@ internal sealed class PostgresOutboxClaim(
     // and the completion takes the row over, leaving its task_id as it is.
     private async Task RecordCreatedIssueAsync(CreateIssuePayload payload, IssueNumber number, CancellationToken ct)
     {
+        var repo = TaskSql.LowercaseRepository(payload.Repository);
         await connection.ExecuteAsync(
             """
-            insert into issues (repo, number, created_by, approved_by_comment_id, replaces_task_id)
-            values (@repo, @number, @cade, @approvedBy, @replaces)
+            insert into issues (repo, number, created_by, approved_by_comment_id, replaces_task_id, finding_id)
+            values (@repo, @number, @cade, @approvedBy, @replaces, @finding)
             on conflict (repo, number) do update
             set created_by = excluded.created_by, approved_by_comment_id = excluded.approved_by_comment_id,
-                replaces_task_id = excluded.replaces_task_id
+                replaces_task_id = excluded.replaces_task_id, finding_id = excluded.finding_id
             where issues.created_by = @owner
             """,
             new
             {
-                repo = TaskSql.LowercaseRepository(payload.Repository),
+                repo,
                 number = number.Value,
                 cade = IssueCreatorNames.Cade,
                 owner = IssueCreatorNames.Owner,
                 approvedBy = payload.ApprovedByCommentId,
                 replaces = payload.ReplacesTask?.Value,
+                finding = payload.Finding?.Value,
             },
             transaction,
             ct);
+        if (payload.Finding is { } filed)
+        {
+            await connection.ExecuteAsync(
+                """
+                update findings set issue_id = (select id from issues where repo = @repo and number = @number)
+                where id = @finding
+                """,
+                new { repo, number, finding = filed.Value },
+                transaction,
+                ct);
+        }
     }
 
     private async Task<IReadOnlyList<PushBranchPayload>> CompleteTaskPartAsync(

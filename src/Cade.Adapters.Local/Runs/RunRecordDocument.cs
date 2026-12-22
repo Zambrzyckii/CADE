@@ -12,7 +12,7 @@ internal sealed record RunRecordDocument(
     string AgentCli, string AgentVersion, string Model, string ImageId, string Runtime,
     string? SessionId, string? Subtype, bool? IsError, int? NumTurns, decimal? TotalCostUsd, int ToolCalls,
     long? ExitCode, DateTimeOffset StartedAt, TimeSpan Duration,
-    RunOutcome Outcome, string? Error)
+    RunOutcome Outcome, string? Error, long? JobId = null)
 {
     private const string LegacyAgentCli = "Claude Code";
 
@@ -67,6 +67,7 @@ internal sealed record RunRecordDocument(
             StartedAt: result.StartedAt,
             Duration: result.Duration,
             Outcome: result.Outcome,
-            Error: result.Error);
+            Error: result.Error,
+            JobId: identity.Job?.Value);
     }
 }

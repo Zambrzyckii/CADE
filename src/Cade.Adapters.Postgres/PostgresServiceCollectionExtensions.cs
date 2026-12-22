@@ -1,5 +1,7 @@
 using Cade.Adapters.Postgres.Delivery;
+using Cade.Adapters.Postgres.Findings;
 using Cade.Adapters.Postgres.Intake;
+using Cade.Adapters.Postgres.Night;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Adapters.Postgres.Runs;
@@ -36,6 +38,8 @@ public static class PostgresServiceCollectionExtensions
         services.AddSingleton<IOutboxStore, PostgresOutboxStore>();
         services.AddSingleton<IRepositoryLock, PostgresRepositoryLock>();
         services.AddSingleton<IRunEvidenceStore, PostgresRunEvidenceStore>();
+        services.AddSingleton<IFindingStore, PostgresFindingStore>();
+        services.AddSingleton<IJobLedger, PostgresJobLedger>();
         services.Decorate<IRunRecordStore>((provider, inner) =>
             new PostgresRunRecordStore(inner, provider.GetRequiredService<NpgsqlDataSource>()));
         return services;

@@ -47,7 +47,7 @@ public sealed class PushBranchHandlerTests : IDisposable
             BaseCommit: workspace.BaseCommit,
             Commit: commit,
             Mode: mode),
-        Tries: 0, MaxTries: 5, IssueKey: null);
+        Tries: 0, MaxTries: 5, IssueKey: null, FindingKey: null);
 
     private (Workspace Workspace, CommitId Commit) CommittedWorkspace()
     {

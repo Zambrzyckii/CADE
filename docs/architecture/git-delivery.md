@@ -531,7 +531,7 @@ fails the action at once, and the task ends in `needs_human` with the pull reque
 
 ### Issues, comments and labels
 
-Twelve more members of `IRepositoryHost` read and write issues, comments and reviews. The records are in `src/Cade.Domain/Issues/`.
+Fourteen more members of `IRepositoryHost` read and write issues, comments and reviews. The records are in `src/Cade.Domain/Issues/`.
 `HostUser` is the numeric user id and the login. `IssueSnapshot` is the number, the title, the body, the `IssueState`
 (`Open` or `Closed`), the author, the label names and `IsPullRequest`. `IssueCommentSnapshot` is the comment id, the author,
 the body and the creation time. `ReviewSnapshot` is the id, the author, the body, the `ReviewState` (`Approved`,
@@ -547,11 +547,13 @@ Each member builds its client as the pull request members do. Every list reads e
 |---|---|---|
 | `IdentityAsync(secrets, ct)` | `User.Current()` | the `HostUser` that the token acts as. The adapter reads it once per token, or again when two first reads run at the same time, and keeps it for the lifetime of the adapter |
 | `ListOpenIssuesAsync(repository, label, creator, secrets, ct)` | `Issue.GetAllForRepository(owner, name, request, options)` with state `Open`, the label, `Creator` set to the login of `creator`, sorted by creation time ascending | the issues, with `IsPullRequest` true for an item that holds a `pull_request` object, because the issues API also returns pull requests |
+| `ListOpenIssuesAsync(repository, secrets, ct)` | the same call with state `Open` and the same order, without a label and a creator | the open issues of every account with any label, pull requests marked as above. An issue whose account no longer exists has no user in the answer and is left out |
 | `FindIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)` | the issue, or `null` when GitHub answers 404 or 410 |
 | `ListCommentsAsync(repository, number, since, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, request, options)` with `Since` set | the comments ordered by creation time. `Since` filters on the update time, so an edited old comment comes back and the caller reads the creation time |
 | `ListReviewsAsync(repository, number, secrets, ct)` | `PullRequest.Review.GetAll(owner, name, number, options)` | every review of the pull request ordered by submit time. A review whose account no longer exists has no user in the answer and is left out |
 | `ListReviewCommentsAsync(repository, number, since, secrets, ct)` | `PullRequest.ReviewComment.GetAll(owner, name, number, options)` | the review comments created at or after `since`, ordered by creation time. Octokit takes no time on this call, so the adapter reads every page and filters. A comment whose account no longer exists is left out |
 | `FindCommentAsync(repository, number, marker, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, options)` | the id of the first comment of the token's own user whose body contains the marker, or `null`. The user id is the `Id` of `IdentityAsync`, so a comment of another user with the marker never counts |
+| `FindIssueByMarkerAsync(repository, marker, secrets, ct)` | `Issue.GetAllForRepository(owner, name, request, options)` with state `All`, `Creator` set to the login of `IdentityAsync`, sorted by creation time ascending, without a label | the number of the first issue of the token's own user whose body contains the marker, or `null`. The user is compared by id, as for a comment, and a pull request never counts |
 | `CreateCommentAsync(repository, number, body, secrets, ct)` | `Issue.Comment.Create(owner, name, number, body)` | the id of the new comment |
 | `CreateIssueAsync(repository, draft, secrets, ct)` | `Issue.Create(owner, name, issue)` with a `NewIssue` of the title, the body and every label of the draft | the `IssueNumber` of the new issue. Only `CreateIssueHandler` calls it, see [Outbox](outbox.md#handlers) |
 | `CloseIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)`, then `Issue.Update(owner, name, number, update)` with the state `Closed` and the milestone the issue has | nothing. Octokit sends a missing milestone as `null`, which would remove it from the issue. Only `CloseIssueHandler` calls it |

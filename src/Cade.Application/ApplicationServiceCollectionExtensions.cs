@@ -2,12 +2,15 @@ using Cade.Application.Agents;
 using Cade.Application.Composition;
 using Cade.Application.Delivery;
 using Cade.Application.Intake;
+using Cade.Application.Night;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Kinds;
 using Cade.Application.Runs.Kinds.Plan;
+using Cade.Application.Runs.Kinds.Sweep;
+using Cade.Application.Runs.Kinds.Triage;
 using Cade.Application.Runs.Steps;
 using Cade.Application.Sandbox;
 using Cade.Application.Secrets;
@@ -41,6 +44,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddVerification();
         services.AddOutboxHandlers();
         services.AddTaskStages();
+        services.AddNight(configuration);
 
         return services;
     }
@@ -65,6 +69,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<HarnessPreflight>();
         services.AddSingleton<IssueIngest>();
         services.AddSingleton<IssueClosures>();
+        services.AddSingleton<FindingVerdicts>();
         services.AddSingleton<FailureReports>();
         services.AddSingleton<LabelRepairs>();
         services.AddSingleton<OwnerCommands>();
@@ -98,10 +103,13 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<CommitChangesStep>();
         services.AddSingleton<ScanCommitStep>();
         services.AddSingleton<FinishCommittedStep>();
+        services.AddSingleton<FinishSweptStep>();
         services.AddRunKind<ImplementKind>();
         services.AddRunKind<FixKind>();
         services.AddRunKind<ReviewKind>();
         services.AddRunKind<PlanKind>();
+        services.AddRunKind<SweepKind>();
+        services.AddRunKind<TriageKind>();
         return services;
     }
 
@@ -148,6 +156,20 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<ITaskStage, FixingStage>();
         services.AddSingleton<ITaskStage, GatedStage>();
         services.AddSingleton<TaskPipeline>();
+        return services;
+    }
+
+    // NightLoop also needs AddCadeIntake, for the list of repositories and HarnessPreflight. Only the worker resolves it.
+    private static IServiceCollection AddNight(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddValidatedOptions<NightOptions, NightOptionsValidator>(configuration, NightOptions.SectionName);
+
+        services.AddSingleton<SelfStartCheck>();
+        services.AddSingleton<FindingFiling>();
+        services.AddSingleton<NightRuns>();
+        services.AddSingleton<SweepRuns>();
+        services.AddSingleton<TriageRuns>();
+        services.AddSingleton<NightLoop>();
         return services;
     }
 }

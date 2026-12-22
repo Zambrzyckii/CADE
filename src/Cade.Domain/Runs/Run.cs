@@ -1,4 +1,5 @@
 using Cade.Domain.Agents;
+using Cade.Domain.Jobs;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
@@ -9,7 +10,9 @@ public sealed class Run
 {
     private readonly List<string> _errors = [];
 
-    private Run(RunId id, RunKind kind, TaskSpec task, RepositoryId repository, BranchName baseBranch, DateTimeOffset startedAt)
+    private Run(
+        RunId id, RunKind kind, TaskSpec task, RepositoryId repository, BranchName baseBranch, DateTimeOffset startedAt,
+        JobKey? job)
     {
         Id = id;
         Kind = kind;
@@ -18,6 +21,7 @@ public sealed class Run
         BaseBranch = baseBranch;
         Branch = AgentBranch.For(task.Id);
         StartedAt = startedAt;
+        Job = job;
     }
 
     public RunId Id { get; }
@@ -33,6 +37,8 @@ public sealed class Run
     public AgentBranch Branch { get; }
 
     public DateTimeOffset StartedAt { get; }
+
+    public JobKey? Job { get; }
 
     public Workspace? Workspace { get; private set; }
 
@@ -51,14 +57,18 @@ public sealed class Run
             Repository: Repository,
             BaseBranch: BaseBranch,
             BaseCommit: Workspace?.BaseCommit,
-            Kind: Kind);
+            Kind: Kind,
+            Job: Job);
 
     public static Run Start(
         RunKind kind, TaskSpec task, RepositoryId repository, BranchName baseBranch, DateTimeOffset startedAt,
-        int sequence = 1) =>
-        new(
+        int sequence = 1, JobKey? job = null)
+    {
+        EnsureOwner(kind, job);
+        return new Run(
             id: RunId.For(task.Id, startedAt, RoleOf(kind), sequence), kind: kind, task: task, repository: repository,
-            baseBranch: baseBranch, startedAt: startedAt);
+            baseBranch: baseBranch, startedAt: startedAt, job: job);
+    }
 
     public void AttachWorkspace(Workspace workspace) => Workspace = Once(Workspace, workspace, "workspace");
 
@@ -82,12 +92,27 @@ public sealed class Run
 
     public void AddError(string error) => _errors.Add(error);
 
+    private static void EnsureOwner(RunKind kind, JobKey? job)
+    {
+        if (kind.IsOwnedByJob && job is null)
+        {
+            throw new ArgumentOutOfRangeException(nameof(job), job, "A sweep or a triage run needs a job.");
+        }
+
+        if (!kind.IsOwnedByJob && job is not null)
+        {
+            throw new ArgumentOutOfRangeException(nameof(job), job, "Only a sweep or a triage run has a job.");
+        }
+    }
+
     private static RunRole RoleOf(RunKind kind) => kind switch
     {
         RunKind.Implement => RunRole.Implement,
         RunKind.Review => RunRole.Review,
         RunKind.Fix => RunRole.Fix,
         RunKind.Plan => RunRole.Plan,
+        RunKind.Sweep => RunRole.Sweep,
+        RunKind.Triage => RunRole.Triage,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown run kind."),
     };
 

@@ -11,7 +11,7 @@ public sealed class FileRunRecordStoreTests : IDisposable
     [
         "runId", "kind", "taskId", "repo", "baseBranch", "baseCommit", "repoCommit", "repoDirty", "harnessTree",
         "harnessDirty", "agentCli", "agentVersion", "model", "imageId", "runtime", "sessionId", "subtype", "isError", "numTurns",
-        "totalCostUsd", "toolCalls", "exitCode", "startedAt", "duration", "outcome", "error"
+        "totalCostUsd", "toolCalls", "exitCode", "startedAt", "duration", "outcome", "error", "jobId"
     ];
 
     private readonly TempDir _runs = new();

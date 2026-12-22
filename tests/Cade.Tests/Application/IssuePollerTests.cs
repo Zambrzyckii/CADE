@@ -1325,6 +1325,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
             }),
             ActivatorUtilities.CreateInstance<IssueIngest>(services, preflight),
             ActivatorUtilities.CreateInstance<IssueClosures>(services),
+            ActivatorUtilities.CreateInstance<FindingVerdicts>(services),
             failureReports,
             ActivatorUtilities.CreateInstance<LabelRepairs>(services, failureReports),
             ActivatorUtilities.CreateInstance<OwnerCommands>(services, failureReports));

@@ -3,6 +3,7 @@ using Cade.Adapters.Postgres.Outbox;
 using Cade.Application.Delivery;
 using Cade.Application.Outbox;
 using Cade.Domain.Errors;
+using Cade.Domain.Findings;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Npgsql;
@@ -87,5 +88,28 @@ internal static class TaskSql
                 transaction,
                 ct);
         }
+    }
+
+    // The caller holds the lock on the findings row. A key that exists already fails the insert, because the finding was
+    // filed before and must not be filed again.
+    public static async Task InsertFindingActionAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, FindingKey finding, PurposedOutboxAction action,
+        CancellationToken ct)
+    {
+        await connection.ExecuteAsync(
+            """
+            insert into outbox_actions (finding_id, seq, type, idempotency_key, payload)
+            select @findingId, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb
+            from outbox_actions where finding_id = @findingId
+            """,
+            new
+            {
+                findingId = finding.Value,
+                type = OutboxActionTypeNames.Name(action.Type),
+                key = OutboxKeys.ForFinding(finding, action.Type, action.Purpose),
+                payload = OutboxPayloadCodec.Serialize(action.Payload),
+            },
+            transaction,
+            ct);
     }
 }

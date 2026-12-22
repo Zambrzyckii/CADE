@@ -224,6 +224,32 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
         return state is null ? null : TaskSql.StoredMergeState(key: TaskSql.KeyOf(task.Value), mergeState: state);
     }
 
+    // tasks.repo keeps the letter case the task was enqueued with, so the comparison lowers it.
+    public async Task<MergeDecisionCounts> RecentMergeDecisionsAsync(RepositoryId repository, int take, CancellationToken ct)
+    {
+        await using var connection = await db.OpenAsync(ct);
+        var row = await connection.QuerySingleAsync<MergeDecisionCountsRow>(
+            """
+            select count(*)::int as total, (count(*) filter (where decision = @mergedAsIs))::int as merged_as_is
+            from (
+                select d.decision
+                from decisions d join tasks t on t.id = d.task_id
+                where lower(t.repo) = @repo and d.action = @mergeAction and d.decision is not null
+                order by d.decided_at desc, d.id desc
+                limit @take) recent
+            """,
+            new
+            {
+                repo = TaskSql.LowercaseRepository(repository),
+                mergeAction = DecisionNames.MergeAction,
+                mergedAsIs = DecisionNames.MergedAsIs,
+                take,
+            },
+            transaction: null,
+            ct);
+        return new MergeDecisionCounts(Total: row.Total, MergedAsIs: row.MergedAsIs);
+    }
+
     // No check constraint ties pushed_sha to merge_state, so an open row can lack it. The refusal is an
     // InvalidInputException because TaskSql.Stored turns only that type into the StoredDataException that names the column.
     private static CommitId RequiredCommit(string? sha) =>
@@ -447,6 +473,13 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
         public string Status { get; set; } = "";
 
         public string? MergeState { get; set; }
+    }
+
+    private sealed class MergeDecisionCountsRow
+    {
+        public int Total { get; set; }
+
+        public int MergedAsIs { get; set; }
     }
 
     private sealed class BlockedRow

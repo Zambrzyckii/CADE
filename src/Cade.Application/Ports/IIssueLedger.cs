@@ -1,6 +1,7 @@
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
+using Cade.Domain.Findings;
 using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
@@ -26,6 +27,17 @@ public interface IIssueLedger
     // Returns NotApplicable with the state in any other state and changes nothing.
     // Returns Missing when no task has the key.
     Task<TransitionResult> CloseAsync(TaskKey task, CancellationToken ct);
+
+    // The issues of the repository that CADE filed for a finding whose file_finding decision is open, by issue number.
+    // A finding whose issue was not created is left out.
+    Task<IReadOnlyList<FiledIssue>> FiledIssuesAsync(RepositoryId repository, CancellationToken ct);
+
+    // Sets the open file_finding decision of the finding to accepted, with decided_at.
+    // Returns AlreadyDecided and changes nothing when the finding has no open one.
+    Task<FindingDecisionResult> AcceptFindingAsync(FindingKey finding, CancellationToken ct);
+
+    // The same with rejected.
+    Task<FindingDecisionResult> RejectFindingAsync(FindingKey finding, CancellationToken ct);
 
     // The split of the task's open approve_split decision, or null when the task has none.
     Task<SplitProposal?> OpenSplitAsync(TaskKey task, CancellationToken ct);

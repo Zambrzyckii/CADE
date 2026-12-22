@@ -408,7 +408,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
 
         public IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository) => throw new NotSupportedException();
 
-        public ProjectPolicy ReadPolicy(RepositoryId repository) => new([], [], "code", reviewers);
+        public ProjectPolicy ReadPolicy(RepositoryId repository) => new([], [], "code", reviewers, SelfStartGate.Default);
     }
 
     private sealed class SecretStore(SecretSet secrets) : ISecretStore

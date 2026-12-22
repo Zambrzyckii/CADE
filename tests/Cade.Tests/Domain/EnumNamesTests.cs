@@ -3,6 +3,8 @@ using Cade.Adapters.ClaudeCode;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
+using Cade.Domain.Findings;
+using Cade.Domain.Jobs;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
@@ -163,6 +165,8 @@ public sealed class EnumNamesTests
         Assert.Equal("implement", RunKindNames.Name(RunKind.Implement));
         Assert.Equal("fix", RunKindNames.Name(RunKind.Fix));
         Assert.Equal("plan", RunKindNames.Name(RunKind.Plan));
+        Assert.Equal("sweep", RunKindNames.Name(RunKind.Sweep));
+        Assert.Equal("triage", RunKindNames.Name(RunKind.Triage));
     }
 
     [Fact]
@@ -179,10 +183,79 @@ public sealed class EnumNamesTests
         Assert.Equal("committed", RunOutcomeNames.Name(RunOutcome.Committed));
         Assert.Equal("orchestrator_error", RunOutcomeNames.Name(RunOutcome.OrchestratorError));
         Assert.Equal("planned", RunOutcomeNames.Name(RunOutcome.Planned));
+        Assert.Equal("swept", RunOutcomeNames.Name(RunOutcome.Swept));
+        Assert.Equal("triaged", RunOutcomeNames.Name(RunOutcome.Triaged));
     }
 
     [Fact]
     public void Reviewed_outcome_name_is_reviewed() => Assert.Equal("reviewed", RunOutcomeNames.Name(RunOutcome.Reviewed));
+
+    [Fact]
+    public void Finding_source_names_round_trip()
+    {
+        Assert.All(
+            Enum.GetValues<FindingSource>(),
+            source => Assert.Equal(source, FindingSourceNames.Parse(FindingSourceNames.Name(source))));
+    }
+
+    [Fact]
+    public void Finding_source_names_are_lowercase()
+    {
+        Assert.Equal("reviewer", FindingSourceNames.Name(FindingSource.Reviewer));
+        Assert.Equal("sweep", FindingSourceNames.Name(FindingSource.Sweep));
+    }
+
+    [Fact]
+    public void Finding_verdict_names_round_trip()
+    {
+        Assert.All(
+            Enum.GetValues<FindingVerdict>(),
+            verdict => Assert.Equal(verdict, FindingVerdictNames.Parse(FindingVerdictNames.Name(verdict))));
+    }
+
+    [Fact]
+    public void Finding_verdict_names_are_lowercase()
+    {
+        Assert.Equal("file", FindingVerdictNames.Name(FindingVerdict.File));
+        Assert.Equal("reject", FindingVerdictNames.Name(FindingVerdict.Reject));
+        Assert.Equal("duplicate", FindingVerdictNames.Name(FindingVerdict.Duplicate));
+    }
+
+    [Fact]
+    public void Job_outcome_names_round_trip()
+    {
+        Assert.All(
+            Enum.GetValues<JobOutcome>(),
+            outcome => Assert.Equal(outcome, JobOutcomeNames.Parse(JobOutcomeNames.Name(outcome))));
+    }
+
+    [Fact]
+    public void Job_outcome_names_are_snake_case()
+    {
+        Assert.Equal("done", JobOutcomeNames.Name(JobOutcome.Done));
+        Assert.Equal("gate_closed", JobOutcomeNames.Name(JobOutcome.GateClosed));
+        Assert.Equal("preflight_failed", JobOutcomeNames.Name(JobOutcome.PreflightFailed));
+        Assert.Equal("no_sweep_skill", JobOutcomeNames.Name(JobOutcome.NoSweepSkill));
+        Assert.Equal("cap_reached", JobOutcomeNames.Name(JobOutcome.CapReached));
+        Assert.Equal("window_ended", JobOutcomeNames.Name(JobOutcome.WindowEnded));
+        Assert.Equal("failed", JobOutcomeNames.Name(JobOutcome.Failed));
+    }
+
+    [Fact]
+    public void Job_progress_names_round_trip()
+    {
+        Assert.All(
+            Enum.GetValues<JobProgress>(),
+            progress => Assert.Equal(progress, JobProgressNames.Parse(JobProgressNames.Name(progress))));
+    }
+
+    [Fact]
+    public void Job_progress_names_are_lowercase()
+    {
+        Assert.Equal("none", JobProgressNames.Name(JobProgress.None));
+        Assert.Equal("swept", JobProgressNames.Name(JobProgress.Swept));
+        Assert.Equal("triaged", JobProgressNames.Name(JobProgress.Triaged));
+    }
 
     [Fact]
     public void Unknown_name_throws()
@@ -199,6 +272,10 @@ public sealed class EnumNamesTests
         Assert.Throws<ArgumentOutOfRangeException>(() => ReviewApprovalNames.Parse("bogus"));
         Assert.Throws<ArgumentOutOfRangeException>(() => RunKindNames.Parse("bogus"));
         Assert.Throws<ArgumentOutOfRangeException>(() => RunOutcomeNames.Parse("bogus"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => FindingSourceNames.Parse("bogus"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => FindingVerdictNames.Parse("bogus"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => JobOutcomeNames.Parse("bogus"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => JobProgressNames.Parse("bogus"));
     }
 
     [Fact]
@@ -214,6 +291,10 @@ public sealed class EnumNamesTests
         Assert.False(ReviewApprovalNames.TryParse("bogus", out _));
         Assert.False(RunKindNames.TryParse("bogus", out _));
         Assert.False(RunOutcomeNames.TryParse("bogus", out _));
+        Assert.False(FindingSourceNames.TryParse("bogus", out _));
+        Assert.False(FindingVerdictNames.TryParse("bogus", out _));
+        Assert.False(JobOutcomeNames.TryParse("bogus", out _));
+        Assert.False(JobProgressNames.TryParse("bogus", out _));
     }
 
     private static IEnumerable<string?> SchemaNames(JsonElement properties, string field) =>

@@ -1,0 +1,12 @@
+- Read the files that the last ten merged pull requests changed. `git log --first-parent --merges -n 10 --name-only` in /workspace lists them.
+- Then read the project for the one focus area of the weekday:
+  - Monday, drift between `docs/` and the code.
+  - Tuesday, dead code and unused members.
+  - Wednesday, missing null and range checks where data enters, in the endpoints, the hubs and the file paths.
+  - Thursday, tests that assert nothing.
+  - Friday, error handling and logging.
+  - Saturday, configuration and scripts, in `deploy/`, `web/scripts/`, `.github/` and the `appsettings` files.
+  - Sunday, dependencies and their versions.
+- A finding names the file and the lines, and says what goes wrong because of them.
+- A remark on style is no finding.
+- Never change a file of the project. The only file you write is /handoff/findings.jsonl.

@@ -11,6 +11,11 @@ public static class SecretPatterns
     public const string GitHubFineGrainedPrefix = "github_pat_";
     public const int GitHubFineGrainedMinimumLength = 22;
 
+    private const string AnthropicKeyCharacters = "A-Za-z0-9_-";
+
+    private static readonly string SplitAnthropicKey =
+        $"{Regex.Escape(AnthropicKeyPrefix)}(?![{AnthropicKeyCharacters}]{{{AnthropicKeyMinimumLength}}})";
+
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
 
     private static readonly Regex Tokens = new(
@@ -18,7 +23,7 @@ public static class SecretPatterns
             "|",
             Token(
                 prefix: Regex.Escape(AnthropicKeyPrefix),
-                characters: "A-Za-z0-9_-",
+                characters: AnthropicKeyCharacters,
                 minimum: AnthropicKeyMinimumLength),
             Token(
                 prefix: $"(?:{GitHubClassicPrefixes})",
@@ -31,7 +36,31 @@ public static class SecretPatterns
         RegexOptions.CultureInvariant | RegexOptions.Compiled,
         MatchTimeout);
 
+    // A whole key, or a prefix that too few characters follow, with the rest of its line and the whole next line. A next line
+    // that holds such a prefix too takes one line more.
+    private static readonly Regex AnthropicKeys = new(
+        Token(
+            prefix: Regex.Escape(AnthropicKeyPrefix),
+            characters: AnthropicKeyCharacters,
+            minimum: AnthropicKeyMinimumLength)
+        + $"|{SplitAnthropicKey}[^\n]*(?:\n(?=[^\n]*{SplitAnthropicKey})[^\n]*)*(?:\n[^\n]*)?",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled,
+        MatchTimeout);
+
+    private static readonly Regex AnthropicKeysInTitle = new(
+        $"{Regex.Escape(AnthropicKeyPrefix)}[^ ]*",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled,
+        MatchTimeout);
+
     public static string Redact(string text) => Tokens.Replace(text, SecretSet.RedactionMarker);
+
+    // For a text that gets published. A line break, a quote or an ellipsis can split a key, and then the rest of it stands
+    // behind a prefix that Redact keeps. The secret scan finds that prefix, and the result here never holds it.
+    public static string RedactAnthropicKeys(string text) => AnthropicKeys.Replace(text, SecretSet.RedactionMarker);
+
+    // Masks from the prefix to the next space, so the number of words, the start and the end of a title stay valid.
+    public static string RedactAnthropicKeysInTitle(string title) =>
+        AnthropicKeysInTitle.Replace(title, SecretSet.RedactionMarker);
 
     private static string Token(string prefix, string characters, int minimum) =>
         $"{prefix}[{characters}]{{{minimum},}}";

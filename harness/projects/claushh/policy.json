@@ -12,5 +12,6 @@
     { "name": "tests", "onlyPaths": ["tests/**"] }
   ],
   "defaultCategory": "code",
-  "externalReviewers": []
+  "externalReviewers": [],
+  "selfStart": "open"
 }

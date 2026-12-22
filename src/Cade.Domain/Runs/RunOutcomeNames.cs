@@ -14,6 +14,8 @@ public static class RunOutcomeNames
         [RunOutcome.Reviewed] = "reviewed",
         [RunOutcome.BranchMoved] = "branch_moved",
         [RunOutcome.Planned] = "planned",
+        [RunOutcome.Swept] = "swept",
+        [RunOutcome.Triaged] = "triaged",
     });
 
     public static string Name(RunOutcome outcome) => Table.Name(outcome);

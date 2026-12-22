@@ -70,7 +70,7 @@ a wrong password, passes unchanged.
 
 ### Schema
 
-The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by five migrations.
+The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by six migrations.
 `0002_review_outcome.sql` adds `reviewed` to the `check` constraint `runs_outcome_check` of `runs.outcome`.
 `0003_intake.sql` adds the tables `issues` and `owner_commands`, the columns `tasks.labels` and `tasks.state_since`,
 and the actions of an issue and the type `remove_labels` in `outbox_actions`.
@@ -82,14 +82,21 @@ and the actions of an issue and the type `remove_labels` in `outbox_actions`.
 `outbox_actions`, the column `tasks.continuation_source`, the columns of a decision owned by a finding or carrying a
 payload, the columns of an issue that CADE created, and the table `review_rounds`. The tables below show each change.
 The stage 2 words that code can write at this commit are `epic` in `tasks.kind`, because `TaskSpec` accepts it and
-`EnqueueAsync` stores the kind, `plan` in `runs.kind` and `planned` in `runs.outcome` for the plan run of an epic, and
+`EnqueueAsync` stores the kind, `plan` in `runs.kind` and `planned` in `runs.outcome` for the plan run of an epic, `sweep` and
+`triage` in `runs.kind` and `swept` and `triaged` in `runs.outcome` for the runs of a night, and
 `approve_split` and `split` in `decisions` for the split it proposes, `approved` and `rejected` in `decisions` for the
 owner's answer to it, `approve` and `reject` in `owner_commands`, `create_issue` in `outbox_actions` for the issues of
-an approved split and for a proposed epic, `close_issue` in `outbox_actions` for the issue of a finished epic, and `cade` in
+an approved split, for a proposed epic and for a filed finding, `close_issue` in `outbox_actions` for the issue of a finished epic, and `cade` in
 `issues.created_by` for the issues CADE created, and `external_review` in `tasks.continuation_source` for an external
 review round. The stage 2 columns that code writes are `decisions.payload`, `tasks.continuation_source`,
-`issues.created_by`, `issues.approved_by_comment_id` and `issues.replaces_task_id`, and it writes the table
-`review_rounds`. Every other one takes its default.
+`issues.created_by`, `issues.approved_by_comment_id`, `issues.replaces_task_id`, `issues.finding_id` and
+`decisions.finding_id`, and it writes the table `review_rounds`. `file_finding` and `file` in `decisions` are written for a
+filed finding, and `accepted` and `rejected` for the owner's answer to it.
+`0007_stage_2_night.sql` adds the tables `jobs` and `findings` and the columns `runs.job_id` and
+`outbox_actions.finding_id`, makes `runs.task_id` and `runs.attempt` nullable, gives `decisions.finding_id` and
+`issues.finding_id` their foreign keys and lets a `file_finding` decision carry a payload. `PostgresFindingStore` writes the
+table `findings`, and with the verdicts of a triage also `outbox_actions.finding_id` and the `file_finding` decisions.
+`PostgresJobLedger` writes the table `jobs`, and `PostgresRunRecordStore` writes `runs.job_id` for the run of a job.
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -158,8 +165,8 @@ One row per GitHub issue that CADE has seen, so that an action can belong to an 
 `PostgresIssueLedger` and `PostgresOutboxClaim` write it. `EnqueueAsync` of the queue inserts the row of a new issue task, or sets `task_id` on a row
 that has none, and `RecordIssueAsync` of the issue ledger inserts a row without a task. `CompleteAsync` of the outbox
 claim inserts the row of an issue that a `create_issue` action opened, without a task, in the transaction that
-completes the action. On a conflict it sets `created_by`, `approved_by_comment_id` and `replaces_task_id` of a row whose
-`created_by` is `owner` and leaves `task_id` as it is. All three write the repository in
+completes the action. On a conflict it sets `created_by`, `approved_by_comment_id`, `replaces_task_id` and `finding_id` of a
+row whose `created_by` is `owner` and leaves `task_id` as it is. All three write the repository in
 lowercase, because GitHub repository names are case-insensitive,
 and `IssueTasksAsync` compares in lowercase.
 
@@ -169,9 +176,9 @@ and `IssueTasksAsync` compares in lowercase.
 | `repo`, `number` | The repository as `<owner>/<name>` and the issue number. `(repo, number)` is unique and `number` is above 0 |
 | `task_id` | The task made from the issue, or null. It is unique, so a task belongs to at most one issue |
 | `created_by` | Who wrote the issue, `owner` or `cade`, `owner` by default. The completion of a `create_issue` action writes `cade`, and every other writer takes the default |
-| `approved_by_comment_id` | The id of the owner's comment that approved the issue CADE created, or null. The completion of a `create_issue` action writes the `ApprovedByCommentId` of its payload, the `/approve` comment for a child of a split and null for a proposed epic |
-| `finding_id` | The finding the issue CADE created comes from, or null. No table holds findings at this commit, so it has no foreign key |
-| `replaces_task_id` | The task whose issue CADE created this issue to replace, or null. It references `tasks`. The completion of a `create_issue` action writes the `ReplacesTask` of its payload, which is the oversized task for a proposed epic and null for a child of a split. `IssueTasksAsync` reads it for `ProposedSplit` |
+| `approved_by_comment_id` | The id of the owner's comment that approved the issue CADE created, or null. The completion of a `create_issue` action writes the `ApprovedByCommentId` of its payload, the `/approve` comment for a child of a split and null for a proposed epic and a filed finding |
+| `finding_id` | The finding the issue CADE created comes from, or null. The foreign key `issues_finding_fk` references `findings`. The completion of a `create_issue` action writes the `Finding` of its payload, which only a filed finding has |
+| `replaces_task_id` | The task whose issue CADE created this issue to replace, or null. It references `tasks`. The completion of a `create_issue` action writes the `ReplacesTask` of its payload, which is the oversized task for a proposed epic and null for a child of a split and a filed finding. `IssueTasksAsync` reads it for `ProposedSplit` |
 | `created_at` | Row time, set by the database |
 
 The check `issues_created_by_check` holds two rules. `created_by` is `owner` or `cade`, and a row with `cade` names its
@@ -202,37 +209,43 @@ The index `owner_commands_task` orders the commands of a task by `applied_at`.
 #### `runs`
 
 One row per run of the agent. The columns copy the fields of `record.json` with the same meaning, see
-[Run records](run-records.md). `PostgresRunRecordStore` inserts the row after it saved `record.json`. It takes `task_id`
-and `attempt` from the `tasks` row of the run. After a lost lease a row can therefore carry a newer attempt than the
-one that made the run, because the row is written when the old run finalizes. `record.json` stays the full record of
-each run.
+[Run records](run-records.md). `PostgresRunRecordStore` inserts the row after it saved `record.json`. The owner of the run
+decides which columns it writes. For the run of a task it takes `task_id` and `attempt` from the `tasks` row and leaves
+`job_id` null. For the run of a job it takes `job_id` from the `jobs` row and leaves `task_id` and `attempt` null, see
+[Runs of a job](agent-run.md#runs-of-a-job). After a lost lease a row can carry a newer attempt than the one that made the
+run, because the row is written when the old run finalizes. `record.json` stays the full record of each run.
 
 | Column | Meaning |
 |---|---|
 | `id` | The run id, the same text as `RunId` |
-| `task_id`, `attempt` | The task and the attempt that made the run |
-| `kind` | `implement`, `review`, `fix`, `plan`, `sweep` or `triage`, the values of the check `runs_kind_check`. `RunKindNames` names `plan` too. `RunningStage` makes a run of `plan` for an epic task, and `sweep` and `triage` have no `RunKind` |
+| `task_id`, `attempt` | The task and the attempt that made the run. Both are null for the run of a job |
+| `job_id` | The job that made the run, or null for the run of a task. It references `jobs` |
+| `kind` | `implement`, `review`, `fix`, `plan`, `sweep` or `triage`, the values of the check `runs_kind_check`. `RunKindNames` names all six. `RunningStage` makes a run of `plan` for an epic task, and the night loop makes those of `sweep` and `triage` |
 | `base_branch`, `base_commit` | The branch and the commit the run started from. The commit is null when the failure came before the workspace existed |
 | `repo_commit`, `repo_dirty`, `harness_tree`, `harness_dirty` | The version of CADE and of the harness |
 | `agent_cli`, `agent_version`, `model`, `image_id`, `runtime` | The name of the agent CLI, `Claude Code` so far, and the versions of the parts that took part |
 | `session_id`, `subtype`, `is_error`, `num_turns`, `total_cost_usd`, `exit_code` | The telemetry of the agent. Each is null when the agent never started or reported none |
 | `tool_calls` | The number of tool calls in the transcript |
 | `started_at`, `duration_ms` | When the run started and how long it took |
-| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled`, `reviewed`, `branch_moved`, `planned`, `swept` or `triaged`. `RunOutcomeNames` writes every `RunOutcome`. A plan run that answered ends in `planned`, and `swept` and `triaged` have no `RunOutcome` |
+| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled`, `reviewed`, `branch_moved`, `planned`, `swept` or `triaged`. `RunOutcomeNames` writes every `RunOutcome`. A plan run that answered ends in `planned`. A sweep run that finished ends in `swept` and a triage run that answered in `triaged` |
 | `error` | The error messages, or null |
 | `record_path` | Where `record.json` is |
 | `result` | A JSON document for a result that does not fit a column, null until something is stored. `PostgresRunEvidenceStore` writes it, see [Result document](#result-document) |
 
+The check `runs_owner_check` needs exactly one of `task_id` and `job_id`, and `attempt` set when and only when `task_id`
+is. The partial index `runs_job` finds the runs of a job.
+
 ##### Result document
 
-`IRunEvidenceStore` in `src/Cade.Application/Ports/IRunEvidenceStore.cs` has five methods, and `PostgresRunEvidenceStore`
-implements all of them. The four writers each run a single `update runs ... where id = @run`. The statement merges new keys
+`IRunEvidenceStore` in `src/Cade.Application/Ports/IRunEvidenceStore.cs` has six methods, and `PostgresRunEvidenceStore`
+implements all of them. The five writers each run a single `update runs ... where id = @run`. The statement merges new keys
 into `result` with `coalesce(result, '{}'::jsonb) || jsonb_build_object(...)`, so a second write keeps the keys of the
 first. When no row has the id, the method throws `InvalidOperationException` with `No run <id> exists.`. The
 timestamps come from the database's `now()`, never from the worker's clock. `VerifyingStage` calls `SaveVerificationAsync` on the head run,
 `ReviewingStage` calls `SaveVerdictAsync` on the review run and `RunningStage` calls `SaveQuestionAsync` on the run whose
 agent asked, each only after `RunService` returned that run. `RunningStage` calls `SaveSplitAsync` on the plan run of an
-epic that ended in `planned` with a saved record, after it redacted the answer.
+epic that ended in `planned` with a saved record, after it redacted the answer. `TriageRuns` calls
+`SaveTriageAsync` on the triage run that ended in `triaged` with a saved record, also after it redacted the answer.
 
 | Method | Keys it sets in `result` |
 |---|---|
@@ -240,8 +253,9 @@ epic that ended in `planned` with a saved record, after it redacted the answer.
 | `SaveVerdictAsync` | `verdict`, the review verdict, `commit`, the commit that was reviewed, and `recordedAt` |
 | `SaveQuestionAsync` | `question`, the agent's question, and `askedAt` |
 | `SaveSplitAsync` | `split`, the accepted split of a plan run, or `splitProblems`, the problem lines of a refused one, and `recordedAt` |
+| `SaveTriageAsync` | `triage`, the verdicts of an accepted triage, or `triageProblems`, the problem lines of a refused one, and `recordedAt` |
 
-`RunEvidenceCodec` in `src/Cade.Adapters.Postgres/Runs/` writes the four documents with `System.Text.Json` and camelCase
+`RunEvidenceCodec` in `src/Cade.Adapters.Postgres/Runs/` writes the documents with `System.Text.Json` and camelCase
 property names. An enumeration is written in lowercase snake_case, and a missing value is written as `null`. Its options
 copy the shared `Json.Database`, see [Names and payloads](#names-and-payloads), so every string is written with each NUL
 character replaced by U+FFFD, because `jsonb` rejects the escape `\u0000` with SQL state `22P05`. Check output and the
@@ -253,6 +267,8 @@ text of a reviewer can hold such a character, and it would otherwise fail the wh
 | `verdict` | `decision`, `approve` or `request_changes`, `reasons`, `recommendation`, `merge_as_is` or `needs_owner`, and `findings`, a list of `text` and `path`. `path` is `null` for a finding without a file |
 | `split` | `children`, a list of `title`, `goal`, `acceptanceCriteria`, `kind`, `area`, `outOfScope` and `dependsOn`. `kind` is `spec`, `feature`, `fix` or `chore`, `area` and `outOfScope` are `null` when the planner left them out, and `dependsOn` is a list of 1-based positions |
 | `splitProblems` | a list of the problem lines of the refused split |
+| `triage` | a list with one item per finding, each with `finding`, `verdict`, `reason`, `issue`, `duplicateOfFinding` and `duplicateOfIssue`. `verdict` is `file`, `reject` or `duplicate`. `issue` holds `title`, `goal`, `acceptanceCriteria`, `kind`, `area` and `outOfScope` for a `file` and is `null` otherwise. A `duplicate` sets one of the last two properties of the item |
+| `triageProblems` | a list of the problem lines of the refused triage |
 
 The values of `decision` and `recommendation` are the spellings of `decisions.proposal`.
 
@@ -278,10 +294,11 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | Column | Meaning |
 |---|---|
 | `id` | The key |
-| `task_id`, `attempt` | The task and the attempt that wrote the action. Both are null for the action of an issue |
-| `issue_id` | The `issues` row of an action that has no task, else null |
-| `seq` | The order of the actions of a task or of an issue. `(task_id, seq)` is unique, and so is `(issue_id, seq)` where `issue_id` is set |
-| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue` or `close_issue`. The pipeline writes the first five, and `create_issue` for the proposed epic of an oversized issue task. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split. The merge observer writes `close_issue` for an epic whose children are all merged |
+| `task_id`, `attempt` | The task and the attempt that wrote the action. Both are null for the action of an issue or of a finding |
+| `issue_id` | The `issues` row of an action that belongs to an issue, else null |
+| `finding_id` | The `findings` row of an action that belongs to a finding, else null. `ApplyTriageAsync` writes it for the issue of a filed finding |
+| `seq` | The order of the actions of a task, of an issue or of a finding. `(task_id, seq)` is unique, and so are `(issue_id, seq)` where `issue_id` is set and `(finding_id, seq)` where `finding_id` is set |
+| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue` or `close_issue`. The pipeline writes the first five, and `create_issue` for the proposed epic of an oversized issue task. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split, and the finding store for a filed finding. The merge observer writes `close_issue` for an epic whose children are all merged |
 | `idempotency_key` | Unique, so an action cannot be written twice |
 | `payload` | The arguments of the action as JSON |
 | `status` | `pending`, `done`, `failed` or `skipped`, the values of the check `outbox_actions_status_check`. The adapter names them in `OutboxStatusNames` |
@@ -291,8 +308,8 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `result` | What the action returned, as JSON |
 | `created_at`, `updated_at` | Row times, set by the database |
 
-The `check` constraint `outbox_actions_owner_check` needs exactly one of `task_id` and `issue_id`, and `attempt` set when
-and only when `task_id` is. The type list is the constraint `outbox_actions_type_check`.
+The `check` constraint `outbox_actions_owner_check` needs exactly one of `task_id`, `issue_id` and `finding_id`, and
+`attempt` set when and only when `task_id` is. The type list is the constraint `outbox_actions_type_check`.
 
 The partial index `outbox_pending` orders pending actions by `available_at` and `id`. `PostgresOutboxStore` claims a pending
 action with `for update skip locked`, see [Outbox](outbox.md#dispatcher).
@@ -304,13 +321,13 @@ The owner's decisions, kept so that CADE's proposal can be compared with what th
 | Column | Meaning |
 |---|---|
 | `id` | The key |
-| `task_id`, `finding_id` | The task or the finding the decision is about. The check `decisions_owner_check` needs exactly one of them. `finding_id` has no foreign key, because no table holds findings at this commit |
-| `action` | `merge`, `approve_split` or `file_finding`, the values of the check `decisions_action_check`. The adapter names the first two in `DecisionNames`. `merge` and `approve_split` are written at this commit |
+| `task_id`, `finding_id` | The task or the finding the decision is about. The check `decisions_owner_check` needs exactly one of them. The foreign key `decisions_finding_fk` of `finding_id` references `findings` |
+| `action` | `merge`, `approve_split` or `file_finding`, the values of the check `decisions_action_check`. The adapter names all three in `DecisionNames`. A `merge` and an `approve_split` belong to a task and a `file_finding` to a finding |
 | `category` | The class of change the decision is about |
-| `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal and the run that made it and when. The check `decisions_proposal_check` allows `merge_as_is`, `needs_owner` or null for `merge`, `split` for `approve_split` and `file` for `file_finding`. For `merge` the proposal is `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery rewrites it when its attempt makes a proposal, and leaves it when the attempt continues a pull request on the owner's request. For `approve_split` the proposal is `split` and the run is the plan run. `ProposeSplitAsync` inserts all three with the row, in the transaction that moves the task from `running` to `awaiting_decision`, with `proposed_at` from `result->>'recordedAt'` of the plan run, and replaces an open `approve_split` row of the task. `proposal` and `proposed_at` are set together |
-| `decision`, `decided_at` | The owner's result and when. The check `decisions_decision_check` allows null, `merged_as_is`, `merged_after_changes` or `closed` for `merge`, `approved` or `rejected` for `approve_split`, and `accepted` or `rejected` for `file_finding`. The adapter names the values of the first two actions in `DecisionNames`. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed. A merge is `merged_as_is` when the merged head equals `reviewed_sha` and the task has no `fix` row in `owner_commands`, and `merged_after_changes` otherwise, see [Task queue](task-queue.md#dependencies-and-merges). `ApplyCommandAsync` of the issue ledger sets both on the open `approve_split` decision of the task, `approved` for `/approve` and `rejected` for `/reject`, see [Task queue](task-queue.md#owner-commands) |
+| `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal and the run that made it and when. The check `decisions_proposal_check` allows `merge_as_is`, `needs_owner` or null for `merge`, `split` for `approve_split` and `file` for `file_finding`. For `merge` the proposal is `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery rewrites it when its attempt makes a proposal, and leaves it when the attempt continues a pull request on the owner's request. For `approve_split` the proposal is `split` and the run is the plan run. `ProposeSplitAsync` inserts all three with the row, in the transaction that moves the task from `running` to `awaiting_decision`, with `proposed_at` from `result->>'recordedAt'` of the plan run, and replaces an open `approve_split` row of the task. For `file_finding` the proposal is `file` and the run is the triage run. `ApplyTriageAsync` inserts all three with the row, in the transaction that stores the verdict of the finding, with `proposed_at` from `result->>'recordedAt'` of the triage run. `proposal` and `proposed_at` are set together |
+| `decision`, `decided_at` | The owner's result and when. The check `decisions_decision_check` allows null, `merged_as_is`, `merged_after_changes` or `closed` for `merge`, `approved` or `rejected` for `approve_split`, and `accepted` or `rejected` for `file_finding`. The adapter names them all in `DecisionNames`. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed. A merge is `merged_as_is` when the merged head equals `reviewed_sha` and the task has no `fix` row in `owner_commands`, and `merged_after_changes` otherwise, see [Task queue](task-queue.md#dependencies-and-merges). `ApplyCommandAsync` of the issue ledger sets both on the open `approve_split` decision of the task, `approved` for `/approve` and `rejected` for `/reject`, see [Task queue](task-queue.md#owner-commands). `AcceptFindingAsync` and `RejectFindingAsync` of the issue ledger set both on the open `file_finding` decision of a finding, `accepted` when the owner adds `agent` to its issue and `rejected` when the issue is closed or gone, see [Intake](intake.md#filed-issues-and-the-owners-verdict) |
 | `created_at` | Row time, set by the database |
-| `payload` | A JSON document of the proposal, or null. The check `decisions_payload_check` allows it only for `approve_split`. `ProposeSplitAsync` writes the split there with `RunEvidenceCodec.Serialize`, the same document as `result.split` of the plan run, see [Result document](#result-document) |
+| `payload` | A JSON document of the proposal, or null. The check `decisions_payload_check` allows it only for `approve_split` and `file_finding`. `ProposeSplitAsync` writes the split there with `RunEvidenceCodec.Serialize`, the same document as `result.split` of the plan run, see [Result document](#result-document). `ApplyTriageAsync` writes the issue of the triage there, the same object as `issue` of that finding in `result.triage` |
 | `reviewed_sha` | The commit the review run of the proposal reviewed, or null. The check `decisions_reviewed_sha_check` allows it only for `merge`. `0005_names_and_outcomes.sql` fills it for each open decision from `result->>'commit'` of its proposal run and leaves it null for a decided row. `DeliverAsync` writes it with the proposal from `result->>'commit'` of the review run, and the merge observer compares it with the merged head |
 
 The unique partial index `decisions_open` on `(task_id, action)` covers rows whose `decision` is null, so a task has at most one open decision of each action.
@@ -335,6 +352,107 @@ pull request, so each pull request gets one round at most. The claim reads `requ
 | `texts` | The texts that counted, by time, as a JSON list that `ReviewTextCodec` in `src/Cade.Adapters.Postgres/Delivery/` writes. Each has `source` (`comment`, `review` or `review_comment`), `id`, `authorId`, `authorLogin`, `at` and `body`. No code reads it |
 | `request` | The brief of the continuation, which `FixBriefs.ForExternalReview` built, or an empty text when no text counted |
 | `created_at` | Row time, set by the database |
+
+#### `jobs`
+
+One row per repository and night, for work that no task owns. `IJobLedger` in `src/Cade.Application/Ports/IJobLedger.cs`
+has eight methods, and `PostgresJobLedger` in `src/Cade.Adapters.Postgres/Night/` implements them. `NightRuns` calls the two
+for a run and `NightLoop` the others, see [Worker](worker.md#night-loop).
+
+| Method | What it writes or reads |
+|---|---|
+| `EndInterruptedAsync` | `outcome` `failed`, `reason` and `finished_at` of every row without an outcome, whatever its night, at the start of each tick. It returns the repository and the night of each |
+| `OpenAsync` | inserts the row with `kind`, `repo`, `night`, `window_start` and `window_end` before anything else of the night happens. When the pair of `repo` and `night` has a row, it changes nothing and returns null |
+| `RecordGateAsync` | `gate`, once the self-start gate was checked |
+| `RecordRunStartAsync` | adds 1 to `runs_started` and the budget of the run to `cost_usd`, right before the run |
+| `RecordRunCostAsync` | replaces that budget in `cost_usd` with the cost of the run, after a run that reported one or did not start |
+| `RecordProgressAsync` | `progress` and `findings_waiting`, after every sweep and after a triage that ended as it should. A sweep that did not end as it should leaves `progress` at `none`. A number that could not be read leaves `findings_waiting` as it is |
+| `FinishAsync` | `outcome`, `reason` and `finished_at`. It keeps `progress` |
+| `NightTotalsAsync` | reads the sums of `runs_started` and `cost_usd` over every job of one night, whatever its repository |
+
+The updates change only a row without an outcome, so an outcome is written once. Those of one job throw
+`InvalidOperationException` when there is no such row. `FinishAsync` removes a NUL character from `reason`.
+
+| Column | Meaning |
+|---|---|
+| `id` | The key, `JobKey` in `src/Cade.Domain/Jobs/JobKey.cs` |
+| `kind` | `night`, the only value of the check `jobs_kind_check` |
+| `repo`, `night` | The repository as `<owner>/<name>` in lowercase and the local date on which the window starts. The pair is unique |
+| `window_start`, `window_end` | The window of the night |
+| `gate` | The check of the self-start gate as a JSON document with `open`, `count`, `mergedAsIs`, `share` and `rule`, or null when the night ended before the check. `JobCodec` writes it and no code reads it |
+| `outcome` | How the job ended, `done`, `gate_closed`, `preflight_failed`, `no_sweep_skill`, `cap_reached`, `window_ended` or `failed`, or null before it ended. `JobOutcomeNames` names the values |
+| `progress` | How far the night got, `none`, `swept` or `triaged`, `none` by default. `JobProgressNames` names the values |
+| `reason` | Why the job ended as it did, or null |
+| `findings_waiting` | How many findings of the repository wait for a verdict, 0 by default. After the sweep it is the number of all untriaged findings, which stays when no triage follows or the triage fails. A triage that ended as it should replaces it with the number that it left out |
+| `runs_started` | How many runs the job started, 0 by default and never negative. It counts a run that left no `runs` row too |
+| `cost_usd` | What those runs cost in US dollars, 0 by default and never negative. A run that is up or reported no cost counts with its budget, so the sum can be above that of `runs.total_cost_usd` |
+| `created_at`, `finished_at` | When the row was written, set by the database, and when the job ended, or null |
+
+#### `findings`
+
+One row per finding, a problem in a repository that a run reported. `IFindingStore` in
+`src/Cade.Application/Ports/IFindingStore.cs` has five methods, and `PostgresFindingStore` in
+`src/Cade.Adapters.Postgres/Findings/` implements them. `RecordAsync` inserts a list of `NewFinding` values in one transaction, in the
+order of the list, and returns their keys. Every row starts untriaged, and an empty list writes nothing. `ReviewingStage`
+records the findings of each redacted verdict, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing).
+`SweepRuns` records the findings of each sweep, see [Worker](worker.md#night-loop).
+
+Three methods read the findings of one repository for a triage, see [Agent run](agent-run.md#triage-runs). `TriageRuns`
+calls them.
+
+| Method | What it returns |
+|---|---|
+| `UntriagedAsync(repository, take)` | the untriaged findings of every source, as `FindingSummary`, the oldest first |
+| `UntriagedCountAsync(repository)` | the number of all untriaged findings, those that `take` cuts off included |
+| `TriagedSinceAsync(repository, since, take)` | the findings with a `triaged_at` at or after `since`, as `JudgedFinding` with the verdict and its reason, the last triaged first |
+
+`ApplyTriageAsync(job, triageRun, findings)` writes the verdicts of one triage in one transaction. `FindingFiling` in
+`src/Cade.Application/Night/FindingFiling.cs` calls it with one `TriagedFinding` for each finding, after
+`TriageRuns` saved the answer.
+
+1. It checks that the triage run belongs to the job and holds `result.triage` and `recordedAt`. Otherwise it throws
+   `InvalidOperationException` `Triage run <run id> of job <job> has no recorded verdicts.`
+2. It sets the verdict, the reason, the run, the reference of a duplicate and `triaged_at` of each finding, with
+   `verdict is null` in the `where` clause. A finding that does not match throws `InvalidOperationException`
+   `Finding <id> does not exist or already has a verdict.` and rolls everything back, so a finding is judged and filed at
+   most once. The findings are updated in the order of their keys, so two triages at the same time cannot deadlock.
+3. For a finding to file it inserts the open `file_finding` decision and the `create_issue` action of the finding, see
+   [Outbox](outbox.md#actions-of-a-finding).
+
+It returns the number of filed findings. A `TriagedFinding.Filed` always holds its action, and `TriagedFinding.NotFiled`
+refuses a `file` verdict with `ArgumentException`, so no finding is stored as filed without its issue.
+
+A stored `source` or `verdict` that no name fits throws `StoredDataException` with the table `findings` and the key.
+
+`NewFinding` in `src/Cade.Domain/Findings/NewFinding.cs` has two cases, and the case decides the source and the owner.
+
+| Case | `source` | Owner | `evidence`, `category` |
+|---|---|---|---|
+| `FromReviewer` | `reviewer` | `task_id` | null, because a review finding has neither |
+| `FromSweep` | `sweep` | `job_id` | what the sweep wrote, or null |
+
+| Column | Meaning |
+|---|---|
+| `id` | The key, `FindingKey` in `src/Cade.Domain/Findings/FindingKey.cs` |
+| `source` | Who reported it, `reviewer` or `sweep`. `FindingSourceNames` names the values |
+| `run_id` | The run that reported it |
+| `task_id`, `job_id` | The task or the job of that run. The check `findings_owner_check` needs exactly one of them |
+| `repo` | The repository as `<owner>/<name>` in lower case |
+| `text`, `path`, `evidence`, `category` | What was found, where, what shows it and its class. Only `text` is required. A NUL character in the first three, which `text` columns refuse, is stored as U+FFFD |
+| `verdict` | `file`, `reject` or `duplicate`, the values of the check `findings_verdict_word_check`, or null for an untriaged finding. `FindingVerdictNames` names the values |
+| `verdict_reason`, `triaged_at` | Why the verdict was given and when. Both are set when and only when `verdict` is. A NUL character in the reason is stored as U+FFFD |
+| `verdict_run_id` | The run that gave the verdict, or null. It is apart from `run_id`, and no check ties it to `verdict` |
+| `duplicate_of_finding_id`, `duplicate_of_issue` | The finding or the issue number that a `duplicate` repeats. The issue number is above 0 |
+| `issue_id` | The `issues` row of the issue that was filed for the finding, or null. The completion of the `create_issue` action of the finding sets it, so a `file` verdict has none before that |
+| `created_at` | Row time, set by the database |
+
+The check `findings_verdict_check` ties the verdict to its columns, and no part of it evaluates to null. `verdict`,
+`verdict_reason` and `triaged_at` are all null or all set. A `duplicate` has exactly one of its two references, and every
+other row, an untriaged one included, has none. A finding is never a duplicate of itself.
+`issue_id` is set only on a `file` verdict.
+
+The partial index `findings_untriaged` orders the untriaged findings of a repository by `created_at`, and
+`findings_repo_created` does so for all of them.
 
 ### Migrations
 
@@ -364,6 +482,13 @@ message `migration 0006: decisions holds an action other than merge`, and the da
 `0005_names_and_outcomes.sql`. Every existing `decisions` row then passes the new checks, because it has the action
 `merge`, a task and no payload. Every existing `issues` row passes `issues_created_by_check`, because it takes
 `created_by` `owner` from the default, and that includes a row without a task that the issue poller recorded.
+
+`0007_stage_2_night.sql` starts with two guards. They refuse a database whose current schema already has a
+table `findings` or `jobs`, with the message `migration 0007 expects no findings or jobs table`, and a `runs` row without a task, with the message
+`migration 0007 expects every run to have a task`. The database then stays at `0006_stage_2_day.sql`. Every existing row
+passes the new checks. A `runs` row has a task and an attempt, an `outbox_actions` row has a task or an issue, and the
+wider payload check accepts every payload the old one did. The two foreign keys accept only null in an existing row,
+because `findings` starts empty. No code before this migration writes a `finding_id`.
 
 Migrations are the one place where SQL is not a raw string literal next to the method that runs it. Every other
 statement is written in the adapter's code, in a raw string literal beside the method. The reason is readability.
@@ -395,7 +520,7 @@ the value.
 | no password | `Cade:Postgres:ConnectionString must not hold a password, it comes from postgres.env.` |
 
 `AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IOutboxStore`,
-`IRepositoryLock`, `IRunEvidenceStore` and the data source. `Program.cs` of the Worker calls it
+`IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger` and the data source. `Program.cs` of the Worker calls it
 after the other modules.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
@@ -414,7 +539,8 @@ slug, or its id where the reader holds only the id. The key of an `outbox_action
 of a `runs` row its run id. `OutboxPayloadCodec`
 writes the `payload` column and reads it back through the `Parse` of each value object, see [Outbox](outbox.md) and
 [Task states](task-states.md). `PostgresTaskQueue`, `PostgresDeliveryLedger` and `PostgresIssueLedger` use the name tables,
-and the codec through the insert of outbox actions they share in `TaskSql`. `RunEvidenceCodec` writes the two result
+and the codec through the insert of outbox actions they share in `TaskSql`. `PostgresFindingStore` uses a second insert
+there, for the action of a finding. `RunEvidenceCodec` writes the two result
 documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 
 Both codecs copy their `System.Text.Json` options from `Json.Database` in `src/Cade.Adapters.Postgres/Json.cs`. It holds
@@ -443,13 +569,13 @@ and `its <what> is empty` for a result document.
 | Class | What it covers |
 |---|---|
 | `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store, the decoration of `IRunRecordStore` and the error without `AddFileStorage`. It needs no database |
-| `EnumNamesTests` | the round trip of every name table, the snake_case spelling of the task state, task source, continuation source, owner command, pull request state, merge recommendation, run kind and run outcome names, and the error and the `false` of `TryParse` for an unknown name. It lives in `tests/Cade.Tests/Domain` and needs no database |
+| `EnumNamesTests` | the round trip of every name table, the snake_case spelling of the task state, task source, continuation source, owner command, pull request state, merge recommendation, run kind, run outcome, finding source, finding verdict, job outcome and job progress names, and the error and the `false` of `TryParse` for an unknown name. It lives in `tests/Cade.Tests/Domain` and needs no database |
 | `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly`, the refusal of a label CADE does not write and a NUL character in a payload written as U+FFFD. It needs no database |
 | `RunEvidenceCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents as written and as read back, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
 | `PostgresConnectionsTests` | a transient `NpgsqlException` and a `PostgresException` for too many connections become a `TransientException` with the message and the Npgsql exception inside, and a wrong password passes unchanged. It fakes each exception and needs no database |
 | `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |
 | `StateSinceTests` | each of the eight statements sets `state_since`, with the requeue driven once with a spent and once with an unspent attempt, and the renewal of a lease keeps it |
-| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql` and then `0006_stage_2_day.sql` apply, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
+| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql` and `0007_stage_2_night.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
 `IntakeSchemaTests`, `StateSinceTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The

@@ -426,10 +426,10 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   least 1.`, and a value of the wrong type prints `Failed to convert configuration value ...`. A malformed or unreadable
   `appsettings.json` prints its path. For `cade enqueue`, an invalid task file, a task file that does not exist or cannot
   be read (`Task file '<path>' does not exist.`), an invalid repository name or base branch, and a harness that
-  cannot be read give the same symptom. The harness check means a missing prompt template (`task.md`, `fix.md`, `continue.md`, `review.md` or `plan.md`),
+  cannot be read give the same symptom. The harness check means a missing prompt template (`task.md`, `fix.md`, `continue.md`, `review.md`, `plan.md`, `sweep.md` or `triage.md`),
   `projects.json`, project `CLAUDE.md`, project `review-skill.md` or `plan-skill.md`, project `verifiers.json` or project `policy.json`
   (`Harness file '<path>' does not exist.`), a `projects.json`, `policy.json`, `verifiers.json` or `sidecars.json` that
-  breaks a rule (`Harness file '<path>' is invalid, <rule>.`), a project `review-skill.md` or `plan-skill.md` that holds only white space
+  breaks a rule (`Harness file '<path>' is invalid, <rule>.`), a project `review-skill.md`, `plan-skill.md` or `sweep-skill.md` that holds only white space
   (`Harness file '<path>' is invalid, it holds no text.`), and a repository that `projects.json` does not list
   (`Repository '<owner/name>' has no project in harness/projects.json.`). The rules are in
   [Harness](../architecture/harness.md#router) and

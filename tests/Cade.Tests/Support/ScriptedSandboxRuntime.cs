@@ -332,7 +332,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             "lock-change" or "lock-broken" or "lock-and-big-migration" => 0L,
             "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker"
                 or "question-token" => 0L,
-            "review-approve" or "review-changes" or "review-none" or "review-leak" => 0L,
+            "review-approve" or "review-changes" or "review-findings" or "review-none" or "review-leak" => 0L,
             _ => 2L,
         };
 
@@ -349,7 +349,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             "failed-question" => Lines("failure.jsonl"),
             "hang" => Lines("success.jsonl").Take(1),
             "fail" => Lines("failure.jsonl"),
-            "review-approve" or "review-changes" or "review-none" => Lines(scenario + ".jsonl"),
+            "review-approve" or "review-changes" or "review-findings" or "review-none" => Lines(scenario + ".jsonl"),
             "review-leak" => LeakingReview(),
             _ => [new OutputLine(OutputChannel.StdErr, $"unknown scenario: {scenario}")],
         };

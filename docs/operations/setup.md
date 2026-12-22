@@ -239,6 +239,31 @@ not ready gets a comment that lists the problems and the label `agent:needs-spec
 edit. The poller ignores issues and pull requests of other authors, whatever labels they carry. How it decides is in
 [Intake](../architecture/intake.md).
 
+### The night
+
+A repository that intake reads can also have a night. Between 01:00 and 05:00 CADE reads the repository once, judges what it
+found and files the findings worth an issue with the label `agent:proposed`. In the morning add `agent` to an issue that you
+want, or close it. **The night starts paid runs without asking**, up to the caps in
+[Configuration](configuration.md#the-night-window).
+
+A repository has a night when all of these hold.
+
+| What | Where |
+|---|---|
+| The repository is listed under `Cade:Intake:Repositories` | step 4 above |
+| The project has a sweep skill, which says what to look at | `harness/projects/<project>/sweep-skill.md` |
+| The self-start gate is open | `selfStart` in `harness/projects/<project>/policy.json`, see [Trust ladder](../architecture/trust-ladder.md#self-start-gate) |
+
+The label `agent:proposed` of step 3 belongs to the filing and is no condition for the night. The night does not check that it
+exists and starts its paid runs without it, so create it first.
+
+To switch the night off for one project, remove its `sweep-skill.md`. Intake goes on without it. The next night then leaves
+a row in the table `jobs` with the outcome `no_sweep_skill` and starts nothing. The rows say how each night ended.
+
+```sql
+select repo, night, outcome, progress, reason, runs_started, cost_usd, findings_waiting from jobs order by night desc, repo;
+```
+
 ## Answer, retry and ask for a fix
 
 The owner steers a task with comments. CADE reads them in the same minute pass as the issues. It acts only on comments
@@ -284,7 +309,7 @@ request with yours.
 
 ## Run the worker
 
-The worker is one process that runs the queue slots, the reaper, the outbox dispatcher and the merge observer until it is stopped, and the issue poller when a repository is configured, see
+The worker is one process that runs the queue slots, the reaper, the outbox dispatcher and the merge observer until it is stopped, and the issue poller and the night loop when a repository is configured, see
 [Worker](../architecture/worker.md). It needs the pieces from the sections above. That means a passing
 `scripts/preflight.sh`, the image `cade/sandbox:2.1.340` (`scripts/build-sandbox-image.sh`), the running proxy and
 database, the secrets file and the database password file. Start it from the repository root, because `Cade:Harness:Path`
@@ -326,7 +351,7 @@ repository before the database is migrated. The issue poller runs the same prefl
 repository, so
 `Zambrzyckii/Claushh` is `claushh`. The project instructions come from `harness/projects/claushh/CLAUDE.md`. The checks
 come from `harness/projects/claushh/verifiers.json` and the optional services from
-`harness/projects/claushh/sidecars.json` in the same folder, and the policy from `harness/projects/claushh/policy.json`. The prompt templates are `harness/prompts/task.md`, `fix.md`, `continue.md`, `review.md` and `plan.md`. The review rules are in `review-skill.md` of the project folder and the rules for splitting an epic in `plan-skill.md`. A task
+`harness/projects/claushh/sidecars.json` in the same folder, and the policy from `harness/projects/claushh/policy.json`. The prompt templates are `harness/prompts/task.md`, `fix.md`, `continue.md`, `review.md`, `plan.md`, `sweep.md` and `triage.md`. The review rules are in `review-skill.md` of the project folder and the rules for splitting an epic in `plan-skill.md`. The optional `sweep-skill.md` says what a sweep looks at, and a file that is there must hold text. A task
 that fails one of these checks is never inserted. The
 command then inserts the task with the source `file` and the task id as its external id, and prints one line on stdout.
 
@@ -341,7 +366,7 @@ refuses a task that depends on an unknown task and a `feature` task that depends
 exits with 3 and inserts nothing.
 
 A new target project needs a line in `harness/projects.json` that maps its repository to a project name, and a folder
-`harness/projects/<project>/` with `CLAUDE.md`, `verifiers.json`, `review-skill.md`, `plan-skill.md` and `policy.json`. A repository that
+`harness/projects/<project>/` with `CLAUDE.md`, `verifiers.json`, `review-skill.md`, `plan-skill.md` and `policy.json`. A `sweep-skill.md` is optional. A repository that
 has no line fails the command with `Repository '<owner/name>' has no project in harness/projects.json.` and exit code 3.
 The formats are in [Harness](../architecture/harness.md#router).
 

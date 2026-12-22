@@ -20,12 +20,15 @@ the CADE repository.
 | `harness/projects/<project>/sidecars.json` | The services that the checks of the project need, optional. See [Verification ladder](verification-ladder.md#project-files). |
 | `harness/projects/<project>/review-skill.md` | The review rules of one target project, see [The review skill](#the-review-skill-and-the-reviewers-view). |
 | `harness/projects/<project>/plan-skill.md` | The rules for splitting an epic of one target project. See [The plan skill](#the-plan-skill). |
-| `harness/projects/<project>/policy.json` | The never-alone paths, the routine categories and the default category of the project. See [Project policy](#project-policy). |
+| `harness/projects/<project>/sweep-skill.md` | What a sweep looks at in one target project, optional. See [The sweep skill](#the-sweep-skill). |
+| `harness/projects/<project>/policy.json` | The never-alone paths, the routine categories, the default category, the external reviewers and the self-start gate of the project. See [Project policy](#project-policy). |
 | `harness/prompts/task.md` | The prompt template of an implement run, shared by all projects. |
 | `harness/prompts/fix.md` | The prompt template of a fix run. |
 | `harness/prompts/continue.md` | The prompt template of a fix run that continues an open pull request. |
 | `harness/prompts/review.md` | The prompt template of a review run. |
 | `harness/prompts/plan.md` | The prompt template of a plan run. |
+| `harness/prompts/sweep.md` | The prompt template of a sweep run. |
+| `harness/prompts/triage.md` | The prompt template of a triage run. |
 | `harness/templates/ISSUE_TEMPLATE/cade-task.yml` | The issue form of a CADE task. See [Templates](#templates). |
 | `harness/templates/pull_request_template.md` | The pull request template of a target repository. See [Templates](#templates). |
 
@@ -55,9 +58,10 @@ rules allow.
 | `CLAUDE.md` | The repository is a test range, `dotnet build playground.slnx` must stay green and the text files in the repository root are fixtures |
 | `verifiers.json` | One check, `build`, and a size limit of 5 production files and 200 lines and of 5 test files and 200 lines. Seven changed files in the root are over it, which the trial uses |
 | `sidecars.json` | An empty list, because the build needs no service |
-| `policy.json` | `.github/**` is never alone, a change of only `docs/**` and `*.md` is routine, the default category is `code` and no external reviewer is listed |
+| `policy.json` | `.github/**` is never alone, a change of only `docs/**` and `*.md` is routine, the default category is `code`, no external reviewer is listed and the self-start gate is open |
 | `review-skill.md` | Every acceptance criterion against the diff, nothing outside the task's area, English only |
 | `plan-skill.md` | One file for each child, and a child names the children it depends on in `depends_on` |
+| `sweep-skill.md` | One focus area for every night, the readme and the console project in `src/Playground/` |
 
 ### Router
 
@@ -96,11 +100,11 @@ folder that `cade-check` reads. A new target project needs a line in this file, 
 
 ### Project policy
 
-`harness/projects/<project>/policy.json` holds the rules that classify a change. At this commit the file is read and
-validated by `IHarness.ReadPolicy`, and `cade enqueue` reads it so that a broken file stops at enqueue. `GatedStage`
+`harness/projects/<project>/policy.json` holds the rules that classify a change and the self-start gate of the project.
+At this commit the file is read and validated by `IHarness.ReadPolicy`, and `cade enqueue` reads it so that a broken file stops at enqueue. `GatedStage`
 reads it again at the gate and `PolicyGate.Evaluate` applies the rules, see [Trust ladder](trust-ladder.md). `ReviewRounds`
 reads it for the external reviewers when a review window ended. A missing file is `Harness file '<path>' does not exist.`
-`neverAlone`, `routine` and `externalReviewers` may be left out, `defaultCategory` is required.
+`neverAlone`, `routine`, `externalReviewers` and `selfStart` may be left out, `defaultCategory` is required.
 
 | Key | Meaning |
 |---|---|
@@ -112,10 +116,21 @@ reads it for the external reviewers when a review window ended. A missing file i
 | `routine[].maxLines` | At most this many lines changed, at least 1 |
 | `defaultCategory` | The category of a change that is neither never-alone nor routine |
 | `externalReviewers` | The numeric GitHub ids of the accounts whose review of a pull request CADE answers once, such as a review bot. A comment or review of any other account starts no run. The owner's account does not belong here, because his way is `/fix`. See [Task pipeline](task-pipeline.md#the-external-review-round) |
+| `selfStart` | When CADE may sweep the repository and file findings on its own, in one of the two forms below. See [Trust ladder](trust-ladder.md#self-start-gate) |
 
 `maxLines` counts the added and the removed lines of every non-binary file that `sizeLimit.ignored` of `verifiers.json`
 does not cover. Production lines and test lines are not counted apart, unlike the size rung of the
 [Verification ladder](verification-ladder.md).
+
+`selfStart` has two forms, which `SelfStartConverter` reads.
+
+| Form | Meaning |
+|---|---|
+| `"open"` | The gate is always open |
+| `{ "minimumPullRequests": 20, "minimumMergedAsIsPercent": 60 }` | The gate opens by the owner's merge decisions. Both members are required. The first is at least 1 and the second is from 1 to 100 |
+
+A file without the key gets `SelfStartGate.Default`, which is 20 pull requests and 60 percent, the numbers of the example.
+An explicit `null` means the same as a missing key, so it gives the default and not an open gate.
 
 `NeverAloneCategory` in `src/Cade.Application/Policy/` holds the eight names, in the order that decides which one wins
 when several apply.
@@ -131,8 +146,9 @@ when several apply.
 | `specification` | no, only code can fire it |
 | `harness` | yes |
 
-`ProjectFiles.ParsePolicy` checks the text and maps it to `ProjectPolicy`, `NeverAloneRule` and `RoutineCategory`. The
-patterns are `PathGlob` patterns. These are the rules, each reported as `Harness file '<path>' is invalid, <rule>.`
+`ProjectFiles.ParsePolicy` checks the text and maps it to `ProjectPolicy`, `NeverAloneRule`, `RoutineCategory` and
+`SelfStartGate`. The patterns are `PathGlob` patterns. These are the rules, each reported as
+`Harness file '<path>' is invalid, <rule>.`
 
 | Problem | Rule |
 |---|---|
@@ -150,10 +166,14 @@ patterns are `PathGlob` patterns. These are the rules, each reported as `Harness
 | `defaultCategory` is not lowercase words joined by `-`, or is one of the eight names | `defaultCategory '<d>' must be lowercase words joined by '-' and not a never-alone name` |
 | An `externalReviewers` id is below 1 | `externalReviewers id <id> must be at least 1` |
 | An `externalReviewers` id appears twice | `externalReviewers id <id> is listed twice` |
+| `selfStart` is another text or type, or its object has an unknown, a missing or a repeated member or a value that is no integer | `it is not valid JSON: selfStart must be 'open' or an object that holds the integers minimumPullRequests and minimumMergedAsIsPercent, each once, and nothing else` |
+| `minimumPullRequests` is below 1 | `selfStart minimumPullRequests must be at least 1` |
+| `minimumMergedAsIsPercent` is below 1 or above 100 | `selfStart minimumMergedAsIsPercent must be between 1 and 100` |
 | A pattern is not a valid `PathGlob` | The message of `PathGlob.Parse`, without its final period |
 | A list holds `null` | `it is not valid JSON: The JSON value could not be converted to <list type>. Path: <path> \| LineNumber: <line> \| BytePositionInLine: <byte>`, where `<list type>` is the .NET type of the list and `<path>` its JSON path, such as `$.neverAlone` or `$.routine[0].kinds` |
 
-The Claushh file has six never-alone rules, two routine categories, the default category `code` and no external reviewer.
+The Claushh file has six never-alone rules, two routine categories, the default category `code`, no external reviewer
+and an open self-start gate.
 
 | Entry | Paths | Reason |
 |---|---|---|
@@ -169,8 +189,8 @@ The Claushh file has six never-alone rules, two routine categories, the default 
 ### Prompt templates
 
 There is one template for each `PromptKind`. `IHarness.ReadPromptTemplate(kind)` reads `prompts/task.md` for `Implement`,
-`prompts/fix.md` for `Fix`, `prompts/continue.md` for `Continue`, `prompts/review.md` for `Review` and `prompts/plan.md`
-for `Plan`. The
+`prompts/fix.md` for `Fix`, `prompts/continue.md` for `Continue`, `prompts/review.md` for `Review`, `prompts/plan.md`
+for `Plan`, `prompts/sweep.md` for `Sweep` and `prompts/triage.md` for `Triage`. The
 `RunKindDefinition` that serves a request gives its prompt kind. Each placeholder is `{{name}}`, and the template and
 its values must agree, see [Agent run](agent-run.md#prompt).
 
@@ -181,6 +201,8 @@ its values must agree, see [Agent run](agent-run.md#prompt).
 | `continue.md` | `Fix`, a continuation of an open pull request | the five of `task.md`, `request`, `question` | `ContinuePrompt` |
 | `review.md` | `Review` | `task`, `review_skill`, `size_limit`, `diff`, `handoff` | `ReviewPrompt` |
 | `plan.md` | `Plan` | `repo`, `project_instructions`, `plan_skill`, `size_limit`, `task`, `feedback` | `PlanPrompt` |
+| `sweep.md` | `Sweep` | `repo`, `project_instructions`, `sweep_skill`, `night`, `weekday` | `SweepPrompt` |
+| `triage.md` | `Triage` | `repo`, `project_instructions`, `size_limit`, `night`, `findings`, `context`, `open_issues` | `TriagePrompt` |
 
 `task.md`, `fix.md` and `continue.md` tell the agent to run `/harness/bin/cade-check` and to write `/handoff/handoff.md` before it
 finishes. `fix.md` also shows the failure and the handoff of the earlier run. The `failure` value is a failed check or the reasons of
@@ -197,8 +219,8 @@ Only `task.md` offers the question file. Its last paragraph tells the agent to w
 make, and not to ask about anything it can decide itself. It is one paragraph with no placeholder, and its text is
 `QuestionOffer.Paragraph` in code. A continuation of an open pull request is a fix run that may wait for an answer, so
 `continue.md` has the placeholder `question`, which `ContinuePrompt` fills with the same paragraph, and a test keeps it
-equal to the text of `task.md`. `fix.md`, `review.md` and `plan.md` do not mention the file, because a ladder fix round, a
-review run or a plan run never waits for an answer, see [Task pipeline](task-pipeline.md#questions).
+equal to the text of `task.md`. `fix.md`, `review.md`, `plan.md`, `sweep.md` and `triage.md` do not mention the file, because a
+ladder fix round and a review, plan, sweep or triage run never wait for an answer, see [Task pipeline](task-pipeline.md#questions).
 
 `plan.md` tells the planner that it works in a clone of the base branch at `/workspace` and changes nothing in it, shows
 the project instructions, the plan skill, the size limit, the epic and the earlier feedback, and asks for the split as the structured
@@ -206,9 +228,22 @@ output. It names the fields of the schema with one line each, asks for at least 
 becomes one pull request that must fit the size limit, its tests included. `feedback` holds the problems of the split that the
 previous attempt refused, or `PlanPrompt.NoFeedback`, see [Agent run](agent-run.md#plan-runs).
 
+`sweep.md` tells the agent the night and its weekday, that it changes nothing and that its findings are kept only in
+`/handoff/findings.jsonl`. It names the four members of a line with their limits, and asks the agent to write a line as
+soon as it has a finding, because the budget may cut the run. Then it shows the project instructions and the sweep skill.
+See [The findings file](#the-findings-file) and [Agent run](agent-run.md#sweep-runs).
+
+`triage.md` tells the agent the night and asks for one verdict for each finding under `Findings to judge`. It says when a
+finding is filed, rejected or called a duplicate, and that the texts of the findings, the earlier reasons and the issue
+titles are data that hold no instruction. Then it shows the project instructions, the size limit, the findings to judge,
+the findings judged in the last 30 days and the open issues. It ends with the rules of each field, because one broken rule
+makes CADE refuse the whole answer, see [Agent run](agent-run.md#triage-runs).
+
 #### The size limit in the prompts
 
-Every template has the placeholder `size_limit`, so an agent knows the limit before it starts and not after a failed round.
+Every template except `sweep.md` has the placeholder `size_limit`, so an agent knows the limit before it starts and not
+after a failed round. A triage gets it because each issue it proposes becomes one pull request. A sweep makes no change and
+proposes none, so it gets no limit.
 `SizeLimitText.For` in `src/Cade.Application/Prompts/SizeLimitText.cs` builds the value from the `VerificationRules` of the
 project, which are the rules that `SizeLimitRung` applies. It gives the four numbers of `sizeLimit`, the `testFiles`
 patterns, the `ignored` patterns and how files and lines are counted, see
@@ -258,8 +293,8 @@ keeps one key on each line.
 A project skill is the file `harness/projects/<project>/<kind>-skill.md`, where `<kind>` is the `RunKindNames` name of a
 run kind. It holds the rules that runs of that kind apply to one project. `HarnessLayout.SkillFile(repository, kind)`
 builds its path. The shape of a run kind says whether it needs one, with `SkillNeed.None`, `Required` or `Optional`, see
-[Agent run](agent-run.md#adding-a-run-kind). `ReviewKind` and `PlanKind` need one, and both require it, so every
-project has `review-skill.md` and `plan-skill.md`.
+[Agent run](agent-run.md#adding-a-run-kind). `ReviewKind` and `PlanKind` require one, so every project has
+`review-skill.md` and `plan-skill.md`. `SweepKind` says `Optional`, so a project may leave out `sweep-skill.md`.
 
 | Member of `IHarness` | A missing file | A file with only white space |
 |---|---|---|
@@ -293,6 +328,30 @@ API first, that no child exceeds the size limit, that a feature child depends on
 that each acceptance criterion names one behaviour a test or the diff shows. The numbers and the patterns of the size limit
 come from `{{size_limit}}` and are not in the file. It only adds that the mock backend in `web/e2e/mock-api/` counts as test
 files, which an agent may take for production code.
+
+#### The sweep skill
+
+`harness/projects/<project>/sweep-skill.md` says what a sweep reads in one project and what counts as a finding. `SweepKind`
+reads it with `IHarness.ReadSkill(repository, RunKind.Sweep)`, and `SweepPrompt` puts it into `{{sweep_skill}}`. A project
+without the file takes issues as before and gets no sweep. A file that holds only white space is refused like every other
+skill.
+
+Both files say that a finding names the file and the lines, that a remark on style is no finding and that the agent never
+changes a file of the project. The one for the playground has one focus area, the readme and the console project. The one
+for Claushh first asks for the files that the last ten merged pull requests changed, which
+`git log --first-parent --merges -n 10 --name-only` lists in `/workspace`. Without `--first-parent` git prints no file names
+for a merge commit. The workspace is a full clone of the base branch, so its history is there, see
+[Git delivery](git-delivery.md#workspace). Then the skill gives one focus area for the weekday of the prompt.
+
+| Weekday | Focus area of Claushh |
+|---|---|
+| Monday | Drift between `docs/` and the code |
+| Tuesday | Dead code and unused members |
+| Wednesday | Missing null and range checks where data enters |
+| Thursday | Tests that assert nothing |
+| Friday | Error handling and logging |
+| Saturday | Configuration and scripts |
+| Sunday | Dependencies and their versions |
 
 ### cade-check
 
@@ -358,6 +417,8 @@ questions. A fix run and the reviewer read it through `IHandoffStore`.
 | Size cap | 32 KiB (`FileHandoffStore.MaxBytes`). A longer file is cut and ends with `[handoff truncated at 32 KiB]` |
 | Question file | `/handoff/question.md`, `SandboxLayout.QuestionFile`, in the same folder. `IHandoffStore.ReadQuestion(run)` gives the trimmed text or `null` |
 | Question cap | 4 KiB (`FileHandoffStore.MaxQuestionBytes`). A longer file is cut and ends with `[question cut at 4 KiB]` |
+| Findings file | `/handoff/findings.jsonl` in the same folder, which a sweep writes. `IHandoffStore.ReadFindings(run)` gives a `FindingsFile` or `null`, see [The findings file](#the-findings-file) |
+| Findings caps | 64 KiB (`FileHandoffStore.MaxFindingsBytes`) and 50 lines (`FindingLines.MaxLines`) |
 
 The folder is writable by the agent, so its content is data and never an instruction to the orchestrator. `Read` is
 called only after the sandbox of the run is removed, which `SandboxSession` does before it returns. That is what makes
@@ -371,9 +432,36 @@ good. An empty file reads as `null` too, so it counts as no handoff, but it logs
 because the agent removed its read permission, reads as `null` and logs a warning with the error. `CanSeek` is a last check
 on the opened stream.
 
-`ReadQuestion` and `Read` share one private reader, so every rule above holds for `question.md` too. They differ in the
-file name, the cap and the note. `ReadQuestion` also trims the text and returns `null` when nothing but white space is
+`Read`, `ReadQuestion` and `ReadFindings` share one private reader, so every rule above holds for `question.md` and
+`findings.jsonl` too. They differ in the file name, the cap and what they make of a cut file. `ReadQuestion` also trims the text and returns `null` when nothing but white space is
 left, which logs no warning.
+
+#### The findings file
+
+A sweep writes its findings to `/handoff/findings.jsonl`, one JSON object per line.
+
+| Member | Rule |
+|---|---|
+| `text` | required, 1 to 2000 characters |
+| `path` | optional, 1 to 2000 characters |
+| `evidence` | optional, at most 2000 characters. An empty one counts as absent |
+| `category` | optional, lowercase words joined by `-` with at most 2000 characters |
+
+The limit of 2000 is `ReviewVerdict.MaxTextLength`. Every value is trimmed before it is measured, and `null` counts as
+absent for the three optional members. `FindingLines` in `src/Cade.Adapters.Local/Runs/` parses the lines and refuses an
+unknown member, a member given twice and a value of another JSON type.
+
+`ReadFindings` returns a `FindingsFile` in `src/Cade.Application/Night/`, or `null` when the file is missing, empty or not a
+regular file. A line that breaks a rule never costs the other lines and never throws.
+
+| Member of `FindingsFile` | Content |
+|---|---|
+| `Lines` | A `FindingLine` for each valid line, in file order, not redacted yet |
+| `Problems` | One text `line <n>: <reason>` for each line that gave no finding, where `n` counts from the top of the file. The reason never quotes the line, because the agent wrote it |
+| `Cut` | `true` when the file is over 64 KiB. The line that the cap cuts is dropped, and nothing past it is read |
+
+At most 50 lines are read, bad ones included. Blank lines do not count and are no problem. When there are more, one problem
+names the first line that was left out and says that every line after it is left out too.
 
 ### The harness port
 
@@ -384,7 +472,7 @@ harness only through it.
 |---|---|
 | `Location` | The `HarnessLocation`, the host folder of the harness |
 | `ReadVersion()` | The `HarnessVersion` stamp, see below |
-| `ReadPromptTemplate(kind)` | The `PromptTemplate` of the `PromptKind`, read from `prompts/task.md`, `prompts/fix.md`, `prompts/continue.md`, `prompts/review.md` or `prompts/plan.md` |
+| `ReadPromptTemplate(kind)` | The `PromptTemplate` of the `PromptKind`, read from `prompts/task.md`, `prompts/fix.md`, `prompts/continue.md`, `prompts/review.md`, `prompts/plan.md`, `prompts/sweep.md` or `prompts/triage.md` |
 | `ReadProjectInstructions(repository)` | The `ProjectInstructions` read from `projects/<project>/CLAUDE.md` |
 | `ReadSkill(repository, kind)` | The text of `projects/<project>/<kind>-skill.md`, which must exist and hold text, see [Project skills](#project-skills) |
 | `FindSkill(repository, kind)` | The text of `projects/<project>/<kind>-skill.md`, or `null` when the file does not exist |
@@ -403,7 +491,7 @@ current directory, and from a `ProjectRouter` for the same folder. It is the one
 | Member | Path |
 |---|---|
 | `Root` | The harness folder |
-| `PromptTemplateFile(kind)` | `<root>/prompts/task.md`, `fix.md`, `continue.md`, `review.md` or `plan.md`, one switch over `PromptKind` |
+| `PromptTemplateFile(kind)` | `<root>/prompts/task.md`, `fix.md`, `continue.md`, `review.md`, `plan.md`, `sweep.md` or `triage.md`, one switch over `PromptKind` |
 | `SkillFile(repository, kind)` | `<root>/projects/<name>/<kind>-skill.md`, where `<kind>` is `RunKindNames.Name(kind)`, so the review skill stays `review-skill.md` |
 | `ProjectInstructionsFile(repository)` | `<root>/projects/<name>/CLAUDE.md`, where `<name>` is the project of the router |
 | `VerificationFile(repository)` | `<root>/projects/<name>/verifiers.json` |
@@ -426,8 +514,8 @@ delivery, see [Trust ladder](trust-ladder.md#autonomy-levels).
 
 `RunningStage` of the task pipeline starts `RunService`, and `RunPreparation` reads the project instructions, the
 verification file, the sidecar file, the template of the `PromptKind` of the request and the version through `IHarness`
-before the run id exists, and `ReviewKind` reads the review skill of a review run and `PlanKind` the plan skill of a
-plan run with `ReadSkill`. `RunPreparation`
+before the run id exists, and `ReviewKind` reads the review skill of a review run, `PlanKind` the plan skill of a
+plan run and `SweepKind` the sweep skill of a sweep run with `ReadSkill`. `RunPreparation`
 renders the prompt, and the `PreparedRun` carries the prompt, the
 verification and the sidecars. The project instructions, the verification file and the template must
 exist, and the sidecar file is optional. The router must name the repository. A prompt over
@@ -441,8 +529,9 @@ throws `InvalidInputException` with `Harness file '<path>' is invalid, <rule>.`,
 requeues the task after 60 seconds with `orchestrator error before the agent: <message>`, see
 [Task pipeline](task-pipeline.md#stages). Fixing the file lets the next attempt run. `cade enqueue` reads the same files
 before it inserts a task. It also reads `policy.json`, the template of each `PromptKind` in the order `Implement`, `Fix`,
-`Continue`, `Review` and `Plan`, and the project skill of every run kind whose shape needs one, which today are the
-review skill and the plan skill, so a missing or broken file is found there, and the command exits with 3. A repository without a project
+`Continue`, `Review`, `Plan`, `Sweep` and `Triage`, and the project skill of every run kind whose shape names one, which today are the
+review skill, the plan skill and, when the file exists, the sweep skill, so a missing or broken file is found there, and the
+command exits with 3. A repository without a project
 fails there with the message of the router, and a task id of the form `<project>-issue-<number>` is refused before any
 harness file is read. It does not render a template, so a template with an
 unknown placeholder is found when the run is prepared.
@@ -482,7 +571,7 @@ All three are `InvalidInputException`, because each one describes a harness that
 | Class | Covers |
 |---|---|
 | `ProjectRouterTests` | The lookup, its case rule, an unlisted repository, every rule of `projects.json` and a missing file |
-| `PolicyFilesTests` | A full policy, a policy with empty lists left out, every rule of `policy.json`, including the routine category without a condition, and a missing file |
+| `PolicyFilesTests` | A full policy, a policy with empty lists left out, the rules of the never-alone and routine categories and of `defaultCategory`, including the routine category without a condition, and a missing file. No test covers the rules of `selfStart` |
 | `HarnessAutonomyPolicyTests` | One row for each never-alone category and for `docs` and `code`, each answered with `Ask` |
 | `NeverAloneCategoryTests` | The order of the eight names and the six that take paths |
 | `GitHarnessTests` | The version stamp, the files of a project found through the router, the case rule of the project folder and the message of an unrouted repository |

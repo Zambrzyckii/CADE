@@ -1,4 +1,5 @@
 using System.Text;
+using Cade.Application.Night;
 using Cade.Application.Ports;
 using Cade.Application.Sandbox;
 using Cade.Domain.Runs;
@@ -12,6 +13,8 @@ internal sealed class FileHandoffStore(RunDirectoryLayout layout, ILogger<FileHa
     public const string FileName = "handoff.md";
     public const int MaxQuestionBytes = 4 * 1024;
     public const string QuestionFileName = "question.md";
+    public const int MaxFindingsBytes = 64 * 1024;
+    public const string FindingsFileName = "findings.jsonl";
     private const string TruncationNote = "\n[handoff truncated at 32 KiB]";
     private const string QuestionTruncationNote = "\n[question cut at 4 KiB]";
 
@@ -22,15 +25,21 @@ internal sealed class FileHandoffStore(RunDirectoryLayout layout, ILogger<FileHa
         return HandoffLocation.Parse(directory);
     }
 
-    public string? Read(RunId run) => ReadEntry(run, FileName, MaxBytes, TruncationNote);
+    public string? Read(RunId run) => ReadWithNote(run, FileName, MaxBytes, TruncationNote);
 
     public string? ReadQuestion(RunId run)
     {
-        var text = ReadEntry(run, QuestionFileName, MaxQuestionBytes, QuestionTruncationNote)?.Trim();
+        var text = ReadWithNote(run, QuestionFileName, MaxQuestionBytes, QuestionTruncationNote)?.Trim();
         return string.IsNullOrEmpty(text) ? null : text;
     }
 
-    private string? ReadEntry(RunId run, string fileName, int maxBytes, string truncationNote)
+    public FindingsFile? ReadFindings(RunId run) =>
+        ReadEntry(run, FindingsFileName, MaxFindingsBytes) is { } entry ? FindingLines.Parse(entry.Text, entry.Cut) : null;
+
+    private string? ReadWithNote(RunId run, string fileName, int maxBytes, string truncationNote) =>
+        ReadEntry(run, fileName, maxBytes) is { } entry ? entry.Text + (entry.Cut ? truncationNote : "") : null;
+
+    private (string Text, bool Cut)? ReadEntry(RunId run, string fileName, int maxBytes)
     {
         var path = Path.Combine(layout.HandoffDirectory(run), fileName);
         var entry = new FileInfo(path);
@@ -78,9 +87,7 @@ internal sealed class FileHandoffStore(RunDirectoryLayout layout, ILogger<FileHa
 
             var buffer = new byte[maxBytes + 1];
             var length = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-            return length > maxBytes
-                ? Encoding.UTF8.GetString(buffer, 0, maxBytes) + truncationNote
-                : Encoding.UTF8.GetString(buffer, 0, length);
+            return (Encoding.UTF8.GetString(buffer, 0, Math.Min(length, maxBytes)), length > maxBytes);
         }
     }
 }

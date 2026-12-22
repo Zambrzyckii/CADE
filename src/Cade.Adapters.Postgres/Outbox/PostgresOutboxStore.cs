@@ -1,6 +1,7 @@
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
+using Cade.Domain.Findings;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
@@ -192,11 +193,12 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
     {
         return await connection.QuerySingleOrDefaultAsync<ActionRow>(
             """
-            select id, task_id, attempt, issue_id, seq, type, idempotency_key, payload::text as payload, attempts, max_attempts
+            select id, task_id, attempt, issue_id, finding_id, seq, type, idempotency_key, payload::text as payload,
+                   attempts, max_attempts
             from outbox_actions a
             where a.status = @pending and a.available_at <= now()
               and not exists (select 1 from outbox_actions b
-                              where (b.task_id = a.task_id or b.issue_id = a.issue_id)
+                              where (b.task_id = a.task_id or b.issue_id = a.issue_id or b.finding_id = a.finding_id)
                                 and b.seq < a.seq and b.status = @pending)
             order by a.id
             limit 1
@@ -239,7 +241,8 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
             Payload: payload,
             Tries: row.Attempts,
             MaxTries: row.MaxAttempts,
-            IssueKey: row.IssueId is { } issue ? new IssueKey(issue) : null);
+            IssueKey: row.IssueId is { } issue ? new IssueKey(issue) : null,
+            FindingKey: row.FindingId is { } finding ? new FindingKey(finding) : null);
     }
 
     // The fields that PostgresOutboxClaim writes, so a result with none of them is an action that returned Done.
@@ -290,6 +293,8 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         public int? Attempt { get; set; }
 
         public long? IssueId { get; set; }
+
+        public long? FindingId { get; set; }
 
         public int Seq { get; set; }
 

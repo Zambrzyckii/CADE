@@ -65,4 +65,8 @@ public interface IDeliveryLedger
 
     // The merge state of the task, or null when it has no pull request.
     Task<PullRequestState?> MergeStateOfAsync(TaskKey task, CancellationToken ct);
+
+    // Counts the last take merge decisions of the repository that are decided, newest first by decided_at and then by id.
+    // A pull request that was closed or merged after changes is decided too, and only merged_as_is counts as merged as is.
+    Task<MergeDecisionCounts> RecentMergeDecisionsAsync(RepositoryId repository, int take, CancellationToken ct);
 }

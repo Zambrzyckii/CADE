@@ -5,6 +5,7 @@ using Cade.Application.Verification.Checks;
 using Cade.Application.Verification.Ladder;
 using Cade.Application.Verification.Ladder.Rungs;
 using Cade.Domain.Errors;
+using Cade.Domain.Findings;
 using Cade.Domain.Planning;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
@@ -51,7 +52,12 @@ internal static class RunEvidenceCodec
                 DependsOn: [.. child.DependsOn]))]),
         Options);
 
-    public static string Serialize(IReadOnlyList<string> splitProblems) => JsonSerializer.Serialize(splitProblems, Options);
+    public static string Serialize(IReadOnlyList<FindingVerdictItem> triage) =>
+        JsonSerializer.Serialize(triage.Select(ToDto).ToArray(), Options);
+
+    public static string Serialize(IssueBody issue) => JsonSerializer.Serialize(ToDto(issue), Options);
+
+    public static string Serialize(IReadOnlyList<string> problems) => JsonSerializer.Serialize(problems, Options);
 
     // PostgreSQL text cannot hold a NUL byte, and a text parameter that is no JSON document does not pass Json.Database.
     internal static string? Clean(string? text) => text?.Replace("\0", Replacement, StringComparison.Ordinal);
@@ -131,6 +137,36 @@ internal static class RunEvidenceCodec
         Json.Read<T>(json: json, options: Options, table: Table, key: run, what: what)
             ?? throw new StoredDataException(table: Table, key: run, reason: $"its {what} is empty");
 
+    private static TriageItemDto ToDto(FindingVerdictItem item) => item switch
+    {
+        FindingVerdictItem.File filed => new TriageItemDto(
+            Finding: filed.Finding.Value,
+            Verdict: FindingVerdict.File,
+            Reason: filed.Reason,
+            Issue: ToDto(filed.Issue)),
+        FindingVerdictItem.Reject rejected => new TriageItemDto(
+            Finding: rejected.Finding.Value, Verdict: FindingVerdict.Reject, Reason: rejected.Reason),
+        FindingVerdictItem.DuplicateOfFinding duplicate => new TriageItemDto(
+            Finding: duplicate.Finding.Value,
+            Verdict: FindingVerdict.Duplicate,
+            Reason: duplicate.Reason,
+            DuplicateOfFinding: duplicate.Original.Value),
+        FindingVerdictItem.DuplicateOfIssue duplicate => new TriageItemDto(
+            Finding: duplicate.Finding.Value,
+            Verdict: FindingVerdict.Duplicate,
+            Reason: duplicate.Reason,
+            DuplicateOfIssue: duplicate.Original.Value),
+        _ => throw new ArgumentOutOfRangeException(nameof(item), item, "Unknown finding verdict item."),
+    };
+
+    private static TriageIssueDto ToDto(IssueBody issue) => new(
+        Title: issue.Title.Value,
+        Goal: issue.Goal,
+        AcceptanceCriteria: issue.AcceptanceCriteria,
+        Kind: issue.Kind,
+        Area: issue.Area,
+        OutOfScope: issue.OutOfScope);
+
     private static string RungNameOf(string? stored) => stored == RetiredChecksRungName ? ChecksRung.RungName : stored ?? "";
 
     private sealed record ReportDto(string? VerifierRun, bool Passed, RungDto[]? Rungs);
@@ -146,4 +182,15 @@ internal static class RunEvidenceCodec
 
     private sealed record SplitChildDto(
         string Title, string Goal, string AcceptanceCriteria, TaskKind Kind, string? Area, string? OutOfScope, int[]? DependsOn);
+
+    private sealed record TriageItemDto(
+        long Finding,
+        FindingVerdict Verdict,
+        string Reason,
+        TriageIssueDto? Issue = null,
+        long? DuplicateOfFinding = null,
+        int? DuplicateOfIssue = null);
+
+    private sealed record TriageIssueDto(
+        string Title, string Goal, string AcceptanceCriteria, TaskKind Kind, string? Area, string? OutOfScope);
 }

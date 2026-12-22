@@ -27,6 +27,15 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Information, Message = "Task {Task} closed with its issue {Issue} of {Repository}")]
     public static partial void IssueTaskClosed(ILogger logger, string task, int issue, RepositoryId repository);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Finding {Finding} accepted with issue {Issue} of {Repository}")]
+    public static partial void FilingAccepted(ILogger logger, long finding, int issue, RepositoryId repository);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Finding {Finding} rejected with issue {Issue} of {Repository}")]
+    public static partial void FilingRejected(ILogger logger, long finding, int issue, RepositoryId repository);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The proposed issues of {Repository} could not be listed: {Error}")]
+    public static partial void ProposedIssuesNotListed(ILogger logger, RepositoryId repository, string error);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Comment {Comment} applied as {Command} to task {Task}")]
     public static partial void OwnerCommandApplied(ILogger logger, OwnerCommandKind command, string task, long comment);
 

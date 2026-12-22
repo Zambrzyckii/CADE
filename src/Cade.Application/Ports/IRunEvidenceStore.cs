@@ -1,5 +1,6 @@
 using Cade.Application.Intake;
 using Cade.Application.Verification;
+using Cade.Domain.Findings;
 using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
@@ -23,6 +24,10 @@ public interface IRunEvidenceStore
     // Sets result.split (the proposal document) or result.splitProblems, and result.recordedAt (the database's now()) of
     // the plan run. Same error.
     Task SaveSplitAsync(RunId run, SplitAnswer answer, CancellationToken ct);
+
+    // Sets result.triage (the items) or result.triageProblems, and result.recordedAt (the database's now()) of the triage
+    // run. Same error.
+    Task SaveTriageAsync(RunId run, TriageAnswer answer, CancellationToken ct);
 
     // The runs of the task's attempt by start time, and the latest verification report, verdict, question, split and split
     // problems that any of them holds. A task or an attempt without runs gives empty evidence. A stored run id,

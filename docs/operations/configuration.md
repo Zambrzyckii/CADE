@@ -3,8 +3,8 @@
 This page lists every setting of the worker, where the worker reads settings from, how the data and secrets paths are
 resolved, and the format of the secrets file. The settings are in `src/Cade.Worker/appsettings.json` under the section
 `Cade`, one nested section for each module. Each section is bound to one options class that names it in a constant,
-`SectionName`, or `AgentSectionName`, `ReviewSectionName` and `PlanSectionName` for the three sections of
-`AgentProfileOptions`. Creating the
+`SectionName`, or `AgentSectionName`, `ReviewSectionName`, `PlanSectionName`, `SweepSectionName` and `TriageSectionName` for the five sections
+of `AgentProfileOptions`. Creating the
 secrets is described in [Setup](setup.md).
 
 ## Settings
@@ -27,6 +27,14 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Plan:MaxTurns` | `40` | The value of `claude --max-turns` for a plan run |
 | `Cade:Plan:MaxBudgetUsd` | `3` | The value of `claude --max-budget-usd` for a plan run, in US dollars |
 | `Cade:Plan:TimeoutSeconds` | `1800` | How long one plan run may take before it is stopped |
+| `Cade:Sweep:Model` | `claude-sonnet-5-5` | The model of the sweep, passed to `claude --model` for a sweep run |
+| `Cade:Sweep:MaxTurns` | `40` | The value of `claude --max-turns` for a sweep run |
+| `Cade:Sweep:MaxBudgetUsd` | `4` | The value of `claude --max-budget-usd` for a sweep run, in US dollars |
+| `Cade:Sweep:TimeoutSeconds` | `1800` | How long one sweep run may take before it is stopped |
+| `Cade:Triage:Model` | `claude-sonnet-5-5` | The model of the triage, passed to `claude --model` for a triage run |
+| `Cade:Triage:MaxTurns` | `25` | The value of `claude --max-turns` for a triage run |
+| `Cade:Triage:MaxBudgetUsd` | `2` | The value of `claude --max-budget-usd` for a triage run, in US dollars |
+| `Cade:Triage:TimeoutSeconds` | `1200` | How long one triage run may take before it is stopped |
 | `Cade:Sandbox:Image` | `cade/sandbox:2.1.340` | The sandbox image that runs Claude Code |
 | `Cade:Sandbox:MemoryBytes` | `4294967296` | The memory limit of the sandbox container, 4 GiB |
 | `Cade:Sandbox:Cpus` | `2` | The CPU limit of the sandbox container |
@@ -47,11 +55,33 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Queue:MergePollSeconds` | `60` | How often the merge observer reads the pull requests of delivered tasks |
 | `Cade:Delivery:ExternalReviewWindowMinutes` | `15` | How many minutes after a delivery the external reviewers of the project policy may write on the pull request before CADE reads it once, see [Task pipeline](../architecture/task-pipeline.md#the-external-review-round) |
 | `Cade:Intake:PollSeconds` | `60` | How often the issue poller reads the owner's issues. It must be at least 30 |
-| `Cade:Intake:Repositories` | empty | The repositories whose issues the issue poller reads. Each entry has `Repository` as `<owner>/<name>` and `BaseBranch`, which is `main` by default. With no entry the worker starts no issue poller |
+| `Cade:Intake:Repositories` | empty | The repositories whose issues the issue poller reads. Each entry has `Repository` as `<owner>/<name>` and `BaseBranch`, which is `main` by default. With no entry the worker starts no issue poller and no night loop |
+| `Cade:Night:WindowStart` | `01:00` | When the night window opens, as `HH:mm`, see [The night window](#the-night-window) |
+| `Cade:Night:WindowEnd` | `05:00` | When the night window closes, as `HH:mm`. The check before each night run refuses the run at or after it. A triage lists the open issues after its check, so it can start a moment later |
+| `Cade:Night:MaxCostUsdPerNight` | `30` | No night run starts once the runs started in the night have cost this much over all repositories, in US dollars. A run without a reported cost counts with its budget |
+| `Cade:Night:MaxRunsPerNight` | `3` | No night run starts once this many runs were started in the night over all repositories |
+| `Cade:Night:PollSeconds` | `300` | How often the night loop looks at the clock |
 
-The `Cade:Queue` and `Cade:Delivery` values are explained in [Worker](../architecture/worker.md#configuration) and the `Cade:Intake` values in
+The `Cade:Queue`, `Cade:Delivery` and `Cade:Night` values are explained in [Worker](../architecture/worker.md#configuration) and the `Cade:Intake` values in
 [Intake](../architecture/intake.md#configuration). An entry of the list is set with an index, for example
 `Cade__Intake__Repositories__0__Repository=Zambrzyckii/Claushh`.
+
+### The night window
+
+The two times are local times of the worker's process. The worker runs on the host and not in a container, so its time zone
+is that of the host, unless the variable `TZ` of the process names another one. The start belongs to the window and the end
+does not. A start after the end makes a window that crosses midnight, for example `22:00` to `04:00`.
+
+Each end follows the clock of its own moment. A clock change inside the window makes it an hour longer or shorter, and it
+still opens and closes at the times you set. A time that the change skips becomes the first time after the gap. With a
+change from 02:00 to 03:00, `02:30` means 03:00. A window that lies inside the skipped hour does not open that night. A
+time that the change repeats means its second pass.
+
+The caps are checked before a run starts. A run that has started may pass `MaxCostUsdPerNight` by its own budget, which is
+`Cade:Sweep:MaxBudgetUsd` or `Cade:Triage:MaxBudgetUsd`, and it may end after the window closed. A run that reports no
+cost, because it timed out or died with the worker, counts with that whole budget. With the default budgets of 4 USD for a
+sweep and 2 USD for a triage, three runs add up to at most 12 USD, so the run cap ends a night first and the cost cap counts
+only when you raise `MaxRunsPerNight` or a budget.
 
 The section `Logging` is the standard .NET logging configuration. The default level is `Information`, and
 `Microsoft` is `Warning`. `Logging:Console:FormatterName` is `simple`, and the formatter option `IncludeScopes` is
@@ -75,7 +105,7 @@ Each module reads its own section, through an extension method on `IServiceColle
 
 | Extension | Project | Section |
 |---|---|---|
-| `AddCadeApplication` | `Cade.Application` | `Cade:Agent`, `Cade:Review`, `Cade:Sandbox` |
+| `AddCadeApplication` | `Cade.Application` | `Cade:Agent`, `Cade:Review`, `Cade:Plan`, `Cade:Sweep`, `Cade:Triage`, `Cade:Sandbox`, `Cade:Night` |
 | `AddCadeQueue` | `Cade.Application` | `Cade:Queue`, `Cade:Delivery` |
 | `AddCadeIntake` | `Cade.Application` | `Cade:Intake` |
 | `AddDockerSandbox` | `Cade.Adapters.Docker` | `Cade:Docker` |
@@ -118,6 +148,14 @@ the line and `Unconvertible_value_names_its_section` the whole line.
 | `Cade:Plan:MaxTurns` | at least 1 |
 | `Cade:Plan:MaxBudgetUsd` | above 0 |
 | `Cade:Plan:TimeoutSeconds` | at least 1 |
+| `Cade:Sweep:Model` | not empty |
+| `Cade:Sweep:MaxTurns` | at least 1 |
+| `Cade:Sweep:MaxBudgetUsd` | above 0 |
+| `Cade:Sweep:TimeoutSeconds` | at least 1 |
+| `Cade:Triage:Model` | not empty |
+| `Cade:Triage:MaxTurns` | at least 1 |
+| `Cade:Triage:MaxBudgetUsd` | above 0 |
+| `Cade:Triage:TimeoutSeconds` | at least 1 |
 | `Cade:Sandbox:Image` | an image reference without whitespace |
 | `Cade:Sandbox:MemoryBytes` | above 0 |
 | `Cade:Sandbox:Cpus` | above 0 |
@@ -131,6 +169,10 @@ the line and `Unconvertible_value_names_its_section` the whole line.
 | `Cade:Delivery:ExternalReviewWindowMinutes` | at least 1 |
 | `Cade:Intake:PollSeconds` | at least 30 |
 | `Cade:Intake:Repositories` | each `Repository` is `<owner>/<name>`, each `BaseBranch` has no whitespace or control character, and no repository is listed twice, whatever the letter case |
+| `Cade:Night:WindowStart`, `WindowEnd` | a time written as `HH:mm`, and the two differ |
+| `Cade:Night:MaxCostUsdPerNight` | above 0 |
+| `Cade:Night:MaxRunsPerNight` | at least 1 |
+| `Cade:Night:PollSeconds` | at least 60 |
 | `Cade:Postgres:ConnectionString` | not empty, a valid Npgsql connection string, and without a password |
 
 An empty `Cade:Storage` value selects the default path, see [Paths](#paths), so only a value that is set must be

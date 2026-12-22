@@ -8,6 +8,8 @@ public static class RunKindNames
         [RunKind.Review] = "review",
         [RunKind.Fix] = "fix",
         [RunKind.Plan] = "plan",
+        [RunKind.Sweep] = "sweep",
+        [RunKind.Triage] = "triage",
     });
 
     public static string Name(RunKind kind) => Table.Name(kind);

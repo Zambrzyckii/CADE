@@ -28,7 +28,8 @@ public sealed class RunService(
             repository: request.Repository,
             baseBranch: request.BaseBranch,
             startedAt: clock.GetUtcNow(),
-            sequence: request.Sequence);
+            sequence: request.Sequence,
+            job: request.Job);
         var context = new RunContext(
             run, prepared, request, definition.ProfileFrom(profiles.Get(definition.OptionsName)), definition.Shape);
 
