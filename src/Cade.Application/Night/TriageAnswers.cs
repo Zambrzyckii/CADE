@@ -31,12 +31,10 @@ public static class TriageAnswers
         return problems.Count == 0 ? accepted : new TriageAnswer.Refused(problems);
     }
 
-    // A key prefix in the text of the finding is no problem here. No other answer of the triage could remove it, so it would
-    // hold back every later triage, and the outbox refuses that one issue.
     private static IEnumerable<string> FilingProblems(IssueBody issue)
     {
         var problems = TriageAnswer.SpecProblems(issue);
-        return CreateIssueHandler.Check(issue, parent: null, dependsOn: [], SecretSet.Empty) is { Secret: null } refusal
+        return CreateIssueHandler.Check(issue, parent: null, dependsOn: [], SecretSet.Empty) is { } refusal
             ? [.. problems, $"the issue cannot be filed, {refusal.Reason}"]
             : problems;
     }

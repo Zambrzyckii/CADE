@@ -616,8 +616,7 @@ leave it without an issue. These rules refuse the whole answer too, in the same 
 | The title and the filed body hold no CADE marker | `the issue cannot be filed, it contains a CADE marker` |
 
 The last two come from the check that `CreateIssueHandler` runs. That check also refuses the prefix of an Anthropic key,
-which `For` lets through. The prefix can stand in the text of the finding, where no other answer could remove it, so a
-refusal would hold back every later triage. The outbox then refuses that one issue.
+which the filed issue never holds, because `BodyFor` masks every key in it, see [Intake](intake.md#the-filed-finding).
 
 The last rule of `Create` keeps a problem from being lost when two findings are called duplicates of each other. An
 issue whose title is refused is not read as a task spec, because no `IssueBody` can be built without a title. The rules

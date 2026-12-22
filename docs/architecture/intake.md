@@ -617,7 +617,8 @@ saved the answer, see [Worker](worker.md#night-loop).
 
 | Field | Value |
 |---|---|
-| Title, kind | what the triage wrote |
+| Title | what the triage wrote, with every Anthropic key masked |
+| Kind | what the triage wrote |
 | Acceptance criteria, area, out of scope | what the triage wrote, through `CommentText.Inert` |
 | Goal | the goal that the triage wrote, through `CommentText.Inert`, a blank line, the line `Finding <id> from the <source> of <yyyy-MM-dd>:` with the UTC date of the finding, a blank line and the finding inside a fence |
 | Parent, dependencies | none |
@@ -634,6 +635,12 @@ without a `#`, which GitHub would turn into a link to an issue.
 Markdown, so `CommentText.Inert` escapes the HTML comments in them and, as far as it can, the tags, the mentions and the
 brackets that open a link, an image, a reference definition or a footnote. [Outbox](outbox.md#handlers) lists what it leaves
 open. That breaks a CADE marker too and drops no line. The decision keeps the issue as the triage wrote it.
+
+`BodyFor` masks every Anthropic key in the title, in the fields of the triage and in the finding with
+`SecretPatterns.RedactAnthropicKeys` in `src/Cade.Domain/Secrets/SecretPatterns.cs`. It writes `***` for the prefix `sk-ant-`
+and every letter, digit, `_` and `-` after it. `SecretSet.Redact` keeps a prefix that fewer than 20 of these characters
+follow, while `CreateIssueHandler` refuses a text for the prefix alone. Without the mask `TriageAnswers.For` would refuse
+every answer that files such a finding.
 
 `TriageAnswers.For` has already checked this body and the title, see [Agent run](agent-run.md#the-answer-of-a-triage). An
 answer whose issue is over `CommentText.MaxBytes`, has a CADE marker in its title or opens a parent or a dependency is
@@ -782,7 +789,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | The comment with the split proposal of an epic fails for good, for example during an outage of GitHub | The outbox moves the epic from `awaiting_decision` to `needs_human`, and the next pass that reaches GitHub writes the failure report and the label. The owner replies `/retry` to have CADE plan again, see [Outbox](outbox.md#retries-and-failure) |
 | A `create_issue` action fails for good, for example the body holds a secret | The action fails and the later pending actions of the epic's attempt are skipped, so the children after it are not opened. The epic stays `closed`, so no failure report is written. The next pass of the merge observer writes one comment on the epic that names the children that are not confirmed as opened, see [Task pipeline](task-pipeline.md#the-end-of-an-epic). When that comment fails for good or is skipped too, no later pass posts it and only the log and the `outbox_actions` rows show the problem |
 | The `create_issue` action of a proposed epic fails for good, for example the quoted text is over `CommentText.MaxBytes` | No issue is opened. The task stays in `needs_human`, and the next pass writes its failure report without a line for it |
-| The `create_issue` action of a filed finding fails for good, for example the text of the finding holds the prefix of an Anthropic key | No issue is opened. The finding keeps the verdict `file` without an issue and its decision stays open. Only the log and the `outbox_actions` row show the problem |
+| The `create_issue` action of a filed finding fails for good, for example GitHub refuses the request or the fifth try fails | No issue is opened. The finding keeps the verdict `file` without an issue and its decision stays open. Only the log and the `outbox_actions` row show the problem |
 
 ## Tests
 

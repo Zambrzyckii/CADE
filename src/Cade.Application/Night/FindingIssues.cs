@@ -4,6 +4,8 @@ using Cade.Application.Outbox;
 using Cade.Domain.Findings;
 using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
+using Cade.Domain.Secrets;
+using Cade.Domain.Tasks;
 
 namespace Cade.Application.Night;
 
@@ -15,13 +17,16 @@ public static class FindingIssues
     // the finding is quoted, and the fence keeps GitHub from rendering a mention, a link or an image in it. The fields of the
     // triage stay Markdown, so CommentText.Inert escapes HTML comments and, as far as it can, tags, brackets and mentions.
     // Invisible characters and the other forms that the comment of Inert names can still hide text from the owner.
+    // The outbox refuses an issue with the prefix of an Anthropic key for good, so every key is masked in the title, in the
+    // fields and in the finding. The mask leaves the words, the start and the end of a title valid, so its Parse never throws.
     public static IssueBody BodyFor(IssueBody fromTriage, FindingSummary finding) => fromTriage with
     {
-        Goal = $"{CommentText.Inert(fromTriage.Goal)}\n\n{Introduction(finding)}\n\n"
+        Title = TaskTitle.Parse(SecretPatterns.RedactAnthropicKeys(fromTriage.Title.Value)),
+        Goal = $"{Field(fromTriage.Goal)}\n\n{Introduction(finding)}\n\n"
             + CommentText.Fenced(SpecAppendix.Quoted(OutboxMarker.WithoutMarkers(Report(finding)))),
-        AcceptanceCriteria = CommentText.Inert(fromTriage.AcceptanceCriteria),
-        Area = fromTriage.Area is { } area ? CommentText.Inert(area) : null,
-        OutOfScope = fromTriage.OutOfScope is { } outOfScope ? CommentText.Inert(outOfScope) : null,
+        AcceptanceCriteria = Field(fromTriage.AcceptanceCriteria),
+        Area = fromTriage.Area is { } area ? Field(area) : null,
+        OutOfScope = fromTriage.OutOfScope is { } outOfScope ? Field(outOfScope) : null,
     };
 
     // The label is agent:proposed, so nothing runs before the owner adds the label agent.
@@ -37,6 +42,8 @@ public static class FindingIssues
             ReplacesTask: null,
             Finding: finding.Key),
         FilePurpose);
+
+    private static string Field(string text) => SecretPatterns.RedactAnthropicKeys(CommentText.Inert(text));
 
     // The id has no '#', which GitHub would turn into a link to an issue.
     private static string Introduction(FindingSummary finding) => string.Create(
@@ -56,6 +63,6 @@ public static class FindingIssues
             parts.Add($"Evidence:\n{evidence}");
         }
 
-        return string.Join("\n\n", parts);
+        return SecretPatterns.RedactAnthropicKeys(string.Join("\n\n", parts));
     }
 }
