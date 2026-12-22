@@ -617,7 +617,7 @@ saved the answer, see [Worker](worker.md#night-loop).
 
 | Field | Value |
 |---|---|
-| Title | what the triage wrote, with every Anthropic key masked |
+| Title | what the triage wrote, with Anthropic keys masked as described below |
 | Kind | what the triage wrote |
 | Acceptance criteria, area, out of scope | what the triage wrote, through `CommentText.Inert` |
 | Goal | the goal that the triage wrote, through `CommentText.Inert`, a blank line, the line `Finding <id> from the <source> of <yyyy-MM-dd>:` with the UTC date of the finding, a blank line and the finding inside a fence |
@@ -636,11 +636,22 @@ Markdown, so `CommentText.Inert` escapes the HTML comments in them and, as far a
 brackets that open a link, an image, a reference definition or a footnote. [Outbox](outbox.md#handlers) lists what it leaves
 open. That breaks a CADE marker too and drops no line. The decision keeps the issue as the triage wrote it.
 
-`BodyFor` masks every Anthropic key in the title, in the fields of the triage and in the finding with
-`SecretPatterns.RedactAnthropicKeys` in `src/Cade.Domain/Secrets/SecretPatterns.cs`. It writes `***` for the prefix `sk-ant-`
-and every letter, digit, `_` and `-` after it. `SecretSet.Redact` keeps a prefix that fewer than 20 of these characters
-follow, while `CreateIssueHandler` refuses a text for the prefix alone. Without the mask `TriageAnswers.For` would refuse
-every answer that files such a finding.
+`BodyFor` masks Anthropic keys with `***`, because `CreateIssueHandler` refuses a text for the prefix `sk-ant-` alone and
+`SecretSet.Redact` keeps a prefix that too few characters follow. The rules are in `src/Cade.Domain/Secrets/SecretPatterns.cs`.
+
+| Text | What is masked |
+|---|---|
+| A field of the triage or a part of the finding, with a prefix that at least 20 letters, digits, `_` or `-` follow | the prefix and all of these characters |
+| The same, with a prefix that fewer follow | the prefix, the rest of its line and the whole next line, because a line break, a quote or an ellipsis can have split a key. A next line with such a prefix takes one line more |
+| The title | everything from the prefix to the next space, so the title stays valid |
+
+The filed issue never holds the prefix, but the rest of a key that is split in another way can still get through. Examples are
+a key that is split after 20 or more characters, a rest that stands more than one line below the prefix, and a rest behind a
+space in the title. The mask also takes text that is no key, such as the criterion below a line that names the prefix.
+
+Each field and each part of the finding is masked on its own, so no heading that CADE writes is lost. When the mask leaves no
+letter and no digit in the goal or in the acceptance criteria, `BodyFor` leaves that field empty and `TriageAnswers.For`
+refuses the answer.
 
 `TriageAnswers.For` has already checked this body and the title, see [Agent run](agent-run.md#the-answer-of-a-triage). An
 answer whose issue is over `CommentText.MaxBytes`, has a CADE marker in its title or opens a parent or a dependency is
