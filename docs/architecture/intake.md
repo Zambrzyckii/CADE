@@ -7,12 +7,12 @@ the label `agent`. `IssuePoller` in `src/Cade.Application/Intake/` reads those i
 and five jobs in the same folder do the rest of the pass. `IssueIngest` checks that each issue is a ready task and queues
 it, so the second way in needs no task file. An issue that is not ready gets one comment that lists what is missing, and
 the label `agent:needs-spec`. `IssueClosures` closes a task whose issue was closed. `FailureReports` gives a task that
-stopped in `needs_human` one failure report on its issue, and `LabelRepairs` sets the labels `agent:awaiting-owner` and
-`agent:needs-spec` right again when they drifted from the state of the task. `OwnerCommands` reads the owner's comments on
-waiting issues and on open pull requests of CADE and applies each as a command, an answer, `/retry`, `/fix`, `/approve`
-or `/reject`, see [Owner commands](#owner-commands). An approved split of an epic becomes issues that CADE opens with
-the label `agent`, see [Issues CADE creates](#issues-cade-creates). A change that stays too large becomes a
-[proposed epic](#the-proposed-epic), which the pipeline writes. `IssuePollerService` in
+stopped in `needs_human` one failure report on its issue, and `LabelRepairs` sets the labels `agent:awaiting-owner`,
+`agent:needs-spec` and `agent:proposed` right again when they drifted from the state of the task. `OwnerCommands` reads
+the owner's comments on waiting issues and on open pull requests of CADE and applies each as a command, an answer,
+`/retry`, `/fix`, `/approve` or `/reject`, see [Owner commands](#owner-commands). An approved split of an epic becomes
+issues that CADE opens with the label `agent`, see [Issues CADE creates](#issues-cade-creates). A change that stays too
+large becomes a [proposed epic](#the-proposed-epic), which the pipeline writes. `IssuePollerService` in
 `src/Cade.Worker/Hosting/` calls the poller once a minute. The service exists only when a repository is configured, so a
 worker without intake sends GitHub no intake request. Every write to GitHub is an outbox action, see [Outbox](outbox.md).
 The calls the poller makes to the task queue and the issue ledger are in [Task queue](task-queue.md), and the task rules are in
@@ -50,7 +50,7 @@ sequenceDiagram
                     J->>O: post_comment and add_labels, keyed by the problems
                 else ready
                     J->>Q: EnqueueAsync
-                    J->>O: remove_labels when the issue carries agent:needs-spec
+                    J->>O: remove_labels when the issue carries agent:needs-spec or agent:proposed
                 end
             end
         end
@@ -187,8 +187,9 @@ depends on no spec task throw `InvalidInputException`. The poller turns that mes
 for example `Task sample-issue-5 depends on unknown task sample-issue-9.`
 
 A ready issue becomes a task with the source `GitHubIssue`, the base branch of its `IntakeRepository`, priority 0, the
-issue number and the labels the issue carries. When the issue carries `agent:needs-spec`, the poller writes
-`remove_labels` for it under the purpose `ready`. The label is removed once, because the key of the action is fixed.
+issue number and the labels the issue carries. When the issue carries `agent:needs-spec` or `agent:proposed`, the poller
+writes one `remove_labels` action under the purpose `ready` with those of the two that it carries. They are removed once,
+because the key of the action is fixed.
 
 An issue with problems gets two actions of its `issues` row in one transaction, `post_comment` and `add_labels` with
 `agent:needs-spec`. `ReadinessComment.For` writes the comment. It says that CADE did not start the issue because its task
@@ -312,14 +313,15 @@ its labels itself.
 | `needs_human` without its failure report | any | none, because the report adds the label | |
 | `queued` or `delivered` | carries `agent:awaiting-owner` | `remove_labels` | `clear-<epoch>` |
 | any settled state | carries `agent:needs-spec` | `remove_labels` | `clear-needs-spec` |
+| any settled state | carries `agent:proposed` | `remove_labels` | `clear-proposed` |
 
 `<epoch>` is the `state_since` of the task in Unix seconds, from `LabelRepair.Purpose`. A task gets at most one action from
-the first four rows and a second one from the last row, and both go in one call of `IOutboxStore.EnqueueForTaskAsync` with
+the first four rows and one from each of the last two rows, and all go in one call of `IOutboxStore.EnqueueForTaskAsync` with
 the state and the attempt that the pass read, so the call writes nothing for a task that has moved on. The key holds the epoch, so a repair runs at most once for each waiting period. When the owner removes the
 label again in the same period, the poller does not restore it again. An add or a remove that repeats a pending one
 changes nothing on GitHub. The `delivered` row removes the label from the issue only. The pull request of a delivered task
-carries it, see below. `agent:needs-spec` has no epoch, because no state brings it back, so the key holds the attempt and
-the purpose only.
+carries it, see below. `agent:needs-spec` and `agent:proposed` have no epoch, because no state brings them back, so the key
+holds the attempt and the purpose only. Each has its own purpose, so a removal of one never hides a removal of the other.
 
 The labels `agent:routine` and `agent:needs-decision` are not repaired, because only the gate result of an attempt knows
 which one applies.
@@ -550,7 +552,8 @@ The quoting is `SpecAppendix.Quoted`, so no heading of the task opens a section 
 its marker, and `CreateIssueHandler` refuses a body that holds one.
 
 The label `agent:proposed` starts nothing, because the poller lists only issues with the label `agent`. The owner adds
-`agent` to run the planner on the issue, or closes it. The task that stopped stays in `needs_human` until he closes its
+`agent` to run the planner on the issue, or closes it. Once the epic has its task, intake removes `agent:proposed`, see
+[Label repair](#label-repair) for a removal that failed. The task that stopped stays in `needs_human` until he closes its
 issue or replies `/retry`. The key of the action holds the attempt, so a retried task that ends over the limit again gets
 a second proposed epic, and `ProposedSplit` names the newest one.
 
@@ -671,9 +674,10 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | A harness file of the repository is missing or breaks a rule, or `projects.json` is missing or invalid | The poller logs `Intake of <repository> skipped, harness file problem: <message>` once per pass and takes no new issue of the repository, and the issue gets no comment. Closures, failure reports, label repairs and commands still run. The next pass after the fix takes the issue |
 | The issue has problems | The issue gets one comment and the label for each distinct list of problems, and no task |
 | The issue is edited into a ready task | The next pass queues it and writes the removal of `agent:needs-spec` |
+| The owner adds `agent` to a proposed epic | The next pass queues the epic and writes the removal of `agent:proposed` |
 | The issue is closed while its task runs | The task keeps its state, and a later pass closes it |
 | The worker stops during a pass | The pass ends at once. Each queue call and each outbox write is one transaction and a repeated outbox key is ignored, so a later pass repeats the work of an issue that has no task and nothing twice |
-| The worker stops after a task was queued and before `agent:needs-spec` was removed | The label stays on an issue that has a task, because a later pass skips an issue that has a task. The repair of the next pass removes it, see [Label repair](#label-repair) |
+| The worker stops after a task was queued and before `agent:needs-spec` or `agent:proposed` was removed | The label stays on an issue that has a task, because a later pass skips an issue that has a task. The repair of the next pass removes it, see [Label repair](#label-repair) |
 | A task goes to `needs_human` | The next pass writes the failure report and the label once for that waiting period |
 | The stored evidence of the attempt cannot be read, for example a verdict that requests changes without a reason | The poller logs the `StoredDataException`, which names the `runs` row, as a failure of the issue and writes the report from the state reason alone, without the evidence. The label is set as for any report. Another failure, such as a lost connection, fails the step for that task and the next pass tries again |
 | The owner removes `agent:awaiting-owner` from an issue that waits | The next pass restores it once for that waiting period |

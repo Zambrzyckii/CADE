@@ -134,7 +134,7 @@ public sealed class IssueIngest(
             if (result.Created)
             {
                 Log.IssueTaskCreated(logger, id.Value, issue.Number, repository);
-                await ClearNeedsSpecAsync(issueKey, repository, issue, ct);
+                await ClearNeedsSpecAndProposedAsync(issueKey, repository, issue, ct);
             }
 
             return [];
@@ -145,18 +145,26 @@ public sealed class IssueIngest(
         }
     }
 
-    private Task ClearNeedsSpecAsync(IssueKey issueKey, RepositoryId repository, IssueSnapshot issue, CancellationToken ct) =>
-        issue.Labels.Contains(AgentLabels.NeedsSpec)
+    // Both labels go in one action, because the purpose ready gives the issue one key for the removal.
+    private Task ClearNeedsSpecAndProposedAsync(
+        IssueKey issueKey, RepositoryId repository, IssueSnapshot issue, CancellationToken ct)
+    {
+        IReadOnlyList<WritableLabel> carried =
+        [
+            .. new[] { WritableLabel.NeedsSpec, WritableLabel.Proposed }.Where(label => issue.Labels.Contains(label.Value)),
+        ];
+        return carried.Count > 0
             ? outbox.EnqueueForIssueAsync(
                 issueKey,
                 [
                     new PurposedOutboxAction(
                         OutboxActionType.RemoveLabels,
-                        new RemoveLabelsPayload(repository, IssueTarget.Issue(issue.Number), [WritableLabel.NeedsSpec]),
+                        new RemoveLabelsPayload(repository, IssueTarget.Issue(issue.Number), carried),
                         ReadyPurpose),
                 ],
                 ct)
             : Task.CompletedTask;
+    }
 
     private static IReadOnlyList<PurposedOutboxAction> ReadinessActionsFor(
         RepositoryId repository, int number, IReadOnlyList<string> problems)

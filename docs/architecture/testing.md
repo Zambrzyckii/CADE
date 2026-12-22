@@ -478,7 +478,7 @@ It shows that a change over the size limit after a fix round comes back as a pro
    `change is over the size limit after a fix round, split the task`.
 3. CADE opens an issue with the label `agent:proposed`, a title that starts with `Split of` and the quoted text of the
    first issue. The failure report on the first issue names it.
-4. Add the label `agent` to the proposed epic. The planner runs and posts a proposal.
+4. Add the label `agent` to the proposed epic. CADE removes `agent:proposed`, and the planner runs and posts a proposal.
 5. Close both issues, and merge a pull request that removes `.cade-fake-script`.
 
 #### Scenario D, the external review round
