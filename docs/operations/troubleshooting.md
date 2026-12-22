@@ -392,8 +392,9 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Cause: the issue poller writes one report for each waiting period of a task in `needs_human`, see
   [Intake](../architecture/intake.md#failure-reports). The comment holds, in this order, the state reason of the task in a
   fenced block, for each failed check the name of the rung and a fenced block with its summary and details, the reasons of the
-  reviewer when the last verdict requested changes, the ids of the runs of the attempt in inline code, the proposed epic
-  when CADE filed one for the task, and the line that names the reply. A task that was parked because a task it depends on was closed has no run, so its report holds the
+  reviewer when the last verdict requested changes, every problem of the split when the planner returned an invalid one, the
+  ids of the runs of the attempt in inline code, the proposed epic when CADE filed one for the task, and the line that names
+  the reply. A task that was parked because a task it depends on was closed has no run, so its report holds the
   reason and the closing line only. Every fenced part is cut to 8 KiB, and the whole comment stays under 60 000 bytes. When the evidence is too large for that, it is left out and the reason is cut instead, and the closing line stays.
 - Where the full output lives: the details of a failed check are the tail of the output that the verification report
   stored, so the rest is on disk. `select id, result->'verification'->>'verifierRun' from runs where task_id = <id> order by

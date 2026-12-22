@@ -245,9 +245,9 @@ one. For each task to report the poller does these steps.
 
 1. It reads the evidence of the attempt with `IRunEvidenceStore.ReadAttemptAsync(task, attempt)`, given the `TaskKey`. The result is an
    `AttemptEvidence` with the ids of the runs of that attempt by start time, and the latest verification report, the latest
-   review verdict and the latest question that any of those runs stored in `runs.result`. A task that never ran, for
-   example one that went to `needs_human` because a task it depends on was closed, has attempt 0 and no runs, and its
-   evidence is empty.
+   review verdict, the latest question, the latest accepted split and the problems of the latest refused split that any of
+   those runs stored in `runs.result`. A task that never ran, for example one that went to `needs_human` because a task it
+   depends on was closed, has attempt 0 and no runs, and its evidence is empty.
 2. It builds the comment with `FailureComment.For(statusReason, evidence, proposedSplit)`, given
    `IssueTask.ProposedSplit`, the newest issue that CADE filed to replace the task, or null.
 3. It writes two actions of the task with `IOutboxStore.EnqueueForTaskAsync`, `post_comment` with the report on the issue
@@ -270,12 +270,13 @@ The comment has these parts in this order. A part that has nothing to show is le
 | Reason | the state reason of the task inside a fenced block, or `no reason was recorded` |
 | `### Checks that failed` | for each failed rung of the latest report the name of the rung, then its summary and its details together inside one fenced block |
 | `### Reviewer` | when the latest verdict requests changes, its reasons as `- <reason>` lines inside a fenced block |
+| `### Split problems` | when a plan run of the attempt returned a refused split, every problem of the latest one as `- <problem>` lines inside a fenced block. The state reason names only the first |
 | `Runs of this attempt` | the run ids, each in inline code. A run id is lowercase words joined by `-`, so it needs no fence |
 | Proposed epic | when `ProposedSplit` is set, `CADE filed #<n> as a proposed epic. Add the label agent to it to run the planner, or close it. Close this issue once the split is on its way.` |
 | Closing | `Reply /retry and a hint to start a new attempt with the hint added to the task, or close the issue to stop.` |
 
-The text of the reason, the summaries, the details and the reasons of the reviewer comes from the task, the checks, the
-agent and a model, so it is untrusted. A summary can hold paths and scenario lines that the agent chose, and
+The text of the reason, the summaries, the details, the reasons of the reviewer and the split problems comes from the task,
+the checks, the agent and a model, so it is untrusted. A summary can hold paths and scenario lines that the agent chose, and
 `ItemList.OneLine` strips only `|` and line breaks, so it could hold `@user` or an image link. Only the name of the rung,
 which CADE owns, stands outside a fence. Each of them goes inside a block that `CommentText.Fenced` makes, whose fence is longer than any run of
 backticks in the text, so the text cannot close the block or start a mention outside it. Each of them is also cut to

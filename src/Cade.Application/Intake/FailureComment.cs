@@ -70,6 +70,12 @@ public static class FailureComment
             parts.Add("### Reviewer\n" + CommentText.Fenced(CommentText.Cut(reasons, limit)));
         }
 
+        if (evidence.SplitProblems is { Count: > 0 } problems)
+        {
+            var lines = string.Join('\n', problems.Select(problem => $"- {problem}"));
+            parts.Add("### Split problems\n" + CommentText.Fenced(CommentText.Cut(lines, limit)));
+        }
+
         if (evidence.RunIds.Count > 0)
         {
             parts.Add("Runs of this attempt\n" + string.Join('\n', evidence.RunIds.Select(run => $"- `{run.Value}`")));
