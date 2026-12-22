@@ -326,7 +326,7 @@ repository before the database is migrated. The issue poller runs the same prefl
 repository, so
 `Zambrzyckii/Claushh` is `claushh`. The project instructions come from `harness/projects/claushh/CLAUDE.md`. The checks
 come from `harness/projects/claushh/verifiers.json` and the optional services from
-`harness/projects/claushh/sidecars.json` in the same folder, and the policy from `harness/projects/claushh/policy.json`. The prompt templates are `harness/prompts/task.md`, `fix.md`, `continue.md` and `review.md`, and the review rules are in `review-skill.md` of the project folder. A task
+`harness/projects/claushh/sidecars.json` in the same folder, and the policy from `harness/projects/claushh/policy.json`. The prompt templates are `harness/prompts/task.md`, `fix.md`, `continue.md`, `review.md` and `plan.md`. The review rules are in `review-skill.md` of the project folder and the rules for splitting an epic in `plan-skill.md`. A task
 that fails one of these checks is never inserted. The
 command then inserts the task with the source `file` and the task id as its external id, and prints one line on stdout.
 
@@ -341,7 +341,7 @@ refuses a task that depends on an unknown task and a `feature` task that depends
 exits with 3 and inserts nothing.
 
 A new target project needs a line in `harness/projects.json` that maps its repository to a project name, and a folder
-`harness/projects/<project>/` with `CLAUDE.md`, `verifiers.json`, `review-skill.md` and `policy.json`. A repository that
+`harness/projects/<project>/` with `CLAUDE.md`, `verifiers.json`, `review-skill.md`, `plan-skill.md` and `policy.json`. A repository that
 has no line fails the command with `Repository '<owner/name>' has no project in harness/projects.json.` and exit code 3.
 The formats are in [Harness](../architecture/harness.md#router).
 

@@ -1,0 +1,2 @@
+- A child changes one file.
+- A child that depends on another child names it in depends_on.

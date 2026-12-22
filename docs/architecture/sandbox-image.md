@@ -6,7 +6,7 @@ The sandbox image `cade/sandbox:2.1.340` is the container image that Claude Code
 SDK, Node, git 2.45 or later, tmux 3.8a, the pager `less`, the pinned Claude Code CLI and the managed settings, and it runs as the non-root
 user `agent`.
 
-The image carries tmux and a newer git because the project's own tests run in it. The backend tests of the target project
+The image carries tmux and a newer git because the tests of a target project run in it. The backend tests of Claushh
 create repositories with `--ref-format=reftable`, which needs git 2.45 or later, and start tmux servers, which need
 tmux 3.7 or later. Ubuntu 26.04 ships git 2.53 and tmux 3.6a, so git comes from the archive and tmux is built from source.
 

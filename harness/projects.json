@@ -1,5 +1,6 @@
 {
   "projects": [
-    { "repository": "Zambrzyckii/Claushh", "project": "claushh" }
+    { "repository": "Zambrzyckii/Claushh", "project": "claushh" },
+    { "repository": "Zambrzyckii/cade-playground", "project": "playground" }
   ]
 }

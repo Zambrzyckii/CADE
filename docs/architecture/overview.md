@@ -122,7 +122,7 @@ of the code.
    and parsed the repository and the base branch when the task was queued, so a run reads no task file.
 2. `RunPreparation.PrepareAsync` loads the secrets file, loads `harness/projects/<project>/CLAUDE.md`,
    `verifiers.json` and `sidecars.json` of the same folder, resolves the `RunKindDefinition` that serves the request, loads
-   the prompt template of its `PromptKind` and, for a review, `review-skill.md`, renders the prompt, reads the harness
+   the prompt template of its `PromptKind` and, for a review, `review-skill.md` or, for a plan, `plan-skill.md`, renders the prompt, reads the harness
    version, reads the commit author through `ICommitAuthorSource` and
    asks the sandbox runtime for the image id. A failure here throws and leaves no run id, no run directory and no
    record, so a missing git identity fails before a container starts. A prompt over the byte limit stops right after the

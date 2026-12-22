@@ -15,10 +15,10 @@ the CADE repository.
 | `harness/managed/hooks/read-command.js` | The Node program that reads the command out of the hook input as shell words and decides for `block-push.sh` whether it runs `git push`. |
 | `harness/bin/cade-check` | The script that runs the checks of a project, see [cade-check](#cade-check). |
 | `harness/projects.json` | The router from a repository to its project folder. See [Router](#router). |
-| `harness/projects/<project>/CLAUDE.md` | The rules for one target project. At this commit there is `claushh`. |
+| `harness/projects/<project>/CLAUDE.md` | The rules for one target project. At this commit there are `claushh` and `playground`. |
 | `harness/projects/<project>/verifiers.json` | The checks, the test file patterns, the size limit, the integrity markers, the optional specification rules and the optional `review` object of the project. The `review` object holds the lists `shownInFull`, `notShown` and `packageLocks`, which decide what the reviewer sees of the files that the size limit ignores. See [Verification ladder](verification-ladder.md#project-files) and [The diff the reviewer gets](verification-ladder.md#the-diff-the-reviewer-gets). |
 | `harness/projects/<project>/sidecars.json` | The services that the checks of the project need, optional. See [Verification ladder](verification-ladder.md#project-files). |
-| `harness/projects/<project>/review-skill.md` | The review rules of one target project. At this commit there is `claushh`. |
+| `harness/projects/<project>/review-skill.md` | The review rules of one target project, see [The review skill](#the-review-skill-and-the-reviewers-view). |
 | `harness/projects/<project>/plan-skill.md` | The rules for splitting an epic of one target project. See [The plan skill](#the-plan-skill). |
 | `harness/projects/<project>/policy.json` | The never-alone paths, the routine categories and the default category of the project. See [Project policy](#project-policy). |
 | `harness/prompts/task.md` | The prompt template of an implement run, shared by all projects. |
@@ -42,6 +42,23 @@ The file used to forbid `dotnet test`, because the API tests start PostgreSQL th
 no Docker. A run now gets the `postgres` sidecar of `harness/projects/claushh/sidecars.json` on its own network, and the
 connection string is in `CLAUSHH_TEST_DATABASE`. See [Verification ladder](verification-ladder.md#project-files).
 
+### The playground project
+
+`harness/projects/playground/` belongs to `Zambrzyckii/cade-playground`, the test range of CADE. It is a small console
+project that a trial may fill with issues, pull requests and merges, so the whole path from an issue to a merge can be
+tried without touching a real project. The trial runs with the fake agent and spends no Claude tokens, see
+[Trial of a day](testing.md#trial-of-a-day). The project has the same files as Claushh, and each one is as small as its
+rules allow.
+
+| File | Content |
+|---|---|
+| `CLAUDE.md` | The repository is a test range, `dotnet build playground.slnx` must stay green and the text files in the repository root are fixtures |
+| `verifiers.json` | One check, `build`, and a size limit of 5 production files and 200 lines and of 5 test files and 200 lines. Seven changed files in the root are over it, which the trial uses |
+| `sidecars.json` | An empty list, because the build needs no service |
+| `policy.json` | `.github/**` is never alone, a change of only `docs/**` and `*.md` is routine, the default category is `code` and no external reviewer is listed |
+| `review-skill.md` | Every acceptance criterion against the diff, nothing outside the task's area, English only |
+| `plan-skill.md` | One file for each child, and a child names the children it depends on in `depends_on` |
+
 ### Router
 
 `harness/projects.json` says which project folder serves which repository. Every file of a project is found through it,
@@ -50,13 +67,14 @@ so the folder name no longer has to equal the repository name.
 ```json
 {
   "projects": [
-    { "repository": "Zambrzyckii/Claushh", "project": "claushh" }
+    { "repository": "Zambrzyckii/Claushh", "project": "claushh" },
+    { "repository": "Zambrzyckii/cade-playground", "project": "playground" }
   ]
 }
 ```
 
 `ProjectRouter` in `src/Cade.Adapters.Local/Harness/` reads the file on every call. The file is small, and a change to
-the harness between two runs must count. The lookup ignores letter case, so `zambrzyckii/claushh` finds the entry above.
+the harness between two runs must count. The lookup ignores letter case, so `zambrzyckii/claushh` finds the first entry above.
 `IHarness.ProjectOf` returns the project of a listed repository as a `ProjectName`, the value record in
 `src/Cade.Domain/Harness/ProjectName.cs` that parses through the rule of `Slug`.
 A repository that is not listed has no project, and `IHarness.ProjectOf` returns `null` for it. Every other member that
