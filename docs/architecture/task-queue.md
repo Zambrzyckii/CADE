@@ -39,7 +39,7 @@ A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval
 | `ITaskQueue` | `RetryAsync` | moves a `needs_human` task back to `queued` |
 | `IDeliveryLedger` | `OpenDeliveriesAsync` | lists the tasks whose pull request is open |
 | `IDeliveryLedger` | `RecordPullRequestStateAsync` | records that a pull request was merged or closed and writes the actions that go with it |
-| `IDeliveryLedger` | `EpicsAsync` | lists the closed epics with an approved split and no `close_issue` action, with their children that are not epics and the titles of the children that were not opened |
+| `IDeliveryLedger` | `EpicsAsync` | lists the closed epics with an approved split and no `close_issue` action, with their children that are not epics and the titles of the children that are not confirmed as opened |
 | `IDeliveryLedger` | `ParkBlockedTasksAsync` | moves every queued task with a dependency closed without a merge to `needs_human` |
 | `IDeliveryLedger` | `MergeStateOfAsync` | reads `merge_state` of a task |
 | `IIssueLedger` | `IssueTasksAsync` | lists the issue tasks of a repository, closed ones included |

@@ -162,8 +162,8 @@ the task row and not the slug.
 | `CreateIssue` of the second child of a split | `task/42/attempt/1/create_issue/child-2` |
 | `CreateIssue` of the proposed epic of an oversized task | `task/42/attempt/1/create_issue/proposal` |
 | `CloseIssue` of an epic | `task/42/attempt/1/close_issue/children-merged` |
-| `PostComment` on an epic for the children that were not opened | `task/42/attempt/1/post_comment/children-unopened` |
 | `PostComment` on an epic for a child closed without a merge | `task/42/attempt/1/post_comment/child-closed-claushh-issue-12` |
+| `PostComment` on an epic for the children that are not confirmed as opened | `task/42/attempt/1/post_comment/children-unopened` |
 
 The attempt is part of the key, so a retried task writes new actions and never collides with those of the earlier
 attempt. A purpose tells apart two actions of one type in one attempt, such as two comments. The children of a split
@@ -173,8 +173,8 @@ proposed epic is fixed, see [Intake](intake.md#the-proposed-epic).
 
 The three actions of `EpicLifecycle` belong to the epic task. The purposes `children-merged` and `children-unopened` are
 fixed, and `child-closed-<id>` holds the task id of the child. None holds a time, so an epic gets at most one close, at
-most one comment for the children that were not opened and at most one comment per closed child, however many passes of the
-merge observer compute them again.
+most one comment for the children that are not confirmed as opened and at most one comment per closed child, however many
+passes of the merge observer compute them again.
 
 `OutboxMarker.ForKey(key)` returns `<!-- cade key=<key> -->`, and `OutboxMarker.Prefix` is the start of every CADE
 marker. A comment carries it, so a handler can look the comment up by its key before it posts, because the GitHub REST
@@ -385,8 +385,8 @@ with the reason `outbox action <key name> failed: <error>` and a new `state_sinc
 changed. A `failed` action of an issue ends nothing else.
 
 The epic of an approved split is such a task in another state, because `/approve` closes it before its `create_issue`
-actions run. The children of the failed and the skipped actions are not opened, and `EpicLifecycle` names them in one
-comment on the epic, see [Task pipeline](task-pipeline.md#the-end-of-an-epic).
+actions run. `EpicLifecycle` names the children of the failed and the skipped actions in one comment on the epic, see
+[Task pipeline](task-pipeline.md#the-end-of-an-epic).
 
 | Situation | Result |
 |---|---|

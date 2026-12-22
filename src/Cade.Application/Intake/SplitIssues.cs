@@ -32,7 +32,7 @@ public static class SplitIssues
         }),
     ];
 
-    // The delivery ledger finds the children that were not opened by these keys, so both agree on one key.
+    // The delivery ledger finds the children whose create_issue action did not succeed by it, so both agree on one key.
     public static string KeyOf(TaskKey epic, int attempt, int position) =>
         OutboxKeys.For(epic, attempt, OutboxActionType.CreateIssue, PurposeOf(position));
 

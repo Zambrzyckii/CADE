@@ -24,7 +24,8 @@ internal static partial class Log
     public static partial void EpicChildClosed(ILogger logger, string task, RepositoryId repository, int issue);
 
     [LoggerMessage(
-        Level = LogLevel.Information, Message = "{Count} issues of the split of epic {Repository}#{Issue} were not opened")]
+        Level = LogLevel.Information,
+        Message = "{Count} issues of the split of epic {Repository}#{Issue} are not confirmed as opened")]
     public static partial void EpicChildrenUnopened(ILogger logger, int count, RepositoryId repository, int issue);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not observe the epics: {Error}")]

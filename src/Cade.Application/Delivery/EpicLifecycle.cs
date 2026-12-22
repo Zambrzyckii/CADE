@@ -29,17 +29,18 @@ public sealed class EpicLifecycle(IDeliveryLedger ledger, IOutboxStore outbox, I
                 continue;
             }
 
-            if (epic.UnopenedChildren.Count > 0 && await EnqueueAsync(epic, UnopenedActionFor(epic), ct))
-            {
-                Log.EpicChildrenUnopened(logger, epic.UnopenedChildren.Count, epic.Repository, epic.Issue.Value);
-            }
-
             foreach (var child in epic.Children.Where(ClosedWithoutMerge))
             {
                 if (await EnqueueAsync(epic, ChildClosedActionFor(epic, child), ct))
                 {
                     Log.EpicChildClosed(logger, child.Id.Value, epic.Repository, epic.Issue.Value);
                 }
+            }
+
+            // Last, because an action that fails for good skips the pending ones after it and a used key is not written again.
+            if (epic.UnopenedChildren.Count > 0 && await EnqueueAsync(epic, UnopenedActionFor(epic), ct))
+            {
+                Log.EpicChildrenUnopened(logger, epic.UnopenedChildren.Count, epic.Repository, epic.Issue.Value);
             }
         }
     }
@@ -64,14 +65,16 @@ public sealed class EpicLifecycle(IDeliveryLedger ledger, IOutboxStore outbox, I
         new PostCommentPayload(epic.Repository, IssueTarget.Issue(epic.Issue.Value), UnopenedComment(epic)),
         ChildrenUnopenedPurpose);
 
+    // A try can open the issue and lose the answer, so a failed action does not prove that the issue is missing.
     // A title is planner text with a limit on its words and none on its length, so the list is cut to the room it has.
     private static string UnopenedComment(EpicStatus epic)
     {
         var titles = string.Join('\n', epic.UnopenedChildren.Select(title => $"- {CommentText.InlineCode(title.Value)}"));
         return CommentBudget.Fit(room =>
-            "CADE could not open every issue of this split. These are missing.\n\n"
+            "CADE could not confirm that every issue of this split was opened. These are not confirmed.\n\n"
             + CommentText.Cut(titles, room)
-            + $"\n\nOpen each missing issue yourself, with the label agent and #{epic.Issue} under Parent. "
+            + "\n\nFirst look whether an issue with that title is already open. Open only the ones that do not exist, "
+            + $"with the label agent and #{epic.Issue} under Parent. "
             + $"CADE closes this epic once it has exactly {epic.ExpectedChildren} issues and all of them are merged. "
             + "Otherwise close it yourself.");
     }

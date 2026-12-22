@@ -132,8 +132,8 @@ blocked tasks (step 6).
    `Open` does not change the merge state, and the next pass asks
    again. It repairs the label `agent:awaiting-owner` of the open pull request, see below.
 4. It calls `EpicLifecycle.ObserveAsync` once, also when no delivery is open. That writes the action that closes the issue
-   of an epic whose children are all merged, or else one comment on the epic for the children that were not opened and one
-   for each child closed without a merge, and logs a line for each action it wrote, see
+   of an epic whose children are all merged, or else one comment on the epic for each child closed without a merge and one
+   for the children that are not confirmed as opened, and logs a line for each action it wrote, see
    [Task pipeline](task-pipeline.md#the-end-of-an-epic). It runs after step 3, so a merge recorded in this pass counts.
    A failure of this step is logged as the warning `Could not observe the epics: <message>` and the pass goes on with
    step 5. The step is one unit, so one epic whose stored split cannot be read stops the work on every epic in each pass

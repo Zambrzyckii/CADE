@@ -424,10 +424,12 @@ recorded the finished pull requests, see [Worker](worker.md#merge-observer). It 
 | Children | Action on the issue of the epic | Purpose |
 |---|---|---|
 | as many as the approved split has, and all merged | `close_issue` with the comment `Every issue of this epic is merged, #<a>, #<b> and #<c>.` | `children-merged` |
-| otherwise, when `UnopenedChildren` of the epic is not empty | one `post_comment` that lists the titles of the children that were not opened, see below | `children-unopened` |
 | otherwise, for each child in `closed` whose `merge_state` is `closed` or null | `post_comment` with `Issue #<n> of this epic was closed without a merge. The epic stays open for you to decide.` | `child-closed-<id>` |
+| otherwise, when `UnopenedChildren` of the epic is not empty | one `post_comment` that lists the titles of the children that are not confirmed as opened, see below | `children-unopened` |
 
-The last two rows do not exclude each other, so one pass can write both kinds of comment.
+The last two rows do not exclude each other, so one pass can write both kinds of comment. It writes them in the order of
+the table. An action that fails for good skips the pending ones after it, so the last comment cannot take a comment of the
+same pass with it.
 
 - The number of children comes from the approved split, so an epic whose issues are not all ingested yet stays open.
 - An issue that the owner adds with a `Parent` line to the epic counts as a child too. When it stands in for a child that
@@ -444,22 +446,26 @@ The last two rows do not exclude each other, so one pass can write both kinds of
 
 A split can be opened only in part. When an outbox action of the epic fails for good, the pending actions after it are
 skipped, see [Outbox](outbox.md#retries-and-failure), and the epic task stays `closed`. `UnopenedChildren` holds the titles
-of the children whose `create_issue` action is `failed` or `skipped`. The comment names them so.
+of the children whose `create_issue` action is `failed` or `skipped`. A `failed` action does not prove that the issue is
+missing, because a try can open the issue and lose the answer. Such an issue has the label `agent` and the `Parent` line,
+so the intake takes it like any other and it counts as a child. The comment therefore asks the owner to look first.
 
 ```text
-CADE could not open every issue of this split. These are missing.
+CADE could not confirm that every issue of this split was opened. These are not confirmed.
 
 - `<title>`
 - `<title>`
 
-Open each missing issue yourself, with the label agent and #<epic> under Parent. CADE closes this epic once it has exactly <n> issues and all of them are merged. Otherwise close it yourself.
+First look whether an issue with that title is already open. Open only the ones that do not exist, with the label agent and #<epic> under Parent. CADE closes this epic once it has exactly <n> issues and all of them are merged. Otherwise close it yourself.
 ```
 
 `<n>` is the number of children in the approved split. CADE does not run a failed or skipped action again, and an
 `/approve` on the closed epic does nothing. A title is planner text, so it stands in a code span through
 `CommentText.InlineCode`, as in the proposal, and the list is cut to fit the comment, see
 [Intake](intake.md#comment-budget). `PostCommentHandler` checks this comment like any other, so a title that holds a
-secret or a CADE marker makes it refuse the comment. Then only the log names the failed actions.
+secret or a CADE marker makes it refuse the comment. The comment has one key per epic and attempt, so when it fails for
+good, for example because GitHub refuses the token or an outage outlasts the tries, or is skipped after a failed
+`child-closed` comment, no later pass posts it and only the log and the `outbox_actions` rows show the problem.
 
 The keys depend only on the epic and the child, so a pass that computes an action again writes nothing. Once the
 `close_issue` action exists, `EpicsAsync` no longer returns the epic. The handler is in [Outbox](outbox.md#handlers).

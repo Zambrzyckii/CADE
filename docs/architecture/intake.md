@@ -616,7 +616,7 @@ still make the comment too long. Then the room is halved and the comment is buil
 | `WorkflowHoldComment.For` | the patch of the held changes, see [A held workflow change](#a-held-workflow-change) |
 | `QuestionComment.For` | the question of the agent, see [The agent's question](#the-agents-question) |
 | `ReadinessComment.For` | the list of problems. `ReadinessComment.PurposeFor` hashes the problems as they are, so a cut keeps the purpose and the keys of both actions |
-| `EpicLifecycle` | the titles of the children that were not opened, each in a code span and not in a fence, see [Task pipeline](task-pipeline.md#the-end-of-an-epic) |
+| `EpicLifecycle` | the titles of the children that are not confirmed as opened, each in a code span and not in a fence, see [Task pipeline](task-pipeline.md#the-end-of-an-epic) |
 
 `FailureComment.For` has several parts with one limit for each of them, so it keeps a halving of its own, see
 [Failure reports](#failure-reports).
@@ -687,7 +687,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | The owner's answer is dated before the state change because the clocks differ | The comment is ignored and gets no reply. The owner writes it again |
 | The worker stops after a command was applied and before its reply was delivered | The reply is an outbox action written in the transaction of the command, so the dispatcher sends it when the worker starts again |
 | The worker stops after GitHub created a child issue and before the outbox recorded it | The retry finds the marker of the action in the open issues with the label `agent` by the token's user and records that issue, so no second issue is opened |
-| A `create_issue` action fails for good, for example the body holds a secret | The action fails and the later pending actions of the epic's attempt are skipped, so the children after it are not opened. The epic stays `closed`, so no failure report is written. The next pass of the merge observer posts one comment on the epic that names the children that were not opened, see [Task pipeline](task-pipeline.md#the-end-of-an-epic) |
+| A `create_issue` action fails for good, for example the body holds a secret | The action fails and the later pending actions of the epic's attempt are skipped, so the children after it are not opened. The epic stays `closed`, so no failure report is written. The next pass of the merge observer writes one comment on the epic that names the children that are not confirmed as opened, see [Task pipeline](task-pipeline.md#the-end-of-an-epic). When that comment fails for good or is skipped too, no later pass posts it and only the log and the `outbox_actions` rows show the problem |
 | The `create_issue` action of a proposed epic fails for good, for example the quoted text is over `CommentText.MaxBytes` | No issue is opened. The task stays in `needs_human`, and the next pass writes its failure report without a line for it |
 
 ## Tests
