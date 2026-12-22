@@ -133,8 +133,8 @@ public sealed class NightLoop(
         return result.IsOpen ? null : new JobEnd(JobOutcome.GateClosed, result.Rule);
     }
 
-    // The limits are checked right before each run. The input of the triage is read before its check, because the list of the
-    // open issues can take a while.
+    // The limits are checked before each run, and the triage reads its input only after that. The input lists the open issues
+    // on GitHub, and a failure of that list would hide that a limit ended the night.
     private async Task<JobEnd> RunAsync(NightJob job, NightWindow window, List<string> failures, CancellationToken ct)
     {
         if (await FindLimitAsync(RunKind.Sweep, window, ct) is { } beforeSweep)
@@ -144,7 +144,7 @@ public sealed class NightLoop(
 
         var swept = await sweeps.RunAsync(job, ct);
         await RecordAsync(job, swept, failures, ct);
-        if (swept is NightRunResult.Unrecorded || await triages.FindInputAsync(job.Repository, ct) is not { } input)
+        if (swept is NightRunResult.Unrecorded || !await triages.HasWaitingAsync(job.Repository, ct))
         {
             return Done;
         }
@@ -154,7 +154,7 @@ public sealed class NightLoop(
             return beforeTriage;
         }
 
-        await RecordAsync(job, await triages.RunAsync(job, input, ct), failures, ct);
+        await RecordAsync(job, await triages.RunAsync(job, ct), failures, ct);
         return Done;
     }
 

@@ -13,25 +13,14 @@ public sealed class TriageRuns(
     NightRuns runs, IFindingStore findings, IRepositoryHost host, IRunEvidenceStore evidence, FindingFiling filing,
     ISecretStore secrets, TimeProvider clock, ILogger<TriageRuns> logger)
 {
-    // What a triage of the repository would judge, or null when no finding waits, whatever run and night reported it.
-    public async Task<TriageInput?> FindInputAsync(RepositoryId repository, CancellationToken ct)
-    {
-        var waiting = await findings.UntriagedCountAsync(repository, ct);
-        if (waiting == 0)
-        {
-            return null;
-        }
+    // Whether a finding of the repository waits for a verdict, whatever run and night reported it.
+    public async Task<bool> HasWaitingAsync(RepositoryId repository, CancellationToken ct) =>
+        await findings.UntriagedCountAsync(repository, ct) > 0;
 
-        var since = clock.GetUtcNow().AddDays(-TriageInput.ContextDays);
-        return TriageInput.For(
-            untriaged: await findings.UntriagedAsync(repository, TriageInput.MaxToJudge, ct),
-            untriagedCount: waiting,
-            judged: await findings.TriagedSinceAsync(repository, since, TriageInput.MaxContext, ct),
-            openIssues: await host.ListOpenIssuesAsync(repository, secrets.Read(), ct));
-    }
-
-    public async Task<NightRunResult> RunAsync(NightJob job, TriageInput input, CancellationToken ct)
+    // At least one finding of the repository must wait.
+    public async Task<NightRunResult> RunAsync(NightJob job, CancellationToken ct)
     {
+        var input = await InputOfAsync(job.Repository, ct);
         var request = new TriageRequest(
             Spec: JobSpecs.For(job.Project, RunKind.Triage, job.Night),
             Repository: job.Repository,
@@ -54,6 +43,16 @@ public sealed class TriageRuns(
         var returned = report.Record.Telemetry?.Answer as UncheckedTriage
             ?? throw new InvalidOperationException($"The triage run {run} finished without an answer.");
         return await SettleAsync(job, input, run, TriageAnswers.For(returned, input, secrets.Read().Redact));
+    }
+
+    private async Task<TriageInput> InputOfAsync(RepositoryId repository, CancellationToken ct)
+    {
+        var since = clock.GetUtcNow().AddDays(-TriageInput.ContextDays);
+        return TriageInput.For(
+            untriaged: await findings.UntriagedAsync(repository, TriageInput.MaxToJudge, ct),
+            untriagedCount: await findings.UntriagedCountAsync(repository, ct),
+            judged: await findings.TriagedSinceAsync(repository, since, TriageInput.MaxContext, ct),
+            openIssues: await host.ListOpenIssuesAsync(repository, secrets.Read(), ct));
     }
 
     // The answer is paid for, so every write uses CancellationToken.None and a stop does not lose it. The store refuses the

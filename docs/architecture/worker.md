@@ -243,7 +243,9 @@ flowchart TD
 `WindowStart` after `WindowEnd` makes a window that crosses midnight. The night is the local date of the start, so a tick
 at 02:00 in a window from 22:00 belongs to the night of the day before.
 
-Two limits are checked before the sweep and again before the triage.
+Two limits are checked before the sweep and again before the triage. A night without an untriaged finding ends before the
+second check. The open issues for the triage are listed on GitHub only after it, so a failure of that list never hides the
+outcome of a limit.
 
 | Limit | Outcome |
 |---|---|

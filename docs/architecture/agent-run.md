@@ -553,9 +553,10 @@ judges at least one finding. `TriageInput.Waiting` is the number of untriaged fi
 three budgets leave 16000 of the 120000 bytes of `PromptTemplate.MaxPromptBytes` for the template, the project
 instructions and the size limit. `For` throws `ArgumentException` when there is no finding to judge.
 
-`TriageRuns.FindInputAsync` builds the input, or returns null when no finding waits. `IFindingStore.UntriagedAsync`,
-`UntriagedCountAsync` and `TriagedSinceAsync` read the findings, see [Database](database.md#findings). The context goes
-back `TriageInput.ContextDays` (30) days, which is the number that `triage.md` names.
+`TriageRuns.HasWaitingAsync` says whether any finding of the repository waits, and `TriageRuns.RunAsync` builds the input
+right before the run. `IFindingStore.UntriagedAsync`, `UntriagedCountAsync` and `TriagedSinceAsync` read the findings, see
+[Database](database.md#findings). The context goes back `TriageInput.ContextDays` (30) days, which is the number that
+`triage.md` names.
 `IRepositoryHost.ListOpenIssuesAsync(repository, secrets, ct)` gives the open issues with any label from any account.
 
 Agents and GitHub users wrote the texts of the entries. A text, an evidence and a reason stand inside a code fence that
