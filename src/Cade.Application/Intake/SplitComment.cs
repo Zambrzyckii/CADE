@@ -8,13 +8,13 @@ namespace Cade.Application.Intake;
 
 public static class SplitComment
 {
-    // The purpose of the proposal and of its label.
-    public static readonly OutboxPurpose Purpose = OutboxPurpose.For("split");
-
     private const string BlockSeparator = "\n\n";
 
     private const string CutLine =
         "The proposal was cut here. The full split is recorded and /approve opens every child.";
+
+    // The purpose of the proposal and of its label.
+    public static readonly OutboxPurpose Purpose = OutboxPurpose.For("split");
 
     // GitHub drops <reason> as an unknown tag outside a code span.
     private static readonly string Closing =

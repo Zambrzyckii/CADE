@@ -91,15 +91,19 @@ internal static class RunEvidenceCodec
     public static SplitProposal ReadSplit(string run, string json)
     {
         var dto = Read<SplitDto>(run: run, json: json, what: "split");
-        var children = (dto.Children ?? []).Select(child => new SplitChild(
-            new IssueBody(
-                Title: Stored(run: run, what: "split", read: () => TaskTitle.Parse(child.Title ?? "")),
-                Goal: child.Goal ?? "",
-                AcceptanceCriteria: child.AcceptanceCriteria ?? "",
-                Kind: child.Kind,
-                Area: child.Area,
-                OutOfScope: child.OutOfScope),
-            [.. child.DependsOn ?? []])).ToList();
+        var children = (dto.Children ?? [])
+            .Select(child => child ?? throw new StoredDataException(
+                table: Table, key: run, reason: "its split is invalid: a child is null"))
+            .Select(child => new SplitChild(
+                new IssueBody(
+                    Title: Stored(run: run, what: "split", read: () => TaskTitle.Parse(child.Title ?? "")),
+                    Goal: child.Goal ?? "",
+                    AcceptanceCriteria: child.AcceptanceCriteria ?? "",
+                    Kind: child.Kind,
+                    Area: child.Area,
+                    OutOfScope: child.OutOfScope),
+                [.. child.DependsOn ?? []]))
+            .ToList();
         return SplitProposal.TryCreate(children, out var split, out var problems)
             ? split
             : throw new StoredDataException(table: Table, key: run, reason: $"its split is invalid: {problems[0]}");
@@ -138,7 +142,7 @@ internal static class RunEvidenceCodec
 
     private sealed record FindingDto(string Text, string? Path);
 
-    private sealed record SplitDto(SplitChildDto[]? Children);
+    private sealed record SplitDto(SplitChildDto?[]? Children);
 
     private sealed record SplitChildDto(
         string Title, string Goal, string AcceptanceCriteria, TaskKind Kind, string? Area, string? OutOfScope, int[]? DependsOn);

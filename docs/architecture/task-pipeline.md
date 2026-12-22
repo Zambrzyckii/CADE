@@ -419,7 +419,9 @@ When the comment with the proposal fails for good, for example because an outage
 moves the epic to `needs_human` with the reason `outbox action post_comment failed: <error>`, see
 [Outbox](outbox.md#retries-and-failure). The poller then writes the failure report. The open `approve_split` decision
 stays, but in `needs_human` CADE ignores `/approve` and `/reject` with a reply, so the owner cannot approve a split he may
-not have seen. His `/retry` runs the planner again, and the next proposal replaces the open decision.
+not have seen. The reply comes only for a comment written after the epic was parked, because `OwnerCommands` drops an
+older one without a reply, and the failure report still names `/retry`. His `/retry` runs the planner again, and the next
+proposal replaces the open decision.
 
 #### The end of an epic
 
