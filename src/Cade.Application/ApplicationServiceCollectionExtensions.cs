@@ -9,6 +9,7 @@ using Cade.Application.Runs;
 using Cade.Application.Runs.Kinds;
 using Cade.Application.Runs.Kinds.Plan;
 using Cade.Application.Runs.Kinds.Sweep;
+using Cade.Application.Runs.Kinds.Triage;
 using Cade.Application.Runs.Steps;
 using Cade.Application.Sandbox;
 using Cade.Application.Secrets;
@@ -105,6 +106,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddRunKind<ReviewKind>();
         services.AddRunKind<PlanKind>();
         services.AddRunKind<SweepKind>();
+        services.AddRunKind<TriageKind>();
         return services;
     }
 

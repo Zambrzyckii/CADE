@@ -8,4 +8,5 @@ public enum PromptKind
     Review,
     Plan,
     Sweep,
+    Triage,
 }

@@ -226,7 +226,7 @@ run, because the row is written when the old run finalizes. `record.json` stays 
 | `session_id`, `subtype`, `is_error`, `num_turns`, `total_cost_usd`, `exit_code` | The telemetry of the agent. Each is null when the agent never started or reported none |
 | `tool_calls` | The number of tool calls in the transcript |
 | `started_at`, `duration_ms` | When the run started and how long it took |
-| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled`, `reviewed`, `branch_moved`, `planned`, `swept` or `triaged`. `RunOutcomeNames` writes every `RunOutcome`. A plan run that answered ends in `planned`, and no run ends in `swept` or `triaged` at this commit |
+| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled`, `reviewed`, `branch_moved`, `planned`, `swept` or `triaged`. `RunOutcomeNames` writes every `RunOutcome`. A plan run that answered ends in `planned`. A sweep run ends in `swept` and a triage run in `triaged`, and no code starts either at this commit |
 | `error` | The error messages, or null |
 | `record_path` | Where `record.json` is |
 | `result` | A JSON document for a result that does not fit a column, null until something is stored. `PostgresRunEvidenceStore` writes it, see [Result document](#result-document) |
@@ -236,14 +236,15 @@ is. The partial index `runs_job` finds the runs of a job.
 
 ##### Result document
 
-`IRunEvidenceStore` in `src/Cade.Application/Ports/IRunEvidenceStore.cs` has five methods, and `PostgresRunEvidenceStore`
-implements all of them. The four writers each run a single `update runs ... where id = @run`. The statement merges new keys
+`IRunEvidenceStore` in `src/Cade.Application/Ports/IRunEvidenceStore.cs` has six methods, and `PostgresRunEvidenceStore`
+implements all of them. The five writers each run a single `update runs ... where id = @run`. The statement merges new keys
 into `result` with `coalesce(result, '{}'::jsonb) || jsonb_build_object(...)`, so a second write keeps the keys of the
 first. When no row has the id, the method throws `InvalidOperationException` with `No run <id> exists.`. The
 timestamps come from the database's `now()`, never from the worker's clock. `VerifyingStage` calls `SaveVerificationAsync` on the head run,
 `ReviewingStage` calls `SaveVerdictAsync` on the review run and `RunningStage` calls `SaveQuestionAsync` on the run whose
 agent asked, each only after `RunService` returned that run. `RunningStage` calls `SaveSplitAsync` on the plan run of an
-epic that ended in `planned` with a saved record, after it redacted the answer.
+epic that ended in `planned` with a saved record, after it redacted the answer. Nothing calls `SaveTriageAsync` at this
+commit.
 
 | Method | Keys it sets in `result` |
 |---|---|
@@ -251,8 +252,9 @@ epic that ended in `planned` with a saved record, after it redacted the answer.
 | `SaveVerdictAsync` | `verdict`, the review verdict, `commit`, the commit that was reviewed, and `recordedAt` |
 | `SaveQuestionAsync` | `question`, the agent's question, and `askedAt` |
 | `SaveSplitAsync` | `split`, the accepted split of a plan run, or `splitProblems`, the problem lines of a refused one, and `recordedAt` |
+| `SaveTriageAsync` | `triage`, the verdicts of an accepted triage, or `triageProblems`, the problem lines of a refused one, and `recordedAt` |
 
-`RunEvidenceCodec` in `src/Cade.Adapters.Postgres/Runs/` writes the four documents with `System.Text.Json` and camelCase
+`RunEvidenceCodec` in `src/Cade.Adapters.Postgres/Runs/` writes the documents with `System.Text.Json` and camelCase
 property names. An enumeration is written in lowercase snake_case, and a missing value is written as `null`. Its options
 copy the shared `Json.Database`, see [Names and payloads](#names-and-payloads), so every string is written with each NUL
 character replaced by U+FFFD, because `jsonb` rejects the escape `\u0000` with SQL state `22P05`. Check output and the
@@ -264,6 +266,8 @@ text of a reviewer can hold such a character, and it would otherwise fail the wh
 | `verdict` | `decision`, `approve` or `request_changes`, `reasons`, `recommendation`, `merge_as_is` or `needs_owner`, and `findings`, a list of `text` and `path`. `path` is `null` for a finding without a file |
 | `split` | `children`, a list of `title`, `goal`, `acceptanceCriteria`, `kind`, `area`, `outOfScope` and `dependsOn`. `kind` is `spec`, `feature`, `fix` or `chore`, `area` and `outOfScope` are `null` when the planner left them out, and `dependsOn` is a list of 1-based positions |
 | `splitProblems` | a list of the problem lines of the refused split |
+| `triage` | a list with one item per finding, each with `finding`, `verdict`, `reason`, `issue`, `duplicateOfFinding` and `duplicateOfIssue`. `verdict` is `file`, `reject` or `duplicate`. `issue` holds `title`, `goal`, `acceptanceCriteria`, `kind`, `area` and `outOfScope` for a `file` and is `null` otherwise. A `duplicate` sets one of the last two properties of the item |
+| `triageProblems` | a list of the problem lines of the refused triage |
 
 The values of `decision` and `recommendation` are the spellings of `decisions.proposal`.
 
@@ -368,11 +372,22 @@ One row per repository and night, for work that no task owns. No code writes the
 #### `findings`
 
 One row per finding, a problem in a repository that a run reported. `IFindingStore` in
-`src/Cade.Application/Ports/IFindingStore.cs` has one method, `RecordAsync`, and `PostgresFindingStore` in
-`src/Cade.Adapters.Postgres/Findings/` implements it. It inserts a list of `NewFinding` values in one transaction, in the
+`src/Cade.Application/Ports/IFindingStore.cs` has four methods, and `PostgresFindingStore` in
+`src/Cade.Adapters.Postgres/Findings/` implements them. `RecordAsync` inserts a list of `NewFinding` values in one transaction, in the
 order of the list, and returns their keys. Every row starts untriaged, and an empty list writes nothing. `ReviewingStage`
 records the findings of each redacted verdict, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing). No code
 records the findings of a sweep or writes a verdict at this commit.
+
+Three methods read the findings of one repository for a triage, see [Agent run](agent-run.md#triage-runs). No code calls
+them at this commit.
+
+| Method | What it returns |
+|---|---|
+| `UntriagedAsync(repository, take)` | the untriaged findings of every source, as `FindingSummary`, the oldest first |
+| `UntriagedCountAsync(repository)` | the number of all untriaged findings, those that `take` cuts off included |
+| `TriagedSinceAsync(repository, since, take)` | the findings with a `triaged_at` at or after `since`, as `JudgedFinding` with the verdict and its reason, the last triaged first |
+
+A stored `source` or `verdict` that no name fits throws `StoredDataException` with the table `findings` and the key.
 
 `NewFinding` in `src/Cade.Domain/Findings/NewFinding.cs` has two cases, and the case decides the source and the owner.
 

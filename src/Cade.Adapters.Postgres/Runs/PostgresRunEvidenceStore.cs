@@ -1,6 +1,7 @@
 using Cade.Application.Intake;
 using Cade.Application.Ports;
 using Cade.Application.Verification;
+using Cade.Domain.Findings;
 using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
@@ -14,6 +15,8 @@ internal sealed class PostgresRunEvidenceStore(NpgsqlDataSource db) : IRunEviden
 {
     private const string SplitKey = "split";
     private const string SplitProblemsKey = "splitProblems";
+    private const string TriageKey = "triage";
+    private const string TriageProblemsKey = "triageProblems";
 
     public async Task SaveVerificationAsync(RunId run, VerificationReport report, CancellationToken ct)
     {
@@ -70,18 +73,18 @@ internal sealed class PostgresRunEvidenceStore(NpgsqlDataSource db) : IRunEviden
             SplitAnswer.Refused refused => (SplitProblemsKey, RunEvidenceCodec.Serialize(refused.Problems)),
             _ => throw new ArgumentOutOfRangeException(nameof(answer), answer, "Unknown split answer."),
         };
-        await using var connection = await db.OpenAsync(ct);
-        var updated = await connection.ExecuteAsync(
-            """
-            update runs
-            set result = coalesce(result, '{}'::jsonb)
-                || jsonb_build_object(@key::text, @document::jsonb, 'recordedAt', now())
-            where id = @run
-            """,
-            new { run = run.Value, key, document },
-            transaction: null,
-            ct);
-        RequireRow(updated, run);
+        await SaveAnswerAsync(run, key: key, document: document, ct);
+    }
+
+    public async Task SaveTriageAsync(RunId run, TriageAnswer answer, CancellationToken ct)
+    {
+        var (key, document) = answer switch
+        {
+            TriageAnswer.Accepted accepted => (TriageKey, RunEvidenceCodec.Serialize(accepted.Items)),
+            TriageAnswer.Refused refused => (TriageProblemsKey, RunEvidenceCodec.Serialize(refused.Problems)),
+            _ => throw new ArgumentOutOfRangeException(nameof(answer), answer, "Unknown triage answer."),
+        };
+        await SaveAnswerAsync(run, key: key, document: document, ct);
     }
 
     public async Task<AttemptEvidence> ReadAttemptAsync(TaskKey task, int attempt, CancellationToken ct)
@@ -115,6 +118,22 @@ internal sealed class PostgresRunEvidenceStore(NpgsqlDataSource db) : IRunEviden
             SplitProblems: refused is { SplitProblems: { } problems }
                 ? RunEvidenceCodec.ReadSplitProblems(run: refused.Id, json: problems)
                 : null);
+    }
+
+    private async Task SaveAnswerAsync(RunId run, string key, string document, CancellationToken ct)
+    {
+        await using var connection = await db.OpenAsync(ct);
+        var updated = await connection.ExecuteAsync(
+            """
+            update runs
+            set result = coalesce(result, '{}'::jsonb)
+                || jsonb_build_object(@key::text, @document::jsonb, 'recordedAt', now())
+            where id = @run
+            """,
+            new { run = run.Value, key, document },
+            transaction: null,
+            ct);
+        RequireRow(updated, run);
     }
 
     private sealed class AttemptRow

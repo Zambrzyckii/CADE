@@ -4,4 +4,5 @@ public enum AnswerKind
 {
     Verdict,
     Split,
+    Triage,
 }

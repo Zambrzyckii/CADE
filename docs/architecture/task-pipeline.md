@@ -127,8 +127,8 @@ problem as the message. The pipeline therefore logs no `Attempt of task <id> fai
 ### Run step lists
 
 `RunPipeline` runs the steps of one run. It takes every `RunKindDefinition`, resolves the one that serves the request of
-the run with `RunKindDefinition.For` and runs its `Steps`. `AddCadeApplication` registers five definitions from
-`src/Cade.Application/Runs/Kinds` and its folders `Plan` and `Sweep`, one `AddRunKind<T>` line each.
+the run with `RunKindDefinition.For` and runs its `Steps`. `AddCadeApplication` registers six definitions from
+`src/Cade.Application/Runs/Kinds` and its folders `Plan`, `Sweep` and `Triage`, one `AddRunKind<T>` line each.
 
 | Definition | Serves | Records | Profile | Prompt kind | Shape | Steps |
 |---|---|---|---|---|---|---|
@@ -137,6 +137,7 @@ the run with `RunKindDefinition.For` and runs its `Steps`. `AddCadeApplication` 
 | `ReviewKind` | `ReviewRequest` | `RunKind.Review` | `Cade:Review` | `Review` | no workspace, no sidecars, the answer `Verdict`, the review skill required | `AnswerStep` |
 | `PlanKind` | `PlanRequest` | `RunKind.Plan` | `Cade:Plan` | `Plan` | workspace, no sidecars, the answer `Split`, the plan skill required | `CreateWorkspaceStep`, `AnswerStep` |
 | `SweepKind` | `SweepRequest` | `RunKind.Sweep` | `Cade:Sweep` | `Sweep` | workspace, no sidecars, no answer, the sweep skill optional | `CreateWorkspaceStep`, `RunAgentStep`, `FinishSweptStep` |
+| `TriageKind` | `TriageRequest` | `RunKind.Triage` | `Cade:Triage` | `Triage` | workspace, no sidecars, the answer `Triage`, no skill | `CreateWorkspaceStep`, `AnswerStep` |
 
 The steps of `ImplementKind` are these.
 
@@ -159,8 +160,10 @@ or `Reviewed`, see [Agent run](agent-run.md#review-runs). The plan list starts t
 that commits, scans or pushes, so a plan run never leaves a commit, see [Agent run](agent-run.md#plan-runs).
 `RunningStage` sends the `PlanRequest` of an epic task, see [Epics and the split](#epics-and-the-split). The sweep list
 starts the same way, runs the agent with a handoff folder and ends with `FinishSweptStep`, which gives `Swept`. It holds no
-step that commits, scans or pushes either, see [Agent run](agent-run.md#sweep-runs). A sweep belongs to a job and not to a
-task, so no stage of this pipeline sends a `SweepRequest`.
+step that commits, scans or pushes either, see [Agent run](agent-run.md#sweep-runs). The triage
+list has the steps of the plan list, and `TriageKind` builds its `AnswerStep` with the outcome `Triaged`, see
+[Agent run](agent-run.md#triage-runs). A sweep and a triage belong to a job and not to a task, so no stage of this pipeline
+sends a `SweepRequest` or a `TriageRequest`.
 
 A request that no registered definition serves is a bug. `RunKindDefinition.For` throws `InvalidOperationException` with
 `No run kind definition is registered for <request type>.`, and `RunPreparation` resolves the definition before the run
@@ -876,8 +879,8 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Environment_failure_takes_its_category_path` | a failing first stage requeues a `TransientException` and gives `needs_human` with the message for a `StateChangedException`, an `UnavailableException` and a `StoredDataException` |
 | `Fake_agent_in_docker_reaches_delivering` | the same success path against the containers, with five actions, a verifier run and a review run, the implement row holding `verification` passed, and no container or network of the run left. It needs the fake Claude image and the proxy container |
 | `Steps_of_the_run_kind_run_in_order` and `Missing_step_list_throws` | `RunPipeline` runs the steps of the definition that serves the request and throws `No run kind definition is registered for FixRequest.` when there is none |
-| `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers five definitions, the fix definition with the same five steps as the implement definition and the review definition with `AnswerStep` only |
-| `Read_only_kind_list_has_no_commit_scan_or_push_step` | the registered definitions of `RunKind.Plan` and `RunKind.Sweep` hold no `CommitChangesStep`, `ScanCommitStep` or `FinishCommittedStep`, and their shapes ask for no sidecars |
+| `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers six definitions, the fix definition with the same five steps as the implement definition and the review definition with `AnswerStep` only |
+| `Read_only_kind_list_has_no_commit_scan_or_push_step` | the registered definitions of `RunKind.Plan`, `RunKind.Sweep` and `RunKind.Triage` hold no `CommitChangesStep`, `ScanCommitStep` or `FinishCommittedStep`, and their shapes ask for no sidecars |
 | `Body_names_the_runtime` and `Body_lists_step_notes_after_the_record` | the runtime row and the note rows of the pull request body |
 | `Note_with_a_pipe_cannot_break_the_table` | a `\|` and a line break in a trusted note give one row of the table |
 | `Plain_step_note_renders_quoted` | a note built with the constructor shows its result as a code span, see [Run records](run-records.md#tests) for the other cases of `PullRequestBodyTests` |

@@ -1,8 +1,12 @@
 using Cade.Adapters.Local.Harness;
+using Cade.Application.Night;
 using Cade.Application.Prompts;
 using Cade.Application.Runs.Kinds.Plan;
 using Cade.Application.Runs.Kinds.Sweep;
+using Cade.Application.Runs.Kinds.Triage;
 using Cade.Application.Sandbox;
+using Cade.Domain.Findings;
+using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
@@ -24,12 +28,16 @@ public sealed class HarnessTemplatesTests
     private static TaskPrompt TaskPromptFor() =>
         new(Claushh, AgentBranch.For(Task.Id), Harness.ReadProjectInstructions(Claushh), Harness.ReadVerification(Claushh), Task);
 
+    private static FindingSummary Finding(long key) =>
+        new(new FindingKey(key), FindingSource.Sweep, "The readme is wrong.", "README.md", null, null, DateTimeOffset.UnixEpoch);
+
     [Theory]
     [InlineData(PromptKind.Implement)]
     [InlineData(PromptKind.Fix)]
     [InlineData(PromptKind.Review)]
     [InlineData(PromptKind.Plan)]
     [InlineData(PromptKind.Sweep)]
+    [InlineData(PromptKind.Triage)]
     public void Every_template_renders_with_its_values(PromptKind kind)
     {
         IPromptValues prompt = kind switch
@@ -48,6 +56,16 @@ public sealed class HarnessTemplatesTests
                 Instructions: Harness.ReadProjectInstructions(Claushh),
                 SweepSkill: Harness.ReadSkill(Claushh, RunKind.Sweep),
                 Night: new DateOnly(2026, 12, 21)),
+            PromptKind.Triage => new TriagePrompt(
+                Repository: Claushh,
+                Instructions: Harness.ReadProjectInstructions(Claushh),
+                Rules: Harness.ReadVerification(Claushh),
+                Night: new DateOnly(2026, 12, 21),
+                Triage: TriageInput.For(
+                    untriaged: [Finding(7)],
+                    untriagedCount: 1,
+                    judged: [new JudgedFinding(Finding(3), FindingVerdict.Reject, "It is no problem.")],
+                    openIssues: [new IssueSnapshot(5, "An issue", "", IssueState.Open, new HostUser(1, "owner"), [], false)])),
             _ => new ReviewPrompt(
                 Spec: Task,
                 ReviewSkill: Harness.ReadSkill(Claushh, RunKind.Review),
@@ -58,7 +76,8 @@ public sealed class HarnessTemplatesTests
 
         var rendered = Harness.ReadPromptTemplate(kind).Render(prompt);
 
-        Assert.Equal(kind != PromptKind.Sweep, rendered.Contains(Task.Body, StringComparison.Ordinal));
+        Assert.Equal(
+            kind is not (PromptKind.Sweep or PromptKind.Triage), rendered.Contains(Task.Body, StringComparison.Ordinal));
         Assert.DoesNotContain("{{", rendered, StringComparison.Ordinal);
         foreach (var marker in prompt.Values.Values.Where(value => value.EndsWith("-MARKER", StringComparison.Ordinal)))
         {

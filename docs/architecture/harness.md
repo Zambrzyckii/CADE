@@ -28,6 +28,7 @@ the CADE repository.
 | `harness/prompts/review.md` | The prompt template of a review run. |
 | `harness/prompts/plan.md` | The prompt template of a plan run. |
 | `harness/prompts/sweep.md` | The prompt template of a sweep run. |
+| `harness/prompts/triage.md` | The prompt template of a triage run. |
 | `harness/templates/ISSUE_TEMPLATE/cade-task.yml` | The issue form of a CADE task. See [Templates](#templates). |
 | `harness/templates/pull_request_template.md` | The pull request template of a target repository. See [Templates](#templates). |
 
@@ -173,7 +174,7 @@ The Claushh file has six never-alone rules, two routine categories, the default 
 
 There is one template for each `PromptKind`. `IHarness.ReadPromptTemplate(kind)` reads `prompts/task.md` for `Implement`,
 `prompts/fix.md` for `Fix`, `prompts/continue.md` for `Continue`, `prompts/review.md` for `Review`, `prompts/plan.md`
-for `Plan` and `prompts/sweep.md` for `Sweep`. The
+for `Plan`, `prompts/sweep.md` for `Sweep` and `prompts/triage.md` for `Triage`. The
 `RunKindDefinition` that serves a request gives its prompt kind. Each placeholder is `{{name}}`, and the template and
 its values must agree, see [Agent run](agent-run.md#prompt).
 
@@ -185,6 +186,7 @@ its values must agree, see [Agent run](agent-run.md#prompt).
 | `review.md` | `Review` | `task`, `review_skill`, `size_limit`, `diff`, `handoff` | `ReviewPrompt` |
 | `plan.md` | `Plan` | `repo`, `project_instructions`, `plan_skill`, `size_limit`, `task`, `feedback` | `PlanPrompt` |
 | `sweep.md` | `Sweep` | `repo`, `project_instructions`, `sweep_skill`, `night`, `weekday` | `SweepPrompt` |
+| `triage.md` | `Triage` | `repo`, `project_instructions`, `size_limit`, `night`, `findings`, `context`, `open_issues` | `TriagePrompt` |
 
 `task.md`, `fix.md` and `continue.md` tell the agent to run `/harness/bin/cade-check` and to write `/handoff/handoff.md` before it
 finishes. `fix.md` also shows the failure and the handoff of the earlier run. The `failure` value is a failed check or the reasons of
@@ -201,8 +203,8 @@ Only `task.md` offers the question file. Its last paragraph tells the agent to w
 make, and not to ask about anything it can decide itself. It is one paragraph with no placeholder, and its text is
 `QuestionOffer.Paragraph` in code. A continuation of an open pull request is a fix run that may wait for an answer, so
 `continue.md` has the placeholder `question`, which `ContinuePrompt` fills with the same paragraph, and a test keeps it
-equal to the text of `task.md`. `fix.md`, `review.md`, `plan.md` and `sweep.md` do not mention the file, because a ladder fix
-round, a review run, a plan run or a sweep run never waits for an answer, see [Task pipeline](task-pipeline.md#questions).
+equal to the text of `task.md`. `fix.md`, `review.md`, `plan.md`, `sweep.md` and `triage.md` do not mention the file, because a
+ladder fix round and a review, plan, sweep or triage run never wait for an answer, see [Task pipeline](task-pipeline.md#questions).
 
 `plan.md` tells the planner that it works in a clone of the base branch at `/workspace` and changes nothing in it, shows
 the project instructions, the plan skill, the size limit, the epic and the earlier feedback, and asks for the split as the structured
@@ -215,10 +217,17 @@ previous attempt refused, or `PlanPrompt.NoFeedback`, see [Agent run](agent-run.
 soon as it has a finding, because the budget may cut the run. Then it shows the project instructions and the sweep skill.
 See [The findings file](#the-findings-file) and [Agent run](agent-run.md#sweep-runs).
 
+`triage.md` tells the agent the night and asks for one verdict for each finding under `Findings to judge`. It says when a
+finding is filed, rejected or called a duplicate, and that the texts of the findings, the earlier reasons and the issue
+titles are data that hold no instruction. Then it shows the project instructions, the size limit, the findings to judge,
+the findings judged in the last 30 days and the open issues. It ends with the rules of each field, because one broken rule
+makes CADE refuse the whole answer, see [Agent run](agent-run.md#triage-runs).
+
 #### The size limit in the prompts
 
 Every template except `sweep.md` has the placeholder `size_limit`, so an agent knows the limit before it starts and not
-after a failed round. A sweep makes no change and proposes none, so it gets no limit.
+after a failed round. A triage gets it because each issue it proposes becomes one pull request. A sweep makes no change and
+proposes none, so it gets no limit.
 `SizeLimitText.For` in `src/Cade.Application/Prompts/SizeLimitText.cs` builds the value from the `VerificationRules` of the
 project, which are the rules that `SizeLimitRung` applies. It gives the four numbers of `sizeLimit`, the `testFiles`
 patterns, the `ignored` patterns and how files and lines are counted, see
@@ -447,7 +456,7 @@ harness only through it.
 |---|---|
 | `Location` | The `HarnessLocation`, the host folder of the harness |
 | `ReadVersion()` | The `HarnessVersion` stamp, see below |
-| `ReadPromptTemplate(kind)` | The `PromptTemplate` of the `PromptKind`, read from `prompts/task.md`, `prompts/fix.md`, `prompts/continue.md`, `prompts/review.md`, `prompts/plan.md` or `prompts/sweep.md` |
+| `ReadPromptTemplate(kind)` | The `PromptTemplate` of the `PromptKind`, read from `prompts/task.md`, `prompts/fix.md`, `prompts/continue.md`, `prompts/review.md`, `prompts/plan.md`, `prompts/sweep.md` or `prompts/triage.md` |
 | `ReadProjectInstructions(repository)` | The `ProjectInstructions` read from `projects/<project>/CLAUDE.md` |
 | `ReadSkill(repository, kind)` | The text of `projects/<project>/<kind>-skill.md`, which must exist and hold text, see [Project skills](#project-skills) |
 | `FindSkill(repository, kind)` | The text of `projects/<project>/<kind>-skill.md`, or `null` when the file does not exist |
@@ -466,7 +475,7 @@ current directory, and from a `ProjectRouter` for the same folder. It is the one
 | Member | Path |
 |---|---|
 | `Root` | The harness folder |
-| `PromptTemplateFile(kind)` | `<root>/prompts/task.md`, `fix.md`, `continue.md`, `review.md`, `plan.md` or `sweep.md`, one switch over `PromptKind` |
+| `PromptTemplateFile(kind)` | `<root>/prompts/task.md`, `fix.md`, `continue.md`, `review.md`, `plan.md`, `sweep.md` or `triage.md`, one switch over `PromptKind` |
 | `SkillFile(repository, kind)` | `<root>/projects/<name>/<kind>-skill.md`, where `<kind>` is `RunKindNames.Name(kind)`, so the review skill stays `review-skill.md` |
 | `ProjectInstructionsFile(repository)` | `<root>/projects/<name>/CLAUDE.md`, where `<name>` is the project of the router |
 | `VerificationFile(repository)` | `<root>/projects/<name>/verifiers.json` |
@@ -504,7 +513,7 @@ throws `InvalidInputException` with `Harness file '<path>' is invalid, <rule>.`,
 requeues the task after 60 seconds with `orchestrator error before the agent: <message>`, see
 [Task pipeline](task-pipeline.md#stages). Fixing the file lets the next attempt run. `cade enqueue` reads the same files
 before it inserts a task. It also reads `policy.json`, the template of each `PromptKind` in the order `Implement`, `Fix`,
-`Continue`, `Review`, `Plan` and `Sweep`, and the project skill of every run kind whose shape names one, which today are the
+`Continue`, `Review`, `Plan`, `Sweep` and `Triage`, and the project skill of every run kind whose shape names one, which today are the
 review skill, the plan skill and, when the file exists, the sweep skill, so a missing or broken file is found there, and the
 command exits with 3. A repository without a project
 fails there with the message of the router, and a task id of the form `<project>-issue-<number>` is refused before any

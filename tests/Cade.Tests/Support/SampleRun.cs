@@ -38,6 +38,10 @@ internal static class SampleRun
 
     public const string SweepTemplate = "{{repo}} {{project_instructions}} {{sweep_skill}} {{night}} {{weekday}}";
 
+    // The findings start a line, because the fake Claude reads their ids from whole heading lines.
+    public const string TriageTemplate =
+        "{{repo}} {{project_instructions}} {{size_limit}} {{night}}\n{{findings}}\n{{context}}\n{{open_issues}}";
+
     public const string VerifiersJson = """
         {
           "verifiers": [ { "name": "ok", "run": "true", "timeoutSeconds": 60 } ],

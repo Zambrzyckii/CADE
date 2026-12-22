@@ -28,7 +28,7 @@ model. The parser keeps no state between lines, so the caller feeds it one line 
 | `SessionStarted` | `type` `system` with `subtype` `init` | `session_id`, `model`, `claude_code_version` (optional, kept as `CliVersion`) |
 | `ToolCalled` | each `tool_use` item in `message.content` of a `type` `assistant` line | `name` |
 | `SessionFinished` | `type` `result` | `session_id`, `subtype`, `is_error`, `num_turns`, and optional `total_cost_usd`, `duration_ms`, `stop_reason` |
-| `AnswerReturned` | `structured_output` of the `type` `result` line, when the run asked for an answer and the output is a valid answer of that kind | the `IStructuredAnswer`, a `ReviewVerdict` for `AnswerKind.Verdict` and a `SplitAnswer` for `AnswerKind.Split`, see [Structured answers](#structured-answers) |
+| `AnswerReturned` | `structured_output` of the `type` `result` line, when the run asked for an answer and the output is a valid answer of that kind | the `IStructuredAnswer`, a `ReviewVerdict` for `AnswerKind.Verdict`, a `SplitAnswer` for `AnswerKind.Split` and an `UncheckedTriage` for `AnswerKind.Triage`, see [Structured answers](#structured-answers) |
 
 One assistant line can carry several tool calls, so it yields one `ToolCalled` per `tool_use` item, in the order of
 the items. Items of other types, such as `text`, are skipped.
@@ -81,11 +81,11 @@ Names inside a value the parser skips are not decoded.
 ### Structured answers
 
 A run kind whose agent must return one structured answer names it in its shape, as `RunKindShape.Answer`, a value of
-`AnswerKind` in `src/Cade.Application/Agents/AnswerKind.cs`. `AnswerKind` has two values. `ReviewKind` asks for
-`Verdict` and `PlanKind` for `Split`. `RunKindDefinition.ProfileFrom` copies the answer kind into `AgentProfile.Answer`,
-`AgentProfile.ToInvocation` copies it into `AgentInvocation.Answer`, and `AgentRunner` passes it to `IAgentCli.ParseLine`
+`AnswerKind` in `src/Cade.Application/Agents/AnswerKind.cs`. `AnswerKind` has three values. `ReviewKind` asks for
+`Verdict`, `PlanKind` for `Split` and `TriageKind` for `Triage`. `RunKindDefinition.ProfileFrom` copies the answer kind
+into `AgentProfile.Answer`, `AgentProfile.ToInvocation` copies it into `AgentInvocation.Answer`, and `AgentRunner` passes it to `IAgentCli.ParseLine`
 with every stdout line. Every answer implements the marker interface `IStructuredAnswer` in
-`src/Cade.Domain/Agents/IStructuredAnswer.cs`, which `ReviewVerdict` and `SplitAnswer` do.
+`src/Cade.Domain/Agents/IStructuredAnswer.cs`, which `ReviewVerdict`, `SplitAnswer` and `UncheckedTriage` do.
 
 `StructuredAnswers` in `src/Cade.Adapters.ClaudeCode/` is the one place that maps an `AnswerKind` to its schema and to
 its reader, with one switch for each direction. `ClaudeCodeCli.BuildCommand` adds `--json-schema` and
@@ -100,6 +100,7 @@ the result line holds. An `AnswerKind` without its line in a switch of `Structur
 |---|---|---|---|
 | `Verdict` | `ReviewVerdictSchema.Json` | `VerdictReader.Read` | `ReviewVerdict` |
 | `Split` | `SplitSchema.Json` | `SplitReader.Read` | `SplitAnswer`, see [Plan runs](#plan-runs) |
+| `Triage` | `TriageSchema.Json` | `TriageReader.Read` | `UncheckedTriage`, see [Triage runs](#triage-runs) |
 
 `AgentEventAccumulator` keeps the last `AnswerReturned`. `AgentTelemetry.Answer` is `null` when none came, and
 `AgentTelemetry.Verdict` is the answer as a `ReviewVerdict`, or `null` when there is no answer or it is of another kind.
@@ -141,12 +142,12 @@ data.
 ### Prompt
 
 The prompt comes from the template of the request, `harness/prompts/task.md` for an implement run. See
-[Harness](harness.md#prompt-templates) for the other five. `IHarness.ReadPromptTemplate(kind)` takes the `PromptKind`
+[Harness](harness.md#prompt-templates) for the other six. `IHarness.ReadPromptTemplate(kind)` takes the `PromptKind`
 that the `RunKindDefinition` of the request gives and returns the template as a
 `PromptTemplate`, and `PromptTemplate.Render(IPromptValues)` replaces each placeholder of the form `{{name}}`, where
 `name` matches `[a-z_]+`, with the value of the same name. `TaskPrompt`, `FixPrompt`, `ContinuePrompt`, `ReviewPrompt`,
-`PlanPrompt` and `SweepPrompt` implement `IPromptValues`. A `TaskPrompt` holds the `RepositoryId`, the `AgentBranch`,
-the `ProjectInstructions`, the `VerificationRules` and the `TaskSpec`, and its `Values` property maps the five placeholder
+`PlanPrompt`, `SweepPrompt` and `TriagePrompt` implement `IPromptValues`. A `TaskPrompt` holds the `RepositoryId`, the
+`AgentBranch`, the `ProjectInstructions`, the `VerificationRules` and the `TaskSpec`, and its `Values` property maps the five placeholder
 names to text. The names are the constants `TaskPrompt.RepositoryPlaceholder`, `BranchPlaceholder`,
 `InstructionsPlaceholder` and `TaskPlaceholder`, and `SizeLimitText.Placeholder`.
 
@@ -170,13 +171,14 @@ prompt and not as a file in the workspace, because they live in the harness fold
 A `FixPrompt` adds `{{failure}}` and `{{handoff}}` to the five values of its `TaskPrompt`. A `ReviewPrompt` has
 `{{task}}`, `{{review_skill}}`, `{{size_limit}}`, `{{diff}}` and `{{handoff}}`. Both use `EarlierHandoff.None` when there
 is no handoff.
-`RunRequest` is abstract with six cases. `ImplementRequest` carries the task only, and `FixRequest.Fix`,
+`RunRequest` is abstract with seven cases. `ImplementRequest` carries the task only, and `FixRequest.Fix`,
 `ContinueRequest.Continue`, `ReviewRequest.Review` and `PlanRequest.Plan` carry the input of their run as a positional
-member. `SweepRequest` carries its `JobKey` and its `Night` the same way. So no request misses its input or carries the
+member. `SweepRequest` carries its `JobKey` and its `Night` the same way, and `TriageRequest` adds its input as
+`TriageRequest.Triage`. So no request misses its input or carries the
 input of another kind. Each case also answers the two questions that `RunService` and
 `CreateWorkspaceStep` ask of every request. `Sequence` is the number that `RunId.For` puts in the run id, 1 by default and
 the `Round` of a `FixRequest`, `ContinueRequest` or `ReviewRequest`. `Origin` is the `WorkspaceOrigin` of the run,
-`FromBase` for an `ImplementRequest`, a `PlanRequest` and a `SweepRequest`, `FromWorkspace` for a `FixRequest`,
+`FromBase` for an `ImplementRequest`, a `PlanRequest`, a `SweepRequest` and a `TriageRequest`, `FromWorkspace` for a `FixRequest`,
 `FromBranch` for a `ContinueRequest` and `null` for a `ReviewRequest`, whose kind has no workspace.
 
 `FixKind` and `ReviewKind` pass the handoff text through `SecretSet.Redact` before it fills `{{handoff}}`, in both prompts. The
@@ -383,8 +385,7 @@ run keeps `<task>-<yyyyMMddHHmmss>`. A fix run is `<task>-<yyyyMMddHHmmss>-fix-<
 that kind in the attempt from 1. On a continuation the first fix run is the
 continuation itself, so a run id that ends in `-fix-1` can be a continuation and the ladder fix rounds of that attempt start at `-fix-2`. `RunId.For(task, startedAt, role, sequence)`
 builds them from the `RunRole` of the run kind, and the verifier runs have `-verify-<n>` from `RunRole.Verifier`.
-`RunRole.Sweep` and `RunRole.Triage` give `-sweep-<n>` and `-triage-<n>`. `SweepKind` records the first, and no run kind
-records the second at this commit.
+`RunRole.Sweep` and `RunRole.Triage` give `-sweep-<n>` and `-triage-<n>`, for the runs of `SweepKind` and `TriageKind`.
 
 ### Review runs
 
@@ -514,12 +515,106 @@ the lines, so `SweepFindings.For(lines, run, job, repository, redact)` in `src/C
 passes the text, the path and the evidence of each line through `redact` when it turns the lines into
 `NewFinding.FromSweep` values. `IFindingStore.RecordAsync` stores those, see [Database](database.md#findings).
 
+### Triage runs
+
+A triage run is a Claude Code session that judges stored findings of one repository. It returns one verdict for each
+finding, which is to file it as an issue, to reject it or to call it a duplicate. `TriageKind` in
+`src/Cade.Application/Runs/Kinds/Triage/` serves a `TriageRequest`, which holds the `JobKey`, the `Night` and a
+`TriageInput`. No stage or loop starts a triage at this commit.
+
+| Step | What it does for a triage run |
+|---|---|
+| `RunPreparation` | Renders `triage.md` with a `TriagePrompt`. Its values are `{{repo}}`, `{{project_instructions}}`, `{{size_limit}}`, `{{night}}` as `yyyy-MM-dd`, `{{findings}}`, `{{context}}` and `{{open_issues}}` |
+| `CreateWorkspaceStep` | Passes `TriageRequest.Origin`, which is `WorkspaceOrigin.FromBase`, so the agent can read the code that a finding names |
+| `AnswerStep` | Runs the agent with the `Cade:Triage` profile. It ends the run with `Triaged` when an answer came back, and with `AgentFailed` and `TriageKind.NoTriage` when a clean session gave none |
+
+The shape of `TriageKind` has `Workspace` `true`, `Sidecars` `false`, `Answer` `AnswerKind.Triage` and `Skill`
+`SkillNeed.None`. Like a plan run, it has no step that commits, scans or pushes, so nothing it writes in its workspace
+leaves the sandbox.
+
+#### What a triage reads
+
+`TriageInput.For` in `src/Cade.Application/Night/TriageInput.cs` builds the input from four things, the untriaged
+findings, the count of all untriaged findings of the repository, the findings that were judged lately and the open issues.
+It is the only way to build one, so every part is within its limits.
+
+| Part | Order | Most entries | Most bytes | Text of an entry |
+|---|---|---|---|---|
+| `ToJudge` | oldest first | `MaxToJudge` (50) | `MaxToJudgeBytes` (56000) | the id, source, path and category, then the text and the evidence |
+| `Context` | last judged first | `MaxContext` (200) | `MaxContextBytes` (32000) | the id, source, path, category and verdict, then the text and the reason of the verdict |
+| `Issues` | oldest first, without pull requests | `MaxIssues` (300) | `MaxIssuesBytes` (16000) | the number and the first 120 characters of the title |
+
+The first entry that does not fit ends its part, so an old finding is never passed over for a younger one that is
+shorter. The bytes are those of the text the prompt gets, because `TriageEntries` renders the entry for the measuring and
+for `TriagePrompt`. The limits of a stored finding keep one entry far below the budget of `ToJudge`, so a triage always
+judges at least one finding. `TriageInput.Waiting` is the number of untriaged findings that this triage leaves out. The
+three budgets leave 16000 of the 120000 bytes of `PromptTemplate.MaxPromptBytes` for the template, the project
+instructions and the size limit. `For` throws `ArgumentException` when there is no finding to judge.
+
+`IFindingStore.UntriagedAsync`, `UntriagedCountAsync` and `TriagedSinceAsync` read the findings, see
+[Database](database.md#findings). The context is meant to go back `TriageInput.ContextDays` (30) days, which is the
+number that `triage.md` names. `IRepositoryHost.ListOpenIssuesAsync(repository, secrets, ct)` gives the open issues with
+any label from any account.
+
+Agents and GitHub users wrote the texts of the entries. A text, an evidence and a reason stand inside a code fence that
+is longer than any run of backticks in them, and a path and a title are put on one line, so none of them can look like an
+entry of its own.
+
+#### The answer of a triage
+
+`TriageSchema.Json` is closed like the schema of the split.
+
+| Field | Values |
+|---|---|
+| `verdicts` | the list of verdicts, required |
+| `finding_id` | an integer, required |
+| `verdict` | `file`, `reject` or `duplicate`, required, read with `FindingVerdictNames.TryParse` |
+| `reason` | a string, required |
+| `issue` | an object, optional, with the required `title`, `goal`, `acceptance_criteria` and `kind` and the optional `area` and `out_of_scope`, with the same values as a child of the split |
+| `duplicate_of_finding_id` | an integer, optional |
+| `duplicate_of_issue` | an integer, optional |
+
+`TriageReader.Read` returns `null` for output that breaks the schema, and the parser then returns only `SessionFinished`.
+It takes a `null` for one of the last three fields as a missing one, and refuses every other `null`. Otherwise it returns
+an `UncheckedTriage`. The adapter does not know which findings the run was given, so it checks no rule beyond the shape.
+
+`TriageAnswers.For(returned, input, redact)` in `src/Cade.Application/Night/TriageAnswers.cs` checks the answer. It passes
+every text of the answer through `redact` first and then calls `TriageAnswer.Create` in
+`src/Cade.Domain/Findings/TriageAnswer.cs` with the ids of `ToJudge` and `Context`. The result is
+`TriageAnswer.Accepted` with one `FindingVerdictItem` for each finding, or `TriageAnswer.Refused` with every problem as a
+line `finding <id>: <rule>`. One problem refuses the whole answer. Only `Create` can build an `Accepted`, and an
+`UncheckedTriage` is another type, so code that takes an `Accepted` never gets an answer that nothing checked.
+
+| Rule of `TriageAnswer.Create` | Problem |
+|---|---|
+| Every finding to judge has exactly one verdict | `it has no verdict` or `it has more than one verdict` |
+| No other finding has a verdict | `it is not one of the findings to judge` |
+| The reason is not blank and has at most `ReviewVerdict.MaxTextLength` (2000) characters | `the reason must have 1 to 2000 characters` |
+| A `file` has an issue and names no duplicate | `a finding to file needs an issue` or `only a duplicate names another finding or an issue` |
+| The issue is no epic, `TaskTitle` accepts its title and the issue reads as a task spec | `the issue cannot be an epic`, the rule of `TaskTitle` or each problem of `TaskSpec.Problems` for the text that `IssueBody.Render(null, null, [])` gives |
+| The issue has no parent and no dependency when `TaskSpec` reads that text | `the issue cannot have a parent` or `the issue cannot have a dependency` |
+| A `reject` has no issue and names no duplicate | `a rejected finding has no issue and names no duplicate` |
+| A `duplicate` has no issue and names exactly one finding or one issue | `only a finding to file has an issue` or `a duplicate names either one finding or one issue` |
+| The issue of a duplicate has a number above 0 | `the issue of a duplicate must have a number above 0` |
+| The finding of a duplicate is in `ToJudge` or `Context`, is not the finding itself and is not called a duplicate in the same answer | `a duplicate cannot name itself`, `it is called a duplicate of finding <n>, which CADE did not show` or `it is called a duplicate of finding <n>, which this answer calls a duplicate too` |
+
+The answer has no field for a parent or a dependency, but a heading `### Parent` or `### Depends on` inside the text of a
+field opens that section. The intake would then give the task a parent or a dependency once the owner starts the issue, so
+`Create` reads the issue with the parser of the intake and refuses what it finds.
+
+The last rule keeps a problem from being lost when two findings are called duplicates of each other. An issue whose title
+is refused is not read as a task spec, because no `IssueBody` can be built without a title. The rules do not ask GitHub
+whether the issue of a duplicate exists.
+
+`IRunEvidenceStore.SaveTriageAsync` stores a `TriageAnswer` in `runs.result`, see [Database](database.md#runs). Nothing calls
+it or `TriageAnswers.For` at this commit.
+
 ### Runs of a job
 
 A run belongs either to a task or to a job, a row of the table `jobs`. `RunRequest.Job` is the `JobKey` of that job, and it
 is null for every request of a task. `RunService` passes it to `Run.Start`, and `Run.Identity` carries it as
-`RunIdentity.Job` to the record stores. `SweepRequest` is the one request that names a job, and nothing sends it at this
-commit, so every run belongs to a task.
+`RunIdentity.Job` to the record stores. `SweepRequest` and `TriageRequest` are the requests that name a job, and nothing
+sends them at this commit, so every run belongs to a task.
 
 The kind decides the owner. A sweep or a triage needs a job and every other kind refuses one, which `IsOwnedByJob` of
 `RunKinds` in `src/Cade.Domain/Runs/RunKinds.cs` says. `Run.Start` throws `ArgumentOutOfRangeException` for a run that
@@ -554,7 +649,7 @@ attempt's agent has already started. A cancel is the only row that queues the ta
 `InvalidOperationException`, because a fix run starts from an earlier workspace and a review run creates none, so no
 follow-up run can end with it. `Planned`, `Swept` and `Triaged` belong to other run kinds and throw
 `ArgumentOutOfRangeException`. The last two are the successes of a sweep and a triage, `swept` and `triaged` in
-`runs.outcome`. `FinishSweptStep` gives `Swept`, and no step gives `Triaged` at this commit.
+`runs.outcome`. `FinishSweptStep` gives `Swept`, and the `AnswerStep` of `TriageKind` gives `Triaged`.
 
 | Report | Next state | Reason |
 |---|---|---|
@@ -568,28 +663,29 @@ follow-up run can end with it. `Planned`, `Swept` and `Triaged` belong to other 
 
 ### Adding a run kind
 
-`ImplementKind`, `FixKind`, `ReviewKind`, `PlanKind` and `SweepKind` are five instances of one template. A `RunKindDefinition` names its
-`RunKind`, its options section, its `RunKindShape` and its steps, and the request case it serves gives its `Sequence` and
+`ImplementKind`, `FixKind`, `ReviewKind`, `PlanKind`, `SweepKind` and `TriageKind` are six instances of one template. A
+`RunKindDefinition` names its `RunKind`, its options section, its `RunKindShape` and its steps, and the request case it serves gives its `Sequence` and
 its `Origin`. `RunService`, `RunPipeline`, `RunPreparation`, `ProvenanceFactory`, `AgentRunner`, `CreateWorkspaceStep`
 and `HarnessPreflight` read these members and switch on no request type and no run kind.
 
-| Member of `RunKindShape` | Meaning | `ImplementKind`, `FixKind` | `ReviewKind` | `PlanKind` | `SweepKind` |
-|---|---|---|---|---|---|
-| `Workspace` | The sandbox mounts the workspace of the run | `true` | `false` | `true` | `true` |
-| `Sidecars` | The sidecars of the project start on the run network | `true` | `false` | `false` | `false` |
-| `Answer` | The `AnswerKind` the agent must return, or `null`, see [Structured answers](#structured-answers) | `null` | `Verdict` | `Split` | `null` |
-| `Skill` | A `SkillNeed`. `Required` makes `harness/projects/<project>/<kind>-skill.md` a file every project must have, `Optional` validates it when it exists, and `None` reads none | `None` | `Required` | `Required` | `Optional` |
+| Member of `RunKindShape` | Meaning | `ImplementKind`, `FixKind` | `ReviewKind` | `PlanKind` | `SweepKind` | `TriageKind` |
+|---|---|---|---|---|---|---|
+| `Workspace` | The sandbox mounts the workspace of the run | `true` | `false` | `true` | `true` | `true` |
+| `Sidecars` | The sidecars of the project start on the run network | `true` | `false` | `false` | `false` | `false` |
+| `Answer` | The `AnswerKind` the agent must return, or `null`, see [Structured answers](#structured-answers) | `null` | `Verdict` | `Split` | `null` | `Triage` |
+| `Skill` | A `SkillNeed`. `Required` makes `harness/projects/<project>/<kind>-skill.md` a file every project must have, `Optional` validates it when it exists, and `None` reads none | `None` | `Required` | `Required` | `Optional` | `None` |
 
 A kind whose agent answers once can end with `AnswerStep`. The kind builds it with its own outcome and its own error for
-a clean session without an answer, as `ReviewKind` does with `Reviewed` and `ReviewKind.NoVerdict` and `PlanKind` with
-`Planned` and `PlanKind.NoSplit`. A kind whose agent works without an answer runs `RunAgentStep`, which lets a clean session
-continue, and needs a last step that finishes the run, as `FinishCommittedStep` does with `Committed` and
+a clean session without an answer, as `ReviewKind` does with `Reviewed` and `ReviewKind.NoVerdict`, `PlanKind` with
+`Planned` and `PlanKind.NoSplit` and `TriageKind` with `Triaged` and `TriageKind.NoTriage`. A kind whose agent works
+without an answer runs `RunAgentStep`, which lets a clean session continue, and needs a last step that finishes the run, as `FinishCommittedStep` does with `Committed` and
 `FinishSweptStep` with `Swept`.
 
 A new kind touches the places in this checklist. `ImplementKind`, `FixKind` and `ReviewKind` keep their definitions in
 `src/Cade.Application/Runs/Kinds/` and their requests and inputs in `src/Cade.Application/Runs/`. A new kind gets a
 folder of its own, as `PlanKind` has `src/Cade.Application/Runs/Kinds/Plan/` with `PlanRequest`, `PlanInput` and
-`PlanPrompt`, and `SweepKind` has `src/Cade.Application/Runs/Kinds/Sweep/` with `SweepRequest` and `SweepPrompt`.
+`PlanPrompt`, `SweepKind` has `src/Cade.Application/Runs/Kinds/Sweep/` with `SweepRequest` and `SweepPrompt`, and `TriageKind`
+has `src/Cade.Application/Runs/Kinds/Triage/` with `TriageRequest` and `TriagePrompt`.
 
 | Element | Where |
 |---|---|
@@ -603,17 +699,17 @@ folder of its own, as `PlanKind` has `src/Cade.Application/Runs/Kinds/Plan/` wit
 | The stage or loop that starts the kind, and the transitions it needs | `src/Cade.Application/Tasks/Stages/`, `TaskTransitions` in `src/Cade.Domain/Tasks/` |
 | Decision action, `DecisionNames`, the `decisions` checks and the reader of the owner's verdict, when the kind proposes | `AutonomyAction` in `src/Cade.Application/Policy/`, `DecisionNames` and `PostgresDeliveryLedger` in `src/Cade.Adapters.Postgres/Delivery/`, `MergeObserver` in `src/Cade.Application/Delivery/`, a migration |
 | Outbox action types and handlers the kind needs | `OutboxActionType`, `OutboxActionTypeNames` and an `IOutboxHandler` in `src/Cade.Application/Outbox/`, `OutboxPayloadCodec` in `src/Cade.Adapters.Postgres/Outbox/` |
-| A `fake-claude` answer file, which the `Dockerfile` copies, and a case in `fake-claude.sh` that picks it by `CADE_RUN_KIND` | `tests/Cade.Tests/FakeClaude/` |
+| A case in `fake-claude.sh` that `CADE_RUN_KIND` picks, with an answer file that the `Dockerfile` copies when the answer is fixed | `tests/Cade.Tests/FakeClaude/` |
 | A section in `docs/architecture/agent-run.md`, the glossary rows | `docs/architecture/agent-run.md`, `docs/glossary.md` |
 
 ## Configuration
 
 `AgentProfileOptions` in `src/Cade.Application/Agents/` holds the settings that are the same for every run of one
 agent profile. It is bound once as named options for each section in `AgentProfileOptions.SectionNames`, under
-`Cade:Agent` for the agent, under `Cade:Review` for the reviewer, under `Cade:Plan` for the planner and under `Cade:Sweep`
-for the sweep, and the options name of each profile is its section, held by `AgentProfileOptions.AgentSectionName`,
-`ReviewSectionName`, `PlanSectionName` and `SweepSectionName`. A reader resolves a profile with
-`IOptionsMonitor<AgentProfileOptions>.Get(<section>)`.
+`Cade:Agent` for the agent, under `Cade:Review` for the reviewer, under `Cade:Plan` for the planner, under `Cade:Sweep`
+for the sweep and under `Cade:Triage` for the triage, and the options name of each profile is its section, held by
+`AgentProfileOptions.AgentSectionName`, `ReviewSectionName`, `PlanSectionName`, `SweepSectionName` and `TriageSectionName`.
+A reader resolves a profile with `IOptionsMonitor<AgentProfileOptions>.Get(<section>)`.
 `RunService` does it once per run with the `OptionsName` of the `RunKindDefinition` that serves the request, and
 `ProfileFrom` of that definition turns the options into the `AgentProfile` that `RunContext.Profile` carries to the steps.
 `ProfileFrom` takes the answer kind of the profile from the shape of the definition. `ImplementKind` and `FixKind` turn
@@ -661,6 +757,16 @@ for no answer.
 | `MaxBudgetUsd` | 4 |
 | `TimeoutSeconds` | 1800 |
 
+The `Cade:Triage` profile holds the same four settings for the triage. `TriageKind` turns it into an `AgentProfile` whose
+`Answer` is `AnswerKind.Triage`, which adds `--json-schema` with `TriageSchema.Json` to the command.
+
+| Field | Default in `appsettings.json` |
+|---|---|
+| `Model` | `claude-sonnet-5-5`, the same model as the agent |
+| `MaxTurns` | 25 |
+| `MaxBudgetUsd` | 2 |
+| `TimeoutSeconds` | 1200 |
+
 `SandboxOptions` holds the container settings.
 
 | Field | Meaning |
@@ -681,19 +787,20 @@ becomes `CADE_RUN_KIND`), `Prompt`, `Workspace` (a
 the kind from `Run.Kind`, the project from the `PreparedRun`, from its `VerificationRules`, and the profile from
 `RunContext.Profile`. That profile
 is built from the `Cade:Agent` instance of `AgentProfileOptions` for an implement or fix run, from the `Cade:Review`
-instance for a review run, from the `Cade:Plan` instance for a plan run and from the `Cade:Sweep` instance for a sweep run. `RunContext.Shape` is the `RunKindShape` of the definition that serves the request, which
+instance for a review run, from the `Cade:Plan` instance for a plan run, from the `Cade:Sweep` instance for a sweep run and
+from the `Cade:Triage` instance for a triage run. `RunContext.Shape` is the `RunKindShape` of the definition that serves the request, which
 `RunService` puts on the context. When `Shape.Workspace` is `true` the run takes the workspace from
 `RunContext.Workspace`, which throws when no earlier step attached one, and otherwise it gets none. When
 `Shape.Sidecars` is `true` it takes the sidecars from `PreparedRun.Sidecars`, and otherwise it gets none. The implement
-and fix shapes have both, the review shape has neither, see [Review runs](#review-runs), and the plan and sweep shapes have
-a workspace and no sidecars, see [Plan runs](#plan-runs) and [Sweep runs](#sweep-runs). The overload records the
-`AgentTelemetry` on the run and returns `TimedOut`, `AgentFailed`, or `null` when the agent finished cleanly.
+and fix shapes have both, the review shape has neither, see [Review runs](#review-runs), and the plan, sweep and triage shapes
+have a workspace and no sidecars, see [Plan runs](#plan-runs), [Sweep runs](#sweep-runs) and [Triage runs](#triage-runs).
+The overload records the `AgentTelemetry` on the run and returns `TimedOut`, `AgentFailed`, or `null` when the agent finished cleanly.
 `RunAgentStep` creates the handoff folder and passes it, and `AnswerStep` passes no handoff.
 
 `RunAgentStep` calls the `AgentRunner` that `AddCadeApplication` registers. `AddCadeApplication` binds
 `AgentProfileOptions` to each section of `AgentProfileOptions.SectionNames`, which are `Cade:Agent`, `Cade:Review`,
-`Cade:Plan` and `Cade:Sweep`, and `SandboxOptions` to `Cade:Sandbox`, each through `AddValidatedOptions`, and validates all
-five sections when the host starts. The runs root of the output store is
+`Cade:Plan`, `Cade:Sweep` and `Cade:Triage`, and `SandboxOptions` to `Cade:Sandbox`, each through `AddValidatedOptions`, and
+validates all six sections when the host starts. The runs root of the output store is
 `StorageLayout.Runs`, the harness is the
 `Harness` of the `PreparedRun` and the secrets are the set that `ISecretStore.Read` returned.
 
@@ -711,6 +818,7 @@ five sections when the host starts. The runs root of the output store is
 | A sidecar is not ready, or its image is missing | `RunAsync` throws before the sandbox starts. The sidecars that were started and the run network are removed first, see [Sandbox runtime](sandbox-runtime.md#sidecars). |
 | A review run returns no verdict | The run ends with `AgentFailed` and the error `the reviewer returned no verdict`, which is `ReviewKind.NoVerdict`. `FollowUpTransitions.TryFail` maps that to `needs_human`, because a fix run would have nothing to fix. |
 | A plan run returns no split | The run ends with `AgentFailed` and the error `the planner returned no split`, which is `PlanKind.NoSplit`. Output that follows the schema and breaks a rule of the split is no such case. It ends the run with `Planned` and a `SplitAnswer.Refused` |
+| A triage run returns no answer | The run ends with `AgentFailed` and the error `the triage returned no answer`, which is `TriageKind.NoTriage`. Output that follows the schema and breaks a rule of `TriageAnswer.Create` is no such case. The run ends with `Triaged`, because the rules are checked after it. |
 | The removal of the run network fails | It is logged as a warning that names the network and is not thrown. The next startup sweep removes the network. |
 
 ## Tests

@@ -21,6 +21,7 @@ internal sealed class HarnessLayout(string root, ProjectRouter router)
         PromptKind.Review => "review.md",
         PromptKind.Plan => "plan.md",
         PromptKind.Sweep => "sweep.md",
+        PromptKind.Triage => "triage.md",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown prompt kind.")
     });
 

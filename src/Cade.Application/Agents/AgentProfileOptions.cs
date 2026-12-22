@@ -6,9 +6,10 @@ public sealed class AgentProfileOptions
     public const string ReviewSectionName = "Cade:Review";
     public const string PlanSectionName = "Cade:Plan";
     public const string SweepSectionName = "Cade:Sweep";
+    public const string TriageSectionName = "Cade:Triage";
 
     public static IReadOnlyList<string> SectionNames { get; } =
-        [AgentSectionName, ReviewSectionName, PlanSectionName, SweepSectionName];
+        [AgentSectionName, ReviewSectionName, PlanSectionName, SweepSectionName, TriageSectionName];
 
     public string Model { get; set; } = "";
     public int MaxTurns { get; set; }

@@ -125,12 +125,13 @@ public sealed class RunPipelineTests
             ],
             lists[RunKind.Fix].Steps.Select(step => step.GetType()));
         Assert.Equal([typeof(AnswerStep)], lists[RunKind.Review].Steps.Select(step => step.GetType()));
-        Assert.Equal(5, lists.Count);
+        Assert.Equal(6, lists.Count);
     }
 
     [Theory]
     [InlineData(RunKind.Plan)]
     [InlineData(RunKind.Sweep)]
+    [InlineData(RunKind.Triage)]
     public async Task Read_only_kind_list_has_no_commit_scan_or_push_step(RunKind kind)
     {
         await using var scenario = RunScenario.InProcess();

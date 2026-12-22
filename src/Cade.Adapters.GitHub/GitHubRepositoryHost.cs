@@ -97,21 +97,18 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
     public async Task<IReadOnlyList<IssueSnapshot>> ListOpenIssuesAsync(
         RepositoryId repository, string label, HostUser creator, SecretSet secrets, CancellationToken ct)
     {
-        var request = new RepositoryIssueRequest
-        {
-            State = ItemStateFilter.Open,
-            Creator = creator.Login,
-            SortProperty = IssueSort.Created,
-            SortDirection = SortDirection.Ascending
-        };
+        var request = OpenIssuesOldestFirst();
+        request.Creator = creator.Login;
         request.Labels.Add(label);
-        var issues = await GitHubCalls.Guard(
-            () => ClientFor(secrets).Issue
-                .GetAllForRepository(repository.Owner, repository.Name, request, Paging)
-                .WaitAsync(ct),
-            repository.ToString(),
-            ct);
+        var issues = await IssuesAsync(repository, request, secrets, ct);
         return issues.Select(ToSnapshot).ToList();
+    }
+
+    public async Task<IReadOnlyList<IssueSnapshot>> ListOpenIssuesAsync(
+        RepositoryId repository, SecretSet secrets, CancellationToken ct)
+    {
+        var issues = await IssuesAsync(repository, OpenIssuesOldestFirst(), secrets, ct);
+        return issues.Where(issue => issue.User is not null).Select(ToSnapshot).ToList();
     }
 
     public Task<IssueSnapshot?> FindIssueAsync(
@@ -302,6 +299,22 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
         PullRequestReviewState.Pending => ReviewState.Pending,
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
     };
+
+    private static RepositoryIssueRequest OpenIssuesOldestFirst() => new()
+    {
+        State = ItemStateFilter.Open,
+        SortProperty = IssueSort.Created,
+        SortDirection = SortDirection.Ascending
+    };
+
+    private Task<IReadOnlyList<Issue>> IssuesAsync(
+        RepositoryId repository, RepositoryIssueRequest request, SecretSet secrets, CancellationToken ct) =>
+        GitHubCalls.Guard(
+            () => ClientFor(secrets).Issue
+                .GetAllForRepository(repository.Owner, repository.Name, request, Paging)
+                .WaitAsync(ct),
+            repository.ToString(),
+            ct);
 
     private async Task<IReadOnlyList<PullRequest>> OpenPullRequestsAsync(
         RepositoryId repository, AgentBranch head, BranchName? baseBranch, SecretSet secrets, CancellationToken ct)

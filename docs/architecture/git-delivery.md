@@ -531,7 +531,7 @@ fails the action at once, and the task ends in `needs_human` with the pull reque
 
 ### Issues, comments and labels
 
-Twelve more members of `IRepositoryHost` read and write issues, comments and reviews. The records are in `src/Cade.Domain/Issues/`.
+Thirteen more members of `IRepositoryHost` read and write issues, comments and reviews. The records are in `src/Cade.Domain/Issues/`.
 `HostUser` is the numeric user id and the login. `IssueSnapshot` is the number, the title, the body, the `IssueState`
 (`Open` or `Closed`), the author, the label names and `IsPullRequest`. `IssueCommentSnapshot` is the comment id, the author,
 the body and the creation time. `ReviewSnapshot` is the id, the author, the body, the `ReviewState` (`Approved`,
@@ -547,6 +547,7 @@ Each member builds its client as the pull request members do. Every list reads e
 |---|---|---|
 | `IdentityAsync(secrets, ct)` | `User.Current()` | the `HostUser` that the token acts as. The adapter reads it once per token, or again when two first reads run at the same time, and keeps it for the lifetime of the adapter |
 | `ListOpenIssuesAsync(repository, label, creator, secrets, ct)` | `Issue.GetAllForRepository(owner, name, request, options)` with state `Open`, the label, `Creator` set to the login of `creator`, sorted by creation time ascending | the issues, with `IsPullRequest` true for an item that holds a `pull_request` object, because the issues API also returns pull requests |
+| `ListOpenIssuesAsync(repository, secrets, ct)` | the same call with state `Open` and the same order, without a label and a creator | the open issues of every account with any label, pull requests marked as above. An issue whose account no longer exists has no user in the answer and is left out |
 | `FindIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)` | the issue, or `null` when GitHub answers 404 or 410 |
 | `ListCommentsAsync(repository, number, since, secrets, ct)` | `Issue.Comment.GetAllForIssue(owner, name, number, request, options)` with `Since` set | the comments ordered by creation time. `Since` filters on the update time, so an edited old comment comes back and the caller reads the creation time |
 | `ListReviewsAsync(repository, number, secrets, ct)` | `PullRequest.Review.GetAll(owner, name, number, options)` | every review of the pull request ordered by submit time. A review whose account no longer exists has no user in the answer and is left out |

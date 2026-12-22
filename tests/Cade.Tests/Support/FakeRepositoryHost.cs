@@ -167,6 +167,17 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
                 .Select(WithLabels)
                 .ToList());
 
+    public Task<IReadOnlyList<IssueSnapshot>> ListOpenIssuesAsync(
+        RepositoryId repository, SecretSet secrets, CancellationToken ct) =>
+        Enter(
+            nameof(ListOpenIssuesAsync),
+            repository,
+            () => (IReadOnlyList<IssueSnapshot>)_issues.Values
+                .Where(issue => issue.State == IssueState.Open)
+                .OrderBy(issue => issue.Number)
+                .Select(WithLabels)
+                .ToList());
+
     public Task<IssueSnapshot?> FindIssueAsync(
         RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct) =>
         Enter(

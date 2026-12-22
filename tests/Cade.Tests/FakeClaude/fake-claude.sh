@@ -11,6 +11,20 @@ case "${CADE_RUN_KIND:-}" in
     cat /opt/fake-claude/success.jsonl
     exit 0
     ;;
+  triage)
+    # The database gives the findings their ids, so the answer is built from the headings of the prompt, the argument of -p.
+    mapfile -t ids < <(printf '%s\n' "$2" | grep -xE '### Finding [0-9]+' | grep -oE '[0-9]+')
+    issue='{"title":"Fix the readme command","goal":"Name a project that exists in the run command of the readme.",'
+    issue+='"acceptance_criteria":"- The command in README.md starts the console project.","kind":"chore"}'
+    verdicts=$(printf '{"finding_id":%s,"verdict":"file","reason":"fake filing","issue":%s}' "${ids[0]}" "$issue")
+    for id in "${ids[@]:1}"; do
+      verdicts+=$(printf ',{"finding_id":%s,"verdict":"reject","reason":"fake rejection"}' "$id")
+    done
+    head -n 1 /opt/fake-claude/success.jsonl
+    result=$(tail -n 1 /opt/fake-claude/success.jsonl)
+    printf '%s,"structured_output":{"verdicts":[%s]}}\n' "${result%\}}" "$verdicts"
+    exit 0
+    ;;
 esac
 
 for argument in "$@"; do
