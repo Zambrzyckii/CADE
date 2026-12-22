@@ -7,19 +7,18 @@ a task does not call GitHub. It describes the action, and the task queue writes 
 state change. `OutboxDispatcher` later runs the action. A crash between the call and its record runs the action again,
 and each handler is written so that a second run changes nothing. This page describes the types the actions are made of,
 the dispatcher, the handlers and the retries. At this commit the task queue stores the actions in the transaction of a
-state change, see [Task queue](task-queue.md#transitions-and-the-outbox), and the dispatcher and the handlers of six
-action types exist. `TaskPipeline` writes the push, the pull request and the three gate actions in the transition of a task to `delivering`,
+state change, see [Task queue](task-queue.md#transitions-and-the-outbox), and the dispatcher and the handlers of the
+seven action types exist. `TaskPipeline` writes the push, the pull request and the three gate actions in the transition of a task to `delivering`,
 see [Task pipeline](task-pipeline.md#delivery-actions). The issue ledger writes the `create_issue` actions of a split
-that the owner approved, see [Intake](intake.md#issues-cade-creates). `OutboxDispatcherService` calls the dispatcher in a loop, see
+that the owner approved, see [Intake](intake.md#issues-cade-creates). `EpicLifecycle` writes the `close_issue` action of a finished epic, see
+[Task pipeline](task-pipeline.md#the-end-of-an-epic). `OutboxDispatcherService` calls the dispatcher in a loop, see
 [Worker](worker.md#outbox-dispatcher).
 
 ## How it works
 
 ### Action types
 
-`OutboxActionType` in `src/Cade.Application/Outbox/OutboxActionType.cs` has seven values. The last one has no payload,
-no handler and no writer at this commit, and `OutboxPayloadCodec` throws `InvalidOperationException` with
-`Outbox action type <key name> is not supported.` when it reads a row of it.
+`OutboxActionType` in `src/Cade.Application/Outbox/OutboxActionType.cs` has seven values.
 
 | Type | Key name | What it does |
 |---|---|---|
@@ -29,7 +28,7 @@ no handler and no writer at this commit, and `OutboxPayloadCodec` throws `Invali
 | `RemoveLabels` | `remove_labels` | removes labels from an issue or a pull request |
 | `PostComment` | `post_comment` | posts a comment on an issue or a pull request |
 | `CreateIssue` | `create_issue` | opens an issue that CADE wrote, with one label |
-| `CloseIssue` | `close_issue` | reserved for closing an issue |
+| `CloseIssue` | `close_issue` | posts a comment on an issue and closes it |
 
 `OutboxActionTypes.KeyName` gives the key name, which is the spelling in an idempotency key. It returns the name of
 `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`, the table that also spells the type in the database.
@@ -48,6 +47,7 @@ optional `OutboxPurpose`. The payload is an `object` there, and the type says ho
 | `RemoveLabelsPayload` | `Repository`, `Target`, `Labels` |
 | `PostCommentPayload` | `Repository`, `Target`, `Body` without the marker |
 | `CreateIssuePayload` | `Repository`, `Body` (an `IssueBody` with the title and the fields of the issue form), `Parent`, `DependsOnKeys`, `Label` (an `IssueLabelKind`), `ApprovedByCommentId`, `ReplacesTask` |
+| `CloseIssuePayload` | `Repository`, `Number` (an `IssueNumber`), `Comment` without the marker |
 
 `IssueTarget` names where a label or a comment goes. `IssueTarget.Issue(number)` names an issue and
 `IssueTarget.PullRequestFor(head)` names the open pull request of an agent branch, which the handler finds by its head.
@@ -86,7 +86,7 @@ It reads the JSON back through `Parse` of each value object, so a payload edited
 cannot bypass their rules. `Deserialize` takes the idempotency key of the row and throws `StoredDataException` with the
 table `outbox_actions`, that key and the reason for a branch that does not start with `agent/`, a `null` document, a
 document with a missing field or any other value it cannot read. `Serialize` throws `InvalidOperationException` that
-names the type for any object that is not one of the seven payload records.
+names the type for any object that is not one of the eight payload records.
 
 ### Labels CADE writes
 
@@ -121,9 +121,12 @@ exists. `OutboxAction` has `TaskKey? TaskKey`, `int? Attempt` and `IssueKey? Iss
 The issue poller calls `EnqueueForIssueAsync` for the comments and labels that belong to an issue without a task, see
 [Intake](intake.md). It calls `EnqueueForTaskAsync` for the failure report and the label repair of an issue task, see
 [Intake](intake.md#failure-reports), and the merge observer calls it for the label repair of a pull request, see
-[Worker](worker.md#merge-observer). The first returns how many rows it inserted. The second returns an `OutboxWriteResult`,
-`Written` with how many rows it inserted, or `TaskMovedOn` with the current state when the task has moved on, which both
-callers log at Debug as `OutboxWriteSkipped`. A `TaskKey` with no row is a bug of the caller and throws
+[Worker](worker.md#merge-observer). `EpicLifecycle` calls it for the comments and the close of an epic, see
+[Task pipeline](task-pipeline.md#the-end-of-an-epic). `EnqueueForIssueAsync` returns how many rows it
+inserted. `EnqueueForTaskAsync` returns an `OutboxWriteResult`,
+`Written` with how many rows it inserted, or `TaskMovedOn` with the current state when the task has moved on, which the
+issue poller and the label repair of the merge observer log at Debug as `OutboxWriteSkipped`. `EpicLifecycle` expects
+`closed`, which no task leaves. A `TaskKey` with no row is a bug of the caller and throws
 `InvalidOperationException`. The lock serializes writers,
 so two writers for one task never take the same `seq`. A write outside a lease has no lease to order it, so the
 row lock does that work. Each action is a `PurposedOutboxAction`, so its purpose cannot be missing, and `OutboxPurpose.For` throws `ArgumentException` for an invalid one before any
@@ -154,11 +157,17 @@ the task row and not the slug.
 | `PostComment` | `task/42/attempt/2/post_comment/needs-human` |
 | `PostComment` of an issue | `issue/7/post_comment/no-project` |
 | `CreateIssue` of the second child of a split | `task/42/attempt/1/create_issue/child-2` |
+| `CloseIssue` of an epic | `task/42/attempt/1/close_issue/children-merged` |
+| `PostComment` on an epic for a child closed without a merge | `task/42/attempt/1/post_comment/child-closed-claushh-issue-12` |
 
 The attempt is part of the key, so a retried task writes new actions and never collides with those of the earlier
 attempt. A purpose tells apart two actions of one type in one attempt, such as two comments. The children of a split
 take the purpose `child-<position>`, with the position of the child in the split, and the payload of a child names the
 keys of its dependencies in this form.
+
+The two actions at the end of an epic belong to the epic task. The purpose `children-merged` is fixed, and
+`child-closed-<id>` holds the task id of the child. Neither holds a time, so an epic gets at most one close and at most
+one comment per child, however many passes of the merge observer compute them again.
 
 `OutboxMarker.ForKey(key)` returns `<!-- cade key=<key> -->`, and `OutboxMarker.Prefix` is the start of every CADE
 marker. A comment carries it, so a handler can look the comment up by its key before it posts, because the GitHub REST
@@ -251,8 +260,7 @@ It rebuilds `IssueCreated`, `CommentPosted` or `PullRequestOpened` from the fiel
 ### Handlers
 
 `IOutboxHandler` has the `Type` it serves and `ExecuteAsync(action, secrets, ct)`, which must be safe to run again after
-a crash at any point. `AddCadeApplication` registers one handler for each of the six types below, and none
-for `CloseIssue`.
+a crash at any point. `AddCadeApplication` registers one handler for each of the seven types.
 
 | Handler | What it does | Why a second run is safe |
 |---|---|---|
@@ -262,6 +270,7 @@ for `CloseIssue`.
 | `RemoveLabelsHandler` | calls `IRepositoryHost.RemoveLabelsAsync` with the labels of the payload, which removes them one at a time in order, and returns `OutboxResult.Done` | removing a label that is not on the issue counts as removed |
 | `PostCommentHandler` | checks the body, then posts it with the hidden marker of the idempotency key and returns the comment id in `OutboxResult.CommentPosted` | the marker is searched first, see below |
 | `CreateIssueHandler` | reads the numbers of its dependencies, checks the text, then opens the issue with the marker of the idempotency key as its first line and the label of the payload, and returns the number in `OutboxResult.IssueCreated` | the marker is searched first, see below |
+| `CloseIssueHandler` | posts the comment of the payload with the hidden marker of the idempotency key, closes the issue and returns `OutboxResult.Done` | a closed issue is left alone and the marker is searched first, see below |
 
 `IssueTargetResolver` in `src/Cade.Application/Outbox/IssueTargetResolver.cs` turns the `IssueTarget` of a label or
 comment payload into a number. An issue target is that number. A pull request target is the number of the open pull
@@ -312,6 +321,19 @@ that comment as its own post and never post.
 
 A crash after GitHub created the issue and before the action was marked done therefore ends with one issue, and the
 search by the token's user keeps a stranger's issue with a guessed marker from counting, as for a comment.
+
+`CloseIssueHandler` (`src/Cade.Application/Outbox/CloseIssueHandler.cs`) does these steps.
+
+1. It reads the issue with `IRepositoryHost.FindIssueAsync`. A missing issue throws `StateChangedException`
+   `Issue <owner>/<name>#<number> does not exist or is gone.`, so the action fails at once. A closed issue is done, and
+   nothing is written, so an issue that the owner closed first gets no comment.
+2. It runs `CommentChecks.Check` over the comment and throws `OutboxRefusedException` like `PostCommentHandler`.
+3. It looks for a comment with the marker of the key and posts the comment, a blank line and the marker when there is
+   none.
+4. It closes the issue with `IRepositoryHost.CloseIssueAsync`.
+
+A crash between the comment and the close therefore ends with one comment. The repeated action finds the marker and only
+closes the issue.
 
 `CommentText` in `src/Cade.Application/Intake/CommentText.cs` prepares text that CADE did not write, such as the agent's
 question, check output or a patch. `Fenced(text, info)` puts the text in a fenced block whose fence is one backtick longer

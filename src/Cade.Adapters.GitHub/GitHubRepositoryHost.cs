@@ -176,6 +176,22 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
         return new IssueNumber(created.Number);
     }
 
+    // Octokit sends a null Milestone as null, which clears it, so the update repeats the milestone the issue has.
+    public async Task CloseIssueAsync(
+        RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct)
+    {
+        await GitHubCalls.Guard(
+            async () =>
+            {
+                var issues = ClientFor(secrets).Issue;
+                var issue = await issues.Get(repository.Owner, repository.Name, number.Value).WaitAsync(ct);
+                var update = new IssueUpdate { State = ItemState.Closed, Milestone = issue.Milestone?.Number };
+                return await issues.Update(repository.Owner, repository.Name, number.Value, update).WaitAsync(ct);
+            },
+            Subject(repository, number.Value),
+            ct);
+    }
+
     public async Task<long> CreateCommentAsync(
         RepositoryId repository, IssueNumber number, string body, SecretSet secrets, CancellationToken ct)
     {

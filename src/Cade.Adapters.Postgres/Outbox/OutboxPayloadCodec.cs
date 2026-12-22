@@ -27,6 +27,7 @@ internal static class OutboxPayloadCodec
         RemoveLabelsPayload p => Write(LabelsDto.From(p)),
         PostCommentPayload p => Write(CommentDto.From(p)),
         CreateIssuePayload p => Write(CreateIssueDto.From(p)),
+        CloseIssuePayload p => Write(CloseIssueDto.From(p)),
         _ => throw new InvalidOperationException($"Outbox payload type {payload.GetType().FullName} is not supported."),
     };
 
@@ -44,8 +45,7 @@ internal static class OutboxPayloadCodec
                 OutboxActionType.RemoveLabels => Read<LabelsDto>(key: key, json: json).ToRemoveLabels(key),
                 OutboxActionType.PostComment => Read<CommentDto>(key: key, json: json).ToPayload(key),
                 OutboxActionType.CreateIssue => Read<CreateIssueDto>(key: key, json: json).ToPayload(key),
-                OutboxActionType.CloseIssue =>
-                    throw new InvalidOperationException($"Outbox action type {type.KeyName} is not supported."),
+                OutboxActionType.CloseIssue => Read<CloseIssueDto>(key: key, json: json).ToPayload(),
                 _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
             };
         }
@@ -188,6 +188,15 @@ internal static class OutboxPayloadCodec
 
             throw new StoredDataException(table: Table, key: key, reason: $"its payload label '{Label}' is unknown");
         }
+    }
+
+    private sealed record CloseIssueDto(string Repository, int Number, string Comment)
+    {
+        public static CloseIssueDto From(CloseIssuePayload payload) => new(
+            Repository: payload.Repository.ToString(), Number: payload.Number.Value, Comment: payload.Comment);
+
+        public CloseIssuePayload ToPayload() => new(
+            Repository: RepositoryId.Parse(Repository), Number: new IssueNumber(Number), Comment: Comment);
     }
 
     private sealed record TargetDto(int? IssueNumber, string? PullRequestHead)

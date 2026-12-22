@@ -85,7 +85,8 @@ The stage 2 words that code can write at this commit are `epic` in `tasks.kind`,
 `EnqueueAsync` stores the kind, `plan` in `runs.kind` and `planned` in `runs.outcome` for the plan run of an epic, and
 `approve_split` and `split` in `decisions` for the split it proposes, `approved` and `rejected` in `decisions` for the
 owner's answer to it, `approve` and `reject` in `owner_commands`, `create_issue` in `outbox_actions` for the issues of
-an approved split and `cade` in `issues.created_by` for the issues CADE created. The stage 2 columns that code writes are
+an approved split, `close_issue` in `outbox_actions` for the issue of a finished epic, and `cade` in
+`issues.created_by` for the issues CADE created. The stage 2 columns that code writes are
 `decisions.payload`, `tasks.continuation_source` with `owner`, and `issues.created_by`, `issues.approved_by_comment_id`
 and `issues.replaces_task_id`. Every other one takes its default.
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
@@ -277,7 +278,7 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `task_id`, `attempt` | The task and the attempt that wrote the action. Both are null for the action of an issue |
 | `issue_id` | The `issues` row of an action that has no task, else null |
 | `seq` | The order of the actions of a task or of an issue. `(task_id, seq)` is unique, and so is `(issue_id, seq)` where `issue_id` is set |
-| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue` or `close_issue`. The pipeline writes the first five. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split. No code writes `close_issue` at this commit |
+| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue` or `close_issue`. The pipeline writes the first five. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split. The merge observer writes `close_issue` for an epic whose children are all merged |
 | `idempotency_key` | Unique, so an action cannot be written twice |
 | `payload` | The arguments of the action as JSON |
 | `status` | `pending`, `done`, `failed` or `skipped`, the values of the check `outbox_actions_status_check`. The adapter names them in `OutboxStatusNames` |

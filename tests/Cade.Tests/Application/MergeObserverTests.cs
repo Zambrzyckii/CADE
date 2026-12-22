@@ -44,6 +44,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
             new PostgresOutboxStore(_database.DataSource),
             _host,
             new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
+            new EpicLifecycle(_deliveries, new PostgresOutboxStore(_database.DataSource), _logger),
             _logger);
     }
 
@@ -156,6 +157,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
             new PostgresOutboxStore(_database.DataSource),
             host,
             new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
+            new EpicLifecycle(_deliveries, new PostgresOutboxStore(_database.DataSource), _logger),
             _logger);
 
         var unreachable = await observer.ObserveOnceAsync(Ct);

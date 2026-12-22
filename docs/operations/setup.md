@@ -348,7 +348,7 @@ pull request until it is merged or closed.
 
 `cade retry <task>` moves a task from `needs_human` back to `queued` and grants it three more attempts. It does not
 need a running worker, and a worker that runs claims it at its next poll. The exception is a task that depends on a
-task whose pull request was closed without merge. The merge observer moves it back to `needs_human` within
+task that was closed without a merge, with or without a pull request. The merge observer moves it back to `needs_human` within
 `MergePollSeconds`, with the reason `dependency <task id> was closed without merge`, so it is never claimed.
 
 ```bash

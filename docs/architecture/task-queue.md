@@ -6,8 +6,8 @@ The task queue is the part of CADE that decides which task a worker runs next, w
 holder disappears. It is the port `ITaskQueue` in `src/Cade.Application/Ports/ITaskQueue.cs` and its Postgres
 implementation `PostgresTaskQueue` in `src/Cade.Adapters.Postgres/Queue/`. Two more ports work on the same `tasks` rows.
 `IDeliveryLedger` in `src/Cade.Application/Ports/IDeliveryLedger.cs` lists the tasks whose pull request is open, records
-how a pull request finished, parks the dependents of a closed one and reads the merge state of a task, for the merge
-observer and `GatedStage`. `PostgresDeliveryLedger` in `src/Cade.Adapters.Postgres/Delivery/` implements it.
+how a pull request finished, lists the epics whose split was approved, parks the dependents of a task closed without a
+merge and reads the merge state of a task, for the merge observer and `GatedStage`. `PostgresDeliveryLedger` in `src/Cade.Adapters.Postgres/Delivery/` implements it.
 `IIssueLedger` in `src/Cade.Application/Ports/IIssueLedger.cs` lists the issue tasks, records issues, closes the task of
 a closed issue and applies owner commands, for the issue poller. `PostgresIssueLedger` in
 `src/Cade.Adapters.Postgres/Intake/` implements it. The three classes share the static helper `TaskSql` in
@@ -38,7 +38,8 @@ A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval
 | `ITaskQueue` | `RetryAsync` | moves a `needs_human` task back to `queued` |
 | `IDeliveryLedger` | `OpenDeliveriesAsync` | lists the tasks whose pull request is open |
 | `IDeliveryLedger` | `RecordPullRequestStateAsync` | records that a pull request was merged or closed and writes the actions that go with it |
-| `IDeliveryLedger` | `ParkBlockedTasksAsync` | moves every queued task with a closed dependency to `needs_human` |
+| `IDeliveryLedger` | `EpicsAsync` | lists the closed epics with an approved split and no `close_issue` action, with their children |
+| `IDeliveryLedger` | `ParkBlockedTasksAsync` | moves every queued task with a dependency closed without a merge to `needs_human` |
 | `IDeliveryLedger` | `MergeStateOfAsync` | reads `merge_state` of a task |
 | `IIssueLedger` | `IssueTasksAsync` | lists the issue tasks of a repository, closed ones included |
 | `IIssueLedger` | `RecordIssueAsync` | returns the `issues` row of a repository and an issue number, and inserts it when missing |
@@ -288,7 +289,7 @@ answers, see [Setup](../operations/setup.md#retry-a-task).
 ### Dependencies and merges
 
 A task waits until every task it depends on is merged. The merge observer reads the pull requests from GitHub and
-records what it finds through three operations of `IDeliveryLedger`, see [Worker](worker.md#merge-observer).
+records what it finds through four operations of `IDeliveryLedger`, see [Worker](worker.md#merge-observer).
 
 `OpenDeliveriesAsync` returns one `OpenDelivery` for each task whose `merge_state` is `open`, oldest first. The outbox
 sets that state when it opens the pull request, see [Outbox](outbox.md). An `OpenDelivery` holds the `TaskKey`, the task
@@ -340,7 +341,7 @@ task would all wait in `queued` with no reason, because `ClaimAsync` skips them.
 
 `ParkBlockedTasksAsync` is the one path that moves them. The merge observer calls it once on every pass, after it has
 recorded the finished pull requests of that pass, and also when no delivery is open. In one
-statement it moves every `queued` task that has a dependency with `merge_state` `closed` to `needs_human`, with the
+statement it moves every `queued` task that has a dependency closed without a merge to `needs_human`, with the
 reason `dependency <task id> was closed without merge` naming one such dependency. `TaskTransitions.Ensure` checks the move
 first. The method returns one `BlockedTask` for each moved task, with the task and the dependency. A moved task is no
 longer `queued`, so a second call leaves it alone. A dependent that is `queued` at the close is in `needs_human` at the
@@ -348,8 +349,32 @@ end of the same pass, and a retried dependent is back in `needs_human` at the ne
 the worker stops or the parking call fails after a close was recorded, the dependent stays `queued`, `ClaimAsync` skips
 it, and the next pass parks it.
 
-Only the direct dependents move. A task that depends on a moved task stays `queued`, because the moved task has no
-`merge_state` of `closed`, and `ClaimAsync` skips it because its dependency is not merged. A dependent that is not `queued`
+A dependency counts as closed without a merge in two cases.
+
+| Dependency | `status` | `merge_state` |
+|---|---|---|
+| its pull request was closed | any | `closed` |
+| it was closed without a pull request, for example because the owner closed its issue | `closed` | null |
+
+An epic whose split was approved is in `closed` with a null `merge_state`, so a task that depends on an epic is parked
+when the split is approved. A task that needs the work of an epic depends on its children instead.
+
+A `closed` task whose `merge_state` is still `open` does not count. A merge closes the issue through the `Closes #<n>` of
+the pull request first, and the observer records the merge later. In between the issue poller may already have moved the
+task to `closed`. Parking on that state would stop the dependents of a merged task with a false reason. The dependents
+wait until a later pass records how the pull request ended. When the owner closes an issue and leaves its pull request
+open, the dependents therefore stay `queued` until that pull request is merged or closed.
+
+`EpicsAsync` returns one `EpicStatus` for each task of kind `epic` in `closed` that has an `approve_split` decision with
+`approved` and no `close_issue` action yet, by task id. It holds the `TaskKey`, the attempt, the repository, the issue
+number, `ExpectedChildren` and one `ChildStatus` per child, by task id. `ExpectedChildren` is the number of children in
+the `payload` of the decision, not the number of ingested children. The children are the issue tasks whose `parent_id` is
+the epic, with their task id, issue number, state and merge state. A `payload` that cannot be read throws
+`StoredDataException`, which names the plan run. What the merge observer does with the list is in
+[Task pipeline](task-pipeline.md#the-end-of-an-epic).
+
+Only the direct dependents move. A task that depends on a moved task stays `queued`, because the moved task is in
+`needs_human` and not closed, and `ClaimAsync` skips it because its dependency is not merged. A dependent that is not `queued`
 is left alone. A pull request that is reopened after its close was recorded is not observed again, because
 `OpenDeliveriesAsync` reads only tasks whose `merge_state` is `open` and a recorded state is never overwritten.
 
@@ -510,7 +535,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | A worker writes after its lease was taken over | `LeaseLostException`, nothing is written |
 | A worker writes from a state the task has left | The state in the fence does not match, so `LeaseLostException` |
 | A transition outside the table | `InvalidOperationException` from `TaskTransitions.Ensure`, nothing is written |
-| An outbox payload is not one of the four payload records | `InvalidOperationException` from `OutboxPayloadCodec`, and the state change rolls back with it |
+| An outbox payload is not one of the eight payload records | `InvalidOperationException` from `OutboxPayloadCodec`, and the state change rolls back with it |
 | A dependency or the parent does not exist | `InvalidInputException`, nothing is inserted |
 | A pull request state is recorded for a task that is no longer `open` | Nothing is written, so the first recorded state stands |
 | The review run of a proposal has no `recordedAt` | `DeliverAsync` throws `InvalidOperationException`, the task stays `gated` and nothing is written |

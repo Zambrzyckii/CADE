@@ -52,6 +52,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<QueueWorker>();
         services.AddSingleton<Reaper>();
         services.AddSingleton<StartupSweep>();
+        services.AddSingleton<EpicLifecycle>();
         services.AddSingleton<MergeObserver>();
         return services;
     }
@@ -132,6 +133,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IOutboxHandler, RemoveLabelsHandler>();
         services.AddSingleton<IOutboxHandler, PostCommentHandler>();
         services.AddSingleton<IOutboxHandler, CreateIssueHandler>();
+        services.AddSingleton<IOutboxHandler, CloseIssueHandler>();
         services.AddSingleton<OutboxDispatcher>();
         return services;
     }

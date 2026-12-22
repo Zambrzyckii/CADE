@@ -27,7 +27,16 @@ public interface IDeliveryLedger
     Task RecordPullRequestStateAsync(
         TaskKey task, PullRequestSnapshot state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 
-    // Moves every queued task that has a dependency whose pull request was closed to needs_human.
+    // Every epic task that is closed with an approved split and has no close_issue action yet, by id.
+    // Its children are the issue tasks whose parent it is, by id.
+    // An issue that the owner added with a Parent line to the epic is one of them.
+    Task<IReadOnlyList<EpicStatus>> EpicsAsync(CancellationToken ct);
+
+    // Moves every queued task that has a dependency closed without a merge to needs_human.
+    // That is a dependency whose pull request was closed, or a closed task that never had a pull request.
+    // An epic whose split was approved is such a closed task.
+    // A closed task whose merge_state is still open is not one, because a merge closes the issue before the observer
+    // records the merge.
     // The reason names that dependency.
     // It is the one path that parks dependents.
     // The merge observer calls it once per observation pass.

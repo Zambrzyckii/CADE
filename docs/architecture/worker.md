@@ -47,7 +47,7 @@ flowchart TD
 adds `IssuePollerService` after them when `Cade:Intake:Repositories` has at least one entry. `AddCommand` calls it only for
 the command `worker`, so `enqueue` and `retry` start no loop. It also sets `HostOptions.ShutdownTimeout` to
 60 seconds, so a stopping worker has time to hand its tasks back. `AddCadeQueue` in `Cade.Application` binds and
-validates `QueueOptions` and registers `QueueWorker`, `Reaper`, `StartupSweep` and `MergeObserver`. `AddCadeIntake` binds
+validates `QueueOptions` and registers `QueueWorker`, `Reaper`, `StartupSweep`, `EpicLifecycle` and `MergeObserver`. `AddCadeIntake` binds
 and validates `IntakeOptions` and registers `IssueIngest`, `IssueClosures`, `FailureReports`, `LabelRepairs`,
 `OwnerCommands` and `IssuePoller`, which runs its pass through the other five. The queue services read their intervals
 from `QueueOptions` and `IssuePollerService` reads its interval from `IntakeOptions`. All of them use the system clock for every wait, never the
@@ -115,7 +115,7 @@ run repeats it, which the handlers allow, see [Outbox](outbox.md).
 ### Merge observer
 
 `MergeObserverService` calls `MergeObserver.ObserveOnceAsync` once per tick and waits `MergePollSeconds` after each pass. A
-pass does these steps.
+pass has three parts, the open pull requests (steps 1 to 3), the epics (step 4) and the blocked tasks (step 5).
 
 1. It reads `IDeliveryLedger.OpenDeliveriesAsync`, the tasks whose pull request is open. With none, the pass skips steps 2
    and 3 and does not load the secrets.
@@ -126,11 +126,16 @@ pass does these steps.
    the same `PullRequest.Get` returns.
 3. For `Merged` and `Closed` it calls `IDeliveryLedger.RecordPullRequestStateAsync` with one `remove_labels` action for
    `agent:awaiting-owner` on the pull request, purpose `finished`, so a finished pull request loses the label, and logs
-   one line. Recording a close moves no dependent. Step 4 parks the dependents.
+   one line. Recording a close moves no dependent. Step 5 parks the dependents.
    `Open` does not change the merge state, and the next pass asks
    again. It repairs the label `agent:awaiting-owner` of the open pull request, see below.
-4. It calls `IDeliveryLedger.ParkBlockedTasksAsync` once, also when no delivery is open, and logs a line for every task that
-   it moves to `needs_human` because a task it depends on has a pull request closed without merge. This is the one path
+4. It calls `EpicLifecycle.ObserveAsync` once, also when no delivery is open. That writes the action that closes the issue
+   of an epic whose children are all merged, or a comment on the epic for each child closed without a merge, and logs a
+   line for each action it wrote, see [Task pipeline](task-pipeline.md#the-end-of-an-epic). It runs after step 3, so a
+   merge recorded in this pass counts.
+5. It calls `IDeliveryLedger.ParkBlockedTasksAsync` once, also when no delivery is open, and logs a line for every task that
+   it moves to `needs_human` because a task it depends on was closed without a merge, with or without a pull request, see
+   [Task queue](task-queue.md#dependencies-and-merges). This is the one path
    that parks a dependent and logs it. It takes a dependent that was `queued` when step 3 recorded the close in the same
    pass, and it catches a dependent that `cade retry` queued again or that was enqueued after the close was recorded.
 
@@ -224,7 +229,7 @@ makes it independent of the run length, so a dead worker is noticed within about
 | An attempt throws out of the pipeline | The error is logged with its stack and the slot waits `PollSeconds` before it claims again |
 | The reaper or the outbox dispatcher throws | The error is logged and the loop goes on after `PollSeconds` |
 | GitHub cannot be reached, or refuses a read, for one pull request | The merge observer logs a warning for that delivery, records the others and tries the failed one at the next pass |
-| The merge observer throws outside a delivery | The error is logged and the loop goes on after `MergePollSeconds` |
+| The merge observer throws outside a delivery | The error is logged and the loop goes on after `MergePollSeconds`. A failure of the epics, such as a stored split that cannot be read, ends the pass before the blocked tasks are parked |
 | The intake pass throws, or one repository fails | The loop logs a failed pass and goes on after `PollSeconds` of `Cade:Intake`. A failed repository is logged and the pass goes on with the next one, see [Intake](intake.md#failure-modes) |
 
 ## Tests

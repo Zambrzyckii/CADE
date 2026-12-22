@@ -101,11 +101,12 @@ marked, and its tree hash does not describe what actually ran.
 | `Telemetry` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
 | `Result` | `RunResult` | the `RunOutcome`, the list of error messages, the start time and the duration |
 
-`RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review`, `Fix` or `Plan`. No definition records `Plan`
-at this commit, and `Run.Start` maps it to `RunRole.Plan`, whose id ends in `-plan-<sequence>`. `RunService` takes it from the
+`RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review`, `Fix` or `Plan`. `Run.Start` maps
+`Plan` to `RunRole.Plan`, whose id ends in `-plan-<sequence>`. `RunService` takes the kind from the
 `RunKindDefinition` that serves the request and passes it to `Run.Start`, and `Run.Identity` returns it. An
-`ImplementRequest` records `Implement`, a `FixRequest` and a `ContinueRequest` record `Fix`, and a `ReviewRequest` records
-`Review`. A fix run continues from the head commit of an attempt and a review run has no workspace, see
+`ImplementRequest` records `Implement`, a `FixRequest` and a `ContinueRequest` record `Fix`, a `ReviewRequest` records
+`Review`, and a `PlanRequest` records `Plan`. A plan run has a fresh workspace from the base branch, like an implement
+run. A fix run continues from the head commit of an attempt and a review run has no workspace, see
 [Agent run](agent-run.md#fix-runs). `RunPipeline` runs the steps of the same definition,
 see [Task pipeline](task-pipeline.md#run-step-lists).
 

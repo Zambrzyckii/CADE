@@ -399,6 +399,30 @@ task and opens the child issues, and `/reject <reason>`, which queues the task a
 spec, see [Intake](intake.md#owner-commands). A closed issue closes the task as in any other waiting state, see
 [Intake](intake.md#closed-issues).
 
+#### The end of an epic
+
+The `/approve` closes the epic task, and the issue of the epic stays open until its children are done. `EpicLifecycle` in
+`src/Cade.Application/Delivery/EpicLifecycle.cs` watches them. The merge observer calls it on every pass, after it has
+recorded the finished pull requests, see [Worker](worker.md#merge-observer). It reads the epics with
+`IDeliveryLedger.EpicsAsync` and writes these actions under the epic task with `IOutboxStore.EnqueueForTaskAsync`.
+
+| Children | Action on the issue of the epic | Purpose |
+|---|---|---|
+| as many as the approved split has, and all merged | `close_issue` with the comment `Every issue of this epic is merged, #<a>, #<b> and #<c>.` | `children-merged` |
+| otherwise, for each child in `closed` whose `merge_state` is `closed` or null | `post_comment` with `Issue #<n> of this epic was closed without a merge. The epic stays open for you to decide.` | `child-closed-<id>` |
+
+- The number of children comes from the approved split, so an epic whose issues are not all ingested yet stays open.
+- An issue that the owner adds with a `Parent` line to the epic counts as a child too. The number no longer matches the
+  split, so CADE never closes that epic and the owner closes it himself.
+- A child in `closed` with an open pull request gets no comment, because it may be merged. The merge closes its issue
+  first, and the observer records the merge later. A later pass decides.
+- A child that is still `delivered` after its pull request was closed gets the comment only once its issue is closed,
+  because the comment says that the issue was closed.
+- An epic with a child closed without a merge stays open. The owner decides what replaces the child and closes the epic.
+
+The keys depend only on the epic and the child, so a pass that computes an action again writes nothing. Once the
+`close_issue` action exists, `EpicsAsync` no longer returns the epic. The handler is in [Outbox](outbox.md#handlers).
+
 ### Continuing a pull request
 
 An owner's `/fix` moves a delivered task back to `queued` with its pull request still open. `ITaskQueue.ClaimAsync` then

@@ -24,6 +24,7 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     private readonly Dictionary<int, List<IssueCommentSnapshot>> _comments = [];
     private readonly Dictionary<int, List<string>> _posted = [];
     private readonly List<IssueSnapshot> _createdIssues = [];
+    private readonly List<IssueNumber> _closedIssues = [];
     private readonly Dictionary<string, int> _calls = [];
     private readonly Dictionary<(string Member, string? Repository), string> _memberFailures = [];
     private int _nextNumber = 1;
@@ -36,6 +37,8 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
     public IReadOnlyList<ExistingPullRequest> Updated => _updated;
 
     public IReadOnlyList<IssueSnapshot> CreatedIssues => _createdIssues;
+
+    public IReadOnlyList<IssueNumber> ClosedIssues => _closedIssues;
 
     public HostUser TokenUser { get; set; } = new(1, "owner");
 
@@ -177,6 +180,18 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
                 AddIssue(issue);
                 _createdIssues.Add(issue);
                 return new IssueNumber(issue.Number);
+            });
+
+    public Task CloseIssueAsync(
+        RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct) =>
+        Enter(
+            nameof(CloseIssueAsync),
+            repository,
+            () =>
+            {
+                SetIssueState(number.Value, IssueState.Closed);
+                _closedIssues.Add(number);
+                return 0;
             });
 
     public async Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(

@@ -43,6 +43,9 @@ public interface IRepositoryHost
     // Opens the issue with its labels and returns its number. Only CreateIssueHandler calls it.
     Task<IssueNumber> CreateIssueAsync(RepositoryId repository, IssueDraft draft, SecretSet secrets, CancellationToken ct);
 
+    // Closes the issue. Closing a closed issue changes nothing.
+    Task CloseIssueAsync(RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct);
+
     // The comments updated since the time, every page, ordered by creation time.
     Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(
         RepositoryId repository, IssueNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct);
