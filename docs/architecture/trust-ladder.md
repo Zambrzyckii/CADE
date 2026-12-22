@@ -205,8 +205,8 @@ observer decides only `merge` rows.
 
 ### Autonomy levels
 
-`AutonomyLevel` has `Ask`, `ActAndReport` and `Act`, and `AutonomyAction` has `Merge` and `ApproveSplit`. No code asks
-for `ApproveSplit` at this commit. `IAutonomyPolicy.LevelFor` returns
+`AutonomyLevel` has `Ask`, `ActAndReport` and `Act`, and `AutonomyAction` has `Merge`, `ApproveSplit` and `FileFinding`.
+No code asks for `ApproveSplit` or `FileFinding` at this commit. `IAutonomyPolicy.LevelFor` returns
 the level of an action in a category. `HarnessAutonomyPolicy` always returns `Ask`, see
 [Harness](harness.md#autonomy-levels). `GatedStage` asks for the level of `Merge` in the category and writes it into
 the `Policy gate` note of the pull request body, which reads `<category>, no rule fired, level Ask` or

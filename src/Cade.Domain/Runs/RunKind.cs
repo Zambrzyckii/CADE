@@ -6,4 +6,6 @@ public enum RunKind
     Review,
     Fix,
     Plan,
+    Sweep,
+    Triage,
 }

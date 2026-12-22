@@ -112,9 +112,9 @@ start work.
 
 ### Actions of an issue
 
-An outbox action belongs to exactly one owner, a task or an `issues` row, so CADE can write to an issue before a task
-exists. `OutboxAction` has `TaskKey? TaskKey`, `int? Attempt` and `IssueKey? IssueKey`. The table enforces the one owner, see
-[Database](database.md#outbox_actions).
+An outbox action that code writes belongs to exactly one owner, a task or an `issues` row, so CADE can write to an issue
+before a task exists. `OutboxAction` has `TaskKey? TaskKey`, `int? Attempt` and `IssueKey? IssueKey`. The table enforces the one owner. It also
+allows a finding as the owner, which no code writes at this commit, see [Database](database.md#outbox_actions).
 
 | Method of `IOutboxStore` | What it writes |
 |---|---|

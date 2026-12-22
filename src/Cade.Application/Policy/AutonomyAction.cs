@@ -4,4 +4,5 @@ public enum AutonomyAction
 {
     Merge,
     ApproveSplit,
+    FileFinding,
 }

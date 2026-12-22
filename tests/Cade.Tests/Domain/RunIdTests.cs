@@ -68,6 +68,8 @@ public sealed class RunIdTests
     [InlineData("t1-20261212120000-review-1")]
     [InlineData("t1-20261212120000-verify-2")]
     [InlineData("t1-20261212120000-plan-1")]
+    [InlineData("t1-20261212120000-sweep-1")]
+    [InlineData("t1-20261212120000-triage-1")]
     public void Parse_reads_a_run_id_back(string value)
     {
         Assert.Equal(value, RunId.Parse(value).Value);
@@ -113,7 +115,8 @@ public sealed class RunIdTests
 
         Assert.Equal(
             "Run id 't1-20261216120000-fix-01' is invalid, it must be <task id>-<yyyyMMddHHmmss>, optionally followed by " +
-            "-review-<n>, -fix-<n>, -verify-<n> or -plan-<n> with n at least 1 and without a leading zero.",
+            "-review-<n>, -fix-<n>, -verify-<n>, -plan-<n>, -sweep-<n> or -triage-<n> with n at least 1 and without a " +
+            "leading zero.",
             error.Message);
     }
 }

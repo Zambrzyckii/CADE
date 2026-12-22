@@ -38,7 +38,7 @@ directory, and no row in `runs` and no record. See [Verification ladder](verific
 
 `RunId.Parse(value)` reads an id back from text, for the run ids that `runs.id` and the stored verification report hold. It
 accepts exactly the ids that the methods above build, a task id, `-` and 14 digits, optionally followed by `-review-<n>`,
-`-fix-<n>`, `-verify-<n>` or `-plan-<n>` with `n` at least 1 and without a leading zero. The task id inside may itself hold words
+`-fix-<n>`, `-verify-<n>`, `-plan-<n>`, `-sweep-<n>` or `-triage-<n>` with `n` at least 1 and without a leading zero. The task id inside may itself hold words
 such as `review` or `fix`. Anything else throws `InvalidInputException` with
 `Run id '<value>' is invalid, <rule>.` The Postgres adapter turns that exception into a `StoredDataException` that names
 the `runs` row, see [Database](database.md).
@@ -101,8 +101,10 @@ marked, and its tree hash does not describe what actually ran.
 | `Telemetry` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
 | `Result` | `RunResult` | the `RunOutcome`, the list of error messages, the start time and the duration |
 
-`RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review`, `Fix` or `Plan`. `Run.Start` maps
-`Plan` to `RunRole.Plan`, whose id ends in `-plan-<sequence>`. `RunService` takes the kind from the
+`RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review`, `Fix`, `Plan`, `Sweep` or `Triage`.
+`Run.Start` maps `Plan` to `RunRole.Plan`, whose id ends in `-plan-<sequence>`, and `Sweep` and `Triage` to the roles of
+the same name, whose ids end in `-sweep-<sequence>` and `-triage-<sequence>`. No request records `Sweep` or `Triage` at
+this commit. `RunService` takes the kind from the
 `RunKindDefinition` that serves the request and passes it to `Run.Start`, and `Run.Identity` returns it. An
 `ImplementRequest` records `Implement`, a `FixRequest` and a `ContinueRequest` record `Fix`, a `ReviewRequest` records
 `Review`, and a `PlanRequest` records `Plan`. A plan run has a fresh workspace from the base branch, like an implement
@@ -279,10 +281,12 @@ of its own. It is derived from `agent_cli`, `agent_version` and `model` of each 
 | `SecretDetected` | The commit holds a secret value or an `sk-ant-` string, so nothing was pushed. `Error` names the label of the secret and never its value |
 | `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
 | `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. `AnswerStep` of `ReviewKind` writes it |
+| `Planned` | A plan run finished with a split, accepted or refused. It is a success that keeps nothing. `AnswerStep` of `PlanKind` writes it |
+| `Swept`, `Triaged` | The success of a sweep and of a triage. No step writes either at this commit |
 | `BranchMoved` | The workspace store refused the workspace of a continued pull request, so the run has no workspace and the agent did not run. The branch no longer exists on the remote, or it no longer holds the commit CADE pushed last because the mirror does not know that commit or the tip is neither that commit nor a descendant of it, or git could not find a branch, commit or object while the store created the workspace. `CreateWorkspaceStep` writes it, and `Error` is the refusal of the workspace |
 
 `RunOutcomes` in `src/Cade.Domain/Runs/RunOutcomes.cs` adds three extension members. `IsSuccess` is true for
-`Committed`, `NoChanges` and `Reviewed`, `ArchivesWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
+`Committed`, `NoChanges`, `Reviewed`, `Planned`, `Swept` and `Triaged`, `ArchivesWorkspace` is true for every other outcome and `KeepsGitDirectory` is true for
 `Committed` only. `RunFinalizer` uses `ArchivesWorkspace` to decide which workspaces to archive, and it also archives a
 workspace whose delete failed. It uses `KeepsGitDirectory` to decide whether to delete the git directory.
 
@@ -408,12 +412,12 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Implement_run_id_keeps_its_format` | an implement run id has no suffix and sequence 2 throws `ArgumentOutOfRangeException` |
 | `Review_and_fix_run_ids_carry_kind_and_sequence` | the ids end in `-review-1` and `-fix-2`, and a sequence below 1 throws |
 | `Runs_of_one_attempt_differ_under_a_fixed_clock` | seven runs of one attempt at one instant give seven distinct ids |
-| `Parse_reads_a_run_id_back` | an implement, a review and a verifier run id come back unchanged from `RunId.Parse` |
+| `Parse_reads_a_run_id_back` | an implement, a review, a verifier, a plan, a sweep and a triage run id come back unchanged from `RunId.Parse` |
 | `Parse_refuses_text_that_is_not_a_run_id` | an empty text, a capital letter, a space and a backtick throw `InvalidInputException` |
 | `Run_id_grammar` | an implement, a review, a fix and a verifier run id and the run id of a task whose id ends in `review-2` come back unchanged, and `foo`, `task-2026`, a kind without a sequence, sequence 0 and a sequence with a leading zero throw `InvalidInputException` with the rule |
 | `Verifier_run_id_carries_its_sequence` | sequence 2 gives `t1-20261212120000-verify-2` and sequence 0 throws `ArgumentOutOfRangeException` |
-| `Success_and_retention_are_opposite` | for each outcome except `BranchMoved`, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `ArchivesWorkspace` is its opposite |
-| `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other outcomes except `BranchMoved` |
+| `Success_and_retention_are_opposite` | for each outcome except `BranchMoved`, `Planned`, `Swept` and `Triaged`, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `ArchivesWorkspace` is its opposite |
+| `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other outcomes except `BranchMoved`, `Planned`, `Swept` and `Triaged`, which it does not cover |
 | `Record_is_written_with_the_documented_field_names` | `record.json` has the 26 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |
 | `Record_names_its_kind` | `record.json` has `"kind": "Implement"` right after `runId` |
 | `Outcome_is_written_as_a_string` | `record.json` has `"outcome": "NoChanges"` |

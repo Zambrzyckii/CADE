@@ -7,11 +7,12 @@ references nothing. `Cade.Application` holds the core and references the domain.
 technology, and `Cade.Worker` is the host that references the core and the adapters. The split keeps each technology
 in one place and lets a test check the dependency rules instead of review alone.
 
-`Cade.Domain` holds the value objects for task, repository, branch, commit and run identity, the commit author, the pull
-request draft, the workspace, its location and the result of archiving it, the task spec parser, the secret types, the agent
+`Cade.Domain` holds the value objects for task, repository, branch, commit and run identity, the finding and job keys,
+the commit author, the pull request draft, the workspace, its location and the result of archiving it, the task spec parser, the secret types, the agent
 events with the agent telemetry and the agent version, the harness version, the domain exceptions, `EnumNames<T>` with
 the name tables beside their enums (`TaskStateNames`, `TaskKindNames`, `TaskSourceNames`, `RunKindNames`,
-`RunOutcomeNames`, `PullRequestStateNames`, `MergeRecommendationNames` and `ReviewApprovalNames`), and the run outcome
+`RunOutcomeNames`, `PullRequestStateNames`, `MergeRecommendationNames`, `ReviewApprovalNames`, `FindingSourceNames`,
+`FindingVerdictNames`, `JobOutcomeNames` and `JobProgressNames`), and the run outcome
 with its rules. The run record is also there, with its four parts `RunIdentity`, `RunProvenance`, `AgentTelemetry` and
 `RunResult`, and so is the `Run` entity that collects the facts of one run. `Cade.Application` holds the ports
 `IAgentCli`, `IRunOutput`, `IRunOutputStore`, `IRunRecordStore`, `IRunEvidenceStore`, `ISandboxRuntime`, `ISecretStore`, `IWorkspaceStore`,

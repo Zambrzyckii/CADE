@@ -382,6 +382,7 @@ run keeps `<task>-<yyyyMMddHHmmss>`. A fix run is `<task>-<yyyyMMddHHmmss>-fix-<
 that kind in the attempt from 1. On a continuation the first fix run is the
 continuation itself, so a run id that ends in `-fix-1` can be a continuation and the ladder fix rounds of that attempt start at `-fix-2`. `RunId.For(task, startedAt, role, sequence)`
 builds them from the `RunRole` of the run kind, and the verifier runs have `-verify-<n>` from `RunRole.Verifier`.
+`RunRole.Sweep` and `RunRole.Triage` give `-sweep-<n>` and `-triage-<n>`, and no run has either role at this commit.
 
 ### Review runs
 
@@ -492,7 +493,9 @@ label is `fix round <n>` or `review <n>`. It returns false for `Committed` and `
 other row in `failure`. No row retries, because the
 attempt's agent has already started. A cancel is the only row that queues the task again. `BranchMoved` throws
 `InvalidOperationException`, because a fix run starts from an earlier workspace and a review run creates none, so no
-follow-up run can end with it.
+follow-up run can end with it. `Planned`, `Swept` and `Triaged` belong to other run kinds and throw
+`ArgumentOutOfRangeException`. The last two are the successes of a sweep and a triage, `swept` and `triaged` in
+`runs.outcome`, and no run ends with them at this commit.
 
 | Report | Next state | Reason |
 |---|---|---|

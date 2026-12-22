@@ -34,7 +34,7 @@ type exists today.
 | `Report` | A record written after a whole pass for a log or a reader (`RunReport`, `VerificationReport`, `IntakeReport`, `SweepReport`) |
 | `Outcome` | A closed enum that says how one thing ended (`RunOutcome`) |
 | `Decision` | The owner's merge decision, stored in `decisions`. The reviewer never decides |
-| `Verdict` | The structured answer of a review run (`ReviewVerdict`), whose first field is an `Approval` |
+| `Verdict` | The structured answer of a review run (`ReviewVerdict`), whose first field is an `Approval`, and `FindingVerdict`, the judgement of a finding |
 | `State` | Where a thing is in its lifecycle (`TaskState`, `PullRequestState`, `StateReason`). SQL keeps `status` |
 | `Status` | The result of one evaluation (`CheckStatus`, `RungStatus`) |
 | `Snapshot` | What the repository host reported at one moment (`IssueSnapshot`, `PullRequestSnapshot`) |
@@ -61,7 +61,7 @@ type exists today.
 | `Options` | A bound configuration section, a pure DTO with `SectionName` and compact properties, validated by an `IValidateOptions<T>` class beside it. `AgentProfileOptions` serves three sections as named options, so it has `AgentSectionName`, `ReviewSectionName` and `PlanSectionName` in place of `SectionName` |
 | `New*` | A record not yet stored (`NewTask`, `NewOutboxAction`) |
 | `Open*` | An adjective, a thing that is still open (`OpenDelivery`). The verb forms `OpenPullRequest*` stay because `open_pull_request` is persisted |
-| `Key` against `Id` | `Key` is the database row key (`TaskKey`, `IssueKey`). `Id` is the domain identifier (`TaskId` slug, `RunId`, `CommitId`, `RepositoryId`) |
+| `Key` against `Id` | `Key` is the database row key (`TaskKey`, `IssueKey`, `FindingKey`, `JobKey`). `Id` is the domain identifier (`TaskId` slug, `RunId`, `CommitId`, `RepositoryId`) |
 | `Owner` | The human who owns the target repository, or GitHub's account in `RepositoryId.Owner`. Never the worker |
 | `Head` | The branch of a pull request or its tip commit (`HeadCommit`) |
 | `Harness` (member) | The `HarnessLocation` that gets mounted. The version is `HarnessVersion` |

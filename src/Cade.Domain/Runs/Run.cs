@@ -88,6 +88,8 @@ public sealed class Run
         RunKind.Review => RunRole.Review,
         RunKind.Fix => RunRole.Fix,
         RunKind.Plan => RunRole.Plan,
+        RunKind.Sweep => RunRole.Sweep,
+        RunKind.Triage => RunRole.Triage,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown run kind."),
     };
 
