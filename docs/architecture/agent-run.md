@@ -747,7 +747,7 @@ The `Cade:Review` profile holds the same four settings for the reviewer. `Review
 
 | Field | Default in `appsettings.json` |
 |---|---|
-| `Model` | `claude-sonnet-5-5`, the same model as the agent |
+| `Model` | `claude-sonnet-5-6`, the same model as the agent |
 | `MaxTurns` | 15 |
 | `MaxBudgetUsd` | 1 |
 | `TimeoutSeconds` | 600 |
@@ -759,7 +759,7 @@ The `Cade:Plan` profile holds the same four settings for the planner. `PlanKind`
 
 | Field | Default in `appsettings.json` |
 |---|---|
-| `Model` | `claude-opus-5-5` |
+| `Model` | `claude-opus-5-6` |
 | `MaxTurns` | 40 |
 | `MaxBudgetUsd` | 3 |
 | `TimeoutSeconds` | 1800 |
@@ -772,7 +772,7 @@ for no answer.
 
 | Field | Default in `appsettings.json` |
 |---|---|
-| `Model` | `claude-sonnet-5-5`, the same model as the agent |
+| `Model` | `claude-sonnet-5-6`, the same model as the agent |
 | `MaxTurns` | 40 |
 | `MaxBudgetUsd` | 4 |
 | `TimeoutSeconds` | 1800 |
@@ -782,7 +782,7 @@ The `Cade:Triage` profile holds the same four settings for the triage. `TriageKi
 
 | Field | Default in `appsettings.json` |
 |---|---|
-| `Model` | `claude-sonnet-5-5`, the same model as the agent |
+| `Model` | `claude-sonnet-5-6`, the same model as the agent |
 | `MaxTurns` | 25 |
 | `MaxBudgetUsd` | 2 |
 | `TimeoutSeconds` | 1200 |
