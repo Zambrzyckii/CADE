@@ -27,6 +27,9 @@ internal static partial class Log
         Level = LogLevel.Information, Message = "{Count} issues of the split of epic {Repository}#{Issue} were not opened")]
     public static partial void EpicChildrenUnopened(ILogger logger, int count, RepositoryId repository, int issue);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not observe the epics: {Error}")]
+    public static partial void EpicObservationFailed(ILogger logger, string error);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not record pull request {Number} of task {Task}: {Error}")]
     public static partial void PullRequestObservationFailed(ILogger logger, int number, string task, string error);
 

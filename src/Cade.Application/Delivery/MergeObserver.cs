@@ -1,6 +1,7 @@
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
+using Cade.Application.Tasks;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Microsoft.Extensions.Logging;
@@ -16,7 +17,7 @@ public sealed class MergeObserver(
     public async Task<int> ObserveOnceAsync(CancellationToken ct)
     {
         var recorded = await ObserveDeliveriesAsync(ct);
-        await epics.ObserveAsync(ct);
+        await ObserveEpicsAsync(ct);
         await reviewRounds.ObserveAsync(ct);
         foreach (var blocked in await deliveryLedger.ParkBlockedTasksAsync(ct))
         {
@@ -63,6 +64,23 @@ public sealed class MergeObserver(
         }
 
         return recorded;
+    }
+
+    private async Task ObserveEpicsAsync(CancellationToken ct)
+    {
+        try
+        {
+            await epics.ObserveAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            var redact = SecretRedaction.For(secrets, SecretRedaction.WithheldReason);
+            Log.EpicObservationFailed(logger, redact(exception.Message));
+        }
     }
 
     private static NewOutboxAction FinishedActionFor(OpenDelivery delivery) => new(
