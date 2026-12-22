@@ -402,7 +402,8 @@ decision, the move and both actions in one transaction, see [Task queue](task-qu
 `SplitComment.For` opens with `CADE proposes to split this epic into <n> issues.` Each child follows as a heading
 `### <i>. <title>`, with the title in a code span, then one line `Depends on child <j>` per dependency, and then the
 body that `IssueBody.Render(null, null, [])` gives inside a `markdown` fence. The comment closes with
-`Reply /approve to open these issues with the label agent, or /reject <reason> to have CADE plan again. A second /reject stops the epic and asks you to write the issues.`
+``Reply `/approve` to open these issues with the label agent, or `/reject <reason>` to have CADE plan again. A second /reject stops the epic and asks you to write the issues.``
+The example stands in a code span, because GitHub drops `<reason>` as an unknown tag in plain markdown.
 When the comment would be over `CommentText.MaxBytes`, `CommentBudget.Fit` keeps whole children only and puts the line
 `The proposal was cut here. The full split is recorded and /approve opens every child.` after the last one kept.
 `SplitComment.Withheld(reason)` opens with `CADE proposes to split this epic.`, says that the proposal could not be shown

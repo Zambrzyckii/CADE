@@ -8,12 +8,14 @@ public static class SplitComment
 {
     private const string BlockSeparator = "\n\n";
 
-    private const string Closing =
-        "Reply /approve to open these issues with the label agent, or /reject <reason> to have CADE plan again. "
-        + "A second /reject stops the epic and asks you to write the issues.";
-
     private const string CutLine =
         "The proposal was cut here. The full split is recorded and /approve opens every child.";
+
+    // GitHub drops <reason> as an unknown tag outside a code span.
+    private static readonly string Closing =
+        $"Reply {CommentText.InlineCode("/approve")} to open these issues with the label agent, or "
+        + $"{CommentText.InlineCode("/reject <reason>")} to have CADE plan again. "
+        + "A second /reject stops the epic and asks you to write the issues.";
 
     // Titles and bodies are planner text, so a title stands in a code span and a body inside a fence. A cut keeps whole
     // children only, so no fence is left open.
