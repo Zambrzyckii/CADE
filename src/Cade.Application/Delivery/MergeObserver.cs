@@ -2,6 +2,7 @@ using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Tasks;
+using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Microsoft.Extensions.Logging;
@@ -72,11 +73,7 @@ public sealed class MergeObserver(
         {
             await epics.ObserveAsync(ct);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
+        catch (EnvironmentException exception)
         {
             var redact = SecretRedaction.For(secrets, SecretRedaction.WithheldReason);
             Log.EpicObservationFailed(logger, redact(exception.Message));

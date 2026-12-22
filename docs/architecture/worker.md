@@ -135,10 +135,12 @@ blocked tasks (step 6).
    of an epic whose children are all merged, or else one comment on the epic for each child closed without a merge and one
    for the children that are not confirmed as opened, and logs a line for each action it wrote, see
    [Task pipeline](task-pipeline.md#the-end-of-an-epic). It runs after step 3, so a merge recorded in this pass counts.
-   A failure of this step is logged as the warning `Could not observe the epics: <message>` and the pass goes on with
-   step 5. The step is one unit, so one epic whose stored split cannot be read stops the work on every epic in each pass
-   until an operator repairs that row. The secrets are loaded only to redact the message. When they cannot be loaded, the
-   warning holds `reason redacted because the secrets could not be loaded` instead.
+   An `EnvironmentException` of this step, such as the `StoredDataException` for a stored split that cannot be read, is
+   logged as the warning `Could not observe the epics: <message>` and the pass goes on with step 5. The step is one unit,
+   so one such split stops the work on every epic in each pass until an operator repairs its row. The secrets are loaded
+   only to redact the message. When they cannot be loaded, the warning holds
+   `reason redacted because the secrets could not be loaded` instead. Any other exception of this step, such as an
+   `InvalidOperationException` for a bug or an Npgsql error of a query, ends the pass.
 5. It calls `ReviewRounds.ObserveAsync` once. That asks `IDeliveryLedger.ClosedReviewWindowsAsync` for the delivered tasks
    whose window for external review ended and was not read yet. For each one it reads `externalReviewers` of the project
    policy. Without a reviewer it does nothing. Otherwise it reads the comments of the pull request, and when a `/fix` of
@@ -174,9 +176,9 @@ error or a missing pull request, is logged as a warning with the secrets redacte
 GitHub adapter has turned it into a `TransientException`, an `UnavailableException` or a `StateChangedException`, so the
 warning holds the message of CADE, such as
 `GitHub answered 404 for <owner>/<name>#<number>, which does not exist or is gone.`, and not the text of Octokit. The
-pass goes on with the next delivery, and the failed one is tried again at the next pass. A failure outside a delivery, the
-epics and a review window ends the pass. Examples are an unreachable database, and unreadable secrets while a delivery is
-open or a review window waits to be read. The service logs it as
+pass goes on with the next delivery, and the failed one is tried again at the next pass. Any failure that
+the pass does not log itself ends it. Examples are an unreachable database, a bug in the epic step, and unreadable secrets
+while a delivery is open or a review window waits to be read. The service logs it with its stack as
 `The merge observer loop failed and goes on` and waits `MergePollSeconds` before the next pass. A stop ends the pass
 at once and is not logged.
 
@@ -252,8 +254,8 @@ makes it independent of the run length, so a dead worker is noticed within about
 | The reaper or the outbox dispatcher throws | The error is logged and the loop goes on after `PollSeconds` |
 | GitHub cannot be reached, or refuses a read, for one pull request | The merge observer logs a warning for that delivery, records the others and tries the failed one at the next pass |
 | The external review of one pull request cannot be read or recorded | The merge observer logs a warning for that pull request, goes on with the next window and reads the failed one again at the next pass, because no row was written for it |
-| The epics cannot be observed, for example because the stored split of one epic cannot be read | The merge observer logs a warning, writes no further action for any epic in this pass, and goes on with the review windows and the blocked tasks. Every pass tries the epics again, and they go on once an operator has repaired the row |
-| The merge observer throws outside a delivery, the epics and a review window | The error is logged and the loop goes on after `MergePollSeconds` |
+| The epic step throws an `EnvironmentException`, for example because the stored split of one epic cannot be read | The merge observer logs a warning, writes no further action for any epic in this pass, and goes on with the review windows and the blocked tasks. Every pass tries the epics again, and a split that cannot be read fails the step until an operator has repaired its row |
+| The merge observer throws outside a delivery and a review window, and it is no `EnvironmentException` of the epic step | The pass ends, the error is logged with its stack and the loop goes on after `MergePollSeconds` |
 | The intake pass throws, or one repository fails | The loop logs a failed pass and goes on after `PollSeconds` of `Cade:Intake`. A failed repository is logged and the pass goes on with the next one, see [Intake](intake.md#failure-modes) |
 
 ## Tests
