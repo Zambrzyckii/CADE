@@ -4,6 +4,7 @@ using Cade.Application.Runs;
 using Cade.Application.Runs.Kinds;
 using Cade.Application.Runs.Kinds.Plan;
 using Cade.Application.Runs.Steps;
+using Cade.Application.Verification;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 
@@ -36,6 +37,7 @@ internal sealed class StubRunKind(
     public override PromptKind PromptKindFor(RunRequest request) =>
         throw new NotSupportedException("A stub run kind renders no prompt.");
 
-    public override IPromptValues PromptValuesFor(RunRequest request, ProjectInstructions instructions, SecretSet secrets) =>
+    public override IPromptValues PromptValuesFor(
+        RunRequest request, ProjectInstructions instructions, VerificationRules rules, SecretSet secrets) =>
         throw new NotSupportedException("A stub run kind renders no prompt.");
 }

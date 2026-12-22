@@ -1,5 +1,6 @@
 using Cade.Application.Agents;
 using Cade.Application.Prompts;
+using Cade.Application.Verification;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 
@@ -23,15 +24,16 @@ public sealed class FixKind(ImplementKind implement)
         _ => throw Unserved(request),
     };
 
-    public override IPromptValues PromptValuesFor(RunRequest request, ProjectInstructions instructions, SecretSet secrets) =>
+    public override IPromptValues PromptValuesFor(
+        RunRequest request, ProjectInstructions instructions, VerificationRules rules, SecretSet secrets) =>
         request switch
         {
             FixRequest { Fix: var fix } => new FixPrompt(
-                Prompt: TaskPromptFor(request, instructions),
+                Prompt: TaskPromptFor(request, instructions, rules),
                 Failure: secrets.Redact(fix.Failure),
                 Handoff: Redacted(secrets, fix.Handoff)),
             ContinueRequest { Continue: var continued } =>
-                new ContinuePrompt(TaskPromptFor(request, instructions), secrets.Redact(continued.Brief)),
+                new ContinuePrompt(TaskPromptFor(request, instructions, rules), secrets.Redact(continued.Brief)),
             _ => throw Unserved(request),
         };
 }

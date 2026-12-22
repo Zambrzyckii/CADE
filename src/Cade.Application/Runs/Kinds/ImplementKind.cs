@@ -1,6 +1,7 @@
 using Cade.Application.Agents;
 using Cade.Application.Prompts;
 using Cade.Application.Runs.Steps;
+using Cade.Application.Verification;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 
@@ -22,10 +23,11 @@ public sealed class ImplementKind(
         _ => throw Unserved(request),
     };
 
-    public override IPromptValues PromptValuesFor(RunRequest request, ProjectInstructions instructions, SecretSet secrets) =>
+    public override IPromptValues PromptValuesFor(
+        RunRequest request, ProjectInstructions instructions, VerificationRules rules, SecretSet secrets) =>
         request switch
         {
-            ImplementRequest => TaskPromptFor(request, instructions),
+            ImplementRequest => TaskPromptFor(request, instructions, rules),
             _ => throw Unserved(request),
         };
 }
