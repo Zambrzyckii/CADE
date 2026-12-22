@@ -531,7 +531,7 @@ fails the action at once, and the task ends in `needs_human` with the pull reque
 
 ### Issues, comments and labels
 
-Thirteen more members of `IRepositoryHost` read and write issues, comments and reviews. The records are in `src/Cade.Domain/Issues/`.
+Fourteen more members of `IRepositoryHost` read and write issues, comments and reviews. The records are in `src/Cade.Domain/Issues/`.
 `HostUser` is the numeric user id and the login. `IssueSnapshot` is the number, the title, the body, the `IssueState`
 (`Open` or `Closed`), the author, the label names and `IsPullRequest`. `IssueCommentSnapshot` is the comment id, the author,
 the body and the creation time. `ReviewSnapshot` is the id, the author, the body, the `ReviewState` (`Approved`,
