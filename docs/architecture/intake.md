@@ -631,9 +631,9 @@ backticks in the text, so GitHub renders no mention, link or image in it. A path
 without a `#`, which GitHub would turn into a link to an issue.
 
 `OutboxMarker.WithoutMarkers` leaves out every line of the finding with a CADE marker. The fields of the triage stay
-Markdown, so `CommentText.Inert` escapes the HTML comments in them and, as far as it can, the mentions, see
-[Outbox](outbox.md#handlers). That breaks a CADE marker too and drops no line. The decision keeps the issue as the triage
-wrote it.
+Markdown, so `CommentText.Inert` escapes the HTML comments in them and, as far as it can, the tags, the mentions and the
+brackets that open a link, an image, a reference definition or a footnote. [Outbox](outbox.md#handlers) lists what it leaves
+open. That breaks a CADE marker too and drops no line. The decision keeps the issue as the triage wrote it.
 
 `TriageAnswers.For` has already checked this body and the title, see [Agent run](agent-run.md#the-answer-of-a-triage). An
 answer whose issue is over `CommentText.MaxBytes`, has a CADE marker in its title or opens a parent or a dependency is

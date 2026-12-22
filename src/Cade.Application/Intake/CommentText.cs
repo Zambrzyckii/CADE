@@ -31,16 +31,19 @@ public static partial class CommentText
         return $"{fence}{padding}{text}{padding}{fence}";
     }
 
-    // Markdown of an agent without an HTML comment and without a mention that notifies somebody. The opening of a comment is
+    // Markdown of an agent without an HTML comment, a tag, a mention that notifies somebody or a bracket that opens a link, an
+    // image, a reference definition or a footnote. GitHub hides a definition and fetches an image. The opening of a comment is
     // escaped everywhere, also in code, because GitHub may see code where the pattern does not and the other way round.
-    // The rest is best effort. A text crafted so that GitHub sees code elsewhere can still get a mention through.
+    // The rest is best effort. A text crafted so that GitHub sees code elsewhere can still get a mention, an image or a
+    // definition through. Invisible characters, the words after the language of a fence and surplus table cells stay hidden.
     public static string Inert(string text) =>
-        CodeMentionOrTag().Replace(
+        CodeMentionTagOrBracket().Replace(
             text.Replace("<!--", "&lt;!--", StringComparison.Ordinal),
             match => match.Value[0] switch
             {
                 '@' => InlineCode(match.Value),
                 '<' => "&lt;",
+                '[' => "&#91;",
                 _ => match.Value,
             });
 
@@ -91,7 +94,7 @@ public static partial class CommentText
 
     // The atomic groups keep a run of backticks whole, so a long run is not tried again at every shorter length.
     [GeneratedRegex(
-        $"{FencedBlock}|{CodeSpan}|{Mention}|<",
+        $"{FencedBlock}|{CodeSpan}|{Mention}|[<\\[]",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.Multiline)]
-    private static partial Regex CodeMentionOrTag();
+    private static partial Regex CodeMentionTagOrBracket();
 }

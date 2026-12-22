@@ -374,10 +374,23 @@ final line does not fit the result is empty.
 
 `CommentText.Inert(text)` is for Markdown of an agent that stays Markdown, such as the fields of a triage. It writes
 `<!--` as `&lt;!--` everywhere, also in code, so the text holds no HTML comment and no CADE marker. One regular expression
-then finds fenced blocks, code spans on one line, mentions and `<`. The code stays as it is, a mention such as `@name`
-becomes a code span through `InlineCode`, and any other `<` becomes `&lt;`. An `@` after a letter or a digit, as in an
-address, stays. This second part is best effort, and a text crafted so that GitHub sees code elsewhere can still get a
-mention through.
+then finds fenced blocks, code spans on one line, mentions, `<` and `[`. The code stays as it is, a mention such as `@name`
+becomes a code span through `InlineCode`, any other `<` becomes `&lt;` and any `[` becomes `&#91;`. An `@` after a letter or
+a digit, as in an address, stays.
+
+GitHub shows `&#91;` as a bracket and does not read it as Markdown. Without the escape it would hide a reference definition
+such as `[x]: https://a.invalid "text"`, a footnote definition and a link without a text, while an agent that reads the issue
+sees them, and it would fetch an image. Now each of them is plain text. A bare URL still becomes a link, and `- [ ]` still
+shows a checkbox. A bracket after a backslash shows as the text `&#91;`.
+
+This second part is best effort. An agent can still read the following text that GitHub does not show.
+
+| Stays open | Example |
+|---|---|
+| Invisible Unicode characters | tag characters and zero width spaces |
+| The words after the language of a fence | ` ```text more words ` |
+| Table cells past the last column of the header | a third cell in a table with two columns |
+| A text crafted so that GitHub sees code elsewhere than the expression, which can also get a mention or an image through | a fence indented by four spaces, or a backslash before the first backtick of a code span |
 
 `PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequestPublisher.cs` is the one policy for a pull request.
 

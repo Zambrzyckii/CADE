@@ -13,7 +13,8 @@ public static class FindingIssues
 
     // The issue of the triage with the finding below its goal. TaskSpec reads headings and knows no fence, so every line of
     // the finding is quoted, and the fence keeps GitHub from rendering a mention, a link or an image in it. The fields of the
-    // triage stay Markdown, so CommentText.Inert escapes HTML comments and, as far as it can, mentions.
+    // triage stay Markdown, so CommentText.Inert escapes HTML comments and, as far as it can, tags, brackets and mentions.
+    // Invisible characters and the other forms that the comment of Inert names can still hide text from the owner.
     public static IssueBody BodyFor(IssueBody fromTriage, FindingSummary finding) => fromTriage with
     {
         Goal = $"{CommentText.Inert(fromTriage.Goal)}\n\n{Introduction(finding)}\n\n"
