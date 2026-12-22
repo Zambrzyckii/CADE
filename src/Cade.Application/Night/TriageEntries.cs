@@ -12,7 +12,7 @@ internal static class TriageEntries
 
     // The longest path Linux takes. The path of a reviewer's finding has no limit of its own, so without this one a single
     // finding could pass the byte budget and wait for ever.
-    private const int MaxPathBytes = 4096;
+    public const int MaxPathBytes = 4096;
 
     private const int MaxIssueTitleLength = 120;
 

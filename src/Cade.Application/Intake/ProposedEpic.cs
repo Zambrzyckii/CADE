@@ -18,7 +18,7 @@ public static class ProposedEpic
             Body: new IssueBody(
                 Title: TaskTitle.Parse($"Split issue #{source} into smaller changes"),
                 Goal: $"Issue #{source} is too large for one pull request after a fix round. Plan it as an epic. "
-                    + $"Its text follows.\n\n{SpecAppendix.Quoted(WithoutMarkers(spec.Body))}",
+                    + $"Its text follows.\n\n{SpecAppendix.Quoted(OutboxMarker.WithoutMarkers(spec.Body))}",
                 AcceptanceCriteria:
                     $"- Every child fits the size limit of this project\n- The children together deliver #{source}",
                 Kind: TaskKind.Epic,
@@ -32,8 +32,4 @@ public static class ProposedEpic
             ApprovedByCommentId: null,
             ReplacesTask: task),
         Purpose);
-
-    // The text of an issue that CADE opened starts with its marker, and CreateIssueHandler refuses a body that holds one.
-    private static string WithoutMarkers(string text) => string.Join(
-        '\n', text.Split('\n').Where(line => !line.Contains(OutboxMarker.Prefix, StringComparison.Ordinal)));
 }

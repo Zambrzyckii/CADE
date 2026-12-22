@@ -187,6 +187,19 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
                 ? throw new InvalidOperationException(failure)
                 : _issues.TryGetValue(number.Value, out var issue) ? WithLabels(issue) : null);
 
+    public Task<IssueNumber?> FindIssueByMarkerAsync(
+        RepositoryId repository, string marker, SecretSet secrets, CancellationToken ct) =>
+        Enter<IssueNumber?>(
+            nameof(FindIssueByMarkerAsync),
+            repository,
+            () => _issues.Values
+                .Where(issue => !issue.IsPullRequest && issue.Author.Id == TokenUser.Id)
+                .Where(issue => issue.Body.Contains(marker, StringComparison.Ordinal))
+                .OrderBy(issue => issue.Number)
+                .FirstOrDefault() is { } found
+                ? new IssueNumber(found.Number)
+                : null);
+
     public Task<IssueNumber> CreateIssueAsync(
         RepositoryId repository, IssueDraft draft, SecretSet secrets, CancellationToken ct) =>
         Enter(

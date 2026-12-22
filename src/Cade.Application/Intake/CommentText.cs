@@ -1,13 +1,20 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Cade.Application.Intake;
 
-public static class CommentText
+public static partial class CommentText
 {
     public const int MaxBytes = 60_000;
 
     private const int MinimumFence = 3;
+
+    // A fence that is never closed runs to the end of the text, as on GitHub.
+    private const string FencedBlock =
+        @"^[ \t]*(?<fence>(?>`{3,}(?=[^`\n]*$)|~{3,}))(?s:.*?)(^[ \t]*\k<fence>[`~]*[ \t\r]*$|\z)";
+    private const string CodeSpan = @"(?<!`)(?<run>(?>`+))[^\n]*?(?<!`)\k<run>(?!`)";
+    private const string Mention = "(?<![A-Za-z0-9])@[A-Za-z0-9][A-Za-z0-9/_-]*";
 
     public static string Fenced(string text, string info = "text")
     {
@@ -23,6 +30,19 @@ public static class CommentText
         var padding = text.StartsWith('`') || text.EndsWith('`') ? " " : "";
         return $"{fence}{padding}{text}{padding}{fence}";
     }
+
+    // Markdown of an agent without an HTML comment and without a mention that notifies somebody. The opening of a comment is
+    // escaped everywhere, also in code, because GitHub may see code where the pattern does not and the other way round.
+    // The rest is best effort. A text crafted so that GitHub sees code elsewhere can still get a mention through.
+    public static string Inert(string text) =>
+        CodeMentionOrTag().Replace(
+            text.Replace("<!--", "&lt;!--", StringComparison.Ordinal),
+            match => match.Value[0] switch
+            {
+                '@' => InlineCode(match.Value),
+                '<' => "&lt;",
+                _ => match.Value,
+            });
 
     public static string Cut(string text, int maxBytes)
     {
@@ -68,4 +88,10 @@ public static class CommentText
 
         return longest;
     }
+
+    // The atomic groups keep a run of backticks whole, so a long run is not tried again at every shorter length.
+    [GeneratedRegex(
+        $"{FencedBlock}|{CodeSpan}|{Mention}|<",
+        RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.Multiline)]
+    private static partial Regex CodeMentionOrTag();
 }

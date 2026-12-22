@@ -55,6 +55,8 @@ internal static class RunEvidenceCodec
     public static string Serialize(IReadOnlyList<FindingVerdictItem> triage) =>
         JsonSerializer.Serialize(triage.Select(ToDto).ToArray(), Options);
 
+    public static string Serialize(IssueBody issue) => JsonSerializer.Serialize(ToDto(issue), Options);
+
     public static string Serialize(IReadOnlyList<string> problems) => JsonSerializer.Serialize(problems, Options);
 
     // PostgreSQL text cannot hold a NUL byte, and a text parameter that is no JSON document does not pass Json.Database.
@@ -141,13 +143,7 @@ internal static class RunEvidenceCodec
             Finding: filed.Finding.Value,
             Verdict: FindingVerdict.File,
             Reason: filed.Reason,
-            Issue: new TriageIssueDto(
-                Title: filed.Issue.Title.Value,
-                Goal: filed.Issue.Goal,
-                AcceptanceCriteria: filed.Issue.AcceptanceCriteria,
-                Kind: filed.Issue.Kind,
-                Area: filed.Issue.Area,
-                OutOfScope: filed.Issue.OutOfScope)),
+            Issue: ToDto(filed.Issue)),
         FindingVerdictItem.Reject rejected => new TriageItemDto(
             Finding: rejected.Finding.Value, Verdict: FindingVerdict.Reject, Reason: rejected.Reason),
         FindingVerdictItem.DuplicateOfFinding duplicate => new TriageItemDto(
@@ -162,6 +158,14 @@ internal static class RunEvidenceCodec
             DuplicateOfIssue: duplicate.Original.Value),
         _ => throw new ArgumentOutOfRangeException(nameof(item), item, "Unknown finding verdict item."),
     };
+
+    private static TriageIssueDto ToDto(IssueBody issue) => new(
+        Title: issue.Title.Value,
+        Goal: issue.Goal,
+        AcceptanceCriteria: issue.AcceptanceCriteria,
+        Kind: issue.Kind,
+        Area: issue.Area,
+        OutOfScope: issue.OutOfScope);
 
     private static string RungNameOf(string? stored) => stored == RetiredChecksRungName ? ChecksRung.RungName : stored ?? "";
 

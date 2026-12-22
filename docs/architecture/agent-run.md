@@ -602,12 +602,27 @@ The answer has no field for a parent or a dependency, but a heading `### Parent`
 field opens that section. The intake would then give the task a parent or a dependency once the owner starts the issue, so
 `Create` reads the issue with the parser of the intake and refuses what it finds.
 
-The last rule keeps a problem from being lost when two findings are called duplicates of each other. An issue whose title
-is refused is not read as a task spec, because no `IssueBody` can be built without a title. The rules do not ask GitHub
-whether the issue of a duplicate exists.
+`For` then checks each issue of an `Accepted` a second time, as it will be filed, with the body that `FindingIssues.BodyFor`
+builds, see [Intake](intake.md#the-filed-finding). A finding is judged once, so a problem that only the outbox found would
+leave it without an issue. These rules refuse the whole answer too, in the same form.
+
+| Rule of `TriageAnswers.For` | Problem |
+|---|---|
+| The filed issue reads as a task spec without a parent and a dependency | the problems of `TriageAnswer.SpecProblems`, which `Create` uses too |
+| The title and the filed body together stay within `CommentText.MaxBytes` | `the issue cannot be filed, it has <n> bytes` |
+| The title and the filed body hold no CADE marker | `the issue cannot be filed, it contains a CADE marker` |
+
+The last two come from the check that `CreateIssueHandler` runs. That check also refuses the prefix of an Anthropic key,
+which `For` lets through. The prefix can stand in the text of the finding, where no other answer could remove it, so a
+refusal would hold back every later triage. The outbox then refuses that one issue.
+
+The last rule of `Create` keeps a problem from being lost when two findings are called duplicates of each other. An
+issue whose title is refused is not read as a task spec, because no `IssueBody` can be built without a title. The rules
+do not ask GitHub whether the issue of a duplicate exists.
 
 `IRunEvidenceStore.SaveTriageAsync` stores a `TriageAnswer` in `runs.result`, see [Database](database.md#runs). Nothing calls
-it or `TriageAnswers.For` at this commit.
+it or `TriageAnswers.For` at this commit. `FindingFiling` turns the accepted answer into verdicts and proposed issues, see
+[Intake](intake.md#the-filed-finding).
 
 ### Runs of a job
 

@@ -12,7 +12,7 @@ observer and `GatedStage`. `PostgresDeliveryLedger` in `src/Cade.Adapters.Postgr
 `IIssueLedger` in `src/Cade.Application/Ports/IIssueLedger.cs` lists the issue tasks, records issues, closes the task of
 a closed issue and applies owner commands, for the issue poller. `PostgresIssueLedger` in
 `src/Cade.Adapters.Postgres/Intake/` implements it. The three classes share the static helper `TaskSql` in
-`src/Cade.Adapters.Postgres/Queue/TaskSql.cs`, which holds the readers of stored values and the insert of outbox actions.
+`src/Cade.Adapters.Postgres/Queue/TaskSql.cs`, which holds the readers of stored values and the insert of outbox actions. `PostgresFindingStore` uses it too.
 The queue and the ledgers own the rule that a task state change and its outbox actions are written together. This page
 describes the operations of the three ports, the lease and its fence, and the repository lock that keeps two workers
 from fetching one mirror at once. The loops that call the queue are in

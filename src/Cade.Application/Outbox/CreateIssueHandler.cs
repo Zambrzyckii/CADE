@@ -1,5 +1,6 @@
 using Cade.Application.Ports;
 using Cade.Domain.Issues;
+using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 
@@ -15,29 +16,30 @@ public sealed class CreateIssueHandler(IRepositoryHost host, IOutboxStore outbox
         var payload = (CreateIssuePayload)action.Payload;
         var dependsOn = await DependencyNumbersAsync(action.IdempotencyKey, payload.DependsOnKeys, ct);
         var marker = OutboxMarker.ForKey(action.IdempotencyKey);
-        var label = payload.Label.LabelName;
 
-        // An issue with the marker is the create of an earlier try that crashed before the outbox recorded it.
-        var creator = await host.IdentityAsync(secrets, ct);
-        var open = await host.ListOpenIssuesAsync(payload.Repository, label, creator, secrets, ct);
-        if (open.FirstOrDefault(issue => issue.Body.Contains(marker, StringComparison.Ordinal)) is { } earlier)
+        // An issue with the marker is the create of an earlier try that crashed before the outbox recorded it. The owner may
+        // have closed it or changed its labels since.
+        if (await host.FindIssueByMarkerAsync(payload.Repository, marker, secrets, ct) is { } earlier)
         {
-            return new OutboxResult.IssueCreated(new IssueNumber(earlier.Number));
+            return new OutboxResult.IssueCreated(earlier);
         }
 
-        // The planner wrote the title and the fields, so they are checked as a comment is, without the marker that the
-        // check refuses.
-        var unmarked = $"{payload.Body.Title.Value}\n\n{payload.Body.Render(null, payload.Parent, dependsOn)}";
-        if (CommentChecks.Check(unmarked, secrets) is { } refusal)
+        if (Check(payload.Body, payload.Parent, dependsOn, secrets) is { } refusal)
         {
             throw new OutboxRefusedException(refusal.Message);
         }
 
         var body = payload.Body.Render(marker, payload.Parent, dependsOn);
         var number = await host.CreateIssueAsync(
-            payload.Repository, new IssueDraft(payload.Body.Title.Value, body, [label]), secrets, ct);
+            payload.Repository, new IssueDraft(payload.Body.Title.Value, body, [payload.Label.LabelName]), secrets, ct);
         return new OutboxResult.IssueCreated(number);
     }
+
+    // An agent wrote the title and the fields, so they are checked as a comment is, without the marker that the check
+    // refuses.
+    internal static CommentRefusal? Check(
+        IssueBody body, IssueNumber? parent, IReadOnlyList<IssueNumber> dependsOn, SecretSet secrets) =>
+        CommentChecks.Check($"{body.Title.Value}\n\n{body.Render(null, parent, dependsOn)}", secrets);
 
     // The claim runs the actions of a task in seq order and the children are written in creation order, so a dependency
     // without a created issue is a bug in that order.

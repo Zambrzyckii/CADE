@@ -203,6 +203,14 @@ rejections since the last `/retry` stop the epic in `needs_human`, see
 [Task pipeline](task-pipeline.md#epics-and-the-split). A split row is never compared with a pull request, and the merge
 observer decides only `merge` rows.
 
+The filing of a finding is a third kind of decision. `IFindingStore.ApplyTriageAsync` writes it for each `file` verdict of
+a triage, in the transaction that stores the verdict and writes the action that opens the issue, see
+[Intake](intake.md#the-filed-finding). The `decisions` row belongs to the finding and not to a task. It has the action
+`file_finding`, the category `finding` (`TriagedFinding.Filed.Category`), the proposal `file`, the triage run as
+`proposal_run_id`, `result->>'recordedAt'` of the triage run as `proposed_at`, and the issue as the triage wrote it as
+`payload`. The words of its `decision` are `accepted` and `rejected`, `DecisionNames.Accepted` and
+`DecisionNames.Rejected`. No code sets either at this commit, so the row stays open.
+
 ### Autonomy levels
 
 `AutonomyLevel` has `Ask`, `ActAndReport` and `Act`, and `AutonomyAction` has `Merge`, `ApproveSplit` and `FileFinding`.

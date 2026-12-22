@@ -61,6 +61,27 @@ public abstract record TriageAnswer
         return problems.Count == 0 ? new Accepted(items) : new Refused(problems);
     }
 
+    // A triage cannot give a parent or a dependency. A heading inside the text of a field can, and the issue would get it once
+    // the owner starts it. TaskSpec reads the issue here as it does in the intake, so both find the same.
+    public static IReadOnlyList<string> SpecProblems(IssueBody issue)
+    {
+        var markdown = $"# {issue.Title}\n\n{issue.Render(null, null, [])}";
+        if (TaskSpec.Problems(SampleIssue, markdown) is { Count: > 0 } problems)
+        {
+            return problems;
+        }
+
+        var spec = TaskSpec.Parse(id: SampleIssue, markdown: markdown, source: "the issue");
+        return
+        [
+            .. spec.Parent is null ? [] : new[] { "the issue cannot have a parent" },
+            .. spec.DependsOn.Count == 0 ? [] : new[] { "the issue cannot have a dependency" },
+        ];
+    }
+
+    public static string ProblemOf(FindingKey finding, string problem) =>
+        string.Create(CultureInfo.InvariantCulture, $"finding {finding}: {problem}");
+
     private static List<string> CoverageProblems(UncheckedTriage returned, IReadOnlyList<FindingKey> toJudge)
     {
         var verdictsOf = returned.Verdicts.ToLookup(verdict => verdict.Finding);
@@ -107,25 +128,8 @@ public abstract record TriageAnswer
             Kind: issue.Kind,
             Area: issue.Area,
             OutOfScope: issue.OutOfScope);
-        problems.AddRange(SpecProblems($"# {title}\n\n{body.Render(null, null, [])}"));
+        problems.AddRange(SpecProblems(body));
         return new FindingVerdictItem.File(verdict.Finding, verdict.Reason, body);
-    }
-
-    // A triage cannot give a parent or a dependency. A heading inside the text of a field can, and the issue would get it once
-    // the owner starts it. TaskSpec reads the issue here as it does in the intake, so both find the same.
-    private static IReadOnlyList<string> SpecProblems(string markdown)
-    {
-        if (TaskSpec.Problems(SampleIssue, markdown) is { Count: > 0 } problems)
-        {
-            return problems;
-        }
-
-        var spec = TaskSpec.Parse(id: SampleIssue, markdown: markdown, source: "the issue");
-        return
-        [
-            .. spec.Parent is null ? [] : new[] { "the issue cannot have a parent" },
-            .. spec.DependsOn.Count == 0 ? [] : new[] { "the issue cannot have a dependency" },
-        ];
     }
 
     private static FindingVerdictItem.Reject Rejected(UncheckedVerdict verdict, List<string> problems)
@@ -176,7 +180,4 @@ public abstract record TriageAnswer
         : duplicates.Contains(original)
             ? $"it is called a duplicate of finding {original}, which this answer calls a duplicate too"
         : null;
-
-    private static string ProblemOf(FindingKey finding, string problem) =>
-        string.Create(CultureInfo.InvariantCulture, $"finding {finding}: {problem}");
 }

@@ -9,8 +9,9 @@ public interface IOutboxClaim : IAsyncDisposable
     OutboxAction Action { get; }
 
     // Marks the action done and records what it did on the task, a push as pushed_sha and a pull request as its number,
-    // url and merge state open. A delivering task whose actions are all settled becomes delivered. Commits. Returns the
-    // push payloads of the task's attempt when the task became delivered, else an empty list.
+    // url and merge state open. A created issue becomes an issues row, linked with the finding it was filed for. A
+    // delivering task whose actions are all settled becomes delivered. Commits. Returns the push payloads of the task's
+    // attempt when the task became delivered, else an empty list.
     Task<IReadOnlyList<PushBranchPayload>> CompleteAsync(OutboxResult result, CancellationToken ct);
 
     // Counts the attempt and keeps the error. With retryAfter the action stays pending until then. Without it the action

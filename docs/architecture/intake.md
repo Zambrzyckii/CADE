@@ -12,7 +12,8 @@ stopped in `needs_human` one failure report on its issue, and `LabelRepairs` set
 the owner's comments on waiting issues and on open pull requests of CADE and applies each as a command, an answer,
 `/retry`, `/fix`, `/approve` or `/reject`, see [Owner commands](#owner-commands). An approved split of an epic becomes
 issues that CADE opens with the label `agent`, see [Issues CADE creates](#issues-cade-creates). A change that stays too
-large becomes a [proposed epic](#the-proposed-epic), which the pipeline writes. `IssuePollerService` in
+large becomes a [proposed epic](#the-proposed-epic), which the pipeline writes, and a finding that the triage wants filed
+becomes a [filed issue](#the-filed-finding). `IssuePollerService` in
 `src/Cade.Worker/Hosting/` calls the poller once a minute. The service exists only when a repository is configured, so a
 worker without intake sends GitHub no intake request. Every write to GitHub is an outbox action, see [Outbox](outbox.md).
 The calls the poller makes to the task queue and the issue ledger are in [Task queue](task-queue.md), and the task rules are in
@@ -517,13 +518,14 @@ A child names its dependencies by the keys that the ledger writes. `OwnerCommand
 the same attempt, the one that the pass read in `IssueTask.Attempt`, and the ledger applies the command only while the
 task is still at that attempt.
 
-Three rules hold for every issue CADE creates.
+Four rules hold for every issue CADE creates.
 
 | Rule | How |
 |---|---|
 | The label `agent` comes only from the owner's approval | `CreateIssuePayload` throws `InvalidInputException` with `An issue with the label agent needs the id of the owner's approving comment.` for the label kind `Start` without `ApprovedByCommentId`, also when the payload codec reads a stored payload. `CreateIssueHandler` is the only code that passes `agent` to GitHub |
-| The marker is the first line | The body is `IssueBody.Render` with the marker of the action's key first, before the first heading, where `TaskSpec` reads no section. The handler looks for the marker in the open issues with the label by the token's user before it creates one, so a retry after a crash opens no second issue |
-| The issue is recorded | The outbox claim inserts the `issues` row with `created_by` `cade` and the approving comment or the replaced task in the transaction that completes the action, see [Database](database.md#issues) |
+| A filed finding never carries `agent` | `CreateIssuePayload` throws `InvalidInputException` with `A filed finding carries the label agent:proposed.` for a payload with `Finding` and another label kind than `Proposed`, also when the payload codec reads a stored payload |
+| The marker is the first line | The body is `IssueBody.Render` with the marker of the action's key first, before the first heading, where `TaskSpec` reads no section. The handler looks for the marker in the issues by the token's user, in any state and with any label, before it creates one, so a retry after a crash opens no second issue |
+| The issue is recorded | The outbox claim inserts the `issues` row with `created_by` `cade` and the approving comment, the replaced task or the finding in the transaction that completes the action, see [Database](database.md#issues) |
 
 The body of a child follows the rendering of the issue form, with the sections `### Goal`, `### Acceptance criteria`,
 `### Kind`, `### Area`, `### Out of scope`, `### Parent` and `### Depends on`. The parent is `#<number>` and each
@@ -548,8 +550,8 @@ An issue task whose change is still over the size limit after its size round sto
 | Label | `agent:proposed`, from `IssueLabelKind.Proposed`, without an approving comment |
 | `ReplacesTask` | the task that stopped |
 
-The quoting is `SpecAppendix.Quoted`, so no heading of the task opens a section of the new issue. A line that holds
-`OutboxMarker.Prefix` is left out. The text of an issue that CADE opened itself, such as a child of a split, starts with
+The quoting is `SpecAppendix.Quoted`, so no heading of the task opens a section of the new issue.
+`OutboxMarker.WithoutMarkers` leaves out a line that holds `OutboxMarker.Prefix`. The text of an issue that CADE opened itself, such as a child of a split, starts with
 its marker, and `CreateIssueHandler` refuses a body that holds one.
 
 The label `agent:proposed` starts nothing, because the poller lists only issues with the label `agent`. The owner adds
@@ -557,6 +559,40 @@ The label `agent:proposed` starts nothing, because the poller lists only issues 
 [Label repair](#label-repair) for a removal that failed. The task that stopped stays in `needs_human` until he closes its
 issue or replies `/retry`. The key of the action holds the attempt, so a retried task that ends over the limit again gets
 a second proposed epic, and `ProposedSplit` names the newest one.
+
+#### The filed finding
+
+A finding with the verdict `file` of a triage becomes an issue for the owner to judge. `FindingFiling.FileAsync` in
+`src/Cade.Application/Night/FindingFiling.cs` takes the accepted answer of the triage, see
+[Agent run](agent-run.md#the-answer-of-a-triage). `FindingIssues` in `src/Cade.Application/Night/FindingIssues.cs` builds
+the body and the `create_issue` action, and `IFindingStore.ApplyTriageAsync` writes the verdicts, the decisions and the
+actions in one transaction, see [Database](database.md#findings). Nothing calls `FindingFiling` at this commit.
+
+| Field | Value |
+|---|---|
+| Title, kind | what the triage wrote |
+| Acceptance criteria, area, out of scope | what the triage wrote, through `CommentText.Inert` |
+| Goal | the goal that the triage wrote, through `CommentText.Inert`, a blank line, the line `Finding <id> from the <source> of <yyyy-MM-dd>:` with the UTC date of the finding, a blank line and the finding inside a fence |
+| Parent, dependencies | none |
+| Label | `agent:proposed`, from `IssueLabelKind.Proposed`, without an approving comment |
+| `Finding` | the key of the finding |
+
+The fence holds the text of the finding, then `Path: <path>` and `Evidence:` with the evidence when the finding has them.
+An agent wrote all three. `SpecAppendix.Quoted` puts `> ` in front of every line, because `TaskSpec` reads headings and
+knows no fence, so a `### Goal` in the text opens no section. `CommentText.Fenced` makes the fence longer than any run of
+backticks in the text, so GitHub renders no mention, link or image in it. A path is cut at 4096 bytes. The id stands
+without a `#`, which GitHub would turn into a link to an issue.
+
+`OutboxMarker.WithoutMarkers` leaves out every line of the finding with a CADE marker. The fields of the triage stay
+Markdown, so `CommentText.Inert` escapes the HTML comments in them and, as far as it can, the mentions, see
+[Outbox](outbox.md#handlers). That breaks a CADE marker too and drops no line. The decision keeps the issue as the triage
+wrote it.
+
+`TriageAnswers.For` has already checked this body and the title, see [Agent run](agent-run.md#the-answer-of-a-triage). An
+answer whose issue is over `CommentText.MaxBytes`, has a CADE marker in its title or opens a parent or a dependency is
+refused, and its findings stay untriaged.
+
+The label starts nothing. The owner adds `agent` to start the issue, or closes it.
 
 ### The agent's question
 
@@ -688,10 +724,11 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | The owner writes two commands before a pass | The first one acts. The second one is not read in that pass, and the next pass sees a task that no longer listens |
 | The owner's answer is dated before the state change because the clocks differ | The comment is ignored and gets no reply. The owner writes it again |
 | The worker stops after a command was applied and before its reply was delivered | The reply is an outbox action written in the transaction of the command, so the dispatcher sends it when the worker starts again |
-| The worker stops after GitHub created a child issue and before the outbox recorded it | The retry finds the marker of the action in the open issues with the label `agent` by the token's user and records that issue, so no second issue is opened |
+| The worker stops after GitHub created a child issue and before the outbox recorded it | The retry finds the marker of the action in the issues by the token's user, in any state and with any label, and records that issue, so no second issue is opened |
 | The comment with the split proposal of an epic fails for good, for example during an outage of GitHub | The outbox moves the epic from `awaiting_decision` to `needs_human`, and the next pass that reaches GitHub writes the failure report and the label. The owner replies `/retry` to have CADE plan again, see [Outbox](outbox.md#retries-and-failure) |
 | A `create_issue` action fails for good, for example the body holds a secret | The action fails and the later pending actions of the epic's attempt are skipped, so the children after it are not opened. The epic stays `closed`, so no failure report is written. The next pass of the merge observer writes one comment on the epic that names the children that are not confirmed as opened, see [Task pipeline](task-pipeline.md#the-end-of-an-epic). When that comment fails for good or is skipped too, no later pass posts it and only the log and the `outbox_actions` rows show the problem |
 | The `create_issue` action of a proposed epic fails for good, for example the quoted text is over `CommentText.MaxBytes` | No issue is opened. The task stays in `needs_human`, and the next pass writes its failure report without a line for it |
+| The `create_issue` action of a filed finding fails for good, for example the text of the finding holds the prefix of an Anthropic key | No issue is opened. The finding keeps the verdict `file` without an issue and its decision stays open. Only the log and the `outbox_actions` row show the problem |
 
 ## Tests
 

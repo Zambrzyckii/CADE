@@ -37,7 +37,8 @@ its definition. The folder `Night/` holds `JobSpecs`, which writes the spec of a
 [Agent run](agent-run.md#runs-of-a-job), `FindingsFile` and `FindingLine`, which carry what a sweep wrote,
 `SweepFindings`, which turns those lines into findings to store, see [Agent run](agent-run.md#sweep-runs), `TriageInput`, which
 holds what a triage reads within its limits, and `TriageAnswers`, which redacts and checks what it returned, see
-[Agent run](agent-run.md#triage-runs). `AddCadeApplication` registers
+[Agent run](agent-run.md#triage-runs), and `FindingFiling` with `FindingIssues` and `TriagedFinding`, which turn an
+accepted answer into stored verdicts and proposed issues, see [Intake](intake.md#the-filed-finding). `AddCadeApplication` registers
 its services by feature through the private `AddRunFlow`, `AddVerification`, `AddOutboxHandlers` and `AddTaskStages`.
 A new step is one class, one `AddSingleton` line in `AddRunFlow`, and a constructor parameter and a list entry in the
 definition that runs it. `AnswerStep` is the exception, because a kind builds it with its own outcome and error, so it

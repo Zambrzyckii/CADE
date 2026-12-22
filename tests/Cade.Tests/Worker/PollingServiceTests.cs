@@ -205,7 +205,8 @@ public sealed class PollingServiceTests
             Payload: new object(),
             Tries: 0,
             MaxTries: 5,
-            IssueKey: null);
+            IssueKey: null,
+            FindingKey: null);
 
         public Task<IReadOnlyList<PushBranchPayload>> CompleteAsync(OutboxResult result, CancellationToken ct) =>
             throw new NotSupportedException();

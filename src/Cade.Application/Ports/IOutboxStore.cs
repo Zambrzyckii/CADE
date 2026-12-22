@@ -6,9 +6,9 @@ namespace Cade.Application.Ports;
 
 public interface IOutboxStore
 {
-    // Begins a transaction and locks the oldest pending action whose available_at has passed and whose task or issue has
-    // no pending action with a lower seq. Returns null when none, with the transaction rolled back. An action whose payload
-    // cannot be read is failed in the transaction that read it, so the claim returns the next eligible action.
+    // Begins a transaction and locks the oldest pending action whose available_at has passed and whose task, issue or
+    // finding has no pending action with a lower seq. Returns null when none, with the transaction rolled back. An action
+    // whose payload cannot be read is failed in the transaction that read it, so the claim returns the next eligible action.
     Task<IOutboxClaim?> ClaimNextAsync(CancellationToken ct);
 
     // The results of the done actions among the keys, by key. A key with no done action is absent.

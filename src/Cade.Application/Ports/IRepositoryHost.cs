@@ -45,6 +45,11 @@ public interface IRepositoryHost
     // Null when the host answers 404 or 410.
     Task<IssueSnapshot?> FindIssueAsync(RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct);
 
+    // The first issue of the token's user whose body contains the marker, in any state and with any label, or null.
+    // A pull request does not count.
+    Task<IssueNumber?> FindIssueByMarkerAsync(
+        RepositoryId repository, string marker, SecretSet secrets, CancellationToken ct);
+
     // Opens the issue with its labels and returns its number. Only CreateIssueHandler calls it.
     Task<IssueNumber> CreateIssueAsync(RepositoryId repository, IssueDraft draft, SecretSet secrets, CancellationToken ct);
 
