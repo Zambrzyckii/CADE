@@ -14,7 +14,7 @@ public static class TaskTransitions
         [TaskState.Reviewing] = [TaskState.Gated, TaskState.Fixing, TaskState.NeedsHuman, TaskState.Queued],
         [TaskState.Fixing] = [TaskState.Verifying, TaskState.NeedsHuman, TaskState.Queued],
         [TaskState.Gated] = [TaskState.Delivering, TaskState.AwaitingDecision, TaskState.NeedsHuman, TaskState.Queued],
-        [TaskState.AwaitingDecision] = [TaskState.Closed, TaskState.Queued],
+        [TaskState.AwaitingDecision] = [TaskState.Closed, TaskState.Queued, TaskState.NeedsHuman],
         [TaskState.AwaitingAnswer] = [TaskState.Queued, TaskState.Closed],
         [TaskState.Delivering] = [TaskState.Delivered, TaskState.NeedsHuman],
         [TaskState.Delivered] = [TaskState.Queued, TaskState.Closed],

@@ -1,11 +1,16 @@
 using System.Globalization;
 using System.Text;
+using Cade.Application.Outbox;
 using Cade.Domain.Planning;
+using Cade.Domain.Tasks;
 
 namespace Cade.Application.Intake;
 
 public static class SplitComment
 {
+    // The purpose of the proposal and of its label.
+    public static readonly OutboxPurpose Purpose = OutboxPurpose.For("split");
+
     private const string BlockSeparator = "\n\n";
 
     private const string CutLine =
@@ -16,6 +21,10 @@ public static class SplitComment
         $"Reply {CommentText.InlineCode("/approve")} to open these issues with the label agent, or "
         + $"{CommentText.InlineCode("/reject <reason>")} to have CADE plan again. "
         + "A second /reject stops the epic and asks you to write the issues.";
+
+    // The outbox claim recognizes a failed proposal by this key.
+    public static string KeyOf(TaskKey epic, int attempt) =>
+        OutboxKeys.For(epic, attempt, OutboxActionType.PostComment, Purpose);
 
     // Titles and bodies are planner text, so a title stands in a code span and a body inside a fence. A cut keeps whole
     // children only, so no fence is left open.

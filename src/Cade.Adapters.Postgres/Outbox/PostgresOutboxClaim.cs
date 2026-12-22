@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Cade.Adapters.Postgres.Intake;
 using Cade.Adapters.Postgres.Queue;
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Domain.Repositories;
@@ -61,7 +62,8 @@ internal sealed class PostgresOutboxClaim(
     public async Task FailAsync(string error, TimeSpan? retryAfter, CancellationToken ct)
     {
         var failure = new OutboxFailure(
-            Id: action.Id, Task: action.TaskKey, Attempt: action.Attempt, Type: action.Type, Error: error);
+            Id: action.Id, IdempotencyKey: action.IdempotencyKey, Task: action.TaskKey, Attempt: action.Attempt,
+            Type: action.Type, Error: error);
         if (retryAfter is { } delay)
         {
             await RetryLaterAsync(connection, transaction, failure, delay, ct);
@@ -106,9 +108,9 @@ internal sealed class PostgresOutboxClaim(
             new { id = failure.Id, error = failure.Error, failed = OutboxStatusNames.Failed },
             transaction,
             ct);
-        if (failure.Task is not null)
+        if (failure is { Task: { } task, Attempt: { } attempt })
         {
-            await ParkTaskAsync(connection, transaction, failure, ct);
+            await ParkTaskAsync(connection, transaction, failure, task, attempt, ct);
         }
     }
 
@@ -215,17 +217,22 @@ internal sealed class PostgresOutboxClaim(
         return delivered == 0 ? [] : await PushPayloadsAsync(task, attempt, ct);
     }
 
+    // An epic already waits for the owner when its proposal is posted, so a lost proposal parks it from there. Its label has
+    // a key of its own and parks nothing, because the owner can still read the proposal.
     private static async Task ParkTaskAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, OutboxFailure failure, CancellationToken ct)
+        NpgsqlConnection connection, NpgsqlTransaction transaction, OutboxFailure failure, TaskKey task, int attempt,
+        CancellationToken ct)
     {
-        var taskId = failure.Task?.Value;
-        var attempt = failure.Attempt;
+        var from = failure.IdempotencyKey == SplitComment.KeyOf(task, attempt)
+            ? TaskState.AwaitingDecision
+            : TaskState.Delivering;
+        TaskTransitions.Ensure(from, TaskState.NeedsHuman);
         await connection.ExecuteAsync(
             """
             update outbox_actions set status = @skipped, updated_at = now()
             where task_id = @taskId and attempt = @attempt and status = @pending
             """,
-            new { taskId, attempt, skipped = OutboxStatusNames.Skipped, pending = OutboxStatusNames.Pending },
+            new { taskId = task, attempt, skipped = OutboxStatusNames.Skipped, pending = OutboxStatusNames.Pending },
             transaction,
             ct);
         await connection.ExecuteAsync(
@@ -233,15 +240,15 @@ internal sealed class PostgresOutboxClaim(
             update tasks
             set status = @needsHuman, status_reason = @reason, lease_owner = null, lease_expires_at = null,
                 state_since = now(), updated_at = now()
-            where id = @taskId and attempt = @attempt and status = @delivering
+            where id = @taskId and attempt = @attempt and status = @from
             """,
             new
             {
-                taskId,
+                taskId = task,
                 attempt,
                 reason = $"outbox action {failure.Type.KeyName} failed: {failure.Error}",
                 needsHuman = TaskStateNames.Name(TaskState.NeedsHuman),
-                delivering = DeliveringName,
+                from = TaskStateNames.Name(from),
             },
             transaction,
             ct);

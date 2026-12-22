@@ -392,9 +392,10 @@ task that listens the poller does these steps.
    of a failed task or on a pull request. An invalid comment gets its reply only when its trimmed body starts with `/`
    or the task is in `awaiting_answer`, where a plain comment is an answer.
 
-`/approve` and `/reject` first read the split of the task's open `approve_split` decision with
+In `awaiting_decision`, `/approve` and `/reject` first read the split of the task's open `approve_split` decision with
 `IIssueLedger.OpenSplitAsync`. A task without one, such as a held workflow change, gets the reply of the wrong place and
-nothing else.
+nothing else. So does a task in any other state where CADE listens, also an epic in `needs_human` whose proposal was lost,
+although its decision is still open.
 
 `ApplyCommandAsync` gets the `OwnerCommand` with the `TaskKey`, the attempt of the pass, the `CommentId`, the kind (`Answer`,
 `Retry`, `Fix`, `Approve` or `Reject`), the text and the creation time of the comment. The text of an approve is empty and
@@ -460,7 +461,7 @@ fixed by the comment, so later passes add nothing and each comment is answered o
 | the reason of the `InvalidComment` | `/fix` or `/reject` without text, `/approve` with text, or a comment over 8 KiB that starts with `/` or that arrives in `awaiting_answer` |
 | `/retry works on the issue of a task that needs you` | `/retry` on a pull request, or on the issue of a task that waits for an answer. The reply comes only where CADE listens for that state, which is the issue of a task in `awaiting_answer`, `awaiting_decision` or `needs_human` and the pull request of a `delivered` task whose pull request is open. A `/retry` on any other pull request gets no reply |
 | `/fix works on CADE's pull request while it is open` | `/fix` on an issue. The reply comes only where CADE listens, so a `/fix` on the issue of a task in any other state gets no reply |
-| `/approve and /reject work on an epic whose split waits for you` | `/approve` or `/reject` where CADE listens and the task has no open split, which is every state but `awaiting_decision` and a task in `awaiting_decision` for a held workflow change |
+| `/approve and /reject work on an epic whose split waits for you` | `/approve` or `/reject` where CADE listens and no split waits for the owner, which is every state but `awaiting_decision` and a task in `awaiting_decision` for a held workflow change |
 
 The word of an unknown command is the owner's own text. It has no white space, but it can still hold markdown such as
 `/![x](https://host/p.png)`, which would load an image. The poller therefore posts the word through
@@ -578,7 +579,8 @@ by `QuestionComment.Withheld`, which says that the question could not be shown a
 text. The task reaches `awaiting_answer` in both cases. A question too long for one comment is cut by lines, see
 [Comment budget](#comment-budget), so its size never refuses it. A refusal that still happens at the outbox, for example
 after the secrets file changed, fails the action for good and skips the pending label action, but only a task in
-`delivering` moves to `needs_human` by that, so the task would stay in `awaiting_answer`.
+`delivering` and an epic that lost its split proposal move to `needs_human` by that, so the task would stay in
+`awaiting_answer`.
 
 ### A held workflow change
 
@@ -687,6 +689,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | The owner's answer is dated before the state change because the clocks differ | The comment is ignored and gets no reply. The owner writes it again |
 | The worker stops after a command was applied and before its reply was delivered | The reply is an outbox action written in the transaction of the command, so the dispatcher sends it when the worker starts again |
 | The worker stops after GitHub created a child issue and before the outbox recorded it | The retry finds the marker of the action in the open issues with the label `agent` by the token's user and records that issue, so no second issue is opened |
+| The comment with the split proposal of an epic fails for good, for example during an outage of GitHub | The outbox moves the epic from `awaiting_decision` to `needs_human`, and the next pass that reaches GitHub writes the failure report and the label. The owner replies `/retry` to have CADE plan again, see [Outbox](outbox.md#retries-and-failure) |
 | A `create_issue` action fails for good, for example the body holds a secret | The action fails and the later pending actions of the epic's attempt are skipped, so the children after it are not opened. The epic stays `closed`, so no failure report is written. The next pass of the merge observer writes one comment on the epic that names the children that are not confirmed as opened, see [Task pipeline](task-pipeline.md#the-end-of-an-epic). When that comment fails for good or is skipped too, no later pass posts it and only the log and the `outbox_actions` rows show the problem |
 | The `create_issue` action of a proposed epic fails for good, for example the quoted text is over `CommentText.MaxBytes` | No issue is opened. The task stays in `needs_human`, and the next pass writes its failure report without a line for it |
 

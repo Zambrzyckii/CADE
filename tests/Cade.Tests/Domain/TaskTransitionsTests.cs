@@ -65,9 +65,9 @@ public sealed class TaskTransitionsTests
     }
 
     [Fact]
-    public void Table_has_34_transitions()
+    public void Table_has_35_transitions()
     {
-        Assert.Equal(34, TaskTransitions.All.Count);
+        Assert.Equal(35, TaskTransitions.All.Count);
     }
 
     [Fact]

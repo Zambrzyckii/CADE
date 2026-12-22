@@ -23,7 +23,6 @@ public sealed class RunningStage(
     internal const string SplitProposed = "split proposed, waiting for /approve or /reject";
 
     internal static readonly OutboxPurpose QuestionPurpose = OutboxPurpose.For("question");
-    internal static readonly OutboxPurpose SplitPurpose = OutboxPurpose.For("split");
 
     public TaskState State => TaskState.Running;
 
@@ -150,11 +149,11 @@ public sealed class RunningStage(
             SplitProposed,
             [
                 new NewOutboxAction(
-                    OutboxActionType.PostComment, new PostCommentPayload(repository, target, comment), SplitPurpose),
+                    OutboxActionType.PostComment, new PostCommentPayload(repository, target, comment), SplitComment.Purpose),
                 new NewOutboxAction(
                     OutboxActionType.AddLabels,
                     new AddLabelsPayload(repository, target, [WritableLabel.AwaitingOwner]),
-                    SplitPurpose),
+                    SplitComment.Purpose),
             ]);
     }
 

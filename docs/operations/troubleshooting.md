@@ -307,7 +307,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: the task is in `needs_human` and `tasks.status_reason` reads `outbox action <key name> failed: <error>`, for
   example `outbox action push_branch failed: <message>`. In `outbox_actions` the action is `failed` with the same error
-  in `last_error`, and the later actions of that attempt are `skipped`.
+  in `last_error`, and the later actions of that attempt are `skipped`. An epic whose split proposal could not be posted
+  shows the same with `post_comment`. The proposal is then missing on the issue, or it was posted and CADE lost the answer.
 - Cause: a handler failed five times with backoffs of 10, 20, 40 and 80 seconds, or a handler threw a
   `StateChangedException`, an `UnavailableException` or a `StoredDataException`, which fails the action at once, or no
   handler exists for the type (`no handler for <key name>`), or the payload could not be read
@@ -315,7 +316,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   it is stored.
 - Fix: read the rows of the task with `select seq, type, status, attempts, last_error from outbox_actions where task_id =
   <id> order by seq`, and remove the cause. `cade retry <task>` moves a `needs_human` task back to `queued`, see
-  [Setup](setup.md#retry-a-task). The failed rows stay as history. The git directory of the push is `<DataRoot>/gitdirs/<workspace folder>.git`,
+  [Setup](setup.md#retry-a-task). For an epic the retry runs the planner again and posts a new proposal, and CADE
+  ignores `/approve` and `/reject` until the epic waits for them again. The failed rows stay as history. The git directory of the push is `<DataRoot>/gitdirs/<workspace folder>.git`,
   where the folder is the last part of the `workspace` in the payload of the push action. It stays on disk until a
   task is `delivered`, because the dispatcher releases it only then, and `IOutboxStore.WorkspacesInUseAsync` lists it for
   the startup sweep of the worker, which must keep it. See [Outbox](../architecture/outbox.md#retries-and-failure).
@@ -350,7 +352,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Symptom: an `outbox_actions` row of type `post_comment` is `failed` after one attempt, and `last_error` reads
   `Comment refused, it contains <label>.`, `Comment refused, it contains a CADE marker.` or
   `Comment refused, it has <n> bytes.` Nothing was posted. When the action
-  belongs to a task in `delivering`, the task is in `needs_human` with the reason `outbox action post_comment failed: <error>`.
+  belongs to a task in `delivering`, or is the split proposal of an epic, the task is in `needs_human` with the reason
+  `outbox action post_comment failed: <error>`.
 - Cause: the handler checks every comment body before it posts. A body that holds the value of a loaded secret, or the
   text `sk-ant-`, is refused, and the label in the message names the secret key or `Anthropic key prefix`, never the value.
   A body that holds the text `<!-- cade` is refused with `it contains a CADE marker`, which is not a secret. The

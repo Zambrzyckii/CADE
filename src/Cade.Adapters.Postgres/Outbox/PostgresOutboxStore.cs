@@ -223,7 +223,8 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         catch (Exception error) when (error is not OperationCanceledException)
         {
             var failure = new OutboxFailure(
-                Id: row.Id, Task: task, Attempt: row.Attempt, Type: type, Error: $"could not read the payload: {error.Message}");
+                Id: row.Id, IdempotencyKey: row.IdempotencyKey, Task: task, Attempt: row.Attempt, Type: type,
+                Error: $"could not read the payload: {error.Message}");
             await PostgresOutboxClaim.FailForGoodAsync(connection, transaction, failure, ct);
             return null;
         }

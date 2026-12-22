@@ -382,9 +382,16 @@ A `TransientException` and any handler failure that is no `EnvironmentException`
 Each failure adds one to `attempts` and keeps the error in `last_error`. A `failed` action also ends the task attempt.
 Every `pending` action of the same task and attempt becomes `skipped`, and a task in `delivering` becomes `needs_human`
 with the reason `outbox action <key name> failed: <error>` and a new `state_since`. A task in another state is not
-changed. A `failed` action of an issue ends nothing else.
+changed, with one exception below. A `failed` action of an issue ends nothing else.
 
-The epic of an approved split is such a task in another state, because `/approve` closes it before its `create_issue`
+The exception is the comment with the split proposal of an epic. The epic already waits in `awaiting_decision` when that
+comment is posted, and without it the owner has nothing to decide on. So the epic becomes `needs_human` in the same way,
+and the poller reports it on the issue. The claim recognizes the comment by its idempotency key, which `SplitComment.KeyOf`
+builds, and not by its type. The label of the proposal and the label repairs of the poller are task actions in
+`awaiting_decision` too, and none of them ends a decision that the owner can already read. The comment and the labels of a
+held workflow change have other keys, so that task stays in `awaiting_decision`.
+
+The epic of an approved split is a task in another state, because `/approve` closes it before its `create_issue`
 actions run. `EpicLifecycle` names the children of the failed and the skipped actions in one comment on the epic, see
 [Task pipeline](task-pipeline.md#the-end-of-an-epic).
 
@@ -394,7 +401,7 @@ actions run. `EpicLifecycle` names the children of the failed and the skipped ac
 | The worker dies while a handler runs | the connection closes and Postgres releases the row lock. The action is claimed again and the handler runs again |
 | There is no handler for the type | the action is `failed` at once with `no handler for <key name>` |
 | A handler throws a `StateChangedException`, an `UnavailableException` or a `StoredDataException`, such as `OutboxRefusedException` or `PushRejectedException` | the action is `failed` at once with the message and no retry, and the dispatcher logs a warning. `attempts` is one more than before. The rules for a task and an issue are the same as for the fifth failure |
-| The payload cannot be read | `ClaimNextAsync` does not return the action. In the transaction that read it, it marks the action `failed` with `could not read the payload: <message>`, skips the pending actions of the task and attempt, moves a `delivering` task to `needs_human`, commits and goes on to the next eligible action. Otherwise a hand-edited row would roll back on every poll and block its task with no signal |
+| The payload cannot be read | `ClaimNextAsync` does not return the action. In the transaction that read it, it marks the action `failed` with `could not read the payload: <message>`, skips the pending actions of the task and attempt, moves a `delivering` task or an epic that lost its proposal to `needs_human`, commits and goes on to the next eligible action. Otherwise a hand-edited row would roll back on every poll and block its task with no signal |
 | A handler message contains a token | `SecretSet.Redact` replaces it with `***` before the message reaches `last_error`, the task reason or the log. The log gets the redacted text and never the exception object |
 | The secrets file cannot be loaded | `ISecretStore.TryRead` reports it before the handler runs. `SecretSet.Empty.Redact` replaces every token of a known format in the message of the failure with `***` before the message reaches `last_error`, the task reason or the log, and the action fails with it and retries with the backoff of `OutboxRetryPolicy`, as for a handler failure that is no `EnvironmentException`. The fifth failure fails the action for good |
 | The release of a git directory fails after the commit | the dispatcher logs it and returns `true`. The git directory stays on disk |

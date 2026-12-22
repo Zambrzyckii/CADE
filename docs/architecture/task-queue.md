@@ -456,7 +456,9 @@ actions. One transaction does three things in this order.
 3. It writes the actions with the same insert as `TransitionAsync`.
 
 The task then waits in `awaiting_decision` for the owner's `/approve` or `/reject` on the epic, which the issue poller
-applies through `ApplyCommandAsync`, see [Owner commands](#owner-commands).
+applies through `ApplyCommandAsync`, see [Owner commands](#owner-commands). When the comment with the proposal fails for
+good, the outbox claim moves the task to `needs_human` and leaves the `decisions` row open, see
+[Outbox](outbox.md#retries-and-failure). The proposal of the attempt after a `/retry` replaces that row in step 2.
 
 ### Owner commands
 

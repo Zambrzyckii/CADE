@@ -2,7 +2,7 @@
 
 ## Purpose
 
-A task has a state, and the state says what CADE does with it next. This page lists the twelve states, the 34
+A task has a state, and the state says what CADE does with it next. This page lists the twelve states, the 35
 transitions between them, which part of the worker moves a task out of each state, the task kinds and the rules for the
 task file sections that name a kind, a parent and dependencies. The task queue stores the state and moves a task along
 these transitions, see [Task queue](task-queue.md).
@@ -42,6 +42,7 @@ stateDiagram-v2
     gated --> queued
     awaiting_decision --> closed
     awaiting_decision --> queued
+    awaiting_decision --> needs_human
     awaiting_answer --> queued
     awaiting_answer --> closed
     delivering --> delivered
@@ -67,7 +68,7 @@ operator input, so it is not a `CadeException`.
 | `reviewing` | `gated`, `fixing`, `needs_human`, `queued` |
 | `fixing` | `verifying`, `needs_human`, `queued` |
 | `gated` | `delivering`, `awaiting_decision`, `needs_human`, `queued` |
-| `awaiting_decision` | `closed`, `queued` |
+| `awaiting_decision` | `closed`, `queued`, `needs_human` |
 | `awaiting_answer` | `queued`, `closed` |
 | `delivering` | `delivered`, `needs_human` |
 | `delivered` | `queued`, `closed` |
@@ -99,6 +100,7 @@ Each state is left by the parts that the table names, see [Worker](worker.md).
 | `awaiting_answer`, `needs_human`, `delivered` | the issue poller of an issue task, which moves the task back to `queued` through `IIssueLedger.ApplyCommandAsync` when the owner answers, writes `/retry` or writes `/fix`, see [Intake](intake.md#owner-commands) |
 | `delivered` | the merge observer, which moves the task back to `queued` through `IDeliveryLedger.RecordReviewRoundAsync` once per pull request, when a listed external reviewer wrote on it inside the window after the delivery, see [Task pipeline](task-pipeline.md#the-external-review-round) |
 | `awaiting_decision` | the issue poller of an epic task with an open split, which moves the task through `IIssueLedger.ApplyCommandAsync` to `closed` when the owner writes `/approve` and back to `queued` when he writes `/reject`, see [Intake](intake.md#owner-commands) |
+| `awaiting_decision` | the outbox dispatcher, which moves an epic task to `needs_human` when the comment with its split proposal fails for good, see [Outbox](outbox.md#retries-and-failure) |
 | `queued`, `awaiting_answer`, `awaiting_decision`, `delivered`, `needs_human` | the issue poller of an issue task, which moves the task to `closed` through `IIssueLedger.CloseAsync` when its issue is closed or gone, see [Intake](intake.md#closed-issues) |
 
 The issue ledger can move a task out of `awaiting_answer`, `awaiting_decision`, `delivered` and `needs_human` with
@@ -110,7 +112,7 @@ by that. They write label and comment actions of the task through
 [Intake](intake.md#label-repair). So the owner moves a task out of `awaiting_answer`, `needs_human` and `delivered` with a
 comment that the poller applies, and an epic out of `awaiting_decision` the same way, the operator moves a task out of
 `needs_human` with `cade retry`, the poller closes the task of a closed issue, the merge observer starts the one external
-review round of a `delivered` task, and nothing else moves a task out of `awaiting_decision`. A held workflow change leaves it only when its issue is closed. `VerifyingStage` and `ReviewingStage` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStage` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
+review round of a `delivered` task, and the outbox dispatcher parks an epic whose split proposal was lost. Nothing else moves a task out of `awaiting_decision`. A held workflow change leaves it only when its issue is closed. `VerifyingStage` and `ReviewingStage` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStage` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
 
 ### What part 3 drives
 
@@ -133,6 +135,7 @@ review round.
 | `delivered` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with a fix, and by the merge observer through `RecordReviewRoundAsync` for an external review round. The next attempt continues the open pull request, see [Task pipeline](task-pipeline.md#continuing-a-pull-request) |
 | `awaiting_decision` to `closed` | yes, by the issue poller through `ApplyCommandAsync` with `/approve` on an epic, which also writes the `create_issue` actions of the split |
 | `awaiting_decision` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with `/reject` on an epic |
+| `awaiting_decision` to `needs_human` | yes, by the outbox claim in `FailForGoodAsync` when the comment with the split proposal of an epic fails for good |
 | `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` or `needs_human` to `closed` | yes, by `CloseAsync`, called by the issue poller |
 
 ### Task kinds
@@ -201,7 +204,7 @@ any other way, see [Database](database.md).
 | Class | What it covers |
 |---|---|
 | `TaskStatesTests` | the leased states and their order, and that `Delivering` is not leased |
-| `TaskTransitionsTests` | the happy path, the fix loop, the way back to `queued` and `needs_human` from every leased state, a queued task going to `needs_human`, no skip from `running` to `delivering`, no way out of `closed`, the message of `Ensure`, the 34 pairs, and that a delivered task may return to `queued` and may not go to `running` |
+| `TaskTransitionsTests` | the happy path, the fix loop, the way back to `queued` and `needs_human` from every leased state, a queued task going to `needs_human`, no skip from `running` to `delivering`, no way out of `closed`, the message of `Ensure`, the 35 pairs, and that a delivered task may return to `queued` and may not go to `running` |
 | `TaskSpecTests` | the kind, parent and dependency rules above, headings of both forms in any letter case or with spaces at their end, `_No response_`, a section that appears twice, issue references, the list of all problems, quoted headings and an appended section that ends `Depends on` |
 | `TaskTitleTests` | the rules of the title, including control and format characters |
 | `IssueTaskIdsTests` | building an issue task id, reading it back, the last marker, ids that are not issue ids, the arguments that throw and the refusal message |

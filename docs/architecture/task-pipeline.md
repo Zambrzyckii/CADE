@@ -358,6 +358,7 @@ flowchart TD
     P -. AgentFailed, the first error in the reason .-> H
     P -. any other outcome .-> I[as ImplementTransitions.For]
     D -->|the issue is closed| X[closed]
+    D -->|the proposal comment fails for good| H
 ```
 
 1. `QueuedTask.SplitRejections` counts the rejected `approve_split` decisions of the task since its last `/retry`, see
@@ -413,6 +414,12 @@ The task waits in `awaiting_decision` for the owner's comment. The issue poller 
 task and opens the child issues, and `/reject <reason>`, which queues the task again with the reason appended to its
 spec, see [Intake](intake.md#owner-commands). A closed issue closes the task as in any other waiting state, see
 [Intake](intake.md#closed-issues).
+
+When the comment with the proposal fails for good, for example because an outage of GitHub outlasts its tries, the outbox
+moves the epic to `needs_human` with the reason `outbox action post_comment failed: <error>`, see
+[Outbox](outbox.md#retries-and-failure). The poller then writes the failure report. The open `approve_split` decision
+stays, but in `needs_human` CADE ignores `/approve` and `/reject` with a reply, so the owner cannot approve a split he may
+not have seen. His `/retry` runs the planner again, and the next proposal replaces the open decision.
 
 #### The end of an epic
 
@@ -747,6 +754,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | The policy file or the verification file is invalid at the gate | `needs_human` with `orchestrator error before the policy gate: <message>`, and no action. An issue task reaches the gate without the checks of `cade enqueue`, so a broken file shows here |
 | The planner proposes a split that holds a secret | every secret value is stored, recorded in the decision and posted as `***`. A title whose redacted form breaks a title rule turns the split into a refused one |
 | `ProposeSplitAsync` gets a plan run without a recorded split | `InvalidOperationException` `Plan run <id> has no recorded split.`, handled like any other stage error after the agent started. Nothing is written for the result |
+| The comment with the split proposal fails for good | The epic goes from `awaiting_decision` to `needs_human` and gets a failure report. A failed label of the proposal changes no state, see [Outbox](outbox.md#retries-and-failure) |
 | The change touches `.github/workflows/` | An issue task waits in `awaiting_decision` with the labels and the patch comment, and a file task goes to `needs_human`. Nothing is pushed in either case |
 | The gate comment or a gate label action fails for good, for example a comment that holds a secret | The action is `failed` and the task goes to `needs_human`, because a gate action is a delivery action. The pull request stays open, see [Outbox](outbox.md#retries-and-failure) |
 | The task has a leased state with no registered stage | `InvalidOperationException`, handled like any other stage error |
