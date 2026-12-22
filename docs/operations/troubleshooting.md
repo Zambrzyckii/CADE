@@ -371,7 +371,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 | Reason starts with | Cause | Look at |
 |---|---|---|
 | `verification failed after 2 fix rounds: <rung>: <summary>` | a rung still failed after two fix runs | `select id, result->'verification' from runs where task_id = <id> order by started_at` |
-| `change is over the size limit after a fix round, split the task` | the size round did not make the change small enough | the summary names the exceeded values. Split the task into smaller tasks |
+| `change is over the size limit after a fix round, split the task` | the size round did not make the change small enough | the summary names the exceeded values. For an issue task the failure report names the epic that CADE filed. Add the label `agent` to that epic to have it split, or close it. For a file task split the task into smaller tasks |
 | `reviewer requested changes after 2 fix rounds` | the reviewer still asked for changes after two fix runs. The first reason follows | `result->'verdict'->'reasons'` of the last review run |
 | `review <n> failed (...)` or `review <n> timed out` | the review run did not give a valid verdict, it failed or it timed out. No fix round was spent | the record of the run `<task>-<yyyyMMddHHmmss>-review-<n>`, see [Run records](../architecture/run-records.md) |
 | `the review diff is over 60000 bytes, CADE did not ask the reviewer` | the text of the diff for the reviewer was longer than `ReviewDiff.MaxBytes` and had to be cut, so CADE did not ask the reviewer for a verdict on code it would not see. No review run exists. Nothing of the attempt is kept. The workspace of the committed run is discarded, the git directory is deleted when the task goes to `needs_human` and no `push_branch` is written, so the change cannot be inspected | `tasks.status_reason`, and for an issue task the failure report on the issue. Split the work into smaller tasks. For an issue task reply `/retry` with a hint that names a smaller part of the work, because a hint is added to the stored task and editing the issue does not change it. For a file task enqueue the smaller tasks with `cade enqueue` |
@@ -391,8 +391,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Cause: the issue poller writes one report for each waiting period of a task in `needs_human`, see
   [Intake](../architecture/intake.md#failure-reports). The comment holds, in this order, the state reason of the task in a
   fenced block, for each failed check the name of the rung and a fenced block with its summary and details, the reasons of the
-  reviewer when the last verdict requested changes, the ids of the runs of the attempt in inline code, and the line that
-  names the reply. A task that was parked because a task it depends on was closed has no run, so its report holds the
+  reviewer when the last verdict requested changes, the ids of the runs of the attempt in inline code, the proposed epic
+  when CADE filed one for the task, and the line that names the reply. A task that was parked because a task it depends on was closed has no run, so its report holds the
   reason and the closing line only. Every fenced part is cut to 8 KiB, and the whole comment stays under 60 000 bytes. When the evidence is too large for that, it is left out and the reason is cut instead, and the closing line stays.
 - Where the full output lives: the details of a failed check are the tail of the output that the verification report
   stored, so the rest is on disk. `select id, result->'verification'->>'verifierRun' from runs where task_id = <id> order by

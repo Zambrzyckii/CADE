@@ -11,7 +11,8 @@ stopped in `needs_human` one failure report on its issue, and `LabelRepairs` set
 `agent:needs-spec` right again when they drifted from the state of the task. `OwnerCommands` reads the owner's comments on
 waiting issues and on open pull requests of CADE and applies each as a command, an answer, `/retry`, `/fix`, `/approve`
 or `/reject`, see [Owner commands](#owner-commands). An approved split of an epic becomes issues that CADE opens with
-the label `agent`, see [Issues CADE creates](#issues-cade-creates). `IssuePollerService` in
+the label `agent`, see [Issues CADE creates](#issues-cade-creates). A change that stays too large becomes a
+[proposed epic](#the-proposed-epic), which the pipeline writes. `IssuePollerService` in
 `src/Cade.Worker/Hosting/` calls the poller once a minute. The service exists only when a repository is configured, so a
 worker without intake sends GitHub no intake request. Every write to GitHub is an outbox action, see [Outbox](outbox.md).
 The calls the poller makes to the task queue and the issue ledger are in [Task queue](task-queue.md), and the task rules are in
@@ -235,14 +236,20 @@ only when the call returns `Applied`.
 
 A task that stopped in `needs_human` waits for the owner, so the poller tells him why on the issue. The poller reports a
 task that is in `needs_human` and whose `IssueTask.FailureReported` is false. It does not matter whether the issue is in
-the list of this pass, because the report is about the task. For each such task it does these steps.
+the list of this pass, because the report is about the task.
+
+A task whose `IssueTask.ProposalPending` is true waits for a later pass. Its `create_issue` action has not finished, so
+the number of its [proposed epic](#the-proposed-epic) is not known yet. The report follows once the issue exists and names
+it. When the action failed for good, the report follows at once and names only an epic of an earlier attempt, if there is
+one. For each task to report the poller does these steps.
 
 1. It reads the evidence of the attempt with `IRunEvidenceStore.ReadAttemptAsync(task, attempt)`, given the `TaskKey`. The result is an
    `AttemptEvidence` with the ids of the runs of that attempt by start time, and the latest verification report, the latest
    review verdict and the latest question that any of those runs stored in `runs.result`. A task that never ran, for
    example one that went to `needs_human` because a task it depends on was closed, has attempt 0 and no runs, and its
    evidence is empty.
-2. It builds the comment with `FailureComment.For(statusReason, evidence)`.
+2. It builds the comment with `FailureComment.For(statusReason, evidence, proposedSplit)`, given
+   `IssueTask.ProposedSplit`, the newest issue that CADE filed to replace the task, or null.
 3. It writes two actions of the task with `IOutboxStore.EnqueueForTaskAsync`, `post_comment` with the report on the issue
    and `add_labels` with `agent:awaiting-owner`. The call expects the state `needs_human` and the attempt it read, so it
    writes nothing for a task that has moved on.
@@ -264,6 +271,7 @@ The comment has these parts in this order. A part that has nothing to show is le
 | `### Checks that failed` | for each failed rung of the latest report the name of the rung, then its summary and its details together inside one fenced block |
 | `### Reviewer` | when the latest verdict requests changes, its reasons as `- <reason>` lines inside a fenced block |
 | `Runs of this attempt` | the run ids, each in inline code. A run id is lowercase words joined by `-`, so it needs no fence |
+| Proposed epic | when `ProposedSplit` is set, `CADE filed #<n> as a proposed epic. Add the label agent to it to run the planner, or close it. Close this issue once the split is on its way.` |
 | Closing | `Reply /retry and a hint to start a new attempt with the hint added to the task, or close the issue to stop.` |
 
 The text of the reason, the summaries, the details and the reasons of the reviewer comes from the task, the checks, the
@@ -276,8 +284,9 @@ all parts together still exceed `CommentText.MaxBytes`, `FailureComment.For` hal
 down to 64 bytes. That limit holds for every part and starts at 8 KiB, so the report keeps this halving of its own and
 does not go through `CommentBudget.Fit`, see [Comment budget](#comment-budget). When the text still does not fit, for
 example with thousands of failed rungs, it leaves the evidence out and cuts the reason once, to 16 bytes less than half
-the room that a report without a reason and without evidence leaves. So the opening and the closing line are never cut, and
-the comment always stays under the limit that the comment handler enforces, see [Outbox](outbox.md#handlers). The handler
+the room that a report without a reason and without evidence leaves. So the opening, the proposed epic and the closing line
+are never cut, and the comment always stays under the limit that the comment handler enforces, see
+[Outbox](outbox.md#handlers). The handler
 appends its own marker after that check. The evidence comes from the database, so the report costs
 no GitHub request.
 
@@ -499,7 +508,7 @@ Three rules hold for every issue CADE creates.
 |---|---|
 | The label `agent` comes only from the owner's approval | `CreateIssuePayload` throws `InvalidInputException` with `An issue with the label agent needs the id of the owner's approving comment.` for the label kind `Start` without `ApprovedByCommentId`, also when the payload codec reads a stored payload. `CreateIssueHandler` is the only code that passes `agent` to GitHub |
 | The marker is the first line | The body is `IssueBody.Render` with the marker of the action's key first, before the first heading, where `TaskSpec` reads no section. The handler looks for the marker in the open issues with the label by the token's user before it creates one, so a retry after a crash opens no second issue |
-| The issue is recorded | The outbox claim inserts the `issues` row with `created_by` `cade` and the approving comment in the transaction that completes the action, see [Database](database.md#issues) |
+| The issue is recorded | The outbox claim inserts the `issues` row with `created_by` `cade` and the approving comment or the replaced task in the transaction that completes the action, see [Database](database.md#issues) |
 
 The body of a child follows the rendering of the issue form, with the sections `### Goal`, `### Acceptance criteria`,
 `### Kind`, `### Area`, `### Out of scope`, `### Parent` and `### Depends on`. The parent is `#<number>` and each
@@ -507,6 +516,31 @@ dependency is a line `- #<number>`. The token's user opens the issue, so it is a
 ingests it like an issue the owner wrote, and the enqueue links the new task to the `issues` row. The row keeps the
 creator `cade` and the approving comment in either order of the enqueue and the completion of the action, see
 [Database](database.md#issues).
+
+#### The proposed epic
+
+An issue task whose change is still over the size limit after its size round stops in `needs_human`, see
+[Task pipeline](task-pipeline.md#fix-policy). The same transition writes one `create_issue` action with the purpose
+`proposal`, which `ProposedEpic.ActionFor` in `src/Cade.Application/Intake/ProposedEpic.cs` builds.
+
+| Field | Value |
+|---|---|
+| Title | `Split of <title>`, cut to the eight words that `TaskTitle` allows, without a period at the end |
+| Goal | `Issue #<n> is too large for one pull request after a fix round. Plan it as an epic. Its text follows.` and then the spec of the task, every line quoted with `> ` |
+| Acceptance criteria | `- Every child fits the size limit of this project` and `- The children together deliver #<n>` |
+| Kind | `epic` |
+| Parent | the issue of the task's own parent, or none when the task has no parent or the parent is not an issue task |
+| Label | `agent:proposed`, from `IssueLabelKind.Proposed`, without an approving comment |
+| `ReplacesTask` | the task that stopped |
+
+The quoting is `SpecAppendix.Quoted`, so no heading of the task opens a section of the new issue. A line that holds
+`OutboxMarker.Prefix` is left out. The text of an issue that CADE opened itself, such as a child of a split, starts with
+its marker, and `CreateIssueHandler` refuses a body that holds one.
+
+The label `agent:proposed` starts nothing, because the poller lists only issues with the label `agent`. The owner adds
+`agent` to run the planner on the issue, or closes it. The task that stopped stays in `needs_human` until he closes its
+issue or replies `/retry`. The key of the action holds the attempt, so a retried task that ends over the limit again gets
+a second proposed epic, and `ProposedSplit` names the newest one.
 
 ### The agent's question
 
@@ -636,6 +670,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | The worker stops after a command was applied and before its reply was delivered | The reply is an outbox action written in the transaction of the command, so the dispatcher sends it when the worker starts again |
 | The worker stops after GitHub created a child issue and before the outbox recorded it | The retry finds the marker of the action in the open issues with the label `agent` by the token's user and records that issue, so no second issue is opened |
 | A `create_issue` action fails for good, for example the body holds a secret | The action fails and the later pending actions of the epic's attempt are skipped, so the children after it are not opened. The epic stays `closed`, so no failure report is written, and the owner sees the issues that exist |
+| The `create_issue` action of a proposed epic fails for good, for example the quoted text is over `CommentText.MaxBytes` | No issue is opened. The task stays in `needs_human`, and the next pass writes its failure report without a line for it |
 
 ## Tests
 

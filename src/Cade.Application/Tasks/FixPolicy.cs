@@ -22,7 +22,8 @@ public static class FixPolicy
         var size = report.Failures.FirstOrDefault(rung => rung.Rung == SizeLimitRung.RungName);
         if (size is not null && sizeRoundUsed)
         {
-            return Stop($"change is over the size limit after a fix round, split the task: {size.Summary}");
+            return new FixPolicyResult.StopOversize(
+                $"change is over the size limit after a fix round, split the task: {size.Summary}");
         }
 
         return fixRounds >= MaxRounds

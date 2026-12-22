@@ -30,6 +30,7 @@ public interface IDeliveryLedger
     // Every epic task that is closed with an approved split and has no close_issue action yet, by id.
     // Its children are the issue tasks whose parent it is, by id.
     // An issue that the owner added with a Parent line to the epic is one of them.
+    // A child of kind epic is left out, because /approve closes its task without a merge while its own children still run.
     Task<IReadOnlyList<EpicStatus>> EpicsAsync(CancellationToken ct);
 
     // Moves every queued task that has a dependency closed without a merge to needs_human.

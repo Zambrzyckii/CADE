@@ -38,7 +38,7 @@ A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval
 | `ITaskQueue` | `RetryAsync` | moves a `needs_human` task back to `queued` |
 | `IDeliveryLedger` | `OpenDeliveriesAsync` | lists the tasks whose pull request is open |
 | `IDeliveryLedger` | `RecordPullRequestStateAsync` | records that a pull request was merged or closed and writes the actions that go with it |
-| `IDeliveryLedger` | `EpicsAsync` | lists the closed epics with an approved split and no `close_issue` action, with their children |
+| `IDeliveryLedger` | `EpicsAsync` | lists the closed epics with an approved split and no `close_issue` action, with their children that are not epics |
 | `IDeliveryLedger` | `ParkBlockedTasksAsync` | moves every queued task with a dependency closed without a merge to `needs_human` |
 | `IDeliveryLedger` | `MergeStateOfAsync` | reads `merge_state` of a task |
 | `IIssueLedger` | `IssueTasksAsync` | lists the issue tasks of a repository, closed ones included |
@@ -108,7 +108,9 @@ It includes closed tasks. The repository is compared in lowercase. Each entry ho
 `pull_request_number` and `merge_state` throws `StoredDataException`. `FailureReported` is true when an outbox row
 exists with the key of a comment with the purpose `FailureComment.PurposeFor(StateSince)` for the task and its current attempt, which `OutboxKeys.For` builds. The purpose
 is `failure-report-` and the Unix seconds of `state_since`, so a report of an earlier waiting period at the same attempt
-does not count. The issue poller writes the report with the same purpose, see [Intake](intake.md#failure-reports). The
+does not count. `ProposedSplit` is the highest issue number among the `issues` rows whose `replaces_task_id` is the task,
+or null, and `ProposalPending` is true while the task has a pending `create_issue` action. Both come from the query that
+reads the state. The issue poller writes the report with the same purpose, see [Intake](intake.md#failure-reports). The
 method reads those keys with one query for the whole list. The issue poller reads it at the start of the pass for each
 repository.
 
@@ -369,7 +371,9 @@ open, the dependents therefore stay `queued` until that pull request is merged o
 `approved` and no `close_issue` action yet, by task id. It holds the `TaskKey`, the attempt, the repository, the issue
 number, `ExpectedChildren` and one `ChildStatus` per child, by task id. `ExpectedChildren` is the number of children in
 the `payload` of the decision, not the number of ingested children. The children are the issue tasks whose `parent_id` is
-the epic, with their task id, issue number, state and merge state. A `payload` that cannot be read throws
+the epic, with their task id, issue number, state and merge state. A child of kind `epic` is left out, because its own
+`/approve` closes its task with a null `merge_state` while its children still run. A split never holds an epic child, so
+the count of the split children stays right. A `payload` that cannot be read throws
 `StoredDataException`, which names the plan run. What the merge observer does with the list is in
 [Task pipeline](task-pipeline.md#the-end-of-an-epic).
 

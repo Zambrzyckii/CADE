@@ -29,7 +29,8 @@ flowchart TD
     R -. NoChanges, AgentFailed, TimedOut, SecretDetected, BranchMoved, error after the agent .-> H[needs_human]
     R -. question of a file task .-> H
     G -. workflow change of a file task, invalid policy .-> H
-    V -. no rounds left, size rung failed again after the size round, error .-> H
+    V -. no rounds left, error .-> H
+    V -. size rung failed again after the size round, with a create_issue action for an issue task .-> H
     W -. no rounds left, no verdict, error .-> H
     F -. fix run did not commit, error .-> H
     R -. error before the agent .-> Q[queued, or needs_human at the attempt limit]
@@ -189,9 +190,9 @@ the attempt in the pipeline handler. When it is no `EnvironmentException`, that 
 
 `FixPolicy` in `src/Cade.Application/Tasks/FixPolicy.cs` holds the rule. `FixPolicy.MaxRounds` is 2, and one fix round
 count serves both reasons, so a failed rung and a reviewer request share the two rounds. `AfterVerification` returns a
-`FixPolicyResult`, which is `StartFix` with the brief and whether the round answers the size limit, or `Stop` with the
-`StageResult`. The stage moves to `fixing` on `StartFix` and returns the `StageResult` of `Stop`, a `Transition`. The first
-matching row wins.
+`FixPolicyResult`, which is `StartFix` with the brief and whether the round answers the size limit, `Stop` with the
+`StageResult`, or `StopOversize` with the reason. The stage moves to `fixing` on `StartFix` and returns the `StageResult`
+of `Stop`, a `Transition`. `StopOversize` is the second row below. The first matching row wins.
 
 | Report | Next state | Reason |
 |---|---|---|
@@ -199,6 +200,12 @@ matching row wins.
 | the `Size limit` rung failed and a size round was used | `needs_human` | `change is over the size limit after a fix round, split the task: <size summary>` |
 | `FixRounds` is 2 or more | `needs_human` | `verification failed after 2 fix rounds: <first failed rung>: <its summary>` |
 | otherwise | `fixing` | none, the brief is `FixBriefs.For(report)` |
+
+On `StopOversize` the `VerifyingStage` returns a `Transition` to `needs_human` with the reason. For an issue task the
+transition also writes one `create_issue` action from `ProposedEpic.ActionFor`, with the purpose `proposal`, so CADE files
+an issue of kind `epic` with the label `agent:proposed` that quotes the text of the task, see
+[Intake](intake.md#the-proposed-epic). A file task has no issue to replace, so its transition writes no action. The policy
+only names the case, because it does not know the issue of the task.
 
 A rung that is only `Recorded`, such as the integrity rung, does not fail the report. `AfterReview` sends an approval to
 `gated`. A request for changes goes to `needs_human` with `reviewer requested changes after 2 fix rounds: <first reason>`
@@ -414,6 +421,9 @@ recorded the finished pull requests, see [Worker](worker.md#merge-observer). It 
 - The number of children comes from the approved split, so an epic whose issues are not all ingested yet stays open.
 - An issue that the owner adds with a `Parent` line to the epic counts as a child too. The number no longer matches the
   split, so CADE never closes that epic and the owner closes it himself.
+- A child of kind `epic` does not count. The [proposed epic](intake.md#the-proposed-epic) of an oversized child names this
+  epic as its parent. Its `/approve` closes its task with a null `merge_state` while its issue is open and its own
+  children run, so counting it would post that it was closed without a merge.
 - A child in `closed` with an open pull request gets no comment, because it may be merged. The merge closes its issue
   first, and the observer records the merge later. A later pass decides.
 - A child that is still `delivered` after its pull request was closed gets the comment only once its issue is closed,
@@ -619,7 +629,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Failed_check_goes_through_a_fix_round_and_delivers` | a failing check starts one fix run whose prompt holds the check output, the push carries the fix commit whose parent is the implement commit, the implement git directory is gone and the body names the fix run |
 | `Third_failure_ends_in_needs_human_with_a_failure_report` | a check that always fails gives two fix rounds, three verifier runs (three distinct `-verify-<n>` run ids), the reason `verification failed after 2 fix rounds: Checks: failed: ok (exit 1)`, no outbox row and no git directory |
 | `Reviewer_request_for_changes_starts_a_fix_round` | a first verdict `request_changes` starts a fix run whose prompt holds the reason, and the second verdict delivers |
-| `Over_the_size_limit_twice_ends_with_a_split_suggestion` | a project with one production file allowed gets one fix round and then `needs_human` with the split suggestion |
+| `Over_the_size_limit_twice_ends_with_a_split_suggestion` | a project with one production file allowed gets one fix round and then `needs_human` with the split suggestion, and the file task writes no action |
 | `Binary_pending_file_fails_the_gate_and_gets_fix_rounds` | an agent that makes the pending file binary fails the specification gate, gets two fix rounds and ends in `needs_human` with the gate failure as reason, not an orchestrator error |
 | `Integrity_rules_are_recorded_but_do_not_block` | a deleted test file still delivers, the body and the stored report name both fired rules |
 | `Routine_delivery_labels_the_pull_request_and_records_the_proposal` | five actions in `seq` order with the gate labels, the removal of the other label and the comment, their keys, one `decisions` row whose `proposed_at` is the `recordedAt` of the review run, and the `Policy gate` note |
@@ -711,7 +721,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Body_names_the_runtime` and `Body_lists_step_notes_after_the_record` | the runtime row and the note rows of the pull request body |
 | `Note_with_a_pipe_cannot_break_the_table` | a `\|` and a line break in a trusted note give one row of the table |
 | `Plain_step_note_renders_quoted` | a note built with the constructor shows its result as a code span, see [Run records](run-records.md#tests) for the other cases of `PullRequestBodyTests` |
-| `FixPolicyTests` | the seven rows of the verification policy, the approval, the request for changes with and without rounds left, the one line reason, and a result that starts a fix or stops |
+| `FixPolicyTests` | the seven rows of the verification policy, the approval, the request for changes with and without rounds left, the one line reason, the oversize stop as `StopOversize`, and a result that starts a fix or stops |
 | `FixBriefsTests` | the failed rungs in order, the reasons of the reviewer, the quoted owner request with an empty one, the cut at the limit and the two largest prompts below the argument limit |
 | `LadderNotesTests` | the notes in order, the count of findings and the names of the fix runs |
 | `AttemptTests` | each of the ten `Required*` accessors of `Attempt` throws `InvalidOperationException` naming its missing fact, `RequiredCommit` for a latest run without a commit |

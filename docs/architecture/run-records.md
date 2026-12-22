@@ -113,8 +113,8 @@ see [Task pipeline](task-pipeline.md#run-step-lists).
 `ProvenanceFactory.For(prepared, telemetry, request)` builds the `RunProvenance`. `AgentVersion` holds the name of the agent CLI,
 `Claude Code`, taken from `IAgentCli.Name`, and a version. The version is the one in the init line of the session when
 it reports one. Otherwise it is the tag of the image reference, or the whole reference when it has no tag. The model is
-the one in the init line, or else the `Model` of the `Cade:Review` instance of `AgentProfileOptions` for a review run and
-of its `Cade:Agent` instance for every other kind. The runtime name is `ISandboxRuntime.Name` and the image id is
+the one in the init line, or else the `Model` of the `AgentProfileOptions` instance that the definition of the run's kind
+names, `Cade:Agent` for an implement or fix run, `Cade:Review` for a review run and `Cade:Plan` for a plan run. The runtime name is `ISandboxRuntime.Name` and the image id is
 the one that `RunPreparation` resolved. `RunFinalizer` builds the record when the outcome is known, from the telemetry
 the run has by then.
 

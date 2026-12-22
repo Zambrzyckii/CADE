@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 
 namespace Cade.Application.Intake;
 
@@ -19,15 +18,13 @@ public static class SpecAppendix
     public static string ForReject(string reason, long commentId) =>
         Section("Split rejected by the owner", reason, commentId);
 
+    // Every line starts with "> ", so no line can open a section of a task spec.
+    internal static string Quoted(string text) =>
+        string.Join('\n', text.ReplaceLineEndings("\n").Split('\n').Select(line => $"> {line}"));
+
     private static string Section(string title, string text, long? commentId)
     {
         var heading = commentId is { } id ? $"{title} (comment {id.ToString(CultureInfo.InvariantCulture)})" : title;
-        var builder = new StringBuilder().Append("\n## ").Append(heading).Append('\n');
-        foreach (var line in text.ReplaceLineEndings("\n").Split('\n'))
-        {
-            builder.Append("> ").Append(line).Append('\n');
-        }
-
-        return builder.ToString();
+        return $"\n## {heading}\n{Quoted(text)}\n";
     }
 }

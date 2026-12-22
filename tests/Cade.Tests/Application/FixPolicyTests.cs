@@ -36,9 +36,12 @@ public sealed class FixPolicyTests
         var decision = FixPolicy.AfterVerification(ReportOf(failedRungs), fixRounds, sizeRoundUsed);
 
         var stop = decision as FixPolicyResult.Stop;
+        var oversize = decision as FixPolicyResult.StopOversize;
         var fix = decision as FixPolicyResult.StartFix;
-        Assert.Equal(next, (stop?.Result as StageResult.Transition)?.Next ?? TaskState.Fixing);
-        Assert.Equal(reason, (stop?.Result as StageResult.Transition)?.Reason);
+        var stopped = oversize is null ? TaskState.Fixing : TaskState.NeedsHuman;
+        Assert.Equal(next, (stop?.Result as StageResult.Transition)?.Next ?? stopped);
+        Assert.Equal(reason, (stop?.Result as StageResult.Transition)?.Reason ?? oversize?.Reason);
+        Assert.Equal(sizeRoundUsed, oversize is not null);
         Assert.Equal(next == TaskState.Fixing, fix is not null);
         Assert.Equal(failedRungs == "Size limit" && next == TaskState.Fixing, fix?.UsesSizeRound ?? false);
     }

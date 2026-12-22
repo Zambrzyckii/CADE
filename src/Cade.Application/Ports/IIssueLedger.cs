@@ -10,6 +10,10 @@ namespace Cade.Application.Ports;
 public interface IIssueLedger
 {
     // Every issue task of the repository, closed ones included, ordered by issue number.
+    // ProposedSplit is the highest number among the issues that CADE filed to replace the task, null without one.
+    // ProposalPending is true while a create_issue action of the task is pending.
+    // Both are read in one statement with the state, and the outbox records the issue in the transaction that ends the
+    // action, so a filed issue is never missing from both.
     Task<IReadOnlyList<IssueTask>> IssueTasksAsync(RepositoryId repository, CancellationToken ct);
 
     // The key of the issues row of the repository and the number, inserted when missing.

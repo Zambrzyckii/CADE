@@ -211,7 +211,9 @@ turn it on for one repository, for example `Zambrzyckii/Claushh`.
    poller lists issues with the read permission, and the labels and comments that CADE writes need the write permission.
 2. Make sure the repository has a line in `harness/projects.json`, see [Harness](../architecture/harness.md#router). A
    repository without one gets a comment on each issue and no task.
-3. Create the five labels in the repository. CADE adds and removes only the last four, and `agent` stays yours.
+3. Create the six labels in the repository. CADE adds and removes the middle four on its own and puts `agent:proposed` on
+   an epic it proposes. The label `agent` starts work, and CADE puts it only on the issues of a split that you approved,
+   see [Intake](../architecture/intake.md#issues-cade-creates).
 
    ```bash
    gh label create agent --repo Zambrzyckii/Claushh --color 1d76db --description "CADE may start this issue"
@@ -219,6 +221,7 @@ turn it on for one repository, for example `Zambrzyckii/Claushh`.
    gh label create agent:routine --repo Zambrzyckii/Claushh --color 0e8a16 --description "CADE pull request, no gate rule fired"
    gh label create agent:needs-decision --repo Zambrzyckii/Claushh --color d93f0b --description "CADE pull request or change that needs the owner's decision"
    gh label create agent:awaiting-owner --repo Zambrzyckii/Claushh --color 5319e7 --description "Waits for the owner"
+   gh label create agent:proposed --repo Zambrzyckii/Claushh --color c5def5 --description "Proposed by CADE, add agent to start it or close it"
    ```
 
 4. Name the repository in the environment of the worker, then start the worker as in the next section. The base branch is

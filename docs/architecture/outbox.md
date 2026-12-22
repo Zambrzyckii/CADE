@@ -10,7 +10,8 @@ the dispatcher, the handlers and the retries. At this commit the task queue stor
 state change, see [Task queue](task-queue.md#transitions-and-the-outbox), and the dispatcher and the handlers of the
 seven action types exist. `TaskPipeline` writes the push, the pull request and the three gate actions in the transition of a task to `delivering`,
 see [Task pipeline](task-pipeline.md#delivery-actions). The issue ledger writes the `create_issue` actions of a split
-that the owner approved, see [Intake](intake.md#issues-cade-creates). `EpicLifecycle` writes the `close_issue` action of a finished epic, see
+that the owner approved, see [Intake](intake.md#issues-cade-creates), and `TaskPipeline` writes the one of a proposed epic in
+the transition of an oversized issue task to `needs_human`, see [Intake](intake.md#the-proposed-epic). `EpicLifecycle` writes the `close_issue` action of a finished epic, see
 [Task pipeline](task-pipeline.md#the-end-of-an-epic). `OutboxDispatcherService` calls the dispatcher in a loop, see
 [Worker](worker.md#outbox-dispatcher).
 
@@ -157,13 +158,15 @@ the task row and not the slug.
 | `PostComment` | `task/42/attempt/2/post_comment/needs-human` |
 | `PostComment` of an issue | `issue/7/post_comment/no-project` |
 | `CreateIssue` of the second child of a split | `task/42/attempt/1/create_issue/child-2` |
+| `CreateIssue` of the proposed epic of an oversized task | `task/42/attempt/1/create_issue/proposal` |
 | `CloseIssue` of an epic | `task/42/attempt/1/close_issue/children-merged` |
 | `PostComment` on an epic for a child closed without a merge | `task/42/attempt/1/post_comment/child-closed-claushh-issue-12` |
 
 The attempt is part of the key, so a retried task writes new actions and never collides with those of the earlier
 attempt. A purpose tells apart two actions of one type in one attempt, such as two comments. The children of a split
 take the purpose `child-<position>`, with the position of the child in the split, and the payload of a child names the
-keys of its dependencies in this form.
+keys of its dependencies in this form. An attempt stops over the size limit at most once, so the purpose `proposal` of its
+proposed epic is fixed, see [Intake](intake.md#the-proposed-epic).
 
 The two actions at the end of an epic belong to the epic task. The purpose `children-merged` is fixed, and
 `child-closed-<id>` holds the task id of the child. Neither holds a time, so an epic gets at most one close and at most

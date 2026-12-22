@@ -1,3 +1,4 @@
+using Cade.Application.Intake;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Verification.Changes;
@@ -85,6 +86,14 @@ public sealed class VerifyingStage(
             case FixPolicyResult.Stop stop:
                 attempt.FixBrief = null;
                 return stop.Result;
+            case FixPolicyResult.StopOversize oversize:
+                attempt.FixBrief = null;
+                return new StageResult.Transition(
+                    TaskState.NeedsHuman,
+                    oversize.Reason,
+                    attempt.Task.Issue is { } issue
+                        ? [ProposedEpic.ActionFor(repository, attempt.Task.Key, task, issue)]
+                        : []);
             default:
                 throw new InvalidOperationException($"Unknown fix policy result {decision.GetType().Name}.");
         }

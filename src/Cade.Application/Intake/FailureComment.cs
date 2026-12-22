@@ -1,5 +1,6 @@
 using System.Text;
 using Cade.Application.Outbox;
+using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 
 namespace Cade.Application.Intake;
@@ -23,13 +24,13 @@ public static class FailureComment
 
     // The comment for an issue task in needs_human, at most CommentText.MaxBytes. When the parts together are too long,
     // every cut part gets half the limit again, down to SmallestLimit. When they still do not fit, the evidence is left
-    // out and only the reason is cut to what remains, so the opening and the closing line are never cut.
-    public static string For(string? reason, AttemptEvidence evidence)
+    // out and only the reason is cut to what remains, so the opening, the proposed epic and the closing line are never cut.
+    public static string For(string? reason, AttemptEvidence evidence, IssueNumber? proposedSplit)
     {
         // CommentBudget.Fit starts at the room left for one part, and this limit starts at MaxDetailBytes for every part.
         for (var limit = MaxDetailBytes; limit >= SmallestLimit; limit /= 2)
         {
-            var text = Build(reason, evidence, limit);
+            var text = Build(reason, evidence, proposedSplit, limit);
             if (Encoding.UTF8.GetByteCount(text) <= CommentText.MaxBytes)
             {
                 return text;
@@ -38,11 +39,11 @@ public static class FailureComment
 
         // CommentBudget.Fit would try the whole room first, but here the reason gets one cut, to half the room less FenceSlack.
         var empty = new AttemptEvidence([], null, null, null);
-        var room = CommentText.MaxBytes - Encoding.UTF8.GetByteCount(Build("", empty, 0));
-        return Build(reason, empty, Math.Max(room / 2 - FenceSlack, 0));
+        var room = CommentText.MaxBytes - Encoding.UTF8.GetByteCount(Build("", empty, proposedSplit, 0));
+        return Build(reason, empty, proposedSplit, Math.Max(room / 2 - FenceSlack, 0));
     }
 
-    private static string Build(string? reason, AttemptEvidence evidence, int limit)
+    private static string Build(string? reason, AttemptEvidence evidence, IssueNumber? proposedSplit, int limit)
     {
         var parts = new List<string>
         {
@@ -72,6 +73,13 @@ public static class FailureComment
         if (evidence.RunIds.Count > 0)
         {
             parts.Add("Runs of this attempt\n" + string.Join('\n', evidence.RunIds.Select(run => $"- `{run.Value}`")));
+        }
+
+        if (proposedSplit is { } number)
+        {
+            parts.Add(
+                $"CADE filed #{number} as a proposed epic. Add the label agent to it to run the planner, or close it. "
+                + "Close this issue once the split is on its way.");
         }
 
         parts.Add(Closing);

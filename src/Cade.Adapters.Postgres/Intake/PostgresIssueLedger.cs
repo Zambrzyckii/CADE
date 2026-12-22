@@ -1,4 +1,5 @@
 using Cade.Adapters.Postgres.Delivery;
+using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Adapters.Postgres.Runs;
 using Cade.Application.Intake;
@@ -24,12 +25,20 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
         var rows = (await connection.QueryAsync<IssueTaskRow>(
             """
             select t.id as task_id, t.slug, i.id as issue_row, i.number as issue, t.status, t.attempt, t.state_since,
-                   t.status_reason, t.pull_request_number, t.merge_state
+                   t.status_reason, t.pull_request_number, t.merge_state,
+                   (select max(p.number) from issues p where p.replaces_task_id = t.id) as proposed_split,
+                   exists (select 1 from outbox_actions a
+                           where a.task_id = t.id and a.type = @createIssue and a.status = @pending) as proposal_pending
             from issues i join tasks t on t.id = i.task_id
             where i.repo = @repo
             order by i.number
             """,
-            new { repo = TaskSql.LowercaseRepository(repository) },
+            new
+            {
+                repo = TaskSql.LowercaseRepository(repository),
+                createIssue = OutboxActionTypeNames.Name(OutboxActionType.CreateIssue),
+                pending = OutboxStatusNames.Pending,
+            },
             transaction: null,
             ct)).ToList();
 
@@ -51,7 +60,11 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
             StateSince: TaskSql.ToUtc(row.StateSince),
             StateReason: row.StatusReason,
             PullRequest: TaskSql.StoredLink(key: row.Slug, number: row.PullRequestNumber, mergeState: row.MergeState),
-            FailureReported: reported.Contains(keys[row.TaskId])))];
+            FailureReported: reported.Contains(keys[row.TaskId]))
+        {
+            ProposedSplit = row.ProposedSplit is { } number ? new IssueNumber(number) : null,
+            ProposalPending = row.ProposalPending,
+        })];
     }
 
     public async Task<IssueKey> RecordIssueAsync(RepositoryId repository, IssueNumber number, CancellationToken ct)
@@ -293,6 +306,10 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
         public int? PullRequestNumber { get; set; }
 
         public string? MergeState { get; set; }
+
+        public int? ProposedSplit { get; set; }
+
+        public bool ProposalPending { get; set; }
     }
 
     private sealed class CommandTargetRow

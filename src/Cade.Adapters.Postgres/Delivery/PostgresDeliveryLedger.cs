@@ -93,10 +93,10 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
             """
             select t.parent_id, t.slug, i.number as issue, t.status, t.merge_state
             from tasks t join issues i on i.task_id = t.id
-            where t.parent_id = any(@epics)
+            where t.parent_id = any(@epics) and t.kind <> @epic
             order by t.id
             """,
-            new { epics = epics.Select(epic => epic.Id).ToArray() },
+            new { epics = epics.Select(epic => epic.Id).ToArray(), epic = TaskKindNames.Name(TaskKind.Epic) },
             transaction: null,
             ct)).ToLookup(row => row.ParentId);
 

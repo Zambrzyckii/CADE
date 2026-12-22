@@ -30,7 +30,7 @@ type exists today.
 
 | Suffix or verb | The meaning it must carry |
 |---|---|
-| `Result` | The value one operation hands back to its caller, as a closed hierarchy of cases when there is more than one shape (`StageResult`, `TransitionResult`, `ArchiveResult` with `Archived` and `NotArchived`, `FixPolicyResult` with `StartFix` and `Stop`) |
+| `Result` | The value one operation hands back to its caller, as a closed hierarchy of cases when there is more than one shape (`StageResult`, `TransitionResult`, `ArchiveResult` with `Archived` and `NotArchived`, `FixPolicyResult` with `StartFix`, `Stop` and `StopOversize`) |
 | `Report` | A record written after a whole pass for a log or a reader (`RunReport`, `VerificationReport`, `IntakeReport`, `SweepReport`) |
 | `Outcome` | A closed enum that says how one thing ended (`RunOutcome`) |
 | `Decision` | The owner's merge decision, stored in `decisions`. The reviewer never decides |

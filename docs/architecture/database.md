@@ -85,7 +85,7 @@ The stage 2 words that code can write at this commit are `epic` in `tasks.kind`,
 `EnqueueAsync` stores the kind, `plan` in `runs.kind` and `planned` in `runs.outcome` for the plan run of an epic, and
 `approve_split` and `split` in `decisions` for the split it proposes, `approved` and `rejected` in `decisions` for the
 owner's answer to it, `approve` and `reject` in `owner_commands`, `create_issue` in `outbox_actions` for the issues of
-an approved split, `close_issue` in `outbox_actions` for the issue of a finished epic, and `cade` in
+an approved split and for a proposed epic, `close_issue` in `outbox_actions` for the issue of a finished epic, and `cade` in
 `issues.created_by` for the issues CADE created. The stage 2 columns that code writes are
 `decisions.payload`, `tasks.continuation_source` with `owner`, and `issues.created_by`, `issues.approved_by_comment_id`
 and `issues.replaces_task_id`. Every other one takes its default.
@@ -167,9 +167,9 @@ and `IssueTasksAsync` compares in lowercase.
 | `repo`, `number` | The repository as `<owner>/<name>` and the issue number. `(repo, number)` is unique and `number` is above 0 |
 | `task_id` | The task made from the issue, or null. It is unique, so a task belongs to at most one issue |
 | `created_by` | Who wrote the issue, `owner` or `cade`, `owner` by default. The completion of a `create_issue` action writes `cade`, and every other writer takes the default |
-| `approved_by_comment_id` | The id of the owner's comment that approved the issue CADE created, or null. The completion of a `create_issue` action writes the `ApprovedByCommentId` of its payload, the `/approve` comment for a child of a split |
+| `approved_by_comment_id` | The id of the owner's comment that approved the issue CADE created, or null. The completion of a `create_issue` action writes the `ApprovedByCommentId` of its payload, the `/approve` comment for a child of a split and null for a proposed epic |
 | `finding_id` | The finding the issue CADE created comes from, or null. No table holds findings at this commit, so it has no foreign key |
-| `replaces_task_id` | The task whose issue CADE created this issue to replace, or null. It references `tasks`. The completion of a `create_issue` action writes the `ReplacesTask` of its payload, which is null for a child of a split |
+| `replaces_task_id` | The task whose issue CADE created this issue to replace, or null. It references `tasks`. The completion of a `create_issue` action writes the `ReplacesTask` of its payload, which is the oversized task for a proposed epic and null for a child of a split. `IssueTasksAsync` reads it for `ProposedSplit` |
 | `created_at` | Row time, set by the database |
 
 The check `issues_created_by_check` holds two rules. `created_by` is `owner` or `cade`, and a row with `cade` names its
@@ -278,7 +278,7 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `task_id`, `attempt` | The task and the attempt that wrote the action. Both are null for the action of an issue |
 | `issue_id` | The `issues` row of an action that has no task, else null |
 | `seq` | The order of the actions of a task or of an issue. `(task_id, seq)` is unique, and so is `(issue_id, seq)` where `issue_id` is set |
-| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue` or `close_issue`. The pipeline writes the first five. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split. The merge observer writes `close_issue` for an epic whose children are all merged |
+| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue` or `close_issue`. The pipeline writes the first five, and `create_issue` for the proposed epic of an oversized issue task. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split. The merge observer writes `close_issue` for an epic whose children are all merged |
 | `idempotency_key` | Unique, so an action cannot be written twice |
 | `payload` | The arguments of the action as JSON |
 | `status` | `pending`, `done`, `failed` or `skipped`, the values of the check `outbox_actions_status_check`. The adapter names them in `OutboxStatusNames` |
