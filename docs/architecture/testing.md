@@ -67,11 +67,11 @@ Docker tests start real containers. They never pull an image, because Docker.Dot
 
 | Needed | Created by |
 |---|---|
-| Image `cade/sandbox:2.1.340` | `scripts/build-sandbox-image.sh` |
+| Image `cade/sandbox:2.1.356` | `scripts/build-sandbox-image.sh` |
 | Image `alpine:3.25.0` | `scripts/build-test-images.sh` |
 | Image `curlimages/curl:8.24.0` | `scripts/build-test-images.sh` |
 | Image `postgres:17.11` | `docker compose -f deploy/compose.yaml up -d --wait`, because the service `cade-postgres` pulls it |
-| Image `cade/fake-claude:test` | `scripts/build-test-images.sh`, which needs `cade/sandbox:2.1.340` first |
+| Image `cade/fake-claude:test` | `scripts/build-test-images.sh`, which needs `cade/sandbox:2.1.356` first |
 | Container `cade-proxy`, for the run networks of the Docker tests | `docker compose -f deploy/compose.yaml up -d --wait` |
 
 Every Docker test calls `DockerTestEnvironment.Require(...)`, which lists the images it uses. A scenario test calls it
@@ -219,7 +219,7 @@ token and make no outbound calls. Each container joins the run network of its ru
 The `Dockerfile` starts `FROM ${SANDBOX_IMAGE}`, and the build script passes `SANDBOX_IMAGE` as a build argument, so
 the fake agent runs in the same environment as the real one. It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the
 files `success.jsonl`, `failure.jsonl`, `review-approve.jsonl`, `review-findings.jsonl`, `plan-split.jsonl` and
-`sweep-findings.jsonl` in `/opt/fake-claude/`. The script that builds the image checks first that `cade/sandbox:2.1.340` exists and
+`sweep-findings.jsonl` in `/opt/fake-claude/`. The script that builds the image checks first that `cade/sandbox:2.1.356` exists and
 exits with `build-test-images.sh: run scripts/build-sandbox-image.sh first` when it does not. It builds with `--pull=false`, because the
 `cade` namespace on Docker Hub belongs to someone else and a missing local image must never be pulled.
 
@@ -533,7 +533,7 @@ docker exec cade-postgres psql -U cade -d cade -c "drop database cade_trial"
 | `node --check` on `cade-check` and `read-command.js` | a syntax error in either fails before an image is built |
 | `jq empty` on the eight JSON files | a broken JSON file fails before an image is built |
 | `actions/setup-dotnet` for `10.0.x` | the SDK |
-| `scripts/build-sandbox-image.sh` | builds `cade/sandbox:2.1.340` |
+| `scripts/build-sandbox-image.sh` | builds `cade/sandbox:2.1.356` |
 | `scripts/verify-sandbox-image.sh` | runs the checks on the image, such as the managed settings and the push hook |
 | `scripts/build-test-images.sh` | pulls `alpine` and `curl`, then builds `cade/fake-claude:test` from the sandbox image |
 | write `~/.config/cade/postgres.env` | a random `POSTGRES_PASSWORD` from `openssl rand -hex 24` with mode 600, which compose and the Postgres tests read |

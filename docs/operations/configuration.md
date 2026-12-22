@@ -35,7 +35,7 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Triage:MaxTurns` | `25` | The value of `claude --max-turns` for a triage run |
 | `Cade:Triage:MaxBudgetUsd` | `2` | The value of `claude --max-budget-usd` for a triage run, in US dollars |
 | `Cade:Triage:TimeoutSeconds` | `1200` | How long one triage run may take before it is stopped |
-| `Cade:Sandbox:Image` | `cade/sandbox:2.1.340` | The sandbox image that runs Claude Code |
+| `Cade:Sandbox:Image` | `cade/sandbox:2.1.356` | The sandbox image that runs Claude Code |
 | `Cade:Sandbox:MemoryBytes` | `4294967296` | The memory limit of the sandbox container, 4 GiB |
 | `Cade:Sandbox:Cpus` | `2` | The CPU limit of the sandbox container |
 | `Cade:Docker:ProxyUrl` | `http://cade-proxy:3128` | The proxy the sandbox uses for outbound traffic |
