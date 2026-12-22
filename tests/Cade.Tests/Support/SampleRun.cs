@@ -153,7 +153,7 @@ internal static class SampleRun
         Verification(),
         []);
 
-    public static AgentProfile Profile() => new("claude-sonnet-5-5", 30, 2m, TimeSpan.FromSeconds(60), null);
+    public static AgentProfile Profile() => new("claude-sonnet-5-5", "high", 30, 2m, TimeSpan.FromSeconds(60), null);
 
     public static VerificationRules Verification() => new(
         "widgets",

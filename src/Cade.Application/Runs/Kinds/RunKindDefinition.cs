@@ -35,7 +35,9 @@ public abstract class RunKindDefinition(RunKind kind, string optionsName, RunKin
     public RunKindShape Shape { get; } = shape;
 
     public AgentProfile ProfileFrom(AgentProfileOptions options) =>
-        new(options.Model, options.MaxTurns, options.MaxBudgetUsd, TimeSpan.FromSeconds(options.TimeoutSeconds), Shape.Answer);
+        new(
+            options.Model, options.Effort, options.MaxTurns, options.MaxBudgetUsd,
+            TimeSpan.FromSeconds(options.TimeoutSeconds), Shape.Answer);
 
     protected static TaskPrompt TaskPromptFor(RunRequest request, ProjectInstructions instructions, VerificationRules rules) =>
         new(request.Repository, AgentBranch.For(request.Spec.Id), instructions, rules, request.Spec);

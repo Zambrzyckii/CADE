@@ -22,6 +22,7 @@ internal sealed class ClaudeCodeCli : IAgentCli
             "--output-format", "stream-json",
             "--verbose",
             "--model", invocation.Model,
+            "--effort", invocation.Effort,
             "--max-turns", invocation.MaxTurns.ToString(CultureInfo.InvariantCulture),
             "--max-budget-usd", invocation.MaxBudgetUsd.ToString(CultureInfo.InvariantCulture)
         ];

@@ -220,12 +220,12 @@ decides whether that request has a workspace and sidecars, so the runner never t
 the session uses only to redact a log message.
 
 The runner builds an `AgentInvocation` with `AgentProfile.ToInvocation`, from the prompt of the request and from the
-`Model`, `MaxTurns`, `MaxBudgetUsd` and `Answer` of `AgentRunRequest.Profile`. It passes the `SecretSet` of the request to `IAgentCli.BuildCommand`, so the runner names no secret
+`Model`, `Effort`, `MaxTurns`, `MaxBudgetUsd` and `Answer` of `AgentRunRequest.Profile`. It passes the `SecretSet` of the request to `IAgentCli.BuildCommand`, so the runner names no secret
 key. The result is a `SandboxCommand` with the arguments and the environment of the agent. `ClaudeCodeCli` returns this
 command, where `MaxBudgetUsd` and `MaxTurns` are formatted with `CultureInfo.InvariantCulture`.
 
 ```text
-claude -p <prompt> --output-format stream-json --verbose --model <Model> --max-turns <MaxTurns> --max-budget-usd <MaxBudgetUsd> --permission-mode bypassPermissions
+claude -p <prompt> --output-format stream-json --verbose --model <Model> --effort <Effort> --max-turns <MaxTurns> --max-budget-usd <MaxBudgetUsd> --permission-mode bypassPermissions
 ```
 
 `ClaudeCodeCli` puts two more variables into the environment of the command, next to the token. Claude Code stops a Bash
@@ -738,28 +738,36 @@ the `Cade:Agent` profile into an `AgentProfile` that asks for no answer.
 | Field | Meaning |
 |---|---|
 | `Model` | Value of `--model` |
+| `Effort` | Value of `--effort`, which is `high` for every profile in `appsettings.json` |
 | `MaxTurns` | Value of `--max-turns` |
 | `MaxBudgetUsd` | Value of `--max-budget-usd` |
 | `TimeoutSeconds` | Seconds after which the run is stopped. The default in `appsettings.json` is 2400, so that one full `cade-check` and the work of the agent fit in one session |
 
-The `Cade:Review` profile holds the same four settings for the reviewer. `ReviewKind` turns it into an
+The effort says how much the model reasons before it answers. Without `--effort` Claude Code runs both models with its own
+default, `medium`. It only warns about a level it does not know and goes on with that default, so
+`AgentProfileOptionsValidator` refuses such a level before the worker starts. A higher effort uses more tokens, so a run
+comes closer to its `MaxBudgetUsd`. The run record does not hold the level.
+
+The `Cade:Review` profile holds the same five settings for the reviewer. `ReviewKind` turns it into an
 `AgentProfile` whose `Answer` is `AnswerKind.Verdict`, which adds `--json-schema` to the command.
 
 | Field | Default in `appsettings.json` |
 |---|---|
 | `Model` | `claude-sonnet-5-6`, the same model as the agent |
+| `Effort` | `high` |
 | `MaxTurns` | 15 |
 | `MaxBudgetUsd` | 1 |
 | `TimeoutSeconds` | 600 |
 
 The reviewer reads one diff and has no files to explore, so it gets 15 turns and a budget of 1 USD, and its timeout is 600 seconds against 2400 for the agent.
 
-The `Cade:Plan` profile holds the same four settings for the planner. `PlanKind` turns it into an `AgentProfile` whose
+The `Cade:Plan` profile holds the same five settings for the planner. `PlanKind` turns it into an `AgentProfile` whose
 `Answer` is `AnswerKind.Split`, which adds `--json-schema` with `SplitSchema.Json` to the command.
 
 | Field | Default in `appsettings.json` |
 |---|---|
 | `Model` | `claude-opus-5-6` |
+| `Effort` | `high` |
 | `MaxTurns` | 40 |
 | `MaxBudgetUsd` | 3 |
 | `TimeoutSeconds` | 1800 |
@@ -767,22 +775,24 @@ The `Cade:Plan` profile holds the same four settings for the planner. `PlanKind`
 A split reads the repository and answers once, so the planner gets more turns than the reviewer's 15 and the agent's 30,
 which leaves room for a large repository.
 
-The `Cade:Sweep` profile holds the same four settings for the sweep. `SweepKind` turns it into an `AgentProfile` that asks
+The `Cade:Sweep` profile holds the same five settings for the sweep. `SweepKind` turns it into an `AgentProfile` that asks
 for no answer.
 
 | Field | Default in `appsettings.json` |
 |---|---|
 | `Model` | `claude-sonnet-5-6`, the same model as the agent |
+| `Effort` | `high` |
 | `MaxTurns` | 40 |
 | `MaxBudgetUsd` | 4 |
 | `TimeoutSeconds` | 1800 |
 
-The `Cade:Triage` profile holds the same four settings for the triage. `TriageKind` turns it into an `AgentProfile` whose
+The `Cade:Triage` profile holds the same five settings for the triage. `TriageKind` turns it into an `AgentProfile` whose
 `Answer` is `AnswerKind.Triage`, which adds `--json-schema` with `TriageSchema.Json` to the command.
 
 | Field | Default in `appsettings.json` |
 |---|---|
 | `Model` | `claude-sonnet-5-6`, the same model as the agent |
+| `Effort` | `high` |
 | `MaxTurns` | 25 |
 | `MaxBudgetUsd` | 2 |
 | `TimeoutSeconds` | 1200 |

@@ -11,10 +11,12 @@ public sealed class OptionsValidationTests : IDisposable
     public static TheoryData<string, string, string> InvalidValues { get; } = new()
     {
         { "Cade:Agent:Model", "\"\"", "must not be empty" },
+        { "Cade:Agent:Effort", "\"hihg\"", "must be one of low, medium, high, xhigh, max" },
         { "Cade:Agent:MaxTurns", "0", "must be at least 1" },
         { "Cade:Agent:MaxBudgetUsd", "0", "must be above 0" },
         { "Cade:Agent:TimeoutSeconds", "0", "must be at least 1" },
         { "Cade:Review:Model", "\"\"", "must not be empty" },
+        { "Cade:Review:Effort", "\"hihg\"", "must be one of low, medium, high, xhigh, max" },
         { "Cade:Review:MaxTurns", "0", "must be at least 1" },
         { "Cade:Review:MaxBudgetUsd", "0", "must be above 0" },
         { "Cade:Review:TimeoutSeconds", "0", "must be at least 1" },

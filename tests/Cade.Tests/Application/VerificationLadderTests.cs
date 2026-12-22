@@ -96,6 +96,7 @@ public sealed class VerificationLadderTests
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Cade:Agent:Model"] = "claude-sonnet-5-5",
+                ["Cade:Agent:Effort"] = "high",
                 ["Cade:Agent:MaxTurns"] = "30",
                 ["Cade:Agent:MaxBudgetUsd"] = "2",
                 ["Cade:Agent:TimeoutSeconds"] = "60",
