@@ -27,6 +27,8 @@ flowchart LR
         OB[Outbox dispatcher]
         MO[Merge observer]
         IP[Issue poller]
+        NL[Night loop]
+        NL --> RS
     end
     QS -->|claim, transition| T
     RP -->|take back expired leases| T
@@ -37,6 +39,8 @@ flowchart LR
     MO -->|record merged or closed| T
     IP -->|read the owner's issues| G
     IP -->|enqueue, close| T
+    NL -->|list open issues| G
+    NL -->|write jobs and findings| J[(jobs and findings in Postgres)]
 ```
 
 The worker is the only long running part. `cade enqueue` and `cade retry` talk to the database and exit. The state of the
@@ -47,7 +51,7 @@ queue lives in Postgres, so a worker that stops or dies loses nothing, see [Task
 
 | Command | What it does |
 |---|---|
-| `cade worker` | Applies the database migrations, starts the startup sweep, the queue slots, the reaper, the outbox dispatcher and the merge observer, and the issue poller when `Cade:Intake:Repositories` lists a repository. It runs until Ctrl+C or SIGTERM |
+| `cade worker` | Applies the database migrations, starts the startup sweep, the queue slots, the reaper, the outbox dispatcher and the merge observer, and the issue poller and the night loop when `Cade:Intake:Repositories` lists a repository. It runs until Ctrl+C or SIGTERM |
 | `cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>]` | Checks the task file, the repository, the base branch and the harness files, and inserts the task. It prints `task <id> (<row id>): queued`, or `task <id> (<row id>): already exists, <state>` when the id is known |
 | `cade retry <task>` | Moves a task from `needs_human` back to `queued` with three more attempts. It prints `task <id>: queued again`, `no task <id>` or `task <id> is <state>, only needs_human can be retried` |
 
@@ -266,8 +270,8 @@ then archives the leftover workspace like any other. The task goes on as usual.
 | `AddGitHubDelivery` | `Cade.Adapters.GitHub` |
 | `AddPostgres` | `Cade.Adapters.Postgres` |
 
-`AddCommand` registers `AddWorkerLoops`, the four hosted services of the worker and the fifth for intake when a repository
-is configured, only for `cade worker`, so `enqueue` and `retry` start no loop. `RunCommandAsync` then runs the command on the built host. The adapter types are `internal`, so the
+`AddCommand` registers `AddWorkerLoops`, the four hosted services of the worker and two more, for intake and for the night, when a
+repository is configured, only for `cade worker`, so `enqueue` and `retry` start no loop. `RunCommandAsync` then runs the command on the built host. The adapter types are `internal`, so the
 Worker can reach them only through these extensions. Each extension binds and validates its own section of the
 configuration, see [Configuration](../operations/configuration.md).
 

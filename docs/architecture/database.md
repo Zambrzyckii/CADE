@@ -82,7 +82,8 @@ and the actions of an issue and the type `remove_labels` in `outbox_actions`.
 `outbox_actions`, the column `tasks.continuation_source`, the columns of a decision owned by a finding or carrying a
 payload, the columns of an issue that CADE created, and the table `review_rounds`. The tables below show each change.
 The stage 2 words that code can write at this commit are `epic` in `tasks.kind`, because `TaskSpec` accepts it and
-`EnqueueAsync` stores the kind, `plan` in `runs.kind` and `planned` in `runs.outcome` for the plan run of an epic, and
+`EnqueueAsync` stores the kind, `plan` in `runs.kind` and `planned` in `runs.outcome` for the plan run of an epic, `sweep` and
+`triage` in `runs.kind` and `swept` and `triaged` in `runs.outcome` for the runs of a night, and
 `approve_split` and `split` in `decisions` for the split it proposes, `approved` and `rejected` in `decisions` for the
 owner's answer to it, `approve` and `reject` in `owner_commands`, `create_issue` in `outbox_actions` for the issues of
 an approved split, for a proposed epic and for a filed finding, `close_issue` in `outbox_actions` for the issue of a finished epic, and `cade` in
@@ -95,9 +96,7 @@ filed finding, and `accepted` and `rejected` for the owner's answer to it.
 `outbox_actions.finding_id`, makes `runs.task_id` and `runs.attempt` nullable, gives `decisions.finding_id` and
 `issues.finding_id` their foreign keys and lets a `file_finding` decision carry a payload. `PostgresFindingStore` writes the
 table `findings`, and with the verdicts of a triage also `outbox_actions.finding_id` and the `file_finding` decisions.
-Nothing calls that write at this commit. No code writes the table `jobs`.
-`PostgresRunRecordStore` writes `runs.job_id` for
-the run of a job, and no run belongs to a job at this commit.
+`PostgresJobLedger` writes the table `jobs`, and `PostgresRunRecordStore` writes `runs.job_id` for the run of a job.
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -220,15 +219,15 @@ run, because the row is written when the old run finalizes. `record.json` stays 
 |---|---|
 | `id` | The run id, the same text as `RunId` |
 | `task_id`, `attempt` | The task and the attempt that made the run. Both are null for the run of a job |
-| `job_id` | The job that made the run, or null for the run of a task. It references `jobs`. No run belongs to a job at this commit |
-| `kind` | `implement`, `review`, `fix`, `plan`, `sweep` or `triage`, the values of the check `runs_kind_check`. `RunKindNames` names all six. `RunningStage` makes a run of `plan` for an epic task, and no code starts a run of `sweep` or `triage` at this commit |
+| `job_id` | The job that made the run, or null for the run of a task. It references `jobs` |
+| `kind` | `implement`, `review`, `fix`, `plan`, `sweep` or `triage`, the values of the check `runs_kind_check`. `RunKindNames` names all six. `RunningStage` makes a run of `plan` for an epic task, and the night loop makes those of `sweep` and `triage` |
 | `base_branch`, `base_commit` | The branch and the commit the run started from. The commit is null when the failure came before the workspace existed |
 | `repo_commit`, `repo_dirty`, `harness_tree`, `harness_dirty` | The version of CADE and of the harness |
 | `agent_cli`, `agent_version`, `model`, `image_id`, `runtime` | The name of the agent CLI, `Claude Code` so far, and the versions of the parts that took part |
 | `session_id`, `subtype`, `is_error`, `num_turns`, `total_cost_usd`, `exit_code` | The telemetry of the agent. Each is null when the agent never started or reported none |
 | `tool_calls` | The number of tool calls in the transcript |
 | `started_at`, `duration_ms` | When the run started and how long it took |
-| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled`, `reviewed`, `branch_moved`, `planned`, `swept` or `triaged`. `RunOutcomeNames` writes every `RunOutcome`. A plan run that answered ends in `planned`. A sweep run ends in `swept` and a triage run in `triaged`, and no code starts either at this commit |
+| `outcome` | `committed`, `no_changes`, `agent_failed`, `timed_out`, `orchestrator_error`, `secret_detected`, `cancelled`, `reviewed`, `branch_moved`, `planned`, `swept` or `triaged`. `RunOutcomeNames` writes every `RunOutcome`. A plan run that answered ends in `planned`. A sweep run that finished ends in `swept` and a triage run that answered in `triaged` |
 | `error` | The error messages, or null |
 | `record_path` | Where `record.json` is |
 | `result` | A JSON document for a result that does not fit a column, null until something is stored. `PostgresRunEvidenceStore` writes it, see [Result document](#result-document) |
@@ -245,8 +244,8 @@ first. When no row has the id, the method throws `InvalidOperationException` wit
 timestamps come from the database's `now()`, never from the worker's clock. `VerifyingStage` calls `SaveVerificationAsync` on the head run,
 `ReviewingStage` calls `SaveVerdictAsync` on the review run and `RunningStage` calls `SaveQuestionAsync` on the run whose
 agent asked, each only after `RunService` returned that run. `RunningStage` calls `SaveSplitAsync` on the plan run of an
-epic that ended in `planned` with a saved record, after it redacted the answer. Nothing calls `SaveTriageAsync` at this
-commit.
+epic that ended in `planned` with a saved record, after it redacted the answer. `TriageRuns` calls
+`SaveTriageAsync` on the triage run that ended in `triaged` with a saved record, also after it redacted the answer.
 
 | Method | Keys it sets in `result` |
 |---|---|
@@ -356,19 +355,37 @@ pull request, so each pull request gets one round at most. The claim reads `requ
 
 #### `jobs`
 
-One row per repository and night, for work that no task owns. No code writes the table at this commit.
+One row per repository and night, for work that no task owns. `IJobLedger` in `src/Cade.Application/Ports/IJobLedger.cs`
+has eight methods, and `PostgresJobLedger` in `src/Cade.Adapters.Postgres/Night/` implements them. `NightRuns` calls the two
+for a run and `NightLoop` the others, see [Worker](worker.md#night-loop).
+
+| Method | What it writes or reads |
+|---|---|
+| `EndInterruptedAsync` | `outcome` `failed`, `reason` and `finished_at` of every row without an outcome, whatever its night, at the start of each tick. It returns the repository and the night of each |
+| `OpenAsync` | inserts the row with `kind`, `repo`, `night`, `window_start` and `window_end` before anything else of the night happens. When the pair of `repo` and `night` has a row, it changes nothing and returns null |
+| `RecordGateAsync` | `gate`, once the self-start gate was checked |
+| `RecordRunStartAsync` | adds 1 to `runs_started` and the budget of the run to `cost_usd`, right before the run |
+| `RecordRunCostAsync` | replaces that budget in `cost_usd` with the cost of the run, after a run that reported one or did not start |
+| `RecordProgressAsync` | `progress` and `findings_waiting`, after a sweep and after a triage that ended as it should |
+| `FinishAsync` | `outcome`, `reason` and `finished_at`. It keeps `progress` |
+| `NightTotalsAsync` | reads the sums of `runs_started` and `cost_usd` over every job of one night, whatever its repository |
+
+The updates change only a row without an outcome, so an outcome is written once. Those of one job throw
+`InvalidOperationException` when there is no such row. `FinishAsync` removes a NUL character from `reason`.
 
 | Column | Meaning |
 |---|---|
 | `id` | The key, `JobKey` in `src/Cade.Domain/Jobs/JobKey.cs` |
 | `kind` | `night`, the only value of the check `jobs_kind_check` |
-| `repo`, `night` | The repository as `<owner>/<name>` and the date of the night. The pair is unique |
+| `repo`, `night` | The repository as `<owner>/<name>` in lowercase and the local date on which the window starts. The pair is unique |
 | `window_start`, `window_end` | The window of the night |
-| `gate` | The check of the self-start gate as a JSON document, or null |
+| `gate` | The check of the self-start gate as a JSON document with `open`, `count`, `mergedAsIs`, `share` and `rule`, or null when the night ended before the check. `JobCodec` writes it and no code reads it |
 | `outcome` | How the job ended, `done`, `gate_closed`, `preflight_failed`, `no_sweep_skill`, `cap_reached`, `window_ended` or `failed`, or null before it ended. `JobOutcomeNames` names the values |
 | `progress` | How far the night got, `none`, `swept` or `triaged`, `none` by default. `JobProgressNames` names the values |
 | `reason` | Why the job ended as it did, or null |
 | `findings_waiting` | How many findings were left for a later night, 0 by default |
+| `runs_started` | How many runs the job started, 0 by default and never negative. It counts a run that left no `runs` row too |
+| `cost_usd` | What those runs cost in US dollars, 0 by default and never negative. A run that is up or reported no cost counts with its budget, so the sum can be above that of `runs.total_cost_usd` |
 | `created_at`, `finished_at` | When the row was written, set by the database, and when the job ended, or null |
 
 #### `findings`
@@ -377,11 +394,11 @@ One row per finding, a problem in a repository that a run reported. `IFindingSto
 `src/Cade.Application/Ports/IFindingStore.cs` has five methods, and `PostgresFindingStore` in
 `src/Cade.Adapters.Postgres/Findings/` implements them. `RecordAsync` inserts a list of `NewFinding` values in one transaction, in the
 order of the list, and returns their keys. Every row starts untriaged, and an empty list writes nothing. `ReviewingStage`
-records the findings of each redacted verdict, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing). No code
-records the findings of a sweep at this commit.
+records the findings of each redacted verdict, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing).
+`SweepRuns` records the findings of each sweep, see [Worker](worker.md#night-loop).
 
-Three methods read the findings of one repository for a triage, see [Agent run](agent-run.md#triage-runs). No code calls
-them at this commit.
+Three methods read the findings of one repository for a triage, see [Agent run](agent-run.md#triage-runs). `TriageRuns`
+calls them.
 
 | Method | What it returns |
 |---|---|
@@ -390,8 +407,8 @@ them at this commit.
 | `TriagedSinceAsync(repository, since, take)` | the findings with a `triaged_at` at or after `since`, as `JudgedFinding` with the verdict and its reason, the last triaged first |
 
 `ApplyTriageAsync(job, triageRun, findings)` writes the verdicts of one triage in one transaction. `FindingFiling` in
-`src/Cade.Application/Night/FindingFiling.cs` calls it with one `TriagedFinding` for each finding, and nothing calls
-`FindingFiling` at this commit.
+`src/Cade.Application/Night/FindingFiling.cs` calls it with one `TriagedFinding` for each finding, after
+`TriageRuns` saved the answer.
 
 1. It checks that the triage run belongs to the job and holds `result.triage` and `recordedAt`. Otherwise it throws
    `InvalidOperationException` `Triage run <run id> of job <job> has no recorded verdicts.`
@@ -503,7 +520,7 @@ the value.
 | no password | `Cade:Postgres:ConnectionString must not hold a password, it comes from postgres.env.` |
 
 `AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IOutboxStore`,
-`IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore` and the data source. `Program.cs` of the Worker calls it
+`IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger` and the data source. `Program.cs` of the Worker calls it
 after the other modules.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or

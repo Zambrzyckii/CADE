@@ -218,7 +218,9 @@ poller then sets `accepted` when the issue carries `agent` and `rejected` when i
 
 The self-start gate decides whether CADE may sweep a repository and file its findings as issues without being asked. It
 governs nothing else, so it changes no task, no pull request and no autonomy level. `SelfStartCheck.CheckAsync` in
-`src/Cade.Application/Night/SelfStartCheck.cs` checks it for one repository. No code calls it at this commit.
+`src/Cade.Application/Night/SelfStartCheck.cs` checks it for one repository. `NightLoop` calls it before the
+first run of a night and stores the result in `jobs.gate`, also when the gate is open. A closed gate ends the night, see
+[Worker](worker.md#night-loop).
 
 The gate is `selfStart` of the project's `policy.json`, see [Harness](harness.md#project-policy). `ProjectPolicy.SelfStart`
 holds it as one of the two cases of `SelfStartGate`.

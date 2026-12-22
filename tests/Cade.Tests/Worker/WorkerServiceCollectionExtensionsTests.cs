@@ -22,7 +22,7 @@ public sealed class WorkerServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public void Intake_loop_follows_the_four_loops_when_a_repository_is_configured()
+    public void Intake_and_night_loops_follow_the_four_loops_when_a_repository_is_configured()
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Cade:Intake:Repositories:0:Repository"] = "owner/name" })
@@ -33,7 +33,10 @@ public sealed class WorkerServiceCollectionExtensionsTests
             .Select(descriptor => descriptor.ImplementationType?.Name);
 
         Assert.Equal(
-            ["QueueWorkerService", "ReaperService", "OutboxDispatcherService", "MergeObserverService", "IssuePollerService"],
+            [
+                "QueueWorkerService", "ReaperService", "OutboxDispatcherService", "MergeObserverService", "IssuePollerService",
+                "NightLoopService",
+            ],
             loops);
     }
 }

@@ -5,7 +5,8 @@ using Microsoft.Extensions.Options;
 namespace Cade.Worker.Hosting;
 
 internal sealed class QueueWorkerService(
-    StartupSweep sweep, QueueWorker worker, IOptions<QueueOptions> options, WorkerFailure failure) : BackgroundService
+    StartupSweep sweep, QueueWorker worker, IOptions<QueueOptions> options, WorkerFailure failure, StartupSignal startup)
+    : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -23,6 +24,7 @@ internal sealed class QueueWorkerService(
             return;
         }
 
+        startup.CompleteSweep();
         await Task.WhenAll(
             Enumerable.Range(1, options.Value.Concurrency).Select(slot => worker.RunSlotAsync(slot, stoppingToken)));
     }

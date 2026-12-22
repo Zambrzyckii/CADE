@@ -55,11 +55,31 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Queue:MergePollSeconds` | `60` | How often the merge observer reads the pull requests of delivered tasks |
 | `Cade:Delivery:ExternalReviewWindowMinutes` | `15` | How many minutes after a delivery the external reviewers of the project policy may write on the pull request before CADE reads it once, see [Task pipeline](../architecture/task-pipeline.md#the-external-review-round) |
 | `Cade:Intake:PollSeconds` | `60` | How often the issue poller reads the owner's issues. It must be at least 30 |
-| `Cade:Intake:Repositories` | empty | The repositories whose issues the issue poller reads. Each entry has `Repository` as `<owner>/<name>` and `BaseBranch`, which is `main` by default. With no entry the worker starts no issue poller |
+| `Cade:Intake:Repositories` | empty | The repositories whose issues the issue poller reads. Each entry has `Repository` as `<owner>/<name>` and `BaseBranch`, which is `main` by default. With no entry the worker starts no issue poller and no night loop |
+| `Cade:Night:WindowStart` | `01:00` | When the night window opens, as `HH:mm`, see [The night window](#the-night-window) |
+| `Cade:Night:WindowEnd` | `05:00` | When the night window closes, as `HH:mm`. No night run starts at or after it |
+| `Cade:Night:MaxCostUsdPerNight` | `10` | No night run starts once the runs started in the night have cost this much over all repositories, in US dollars. A run without a reported cost counts with its budget |
+| `Cade:Night:MaxRunsPerNight` | `3` | No night run starts once this many runs were started in the night over all repositories |
+| `Cade:Night:PollSeconds` | `300` | How often the night loop looks at the clock |
 
-The `Cade:Queue` and `Cade:Delivery` values are explained in [Worker](../architecture/worker.md#configuration) and the `Cade:Intake` values in
+The `Cade:Queue`, `Cade:Delivery` and `Cade:Night` values are explained in [Worker](../architecture/worker.md#configuration) and the `Cade:Intake` values in
 [Intake](../architecture/intake.md#configuration). An entry of the list is set with an index, for example
 `Cade__Intake__Repositories__0__Repository=Zambrzyckii/Claushh`.
+
+### The night window
+
+The two times are local times of the worker's process. The worker runs on the host and not in a container, so its time zone
+is that of the host, unless the variable `TZ` of the process names another one. The start belongs to the window and the end
+does not. A start after the end makes a window that crosses midnight, for example `22:00` to `04:00`.
+
+Each end follows the clock of its own moment. A clock change inside the window makes it an hour longer or shorter, and it
+still opens and closes at the times you set. A time that the change skips becomes the first time after the gap. With a
+change from 02:00 to 03:00, `02:30` means 03:00. A window that lies inside the skipped hour does not open that night. A
+time that the change repeats means its second pass.
+
+The caps are checked before a run starts. A run that has started may pass `MaxCostUsdPerNight` by its own budget, which is
+`Cade:Sweep:MaxBudgetUsd` or `Cade:Triage:MaxBudgetUsd`, and it may end after the window closed. A run that reports no
+cost, because it timed out or died with the worker, counts with that whole budget.
 
 The section `Logging` is the standard .NET logging configuration. The default level is `Information`, and
 `Microsoft` is `Warning`. `Logging:Console:FormatterName` is `simple`, and the formatter option `IncludeScopes` is
@@ -83,7 +103,7 @@ Each module reads its own section, through an extension method on `IServiceColle
 
 | Extension | Project | Section |
 |---|---|---|
-| `AddCadeApplication` | `Cade.Application` | `Cade:Agent`, `Cade:Review`, `Cade:Plan`, `Cade:Sweep`, `Cade:Triage`, `Cade:Sandbox` |
+| `AddCadeApplication` | `Cade.Application` | `Cade:Agent`, `Cade:Review`, `Cade:Plan`, `Cade:Sweep`, `Cade:Triage`, `Cade:Sandbox`, `Cade:Night` |
 | `AddCadeQueue` | `Cade.Application` | `Cade:Queue`, `Cade:Delivery` |
 | `AddCadeIntake` | `Cade.Application` | `Cade:Intake` |
 | `AddDockerSandbox` | `Cade.Adapters.Docker` | `Cade:Docker` |
@@ -147,6 +167,10 @@ the line and `Unconvertible_value_names_its_section` the whole line.
 | `Cade:Delivery:ExternalReviewWindowMinutes` | at least 1 |
 | `Cade:Intake:PollSeconds` | at least 30 |
 | `Cade:Intake:Repositories` | each `Repository` is `<owner>/<name>`, each `BaseBranch` has no whitespace or control character, and no repository is listed twice, whatever the letter case |
+| `Cade:Night:WindowStart`, `WindowEnd` | a time written as `HH:mm`, and the two differ |
+| `Cade:Night:MaxCostUsdPerNight` | above 0 |
+| `Cade:Night:MaxRunsPerNight` | at least 1 |
+| `Cade:Night:PollSeconds` | at least 60 |
 | `Cade:Postgres:ConnectionString` | not empty, a valid Npgsql connection string, and without a password |
 
 An empty `Cade:Storage` value selects the default path, see [Paths](#paths), so only a value that is set must be

@@ -6,10 +6,12 @@ The worker host is what keeps CADE running between commands. Four hosted service
 slots claim tasks and run them through the task pipeline, the reaper takes back tasks whose worker died, the outbox
 dispatcher delivers the pushes and pull requests that the pipeline wrote, and the merge observer records which of those pull
 requests were merged or closed and starts the fix round of an external review. A fifth service, the issue poller, runs only when a repository is configured under
-`Cade:Intake:Repositories`. It turns the owner's issues into tasks, see [Intake](intake.md). Before the first claim, a
+`Cade:Intake:Repositories`. It turns the owner's issues into tasks, see [Intake](intake.md). A sixth service, the night
+loop, runs under the same condition. Inside a window of the night it sweeps each of those repositories for problems and
+judges what it found, see [Night loop](#night-loop). Before the first claim, a
 startup sweep clears what a dead worker left on the host. The loops are in `src/Cade.Application/Queue/`,
-`src/Cade.Application/Outbox/`, `src/Cade.Application/Intake/` and `src/Cade.Application/Delivery/`, and the hosted
-services that call them are in
+`src/Cade.Application/Outbox/`, `src/Cade.Application/Intake/`, `src/Cade.Application/Night/` and
+`src/Cade.Application/Delivery/`, and the hosted services that call them are in
 `src/Cade.Worker/Hosting/`. `cade worker` runs them, see [Overview](overview.md#the-commands). The queue is
 described in [Task queue](task-queue.md), the pipeline in [Task pipeline](task-pipeline.md) and the outbox in
 [Outbox](outbox.md).
@@ -27,6 +29,8 @@ flowchart TD
         OS[OutboxDispatcherService] --> D[OutboxDispatcher]
         MS[MergeObserverService] --> MO[MergeObserver]
         IS[IssuePollerService, with a repository] --> IP[IssuePoller and its six jobs]
+        NS[NightLoopService, with a repository] --> NL[NightLoop]
+        SW -->|StartupSignal| NS
     end
     SW -->|remove sandboxes| DK[Docker]
     SW -->|archive folders, delete git directories| FS[Data root]
@@ -40,18 +44,23 @@ flowchart TD
     IP -->|list and read issues| GH
     IP -->|enqueue tasks, close tasks| DB
     IP -->|write comment and label actions| DB
+    NL -->|run a sweep and a triage| DK
+    NL -->|write jobs, findings and verdicts| DB
+    NL -->|list open issues| GH
 ```
 
 `AddWorkerLoops(IConfiguration)` in `src/Cade.Worker/Hosting/WorkerServiceCollectionExtensions.cs` registers `QueueWorkerService`,
-`ReaperService`, `OutboxDispatcherService` and `MergeObserverService`, in this order, as hosted services, and `WorkerFailure`. It
-adds `IssuePollerService` after them when `Cade:Intake:Repositories` has at least one entry. `AddCommand` calls it only for
+`ReaperService`, `OutboxDispatcherService` and `MergeObserverService`, in this order, as hosted services, and `WorkerFailure` and `StartupSignal`. It
+adds `IssuePollerService` and then `NightLoopService` after them when `Cade:Intake:Repositories` has at least one entry. `AddCommand` calls it only for
 the command `worker`, so `enqueue` and `retry` start no loop. It also sets `HostOptions.ShutdownTimeout` to
 60 seconds, so a stopping worker has time to hand its tasks back. `AddCadeQueue` in `Cade.Application` binds and
 validates `QueueOptions` and `DeliveryOptions` and registers `QueueWorker`, `Reaper`, `StartupSweep`, `EpicLifecycle`,
 `ReviewRounds` and `MergeObserver`. `AddCadeIntake` binds
 and validates `IntakeOptions` and registers `IssueIngest`, `IssueClosures`, `FindingVerdicts`, `FailureReports`,
-`LabelRepairs`, `OwnerCommands` and `IssuePoller`, which runs its pass through the other six. The queue services read their intervals
-from `QueueOptions` and `IssuePollerService` reads its interval from `IntakeOptions`. All of them use the system clock for every wait, never the
+`LabelRepairs`, `OwnerCommands` and `IssuePoller`, which runs its pass through the other six. `AddCadeApplication` binds and
+validates `NightOptions` and registers `NightLoop` with `SelfStartCheck`, `SweepRuns`, `TriageRuns` and `FindingFiling`. The
+queue services read their intervals from `QueueOptions`, `IssuePollerService` reads its interval from `IntakeOptions` and
+`NightLoopService` from `NightOptions`. All of them use the system clock for every wait, never the
 `TimeProvider` of the application.
 
 ### Slots and leases
@@ -87,14 +96,14 @@ before it claims again, so one failing task does not stop the worker or spin it.
 
 ### Polling services
 
-`ReaperService`, `OutboxDispatcherService`, `MergeObserverService` and `IssuePollerService` derive from `PollingService`
-in `src/Cade.Worker/Hosting/PollingService.cs`, which runs the same loop for all four. Each service passes the name of
+`ReaperService`, `OutboxDispatcherService`, `MergeObserverService`, `IssuePollerService` and `NightLoopService` derive from
+`PollingService` in `src/Cade.Worker/Hosting/PollingService.cs`, which runs the same loop for all five. Each service passes the name of
 its loop, its wait and its logger to the base, and its `TickAsync` runs one pass of the type it drives. Each service
 reads its interval once, in its constructor. The loop runs the first tick as soon as the host starts the service and
 waits after every tick, so a wait runs from the end of one tick to the start of the next. An `OperationCanceledException`
 after the stop was requested ends the loop without a log line and without a wait. Any other exception is logged as
-`The <loop> loop failed and goes on`, with the loop name `reaper`, `outbox dispatcher`, `merge observer` or
-`issue poller`, and the loop waits before it ticks again, so one failed tick neither stops the worker nor makes it spin.
+`The <loop> loop failed and goes on`, with the loop name `reaper`, `outbox dispatcher`, `merge observer`,
+`issue poller` or `night loop`, and the loop waits before it ticks again, so one failed tick neither stops the worker nor makes it spin.
 A stop during the wait ends the loop. `WaitAfter(failed)` gives the wait after each tick. It is the wait the service
 passed, whether the tick failed or not, and only `ReaperService` overrides it.
 
@@ -194,6 +203,91 @@ others, closes the tasks of closed issues and records the owner's verdict on the
 an unreadable token user, is logged as `The issue poller loop failed and goes on`, and the loop waits the same interval.
 A failure of one repository is handled inside the pass. A stop ends the pass at once and is not logged.
 
+### Night loop
+
+`NightLoopService` calls `NightLoop.TickAsync` once per tick and waits `Cade:Night:PollSeconds` after each tick. Its first
+tick waits for `StartupSignal`, which `QueueWorkerService` completes when the startup sweep succeeded. The sweep removes
+every sandbox on the host, so a night run that started earlier would lose its own. When the sweep fails, nothing completes
+the signal, the worker stops and the stop ends the wait.
+
+Every tick first ends the jobs that an earlier tick left without an outcome, see below. Outside the window it does nothing
+more. Inside it, `NightLoop` goes through `Cade:Intake:Repositories` in configuration
+order and gives each repository one night. The night is a row of the table `jobs`, and the row is written before anything
+else happens.
+
+```mermaid
+flowchart TD
+    T[Tick] --> I[End every interrupted job as failed]
+    I --> W{Inside the window?}
+    W -->|no| X[Nothing more]
+    W -->|yes, for each repository| O[OpenAsync writes the job or finds it]
+    O -->|it was there| X2[Skip the repository]
+    O -->|written now| P{Harness preflight}
+    P -->|refused| FP[preflight_failed]
+    P -->|passed| S{sweep-skill.md there?}
+    S -->|no| FS[no_sweep_skill]
+    S -->|yes| G{Self-start gate, recorded on the job}
+    G -->|closed| FG[gate_closed]
+    G -->|open| L1{Window open and caps free?}
+    L1 -->|no| FL[window_ended or cap_reached]
+    L1 -->|yes| SR[Sweep run, then its findings are stored]
+    SR --> U{Untriaged findings?}
+    U -->|no| E[done, or failed when a run failed]
+    U -->|yes| L2{Window open and caps free?}
+    L2 -->|no| FL
+    L2 -->|yes| TR[Triage run, then its verdicts are stored]
+    TR --> E
+```
+
+`NightWindow.For` finds the window that contains the current time. The start belongs to the window and the end does not. A
+`WindowStart` after `WindowEnd` makes a window that crosses midnight. The night is the local date of the start, so a tick
+at 02:00 in a window from 22:00 belongs to the night of the day before.
+
+Two limits are checked before the sweep and again before the triage.
+
+| Limit | Outcome |
+|---|---|
+| The window has ended | `window_ended` |
+| The runs started in this night are at `MaxRunsPerNight`, or their cost is at `MaxCostUsdPerNight` | `cap_reached`, with the key of the cap in the reason |
+
+The caps count what was started and not what was recorded. `NightRuns` in `src/Cade.Application/Night/NightRuns.cs` starts
+both kinds of run. Right before a run it adds one run and the whole budget of the kind, `Cade:Sweep:MaxBudgetUsd` or
+`Cade:Triage:MaxBudgetUsd`, to `runs_started` and `cost_usd` of the job, and nothing runs when that write fails. After the
+run it replaces the budget with the cost that the run reported. When that second write fails, it logs a warning and the
+night goes on, so what the run has paid for is still stored.
+
+| Run | What stays on the job |
+|---|---|
+| It reported a cost, whatever its outcome and also when its record could not be saved | the cost |
+| It reported none, for example because it timed out, was stopped or died with the worker, or its cost could not be written | the budget |
+| It did not start, because its prompt is over the limit | no cost, and the run still counts |
+
+`IJobLedger.NightTotalsAsync` adds up both columns over the jobs of every repository of the night. The
+limits decide only whether a run may start. A run that started may go on past the end of the window, and it may pass the
+cost cap by its own budget.
+
+`SweepRuns` starts the sweep. After the run it reads the findings file and stores the findings whatever the outcome was,
+because the run has paid for them. `TriageRuns` starts the triage when the repository has an untriaged finding of any
+source and any night. It saves the answer, and for an accepted answer it calls `FindingFiling`, which writes the verdicts
+and the issues to file, see [Intake](intake.md#the-filed-finding). After a refused answer the findings stay untriaged for
+the next night. Both kinds of run are described in [Agent run](agent-run.md#sweep-runs).
+
+The job ends `done` only when every run of the night ended as it should. A sweep that ended in anything but `Swept`, a
+triage that ended in anything but `Triaged`, a refused answer and a prompt over its limit each make the job `failed`, also
+when a limit ends the night after them. The reason names the sweep first. The triage still follows a failed sweep, because
+the findings may be there. The one exception is a sweep whose record could not be saved. The night of the repository then
+ends, because its findings cannot be stored either and the record of a triage would most likely be lost too.
+
+A repository has one try per night, so a worker that dies during a sweep does not pay for a second one after its restart.
+Ticks follow one another and one worker owns the database, so no run is in progress when a tick starts. Every job without
+an outcome was interrupted then. `IJobLedger.EndInterruptedAsync` ends them all as `failed`, whatever their night and also
+outside the window, and the loop logs one warning for each. Their progress, runs and cost stay. Any exception ends the job as `failed` with the
+redacted message, and the loop goes on with the next repository. A stop during a run leaves the job open on purpose. A run
+that had ended well by then is still recorded, and a night whose triage had ended well still gets its outcome. An error
+during a stop, such as findings that could not be stored, is logged before the loop ends.
+
+The runs of the night do not use the queue slots, so one more sandbox than `Cade:Queue:Concurrency` can be up at a time.
+
 ### Startup sweep
 
 `StartupSweep.RunAsync` runs before any slot claims a task, so everything it finds belongs to a worker that is gone. It
@@ -213,7 +307,8 @@ cannot be removed is different, `RemoveAllAsync` rethrows it and the sweep fails
 
 The sweep assumes one worker process per host. It removes every sandbox, every run network and every workspace folder on the host, so a
 second worker on the same host would lose the sandbox it is running. The reaper, the outbox dispatcher and the merge observer do not
-wait for the sweep. None starts a sandbox or reads a git directory outside the keep set.
+wait for the sweep. None starts a sandbox or reads a git directory outside the keep set. The issue poller does not wait
+either and starts no sandbox. The night loop starts one, so it waits, see [Night loop](#night-loop).
 
 ## Configuration
 
@@ -240,6 +335,26 @@ makes it independent of the run length, so a dead worker is noticed within about
 |---|---|---|
 | `ExternalReviewWindowMinutes` | 15 | How long after a delivery the listed external reviewers may write on the pull request before CADE reads it once. It must be at least 1, and the message is `Cade:Delivery:ExternalReviewWindowMinutes must be at least 1.` |
 
+`NightOptions` binds the section `Cade:Night`, and `AddCadeApplication` validates it when the host starts.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `WindowStart` | `01:00` | When the window opens, as `HH:mm` in the local time of the worker's process |
+| `WindowEnd` | `05:00` | When the window closes. No run starts at or after it |
+| `MaxCostUsdPerNight` | 10 | No run starts once the runs started in the night have cost this much, in US dollars. A run without a reported cost counts with its budget |
+| `MaxRunsPerNight` | 3 | No run starts once this many runs were started in the night |
+| `PollSeconds` | 300 | How often the night loop looks at the clock |
+
+| Check | Message |
+|---|---|
+| A time that is not `HH:mm` | `Cade:Night:<Key> must be a time written as HH:mm.` |
+| Equal times | `Cade:Night:WindowEnd must differ from WindowStart.` |
+| `MaxCostUsdPerNight` at or below 0 | `Cade:Night:MaxCostUsdPerNight must be above 0.` |
+| `MaxRunsPerNight` below 1 | `Cade:Night:MaxRunsPerNight must be at least 1.` |
+| `PollSeconds` below 60 | `Cade:Night:PollSeconds must be at least 60.` |
+
+What a clock change does to the window is in [Configuration](../operations/configuration.md#the-night-window).
+
 ## Failure modes
 
 | Situation | What happens |
@@ -257,6 +372,13 @@ makes it independent of the run length, so a dead worker is noticed within about
 | The epic step throws an `EnvironmentException`, for example because the stored split of one epic cannot be read | The merge observer logs a warning, writes no further action for any epic in this pass, and goes on with the review windows and the blocked tasks. Every pass tries the epics again, and a split that cannot be read fails the step until an operator has repaired its row |
 | The merge observer throws outside a delivery and a review window, and it is no `EnvironmentException` of the epic step | The pass ends, the error is logged with its stack and the loop goes on after `MergePollSeconds` |
 | The intake pass throws, or one repository fails | The loop logs a failed pass and goes on after `PollSeconds` of `Cade:Intake`. A failed repository is logged and the pass goes on with the next one, see [Intake](intake.md#failure-modes) |
+| A run of the night fails, or its answer is refused | The job ends `failed` with the run kind and its outcome or the first problem as the reason. The findings of a failed sweep are stored and judged in the same night |
+| The night reaches a cap or the end of its window | The job ends `cap_reached` or `window_ended`, and its reason names the run that did not start. The progress stays, and the findings that were stored wait for the next night |
+| The night of one repository throws, for example because GitHub cannot list its issues | The error is logged with the secrets redacted, the job ends `failed` with the message, and the next repository has its night |
+| The worker stops or dies during a night | The job stays without an outcome until the next tick of a worker, which ends it as `failed`, whenever that is. The repository is not swept again before the next night, and the run that was up counts toward the caps with its budget |
+| The outcome of a job cannot be written | The error is logged and the next repository has its night. The next tick finds the job without an outcome and ends it as interrupted |
+| The start of a run cannot be written to the job | The run does not start and the job ends `failed` |
+| The cost of a run cannot be written to the job | A warning names the run kind and the job, with the secrets redacted. The budget stays on the job and counts toward the cost cap. The findings or the verdicts of the run are stored as usual |
 
 ## Tests
 
@@ -275,9 +397,9 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Git_directory_of_a_task_waiting_for_delivery_is_kept` | the git directory named by a pending push of a delivering task stays and an unnamed one is removed |
 | `QueueOptionsTests` | the defaults pass, a renewal interval that is not below the lease fails, and each value below 1 fails with its own message |
 | `Loops_are_registered_with_a_sixty_second_shutdown_timeout` | `AddWorkerLoops` registers the four services in order, when no repository is configured, and sets the shutdown timeout |
-| `Intake_loop_follows_the_four_loops_when_a_repository_is_configured` | with one entry under `Cade:Intake:Repositories`, `AddWorkerLoops` adds `IssuePollerService` after the four services |
+| `Intake_and_night_loops_follow_the_four_loops_when_a_repository_is_configured` | with one entry under `Cade:Intake:Repositories`, `AddWorkerLoops` adds `IssuePollerService` and `NightLoopService` after the four services |
 | `Worker_loops_are_registered_only_for_the_worker_command` | `AddCommand` registers the four services for `worker` and none for `enqueue` and `retry` |
-| `Intake_loop_is_registered_only_with_repositories` | `AddCommand` registers `IssuePollerService` for `worker` only when a repository is configured, and registers no loop for `retry` |
+| `Intake_and_night_loops_are_registered_only_with_repositories` | `AddCommand` registers `IssuePollerService` and `NightLoopService` for `worker` only when a repository is configured |
 | `Failure_waits_before_the_next_tick` | a `PollingService` whose tick throws logs `The test loop failed and goes on`, asks `WaitAfter` with `failed` true, gets the wait of an hour it was built with and ticks no second time within 200 milliseconds. A stop during that wait ends `ExecuteAsync` without an error |
 | `Reaper_waits_less_after_a_failure` | with `ReaperPollSeconds` at an hour and `PollSeconds` at 0, a reap that throws is logged as `The reaper loop failed and goes on` and the next reap follows at once. After that good reap no third reap comes within 200 milliseconds |
 | `Dispatcher_drains_before_waiting` | with `PollSeconds` at an hour, one tick dispatches three due actions and claims once more to find the outbox empty, and no fifth claim comes within 200 milliseconds |

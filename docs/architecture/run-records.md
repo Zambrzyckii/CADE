@@ -107,8 +107,8 @@ the same name, whose ids end in `-sweep-<sequence>` and `-triage-<sequence>`.
 `RunService` takes the kind from the
 `RunKindDefinition` that serves the request and passes it to `Run.Start`, and `Run.Identity` returns it. An
 `ImplementRequest` records `Implement`, a `FixRequest` and a `ContinueRequest` record `Fix`, a `ReviewRequest` records
-`Review`, a `PlanRequest` records `Plan`, a `SweepRequest` records `Sweep` and a `TriageRequest` records `Triage`. Nothing sends the last
-two at this commit. A plan, a sweep and a triage run have a fresh workspace from the base branch, like an implement run. A fix run continues from the head commit of an attempt and a review run has no workspace, see
+`Review`, a `PlanRequest` records `Plan`, a `SweepRequest` records `Sweep` and a `TriageRequest` records `Triage`. The
+night loop sends the last two, see [Worker](worker.md#night-loop). A plan, a sweep and a triage run have a fresh workspace from the base branch, like an implement run. A fix run continues from the head commit of an attempt and a review run has no workspace, see
 [Agent run](agent-run.md#fix-runs). `RunPipeline` runs the steps of the same definition,
 see [Task pipeline](task-pipeline.md#run-step-lists).
 

@@ -24,6 +24,8 @@ create table jobs (
     progress text not null default 'none' check (progress in ('none', 'swept', 'triaged')),
     reason text,
     findings_waiting integer not null default 0,
+    runs_started integer not null default 0 check (runs_started >= 0),
+    cost_usd numeric(12, 6) not null default 0 check (cost_usd >= 0),
     created_at timestamptz not null default now(),
     finished_at timestamptz,
     unique (repo, night)

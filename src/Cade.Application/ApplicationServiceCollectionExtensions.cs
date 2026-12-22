@@ -2,6 +2,7 @@ using Cade.Application.Agents;
 using Cade.Application.Composition;
 using Cade.Application.Delivery;
 using Cade.Application.Intake;
+using Cade.Application.Night;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
@@ -43,6 +44,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddVerification();
         services.AddOutboxHandlers();
         services.AddTaskStages();
+        services.AddNight(configuration);
 
         return services;
     }
@@ -154,6 +156,20 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<ITaskStage, FixingStage>();
         services.AddSingleton<ITaskStage, GatedStage>();
         services.AddSingleton<TaskPipeline>();
+        return services;
+    }
+
+    // NightLoop also needs AddCadeIntake, for the list of repositories and HarnessPreflight. Only the worker resolves it.
+    private static IServiceCollection AddNight(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddValidatedOptions<NightOptions, NightOptionsValidator>(configuration, NightOptions.SectionName);
+
+        services.AddSingleton<SelfStartCheck>();
+        services.AddSingleton<FindingFiling>();
+        services.AddSingleton<NightRuns>();
+        services.AddSingleton<SweepRuns>();
+        services.AddSingleton<TriageRuns>();
+        services.AddSingleton<NightLoop>();
         return services;
     }
 }

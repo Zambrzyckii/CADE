@@ -493,7 +493,8 @@ lower position first among the children that are ready.
 
 A sweep run is a Claude Code session that reads a checkout of the base branch and writes down what is wrong in it.
 `SweepKind` in `src/Cade.Application/Runs/Kinds/Sweep/` serves a `SweepRequest`, which holds the `JobKey` of the job that
-owns the run and the `Night` as a `DateOnly`. No stage or loop starts a sweep at this commit.
+owns the run and the `Night` as a `DateOnly`. `SweepRuns` in `src/Cade.Application/Night/SweepRuns.cs` starts it for the
+night loop, see [Worker](worker.md#night-loop).
 
 | Step | What it does for a sweep run |
 |---|---|
@@ -506,11 +507,11 @@ The shape of `SweepKind` has `Workspace` `true`, `Sidecars` `false`, `Answer` `n
 a plan run, the sweep may write in its workspace, but the kind has no step that commits, scans or pushes, so nothing it
 writes there leaves the sandbox. The skill is optional because the harness preflight reads a required one before each
 intake pass, and a project without `sweep-skill.md` must still take issues. A sweep cannot run without it. `ReadSkill`
-throws `InvalidInputException` for a missing file, so a caller asks `IHarness.FindSkill` before it starts a sweep.
+throws `InvalidInputException` for a missing file, so `NightLoop` asks `IHarness.FindSkill` before it starts a sweep.
 
 The agent gives no structured answer. It writes one finding per line to `/handoff/findings.jsonl` as soon as it has one, so
-a run that its budget or its timeout cuts can still leave findings. `IHandoffStore.ReadFindings` returns them after the run,
-whatever its outcome, see [Harness](harness.md#the-findings-file). The sandbox holds the Claude token and the agent wrote
+a run that its budget or its timeout cuts can still leave findings. `SweepRuns` reads them with
+`IHandoffStore.ReadFindings` after the run, whatever its outcome, see [Harness](harness.md#the-findings-file). The sandbox holds the Claude token and the agent wrote
 the lines, so `SweepFindings.For(lines, run, job, repository, redact)` in `src/Cade.Application/Night/SweepFindings.cs`
 passes the text, the path and the evidence of each line through `redact` when it turns the lines into
 `NewFinding.FromSweep` values. `IFindingStore.RecordAsync` stores those, see [Database](database.md#findings).
@@ -520,7 +521,8 @@ passes the text, the path and the evidence of each line through `redact` when it
 A triage run is a Claude Code session that judges stored findings of one repository. It returns one verdict for each
 finding, which is to file it as an issue, to reject it or to call it a duplicate. `TriageKind` in
 `src/Cade.Application/Runs/Kinds/Triage/` serves a `TriageRequest`, which holds the `JobKey`, the `Night` and a
-`TriageInput`. No stage or loop starts a triage at this commit.
+`TriageInput`. `TriageRuns` in `src/Cade.Application/Night/TriageRuns.cs` starts it for the night loop when the repository
+has an untriaged finding, see [Worker](worker.md#night-loop).
 
 | Step | What it does for a triage run |
 |---|---|
@@ -551,10 +553,10 @@ judges at least one finding. `TriageInput.Waiting` is the number of untriaged fi
 three budgets leave 16000 of the 120000 bytes of `PromptTemplate.MaxPromptBytes` for the template, the project
 instructions and the size limit. `For` throws `ArgumentException` when there is no finding to judge.
 
-`IFindingStore.UntriagedAsync`, `UntriagedCountAsync` and `TriagedSinceAsync` read the findings, see
-[Database](database.md#findings). The context is meant to go back `TriageInput.ContextDays` (30) days, which is the
-number that `triage.md` names. `IRepositoryHost.ListOpenIssuesAsync(repository, secrets, ct)` gives the open issues with
-any label from any account.
+`TriageRuns.FindInputAsync` builds the input, or returns null when no finding waits. `IFindingStore.UntriagedAsync`,
+`UntriagedCountAsync` and `TriagedSinceAsync` read the findings, see [Database](database.md#findings). The context goes
+back `TriageInput.ContextDays` (30) days, which is the number that `triage.md` names.
+`IRepositoryHost.ListOpenIssuesAsync(repository, secrets, ct)` gives the open issues with any label from any account.
 
 Agents and GitHub users wrote the texts of the entries. A text, an evidence and a reason stand inside a code fence that
 is longer than any run of backticks in them, and a path and a title are put on one line, so none of them can look like an
@@ -620,16 +622,17 @@ The last rule of `Create` keeps a problem from being lost when two findings are 
 issue whose title is refused is not read as a task spec, because no `IssueBody` can be built without a title. The rules
 do not ask GitHub whether the issue of a duplicate exists.
 
-`IRunEvidenceStore.SaveTriageAsync` stores a `TriageAnswer` in `runs.result`, see [Database](database.md#runs). Nothing calls
-it or `TriageAnswers.For` at this commit. `FindingFiling` turns the accepted answer into verdicts and proposed issues, see
-[Intake](intake.md#the-filed-finding).
+`TriageRuns` passes the answer through `TriageAnswers.For` and stores the `TriageAnswer`, accepted or refused, in
+`runs.result` with `IRunEvidenceStore.SaveTriageAsync`, see [Database](database.md#runs). Then `FindingFiling` turns an
+accepted answer into verdicts and proposed issues, see [Intake](intake.md#the-filed-finding). A refused one changes no
+finding and makes the job `failed` with its first problem.
 
 ### Runs of a job
 
 A run belongs either to a task or to a job, a row of the table `jobs`. `RunRequest.Job` is the `JobKey` of that job, and it
 is null for every request of a task. `RunService` passes it to `Run.Start`, and `Run.Identity` carries it as
-`RunIdentity.Job` to the record stores. `SweepRequest` and `TriageRequest` are the requests that name a job, and nothing
-sends them at this commit, so every run belongs to a task.
+`RunIdentity.Job` to the record stores. `SweepRequest` and `TriageRequest` are the requests that name a job. `SweepRuns`
+sends the first and `TriageRuns` the second, each at most once for a job, see [Worker](worker.md#night-loop).
 
 The kind decides the owner. A sweep or a triage needs a job and every other kind refuses one, which `IsOwnedByJob` of
 `RunKinds` in `src/Cade.Domain/Runs/RunKinds.cs` says. `Run.Start` throws `ArgumentOutOfRangeException` for a run that
@@ -709,7 +712,7 @@ has `src/Cade.Application/Runs/Kinds/Triage/` with `TriageRequest` and `TriagePr
 | `AddRunKind<TKind>()` line in `AddRunFlow` | `src/Cade.Application/ApplicationServiceCollectionExtensions.cs`, and the count of definitions in `RunPipelineTests.Fix_and_review_lists_are_registered` |
 | `AgentProfileOptions.<Kind>SectionName` and the entry in `SectionNames`, the section in `appsettings.json`, the row in `docs/operations/configuration.md` | `src/Cade.Application/Agents/AgentProfileOptions.cs`, `src/Cade.Worker/appsettings.json`, `docs/operations/configuration.md` |
 | `PromptKind` value and its line in `HarnessLayout.PromptTemplateFile`, the template `harness/prompts/<kind>.md`, a case in `HarnessTemplatesTests` | `src/Cade.Application/Prompts/PromptKind.cs`, `src/Cade.Adapters.Local/Harness/HarnessLayout.cs`, `harness/prompts/`, `tests/Cade.Tests/Shared/HarnessTemplatesTests.cs` |
-| `harness/projects/<project>/<kind>-skill.md` for every project when the shape says `Required`, and for each project that wants the kind when it says `Optional` | `harness/projects/`. `HarnessPreflight` reads it before each intake pass and in `cade enqueue` |
+| `harness/projects/<project>/<kind>-skill.md` for every project when the shape says `Required`, and for each project that wants the kind when it says `Optional` | `harness/projects/`. `HarnessPreflight` reads it before each intake pass, before the night of each repository and in `cade enqueue` |
 | `AnswerKind` value and its lines in `StructuredAnswers`, the schema and the reader, and a Domain type of the answer that implements `IStructuredAnswer` as `ReviewVerdict` does, when the kind answers | `src/Cade.Application/Agents/AnswerKind.cs`, `src/Cade.Adapters.ClaudeCode/`, `IStructuredAnswer` in `src/Cade.Domain/Agents/` |
 | The stage or loop that starts the kind, and the transitions it needs | `src/Cade.Application/Tasks/Stages/`, `TaskTransitions` in `src/Cade.Domain/Tasks/` |
 | Decision action, `DecisionNames`, the `decisions` checks and the reader of the owner's verdict, when the kind proposes | `AutonomyAction` in `src/Cade.Application/Policy/`, `DecisionNames` and `PostgresDeliveryLedger` in `src/Cade.Adapters.Postgres/Delivery/`, `MergeObserver` in `src/Cade.Application/Delivery/` or `FindingVerdicts` in `src/Cade.Application/Intake/`, a migration |

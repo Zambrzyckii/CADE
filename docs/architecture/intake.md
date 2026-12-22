@@ -173,9 +173,9 @@ and every prompt template, in the order project instructions, verification, side
 `Optional`, see [Harness](harness.md#project-skills). Of the six kinds `ReviewKind` and `PlanKind` require a skill, so
 every project needs `review-skill.md` and `plan-skill.md`. `SweepKind` says `Optional`, so a project without
 `sweep-skill.md` still takes issues. The other three read none. The three skills are the last reads, in the order review, plan and sweep. Each read validates its file and the first problem throws, so the order decides which problem a
-harness with several broken files reports. Both ways in run it. `cade enqueue` runs it before it migrates the database,
-see [Setup](../operations/setup.md#enqueue-a-task), and `IssueIngest` runs it once per repository in every pass, before
-it takes any issue.
+harness with several broken files reports. Three callers run it. `cade enqueue` runs it before it migrates the database,
+see [Setup](../operations/setup.md#enqueue-a-task), `IssueIngest` runs it once per repository in every pass, before
+it takes any issue, and `NightLoop` runs it before the night of each repository, see [Worker](worker.md#night-loop).
 
 `IssueIngest` first asks `IHarness.ProjectOf`, which reads `harness/projects.json`. A repository without a project is
 not checked, so that each of its issues gets the comment of the [Router](#router) section. For any other repository it
@@ -612,7 +612,8 @@ A finding with the verdict `file` of a triage becomes an issue for the owner to 
 `src/Cade.Application/Night/FindingFiling.cs` takes the accepted answer of the triage, see
 [Agent run](agent-run.md#the-answer-of-a-triage). `FindingIssues` in `src/Cade.Application/Night/FindingIssues.cs` builds
 the body and the `create_issue` action, and `IFindingStore.ApplyTriageAsync` writes the verdicts, the decisions and the
-actions in one transaction, see [Database](database.md#findings). Nothing calls `FindingFiling` at this commit.
+actions in one transaction, see [Database](database.md#findings). `TriageRuns` calls `FindingFiling` in the night, after it
+saved the answer, see [Worker](worker.md#night-loop).
 
 | Field | Value |
 |---|---|
@@ -735,12 +736,13 @@ costs 60 of its own.
 ## Configuration
 
 `IntakeOptions` binds the section `Cade:Intake`. `AddCadeIntake` validates it when the host starts. The default has no
-repository, and then no issue poller is registered.
+repository, and then neither the issue poller nor the night loop is registered. The night loop goes through the same list,
+see [Worker](worker.md#night-loop).
 
 | Key | Default | Meaning |
 |---|---|---|
 | `PollSeconds` | 60 | How often `IssuePollerService` runs a pass. It must be at least 30 |
-| `Repositories` | empty | The repositories to read. Each entry has a `Repository` as `<owner>/<name>` and a `BaseBranch`, which is `main` by default |
+| `Repositories` | empty | The repositories to read, and to sweep in the night. Each entry has a `Repository` as `<owner>/<name>` and a `BaseBranch`, which is `main` by default |
 
 An environment variable enables a repository, for example `Cade__Intake__Repositories__0__Repository=Zambrzyckii/Claushh`.
 [Setup](../operations/setup.md#enable-intake-for-a-repository) has the steps.
@@ -864,4 +866,4 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `Readiness_comment_at_the_limit_fits` | a problem that makes the comment exactly `CommentText.MaxBytes` is kept whole, and one byte more is cut to fit with the closing line kept |
 | `Purpose_depends_only_on_the_problems` | equal lists give equal purposes, different or reordered lists different ones, and each follows the task id rule |
 | `Poll_interval_must_be_at_least_30`, `Repository_must_be_owner_and_name`, `Repository_listed_twice_is_rejected` | the three checks of the table above, through the composed host with exit code 3 |
-| `Intake_loop_is_registered_only_with_repositories` | `AddCommand` registers `IssuePollerService` for `worker` with a repository and for no other case |
+| `Intake_and_night_loops_are_registered_only_with_repositories` | `AddCommand` registers `IssuePollerService` and `NightLoopService` for `worker` with a repository and not without one |
