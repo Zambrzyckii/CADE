@@ -176,7 +176,7 @@ such as unreadable secrets or an unreachable database, ends the pass. The servic
 at once and is not logged.
 
 What the delivery ledger writes for each result, and why a merge counts as "merged as is" only when the head equals the reviewed
-commit, is in [Task queue](task-queue.md#dependencies-and-merges). The delay of a minute costs nothing, because a merge
+commit and the owner applied no `/fix`, is in [Task queue](task-queue.md#dependencies-and-merges). The delay of a minute costs nothing, because a merge
 is a human action.
 
 ### Issue poller

@@ -16,8 +16,8 @@ public interface IDeliveryLedger
     // A task whose merge_state is no longer open changes nothing either, so a state is recorded once.
     // Merged or Closed sets merge_state, merged_sha (the head when merged) and merge_changed_at.
     // Every merge decision of the task whose decision is null gets merged_as_is when the head equals its reviewed_sha, the
-    // commit the review of the proposal saw.
-    // Such a decision gets merged_after_changes when the head differs or reviewed_sha is null.
+    // commit the review of the proposal saw, and the owner applied no fix command on the task.
+    // Such a decision gets merged_after_changes when the head differs, reviewed_sha is null or a fix command was applied.
     // Such a decision gets closed when the pull request closed.
     // Every such decision also gets decided_at.
     // Closed moves no task that depends on this one.

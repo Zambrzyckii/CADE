@@ -136,7 +136,7 @@ public sealed class MergeStateTests : IAsyncLifetime
         new { taskId, commentId, command, appliedAt, commentedAt = (commentedAt ?? Changed.AddMinutes(-5)).UtcDateTime });
 
     [Fact]
-    public async Task Merge_after_a_fix_command_at_the_reviewed_commit_is_merged_as_is()
+    public async Task Merge_after_a_fix_command_at_the_reviewed_commit_is_merged_after_changes()
     {
         var id = await DeliveredAsync("sample", 1);
         await OpenDecisionAsync(id);
@@ -145,11 +145,11 @@ public sealed class MergeStateTests : IAsyncLifetime
         await _deliveries.RecordPullRequestStateAsync(new TaskKey(id), Merged(), [], Ct);
 
         Assert.Equal(PushedSha, await Scalar<string>("select merged_sha from tasks where id = @id", new { id }));
-        Assert.Equal("merged_as_is", await VerdictOf(id));
+        Assert.Equal("merged_after_changes", await VerdictOf(id));
     }
 
     [Fact]
-    public async Task Fix_command_written_after_the_merge_keeps_merged_as_is()
+    public async Task Fix_command_applied_before_the_merge_is_recorded_is_merged_after_changes()
     {
         var id = await DeliveredAsync("sample", 1);
         await OpenDecisionAsync(id);
@@ -157,7 +157,7 @@ public sealed class MergeStateTests : IAsyncLifetime
 
         await _deliveries.RecordPullRequestStateAsync(new TaskKey(id), Merged(), [], Ct);
 
-        Assert.Equal("merged_as_is", await VerdictOf(id));
+        Assert.Equal("merged_after_changes", await VerdictOf(id));
     }
 
     [Fact]
@@ -167,7 +167,6 @@ public sealed class MergeStateTests : IAsyncLifetime
         await OpenDecisionAsync(id);
         await CommandAsync(id, 100, "answer", "0 seconds");
         await CommandAsync(id, 101, "retry", "0 seconds");
-        await CommandAsync(id, 102, "fix", "-1 hour");
 
         await _deliveries.RecordPullRequestStateAsync(new TaskKey(id), Merged(), [], Ct);
 

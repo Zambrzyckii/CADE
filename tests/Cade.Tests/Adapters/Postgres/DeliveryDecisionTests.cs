@@ -301,14 +301,14 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Fix_without_a_new_commit_is_merged_as_is()
+    public async Task Fix_without_a_new_commit_is_merged_after_changes()
     {
         await DeliverReviewedCommitAsync();
         await CommandAsync("fix");
 
         await MergeAtAsync(ReviewedSha);
 
-        Assert.Equal("merged_as_is", await Scalar<string>("select decision from decisions"));
+        Assert.Equal("merged_after_changes", await Scalar<string>("select decision from decisions"));
     }
 
     [Fact]

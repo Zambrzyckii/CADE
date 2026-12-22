@@ -510,7 +510,8 @@ are written again with the purpose keys of the new attempt.
 
 `Attempt.MakesProposal` decides what happens to the open merge decision. It is false only for a continuation the owner
 asked for. `GatedStage` then sets no proposal, `DeliverAsync` leaves the `decisions` row as it is, and a merge after the
-continuation pushed a commit is recorded as merged after changes. An external review round makes a proposal, and
+continuation pushed a commit is recorded as merged after changes. After a `/fix` that holds without a new commit too, see
+[Task queue](task-queue.md#dependencies-and-merges). An external review round makes a proposal, and
 `DeliverAsync` replaces the open proposal with it and with the new `reviewed_sha`, see
 [Task queue](task-queue.md#delivering). The owner's decision is then compared with the code he saw.
 

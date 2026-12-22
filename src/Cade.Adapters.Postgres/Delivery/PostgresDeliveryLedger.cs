@@ -1,6 +1,7 @@
 using Cade.Adapters.Postgres.Queue;
 using Cade.Adapters.Postgres.Runs;
 using Cade.Application.Delivery;
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
@@ -328,7 +329,9 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
             set decided_at = now(),
                 decision = case
                     when @pullRequestClosed then @closed
-                    when d.reviewed_sha = @head then @mergedAsIs
+                    when d.reviewed_sha = @head
+                         and not exists (select 1 from owner_commands c where c.task_id = d.task_id and c.command = @fix)
+                        then @mergedAsIs
                     else @mergedAfterChanges
                 end
             where d.task_id = @taskId and d.action = @mergeAction and d.decision is null
@@ -338,6 +341,7 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
                 taskId = task,
                 pullRequestClosed = state.State == PullRequestState.Closed,
                 head = state.HeadCommit.Value,
+                fix = OwnerCommandKindNames.Name(OwnerCommandKind.Fix),
                 closed = DecisionNames.Closed,
                 mergedAsIs = DecisionNames.MergedAsIs,
                 mergedAfterChanges = DecisionNames.MergedAfterChanges,

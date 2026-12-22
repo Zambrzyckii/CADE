@@ -329,8 +329,8 @@ GitHub reports and the time of the change, and a list of `NewOutboxAction`. It r
 
    | Pull request | Decision |
    |---|---|
-   | merged, and the head equals `reviewed_sha` of the decision | `merged_as_is` |
-   | merged, and the head differs from `reviewed_sha` or `reviewed_sha` is null | `merged_after_changes` |
+   | merged, the head equals `reviewed_sha` of the decision, and the task has no applied `/fix` | `merged_as_is` |
+   | merged, and the head differs from `reviewed_sha`, `reviewed_sha` is null or the task has an applied `/fix` | `merged_after_changes` |
    | closed without a merge | `closed` |
 
 4. It writes the actions with the task's current attempt, with the same insert as `TransitionAsync`. The merge observer
@@ -338,17 +338,27 @@ GitHub reports and the time of the change, and a list of `NewOutboxAction`. It r
    pull request loses the label, and its key is `task/<task key>/attempt/<n>/remove_labels/finished`. Because step 2 matches no
    row for a state that was recorded before, a second recording writes no action either, and an `Open` state writes none.
 
-The decision compares the head with `reviewed_sha`, the commit that the review of the proposal saw, because the owner may
-push commits to the branch before the merge, and
-GitHub refuses an approval from the author of the pull request. `DeliverAsync` writes `reviewed_sha` with the proposal,
-see [Delivering](#delivering). A continuation the owner asked for that pushes a new commit on top of the branch moves
-`pushed_sha` but not `reviewed_sha`, so a merge at its head is merged after changes. An external review round proposes
-again, so its delivery moves both, and a merge at its head is merged as is. A `/fix` whose run made no new commit, when the owner
-pushed no commit either, leaves the head at the reviewed commit, and that merge is merged as is. A null `reviewed_sha`
-counts as merged after changes, see
-[Database](database.md#decisions). A continuation the owner asked for writes no decision, so the
-proposal stays the one of the delivery before it. The decision is updated in one statement, and owner commands
-play no part. CADE acts with the owner's token, so review
+A merge is `merged_as_is` only when the owner took the reviewed code and asked for no change. The trust ladder counts these
+words, see [Trust ladder](trust-ladder.md#shadow-decisions). Two things count as a change by the owner.
+
+- **A commit on the branch.** It moves the head away from `reviewed_sha`, the commit that the review of the proposal saw.
+  `DeliverAsync` writes `reviewed_sha` with the proposal, see [Delivering](#delivering).
+- **An applied `/fix`.** It is a row of the task in `owner_commands` with the command `fix`. It counts even when its run
+  made no new commit and the head still equals `reviewed_sha`.
+
+The rule reads every applied `/fix` of the task when it writes the decision. A `/fix` on an earlier pull request of the same
+task therefore counts too, and an external review round after a `/fix` does not clear it. A `/fix` that the owner wrote
+after the merge counts when the poller applied it before the merge was recorded. A `/fix` that was refused has no row and
+does not count.
+
+The other owner commands are not read. An answer or a `/retry` changes the decision only through the commits that follow it.
+A continuation the owner asked for, by a `/fix` or by a `/retry` with text, makes no proposal. A commit it pushes moves
+`pushed_sha` but not `reviewed_sha`, so a merge at its head is merged after changes. An external review round proposes again,
+so its delivery moves both. Its commit counts neither way, and a merge at its head is merged as is when the task has no
+applied `/fix`.
+
+A null `reviewed_sha` counts as merged after changes, see [Database](database.md#decisions). The decision is updated in one
+statement. CADE acts with the owner's token and GitHub refuses an approval from the author of the pull request, so review
 states carry no signal. The state of the task itself stays `delivered`. Only `merge_state` changes.
 
 A merge needs no further write for its dependents. `ClaimAsync` reads `merge_state` of the dependencies, so the next
@@ -508,7 +518,8 @@ attempt, and `on conflict do nothing` would drop the reply. So the method takes 
 cannot be missing. A `TaskKey` that does not exist is a bug of the caller and surfaces as the foreign key error of `owner_commands`.
 
 The table `owner_commands` is the only record that a comment was used. It also tells the claim which request the next
-attempt continues, see [Claim](#claim).
+attempt continues, see [Claim](#claim), and the merge decision whether the owner asked for a change, see
+[Dependencies and merges](#dependencies-and-merges).
 
 ### Review rounds
 
@@ -611,8 +622,8 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 |---|---|
 | `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, the three partial pull request rows that the claim refuses as stored data, a pushed commit without a pull request that starts fresh, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the requeue without a spent attempt that keeps the attempt budget after a delay, raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry, the `TransitionResult` of each case of retry, and the database accepting every state name, which retry reads back |
 | `PostgresIssueLedgerTests` | the `TransitionResult` of each case of close and an owner command |
-| `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another holder, the proposal time that is the verdict time and not the delivery time, one decision row after a second delivery of an open pull request, the rewrite of the open proposal with no pull request, with an open one and with a closed one, no decision without a proposal, the rollback for a review run without a verdict, and the reviewed commit written with the proposal and compared with the merged head, so that an owner push followed by a continuation without a `fix` command is merged after changes, and a `/fix` without a new commit and a plain merge are merged as is |
-| `MergeStateTests` | a merge at the reviewed commit after a `fix` command is merged as is, a `fix` command written after the merge keeps `merged_as_is` (`Fix_command_written_after_the_merge_keeps_merged_as_is`), a merge with only `answer`, `retry` or an earlier `fix` command stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one after which `ParkBlockedTasksAsync` sends its queued dependents, a retried dependent and a task enqueued after the close to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, the state, the attempt and `state_since` that each delivery carries, and the `StoredDataException` of an open delivery without `pushed_sha` |
+| `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another holder, the proposal time that is the verdict time and not the delivery time, one decision row after a second delivery of an open pull request, the rewrite of the open proposal with no pull request, with an open one and with a closed one, no decision without a proposal, the rollback for a review run without a verdict, and the reviewed commit written with the proposal and compared with the merged head, so that an owner push followed by a continuation without a `fix` command is merged after changes, a `/fix` without a new commit is merged after changes too, and a plain merge is merged as is |
+| `MergeStateTests` | a merge at the reviewed commit after a `fix` command is merged after changes, also when the command was written after the merge and applied before the merge was recorded, a merge with only `answer` and `retry` commands stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one after which `ParkBlockedTasksAsync` sends its queued dependents, a retried dependent and a task enqueued after the close to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, the state, the attempt and `state_since` that each delivery carries, and the `StoredDataException` of an open delivery without `pushed_sha` |
 | `IssueTaskQueueTests` | an issue task with its issue row and labels, the lowercase repository, a second enqueue, an issue row recorded earlier, the reserved id of a file task, a slug held by another task, the claim of the issue and the labels, the continuation of an open pull request, the refusal of a merged and a closed one, the fresh start after a retry and the latest command, the request of a fix and of a retry with and without text, closing from each state and the refusal in the others, an answer, a retry and a fix that queue the task with three more attempts, the same comment applied once, commands for another state or attempt, the actions written with the transition and not written when the command is refused, the list of issue tasks with the failure report of the current attempt and waiting period, and the pull request link of number and merge state |
 | `PostgresRepositoryLockTests` | a second holder waits and a cancelled wait throws, the lock is free again after dispose, and two repositories do not block each other |
 | `MirrorLockedWorkspaceStoreTests` | `CreateAsync` runs inside the lock, the lock is released when it throws, and `CheckOutAsync`, `Archive`, `DeleteWorkspace`, `DeleteGitDirectory` and `Sweep` skip the lock |
