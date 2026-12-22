@@ -67,6 +67,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<HarnessPreflight>();
         services.AddSingleton<IssueIngest>();
         services.AddSingleton<IssueClosures>();
+        services.AddSingleton<FindingVerdicts>();
         services.AddSingleton<FailureReports>();
         services.AddSingleton<LabelRepairs>();
         services.AddSingleton<OwnerCommands>();

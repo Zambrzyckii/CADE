@@ -10,7 +10,7 @@ how a pull request finished, lists the epics whose split was approved, lists the
 their rounds, parks the dependents of a task closed without a merge and reads the merge state of a task, for the merge
 observer and `GatedStage`. `PostgresDeliveryLedger` in `src/Cade.Adapters.Postgres/Delivery/` implements it.
 `IIssueLedger` in `src/Cade.Application/Ports/IIssueLedger.cs` lists the issue tasks, records issues, closes the task of
-a closed issue and applies owner commands, for the issue poller. `PostgresIssueLedger` in
+a closed issue, applies owner commands and records the owner's verdict on filed issues, for the issue poller. `PostgresIssueLedger` in
 `src/Cade.Adapters.Postgres/Intake/` implements it. The three classes share the static helper `TaskSql` in
 `src/Cade.Adapters.Postgres/Queue/TaskSql.cs`, which holds the readers of stored values and the insert of outbox actions. `PostgresFindingStore` uses it too.
 The queue and the ledgers own the rule that a task state change and its outbox actions are written together. This page
@@ -45,6 +45,8 @@ A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval
 | `IIssueLedger` | `IssueTasksAsync` | lists the issue tasks of a repository, closed ones included |
 | `IIssueLedger` | `RecordIssueAsync` | returns the `issues` row of a repository and an issue number, and inserts it when missing |
 | `IIssueLedger` | `CloseAsync` | closes the task of a closed issue when its state allows it |
+| `IIssueLedger` | `FiledIssuesAsync` | lists the issues filed for a finding whose `file_finding` decision is open |
+| `IIssueLedger` | `AcceptFindingAsync`, `RejectFindingAsync` | set the open `file_finding` decision of a finding, once |
 | `IIssueLedger` | `ApplyCommandAsync` | applies one owner command and queues the task again, in one transaction |
 
 ### Enqueue

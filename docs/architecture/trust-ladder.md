@@ -209,7 +209,10 @@ a triage, in the transaction that stores the verdict and writes the action that 
 `file_finding`, the category `finding` (`TriagedFinding.Filed.Category`), the proposal `file`, the triage run as
 `proposal_run_id`, `result->>'recordedAt'` of the triage run as `proposed_at`, and the issue as the triage wrote it as
 `payload`. The words of its `decision` are `accepted` and `rejected`, `DecisionNames.Accepted` and
-`DecisionNames.Rejected`. No code sets either at this commit, so the row stays open.
+`DecisionNames.Rejected`. The row stays open until the owner answers on the filed issue. `FindingVerdicts` of the issue
+poller then sets `accepted` when the issue carries `agent` and `rejected` when it is closed or gone, through
+`AcceptFindingAsync` and `RejectFindingAsync` of the issue ledger, see
+[Intake](intake.md#filed-issues-and-the-owners-verdict). A finding whose issue was never created keeps an open row.
 
 ### Autonomy levels
 

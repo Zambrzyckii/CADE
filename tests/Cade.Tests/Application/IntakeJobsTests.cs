@@ -260,6 +260,15 @@ public sealed class IntakeJobsTests
                 new TransitionResult.Applied(From: TaskState.NeedsHuman, To: TaskState.Closed));
         }
 
+        public Task<IReadOnlyList<FiledIssue>> FiledIssuesAsync(RepositoryId repository, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<FindingDecisionResult> AcceptFindingAsync(FindingKey finding, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<FindingDecisionResult> RejectFindingAsync(FindingKey finding, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<SplitProposal?> OpenSplitAsync(TaskKey task, CancellationToken ct) =>
             throw new NotSupportedException();
 

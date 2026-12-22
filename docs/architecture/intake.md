@@ -4,9 +4,10 @@
 
 Intake turns the owner's GitHub issues into tasks. The owner writes an issue from the form in `harness/templates/` and adds
 the label `agent`. `IssuePoller` in `src/Cade.Application/Intake/` reads those issues and the tasks of their repository,
-and five jobs in the same folder do the rest of the pass. `IssueIngest` checks that each issue is a ready task and queues
+and six jobs in the same folder do the rest of the pass. `IssueIngest` checks that each issue is a ready task and queues
 it, so the second way in needs no task file. An issue that is not ready gets one comment that lists what is missing, and
-the label `agent:needs-spec`. `IssueClosures` closes a task whose issue was closed. `FailureReports` gives a task that
+the label `agent:needs-spec`. `IssueClosures` closes a task whose issue was closed. `FindingVerdicts`
+records what the owner decided on a [filed issue](#filed-issues-and-the-owners-verdict). `FailureReports` gives a task that
 stopped in `needs_human` one failure report on its issue, and `LabelRepairs` sets the labels `agent:awaiting-owner`,
 `agent:needs-spec` and `agent:proposed` right again when they drifted from the state of the task. `OwnerCommands` reads
 the owner's comments on waiting issues and on open pull requests of CADE and applies each as a command, an answer,
@@ -25,7 +26,7 @@ The calls the poller makes to the task queue and the issue ledger are in [Task q
 sequenceDiagram
     participant S as IssuePollerService
     participant P as IssuePoller
-    participant J as The five jobs
+    participant J as The six jobs
     participant G as GitHub
     participant H as IHarness
     participant Q as ITaskQueue
@@ -59,6 +60,18 @@ sequenceDiagram
         loop each task that is not closed and whose issue is not listed
             J->>G: FindIssueAsync
             J->>L: CloseAsync when the issue is closed or gone
+        end
+        P->>J: FindingVerdicts.WriteAsync
+        J->>L: FiledIssuesAsync
+        loop each filed issue that is listed
+            J->>L: AcceptFindingAsync
+        end
+        opt a filed issue is not listed
+            J->>G: list open issues with the label agent:proposed by the owner
+            loop each filed issue in neither list
+                J->>G: FindIssueAsync
+                J->>L: RejectFindingAsync when the issue is closed or gone
+            end
         end
         P->>J: FailureReports.WriteAsync
         loop each task in needs_human without a report for its waiting period
@@ -103,19 +116,20 @@ For each repository the poller does these steps.
    and an issue that has a task in any state. The other issues go to the checks below.
 3. `IssueClosures` asks `IRepositoryHost.FindIssueAsync` for each task that is not closed and whose issue is not in the
    list. A missing issue or a closed one calls `IIssueLedger.CloseAsync`.
-4. `FailureReports` writes the report for each task in `needs_human` whose waiting period has no failure report, see
+4. `FindingVerdicts` records the owner's verdict on each filed issue whose decision is open, see
+   [Filed issues and the owner's verdict](#filed-issues-and-the-owners-verdict).
+5. `FailureReports` writes the report for each task in `needs_human` whose waiting period has no failure report, see
    [Failure reports](#failure-reports).
-5. `LabelRepairs` compares the labels of the issue with the state for each task that is not closed, whose state is settled
+6. `LabelRepairs` compares the labels of the issue with the state for each task that is not closed, whose state is settled
    and whose issue is in the list, and writes the repairs, see [Label repair](#label-repair).
-6. `OwnerCommands` reads the comments of each task that listens and that step 3 did not close, and applies the first
+7. `OwnerCommands` reads the comments of each task that listens and that step 3 did not close, and applies the first
    command of the owner, see [Owner commands](#owner-commands).
 
 `IssueGuard.RunAsync` runs the step of each issue in every job. A failure for one issue, in the checks of an issue, in the
-closure check of a task, in the report of a task, in its label repair or in the comments of its task, is logged as
-`Intake of issue <number> of <repository> failed` with the message redacted, and the pass goes on with the next issue.
-That issue counts in `Issues` and in no other count. The report, the repair and the comments of a task change no count.
-A failure of the list itself,
-or an exception of the harness preflight that is not an `InvalidInputException`, is logged as
+closure check of a task, in the verdict on a filed issue, in the report of a task, in its label repair or in the comments
+of its task, is logged as `Intake of issue <number> of <repository> failed` with the message redacted, and the pass goes
+on with the next issue. That issue counts in `Issues` and in no other count. The verdict on a filed issue and the report,
+the repair and the comments of a task change no count. A failure of the list itself, or an exception of the harness preflight that is not an `InvalidInputException`, is logged as
 `Intake of <repository> failed`, and the pass goes on with the next repository. A stop ends the pass and is not logged.
 
 ### Who counts as the owner
@@ -233,6 +247,38 @@ only when the call returns `Applied`.
   returns null and the poller treats it like a closed issue. The task closes with the same reason and under the same state
   rules.
 - A closed task keeps its issue row, so an issue that is opened again and still carries the label gives no new task.
+
+### Filed issues and the owner's verdict
+
+The owner judges a [filed finding](#the-filed-finding) on its issue, and `FindingVerdicts` in
+`src/Cade.Application/Intake/FindingVerdicts.cs` records his answer on the `file_finding` decision of the finding.
+`IIssueLedger.FiledIssuesAsync` gives the issues of the repository that CADE filed for a finding whose decision is open. A
+finding whose `create_issue` action has not finished or has failed has no issue, so it is not among them.
+
+| The filed issue | Verdict |
+|---|---|
+| Is in the list of the pass, so it is open and carries `agent` | `accepted`, through `AcceptFindingAsync` |
+| Is open without `agent` | None yet, the decision stays open |
+| Is closed or missing | `rejected`, through `RejectFindingAsync` |
+
+An issue in the list costs no request. When at least one filed issue is not in it, the job lists the open issues with the
+label `agent:proposed` that the owner opened, once per pass. A filed issue in that list still waits. Only a filed issue in
+neither list costs a `FindIssueAsync`, for example one that is closed or one that lost both labels. The pass reads its list
+before the filed issues, so an issue that the outbox files in between is in neither list, reads as open and gets no
+verdict.
+
+Each verdict is written once with its time and logged as `Finding <id> accepted with issue <number> of <repository>` or
+`Finding <id> rejected with issue <number> of <repository>`. It stays when the
+owner changes the issue later. An issue that he closes and opens again with `agent` becomes a task, and its finding stays
+`rejected`.
+
+A failed list of the proposals is logged as `The proposed issues of <repository> could not be listed: <message>` with the
+message redacted. The accepted verdicts are written before it, the later jobs of the pass still run, and the next pass asks
+again.
+
+`IssueIngest` takes an accepted issue like any other issue of the owner, in the same pass when it is ready. The enqueue
+links the task to the `issues` row that the outbox wrote, and the ingest writes the removal of `agent:proposed`. An issue
+that is not ready keeps the label until it has its task. [Label repair](#label-repair) removes one that is still there.
 
 ### Failure reports
 
@@ -592,7 +638,8 @@ wrote it.
 answer whose issue is over `CommentText.MaxBytes`, has a CADE marker in its title or opens a parent or a dependency is
 refused, and its findings stay untriaged.
 
-The label starts nothing. The owner adds `agent` to start the issue, or closes it.
+The label starts nothing. The owner adds `agent` to start the issue, or closes it, and the pass records either as his
+verdict, see [Filed issues and the owner's verdict](#filed-issues-and-the-owners-verdict).
 
 ### The agent's question
 
@@ -663,23 +710,27 @@ still make the comment too long. Then the room is halved and the comment is buil
 
 A pass sends one list request for each configured repository, with one request for each page of 100 issues. It sends one
 `FindIssueAsync` for each task that is not closed and whose issue is not in the list, and none when every such task is
-listed. It sends the comment list of each task that listens, one request for each page of 100 comments, which covers the tasks in `awaiting_answer` or `needs_human`
+listed. While a filed issue without a verdict is not in the list, it sends one more list request for the label
+`agent:proposed`, and one `FindIssueAsync` for each such issue that is in neither list. It sends the comment list of each task that listens, one request for each page of 100 comments, which covers the tasks in `awaiting_answer` or `needs_human`
 and the delivered tasks with an open pull request. A comment or a label that the outbox delivers costs the requests of its
 handler. The merge observer reads each open pull request on its own interval, see
 [Worker](worker.md#merge-observer). For a project that lists external reviewers it also sends three list requests once for
 each pull request, one request for each page of 100, which the formula leaves out. The requests per hour are
 
 ```text
-3600 / PollSeconds * (repositories + tasks whose issue is not listed + tasks that listen)
+3600 / PollSeconds * (repositories + repositories with a waiting filed issue
+    + filed issues in neither list + tasks whose issue is not listed + tasks that listen)
   + 3600 / MergePollSeconds * open pull requests
   + the outbox writes
 ```
 
-With the defaults of 60 seconds for both intervals, one repository, 10 waiting tasks, 10 open pull requests and no
-unlisted task, that is 60 x 21 + 60 x 10 = 1860 requests an hour, plus the outbox writes. A token of the owner is limited
+With the defaults of 60 seconds for both intervals, one repository, 10 waiting tasks, 10 open pull requests, no
+unlisted task and no filed issue without a verdict, that is 60 x 21 + 60 x 10 = 1860 requests an hour, plus the outbox writes. A token of the owner is limited
 to 5000 requests an hour, so the budget is under two fifths of it. An open pull request costs 120 requests an hour, 60
 for its comments and 60 for the merge observer, and a waiting task costs 60. The budget holds below about 40 open pull
 requests or 80 waiting tasks. A task whose issue lost its label costs 60 as well.
+The filed issues that wait with `agent:proposed` cost 60 together for each repository, and an open one without both labels
+costs 60 of its own.
 
 ## Configuration
 
@@ -713,6 +764,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | The issue has problems | The issue gets one comment and the label for each distinct list of problems, and no task |
 | The issue is edited into a ready task | The next pass queues it and writes the removal of `agent:needs-spec` |
 | The owner adds `agent` to a proposed epic | The next pass queues the epic and writes the removal of `agent:proposed` |
+| The proposed issues of a repository cannot be listed, for example GitHub answers 403 | The poller logs `The proposed issues of <repository> could not be listed: <message>` with the redacted message and goes on with the failure reports. No filed issue is rejected in that pass, and the next pass tries again |
 | The issue is closed while its task runs | The task keeps its state, and a later pass closes it |
 | The worker stops during a pass | The pass ends at once. Each queue call and each outbox write is one transaction and a repeated outbox key is ignored, so a later pass repeats the work of an issue that has no task and nothing twice |
 | The worker stops after a task was queued and before `agent:needs-spec` or `agent:proposed` was removed | The label stays on an issue that has a task, because a later pass skips an issue that has a task. The repair of the next pass removes it, see [Label repair](#label-repair) |
@@ -734,8 +786,8 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 
 `IssuePollerTests` needs `cade-postgres` and carries the Postgres trait. `IntakeJobsTests`, `ReadinessCommentTests`,
 `QuestionCommentTests`, `FailureCommentTests`, `OwnerCommentTests`, `SpecAppendixTests` and `IntakeOptionsTests` need
-nothing. `IntakeJobsTests` builds each job alone over fakes of its ports. `IssuePollerTests` runs the poller on the
-services of `PipelineFixture`, with a `FakeRepositoryHost`. The fake returns every comment of an issue whatever the `since`
+nothing. `IntakeJobsTests` builds each job except `FindingVerdicts` alone over fakes of its ports. `IssuePollerTests`
+runs the poller on the services of `PipelineFixture`, with a `FakeRepositoryHost`. The fake returns every comment of an issue whatever the `since`
 of the request, as a host that filters on update time returns an old comment that was edited, so the poller's own check
 of the creation time is what the tests exercise. [Testing](testing.md) says how to run them.
 
@@ -784,7 +836,7 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `Comment_with_the_cade_marker_is_ignored` | a comment of the owner's account that holds the marker changes nothing |
 | `Retry_command_requeues_with_its_hint`, `Retry_without_a_hint_adds_nothing_to_the_spec` | `/retry` queues a `needs_human` task and appends the hint, or nothing for an empty hint |
 | `Broken_harness_still_applies_commands` | with a `policy.json` that breaks a rule, a queued task whose issue is gone is closed, the `needs_human` task gets its failure report, an `awaiting_answer` task whose issue lacks `agent:awaiting-owner` gets its `restore` label repair and `/retry` still queues the `needs_human` task, while a new ready issue gets no task and no `issues` row and the report counts one closure and nothing else |
-| `Unreadable_harness_file_skips_every_job_of_the_repository` | with the tasks, issues and `/retry` of the row above, a `policy.json` that is a dangling link makes `HarnessPreflight.Check` throw an `IOException` that is not an `InvalidInputException`, so the pass runs none of the five jobs of the repository. The report counts nothing, the new issue gets no task and no `issues` row, the task whose issue is gone stays `queued`, the `needs_human` task stays `needs_human` with no command applied, no outbox action is written, and the log holds one `Intake of test/sample failed: <message>` line and no `harness file problem` line |
+| `Unreadable_harness_file_skips_every_job_of_the_repository` | with the tasks, issues and `/retry` of the row above, a `policy.json` that is a dangling link makes `HarnessPreflight.Check` throw an `IOException` that is not an `InvalidInputException`, so the pass runs none of the six jobs of the repository. The report counts nothing, the new issue gets no task and no `issues` row, the task whose issue is gone stays `queued`, the `needs_human` task stays `needs_human` with no command applied, no outbox action is written, and the log holds one `Intake of test/sample failed: <message>` line and no `harness file problem` line |
 | `Fix_command_on_the_pull_request_requeues_a_delivered_task` | `/fix` on the pull request queues the task, appends the request, and removes the label and replies on the pull request |
 | `Fix_command_on_the_issue_gets_one_reply_and_changes_nothing`, `Retry_on_the_pull_request_gets_one_reply_there`, `Retry_while_waiting_for_an_answer_gets_one_reply` | a command in the wrong place gets one reply with its reason, also after two passes |
 | `Unknown_command_gets_one_reply`, `Invalid_fix_gets_one_reply_on_the_pull_request` | the reply names the word inside a code span, or the invalid reason |

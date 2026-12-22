@@ -14,6 +14,7 @@ public sealed class IssuePoller(
     ISecretStore secrets,
     IssueIngest issueIngest,
     IssueClosures issueClosures,
+    FindingVerdicts findingVerdicts,
     FailureReports failureReports,
     LabelRepairs labelRepairs,
     OwnerCommands ownerCommands,
@@ -77,6 +78,7 @@ public sealed class IssuePoller(
         var tasks = await issueLedger.IssueTasksAsync(repository, ct);
         var ingested = await issueIngest.IngestAsync(repository, baseBranch, listed, tasks, owner, loaded, ct);
         var closed = await issueClosures.CloseAsync(repository, tasks, listed, loaded, ct);
+        await findingVerdicts.WriteAsync(repository, listed, owner, loaded, ct);
         await failureReports.WriteAsync(repository, tasks, loaded, ct);
         await labelRepairs.WriteAsync(repository, tasks, listed, loaded, ct);
         await ownerCommands.ApplyAsync(repository, tasks.Where(task => !closed.Contains(task.Key)).ToList(), owner, loaded, ct);

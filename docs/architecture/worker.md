@@ -26,7 +26,7 @@ flowchart TD
         RS[ReaperService] --> RP[Reaper]
         OS[OutboxDispatcherService] --> D[OutboxDispatcher]
         MS[MergeObserverService] --> MO[MergeObserver]
-        IS[IssuePollerService, with a repository] --> IP[IssuePoller and its five jobs]
+        IS[IssuePollerService, with a repository] --> IP[IssuePoller and its six jobs]
     end
     SW -->|remove sandboxes| DK[Docker]
     SW -->|archive folders, delete git directories| FS[Data root]
@@ -49,8 +49,8 @@ the command `worker`, so `enqueue` and `retry` start no loop. It also sets `Host
 60 seconds, so a stopping worker has time to hand its tasks back. `AddCadeQueue` in `Cade.Application` binds and
 validates `QueueOptions` and `DeliveryOptions` and registers `QueueWorker`, `Reaper`, `StartupSweep`, `EpicLifecycle`,
 `ReviewRounds` and `MergeObserver`. `AddCadeIntake` binds
-and validates `IntakeOptions` and registers `IssueIngest`, `IssueClosures`, `FailureReports`, `LabelRepairs`,
-`OwnerCommands` and `IssuePoller`, which runs its pass through the other five. The queue services read their intervals
+and validates `IntakeOptions` and registers `IssueIngest`, `IssueClosures`, `FindingVerdicts`, `FailureReports`,
+`LabelRepairs`, `OwnerCommands` and `IssuePoller`, which runs its pass through the other six. The queue services read their intervals
 from `QueueOptions` and `IssuePollerService` reads its interval from `IntakeOptions`. All of them use the system clock for every wait, never the
 `TimeProvider` of the application.
 
@@ -190,7 +190,7 @@ is a human action.
 
 `IssuePollerService` calls `IssuePoller.PollOnceAsync` once per tick, starting with a pass at once, and waits
 `Cade:Intake:PollSeconds` after each pass. The pass reads the owner's issues, queues the ready ones, comments on the
-others and closes the tasks of closed issues, see [Intake](intake.md#how-it-works). A failure that ends a pass, such as
+others, closes the tasks of closed issues and records the owner's verdict on the issues filed for a finding, see [Intake](intake.md#how-it-works). A failure that ends a pass, such as
 an unreadable token user, is logged as `The issue poller loop failed and goes on`, and the loop waits the same interval.
 A failure of one repository is handled inside the pass. A stop ends the pass at once and is not logged.
 

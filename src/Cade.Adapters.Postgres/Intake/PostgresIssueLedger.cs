@@ -7,6 +7,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Domain.Errors;
+using Cade.Domain.Findings;
 using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
@@ -119,6 +120,28 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
         return new TransitionResult.Applied(From: current, To: TaskState.Closed);
     }
 
+    public async Task<IReadOnlyList<FiledIssue>> FiledIssuesAsync(RepositoryId repository, CancellationToken ct)
+    {
+        await using var connection = await db.OpenAsync(ct);
+        var rows = await connection.QueryAsync<FiledIssueRow>(
+            """
+            select d.finding_id, i.number as issue
+            from decisions d join issues i on i.finding_id = d.finding_id
+            where i.repo = @repo and d.action = @fileFinding and d.decision is null
+            order by i.number
+            """,
+            new { repo = TaskSql.LowercaseRepository(repository), fileFinding = DecisionNames.FileFindingAction },
+            transaction: null,
+            ct);
+        return [.. rows.Select(row => new FiledIssue(new FindingKey(row.FindingId), new IssueNumber(row.Issue)))];
+    }
+
+    public Task<FindingDecisionResult> AcceptFindingAsync(FindingKey finding, CancellationToken ct) =>
+        DecideFindingAsync(finding, DecisionNames.Accepted, ct);
+
+    public Task<FindingDecisionResult> RejectFindingAsync(FindingKey finding, CancellationToken ct) =>
+        DecideFindingAsync(finding, DecisionNames.Rejected, ct);
+
     public async Task<SplitProposal?> OpenSplitAsync(TaskKey task, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
@@ -212,6 +235,20 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
 
         await transaction.CommitAsync(ct);
         return new TransitionResult.Applied(From: state, To: next);
+    }
+
+    private async Task<FindingDecisionResult> DecideFindingAsync(FindingKey finding, string decision, CancellationToken ct)
+    {
+        await using var connection = await db.OpenAsync(ct);
+        var decided = await connection.ExecuteAsync(
+            """
+            update decisions set decision = @decision, decided_at = now()
+            where finding_id = @finding and action = @fileFinding and decision is null
+            """,
+            new { finding = finding.Value, fileFinding = DecisionNames.FileFindingAction, decision },
+            transaction: null,
+            ct);
+        return decided == 0 ? FindingDecisionResult.AlreadyDecided : FindingDecisionResult.Decided;
     }
 
     private static async Task DecideSplitAsync(
@@ -320,6 +357,13 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
         public int? ProposedSplit { get; set; }
 
         public bool ProposalPending { get; set; }
+    }
+
+    private sealed class FiledIssueRow
+    {
+        public long FindingId { get; set; }
+
+        public int Issue { get; set; }
     }
 
     private sealed class CommandTargetRow
