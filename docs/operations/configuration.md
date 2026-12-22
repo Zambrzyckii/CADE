@@ -16,22 +16,27 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | Key | Default | Meaning |
 |---|---|---|
 | `Cade:Agent:Model` | `claude-sonnet-5-6` | The model passed to `claude --model` |
+| `Cade:Agent:Effort` | `high` | The value of `claude --effort` |
 | `Cade:Agent:MaxTurns` | `30` | The value of `claude --max-turns` |
 | `Cade:Agent:MaxBudgetUsd` | `2` | The value of `claude --max-budget-usd`, in US dollars |
 | `Cade:Agent:TimeoutSeconds` | `2400` | How long one agent run may take before it is stopped. The default was 1200 and is now 2400, so that one full `cade-check` and the agent's own work fit in one session |
 | `Cade:Review:Model` | `claude-sonnet-5-6` | The model of the reviewer, passed to `claude --model` for a review run |
+| `Cade:Review:Effort` | `high` | The value of `claude --effort` for a review run |
 | `Cade:Review:MaxTurns` | `15` | The value of `claude --max-turns` for a review run |
 | `Cade:Review:MaxBudgetUsd` | `1` | The value of `claude --max-budget-usd` for a review run, in US dollars |
 | `Cade:Review:TimeoutSeconds` | `600` | How long one review run may take before it is stopped |
 | `Cade:Plan:Model` | `claude-opus-5-6` | The model of the planner, passed to `claude --model` for a plan run |
+| `Cade:Plan:Effort` | `high` | The value of `claude --effort` for a plan run |
 | `Cade:Plan:MaxTurns` | `40` | The value of `claude --max-turns` for a plan run |
 | `Cade:Plan:MaxBudgetUsd` | `3` | The value of `claude --max-budget-usd` for a plan run, in US dollars |
 | `Cade:Plan:TimeoutSeconds` | `1800` | How long one plan run may take before it is stopped |
 | `Cade:Sweep:Model` | `claude-sonnet-5-6` | The model of the sweep, passed to `claude --model` for a sweep run |
+| `Cade:Sweep:Effort` | `high` | The value of `claude --effort` for a sweep run |
 | `Cade:Sweep:MaxTurns` | `40` | The value of `claude --max-turns` for a sweep run |
 | `Cade:Sweep:MaxBudgetUsd` | `4` | The value of `claude --max-budget-usd` for a sweep run, in US dollars |
 | `Cade:Sweep:TimeoutSeconds` | `1800` | How long one sweep run may take before it is stopped |
 | `Cade:Triage:Model` | `claude-sonnet-5-6` | The model of the triage, passed to `claude --model` for a triage run |
+| `Cade:Triage:Effort` | `high` | The value of `claude --effort` for a triage run |
 | `Cade:Triage:MaxTurns` | `25` | The value of `claude --max-turns` for a triage run |
 | `Cade:Triage:MaxBudgetUsd` | `2` | The value of `claude --max-budget-usd` for a triage run, in US dollars |
 | `Cade:Triage:TimeoutSeconds` | `1200` | How long one triage run may take before it is stopped |
@@ -137,22 +142,27 @@ the line and `Unconvertible_value_names_its_section` the whole line.
 | Key | Rule |
 |---|---|
 | `Cade:Agent:Model` | not empty |
+| `Cade:Agent:Effort` | one of `low`, `medium`, `high`, `xhigh`, `max`, in lower case |
 | `Cade:Agent:MaxTurns` | at least 1 |
 | `Cade:Agent:MaxBudgetUsd` | above 0 |
 | `Cade:Agent:TimeoutSeconds` | at least 1 |
 | `Cade:Review:Model` | not empty |
+| `Cade:Review:Effort` | one of `low`, `medium`, `high`, `xhigh`, `max`, in lower case |
 | `Cade:Review:MaxTurns` | at least 1 |
 | `Cade:Review:MaxBudgetUsd` | above 0 |
 | `Cade:Review:TimeoutSeconds` | at least 1 |
 | `Cade:Plan:Model` | not empty |
+| `Cade:Plan:Effort` | one of `low`, `medium`, `high`, `xhigh`, `max`, in lower case |
 | `Cade:Plan:MaxTurns` | at least 1 |
 | `Cade:Plan:MaxBudgetUsd` | above 0 |
 | `Cade:Plan:TimeoutSeconds` | at least 1 |
 | `Cade:Sweep:Model` | not empty |
+| `Cade:Sweep:Effort` | one of `low`, `medium`, `high`, `xhigh`, `max`, in lower case |
 | `Cade:Sweep:MaxTurns` | at least 1 |
 | `Cade:Sweep:MaxBudgetUsd` | above 0 |
 | `Cade:Sweep:TimeoutSeconds` | at least 1 |
 | `Cade:Triage:Model` | not empty |
+| `Cade:Triage:Effort` | one of `low`, `medium`, `high`, `xhigh`, `max`, in lower case |
 | `Cade:Triage:MaxTurns` | at least 1 |
 | `Cade:Triage:MaxBudgetUsd` | above 0 |
 | `Cade:Triage:TimeoutSeconds` | at least 1 |

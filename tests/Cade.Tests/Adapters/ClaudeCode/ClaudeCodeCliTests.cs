@@ -71,12 +71,12 @@ public sealed class ClaudeCodeCliTests
     [Fact]
     public void Builds_the_exact_command_line()
     {
-        var command = Cli.BuildCommand(new AgentInvocation("Do the thing.", "claude-sonnet-5-5", 30, 2m), Secrets());
+        var command = Cli.BuildCommand(new AgentInvocation("Do the thing.", "claude-sonnet-5-5", "high", 30, 2m), Secrets());
 
         Assert.Equal(
             [
                 "claude", "-p", "Do the thing.", "--output-format", "stream-json", "--verbose", "--model", "claude-sonnet-5-5",
-                "--max-turns", "30", "--max-budget-usd", "2", "--permission-mode", "bypassPermissions"
+                "--effort", "high", "--max-turns", "30", "--max-budget-usd", "2", "--permission-mode", "bypassPermissions"
             ],
             command.Arguments);
         Assert.Equal(
@@ -92,7 +92,7 @@ public sealed class ClaudeCodeCliTests
     [Fact]
     public void Command_raises_the_bash_time_limits()
     {
-        var command = Cli.BuildCommand(new AgentInvocation("Do the thing.", "claude-sonnet-5-5", 30, 2m), Secrets());
+        var command = Cli.BuildCommand(new AgentInvocation("Do the thing.", "claude-sonnet-5-5", "high", 30, 2m), Secrets());
 
         Assert.Equal("600000", command.Environment["BASH_DEFAULT_TIMEOUT_MS"]);
         Assert.Equal("1800000", command.Environment["BASH_MAX_TIMEOUT_MS"]);
@@ -106,7 +106,8 @@ public sealed class ClaudeCodeCliTests
         CultureInfo.CurrentCulture = new CultureInfo("pl-PL");
         try
         {
-            var command = Cli.BuildCommand(new AgentInvocation("Do the thing.", "claude-sonnet-5-5", 30, 2.5m), Secrets());
+            var command = Cli.BuildCommand(
+                new AgentInvocation("Do the thing.", "claude-sonnet-5-5", "high", 30, 2.5m), Secrets());
 
             var budget = command.Arguments[command.Arguments.ToList().IndexOf("--max-budget-usd") + 1];
             Assert.Equal("2.5", budget);
@@ -121,8 +122,8 @@ public sealed class ClaudeCodeCliTests
     public void Verdict_request_adds_the_json_schema()
     {
         var withVerdict = Cli.BuildCommand(
-            new AgentInvocation("Review it.", "claude-sonnet-5-5", 30, 2m, Answer: AnswerKind.Verdict), Secrets());
-        var without = Cli.BuildCommand(new AgentInvocation("Review it.", "claude-sonnet-5-5", 30, 2m), Secrets());
+            new AgentInvocation("Review it.", "claude-sonnet-5-5", "high", 30, 2m, Answer: AnswerKind.Verdict), Secrets());
+        var without = Cli.BuildCommand(new AgentInvocation("Review it.", "claude-sonnet-5-5", "high", 30, 2m), Secrets());
 
         var arguments = withVerdict.Arguments.ToList();
         var flag = arguments.IndexOf("--json-schema");

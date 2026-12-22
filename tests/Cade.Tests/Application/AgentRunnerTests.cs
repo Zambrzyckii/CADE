@@ -77,7 +77,7 @@ public sealed class AgentRunnerTests : IDisposable
         Assert.Equal(
             [
                 "-p", "Do the thing.", "--output-format", "stream-json", "--verbose", "--model", "claude-sonnet-5-5",
-                "--max-turns", "30", "--max-budget-usd", "2", "--permission-mode", "bypassPermissions"
+                "--effort", "high", "--max-turns", "30", "--max-budget-usd", "2", "--permission-mode", "bypassPermissions"
             ],
             File.ReadAllLines(FakeFile("argv")));
         Assert.Superset(
@@ -214,7 +214,7 @@ public sealed class AgentRunnerTests : IDisposable
                 Harness: HarnessLocation.Parse(_harness.Path),
                 Secrets: new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-token")]),
                 Image: ImageReference.Parse(TestImages.FakeClaude),
-                Profile: new AgentProfile("claude-sonnet-5-5", 30, 2m, timeout ?? TimeSpan.FromSeconds(60), null),
+                Profile: new AgentProfile("claude-sonnet-5-5", "high", 30, 2m, timeout ?? TimeSpan.FromSeconds(60), null),
                 Project: ProjectName.Parse("sample"),
                 Sidecars: sidecars ?? [],
                 Handoff: null),

@@ -5,12 +5,20 @@ namespace Cade.Application.Agents;
 // The options name of a profile is its section, so each message names the section of the profile it is about.
 internal sealed class AgentProfileOptionsValidator : IValidateOptions<AgentProfileOptions>
 {
+    // Claude Code ignores a level it does not know and runs with its default, so a typing error would stay unseen.
+    private static readonly string[] EffortLevels = ["low", "medium", "high", "xhigh", "max"];
+
     public ValidateOptionsResult Validate(string? name, AgentProfileOptions options)
     {
         var failures = new List<string>();
         if (string.IsNullOrWhiteSpace(options.Model))
         {
             failures.Add($"{name}:{nameof(AgentProfileOptions.Model)} must not be empty.");
+        }
+
+        if (!EffortLevels.Contains(options.Effort, StringComparer.Ordinal))
+        {
+            failures.Add($"{name}:{nameof(AgentProfileOptions.Effort)} must be one of {string.Join(", ", EffortLevels)}.");
         }
 
         if (options.MaxTurns < 1)

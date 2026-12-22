@@ -184,7 +184,7 @@ public sealed class SharedValuesTests
     {
         var secrets = new SecretSet([new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-claude-token")]);
         var command = new ClaudeCodeCli().BuildCommand(
-            new AgentInvocation("Do the thing.", "claude-sonnet-5-5", 30, 2m), secrets);
+            new AgentInvocation("Do the thing.", "claude-sonnet-5-5", "high", 30, 2m), secrets);
         var names = command.Environment.Keys.Where(name => name != ClaudeCodeSecretKeys.OAuthToken.Value).ToList();
         Assert.NotEmpty(names);
         using var repo = TempRepo.Create();

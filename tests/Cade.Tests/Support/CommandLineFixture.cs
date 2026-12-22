@@ -74,6 +74,7 @@ internal sealed class CommandLineFixture : IDisposable
                 ["Agent"] = new JsonObject
                 {
                     ["Model"] = "claude-sonnet-5-5",
+                    ["Effort"] = "high",
                     ["MaxTurns"] = 30,
                     ["MaxBudgetUsd"] = 2,
                     ["TimeoutSeconds"] = 60,
@@ -81,6 +82,7 @@ internal sealed class CommandLineFixture : IDisposable
                 ["Review"] = new JsonObject
                 {
                     ["Model"] = "claude-sonnet-5-5",
+                    ["Effort"] = "high",
                     ["MaxTurns"] = 15,
                     ["MaxBudgetUsd"] = 1,
                     ["TimeoutSeconds"] = 60,
@@ -88,6 +90,7 @@ internal sealed class CommandLineFixture : IDisposable
                 ["Plan"] = new JsonObject
                 {
                     ["Model"] = "claude-opus-5-5",
+                    ["Effort"] = "high",
                     ["MaxTurns"] = 40,
                     ["MaxBudgetUsd"] = 3,
                     ["TimeoutSeconds"] = 60,
@@ -95,6 +98,7 @@ internal sealed class CommandLineFixture : IDisposable
                 ["Sweep"] = new JsonObject
                 {
                     ["Model"] = "claude-sonnet-5-5",
+                    ["Effort"] = "high",
                     ["MaxTurns"] = 40,
                     ["MaxBudgetUsd"] = 4,
                     ["TimeoutSeconds"] = 60,
@@ -102,6 +106,7 @@ internal sealed class CommandLineFixture : IDisposable
                 ["Triage"] = new JsonObject
                 {
                     ["Model"] = "claude-sonnet-5-5",
+                    ["Effort"] = "high",
                     ["MaxTurns"] = 25,
                     ["MaxBudgetUsd"] = 2,
                     ["TimeoutSeconds"] = 60,
