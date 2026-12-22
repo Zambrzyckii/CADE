@@ -6,11 +6,21 @@ case "${CADE_RUN_KIND:-}" in
     cat /opt/fake-claude/plan-split.jsonl
     exit 0
     ;;
+  sweep)
+    cp /opt/fake-claude/sweep-findings.jsonl /handoff/findings.jsonl
+    cat /opt/fake-claude/success.jsonl
+    exit 0
+    ;;
 esac
 
 for argument in "$@"; do
   if [ "$argument" = "--json-schema" ]; then
-    cat /opt/fake-claude/review-approve.jsonl
+    # A review has no workspace to read a scenario from, so a line of the task in the prompt, the argument of -p, picks it.
+    if printf '%s\n' "$2" | grep -qxE $'cade-fake-review: findings\r?'; then
+      cat /opt/fake-claude/review-findings.jsonl
+    else
+      cat /opt/fake-claude/review-approve.jsonl
+    fi
     exit 0
   fi
 done

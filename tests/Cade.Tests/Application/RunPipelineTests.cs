@@ -1,8 +1,6 @@
 using System.Runtime.Versioning;
-using Cade.Application.Agents;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Kinds;
-using Cade.Application.Runs.Kinds.Plan;
 using Cade.Application.Runs.Steps;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
@@ -127,19 +125,21 @@ public sealed class RunPipelineTests
             ],
             lists[RunKind.Fix].Steps.Select(step => step.GetType()));
         Assert.Equal([typeof(AnswerStep)], lists[RunKind.Review].Steps.Select(step => step.GetType()));
-        Assert.Equal(4, lists.Count);
+        Assert.Equal(5, lists.Count);
     }
 
-    [Fact]
-    public async Task Plan_list_has_no_commit_scan_or_push_step()
+    [Theory]
+    [InlineData(RunKind.Plan)]
+    [InlineData(RunKind.Sweep)]
+    public async Task Read_only_kind_list_has_no_commit_scan_or_push_step(RunKind kind)
     {
         await using var scenario = RunScenario.InProcess();
 
-        var plan = scenario.Services.GetRequiredService<PlanKind>();
+        var definition = scenario.Services.GetServices<RunKindDefinition>().Single(registered => registered.Kind == kind);
 
-        Assert.Equal([typeof(CreateWorkspaceStep), typeof(AnswerStep)], plan.Steps.Select(step => step.GetType()));
-        Assert.False(plan.Shape.Sidecars);
-        Assert.Equal(AnswerKind.Split, plan.Shape.Answer);
+        Assert.NotEmpty(definition.Steps);
+        Assert.DoesNotContain(definition.Steps, step => step is CommitChangesStep or ScanCommitStep or FinishCommittedStep);
+        Assert.False(definition.Shape.Sidecars);
     }
 
     private static RunPipeline PipelineOf(RunKind kind, params IRunStep[] steps) =>

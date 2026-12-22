@@ -36,6 +36,8 @@ internal static class SampleRun
 
     public const string PlanSkill = "Sample plan rules.\n";
 
+    public const string SweepTemplate = "{{repo}} {{project_instructions}} {{sweep_skill}} {{night}} {{weekday}}";
+
     public const string VerifiersJson = """
         {
           "verifiers": [ { "name": "ok", "run": "true", "timeoutSeconds": 60 } ],

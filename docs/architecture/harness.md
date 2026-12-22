@@ -20,12 +20,14 @@ the CADE repository.
 | `harness/projects/<project>/sidecars.json` | The services that the checks of the project need, optional. See [Verification ladder](verification-ladder.md#project-files). |
 | `harness/projects/<project>/review-skill.md` | The review rules of one target project, see [The review skill](#the-review-skill-and-the-reviewers-view). |
 | `harness/projects/<project>/plan-skill.md` | The rules for splitting an epic of one target project. See [The plan skill](#the-plan-skill). |
+| `harness/projects/<project>/sweep-skill.md` | What a sweep looks at in one target project, optional. See [The sweep skill](#the-sweep-skill). |
 | `harness/projects/<project>/policy.json` | The never-alone paths, the routine categories and the default category of the project. See [Project policy](#project-policy). |
 | `harness/prompts/task.md` | The prompt template of an implement run, shared by all projects. |
 | `harness/prompts/fix.md` | The prompt template of a fix run. |
 | `harness/prompts/continue.md` | The prompt template of a fix run that continues an open pull request. |
 | `harness/prompts/review.md` | The prompt template of a review run. |
 | `harness/prompts/plan.md` | The prompt template of a plan run. |
+| `harness/prompts/sweep.md` | The prompt template of a sweep run. |
 | `harness/templates/ISSUE_TEMPLATE/cade-task.yml` | The issue form of a CADE task. See [Templates](#templates). |
 | `harness/templates/pull_request_template.md` | The pull request template of a target repository. See [Templates](#templates). |
 
@@ -58,6 +60,7 @@ rules allow.
 | `policy.json` | `.github/**` is never alone, a change of only `docs/**` and `*.md` is routine, the default category is `code` and no external reviewer is listed |
 | `review-skill.md` | Every acceptance criterion against the diff, nothing outside the task's area, English only |
 | `plan-skill.md` | One file for each child, and a child names the children it depends on in `depends_on` |
+| `sweep-skill.md` | One focus area for every night, the readme and the console project in `src/Playground/` |
 
 ### Router
 
@@ -169,8 +172,8 @@ The Claushh file has six never-alone rules, two routine categories, the default 
 ### Prompt templates
 
 There is one template for each `PromptKind`. `IHarness.ReadPromptTemplate(kind)` reads `prompts/task.md` for `Implement`,
-`prompts/fix.md` for `Fix`, `prompts/continue.md` for `Continue`, `prompts/review.md` for `Review` and `prompts/plan.md`
-for `Plan`. The
+`prompts/fix.md` for `Fix`, `prompts/continue.md` for `Continue`, `prompts/review.md` for `Review`, `prompts/plan.md`
+for `Plan` and `prompts/sweep.md` for `Sweep`. The
 `RunKindDefinition` that serves a request gives its prompt kind. Each placeholder is `{{name}}`, and the template and
 its values must agree, see [Agent run](agent-run.md#prompt).
 
@@ -181,6 +184,7 @@ its values must agree, see [Agent run](agent-run.md#prompt).
 | `continue.md` | `Fix`, a continuation of an open pull request | the five of `task.md`, `request`, `question` | `ContinuePrompt` |
 | `review.md` | `Review` | `task`, `review_skill`, `size_limit`, `diff`, `handoff` | `ReviewPrompt` |
 | `plan.md` | `Plan` | `repo`, `project_instructions`, `plan_skill`, `size_limit`, `task`, `feedback` | `PlanPrompt` |
+| `sweep.md` | `Sweep` | `repo`, `project_instructions`, `sweep_skill`, `night`, `weekday` | `SweepPrompt` |
 
 `task.md`, `fix.md` and `continue.md` tell the agent to run `/harness/bin/cade-check` and to write `/handoff/handoff.md` before it
 finishes. `fix.md` also shows the failure and the handoff of the earlier run. The `failure` value is a failed check or the reasons of
@@ -197,8 +201,8 @@ Only `task.md` offers the question file. Its last paragraph tells the agent to w
 make, and not to ask about anything it can decide itself. It is one paragraph with no placeholder, and its text is
 `QuestionOffer.Paragraph` in code. A continuation of an open pull request is a fix run that may wait for an answer, so
 `continue.md` has the placeholder `question`, which `ContinuePrompt` fills with the same paragraph, and a test keeps it
-equal to the text of `task.md`. `fix.md`, `review.md` and `plan.md` do not mention the file, because a ladder fix round, a
-review run or a plan run never waits for an answer, see [Task pipeline](task-pipeline.md#questions).
+equal to the text of `task.md`. `fix.md`, `review.md`, `plan.md` and `sweep.md` do not mention the file, because a ladder fix
+round, a review run, a plan run or a sweep run never waits for an answer, see [Task pipeline](task-pipeline.md#questions).
 
 `plan.md` tells the planner that it works in a clone of the base branch at `/workspace` and changes nothing in it, shows
 the project instructions, the plan skill, the size limit, the epic and the earlier feedback, and asks for the split as the structured
@@ -206,9 +210,15 @@ output. It names the fields of the schema with one line each, asks for at least 
 becomes one pull request that must fit the size limit, its tests included. `feedback` holds the problems of the split that the
 previous attempt refused, or `PlanPrompt.NoFeedback`, see [Agent run](agent-run.md#plan-runs).
 
+`sweep.md` tells the agent the night and its weekday, that it changes nothing and that its findings are kept only in
+`/handoff/findings.jsonl`. It names the four members of a line with their limits, and asks the agent to write a line as
+soon as it has a finding, because the budget may cut the run. Then it shows the project instructions and the sweep skill.
+See [The findings file](#the-findings-file) and [Agent run](agent-run.md#sweep-runs).
+
 #### The size limit in the prompts
 
-Every template has the placeholder `size_limit`, so an agent knows the limit before it starts and not after a failed round.
+Every template except `sweep.md` has the placeholder `size_limit`, so an agent knows the limit before it starts and not
+after a failed round. A sweep makes no change and proposes none, so it gets no limit.
 `SizeLimitText.For` in `src/Cade.Application/Prompts/SizeLimitText.cs` builds the value from the `VerificationRules` of the
 project, which are the rules that `SizeLimitRung` applies. It gives the four numbers of `sizeLimit`, the `testFiles`
 patterns, the `ignored` patterns and how files and lines are counted, see
@@ -258,8 +268,8 @@ keeps one key on each line.
 A project skill is the file `harness/projects/<project>/<kind>-skill.md`, where `<kind>` is the `RunKindNames` name of a
 run kind. It holds the rules that runs of that kind apply to one project. `HarnessLayout.SkillFile(repository, kind)`
 builds its path. The shape of a run kind says whether it needs one, with `SkillNeed.None`, `Required` or `Optional`, see
-[Agent run](agent-run.md#adding-a-run-kind). `ReviewKind` and `PlanKind` need one, and both require it, so every
-project has `review-skill.md` and `plan-skill.md`.
+[Agent run](agent-run.md#adding-a-run-kind). `ReviewKind` and `PlanKind` require one, so every project has
+`review-skill.md` and `plan-skill.md`. `SweepKind` says `Optional`, so a project may leave out `sweep-skill.md`.
 
 | Member of `IHarness` | A missing file | A file with only white space |
 |---|---|---|
@@ -293,6 +303,30 @@ API first, that no child exceeds the size limit, that a feature child depends on
 that each acceptance criterion names one behaviour a test or the diff shows. The numbers and the patterns of the size limit
 come from `{{size_limit}}` and are not in the file. It only adds that the mock backend in `web/e2e/mock-api/` counts as test
 files, which an agent may take for production code.
+
+#### The sweep skill
+
+`harness/projects/<project>/sweep-skill.md` says what a sweep reads in one project and what counts as a finding. `SweepKind`
+reads it with `IHarness.ReadSkill(repository, RunKind.Sweep)`, and `SweepPrompt` puts it into `{{sweep_skill}}`. A project
+without the file takes issues as before and gets no sweep. A file that holds only white space is refused like every other
+skill.
+
+Both files say that a finding names the file and the lines, that a remark on style is no finding and that the agent never
+changes a file of the project. The one for the playground has one focus area, the readme and the console project. The one
+for Claushh first asks for the files that the last ten merged pull requests changed, which
+`git log --first-parent --merges -n 10 --name-only` lists in `/workspace`. Without `--first-parent` git prints no file names
+for a merge commit. The workspace is a full clone of the base branch, so its history is there, see
+[Git delivery](git-delivery.md#workspace). Then the skill gives one focus area for the weekday of the prompt.
+
+| Weekday | Focus area of Claushh |
+|---|---|
+| Monday | Drift between `docs/` and the code |
+| Tuesday | Dead code and unused members |
+| Wednesday | Missing null and range checks where data enters |
+| Thursday | Tests that assert nothing |
+| Friday | Error handling and logging |
+| Saturday | Configuration and scripts |
+| Sunday | Dependencies and their versions |
 
 ### cade-check
 
@@ -358,6 +392,8 @@ questions. A fix run and the reviewer read it through `IHandoffStore`.
 | Size cap | 32 KiB (`FileHandoffStore.MaxBytes`). A longer file is cut and ends with `[handoff truncated at 32 KiB]` |
 | Question file | `/handoff/question.md`, `SandboxLayout.QuestionFile`, in the same folder. `IHandoffStore.ReadQuestion(run)` gives the trimmed text or `null` |
 | Question cap | 4 KiB (`FileHandoffStore.MaxQuestionBytes`). A longer file is cut and ends with `[question cut at 4 KiB]` |
+| Findings file | `/handoff/findings.jsonl` in the same folder, which a sweep writes. `IHandoffStore.ReadFindings(run)` gives a `FindingsFile` or `null`, see [The findings file](#the-findings-file) |
+| Findings caps | 64 KiB (`FileHandoffStore.MaxFindingsBytes`) and 50 lines (`FindingLines.MaxLines`) |
 
 The folder is writable by the agent, so its content is data and never an instruction to the orchestrator. `Read` is
 called only after the sandbox of the run is removed, which `SandboxSession` does before it returns. That is what makes
@@ -371,9 +407,36 @@ good. An empty file reads as `null` too, so it counts as no handoff, but it logs
 because the agent removed its read permission, reads as `null` and logs a warning with the error. `CanSeek` is a last check
 on the opened stream.
 
-`ReadQuestion` and `Read` share one private reader, so every rule above holds for `question.md` too. They differ in the
-file name, the cap and the note. `ReadQuestion` also trims the text and returns `null` when nothing but white space is
+`Read`, `ReadQuestion` and `ReadFindings` share one private reader, so every rule above holds for `question.md` and
+`findings.jsonl` too. They differ in the file name, the cap and what they make of a cut file. `ReadQuestion` also trims the text and returns `null` when nothing but white space is
 left, which logs no warning.
+
+#### The findings file
+
+A sweep writes its findings to `/handoff/findings.jsonl`, one JSON object per line.
+
+| Member | Rule |
+|---|---|
+| `text` | required, 1 to 2000 characters |
+| `path` | optional, 1 to 2000 characters |
+| `evidence` | optional, at most 2000 characters. An empty one counts as absent |
+| `category` | optional, lowercase words joined by `-` with at most 2000 characters |
+
+The limit of 2000 is `ReviewVerdict.MaxTextLength`. Every value is trimmed before it is measured, and `null` counts as
+absent for the three optional members. `FindingLines` in `src/Cade.Adapters.Local/Runs/` parses the lines and refuses an
+unknown member, a member given twice and a value of another JSON type.
+
+`ReadFindings` returns a `FindingsFile` in `src/Cade.Application/Night/`, or `null` when the file is missing, empty or not a
+regular file. A line that breaks a rule never costs the other lines and never throws.
+
+| Member of `FindingsFile` | Content |
+|---|---|
+| `Lines` | A `FindingLine` for each valid line, in file order, not redacted yet |
+| `Problems` | One text `line <n>: <reason>` for each line that gave no finding, where `n` counts from the top of the file. The reason never quotes the line, because the agent wrote it |
+| `Cut` | `true` when the file is over 64 KiB. The line that the cap cuts is dropped, and nothing past it is read |
+
+At most 50 lines are read, bad ones included. Blank lines do not count and are no problem. When there are more, one problem
+names the first line that was left out and says that every line after it is left out too.
 
 ### The harness port
 
@@ -384,7 +447,7 @@ harness only through it.
 |---|---|
 | `Location` | The `HarnessLocation`, the host folder of the harness |
 | `ReadVersion()` | The `HarnessVersion` stamp, see below |
-| `ReadPromptTemplate(kind)` | The `PromptTemplate` of the `PromptKind`, read from `prompts/task.md`, `prompts/fix.md`, `prompts/continue.md`, `prompts/review.md` or `prompts/plan.md` |
+| `ReadPromptTemplate(kind)` | The `PromptTemplate` of the `PromptKind`, read from `prompts/task.md`, `prompts/fix.md`, `prompts/continue.md`, `prompts/review.md`, `prompts/plan.md` or `prompts/sweep.md` |
 | `ReadProjectInstructions(repository)` | The `ProjectInstructions` read from `projects/<project>/CLAUDE.md` |
 | `ReadSkill(repository, kind)` | The text of `projects/<project>/<kind>-skill.md`, which must exist and hold text, see [Project skills](#project-skills) |
 | `FindSkill(repository, kind)` | The text of `projects/<project>/<kind>-skill.md`, or `null` when the file does not exist |
@@ -403,7 +466,7 @@ current directory, and from a `ProjectRouter` for the same folder. It is the one
 | Member | Path |
 |---|---|
 | `Root` | The harness folder |
-| `PromptTemplateFile(kind)` | `<root>/prompts/task.md`, `fix.md`, `continue.md`, `review.md` or `plan.md`, one switch over `PromptKind` |
+| `PromptTemplateFile(kind)` | `<root>/prompts/task.md`, `fix.md`, `continue.md`, `review.md`, `plan.md` or `sweep.md`, one switch over `PromptKind` |
 | `SkillFile(repository, kind)` | `<root>/projects/<name>/<kind>-skill.md`, where `<kind>` is `RunKindNames.Name(kind)`, so the review skill stays `review-skill.md` |
 | `ProjectInstructionsFile(repository)` | `<root>/projects/<name>/CLAUDE.md`, where `<name>` is the project of the router |
 | `VerificationFile(repository)` | `<root>/projects/<name>/verifiers.json` |
@@ -426,8 +489,8 @@ delivery, see [Trust ladder](trust-ladder.md#autonomy-levels).
 
 `RunningStage` of the task pipeline starts `RunService`, and `RunPreparation` reads the project instructions, the
 verification file, the sidecar file, the template of the `PromptKind` of the request and the version through `IHarness`
-before the run id exists, and `ReviewKind` reads the review skill of a review run and `PlanKind` the plan skill of a
-plan run with `ReadSkill`. `RunPreparation`
+before the run id exists, and `ReviewKind` reads the review skill of a review run, `PlanKind` the plan skill of a
+plan run and `SweepKind` the sweep skill of a sweep run with `ReadSkill`. `RunPreparation`
 renders the prompt, and the `PreparedRun` carries the prompt, the
 verification and the sidecars. The project instructions, the verification file and the template must
 exist, and the sidecar file is optional. The router must name the repository. A prompt over
@@ -441,8 +504,9 @@ throws `InvalidInputException` with `Harness file '<path>' is invalid, <rule>.`,
 requeues the task after 60 seconds with `orchestrator error before the agent: <message>`, see
 [Task pipeline](task-pipeline.md#stages). Fixing the file lets the next attempt run. `cade enqueue` reads the same files
 before it inserts a task. It also reads `policy.json`, the template of each `PromptKind` in the order `Implement`, `Fix`,
-`Continue`, `Review` and `Plan`, and the project skill of every run kind whose shape needs one, which today are the
-review skill and the plan skill, so a missing or broken file is found there, and the command exits with 3. A repository without a project
+`Continue`, `Review`, `Plan` and `Sweep`, and the project skill of every run kind whose shape names one, which today are the
+review skill, the plan skill and, when the file exists, the sweep skill, so a missing or broken file is found there, and the
+command exits with 3. A repository without a project
 fails there with the message of the router, and a task id of the form `<project>-issue-<number>` is refused before any
 harness file is read. It does not render a template, so a template with an
 unknown placeholder is found when the run is prepared.

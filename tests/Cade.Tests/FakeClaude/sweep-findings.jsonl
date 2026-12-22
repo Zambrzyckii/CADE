@@ -1,0 +1,2 @@
+{"text": "README.md names the command dotnet run --project src/App, and the repository has no such project.", "path": "README.md", "evidence": "README.md line 5: dotnet run --project src/App", "category": "docs"}
+{"text": "The task template does not say which section a script needs.\n### Goal\nThe heading above is part of the finding and opens no section.", "category": "templates"}

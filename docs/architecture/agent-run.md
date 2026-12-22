@@ -141,11 +141,11 @@ data.
 ### Prompt
 
 The prompt comes from the template of the request, `harness/prompts/task.md` for an implement run. See
-[Harness](harness.md#prompt-templates) for the other four. `IHarness.ReadPromptTemplate(kind)` takes the `PromptKind`
+[Harness](harness.md#prompt-templates) for the other five. `IHarness.ReadPromptTemplate(kind)` takes the `PromptKind`
 that the `RunKindDefinition` of the request gives and returns the template as a
 `PromptTemplate`, and `PromptTemplate.Render(IPromptValues)` replaces each placeholder of the form `{{name}}`, where
-`name` matches `[a-z_]+`, with the value of the same name. `TaskPrompt`, `FixPrompt`, `ContinuePrompt`, `ReviewPrompt`
-and `PlanPrompt` implement `IPromptValues`. A `TaskPrompt` holds the `RepositoryId`, the `AgentBranch`,
+`name` matches `[a-z_]+`, with the value of the same name. `TaskPrompt`, `FixPrompt`, `ContinuePrompt`, `ReviewPrompt`,
+`PlanPrompt` and `SweepPrompt` implement `IPromptValues`. A `TaskPrompt` holds the `RepositoryId`, the `AgentBranch`,
 the `ProjectInstructions`, the `VerificationRules` and the `TaskSpec`, and its `Values` property maps the five placeholder
 names to text. The names are the constants `TaskPrompt.RepositoryPlaceholder`, `BranchPlaceholder`,
 `InstructionsPlaceholder` and `TaskPlaceholder`, and `SizeLimitText.Placeholder`.
@@ -170,13 +170,14 @@ prompt and not as a file in the workspace, because they live in the harness fold
 A `FixPrompt` adds `{{failure}}` and `{{handoff}}` to the five values of its `TaskPrompt`. A `ReviewPrompt` has
 `{{task}}`, `{{review_skill}}`, `{{size_limit}}`, `{{diff}}` and `{{handoff}}`. Both use `EarlierHandoff.None` when there
 is no handoff.
-`RunRequest` is abstract with five cases. `ImplementRequest` carries the task only, and `FixRequest.Fix`,
+`RunRequest` is abstract with six cases. `ImplementRequest` carries the task only, and `FixRequest.Fix`,
 `ContinueRequest.Continue`, `ReviewRequest.Review` and `PlanRequest.Plan` carry the input of their run as a positional
-member, so no request misses its input or carries the input of another kind. Each case also answers the two questions that `RunService` and
+member. `SweepRequest` carries its `JobKey` and its `Night` the same way. So no request misses its input or carries the
+input of another kind. Each case also answers the two questions that `RunService` and
 `CreateWorkspaceStep` ask of every request. `Sequence` is the number that `RunId.For` puts in the run id, 1 by default and
 the `Round` of a `FixRequest`, `ContinueRequest` or `ReviewRequest`. `Origin` is the `WorkspaceOrigin` of the run,
-`FromBase` for an `ImplementRequest` and a `PlanRequest`, `FromWorkspace` for a `FixRequest`, `FromBranch` for a
-`ContinueRequest` and `null` for a `ReviewRequest`, whose kind has no workspace.
+`FromBase` for an `ImplementRequest`, a `PlanRequest` and a `SweepRequest`, `FromWorkspace` for a `FixRequest`,
+`FromBranch` for a `ContinueRequest` and `null` for a `ReviewRequest`, whose kind has no workspace.
 
 `FixKind` and `ReviewKind` pass the handoff text through `SecretSet.Redact` before it fills `{{handoff}}`, in both prompts. The
 handoff is written by the agent in a sandbox that holds the Claude token, and the prompt reaches the container as an
@@ -242,7 +243,7 @@ of these names, so a sidecar cannot replace them.
 | Label | `cade.run-id=<RunId>` |
 | Environment | `CLAUDE_CODE_OAUTH_TOKEN`, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` from the `SandboxCommand`, the connection variable of every sidecar from `ActiveRunEnvironment.Variables`, `CADE_PROJECT` with `AgentRunRequest.Project` and `CADE_RUN_KIND` (`SandboxLayout.RunKindVariable`) with the `RunKindNames` name of `AgentRunRequest.Kind`, such as `implement`, `fix` or `review`. Every agent sandbox carries `CADE_PROJECT` and `CADE_RUN_KIND`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
 | Workspace | `AgentRunRequest.Workspace`, mounted at `/workspace`. Without one, nothing is mounted at `/workspace` and the folder stays the empty directory of the image, see [Review runs](#review-runs) |
-| Handoff | `AgentRunRequest.Handoff`, mounted at `/handoff` read-write. `RunAgentStep` creates the folder with `IHandoffStore.Create`, see [Harness](harness.md#the-handoff). The agent writes `handoff.md` there, and an implement run may also write `question.md`, which `RunningStage` reads after the run, see [Task pipeline](task-pipeline.md#questions) |
+| Handoff | `AgentRunRequest.Handoff`, mounted at `/handoff` read-write. `RunAgentStep` creates the folder with `IHandoffStore.Create`, see [Harness](harness.md#the-handoff). The agent writes `handoff.md` there, and an implement run may also write `question.md`, which `RunningStage` reads after the run, see [Task pipeline](task-pipeline.md#questions). A sweep run writes `findings.jsonl` there, see [Sweep runs](#sweep-runs) |
 | Harness | `AgentRunRequest.Harness`, mounted at `/harness` read-only |
 | Memory, CPU | `MemoryBytes` and `Cpus` of `SandboxOptions`, passed as `ResourceLimits` |
 | Network | `ActiveRunEnvironment.Network`, the run network of the run, with `SandboxRole.Agent` |
@@ -382,7 +383,8 @@ run keeps `<task>-<yyyyMMddHHmmss>`. A fix run is `<task>-<yyyyMMddHHmmss>-fix-<
 that kind in the attempt from 1. On a continuation the first fix run is the
 continuation itself, so a run id that ends in `-fix-1` can be a continuation and the ladder fix rounds of that attempt start at `-fix-2`. `RunId.For(task, startedAt, role, sequence)`
 builds them from the `RunRole` of the run kind, and the verifier runs have `-verify-<n>` from `RunRole.Verifier`.
-`RunRole.Sweep` and `RunRole.Triage` give `-sweep-<n>` and `-triage-<n>`, and no run has either role at this commit.
+`RunRole.Sweep` and `RunRole.Triage` give `-sweep-<n>` and `-triage-<n>`. `SweepKind` records the first, and no run kind
+records the second at this commit.
 
 ### Review runs
 
@@ -486,11 +488,38 @@ section appears twice and the child is refused.
 `SplitProposal.CreationOrder()` gives the positions in an order where every child comes after its dependencies, the
 lower position first among the children that are ready.
 
+### Sweep runs
+
+A sweep run is a Claude Code session that reads a checkout of the base branch and writes down what is wrong in it.
+`SweepKind` in `src/Cade.Application/Runs/Kinds/Sweep/` serves a `SweepRequest`, which holds the `JobKey` of the job that
+owns the run and the `Night` as a `DateOnly`. No stage or loop starts a sweep at this commit.
+
+| Step | What it does for a sweep run |
+|---|---|
+| `RunPreparation` | Renders `sweep.md` with a `SweepPrompt`. Its values are `{{repo}}`, `{{project_instructions}}`, `{{sweep_skill}}` with the text that `IHarness.ReadSkill(repository, RunKind.Sweep)` reads from `sweep-skill.md`, `{{night}}` as `yyyy-MM-dd` and `{{weekday}}` as the English name of the day. It has no task value, because CADE wrote the spec of the job and it holds no work for the agent |
+| `CreateWorkspaceStep` | Passes `SweepRequest.Origin`, which is `WorkspaceOrigin.FromBase`, so the workspace is a clone of the base branch with its history |
+| `RunAgentStep` | Runs the agent with the `Cade:Sweep` profile and a new handoff folder. It ends the run with `TimedOut` or `AgentFailed` when the agent did not finish cleanly |
+| `FinishSweptStep` | Ends the run with `Swept`, a success that keeps no workspace and no git directory |
+
+The shape of `SweepKind` has `Workspace` `true`, `Sidecars` `false`, `Answer` `null` and `Skill` `SkillNeed.Optional`. Like
+a plan run, the sweep may write in its workspace, but the kind has no step that commits, scans or pushes, so nothing it
+writes there leaves the sandbox. The skill is optional because the harness preflight reads a required one before each
+intake pass, and a project without `sweep-skill.md` must still take issues. A sweep cannot run without it. `ReadSkill`
+throws `InvalidInputException` for a missing file, so a caller asks `IHarness.FindSkill` before it starts a sweep.
+
+The agent gives no structured answer. It writes one finding per line to `/handoff/findings.jsonl` as soon as it has one, so
+a run that its budget or its timeout cuts can still leave findings. `IHandoffStore.ReadFindings` returns them after the run,
+whatever its outcome, see [Harness](harness.md#the-findings-file). The sandbox holds the Claude token and the agent wrote
+the lines, so `SweepFindings.For(lines, run, job, repository, redact)` in `src/Cade.Application/Night/SweepFindings.cs`
+passes the text, the path and the evidence of each line through `redact` when it turns the lines into
+`NewFinding.FromSweep` values. `IFindingStore.RecordAsync` stores those, see [Database](database.md#findings).
+
 ### Runs of a job
 
 A run belongs either to a task or to a job, a row of the table `jobs`. `RunRequest.Job` is the `JobKey` of that job, and it
 is null for every request of a task. `RunService` passes it to `Run.Start`, and `Run.Identity` carries it as
-`RunIdentity.Job` to the record stores. No request names a job at this commit, so every run belongs to a task.
+`RunIdentity.Job` to the record stores. `SweepRequest` is the one request that names a job, and nothing sends it at this
+commit, so every run belongs to a task.
 
 The kind decides the owner. A sweep or a triage needs a job and every other kind refuses one, which `IsOwnedByJob` of
 `RunKinds` in `src/Cade.Domain/Runs/RunKinds.cs` says. `Run.Start` throws `ArgumentOutOfRangeException` for a run that
@@ -510,7 +539,7 @@ the kinds that a job owns, and any other kind throws `ArgumentOutOfRangeExceptio
 | `Kind` | `chore` |
 
 The spec has no parent and no dependencies, and it is never stored in `tasks`. The run id follows from its id as for any
-other run, so a sweep would be `cade-sweep-20261222-<yyyyMMddHHmmss>-sweep-1`.
+other run, so a sweep is `cade-sweep-20261222-<yyyyMMddHHmmss>-sweep-1`.
 
 The row of such a run in `runs` holds `job_id` and leaves `task_id` and `attempt` null, see
 [Run records](run-records.md#runs-table). `record.json` holds the id of the spec as `taskId` and the key of the job as
@@ -525,7 +554,7 @@ attempt's agent has already started. A cancel is the only row that queues the ta
 `InvalidOperationException`, because a fix run starts from an earlier workspace and a review run creates none, so no
 follow-up run can end with it. `Planned`, `Swept` and `Triaged` belong to other run kinds and throw
 `ArgumentOutOfRangeException`. The last two are the successes of a sweep and a triage, `swept` and `triaged` in
-`runs.outcome`, and no run ends with them at this commit.
+`runs.outcome`. `FinishSweptStep` gives `Swept`, and no step gives `Triaged` at this commit.
 
 | Report | Next state | Reason |
 |---|---|---|
@@ -539,35 +568,37 @@ follow-up run can end with it. `Planned`, `Swept` and `Triaged` belong to other 
 
 ### Adding a run kind
 
-`ImplementKind`, `FixKind`, `ReviewKind` and `PlanKind` are four instances of one template. A `RunKindDefinition` names its
+`ImplementKind`, `FixKind`, `ReviewKind`, `PlanKind` and `SweepKind` are five instances of one template. A `RunKindDefinition` names its
 `RunKind`, its options section, its `RunKindShape` and its steps, and the request case it serves gives its `Sequence` and
 its `Origin`. `RunService`, `RunPipeline`, `RunPreparation`, `ProvenanceFactory`, `AgentRunner`, `CreateWorkspaceStep`
 and `HarnessPreflight` read these members and switch on no request type and no run kind.
 
-| Member of `RunKindShape` | Meaning | `ImplementKind`, `FixKind` | `ReviewKind` | `PlanKind` |
-|---|---|---|---|---|
-| `Workspace` | The sandbox mounts the workspace of the run | `true` | `false` | `true` |
-| `Sidecars` | The sidecars of the project start on the run network | `true` | `false` | `false` |
-| `Answer` | The `AnswerKind` the agent must return, or `null`, see [Structured answers](#structured-answers) | `null` | `Verdict` | `Split` |
-| `Skill` | A `SkillNeed`. `Required` makes `harness/projects/<project>/<kind>-skill.md` a file every project must have, `Optional` validates it when it exists, and `None` reads none | `None` | `Required` | `Required` |
+| Member of `RunKindShape` | Meaning | `ImplementKind`, `FixKind` | `ReviewKind` | `PlanKind` | `SweepKind` |
+|---|---|---|---|---|---|
+| `Workspace` | The sandbox mounts the workspace of the run | `true` | `false` | `true` | `true` |
+| `Sidecars` | The sidecars of the project start on the run network | `true` | `false` | `false` | `false` |
+| `Answer` | The `AnswerKind` the agent must return, or `null`, see [Structured answers](#structured-answers) | `null` | `Verdict` | `Split` | `null` |
+| `Skill` | A `SkillNeed`. `Required` makes `harness/projects/<project>/<kind>-skill.md` a file every project must have, `Optional` validates it when it exists, and `None` reads none | `None` | `Required` | `Required` | `Optional` |
 
 A kind whose agent answers once can end with `AnswerStep`. The kind builds it with its own outcome and its own error for
 a clean session without an answer, as `ReviewKind` does with `Reviewed` and `ReviewKind.NoVerdict` and `PlanKind` with
-`Planned` and `PlanKind.NoSplit`.
+`Planned` and `PlanKind.NoSplit`. A kind whose agent works without an answer runs `RunAgentStep`, which lets a clean session
+continue, and needs a last step that finishes the run, as `FinishCommittedStep` does with `Committed` and
+`FinishSweptStep` with `Swept`.
 
 A new kind touches the places in this checklist. `ImplementKind`, `FixKind` and `ReviewKind` keep their definitions in
 `src/Cade.Application/Runs/Kinds/` and their requests and inputs in `src/Cade.Application/Runs/`. A new kind gets a
 folder of its own, as `PlanKind` has `src/Cade.Application/Runs/Kinds/Plan/` with `PlanRequest`, `PlanInput` and
-`PlanPrompt`.
+`PlanPrompt`, and `SweepKind` has `src/Cade.Application/Runs/Kinds/Sweep/` with `SweepRequest` and `SweepPrompt`.
 
 | Element | Where |
 |---|---|
 | `RunKind` value, `RunKindNames`, `RunRole` value and `RunId` suffix, `Run.RoleOf` line, `RunKinds.IsOwnedByJob` when a job owns the kind, `RunOutcome` word for a finished run, `RunOutcomeNames`, `RunOutcomes.IsSuccess` | `src/Cade.Domain/Runs/` with the round trips in `tests/Cade.Tests/Domain/EnumNamesTests.cs`, plus one `runs_kind_check` and one `runs_outcome_check` line in a migration in `src/Cade.Adapters.Postgres/Migrations/` |
-| Folder `src/Cade.Application/Runs/Kinds/<Kind>/` with the definition, its request, its input and its prompt values. The definition names its shape and its steps, and the request gives its `Origin` and, when it counts rounds, its `Sequence` | `src/Cade.Application/Runs/Kinds/` |
+| Folder `src/Cade.Application/Runs/Kinds/<Kind>/` with the definition, its request, its input and its prompt values. The definition names its shape and its steps, and the request gives its `Origin`, its `Sequence` when it counts rounds and its `Job` when a job owns the kind | `src/Cade.Application/Runs/Kinds/` |
 | `AddRunKind<TKind>()` line in `AddRunFlow` | `src/Cade.Application/ApplicationServiceCollectionExtensions.cs`, and the count of definitions in `RunPipelineTests.Fix_and_review_lists_are_registered` |
 | `AgentProfileOptions.<Kind>SectionName` and the entry in `SectionNames`, the section in `appsettings.json`, the row in `docs/operations/configuration.md` | `src/Cade.Application/Agents/AgentProfileOptions.cs`, `src/Cade.Worker/appsettings.json`, `docs/operations/configuration.md` |
 | `PromptKind` value and its line in `HarnessLayout.PromptTemplateFile`, the template `harness/prompts/<kind>.md`, a case in `HarnessTemplatesTests` | `src/Cade.Application/Prompts/PromptKind.cs`, `src/Cade.Adapters.Local/Harness/HarnessLayout.cs`, `harness/prompts/`, `tests/Cade.Tests/Shared/HarnessTemplatesTests.cs` |
-| `harness/projects/<project>/<kind>-skill.md` for every project when the shape says `Required` | `harness/projects/`. `HarnessPreflight` reads it before each intake pass and in `cade enqueue` |
+| `harness/projects/<project>/<kind>-skill.md` for every project when the shape says `Required`, and for each project that wants the kind when it says `Optional` | `harness/projects/`. `HarnessPreflight` reads it before each intake pass and in `cade enqueue` |
 | `AnswerKind` value and its lines in `StructuredAnswers`, the schema and the reader, and a Domain type of the answer that implements `IStructuredAnswer` as `ReviewVerdict` does, when the kind answers | `src/Cade.Application/Agents/AnswerKind.cs`, `src/Cade.Adapters.ClaudeCode/`, `IStructuredAnswer` in `src/Cade.Domain/Agents/` |
 | The stage or loop that starts the kind, and the transitions it needs | `src/Cade.Application/Tasks/Stages/`, `TaskTransitions` in `src/Cade.Domain/Tasks/` |
 | Decision action, `DecisionNames`, the `decisions` checks and the reader of the owner's verdict, when the kind proposes | `AutonomyAction` in `src/Cade.Application/Policy/`, `DecisionNames` and `PostgresDeliveryLedger` in `src/Cade.Adapters.Postgres/Delivery/`, `MergeObserver` in `src/Cade.Application/Delivery/`, a migration |
@@ -579,9 +610,9 @@ folder of its own, as `PlanKind` has `src/Cade.Application/Runs/Kinds/Plan/` wit
 
 `AgentProfileOptions` in `src/Cade.Application/Agents/` holds the settings that are the same for every run of one
 agent profile. It is bound once as named options for each section in `AgentProfileOptions.SectionNames`, under
-`Cade:Agent` for the agent, under `Cade:Review` for the reviewer and under `Cade:Plan` for the planner, and the options
-name of each profile is its section, held by `AgentProfileOptions.AgentSectionName`, `ReviewSectionName` and
-`PlanSectionName`. A reader resolves a profile with
+`Cade:Agent` for the agent, under `Cade:Review` for the reviewer, under `Cade:Plan` for the planner and under `Cade:Sweep`
+for the sweep, and the options name of each profile is its section, held by `AgentProfileOptions.AgentSectionName`,
+`ReviewSectionName`, `PlanSectionName` and `SweepSectionName`. A reader resolves a profile with
 `IOptionsMonitor<AgentProfileOptions>.Get(<section>)`.
 `RunService` does it once per run with the `OptionsName` of the `RunKindDefinition` that serves the request, and
 `ProfileFrom` of that definition turns the options into the `AgentProfile` that `RunContext.Profile` carries to the steps.
@@ -620,6 +651,16 @@ The `Cade:Plan` profile holds the same four settings for the planner. `PlanKind`
 A split reads the repository and answers once, so the planner gets more turns than the reviewer's 15 and the agent's 30,
 which leaves room for a large repository.
 
+The `Cade:Sweep` profile holds the same four settings for the sweep. `SweepKind` turns it into an `AgentProfile` that asks
+for no answer.
+
+| Field | Default in `appsettings.json` |
+|---|---|
+| `Model` | `claude-sonnet-5-5`, the same model as the agent |
+| `MaxTurns` | 40 |
+| `MaxBudgetUsd` | 4 |
+| `TimeoutSeconds` | 1800 |
+
 `SandboxOptions` holds the container settings.
 
 | Field | Meaning |
@@ -640,19 +681,19 @@ becomes `CADE_RUN_KIND`), `Prompt`, `Workspace` (a
 the kind from `Run.Kind`, the project from the `PreparedRun`, from its `VerificationRules`, and the profile from
 `RunContext.Profile`. That profile
 is built from the `Cade:Agent` instance of `AgentProfileOptions` for an implement or fix run, from the `Cade:Review`
-instance for a review run and from the `Cade:Plan` instance for a plan run. `RunContext.Shape` is the `RunKindShape` of the definition that serves the request, which
+instance for a review run, from the `Cade:Plan` instance for a plan run and from the `Cade:Sweep` instance for a sweep run. `RunContext.Shape` is the `RunKindShape` of the definition that serves the request, which
 `RunService` puts on the context. When `Shape.Workspace` is `true` the run takes the workspace from
 `RunContext.Workspace`, which throws when no earlier step attached one, and otherwise it gets none. When
 `Shape.Sidecars` is `true` it takes the sidecars from `PreparedRun.Sidecars`, and otherwise it gets none. The implement
-and fix shapes have both, the review shape has neither, see [Review runs](#review-runs), and the plan shape has a
-workspace and no sidecars, see [Plan runs](#plan-runs). The overload records the
+and fix shapes have both, the review shape has neither, see [Review runs](#review-runs), and the plan and sweep shapes have
+a workspace and no sidecars, see [Plan runs](#plan-runs) and [Sweep runs](#sweep-runs). The overload records the
 `AgentTelemetry` on the run and returns `TimedOut`, `AgentFailed`, or `null` when the agent finished cleanly.
 `RunAgentStep` creates the handoff folder and passes it, and `AnswerStep` passes no handoff.
 
 `RunAgentStep` calls the `AgentRunner` that `AddCadeApplication` registers. `AddCadeApplication` binds
-`AgentProfileOptions` to each section of `AgentProfileOptions.SectionNames`, which are `Cade:Agent`, `Cade:Review` and
-`Cade:Plan`, and `SandboxOptions` to `Cade:Sandbox`, each through `AddValidatedOptions`, and validates all four sections
-when the host starts. The runs root of the output store is
+`AgentProfileOptions` to each section of `AgentProfileOptions.SectionNames`, which are `Cade:Agent`, `Cade:Review`,
+`Cade:Plan` and `Cade:Sweep`, and `SandboxOptions` to `Cade:Sandbox`, each through `AddValidatedOptions`, and validates all
+five sections when the host starts. The runs root of the output store is
 `StorageLayout.Runs`, the harness is the
 `Harness` of the `PreparedRun` and the secrets are the set that `ISecretStore.Read` returned.
 

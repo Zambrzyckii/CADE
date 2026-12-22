@@ -20,4 +20,7 @@ internal static partial class Log
     [LoggerMessage(
         Level = LogLevel.Information, Message = "Attempt of task {TaskKey} stopped in state {State}, the lease is lost")]
     public static partial void AttemptLeaseLost(ILogger logger, TaskKey taskKey, TaskState state);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The findings of review run {RunId} were not recorded: {Error}")]
+    public static partial void FindingsNotRecorded(ILogger logger, string runId, string error);
 }

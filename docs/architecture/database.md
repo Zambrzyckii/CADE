@@ -92,8 +92,9 @@ review round. The stage 2 columns that code writes are `decisions.payload`, `tas
 `review_rounds`. Every other one takes its default.
 `0007_stage_2_night.sql` adds the tables `jobs` and `findings` and the columns `runs.job_id` and
 `outbox_actions.finding_id`, makes `runs.task_id` and `runs.attempt` nullable, gives `decisions.finding_id` and
-`issues.finding_id` their foreign keys and lets a `file_finding` decision carry a payload. No code writes the two tables,
-`outbox_actions.finding_id` or a `file_finding` decision at this commit. `PostgresRunRecordStore` writes `runs.job_id` for
+`issues.finding_id` their foreign keys and lets a `file_finding` decision carry a payload. `PostgresFindingStore` writes the
+table `findings`. No code writes the table `jobs`, `outbox_actions.finding_id` or a `file_finding` decision at this commit.
+`PostgresRunRecordStore` writes `runs.job_id` for
 the run of a job, and no run belongs to a job at this commit.
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
@@ -366,7 +367,19 @@ One row per repository and night, for work that no task owns. No code writes the
 
 #### `findings`
 
-One row per finding, a problem in a repository that a run reported. No code writes the table at this commit.
+One row per finding, a problem in a repository that a run reported. `IFindingStore` in
+`src/Cade.Application/Ports/IFindingStore.cs` has one method, `RecordAsync`, and `PostgresFindingStore` in
+`src/Cade.Adapters.Postgres/Findings/` implements it. It inserts a list of `NewFinding` values in one transaction, in the
+order of the list, and returns their keys. Every row starts untriaged, and an empty list writes nothing. `ReviewingStage`
+records the findings of each redacted verdict, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing). No code
+records the findings of a sweep or writes a verdict at this commit.
+
+`NewFinding` in `src/Cade.Domain/Findings/NewFinding.cs` has two cases, and the case decides the source and the owner.
+
+| Case | `source` | Owner | `evidence`, `category` |
+|---|---|---|---|
+| `FromReviewer` | `reviewer` | `task_id` | null, because a review finding has neither |
+| `FromSweep` | `sweep` | `job_id` | what the sweep wrote, or null |
 
 | Column | Meaning |
 |---|---|
@@ -374,8 +387,8 @@ One row per finding, a problem in a repository that a run reported. No code writ
 | `source` | Who reported it, `reviewer` or `sweep`. `FindingSourceNames` names the values |
 | `run_id` | The run that reported it |
 | `task_id`, `job_id` | The task or the job of that run. The check `findings_owner_check` needs exactly one of them |
-| `repo` | The repository as `<owner>/<name>` |
-| `text`, `path`, `evidence`, `category` | What was found, where, what shows it and its class. Only `text` is required |
+| `repo` | The repository as `<owner>/<name>` in lower case |
+| `text`, `path`, `evidence`, `category` | What was found, where, what shows it and its class. Only `text` is required. A NUL character in the first three, which `text` columns refuse, is stored as U+FFFD |
 | `verdict` | `file`, `reject` or `duplicate`, the values of the check `findings_verdict_word_check`, or null for an untriaged finding. `FindingVerdictNames` names the values |
 | `verdict_reason`, `triaged_at` | Why the verdict was given and when. Both are set when and only when `verdict` is |
 | `verdict_run_id` | The run that gave the verdict, or null. It is apart from `run_id`, and no check ties it to `verdict` |
@@ -457,7 +470,7 @@ the value.
 | no password | `Cade:Postgres:ConnectionString must not hold a password, it comes from postgres.env.` |
 
 `AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IOutboxStore`,
-`IRepositoryLock`, `IRunEvidenceStore` and the data source. `Program.cs` of the Worker calls it
+`IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore` and the data source. `Program.cs` of the Worker calls it
 after the other modules.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or

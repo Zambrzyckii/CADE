@@ -127,8 +127,8 @@ problem as the message. The pipeline therefore logs no `Attempt of task <id> fai
 ### Run step lists
 
 `RunPipeline` runs the steps of one run. It takes every `RunKindDefinition`, resolves the one that serves the request of
-the run with `RunKindDefinition.For` and runs its `Steps`. `AddCadeApplication` registers four definitions from
-`src/Cade.Application/Runs/Kinds` and its folder `Plan`, one `AddRunKind<T>` line each.
+the run with `RunKindDefinition.For` and runs its `Steps`. `AddCadeApplication` registers five definitions from
+`src/Cade.Application/Runs/Kinds` and its folders `Plan` and `Sweep`, one `AddRunKind<T>` line each.
 
 | Definition | Serves | Records | Profile | Prompt kind | Shape | Steps |
 |---|---|---|---|---|---|---|
@@ -136,6 +136,7 @@ the run with `RunKindDefinition.For` and runs its `Steps`. `AddCadeApplication` 
 | `FixKind` | `FixRequest`, `ContinueRequest` | `RunKind.Fix` | `Cade:Agent` | `Fix`, `Continue` | as `ImplementKind` | the list of `ImplementKind` |
 | `ReviewKind` | `ReviewRequest` | `RunKind.Review` | `Cade:Review` | `Review` | no workspace, no sidecars, the answer `Verdict`, the review skill required | `AnswerStep` |
 | `PlanKind` | `PlanRequest` | `RunKind.Plan` | `Cade:Plan` | `Plan` | workspace, no sidecars, the answer `Split`, the plan skill required | `CreateWorkspaceStep`, `AnswerStep` |
+| `SweepKind` | `SweepRequest` | `RunKind.Sweep` | `Cade:Sweep` | `Sweep` | workspace, no sidecars, no answer, the sweep skill optional | `CreateWorkspaceStep`, `RunAgentStep`, `FinishSweptStep` |
 
 The steps of `ImplementKind` are these.
 
@@ -156,7 +157,10 @@ step, `AnswerStep`, which `ReviewKind` builds with the outcome `Reviewed` and en
 or `Reviewed`, see [Agent run](agent-run.md#review-runs). The plan list starts the workspace from the base branch with
 `CreateWorkspaceStep` and ends with `AnswerStep`, which `PlanKind` builds with the outcome `Planned`. It holds no step
 that commits, scans or pushes, so a plan run never leaves a commit, see [Agent run](agent-run.md#plan-runs).
-`RunningStage` sends the `PlanRequest` of an epic task, see [Epics and the split](#epics-and-the-split).
+`RunningStage` sends the `PlanRequest` of an epic task, see [Epics and the split](#epics-and-the-split). The sweep list
+starts the same way, runs the agent with a handoff folder and ends with `FinishSweptStep`, which gives `Swept`. It holds no
+step that commits, scans or pushes either, see [Agent run](agent-run.md#sweep-runs). A sweep belongs to a job and not to a
+task, so no stage of this pipeline sends a `SweepRequest`.
 
 A request that no registered definition serves is a bug. `RunKindDefinition.For` throws `InvalidOperationException` with
 `No run kind definition is registered for <request type>.`, and `RunPreparation` resolves the definition before the run
@@ -174,8 +178,14 @@ only after `RunService` returned for the run that wrote it, see [Harness](harnes
 | Stage | Order of work |
 |---|---|
 | `VerifyingStage` | reads `verifiers.json` and `sidecars.json`, compares the base and head commits with `IWorkspaceGit.Compare`, reads the pending scenarios file at both commits when the project has a `specification`, counts the verifier run, runs `VerifierRunner`, evaluates `VerificationLadder`, redacts the report with `ISecretStore` (summaries, details and fired entries), stores it on the head run with `IRunEvidenceStore.SaveVerificationAsync`, keeps `Changes` and `Verification` on the attempt and applies `FixPolicy.AfterVerification` |
-| `ReviewingStage` | builds `ReviewDiff.Prepare` from `Changes`, the ignored globs of the size limit and the `review` rules of `verifiers.json`, with a summary of each covered package lock file that it reads with `IWorkspaceGit.ReadFile` at the base and the head commit and compares with `IPackageLockReader`, ends the attempt in `needs_human` without a review when the diff had to be cut, counts the review, reads the handoff of the head run, runs `RunService` with a review request, redacts the verdict with `ISecretStore` (reasons, finding texts and paths), stores it with `IRunEvidenceStore.SaveVerdictAsync`, keeps it on the attempt and applies `FixPolicy.AfterReview` |
+| `ReviewingStage` | builds `ReviewDiff.Prepare` from `Changes`, the ignored globs of the size limit and the `review` rules of `verifiers.json`, with a summary of each covered package lock file that it reads with `IWorkspaceGit.ReadFile` at the base and the head commit and compares with `IPackageLockReader`, ends the attempt in `needs_human` without a review when the diff had to be cut, counts the review, reads the handoff of the head run, runs `RunService` with a review request, redacts the verdict with `ISecretStore` (reasons, finding texts and paths), stores it with `IRunEvidenceStore.SaveVerdictAsync`, records its findings with `IFindingStore.RecordAsync`, keeps the verdict on the attempt and applies `FixPolicy.AfterReview` |
 | `FixingStage` | counts the fix round, reads the handoff of the head run, runs `RunService` with a fix request that holds the head workspace, the head commit and the brief, adds the committed report to `Fixes`, releases the git directory of the superseded head and clears the brief. The run sequence is the round, or the round plus one on a continuation, see [Continuing a pull request](#continuing-a-pull-request) |
+
+The findings of a verdict are what the reviewer saw outside the scope of the task, and they never change the decision about
+the task. `ReviewingStage` writes one row of the table `findings` for each, with the review run, the task and the redacted
+text and path, see [Database](database.md#findings). A verdict without findings writes nothing. A failure to record them is
+logged as the warning `The findings of review run <run id> were not recorded: <message>`, with the message redacted, and
+the stage goes on, because a lost finding costs less than a lost review. A stop of the worker still ends the attempt there.
 
 `FollowUpTransitions.TryFail(report, label, out failure)` wins in the reviewing and fixing stages. The label is `review <n>` or `fix round <n>`.
 A run that did not commit, or a review run with no verdict, therefore ends the attempt in `needs_human` or requeues it
@@ -735,6 +745,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | A stage throws an exception that is no `EnvironmentException` after the agent started, such as a verifier infrastructure error or an unparseable pending scenarios file at the base commit | the task goes to `needs_human` with `orchestrator error: <message>` through a fenced transition, and no fix round is spent |
 | The change fails a rung | up to two fix rounds, then `needs_human` with the failure report in the reason, see the fix policy above |
 | The reviewer returns no verdict | `needs_human` with `review <n> failed (...)` and no fix round |
+| The findings of a verdict cannot be recorded | a warning names the review run, and the attempt goes on with the verdict, which `runs.result` holds with its findings |
 | The message of an exception or the reason of a stage result holds a secret value | `TaskPipeline` replaces every secret that the redactor of the attempt loaded with `***` before it writes the reason or logs it. A reason of the reviewing or fixing stages can hold text that the agent influenced, such as the first reason of the reviewer. `ReviewingStage` redacts the whole verdict first, because `FixPolicy` cuts a reason to 200 characters and a cut can leave a prefix of a secret that no later redaction finds |
 | The secrets cannot be loaded when the attempt starts | the redactor of the attempt replaces the message of an exception and the reason of a stage result by `reason redacted because the secrets could not be loaded`, in the reason and in the log, so no unredacted text reaches the database. The first run of the attempt, when the attempt starts one, then fails in its preparation, because `RunPreparation` reads the same file, and the task is requeued after 60 seconds with `orchestrator error before the agent: reason redacted because the secrets could not be loaded`, or goes to `needs_human` at the attempt limit. Secrets that cannot be loaded later in the attempt do not change the redactor, which keeps the secrets it loaded at the start. `ReviewingStage` and `VerifyingStage` load the secrets again when they redact, and when that fails `ReviewingStage` replaces every reason, finding text and finding path of the verdict the same way, and `VerifyingStage` replaces every summary, detail and fired entry of the report. The reason `attempt cancelled` of a stop is a constant and is written as it is |
 | `RunFinalizer` cannot save the run record | the report holds `SaveResult.NotSaved` and the task goes to `needs_human` with its reason `could not save the run record: <message>`. The git directory is released, and no action is written |
@@ -865,8 +876,8 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Environment_failure_takes_its_category_path` | a failing first stage requeues a `TransientException` and gives `needs_human` with the message for a `StateChangedException`, an `UnavailableException` and a `StoredDataException` |
 | `Fake_agent_in_docker_reaches_delivering` | the same success path against the containers, with five actions, a verifier run and a review run, the implement row holding `verification` passed, and no container or network of the run left. It needs the fake Claude image and the proxy container |
 | `Steps_of_the_run_kind_run_in_order` and `Missing_step_list_throws` | `RunPipeline` runs the steps of the definition that serves the request and throws `No run kind definition is registered for FixRequest.` when there is none |
-| `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers four definitions, the fix definition with the same five steps as the implement definition and the review definition with `AnswerStep` only |
-| `Plan_list_has_no_commit_scan_or_push_step` | the registered `PlanKind` has exactly the steps `CreateWorkspaceStep` and `AnswerStep`, a shape without sidecars and the answer `AnswerKind.Split` |
+| `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers five definitions, the fix definition with the same five steps as the implement definition and the review definition with `AnswerStep` only |
+| `Read_only_kind_list_has_no_commit_scan_or_push_step` | the registered definitions of `RunKind.Plan` and `RunKind.Sweep` hold no `CommitChangesStep`, `ScanCommitStep` or `FinishCommittedStep`, and their shapes ask for no sidecars |
 | `Body_names_the_runtime` and `Body_lists_step_notes_after_the_record` | the runtime row and the note rows of the pull request body |
 | `Note_with_a_pipe_cannot_break_the_table` | a `\|` and a line break in a trusted note give one row of the table |
 | `Plain_step_note_renders_quoted` | a note built with the constructor shows its result as a code span, see [Run records](run-records.md#tests) for the other cases of `PullRequestBodyTests` |

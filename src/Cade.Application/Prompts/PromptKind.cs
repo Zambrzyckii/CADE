@@ -7,4 +7,5 @@ public enum PromptKind
     Continue,
     Review,
     Plan,
+    Sweep,
 }

@@ -8,6 +8,7 @@ using Cade.Application.Queue;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Kinds;
 using Cade.Application.Runs.Kinds.Plan;
+using Cade.Application.Runs.Kinds.Sweep;
 using Cade.Application.Runs.Steps;
 using Cade.Application.Sandbox;
 using Cade.Application.Secrets;
@@ -98,10 +99,12 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<CommitChangesStep>();
         services.AddSingleton<ScanCommitStep>();
         services.AddSingleton<FinishCommittedStep>();
+        services.AddSingleton<FinishSweptStep>();
         services.AddRunKind<ImplementKind>();
         services.AddRunKind<FixKind>();
         services.AddRunKind<ReviewKind>();
         services.AddRunKind<PlanKind>();
+        services.AddRunKind<SweepKind>();
         return services;
     }
 

@@ -103,12 +103,12 @@ marked, and its tree hash does not describe what actually ran.
 
 `RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review`, `Fix`, `Plan`, `Sweep` or `Triage`.
 `Run.Start` maps `Plan` to `RunRole.Plan`, whose id ends in `-plan-<sequence>`, and `Sweep` and `Triage` to the roles of
-the same name, whose ids end in `-sweep-<sequence>` and `-triage-<sequence>`. No request records `Sweep` or `Triage` at
-this commit. `RunService` takes the kind from the
+the same name, whose ids end in `-sweep-<sequence>` and `-triage-<sequence>`. No request records `Triage` at this commit.
+`RunService` takes the kind from the
 `RunKindDefinition` that serves the request and passes it to `Run.Start`, and `Run.Identity` returns it. An
 `ImplementRequest` records `Implement`, a `FixRequest` and a `ContinueRequest` record `Fix`, a `ReviewRequest` records
-`Review`, and a `PlanRequest` records `Plan`. A plan run has a fresh workspace from the base branch, like an implement
-run. A fix run continues from the head commit of an attempt and a review run has no workspace, see
+`Review`, a `PlanRequest` records `Plan` and a `SweepRequest` records `Sweep`, which nothing sends at this commit. A plan
+run and a sweep run have a fresh workspace from the base branch, like an implement run. A fix run continues from the head commit of an attempt and a review run has no workspace, see
 [Agent run](agent-run.md#fix-runs). `RunPipeline` runs the steps of the same definition,
 see [Task pipeline](task-pipeline.md#run-step-lists).
 
@@ -116,7 +116,7 @@ see [Task pipeline](task-pipeline.md#run-step-lists).
 `Claude Code`, taken from `IAgentCli.Name`, and a version. The version is the one in the init line of the session when
 it reports one. Otherwise it is the tag of the image reference, or the whole reference when it has no tag. The model is
 the one in the init line, or else the `Model` of the `AgentProfileOptions` instance that the definition of the run's kind
-names, `Cade:Agent` for an implement or fix run, `Cade:Review` for a review run and `Cade:Plan` for a plan run. The runtime name is `ISandboxRuntime.Name` and the image id is
+names, `Cade:Agent` for an implement or fix run, `Cade:Review` for a review run, `Cade:Plan` for a plan run and `Cade:Sweep` for a sweep run. The runtime name is `ISandboxRuntime.Name` and the image id is
 the one that `RunPreparation` resolved. `RunFinalizer` builds the record when the outcome is known, from the telemetry
 the run has by then.
 
@@ -288,7 +288,8 @@ of its own. It is derived from `agent_cli`, `agent_version` and `model` of each 
 | `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
 | `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. `AnswerStep` of `ReviewKind` writes it |
 | `Planned` | A plan run finished with a split, accepted or refused. It is a success that keeps nothing. `AnswerStep` of `PlanKind` writes it |
-| `Swept`, `Triaged` | The success of a sweep and of a triage. No step writes either at this commit |
+| `Swept` | The agent of a sweep run finished cleanly, with or without findings. It is a success that keeps nothing. `FinishSweptStep` writes it |
+| `Triaged` | The success of a triage. No step writes it at this commit |
 | `BranchMoved` | The workspace store refused the workspace of a continued pull request, so the run has no workspace and the agent did not run. The branch no longer exists on the remote, or it no longer holds the commit CADE pushed last because the mirror does not know that commit or the tip is neither that commit nor a descendant of it, or git could not find a branch, commit or object while the store created the workspace. `CreateWorkspaceStep` writes it, and `Error` is the refusal of the workspace |
 
 `RunOutcomes` in `src/Cade.Domain/Runs/RunOutcomes.cs` adds three extension members. `IsSuccess` is true for

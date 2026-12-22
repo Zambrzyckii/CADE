@@ -1,6 +1,7 @@
 using Cade.Adapters.Local.Harness;
 using Cade.Application.Prompts;
 using Cade.Application.Runs.Kinds.Plan;
+using Cade.Application.Runs.Kinds.Sweep;
 using Cade.Application.Sandbox;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
@@ -28,6 +29,7 @@ public sealed class HarnessTemplatesTests
     [InlineData(PromptKind.Fix)]
     [InlineData(PromptKind.Review)]
     [InlineData(PromptKind.Plan)]
+    [InlineData(PromptKind.Sweep)]
     public void Every_template_renders_with_its_values(PromptKind kind)
     {
         IPromptValues prompt = kind switch
@@ -41,6 +43,11 @@ public sealed class HarnessTemplatesTests
                 Rules: Harness.ReadVerification(Claushh),
                 Spec: Task,
                 Feedback: "FEEDBACK-MARKER"),
+            PromptKind.Sweep => new SweepPrompt(
+                Repository: Claushh,
+                Instructions: Harness.ReadProjectInstructions(Claushh),
+                SweepSkill: Harness.ReadSkill(Claushh, RunKind.Sweep),
+                Night: new DateOnly(2026, 12, 21)),
             _ => new ReviewPrompt(
                 Spec: Task,
                 ReviewSkill: Harness.ReadSkill(Claushh, RunKind.Review),
@@ -51,7 +58,7 @@ public sealed class HarnessTemplatesTests
 
         var rendered = Harness.ReadPromptTemplate(kind).Render(prompt);
 
-        Assert.Contains(Task.Body, rendered, StringComparison.Ordinal);
+        Assert.Equal(kind != PromptKind.Sweep, rendered.Contains(Task.Body, StringComparison.Ordinal));
         Assert.DoesNotContain("{{", rendered, StringComparison.Ordinal);
         foreach (var marker in prompt.Values.Values.Where(value => value.EndsWith("-MARKER", StringComparison.Ordinal)))
         {
