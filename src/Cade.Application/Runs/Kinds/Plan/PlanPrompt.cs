@@ -1,11 +1,13 @@
 using Cade.Application.Prompts;
+using Cade.Application.Verification;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Runs.Kinds.Plan;
 
 public sealed record PlanPrompt(
-    RepositoryId Repository, ProjectInstructions Instructions, string PlanSkill, TaskSpec Spec, string? Feedback)
+    RepositoryId Repository, ProjectInstructions Instructions, string PlanSkill, VerificationRules Rules, TaskSpec Spec,
+    string? Feedback)
     : IPromptValues
 {
     public const string PlanSkillPlaceholder = "plan_skill";
@@ -17,6 +19,7 @@ public sealed record PlanPrompt(
         [TaskPrompt.RepositoryPlaceholder] = Repository.ToString(),
         [TaskPrompt.InstructionsPlaceholder] = Instructions.Text,
         [PlanSkillPlaceholder] = PlanSkill,
+        [SizeLimitText.Placeholder] = SizeLimitText.For(Rules),
         [TaskPrompt.TaskPlaceholder] = Spec.Body,
         [FeedbackPlaceholder] = Feedback ?? NoFeedback,
     };

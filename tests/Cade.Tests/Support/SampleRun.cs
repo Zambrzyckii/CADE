@@ -32,7 +32,7 @@ internal static class SampleRun
     public const string ReviewSkill = "Sample review rules.\n";
 
     public const string PlanTemplate =
-        "PLAN {{repo}} {{project_instructions}} SKILL {{plan_skill}} TASK {{task}} FEEDBACK {{feedback}}";
+        "PLAN {{repo}} {{project_instructions}} SKILL {{plan_skill}} SIZE {{size_limit}} TASK {{task}} FEEDBACK {{feedback}}";
 
     public const string PlanSkill = "Sample plan rules.\n";
 

@@ -38,6 +38,7 @@ public sealed class HarnessTemplatesTests
                 Repository: Claushh,
                 Instructions: Harness.ReadProjectInstructions(Claushh),
                 PlanSkill: Harness.ReadSkill(Claushh, RunKind.Plan),
+                Rules: Harness.ReadVerification(Claushh),
                 Spec: Task,
                 Feedback: "FEEDBACK-MARKER"),
             _ => new ReviewPrompt(
