@@ -293,7 +293,9 @@ rule of the never-alone category `weakened-tests`, so a pull request with a fire
 ### Size limit
 
 `SizeLimitRung` keeps a change small enough for one review. The four limits come from `sizeLimit` of `verifiers.json`.
-Claushh allows 6 production files and 200 lines, and 6 test files and 400 lines.
+Claushh allows 6 production files and 200 lines, and 6 test files and 400 lines. Every prompt states the limit and the
+rules below, see [Harness](harness.md#the-size-limit-in-the-prompts), so a new counting rule also needs its line in
+`SizeLimitText`.
 
 | Part | Rule |
 |---|---|

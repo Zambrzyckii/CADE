@@ -540,7 +540,7 @@ An issue task whose change is still over the size limit after its size round sto
 
 | Field | Value |
 |---|---|
-| Title | `Split of <title>`, cut to the eight words that `TaskTitle` allows, without a period at the end |
+| Title | `Split issue #<n> into smaller changes`, which has the same six words for every issue, so it always passes `TaskTitle`. The title of the issue is in the quoted text of the goal |
 | Goal | `Issue #<n> is too large for one pull request after a fix round. Plan it as an epic. Its text follows.` and then the spec of the task, every line quoted with `> ` |
 | Acceptance criteria | `- Every child fits the size limit of this project` and `- The children together deliver #<n>` |
 | Kind | `epic` |

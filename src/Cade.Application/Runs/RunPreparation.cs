@@ -4,6 +4,7 @@ using Cade.Application.Ports;
 using Cade.Application.Prompts;
 using Cade.Application.Runs.Kinds;
 using Cade.Application.Sandbox;
+using Cade.Application.Verification;
 using Cade.Domain.Secrets;
 using Microsoft.Extensions.Options;
 
@@ -20,7 +21,7 @@ public sealed class RunPreparation(
         var verification = harness.ReadVerification(request.Repository);
         var sidecars = harness.ReadSidecars(request.Repository);
         var definition = RunKindDefinition.For(kinds, request);
-        var prompt = Render(definition, request, instructions, loaded);
+        var prompt = Render(definition, request, instructions, verification, loaded);
         var bytes = Encoding.UTF8.GetByteCount(prompt);
         if (bytes > PromptTemplate.MaxPromptBytes)
         {
@@ -45,10 +46,12 @@ public sealed class RunPreparation(
                 Sidecars: sidecars));
     }
 
-    private string Render(RunKindDefinition definition, RunRequest request, ProjectInstructions instructions, SecretSet loaded)
+    private string Render(
+        RunKindDefinition definition, RunRequest request, ProjectInstructions instructions, VerificationRules rules,
+        SecretSet loaded)
     {
         var template = harness.ReadPromptTemplate(definition.PromptKindFor(request));
-        var values = definition.PromptValuesFor(request, instructions, loaded);
+        var values = definition.PromptValuesFor(request, instructions, rules, loaded);
         return template.Render(values);
     }
 }

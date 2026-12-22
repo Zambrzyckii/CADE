@@ -17,6 +17,8 @@ namespace Cade.Tests.Application;
 [SupportedOSPlatform("linux")]
 public sealed class RunPreparationTests
 {
+    private static readonly string SizeLimit = SizeLimitText.For(SampleRun.Verification());
+
     private readonly SpyRuntime _runtime = new();
 
     [Fact]
@@ -86,7 +88,7 @@ public sealed class RunPreparationTests
         var prepared = await Prepare(scenario, request);
 
         Assert.Equal(
-            $"test/sample agent/{RunScenario.TaskName} Sample.\n {request.Spec.Body} FIX backend-tests failed HANDOFF I changed the readme.",
+            $"test/sample agent/{RunScenario.TaskName} Sample.\n {SizeLimit} {request.Spec.Body} FIX backend-tests failed HANDOFF I changed the readme.",
             prepared.Prompt);
     }
 
@@ -135,7 +137,8 @@ public sealed class RunPreparationTests
         var prepared = await Prepare(scenario, request);
 
         Assert.Equal(
-            $"REVIEW {SampleRun.ReviewSkill} TASK {request.Spec.Body} HANDOFF I changed the readme. DIFF +added line",
+            $"REVIEW {SampleRun.ReviewSkill} SIZE {SizeLimit} TASK {request.Spec.Body} "
+            + "HANDOFF I changed the readme. DIFF +added line",
             prepared.Prompt);
     }
 
@@ -147,7 +150,7 @@ public sealed class RunPreparationTests
 
         var prepared = await Prepare(scenario, request);
 
-        Assert.Equal($"test/sample agent/{RunScenario.TaskName} Sample.\n {request.Spec.Body}", prepared.Prompt);
+        Assert.Equal($"test/sample agent/{RunScenario.TaskName} Sample.\n {SizeLimit} {request.Spec.Body}", prepared.Prompt);
     }
 
     [Fact]
@@ -216,7 +219,7 @@ public sealed class RunPreparationTests
         var prepared = await Prepare(scenario, request);
 
         Assert.Equal(
-            $"test/sample agent/{RunScenario.TaskName} Sample.\n {request.Spec.Body} CONTINUE {request.Continue!.Brief} QUESTION {QuestionOffer.Paragraph}",
+            $"test/sample agent/{RunScenario.TaskName} Sample.\n {SizeLimit} {request.Spec.Body} CONTINUE {request.Continue!.Brief} QUESTION {QuestionOffer.Paragraph}",
             prepared.Prompt);
         Assert.Contains("> Use a shorter name.\n> Keep the tests.", prepared.Prompt, StringComparison.Ordinal);
     }

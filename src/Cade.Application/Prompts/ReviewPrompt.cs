@@ -1,8 +1,10 @@
+using Cade.Application.Verification;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Prompts;
 
-public sealed record ReviewPrompt(TaskSpec Spec, string ReviewSkill, string Diff, string? Handoff) : IPromptValues
+public sealed record ReviewPrompt(TaskSpec Spec, string ReviewSkill, VerificationRules Rules, string Diff, string? Handoff)
+    : IPromptValues
 {
     public const string ReviewSkillPlaceholder = "review_skill";
     public const string DiffPlaceholder = "diff";
@@ -11,6 +13,7 @@ public sealed record ReviewPrompt(TaskSpec Spec, string ReviewSkill, string Diff
     {
         [TaskPrompt.TaskPlaceholder] = Spec.Body,
         [ReviewSkillPlaceholder] = ReviewSkill,
+        [SizeLimitText.Placeholder] = SizeLimitText.For(Rules),
         [DiffPlaceholder] = Diff,
         [EarlierHandoff.Placeholder] = Handoff ?? EarlierHandoff.None
     };

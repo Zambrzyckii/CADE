@@ -146,27 +146,30 @@ that the `RunKindDefinition` of the request gives and returns the template as a
 `PromptTemplate`, and `PromptTemplate.Render(IPromptValues)` replaces each placeholder of the form `{{name}}`, where
 `name` matches `[a-z_]+`, with the value of the same name. `TaskPrompt`, `FixPrompt`, `ContinuePrompt`, `ReviewPrompt`
 and `PlanPrompt` implement `IPromptValues`. A `TaskPrompt` holds the `RepositoryId`, the `AgentBranch`,
-the `ProjectInstructions` and the `TaskSpec`, and its `Values` property maps the four placeholder names to text. The
-names are the constants `TaskPrompt.RepositoryPlaceholder`, `BranchPlaceholder`, `InstructionsPlaceholder` and
-`TaskPlaceholder`.
+the `ProjectInstructions`, the `VerificationRules` and the `TaskSpec`, and its `Values` property maps the five placeholder
+names to text. The names are the constants `TaskPrompt.RepositoryPlaceholder`, `BranchPlaceholder`,
+`InstructionsPlaceholder` and `TaskPlaceholder`, and `SizeLimitText.Placeholder`.
 
 | Placeholder | Value |
 |---|---|
 | `{{repo}}` | `RepositoryId.ToString()`, which is `<owner>/<name>` as given in `--repo` |
 | `{{branch}}` | `AgentBranch.Value`, which `Run` builds with `AgentBranch.For(task.Id)` as `agent/<task id>` |
 | `{{project_instructions}}` | `ProjectInstructions.Text`, the whole text of `harness/projects/<project>/CLAUDE.md`, where `<project>` is the project that `harness/projects.json` gives for the repository |
+| `{{size_limit}}` | `SizeLimitText.For(VerificationRules)`, the size limit of the project with the paths that count as test files and the paths that do not count, see [Harness](harness.md#the-size-limit-in-the-prompts) |
 | `{{task}}` | `TaskSpec.Body`, which is the whole task file including its title line |
 
-`PromptTemplate` does not read files. `RunPreparation` reads the template and the project instructions through
-`IHarness`, renders the prompt of the request and checks its size, and the `PreparedRun` carries the text. `AgentRunner`
-builds the request from the `RunContext` and passes `PreparedRun.Prompt` on unchanged, whatever the run kind. A broken
+`PromptTemplate` does not read files. `RunPreparation` reads the template, the project instructions and the verification
+rules through `IHarness` and passes the last two to `RunKindDefinition.PromptValuesFor`, so the limit in the prompt and the
+`VerificationRules` of the `PreparedRun` come from one read. It renders the prompt of the request and checks its size, and the
+`PreparedRun` carries the text. `AgentRunner` builds the request from the `RunContext` and passes `PreparedRun.Prompt` on unchanged, whatever the run kind. A broken
 template throws, and a prompt over
 `PromptTemplate.MaxPromptBytes` comes back as `RunPreparationResult.OversizedPrompt` instead of a `PreparedRun`, so both stop
 before the run exists. The rules of a project reach the agent as part of the
 prompt and not as a file in the workspace, because they live in the harness folder, outside the workspace.
 
-A `FixPrompt` adds `{{failure}}` and `{{handoff}}` to the four values of its `TaskPrompt`. A `ReviewPrompt` has
-`{{task}}`, `{{review_skill}}`, `{{diff}}` and `{{handoff}}`. Both use `EarlierHandoff.None` when there is no handoff.
+A `FixPrompt` adds `{{failure}}` and `{{handoff}}` to the five values of its `TaskPrompt`. A `ReviewPrompt` has
+`{{task}}`, `{{review_skill}}`, `{{size_limit}}`, `{{diff}}` and `{{handoff}}`. Both use `EarlierHandoff.None` when there
+is no handoff.
 `RunRequest` is abstract with five cases. `ImplementRequest` carries the task only, and `FixRequest.Fix`,
 `ContinueRequest.Continue`, `ReviewRequest.Review` and `PlanRequest.Plan` carry the input of their run as a positional
 member, so no request misses its input or carries the input of another kind. Each case also answers the two questions that `RunService` and
@@ -417,7 +420,7 @@ epic into child issues. `PlanKind` in `src/Cade.Application/Runs/Kinds/Plan/` se
 
 | Step | What it does for a plan run |
 |---|---|
-| `RunPreparation` | Renders `plan.md` with a `PlanPrompt`. Its values are `{{repo}}`, `{{project_instructions}}`, `{{plan_skill}}` with the text that `IHarness.ReadSkill(repository, RunKind.Plan)` reads from `plan-skill.md`, `{{task}}` with the epic, and `{{feedback}}` with the feedback redacted with the secrets, or `PlanPrompt.NoFeedback` when there is none |
+| `RunPreparation` | Renders `plan.md` with a `PlanPrompt`. Its values are `{{repo}}`, `{{project_instructions}}`, `{{plan_skill}}` with the text that `IHarness.ReadSkill(repository, RunKind.Plan)` reads from `plan-skill.md`, `{{size_limit}}`, `{{task}}` with the epic, and `{{feedback}}` with the feedback redacted with the secrets, or `PlanPrompt.NoFeedback` when there is none |
 | `CreateWorkspaceStep` | Passes `PlanRequest.Origin`, which is `WorkspaceOrigin.FromBase`, so the workspace is a clone of the base branch as for an implement run |
 | `AnswerStep` | Runs the planner through `AgentRunner` with the `Cade:Plan` profile and no handoff folder, and then ends the run |
 
@@ -684,7 +687,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Value_without_placeholder_throws` | a template without `{{task}}` gives an `InvalidInputException` that names `task` |
 | `Fix_prompt_fills_failure_and_handoff` | `{{failure}}` and `{{handoff}}` are replaced next to the task values |
 | `Fix_prompt_without_a_handoff_says_so` | the handoff value is `EarlierHandoff.None` |
-| `Review_prompt_fills_its_four_values` | `{{review_skill}}`, `{{task}}`, `{{handoff}}` and `{{diff}}` are replaced |
+| `Review_prompt_fills_its_five_values` | `{{review_skill}}`, `{{size_limit}}`, `{{task}}`, `{{handoff}}` and `{{diff}}` are replaced |
 | `Review_prompt_without_a_handoff_says_so` | the handoff value is `EarlierHandoff.None` |
 
 `tests/Cade.Tests/Domain/AgentTelemetryTests.cs` needs no Docker.

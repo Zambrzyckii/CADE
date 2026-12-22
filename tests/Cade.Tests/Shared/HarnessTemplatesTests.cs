@@ -21,7 +21,7 @@ public sealed class HarnessTemplatesTests
     private static GitHarness Harness => new(new HarnessLayout(HarnessRoot, new ProjectRouter(HarnessRoot)));
 
     private static TaskPrompt TaskPromptFor() =>
-        new(Claushh, AgentBranch.For(Task.Id), Harness.ReadProjectInstructions(Claushh), Task);
+        new(Claushh, AgentBranch.For(Task.Id), Harness.ReadProjectInstructions(Claushh), Harness.ReadVerification(Claushh), Task);
 
     [Theory]
     [InlineData(PromptKind.Implement)]
@@ -38,9 +38,15 @@ public sealed class HarnessTemplatesTests
                 Repository: Claushh,
                 Instructions: Harness.ReadProjectInstructions(Claushh),
                 PlanSkill: Harness.ReadSkill(Claushh, RunKind.Plan),
+                Rules: Harness.ReadVerification(Claushh),
                 Spec: Task,
                 Feedback: "FEEDBACK-MARKER"),
-            _ => new ReviewPrompt(Task, Harness.ReadSkill(Claushh, RunKind.Review), "DIFF-MARKER", "HANDOFF-MARKER")
+            _ => new ReviewPrompt(
+                Spec: Task,
+                ReviewSkill: Harness.ReadSkill(Claushh, RunKind.Review),
+                Rules: Harness.ReadVerification(Claushh),
+                Diff: "DIFF-MARKER",
+                Handoff: "HANDOFF-MARKER")
         };
 
         var rendered = Harness.ReadPromptTemplate(kind).Render(prompt);

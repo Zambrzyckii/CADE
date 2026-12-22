@@ -4,6 +4,12 @@ Project instructions:
 
 {{project_instructions}}
 
+Size limit of one change, which CADE checks after your run:
+
+{{size_limit}}
+
+The limit counts the earlier attempt and your fix together. When a new file would break it, extend a file the change already has, for example put a new test into an existing test file. If the fix cannot be made within the limit, keep the change small and say so in the handoff.
+
 Task:
 
 {{task}}

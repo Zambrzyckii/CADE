@@ -134,10 +134,13 @@ public sealed class FixBriefsTests
             [new RungResult(
                 "Verification", RungStatus.Failed, "failed: ok (exit 1)", WholeFile("brief", FixBriefs.MaxBytes * 2), [])]));
 
-        var reviewPrompt = review.Render(new ReviewPrompt(task, skill, diff, handoff));
+        var reviewPrompt = review.Render(new ReviewPrompt(
+            Spec: task, ReviewSkill: skill, Rules: SampleRun.Verification(), Diff: diff, Handoff: handoff));
         var fixPrompt = fix.Render(new FixPrompt(
-            new TaskPrompt(RepositoryId.Parse("acme/widgets"), AgentBranch.Parse("agent/largest"), instructions, task), brief,
-            handoff));
+            new TaskPrompt(
+                RepositoryId.Parse("acme/widgets"), AgentBranch.Parse("agent/largest"), instructions,
+                SampleRun.Verification(), task),
+            brief, handoff));
 
         Assert.True(Encoding.UTF8.GetByteCount(reviewPrompt) < PromptTemplate.MaxPromptBytes);
         Assert.True(Encoding.UTF8.GetByteCount(fixPrompt) < PromptTemplate.MaxPromptBytes);

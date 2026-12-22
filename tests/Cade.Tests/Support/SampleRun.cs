@@ -20,18 +20,19 @@ internal static class SampleRun
 {
     public const string BaseCommit = "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1";
 
-    public const string TaskTemplate = "{{repo}} {{branch}} {{project_instructions}} {{task}}";
+    public const string TaskTemplate = "{{repo}} {{branch}} {{project_instructions}} {{size_limit}} {{task}}";
 
     public const string FixTemplate = TaskTemplate + " FIX {{failure}} HANDOFF {{handoff}}";
 
     public const string ContinueTemplate = TaskTemplate + " CONTINUE {{request}} QUESTION {{question}}";
 
-    public const string ReviewTemplate = "REVIEW {{review_skill}} TASK {{task}} HANDOFF {{handoff}} DIFF {{diff}}";
+    public const string ReviewTemplate =
+        "REVIEW {{review_skill}} SIZE {{size_limit}} TASK {{task}} HANDOFF {{handoff}} DIFF {{diff}}";
 
     public const string ReviewSkill = "Sample review rules.\n";
 
     public const string PlanTemplate =
-        "PLAN {{repo}} {{project_instructions}} SKILL {{plan_skill}} TASK {{task}} FEEDBACK {{feedback}}";
+        "PLAN {{repo}} {{project_instructions}} SKILL {{plan_skill}} SIZE {{size_limit}} TASK {{task}} FEEDBACK {{feedback}}";
 
     public const string PlanSkill = "Sample plan rules.\n";
 

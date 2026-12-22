@@ -2,6 +2,7 @@ using Cade.Application.Agents;
 using Cade.Application.Ports;
 using Cade.Application.Prompts;
 using Cade.Application.Runs.Steps;
+using Cade.Application.Verification;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 
@@ -27,13 +28,15 @@ public sealed class PlanKind(CreateWorkspaceStep workspace, AgentRunner agents, 
         _ => throw Unserved(request),
     };
 
-    public override IPromptValues PromptValuesFor(RunRequest request, ProjectInstructions instructions, SecretSet secrets) =>
+    public override IPromptValues PromptValuesFor(
+        RunRequest request, ProjectInstructions instructions, VerificationRules rules, SecretSet secrets) =>
         request switch
         {
             PlanRequest { Plan: var plan } => new PlanPrompt(
                 Repository: request.Repository,
                 Instructions: instructions,
                 PlanSkill: harness.ReadSkill(request.Repository, RunKind.Plan),
+                Rules: rules,
                 Spec: request.Spec,
                 Feedback: plan.Feedback is { } feedback ? secrets.Redact(feedback) : null),
             _ => throw Unserved(request),

@@ -4,6 +4,12 @@ Project instructions:
 
 {{project_instructions}}
 
+Size limit of one round, which CADE checks after your run:
+
+{{size_limit}}
+
+The limit counts only what you change in this round, not the commits that are already on the branch. If the request cannot be met within the limit, do the part that fits and say in the handoff what is left.
+
 Task:
 
 {{task}}

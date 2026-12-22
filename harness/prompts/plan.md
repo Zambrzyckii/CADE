@@ -8,6 +8,10 @@ How this project splits an epic:
 
 {{plan_skill}}
 
+Size limit of one child:
+
+{{size_limit}}
+
 Epic:
 
 {{task}}
@@ -17,7 +21,7 @@ Earlier feedback:
 {{feedback}}
 
 Read the code the epic touches, then return the split as the structured output. Each child becomes one issue that one agent
-turns into one pull request, so each child must fit the project's size limit and must be checkable on its own.
+turns into one pull request, so each child must fit the size limit, its tests included, and must be checkable on its own.
 - title is a short imperative sentence.
 - goal says what changes and why, in one or two sentences.
 - acceptance_criteria has one line per criterion a reviewer can check.

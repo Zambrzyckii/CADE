@@ -1,10 +1,12 @@
+using Cade.Application.Verification;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Prompts;
 
 public sealed record TaskPrompt(
-    RepositoryId Repository, AgentBranch Branch, ProjectInstructions Instructions, TaskSpec Spec) : IPromptValues
+    RepositoryId Repository, AgentBranch Branch, ProjectInstructions Instructions, VerificationRules Rules, TaskSpec Spec)
+    : IPromptValues
 {
     public const string RepositoryPlaceholder = "repo";
     public const string BranchPlaceholder = "branch";
@@ -16,6 +18,7 @@ public sealed record TaskPrompt(
         [RepositoryPlaceholder] = Repository.ToString(),
         [BranchPlaceholder] = Branch.Value,
         [InstructionsPlaceholder] = Instructions.Text,
+        [SizeLimitText.Placeholder] = SizeLimitText.For(Rules),
         [TaskPlaceholder] = Spec.Body
     };
 }

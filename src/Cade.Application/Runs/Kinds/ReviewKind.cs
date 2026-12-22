@@ -2,6 +2,7 @@ using Cade.Application.Agents;
 using Cade.Application.Ports;
 using Cade.Application.Prompts;
 using Cade.Application.Runs.Steps;
+using Cade.Application.Verification;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 
@@ -27,12 +28,14 @@ public sealed class ReviewKind(AgentRunner agents, IHarness harness)
         _ => throw Unserved(request),
     };
 
-    public override IPromptValues PromptValuesFor(RunRequest request, ProjectInstructions instructions, SecretSet secrets) =>
+    public override IPromptValues PromptValuesFor(
+        RunRequest request, ProjectInstructions instructions, VerificationRules rules, SecretSet secrets) =>
         request switch
         {
             ReviewRequest { Review: var review } => new ReviewPrompt(
                 Spec: request.Spec,
                 ReviewSkill: harness.ReadSkill(request.Repository, RunKind.Review),
+                Rules: rules,
                 Diff: review.Diff,
                 Handoff: Redacted(secrets, review.Handoff)),
             _ => throw Unserved(request),

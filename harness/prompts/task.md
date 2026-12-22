@@ -4,6 +4,12 @@ Project instructions:
 
 {{project_instructions}}
 
+Size limit of one change, which CADE checks after your run:
+
+{{size_limit}}
+
+Plan the change so that it fits before you write it. If the task cannot be met within the limit, make a smaller change and say in the handoff what is missing.
+
 Task:
 
 {{task}}

@@ -4,6 +4,12 @@ Review rules for this project:
 
 {{review_skill}}
 
+Size limit of one change:
+
+{{size_limit}}
+
+CADE has already checked the size, so the size alone is never a reason. A change you request must fit the same limit, and CADE stops the task when the change stays over it. Never drop a request that the task needs because of the limit. Ask for the smallest change that meets it, for example a case in an existing test file instead of a new file.
+
 Task:
 
 {{task}}

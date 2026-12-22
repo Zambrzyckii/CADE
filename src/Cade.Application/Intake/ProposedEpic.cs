@@ -9,8 +9,6 @@ public static class ProposedEpic
 {
     internal static readonly OutboxPurpose Purpose = OutboxPurpose.For("proposal");
 
-    private const string TitlePrefix = "Split of ";
-
     // The create_issue action of the epic that CADE proposes in place of an issue whose change stayed too large. The epic
     // has the label agent:proposed, so nothing runs before the owner adds the label agent.
     public static NewOutboxAction ActionFor(RepositoryId repository, TaskKey task, TaskSpec spec, IssueNumber source) => new(
@@ -18,7 +16,7 @@ public static class ProposedEpic
         new CreateIssuePayload(
             Repository: repository,
             Body: new IssueBody(
-                Title: TitleFor(spec.Title),
+                Title: TaskTitle.Parse($"Split issue #{source} into smaller changes"),
                 Goal: $"Issue #{source} is too large for one pull request after a fix round. Plan it as an epic. "
                     + $"Its text follows.\n\n{SpecAppendix.Quoted(WithoutMarkers(spec.Body))}",
                 AcceptanceCriteria:
@@ -34,10 +32,6 @@ public static class ProposedEpic
             ApprovedByCommentId: null,
             ReplacesTask: task),
         Purpose);
-
-    // The cut can end the title on a word with a period, which the title rule refuses.
-    private static TaskTitle TitleFor(TaskTitle title) => TaskTitle.Parse(
-        string.Join(' ', (TitlePrefix + title.Value).Split(' ').Take(TaskTitle.MaxWords)).TrimEnd('.', ' '));
 
     // The text of an issue that CADE opened starts with its marker, and CreateIssueHandler refuses a body that holds one.
     private static string WithoutMarkers(string text) => string.Join(

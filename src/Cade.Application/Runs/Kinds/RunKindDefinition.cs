@@ -1,6 +1,7 @@
 using Cade.Application.Agents;
 using Cade.Application.Prompts;
 using Cade.Application.Runs.Steps;
+using Cade.Application.Verification;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
@@ -22,7 +23,8 @@ public abstract class RunKindDefinition(RunKind kind, string optionsName, RunKin
     // The template of the request. RunPreparation reads it before PromptValuesFor gives the values it renders.
     public abstract PromptKind PromptKindFor(RunRequest request);
 
-    public abstract IPromptValues PromptValuesFor(RunRequest request, ProjectInstructions instructions, SecretSet secrets);
+    public abstract IPromptValues PromptValuesFor(
+        RunRequest request, ProjectInstructions instructions, VerificationRules rules, SecretSet secrets);
 
     public RunKind Kind { get; } = kind;
 
@@ -35,8 +37,8 @@ public abstract class RunKindDefinition(RunKind kind, string optionsName, RunKin
     public AgentProfile ProfileFrom(AgentProfileOptions options) =>
         new(options.Model, options.MaxTurns, options.MaxBudgetUsd, TimeSpan.FromSeconds(options.TimeoutSeconds), Shape.Answer);
 
-    protected static TaskPrompt TaskPromptFor(RunRequest request, ProjectInstructions instructions) =>
-        new(request.Repository, AgentBranch.For(request.Spec.Id), instructions, request.Spec);
+    protected static TaskPrompt TaskPromptFor(RunRequest request, ProjectInstructions instructions, VerificationRules rules) =>
+        new(request.Repository, AgentBranch.For(request.Spec.Id), instructions, rules, request.Spec);
 
     // The handoff is written by the agent in a sandbox that holds the Claude token, and the prompt becomes an argv element.
     protected static string? Redacted(SecretSet secrets, string? handoff) => handoff is null ? null : secrets.Redact(handoff);
