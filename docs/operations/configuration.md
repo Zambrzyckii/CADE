@@ -58,7 +58,7 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Intake:Repositories` | empty | The repositories whose issues the issue poller reads. Each entry has `Repository` as `<owner>/<name>` and `BaseBranch`, which is `main` by default. With no entry the worker starts no issue poller and no night loop |
 | `Cade:Night:WindowStart` | `01:00` | When the night window opens, as `HH:mm`, see [The night window](#the-night-window) |
 | `Cade:Night:WindowEnd` | `05:00` | When the night window closes, as `HH:mm`. No night run starts at or after it |
-| `Cade:Night:MaxCostUsdPerNight` | `10` | No night run starts once the runs started in the night have cost this much over all repositories, in US dollars. A run without a reported cost counts with its budget |
+| `Cade:Night:MaxCostUsdPerNight` | `30` | No night run starts once the runs started in the night have cost this much over all repositories, in US dollars. A run without a reported cost counts with its budget |
 | `Cade:Night:MaxRunsPerNight` | `3` | No night run starts once this many runs were started in the night over all repositories |
 | `Cade:Night:PollSeconds` | `300` | How often the night loop looks at the clock |
 
@@ -79,7 +79,9 @@ time that the change repeats means its second pass.
 
 The caps are checked before a run starts. A run that has started may pass `MaxCostUsdPerNight` by its own budget, which is
 `Cade:Sweep:MaxBudgetUsd` or `Cade:Triage:MaxBudgetUsd`, and it may end after the window closed. A run that reports no
-cost, because it timed out or died with the worker, counts with that whole budget.
+cost, because it timed out or died with the worker, counts with that whole budget. With the default budgets of 4 USD for a
+sweep and 2 USD for a triage, three runs add up to at most 12 USD, so the run cap ends a night first and the cost cap counts
+only when you raise `MaxRunsPerNight` or a budget.
 
 The section `Logging` is the standard .NET logging configuration. The default level is `Information`, and
 `Microsoft` is `Warning`. `Logging:Console:FormatterName` is `simple`, and the formatter option `IncludeScopes` is

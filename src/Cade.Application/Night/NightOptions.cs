@@ -8,7 +8,7 @@ public sealed class NightOptions
 
     public string WindowEnd { get; set; } = "05:00";
 
-    public decimal MaxCostUsdPerNight { get; set; } = 10;
+    public decimal MaxCostUsdPerNight { get; set; } = 30;
 
     public int MaxRunsPerNight { get; set; } = 3;
 

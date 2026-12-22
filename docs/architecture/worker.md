@@ -266,7 +266,8 @@ night goes on, so what the run has paid for is still stored.
 
 `IJobLedger.NightTotalsAsync` adds up both columns over the jobs of every repository of the night. The
 limits decide only whether a run may start. A run that started may go on past the end of the window, and it may pass the
-cost cap by its own budget.
+cost cap by its own budget. With the default values the budgets of three runs add up to at most 12 USD, which is three
+sweeps, so the run cap ends a night first and the cost cap counts only when somebody raises `MaxRunsPerNight` or a budget.
 
 `SweepRuns` starts the sweep. After the run it reads the findings file and stores the findings whatever the outcome was,
 because the run has paid for them. `TriageRuns` starts the triage when the repository has an untriaged finding of any
@@ -343,7 +344,7 @@ makes it independent of the run length, so a dead worker is noticed within about
 |---|---|---|
 | `WindowStart` | `01:00` | When the window opens, as `HH:mm` in the local time of the worker's process |
 | `WindowEnd` | `05:00` | When the window closes. No run starts at or after it |
-| `MaxCostUsdPerNight` | 10 | No run starts once the runs started in the night have cost this much, in US dollars. A run without a reported cost counts with its budget |
+| `MaxCostUsdPerNight` | 30 | No run starts once the runs started in the night have cost this much, in US dollars. A run without a reported cost counts with its budget |
 | `MaxRunsPerNight` | 3 | No run starts once this many runs were started in the night |
 | `PollSeconds` | 300 | How often the night loop looks at the clock |
 
