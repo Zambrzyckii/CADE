@@ -6,23 +6,31 @@ namespace Cade.Application.Night;
 
 internal static partial class Log
 {
-    [LoggerMessage(Level = LogLevel.Information, Message = "Night {Night} of {Repository} started")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Night {Night:yyyy-MM-dd} of {Repository} started")]
     public static partial void NightStarted(ILogger logger, DateOnly night, RepositoryId repository);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Night {Night} of {Repository} ended {Outcome}: {Reason}")]
-    public static partial void NightEnded(
-        ILogger logger, DateOnly night, RepositoryId repository, JobOutcome outcome, string? reason);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Night {Night:yyyy-MM-dd} of {Repository} ended {Outcome}")]
+    public static partial void NightEnded(ILogger logger, DateOnly night, RepositoryId repository, JobOutcome outcome);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Night {Night} of {Repository} was interrupted and ended failed")]
+    [LoggerMessage(
+        Level = LogLevel.Information, Message = "Night {Night:yyyy-MM-dd} of {Repository} ended {Outcome}: {Reason}")]
+    public static partial void NightEndedWithReason(
+        ILogger logger, DateOnly night, RepositoryId repository, JobOutcome outcome, string reason);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning, Message = "Night {Night:yyyy-MM-dd} of {Repository} was interrupted and ended failed")]
     public static partial void NightInterrupted(ILogger logger, DateOnly night, RepositoryId repository);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Night {Night} of {Repository} failed: {Details}")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Night {Night:yyyy-MM-dd} of {Repository} failed: {Details}")]
     public static partial void NightFailed(ILogger logger, DateOnly night, string repository, string details);
 
     [LoggerMessage(
         Level = LogLevel.Warning,
         Message = "The cost of the {RunKind} of job {Job} could not be recorded, so its budget stays: {Details}")]
     public static partial void RunCostNotRecorded(ILogger logger, string runKind, JobKey job, string details);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The waiting findings of job {Job} could not be counted: {Details}")]
+    public static partial void WaitingFindingsNotCounted(ILogger logger, JobKey job, string details);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Sweep run {RunId} left {Findings} findings")]
     public static partial void SweepFindingsRecorded(ILogger logger, string runId, int findings);

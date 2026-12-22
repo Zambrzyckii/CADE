@@ -59,12 +59,12 @@ internal sealed class PostgresJobLedger(NpgsqlDataSource db) : IJobLedger
         RequireRow(updated, job);
     }
 
-    public async Task RecordProgressAsync(JobKey job, JobProgress progress, int findingsWaiting, CancellationToken ct)
+    public async Task RecordProgressAsync(JobKey job, JobProgress progress, int? findingsWaiting, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
         var updated = await connection.ExecuteAsync(
             """
-            update jobs set progress = @progress, findings_waiting = @findingsWaiting
+            update jobs set progress = @progress, findings_waiting = coalesce(@findingsWaiting, findings_waiting)
             where id = @job and outcome is null
             """,
             new { job = job.Value, progress = JobProgressNames.Name(progress), findingsWaiting },

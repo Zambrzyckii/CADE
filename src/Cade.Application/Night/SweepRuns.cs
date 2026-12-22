@@ -1,6 +1,7 @@
 using Cade.Application.Ports;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Kinds.Sweep;
+using Cade.Application.Tasks;
 using Cade.Domain.Jobs;
 using Cade.Domain.Runs;
 using Microsoft.Extensions.Logging;
@@ -23,13 +24,29 @@ public sealed class SweepRuns(
         var ran = await runs.RunAsync(job.Key, request, ct);
         if (NightRunFailures.TryFail(RunKind.Sweep, ran, out var report, out var failure))
         {
-            return failure;
+            return failure with { FindingsWaiting = await CountWaitingAsync(job) };
         }
 
         var problems = await RecordFindingsAsync(job, report.Record.Identity.Run);
+        var waiting = await CountWaitingAsync(job);
         return report.Outcome == RunOutcome.Swept
-            ? new NightRunResult.Ended(JobProgress.Swept, FindingsWaiting: 0)
-            : new NightRunResult.Failed(string.Join(", ", [NightRunFailures.ReasonOf(report), .. problems]));
+            ? new NightRunResult.Ended(JobProgress.Swept, waiting)
+            : new NightRunResult.Failed(string.Join(", ", [NightRunFailures.ReasonOf(report), .. problems]), waiting);
+    }
+
+    // The number is only for the job, so a failure to read it is logged and does not change how the sweep ended.
+    private async Task<int?> CountWaitingAsync(NightJob job)
+    {
+        try
+        {
+            return await findings.UntriagedCountAsync(job.Repository, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            var details = SecretRedaction.For(secrets, SecretRedaction.WithheldReason)(exception.Message);
+            Log.WaitingFindingsNotCounted(logger, job.Key, details);
+            return null;
+        }
     }
 
     // Returns what was wrong with the findings file. The write uses CancellationToken.None, so a stop does not lose findings.

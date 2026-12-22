@@ -366,7 +366,7 @@ for a run and `NightLoop` the others, see [Worker](worker.md#night-loop).
 | `RecordGateAsync` | `gate`, once the self-start gate was checked |
 | `RecordRunStartAsync` | adds 1 to `runs_started` and the budget of the run to `cost_usd`, right before the run |
 | `RecordRunCostAsync` | replaces that budget in `cost_usd` with the cost of the run, after a run that reported one or did not start |
-| `RecordProgressAsync` | `progress` and `findings_waiting`, after a sweep and after a triage that ended as it should |
+| `RecordProgressAsync` | `progress` and `findings_waiting`, after every sweep and after a triage that ended as it should. A sweep that did not end as it should leaves `progress` at `none`. A number that could not be read leaves `findings_waiting` as it is |
 | `FinishAsync` | `outcome`, `reason` and `finished_at`. It keeps `progress` |
 | `NightTotalsAsync` | reads the sums of `runs_started` and `cost_usd` over every job of one night, whatever its repository |
 
@@ -383,7 +383,7 @@ The updates change only a row without an outcome, so an outcome is written once.
 | `outcome` | How the job ended, `done`, `gate_closed`, `preflight_failed`, `no_sweep_skill`, `cap_reached`, `window_ended` or `failed`, or null before it ended. `JobOutcomeNames` names the values |
 | `progress` | How far the night got, `none`, `swept` or `triaged`, `none` by default. `JobProgressNames` names the values |
 | `reason` | Why the job ended as it did, or null |
-| `findings_waiting` | How many findings were left for a later night, 0 by default |
+| `findings_waiting` | How many findings of the repository wait for a verdict, 0 by default. After the sweep it is the number of all untriaged findings, which stays when no triage follows or the triage fails. A triage that ended as it should replaces it with the number that it left out |
 | `runs_started` | How many runs the job started, 0 by default and never negative. It counts a run that left no `runs` row too |
 | `cost_usd` | What those runs cost in US dollars, 0 by default and never negative. A run that is up or reported no cost counts with its budget, so the sum can be above that of `runs.total_cost_usd` |
 | `created_at`, `finished_at` | When the row was written, set by the database, and when the job ended, or null |

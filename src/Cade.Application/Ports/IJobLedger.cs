@@ -15,7 +15,8 @@ public interface IJobLedger
 
     Task RecordGateAsync(JobKey job, SelfStartResult gate, CancellationToken ct);
 
-    Task RecordProgressAsync(JobKey job, JobProgress progress, int findingsWaiting, CancellationToken ct);
+    // Keeps the stored number of waiting findings when findingsWaiting is null.
+    Task RecordProgressAsync(JobKey job, JobProgress progress, int? findingsWaiting, CancellationToken ct);
 
     // Adds one started run and its whole budget to the job.
     Task RecordRunStartAsync(JobKey job, decimal budgetUsd, CancellationToken ct);

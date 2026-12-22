@@ -73,7 +73,14 @@ public sealed class NightLoop(
         var end = await EndOfAsync(job, repository, BranchName.Parse(configured.BaseBranch), window, ct);
         var reason = end.Reason is null ? null : Redact(end.Reason);
         await jobs.FinishAsync(job, end.Outcome, reason, CancellationToken.None);
-        Log.NightEnded(logger, window.Night, repository, end.Outcome, reason);
+        if (reason is null)
+        {
+            Log.NightEnded(logger, window.Night, repository, end.Outcome);
+        }
+        else
+        {
+            Log.NightEndedWithReason(logger, window.Night, repository, end.Outcome, reason);
+        }
     }
 
     // Every failure becomes an end, because a job without one counts as interrupted. Only a stop leaves the job open. A
@@ -185,8 +192,13 @@ public sealed class NightLoop(
                 await jobs.RecordProgressAsync(job.Key, ended.Progress, ended.FindingsWaiting, CancellationToken.None);
                 break;
             case NightRunResult.Failed failed:
-                ct.ThrowIfCancellationRequested();
                 failures.Add(failed.Reason);
+                if (failed.FindingsWaiting is { } waiting)
+                {
+                    await jobs.RecordProgressAsync(job.Key, JobProgress.None, waiting, CancellationToken.None);
+                }
+
+                ct.ThrowIfCancellationRequested();
                 break;
             default:
                 throw new InvalidOperationException($"Unknown night run result {result.GetType().Name}.");
