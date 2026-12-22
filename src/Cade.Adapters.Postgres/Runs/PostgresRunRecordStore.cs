@@ -13,22 +13,32 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
         var (identity, provenance, agent, result) = (record.Identity, record.Provenance, record.Telemetry, record.Result);
 
         await using var connection = await db.OpenAsync(ct);
+        // The id of a job's spec can equal the slug of a task, so a run that names a job never reads tasks.
         var inserted = await connection.ExecuteAsync(
             """
             insert into runs (
-                id, task_id, attempt, kind, base_branch, base_commit, repo_commit, repo_dirty, harness_tree, harness_dirty,
-                agent_cli, agent_version, model, image_id, runtime, session_id, subtype, is_error, num_turns, total_cost_usd,
-                tool_calls, exit_code, started_at, duration_ms, outcome, error, record_path)
-            select @id, t.id, t.attempt, @kind, @baseBranch, @baseCommit, @repoCommit, @repoDirty, @harnessTree, @harnessDirty,
-                @agentCli, @agentVersion, @model, @imageId, @runtime, @sessionId, @subtype, @isError, @numTurns, @totalCostUsd,
-                @toolCalls, @exitCode, @startedAt, @durationMs, @outcome, @error, @recordPath
-            from tasks t
-            where t.slug = @slug
+                id, task_id, attempt, job_id, kind, base_branch, base_commit, repo_commit, repo_dirty, harness_tree,
+                harness_dirty, agent_cli, agent_version, model, image_id, runtime, session_id, subtype, is_error, num_turns,
+                total_cost_usd, tool_calls, exit_code, started_at, duration_ms, outcome, error, record_path)
+            select @id, owner.task_id, owner.attempt, owner.job_id, @kind, @baseBranch, @baseCommit, @repoCommit, @repoDirty,
+                @harnessTree, @harnessDirty, @agentCli, @agentVersion, @model, @imageId, @runtime, @sessionId, @subtype,
+                @isError, @numTurns, @totalCostUsd, @toolCalls, @exitCode, @startedAt, @durationMs, @outcome, @error,
+                @recordPath
+            from (
+                select t.id as task_id, t.attempt, null::bigint as job_id
+                from tasks t
+                where @job is null and t.slug = @slug
+                union all
+                select null, null, j.id
+                from jobs j
+                where j.id = @job
+            ) as owner
             """,
             new
             {
                 id = identity.Run.Value,
                 slug = identity.Task.Value,
+                job = identity.Job?.Value,
                 kind = RunKindNames.Name(identity.Kind),
                 baseBranch = identity.BaseBranch.Value,
                 baseCommit = identity.BaseCommit?.Value,
@@ -59,7 +69,8 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
 
         if (inserted == 0)
         {
-            throw new InvalidOperationException($"No task {identity.Task.Value} exists for run {identity.Run.Value}.");
+            var owner = identity.Job is { } job ? $"job {job}" : $"task {identity.Task.Value}";
+            throw new InvalidOperationException($"No {owner} exists for run {identity.Run.Value}.");
         }
 
         return location;

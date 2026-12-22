@@ -32,7 +32,8 @@ definition for each kind, `ImplementKind`, `FixKind` and `ReviewKind`. A definit
 `RunKind` its run records, the name of its `AgentProfileOptions` and the `AgentProfile` that `ProfileFrom` builds from
 them, its `RunKindShape`, its `PromptKind` and prompt values, and its steps. `FixKind` serves both the `FixRequest`
 and the `ContinueRequest` and holds the step list of `ImplementKind`. The step order of a kind is written in one place,
-its definition. `AddCadeApplication` registers
+its definition. The folder `Night/` holds `JobSpecs`, which writes the spec of a run that a job owns, see
+[Agent run](agent-run.md#runs-of-a-job). `AddCadeApplication` registers
 its services by feature through the private `AddRunFlow`, `AddVerification`, `AddOutboxHandlers` and `AddTaskStages`.
 A new step is one class, one `AddSingleton` line in `AddRunFlow`, and a constructor parameter and a list entry in the
 definition that runs it. `AnswerStep` is the exception, because a kind builds it with its own outcome and error, so it

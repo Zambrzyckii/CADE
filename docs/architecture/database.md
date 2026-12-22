@@ -93,7 +93,8 @@ review round. The stage 2 columns that code writes are `decisions.payload`, `tas
 `0007_stage_2_night.sql` adds the tables `jobs` and `findings` and the columns `runs.job_id` and
 `outbox_actions.finding_id`, makes `runs.task_id` and `runs.attempt` nullable, gives `decisions.finding_id` and
 `issues.finding_id` their foreign keys and lets a `file_finding` decision carry a payload. No code writes the two tables,
-the two new columns or a `file_finding` decision at this commit.
+`outbox_actions.finding_id` or a `file_finding` decision at this commit. `PostgresRunRecordStore` writes `runs.job_id` for
+the run of a job, and no run belongs to a job at this commit.
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -206,16 +207,17 @@ The index `owner_commands_task` orders the commands of a task by `applied_at`.
 #### `runs`
 
 One row per run of the agent. The columns copy the fields of `record.json` with the same meaning, see
-[Run records](run-records.md). `PostgresRunRecordStore` inserts the row after it saved `record.json`. It takes `task_id`
-and `attempt` from the `tasks` row of the run. After a lost lease a row can therefore carry a newer attempt than the
-one that made the run, because the row is written when the old run finalizes. `record.json` stays the full record of
-each run.
+[Run records](run-records.md). `PostgresRunRecordStore` inserts the row after it saved `record.json`. The owner of the run
+decides which columns it writes. For the run of a task it takes `task_id` and `attempt` from the `tasks` row and leaves
+`job_id` null. For the run of a job it takes `job_id` from the `jobs` row and leaves `task_id` and `attempt` null, see
+[Runs of a job](agent-run.md#runs-of-a-job). After a lost lease a row can carry a newer attempt than the one that made the
+run, because the row is written when the old run finalizes. `record.json` stays the full record of each run.
 
 | Column | Meaning |
 |---|---|
 | `id` | The run id, the same text as `RunId` |
 | `task_id`, `attempt` | The task and the attempt that made the run. Both are null for the run of a job |
-| `job_id` | The job that made the run, or null. It references `jobs`. No code writes it at this commit |
+| `job_id` | The job that made the run, or null for the run of a task. It references `jobs`. No run belongs to a job at this commit |
 | `kind` | `implement`, `review`, `fix`, `plan`, `sweep` or `triage`, the values of the check `runs_kind_check`. `RunKindNames` names all six. `RunningStage` makes a run of `plan` for an epic task, and no code starts a run of `sweep` or `triage` at this commit |
 | `base_branch`, `base_commit` | The branch and the commit the run started from. The commit is null when the failure came before the workspace existed |
 | `repo_commit`, `repo_dirty`, `harness_tree`, `harness_dirty` | The version of CADE and of the harness |

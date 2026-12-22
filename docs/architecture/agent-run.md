@@ -486,6 +486,36 @@ section appears twice and the child is refused.
 `SplitProposal.CreationOrder()` gives the positions in an order where every child comes after its dependencies, the
 lower position first among the children that are ready.
 
+### Runs of a job
+
+A run belongs either to a task or to a job, a row of the table `jobs`. `RunRequest.Job` is the `JobKey` of that job, and it
+is null for every request of a task. `RunService` passes it to `Run.Start`, and `Run.Identity` carries it as
+`RunIdentity.Job` to the record stores. No request names a job at this commit, so every run belongs to a task.
+
+The kind decides the owner. A sweep or a triage needs a job and every other kind refuses one, which `IsOwnedByJob` of
+`RunKinds` in `src/Cade.Domain/Runs/RunKinds.cs` says. `Run.Start` throws `ArgumentOutOfRangeException` for a run that
+breaks the rule. `RunService` calls it before the first step, so such a run starts no agent and leaves no record.
+
+The run pipeline names a run, its agent branch and its log scope after a `TaskSpec`, and a job has no task. CADE therefore
+writes the spec itself. `JobSpecs.For(project, kind, night)` in `src/Cade.Application/Night/JobSpecs.cs` builds it for
+the kinds that a job owns, and any other kind throws `ArgumentOutOfRangeException`. The text goes through
+`TaskSpec.Parse`, so it obeys the rules of every other spec.
+
+| Part of the spec | Value |
+|---|---|
+| `Id` | `<project>-<kind>-<yyyyMMdd>` with the date of the night, for example `cade-sweep-20261222` |
+| `Title` | `Night <kind> of <yyyy-MM-dd>` |
+| Goal | `Read the repository for CADE's night of <yyyy-MM-dd>. This spec names a job of CADE and not a task of the owner.` |
+| Acceptance criteria | `- The run finished and CADE read its output` |
+| `Kind` | `chore` |
+
+The spec has no parent and no dependencies, and it is never stored in `tasks`. The run id follows from its id as for any
+other run, so a sweep would be `cade-sweep-20261222-<yyyyMMddHHmmss>-sweep-1`.
+
+The row of such a run in `runs` holds `job_id` and leaves `task_id` and `attempt` null, see
+[Run records](run-records.md#runs-table). `record.json` holds the id of the spec as `taskId` and the key of the job as
+`jobId`.
+
 ### Outcomes of follow-up runs
 
 `FollowUpTransitions.TryFail(report, label, out failure)` turns the report of a fix or review run into the next state of the task. The
@@ -532,7 +562,7 @@ folder of its own, as `PlanKind` has `src/Cade.Application/Runs/Kinds/Plan/` wit
 
 | Element | Where |
 |---|---|
-| `RunKind` value, `RunKindNames`, `RunRole` value and `RunId` suffix, `Run.RoleOf` line, `RunOutcome` word for a finished run, `RunOutcomeNames`, `RunOutcomes.IsSuccess` | `src/Cade.Domain/Runs/` with the round trips in `tests/Cade.Tests/Domain/EnumNamesTests.cs`, plus one `runs_kind_check` and one `runs_outcome_check` line in a migration in `src/Cade.Adapters.Postgres/Migrations/` |
+| `RunKind` value, `RunKindNames`, `RunRole` value and `RunId` suffix, `Run.RoleOf` line, `RunKinds.IsOwnedByJob` when a job owns the kind, `RunOutcome` word for a finished run, `RunOutcomeNames`, `RunOutcomes.IsSuccess` | `src/Cade.Domain/Runs/` with the round trips in `tests/Cade.Tests/Domain/EnumNamesTests.cs`, plus one `runs_kind_check` and one `runs_outcome_check` line in a migration in `src/Cade.Adapters.Postgres/Migrations/` |
 | Folder `src/Cade.Application/Runs/Kinds/<Kind>/` with the definition, its request, its input and its prompt values. The definition names its shape and its steps, and the request gives its `Origin` and, when it counts rounds, its `Sequence` | `src/Cade.Application/Runs/Kinds/` |
 | `AddRunKind<TKind>()` line in `AddRunFlow` | `src/Cade.Application/ApplicationServiceCollectionExtensions.cs`, and the count of definitions in `RunPipelineTests.Fix_and_review_lists_are_registered` |
 | `AgentProfileOptions.<Kind>SectionName` and the entry in `SectionNames`, the section in `appsettings.json`, the row in `docs/operations/configuration.md` | `src/Cade.Application/Agents/AgentProfileOptions.cs`, `src/Cade.Worker/appsettings.json`, `docs/operations/configuration.md` |
