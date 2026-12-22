@@ -21,18 +21,21 @@ printf '%s\n' "$@" > "$state/argv"
 compgen -e | LC_ALL=C sort > "$state/env"
 
 scenario=$(cat "$state/script" 2>/dev/null || cat /workspace/.cade-fake-script 2>/dev/null || echo success)
+branch=$(sed 's,^ref: refs/heads/,,' /workspace/.git/HEAD)
 
 case "$scenario" in
   success)
     cat /opt/fake-claude/success.jsonl
-    echo "changed by the fake agent" > /workspace/fake-change.txt
+    echo "changed by the fake agent on $branch" > /workspace/fake-change.txt
     ;;
   nochange)
     cat /opt/fake-claude/success.jsonl
     ;;
   many)
     cat /opt/fake-claude/success.jsonl
-    for i in 1 2 3 4 5 6 7; do echo "changed by the fake agent" > "/workspace/fake-change-$i.txt"; done
+    for i in 1 2 3 4 5 6 7; do
+      echo "changed by the fake agent on $branch in ${CADE_RUN_KIND:-an unnamed} run" > "/workspace/fake-change-$i.txt"
+    done
     ;;
   leak)
     printf '%s\n' "$CLAUDE_CODE_OAUTH_TOKEN" > /workspace/leak.txt

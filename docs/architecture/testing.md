@@ -246,12 +246,21 @@ base commit, so it never counts as a change.
 
 | Scenario | Behaviour |
 |---|---|
-| `success` | Prints `success.jsonl`, writes `/workspace/fake-change.txt` and exits 0 |
+| `success` | Prints `success.jsonl`, writes one line that names the branch to `/workspace/fake-change.txt` and exits 0 |
 | `nochange` | Prints `success.jsonl` and exits 0 |
-| `many` | Prints `success.jsonl`, writes seven files `/workspace/fake-change-1.txt` to `/workspace/fake-change-7.txt` and exits 0. The seven files break a size limit of six production files, the limit of the sample project and of Claushh |
+| `many` | Prints `success.jsonl`, writes one line that names the branch and the run kind to each of the seven files `/workspace/fake-change-1.txt` to `/workspace/fake-change-7.txt` and exits 0. The seven files break a size limit of six production files, the limit of the sample project and of Claushh |
 | `leak` | Writes the value of `$CLAUDE_CODE_OAUTH_TOKEN` to `/workspace/leak.txt`, prints `success.jsonl` and exits 0. It makes the secret scan find a token in the commit |
 | `fail` | Prints `failure.jsonl` and exits 1 |
 | `hang` | Prints the first line of `success.jsonl` and then sleeps for an hour |
+
+The script reads the branch from `/workspace/.git/HEAD`. The content differs where a second run has to change something.
+
+- Two tasks with `success` write different lines, because each task has its own branch. The second one still changes the
+  file when its base already holds the merged file of the first.
+- A later run on the same branch with `success` writes the same line, so a continuation of a pull request changes nothing.
+- An implement run and a fix run with `many` write different lines on the same branch, because the line names
+  `CADE_RUN_KIND`. The fix round then makes a commit and the size limit stops the task. With equal lines the task would
+  end with `fix round 1 made no changes`.
 
 `review-approve.jsonl` is the recording of a real review run, with the verdict `approve`. `review-changes.jsonl` is the same
 recording with the verdict `request_changes` and the reason `Add the missing test for the empty list`, and `review-none.jsonl` is the same recording with no `structured_output`.
@@ -319,8 +328,8 @@ to `fix-change.txt` and writes a handoff, so every round changes the tree), `two
 `delete-test` (deletes `tests/a.test`) and `binary-pending` (writes a binary `pending.txt`) exist only here, and so do `lock-change` and `lock-broken`, which write `web/package-lock.json` as a changed lock file and as text that is not JSON, and `review-approve`, `review-changes` and `review-none` print the
 file of the same name. The scenario `review-leak` prints `review-changes.jsonl` with a first reason of 190 characters, a space
 and the text of the property `LeakedSecret`, so a secret crosses character 200 of the reason. Only a review scenario runs without a workspace. An agent scenario whose spec has no workspace throws `InvalidOperationException`. An agent scenario writes
-the same files into the workspace of the spec, `fake-change.txt` for `success` and `leak.txt` with the Claude token
-from the command environment for `leak`, and it yields the lines of `FakeClaude/success.jsonl` or `failure.jsonl`,
+the same files into the workspace of the spec, `fake-change.txt` for `success`, with a line that names no branch, and
+`leak.txt` with the Claude token from the command environment for `leak`, and it yields the lines of `FakeClaude/success.jsonl` or `failure.jsonl`,
 which it reads through `RepositoryRoot`. It returns exit code 0, or 1 for `fail`. For `hang` it yields the first line,
 completes `FirstLineSent` and then waits until its token is cancelled. `Started` lists the container names it was asked to
 start, `StartedSpecs` the specs, and `Removed` the names it was asked to remove. `NetworkRemovalFailure`, when set, makes
