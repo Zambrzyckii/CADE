@@ -168,8 +168,8 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   `src/Cade.Application/Intake/CommentBudget.cs`, so that the comment stays within `CommentText.MaxBytes`, above which
   `PostCommentHandler` refuses it. The composer passes a function that builds the comment with the part cut to a given
   room by `CommentText.Cut`. `GateComment`, `QuestionComment`, `ReadinessComment` and `WorkflowHoldComment` fit their
-  part this way. Two comments with untrusted text have a bound of their own. `FailureComment` cuts each of its parts to
-  the same limit and keeps a halving of its own, see [Comment budget](intake.md#comment-budget). The reply of
+  part this way, and so does `EpicLifecycle` for the titles of the children that were not opened. Two comments with
+  untrusted text have a bound of their own. `FailureComment` cuts each of its parts to the same limit and keeps a halving of its own, see [Comment budget](intake.md#comment-budget). The reply of
   `OwnerCommands` to an unknown command quotes the first word of the owner's comment, which is at most
   `OwnerComment.MaxTextBytes` of 8 KiB, because `OwnerComment.Parse` gives `InvalidComment` for a longer comment.
 - A stage prepares the comment it writes with a transition, and `PostCommentHandler` checks it. When the secrets load,

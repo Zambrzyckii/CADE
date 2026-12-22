@@ -132,9 +132,9 @@ blocked tasks (step 6).
    `Open` does not change the merge state, and the next pass asks
    again. It repairs the label `agent:awaiting-owner` of the open pull request, see below.
 4. It calls `EpicLifecycle.ObserveAsync` once, also when no delivery is open. That writes the action that closes the issue
-   of an epic whose children are all merged, or a comment on the epic for each child closed without a merge, and logs a
-   line for each action it wrote, see [Task pipeline](task-pipeline.md#the-end-of-an-epic). It runs after step 3, so a
-   merge recorded in this pass counts.
+   of an epic whose children are all merged, or else one comment on the epic for the children that were not opened and one
+   for each child closed without a merge, and logs a line for each action it wrote, see
+   [Task pipeline](task-pipeline.md#the-end-of-an-epic). It runs after step 3, so a merge recorded in this pass counts.
 5. It calls `ReviewRounds.ObserveAsync` once. That asks `IDeliveryLedger.ClosedReviewWindowsAsync` for the delivered tasks
    whose window for external review ended and was not read yet. For each one it reads `externalReviewers` of the project
    policy. Without a reviewer it does nothing. Otherwise it reads the comments of the pull request, and when a `/fix` of

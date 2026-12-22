@@ -11,7 +11,8 @@ state change, see [Task queue](task-queue.md#transitions-and-the-outbox), and th
 seven action types exist. `TaskPipeline` writes the push, the pull request and the three gate actions in the transition of a task to `delivering`,
 see [Task pipeline](task-pipeline.md#delivery-actions). The issue ledger writes the `create_issue` actions of a split
 that the owner approved, see [Intake](intake.md#issues-cade-creates), and `TaskPipeline` writes the one of a proposed epic in
-the transition of an oversized issue task to `needs_human`, see [Intake](intake.md#the-proposed-epic). `EpicLifecycle` writes the `close_issue` action of a finished epic, see
+the transition of an oversized issue task to `needs_human`, see [Intake](intake.md#the-proposed-epic). `EpicLifecycle` writes the
+`close_issue` action of a finished epic and the comments on an epic that did not go as approved, see
 [Task pipeline](task-pipeline.md#the-end-of-an-epic). The delivery ledger writes the label and the comment of an external
 review round with the move of the task, see [Task queue](task-queue.md#review-rounds). `OutboxDispatcherService` calls the dispatcher in a loop, see
 [Worker](worker.md#outbox-dispatcher).
@@ -161,6 +162,7 @@ the task row and not the slug.
 | `CreateIssue` of the second child of a split | `task/42/attempt/1/create_issue/child-2` |
 | `CreateIssue` of the proposed epic of an oversized task | `task/42/attempt/1/create_issue/proposal` |
 | `CloseIssue` of an epic | `task/42/attempt/1/close_issue/children-merged` |
+| `PostComment` on an epic for the children that were not opened | `task/42/attempt/1/post_comment/children-unopened` |
 | `PostComment` on an epic for a child closed without a merge | `task/42/attempt/1/post_comment/child-closed-claushh-issue-12` |
 
 The attempt is part of the key, so a retried task writes new actions and never collides with those of the earlier
@@ -169,9 +171,10 @@ take the purpose `child-<position>`, with the position of the child in the split
 keys of its dependencies in this form. An attempt stops over the size limit at most once, so the purpose `proposal` of its
 proposed epic is fixed, see [Intake](intake.md#the-proposed-epic).
 
-The two actions at the end of an epic belong to the epic task. The purpose `children-merged` is fixed, and
-`child-closed-<id>` holds the task id of the child. Neither holds a time, so an epic gets at most one close and at most
-one comment per child, however many passes of the merge observer compute them again.
+The three actions of `EpicLifecycle` belong to the epic task. The purposes `children-merged` and `children-unopened` are
+fixed, and `child-closed-<id>` holds the task id of the child. None holds a time, so an epic gets at most one close, at
+most one comment for the children that were not opened and at most one comment per closed child, however many passes of the
+merge observer compute them again.
 
 `OutboxMarker.ForKey(key)` returns `<!-- cade key=<key> -->`, and `OutboxMarker.Prefix` is the start of every CADE
 marker. A comment carries it, so a handler can look the comment up by its key before it posts, because the GitHub REST
@@ -380,6 +383,10 @@ Each failure adds one to `attempts` and keeps the error in `last_error`. A `fail
 Every `pending` action of the same task and attempt becomes `skipped`, and a task in `delivering` becomes `needs_human`
 with the reason `outbox action <key name> failed: <error>` and a new `state_since`. A task in another state is not
 changed. A `failed` action of an issue ends nothing else.
+
+The epic of an approved split is such a task in another state, because `/approve` closes it before its `create_issue`
+actions run. The children of the failed and the skipped actions are not opened, and `EpicLifecycle` names them in one
+comment on the epic, see [Task pipeline](task-pipeline.md#the-end-of-an-epic).
 
 | Situation | Result |
 |---|---|

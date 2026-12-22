@@ -1,3 +1,4 @@
+using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Adapters.Postgres.Runs;
 using Cade.Application.Delivery;
@@ -6,6 +7,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Domain.Errors;
+using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Npgsql;
@@ -15,6 +17,8 @@ namespace Cade.Adapters.Postgres.Delivery;
 internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLedger
 {
     private const string DecisionsTable = "decisions";
+
+    private static readonly string[] UnopenedNames = [OutboxStatusNames.Failed, OutboxStatusNames.Skipped];
 
     public async Task<IReadOnlyList<OpenDelivery>> OpenDeliveriesAsync(CancellationToken ct)
     {
@@ -90,6 +94,7 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
             return [];
         }
 
+        var ids = epics.Select(epic => epic.Id).ToArray();
         var children = (await connection.QueryAsync<ChildRow>(
             """
             select t.parent_id, t.slug, i.number as issue, t.status, t.merge_state
@@ -97,17 +102,26 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
             where t.parent_id = any(@epics) and t.kind <> @epic
             order by t.id
             """,
-            new { epics = epics.Select(epic => epic.Id).ToArray(), epic = TaskKindNames.Name(TaskKind.Epic) },
+            new { epics = ids, epic = TaskKindNames.Name(TaskKind.Epic) },
             transaction: null,
             ct)).ToLookup(row => row.ParentId);
 
-        return [.. epics.Select(row => new EpicStatus(
-            Epic: new TaskKey(row.Id),
-            Attempt: row.Attempt,
-            Repository: TaskSql.Stored(key: row.Slug, column: "repo", parse: () => RepositoryId.Parse(row.Repo)),
-            Issue: new IssueNumber(row.Issue),
-            ExpectedChildren: ApprovedChildren(row),
-            Children: [.. children[row.Id].Select(ToChild)]))];
+        // An action can have failed because its payload does not read, so the child is found by the key.
+        var unopenedKeys = (await connection.QueryAsync<string>(
+            """
+            select idempotency_key from outbox_actions
+            where task_id = any(@epics) and type = @createIssue and status = any(@unopened)
+            """,
+            new
+            {
+                epics = ids,
+                createIssue = OutboxActionTypeNames.Name(OutboxActionType.CreateIssue),
+                unopened = UnopenedNames,
+            },
+            transaction: null,
+            ct)).ToHashSet();
+
+        return [.. epics.Select(row => ToEpic(row, unopenedKeys, children[row.Id]))];
     }
 
     public async Task<IReadOnlyList<ReviewWindow>> ClosedReviewWindowsAsync(DateTimeOffset closedBefore, CancellationToken ct)
@@ -215,10 +229,30 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
     private static CommitId RequiredCommit(string? sha) =>
         sha is null ? throw new InvalidInputException("Commit id is missing.") : CommitId.Parse(sha);
 
+    private static EpicStatus ToEpic(EpicRow row, HashSet<string> unopenedKeys, IEnumerable<ChildRow> children)
+    {
+        var epic = new TaskKey(row.Id);
+        var split = ApprovedSplit(row);
+        return new EpicStatus(
+            Epic: epic,
+            Attempt: row.Attempt,
+            Repository: TaskSql.Stored(key: row.Slug, column: "repo", parse: () => RepositoryId.Parse(row.Repo)),
+            Issue: new IssueNumber(row.Issue),
+            ExpectedChildren: split.Children.Count,
+            UnopenedChildren:
+            [
+                .. split.Children
+                    .Where((_, index) => unopenedKeys.Contains(
+                        SplitIssues.KeyOf(epic: epic, attempt: row.Attempt, position: index + 1)))
+                    .Select(child => child.Body.Title),
+            ],
+            Children: [.. children.Select(ToChild)]);
+    }
+
     // The payload is the split the plan run recorded, so a broken one is named by that run.
-    private static int ApprovedChildren(EpicRow epic) =>
+    private static SplitProposal ApprovedSplit(EpicRow epic) =>
         epic is { ProposalRunId: { } run, Payload: { } payload }
-            ? RunEvidenceCodec.ReadSplit(run: run, json: payload).Children.Count
+            ? RunEvidenceCodec.ReadSplit(run: run, json: payload)
             : throw new StoredDataException(
                 table: DecisionsTable, key: epic.Slug, reason: "its approved split names no plan run or has no payload");
 

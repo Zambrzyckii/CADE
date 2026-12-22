@@ -39,7 +39,7 @@ A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval
 | `ITaskQueue` | `RetryAsync` | moves a `needs_human` task back to `queued` |
 | `IDeliveryLedger` | `OpenDeliveriesAsync` | lists the tasks whose pull request is open |
 | `IDeliveryLedger` | `RecordPullRequestStateAsync` | records that a pull request was merged or closed and writes the actions that go with it |
-| `IDeliveryLedger` | `EpicsAsync` | lists the closed epics with an approved split and no `close_issue` action, with their children that are not epics |
+| `IDeliveryLedger` | `EpicsAsync` | lists the closed epics with an approved split and no `close_issue` action, with their children that are not epics and the titles of the children that were not opened |
 | `IDeliveryLedger` | `ParkBlockedTasksAsync` | moves every queued task with a dependency closed without a merge to `needs_human` |
 | `IDeliveryLedger` | `MergeStateOfAsync` | reads `merge_state` of a task |
 | `IIssueLedger` | `IssueTasksAsync` | lists the issue tasks of a repository, closed ones included |
@@ -395,8 +395,11 @@ open, the dependents therefore stay `queued` until that pull request is merged o
 
 `EpicsAsync` returns one `EpicStatus` for each task of kind `epic` in `closed` that has an `approve_split` decision with
 `approved` and no `close_issue` action yet, by task id. It holds the `TaskKey`, the attempt, the repository, the issue
-number, `ExpectedChildren` and one `ChildStatus` per child, by task id. `ExpectedChildren` is the number of children in
-the `payload` of the decision, not the number of ingested children. The children are the issue tasks whose `parent_id` is
+number, `ExpectedChildren`, `UnopenedChildren` and one `ChildStatus` per child, by task id. `ExpectedChildren` is the
+number of children in the `payload` of the decision, not the number of ingested children. `UnopenedChildren` holds the
+titles of the children in that payload whose `create_issue` action of the epic's attempt is `failed` or `skipped`, by
+position. The ledger finds them by the key `SplitIssues.KeyOf` and reads no payload of an action, because an action can
+have failed for a payload that does not read. The children are the issue tasks whose `parent_id` is
 the epic, with their task id, issue number, state and merge state. A child of kind `epic` is left out, because its own
 `/approve` closes its task with a null `merge_state` while its children still run. A split never holds an epic child, so
 the count of the split children stays right. A `payload` that cannot be read throws

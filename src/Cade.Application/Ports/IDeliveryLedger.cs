@@ -31,6 +31,7 @@ public interface IDeliveryLedger
     // Its children are the issue tasks whose parent it is, by id.
     // An issue that the owner added with a Parent line to the epic is one of them.
     // A child of kind epic is left out, because /approve closes its task without a merge while its own children still run.
+    // The unopened children are those of the approved split whose create_issue action failed or was skipped, by position.
     Task<IReadOnlyList<EpicStatus>> EpicsAsync(CancellationToken ct);
 
     // The tasks in delivered whose pull request is open and whose state_since is before closedBefore, by task id.

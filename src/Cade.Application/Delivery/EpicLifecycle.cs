@@ -1,3 +1,4 @@
+using Cade.Application.Intake;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Domain.Repositories;
@@ -10,6 +11,7 @@ namespace Cade.Application.Delivery;
 public sealed class EpicLifecycle(IDeliveryLedger ledger, IOutboxStore outbox, ILogger<MergeObserver> logger)
 {
     internal static readonly OutboxPurpose ChildrenMergedPurpose = OutboxPurpose.For("children-merged");
+    internal static readonly OutboxPurpose ChildrenUnopenedPurpose = OutboxPurpose.For("children-unopened");
 
     internal static OutboxPurpose ChildClosedPurpose(TaskId child) => OutboxPurpose.For("child-closed", child.Value);
 
@@ -25,6 +27,11 @@ public sealed class EpicLifecycle(IDeliveryLedger ledger, IOutboxStore outbox, I
                 }
 
                 continue;
+            }
+
+            if (epic.UnopenedChildren.Count > 0 && await EnqueueAsync(epic, UnopenedActionFor(epic), ct))
+            {
+                Log.EpicChildrenUnopened(logger, epic.UnopenedChildren.Count, epic.Repository, epic.Issue.Value);
             }
 
             foreach (var child in epic.Children.Where(ClosedWithoutMerge))
@@ -51,6 +58,23 @@ public sealed class EpicLifecycle(IDeliveryLedger ledger, IOutboxStore outbox, I
         new CloseIssuePayload(
             epic.Repository, epic.Issue, $"Every issue of this epic is merged, {Listed(epic.Children)}."),
         ChildrenMergedPurpose);
+
+    private static PurposedOutboxAction UnopenedActionFor(EpicStatus epic) => new(
+        OutboxActionType.PostComment,
+        new PostCommentPayload(epic.Repository, IssueTarget.Issue(epic.Issue.Value), UnopenedComment(epic)),
+        ChildrenUnopenedPurpose);
+
+    // A title is planner text with a limit on its words and none on its length, so the list is cut to the room it has.
+    private static string UnopenedComment(EpicStatus epic)
+    {
+        var titles = string.Join('\n', epic.UnopenedChildren.Select(title => $"- {CommentText.InlineCode(title.Value)}"));
+        return CommentBudget.Fit(room =>
+            "CADE could not open every issue of this split. These are missing.\n\n"
+            + CommentText.Cut(titles, room)
+            + $"\n\nOpen each missing issue yourself, with the label agent and #{epic.Issue} under Parent. "
+            + $"CADE closes this epic once it has exactly {epic.ExpectedChildren} issues and all of them are merged. "
+            + "Otherwise close it yourself.");
+    }
 
     private static PurposedOutboxAction ChildClosedActionFor(EpicStatus epic, ChildStatus child) => new(
         OutboxActionType.PostComment,

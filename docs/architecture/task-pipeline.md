@@ -423,11 +423,15 @@ recorded the finished pull requests, see [Worker](worker.md#merge-observer). It 
 | Children | Action on the issue of the epic | Purpose |
 |---|---|---|
 | as many as the approved split has, and all merged | `close_issue` with the comment `Every issue of this epic is merged, #<a>, #<b> and #<c>.` | `children-merged` |
+| otherwise, when `UnopenedChildren` of the epic is not empty | one `post_comment` that lists the titles of the children that were not opened, see below | `children-unopened` |
 | otherwise, for each child in `closed` whose `merge_state` is `closed` or null | `post_comment` with `Issue #<n> of this epic was closed without a merge. The epic stays open for you to decide.` | `child-closed-<id>` |
 
+The last two rows do not exclude each other, so one pass can write both kinds of comment.
+
 - The number of children comes from the approved split, so an epic whose issues are not all ingested yet stays open.
-- An issue that the owner adds with a `Parent` line to the epic counts as a child too. The number no longer matches the
-  split, so CADE never closes that epic and the owner closes it himself.
+- An issue that the owner adds with a `Parent` line to the epic counts as a child too. When it stands in for a child that
+  was not opened, the number matches the split again and CADE closes the epic once every child is merged. Any issue beyond
+  that number breaks the match, so CADE never closes that epic and the owner closes it himself.
 - A child of kind `epic` does not count. The [proposed epic](intake.md#the-proposed-epic) of an oversized child names this
   epic as its parent. Its `/approve` closes its task with a null `merge_state` while its issue is open and its own
   children run, so counting it would post that it was closed without a merge.
@@ -436,6 +440,25 @@ recorded the finished pull requests, see [Worker](worker.md#merge-observer). It 
 - A child that is still `delivered` after its pull request was closed gets the comment only once its issue is closed,
   because the comment says that the issue was closed.
 - An epic with a child closed without a merge stays open. The owner decides what replaces the child and closes the epic.
+
+A split can be opened only in part. When an outbox action of the epic fails for good, the pending actions after it are
+skipped, see [Outbox](outbox.md#retries-and-failure), and the epic task stays `closed`. `UnopenedChildren` holds the titles
+of the children whose `create_issue` action is `failed` or `skipped`. The comment names them so.
+
+```text
+CADE could not open every issue of this split. These are missing.
+
+- `<title>`
+- `<title>`
+
+Open each missing issue yourself, with the label agent and #<epic> under Parent. CADE closes this epic once it has exactly <n> issues and all of them are merged. Otherwise close it yourself.
+```
+
+`<n>` is the number of children in the approved split. CADE does not run a failed or skipped action again, and an
+`/approve` on the closed epic does nothing. A title is planner text, so it stands in a code span through
+`CommentText.InlineCode`, as in the proposal, and the list is cut to fit the comment, see
+[Intake](intake.md#comment-budget). `PostCommentHandler` checks this comment like any other, so a title that holds a
+secret or a CADE marker makes it refuse the comment. Then only the log names the failed actions.
 
 The keys depend only on the epic and the child, so a pass that computes an action again writes nothing. Once the
 `close_issue` action exists, `EpicsAsync` no longer returns the epic. The handler is in [Outbox](outbox.md#handlers).
