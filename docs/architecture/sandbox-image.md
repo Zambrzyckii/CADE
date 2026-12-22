@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The sandbox image `cade/sandbox:2.1.340` is the container image that Claude Code runs in. It holds the .NET 10
+The sandbox image `cade/sandbox:2.1.356` is the container image that Claude Code runs in. It holds the .NET 10
 SDK, Node, git 2.45 or later, tmux 3.8a, the pager `less`, the pinned Claude Code CLI and the managed settings, and it runs as the non-root
 user `agent`.
 
@@ -27,7 +27,7 @@ flowchart TD
     C --> C2
     C2 --> D["remove user ubuntu if present, create user agent"]
     D --> E["COPY managed settings and hook with their modes"]
-    E --> F["USER agent, install Claude Code 2.1.340"]
+    E --> F["USER agent, install Claude Code 2.1.356"]
     F --> G["ENV, WORKDIR /workspace, LABEL"]
 ```
 
@@ -41,7 +41,7 @@ flowchart TD
 | tmux | `COPY --from=tmux /usr/local/bin/tmux /usr/local/bin/tmux`, so the binary belongs to root and `agent` cannot replace it. |
 | User | `userdel -r ubuntu` when that user exists, then the group and user `agent` with `AGENT_UID` and `AGENT_GID`. If the group id already exists, the user joins that group instead of a new `agent` group being created. |
 | Managed settings | `managed-settings.json`, `hooks/block-push.sh` and `hooks/read-command.js` are copied to `/etc/claude-code/` as root, with `COPY --chmod`. A `RUN mkdir -p /etc/claude-code/hooks` comes first, because `COPY --chmod` also applies its mode to a directory that the copy creates, and a directory with mode 0644 cannot be entered. The settings file and `read-command.js` get mode 0644 and the hook script mode 0755. |
-| Claude Code | Installed as `agent` with the native installer, `bash -s 2.1.340`. The binary is in `/home/agent/.local/bin`, which is on `PATH`. |
+| Claude Code | Installed as `agent` with the native installer, `bash -s 2.1.356`. The binary is in `/home/agent/.local/bin`, which is on `PATH`. |
 | Runtime defaults | The working directory is `/workspace`. The image has the label `cade.role=sandbox-image`. |
 
 ### User and group ids
@@ -57,7 +57,7 @@ copy.
 
 | Name | Value | Purpose |
 |---|---|---|
-| `CLAUDE_CODE_VERSION` | `2.1.340` | Version passed to the installer. It is also the image tag. |
+| `CLAUDE_CODE_VERSION` | `2.1.356` | Version passed to the installer. It is also the image tag. |
 | `NODE_VERSION` and `NODE_SHA256` | `26.12.1` and its checksum, both in `deploy/cade.env` | Reproducible Node download. |
 | `TMUX_VERSION` and `TMUX_SHA256` | `3.8a` and its checksum, both in `deploy/cade.env` | Reproducible tmux source download. |
 | `DISABLE_UPDATES` | `1` | Blocks every Claude Code update path, so the pinned version stays. |
@@ -109,9 +109,9 @@ below. `SharedValuesTests` fails when a copy it checks drifts from the file.
 | `deploy/compose.yaml`, the image of `cade-postgres` | yes, against `POSTGRES_IMAGE` |
 | `harness/projects/claushh/sidecars.json`, the image of the `postgres` sidecar | yes, against `POSTGRES_IMAGE` |
 
-The pages under `docs/` that name the tag need the same change. `grep -rn 2.1.340` over the repository finds them and
-also finds sample data that needs no change, such as `claude_code_version` in the fake agent's `.jsonl` files and in
-the parser and record tests.
+The pages under `docs/` that name the tag need the same change. `git grep` for the old version finds them. It also finds
+places that keep the version they were written with, such as `claude_code_version` in the fake agent's `.jsonl` files and in
+the recordings, the samples in the parser and record tests, and the pages that describe a recording or a past failure.
 
 ## Failure modes
 
@@ -121,7 +121,7 @@ the parser and record tests.
 | The build stops in the Node layer with a checksum error | The downloaded tarball does not match `NODE_SHA256`. The build does not continue. |
 | The build stops in the tmux stage with a checksum error | The downloaded tarball does not match `TMUX_SHA256`. |
 | The build stops in `configure` of tmux with `yacc not found` | `bison` is missing from the apt line of the `tmux` stage. |
-| `docker run cade/sandbox:2.1.340` says the image is missing | The image was never built on this machine. Run every container of a `cade/*` image with `--pull=never`, because the `cade` namespace on Docker Hub belongs to someone else. |
+| `docker run cade/sandbox:2.1.356` says the image is missing | The image was never built on this machine. Run every container of a `cade/*` image with `--pull=never`, because the `cade` namespace on Docker Hub belongs to someone else. |
 
 ## Tests
 

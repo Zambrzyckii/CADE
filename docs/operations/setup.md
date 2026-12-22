@@ -311,7 +311,7 @@ request with yours.
 
 The worker is one process that runs the queue slots, the reaper, the outbox dispatcher and the merge observer until it is stopped, and the issue poller and the night loop when a repository is configured, see
 [Worker](../architecture/worker.md). It needs the pieces from the sections above. That means a passing
-`scripts/preflight.sh`, the image `cade/sandbox:2.1.340` (`scripts/build-sandbox-image.sh`), the running proxy and
+`scripts/preflight.sh`, the image `cade/sandbox:2.1.356` (`scripts/build-sandbox-image.sh`), the running proxy and
 database, the secrets file and the database password file. Start it from the repository root, because `Cade:Harness:Path`
 is `harness` and is resolved against the current directory.
 

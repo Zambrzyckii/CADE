@@ -120,7 +120,7 @@ restarted with `docker compose -f deploy/compose.yaml restart cade-proxy` after 
 - The bridge of a run network has no IPv4 address, but it has an IPv6 link-local address (`fe80::`), which the kernel
   assigns on its own. `scripts/check-egress.sh` asks the host only for IPv4 addresses. A sandbox container cannot use
   that address while IPv6 is disabled on its `eth0`. On this PC the command `docker run --rm --pull=never --label
-  cade.role=probe --network <run network> --entrypoint cat cade/sandbox:2.1.340 /proc/sys/net/ipv6/conf/all/disable_ipv6`
+  cade.role=probe --network <run network> --entrypoint cat cade/sandbox:2.1.356 /proc/sys/net/ipv6/conf/all/disable_ipv6`
   prints `0`, but `all` is not what decides. The file for `eth0` reads `1`, `/proc/net/if_inet6` lists only the loopback
   address `::1`, and `docker network inspect <run network>` shows `EnableIPv6` as `false`. The isolation of host services
   from the sandbox therefore depends on Docker leaving IPv6 off for a network that does not enable it (an observation on

@@ -34,7 +34,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   `test -w` also fails when `docker run` fails.
 - Fix: the check runs `test -f "$1" && ! test -w "$1"` with the file as `$1` and requires exit 0
   (`scripts/verify-sandbox-image.sh`). With no image every check prints `FAIL` with exit 125 and the Docker message
-  `No such image: cade/sandbox:2.1.340`.
+  `No such image: cade/sandbox:2.1.356`.
 
 ### Every image check prints `FAIL` with exit 125
 
@@ -65,9 +65,9 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   so a `docker run` or a `FROM` of a missing local `cade/sandbox` image could pull a stranger's image.
 - Fix: scripts pass `--pull=never` to `docker run` (`scripts/verify-sandbox-image.sh`) and `--pull=false` to
   `docker build` (`scripts/build-test-images.sh`). `scripts/build-test-images.sh` first checks that
-  `cade/sandbox:2.1.340` exists locally and otherwise prints `build-test-images.sh: run scripts/build-sandbox-image.sh first`
+  `cade/sandbox:2.1.356` exists locally and otherwise prints `build-test-images.sh: run scripts/build-sandbox-image.sh first`
   and exits 1.
-  A bare `docker run cade/sandbox:2.1.340` typed by hand has no such protection.
+  A bare `docker run cade/sandbox:2.1.356` typed by hand has no such protection.
 
 ### The fake Claude image overwrites the real binary
 
