@@ -57,7 +57,7 @@ public sealed class QueueWorker(
             every: renew,
             logger: logger,
             stopping: stopping);
-        var state = await Spans.InsideAsync(span, () => pipeline.RunAsync(claim, keeper.Token));
+        var state = await Spans.InsideAsync(span, () => pipeline.RunAsync(claim, keeper.Token), keeper.Token);
         Spans.EndAttempt(span, state);
         var result = state?.ToString() ?? "a lost lease";
         Log.AttemptEnded(logger, result);

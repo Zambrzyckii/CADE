@@ -10,8 +10,9 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Telemetry;
 
-// The only code that starts a span or sets an attribute. Its parameters are ids, enums, numbers and result records, so no
-// title, prompt, path or exception text can reach a span.
+// The only code that starts a span or sets an attribute, so a reviewer finds every attribute in this one file. The types of
+// the parameters do not keep free text out, because RunReport and StepResult carry error texts. The methods read only ids,
+// names and numbers from the records they get.
 public static class Spans
 {
     public const string SourceName = "Cade";
@@ -103,15 +104,15 @@ public static class Spans
 
     public static void MarkFirstOutput() => Activity.Current?.AddEvent(new ActivityEvent("first-output"));
 
-    // Runs the work, and marks the span failed when an exception other than an OperationCanceledException leaves it.
-    // The exception goes on unchanged.
-    public static async Task<T> InsideAsync<T>(Activity? span, Func<Task<T>> work)
+    // Runs the work, and marks the span failed when an exception leaves it, except an OperationCanceledException while ct is
+    // cancelled. Without a cancelled token no stop caused it, so a timeout counts as a failure. The exception goes on unchanged.
+    public static async Task<T> InsideAsync<T>(Activity? span, Func<Task<T>> work, CancellationToken ct)
     {
         try
         {
             return await work();
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             Fail(span);
             throw;

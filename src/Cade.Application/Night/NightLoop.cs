@@ -87,7 +87,7 @@ public sealed class NightLoop(
             }
 
             return end.Outcome;
-        });
+        }, ct);
         Spans.EndNight(span, outcome);
     }
 

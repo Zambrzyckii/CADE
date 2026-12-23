@@ -16,7 +16,7 @@ public sealed class RunService(
     {
         var definition = RunKindDefinition.For(kinds, request);
         using var span = Spans.StartRun(definition.Kind);
-        return await Spans.InsideAsync(span, () => RunWithinSpanAsync(definition, request, span, ct));
+        return await Spans.InsideAsync(span, () => RunWithinSpanAsync(definition, request, span, ct), ct);
     }
 
     private async Task<RunServiceResult> RunWithinSpanAsync(

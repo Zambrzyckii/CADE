@@ -36,7 +36,7 @@ public sealed class TaskPipeline(
                 {
                     var result = await step.RunAsync(attempt, ct);
                     return await WriteAsync(attempt, state, result, redact, ct);
-                });
+                }, ct);
                 Spans.EndStage(span, state);
             }
 

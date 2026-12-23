@@ -34,11 +34,13 @@ shows in the stage `verifying`.
 |---|---|---|---|---|
 | `attempt` | `TaskPipeline.RunAsync`, started by `QueueWorker` | `cade.task.id`, `cade.task.attempt`, `cade.repository` | `cade.task.state`, the state the task was left in or `lease_lost` | the lease was lost, or an exception leaves the pipeline |
 | `stage <state name>` | `ITaskStage.RunAsync` and the write of its result, in `TaskPipeline` | `cade.task.state` | `cade.task.next_state` | an exception leaves the stage or the write |
-| `run <kind name>` | the whole of `RunService.RunAsync`, the preparation included | `cade.run.kind` | `cade.run.id`, `cade.run.outcome`, `cade.run.model`, `cade.run.turns`, `cade.run.tool_calls`, `cade.run.cost_usd` | the outcome is neither a success (`RunOutcomes.IsSuccess`) nor `cancelled`, the prompt was oversized, or an exception leaves `RunService` |
+| `run <kind name>` | `RunService.RunAsync` once `RunKindDefinition.For` has found the definition of the run, the preparation included | `cade.run.kind` | `cade.run.id`, `cade.run.outcome`, `cade.run.model`, `cade.run.turns`, `cade.run.tool_calls`, `cade.run.cost_usd` | the outcome is neither a success (`RunOutcomes.IsSuccess`) nor `cancelled`, the prompt was oversized, or an exception leaves `RunService` after the span started |
 | `step <type name>` | `IRunStep.RunAsync`, in `RunPipeline` | `cade.step` | `cade.run.outcome` when the step ended the run | an exception leaves the step |
 | `night` | `NightLoop` from the opened job to its written end | `cade.night`, `cade.repository` | `cade.night.outcome` | the outcome is `failed` or `preflight_failed`, or an exception leaves the night |
 
-An `OperationCanceledException` that leaves the work marks no span failed. The exception itself goes on unchanged.
+A span is marked failed when an exception leaves its work, except an `OperationCanceledException` while the token of that
+work is cancelled. While the token is not cancelled, that exception marks the span too, as a timeout of the Docker client
+does. The exception itself goes on unchanged.
 
 A `run` span gets the attributes at the end from the report of the run. Without a report, such as after an oversized
 prompt or a preparation that threw, it has `cade.run.kind` alone. `cade.run.model` is the model of the agent profile, not

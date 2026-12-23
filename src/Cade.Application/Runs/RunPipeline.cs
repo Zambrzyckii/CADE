@@ -14,7 +14,7 @@ public sealed class RunPipeline(IEnumerable<RunKindDefinition> kinds, ILogger<Ru
             var name = step.GetType().Name;
             Log.StepStarted(logger, name);
             using var span = Spans.StartStep(step);
-            var result = await Spans.InsideAsync(span, () => step.RunAsync(context, ct));
+            var result = await Spans.InsideAsync(span, () => step.RunAsync(context, ct), ct);
             Spans.EndStep(span, result);
             if (logger.IsEnabled(LogLevel.Information))
             {
