@@ -78,10 +78,12 @@ other value. The column has no `check` constraint, so no value refuses the inser
 column for the span only. Without an endpoint no span is current, so the column stays null.
 
 `cade.delivery.id` is the `id` of the action's row in `outbox_actions`. Every delivery span has it, so a trace leads to
-the row and its `last_error`. `cade.delivery.try` is the number of the try, starting at 1. Each try has a span of its
-own, so the retries of an action with a stored value show in one trace. `cade.task.key` is the number of the task in the
-database, while `cade.task.id` of an `attempt` span is its slug. The action of an issue or of a finding has no task, so
-its span has neither `cade.task.key` nor `cade.task.attempt`.
+the row. Its `last_error` holds the error of the last try that was recorded and is null once the action is done. The
+reason of an exception that left the delivery and marked it failed is in the worker log only. `cade.delivery.try` is the
+number of the try, starting at 1. Each try has a span of its own, so the retries of an action with a stored value show
+in one trace. `cade.task.key` is the number of the task in the database, while `cade.task.id` of an `attempt` span is
+its slug. The action of an issue or of a finding has no task, so its span has neither `cade.task.key` nor
+`cade.task.attempt`.
 
 The result is set after `IOutboxClaim.CompleteAsync` or `IOutboxClaim.FailAsync` returned. When that call ends with an
 exception instead, such as when the database fails during the write, the span has no `cade.delivery.result` and is marked
@@ -109,8 +111,9 @@ number. It never holds a title, a prompt, a comment, a path or the text of an ex
 numbers, the run step, the agent profile, the outbox action and the result records, and reads no free text from them. It
 never reads the payload of an action. The stored `traceparent` only sets the parent of a span and is no attribute. A
 failed span has the status `Error` and no description. The reason stays where CADE already writes it, such as
-`tasks.status_reason`, `runs.error`, `jobs.reason`, `outbox_actions.last_error` or the log, and the ids in the trace lead
-there.
+`tasks.status_reason`, `runs.error`, `jobs.reason`, `outbox_actions.last_error` or the log, and the ids in the trace
+lead there. For a delivery this holds only in part, see
+[The delivery belongs to the attempt](#the-delivery-belongs-to-the-attempt).
 
 With the export on, `HttpClient` adds a `traceparent` header to a request that `GitHubRepositoryHost` sends while a span
 is current. The header holds a trace id and a span id and no secret, and CADE does not suppress it.
