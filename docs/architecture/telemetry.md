@@ -123,6 +123,9 @@ is current. The header holds a trace id and a span id and no secret, and CADE do
 `Cade.Adapters.OpenTelemetry` is the only project under `src/` that declares an OpenTelemetry package. `Program.cs` calls
 its `AddOpenTelemetryExport` for every command. With an endpoint the method registers one exporter for the spans of the
 source `Cade` and one for the metrics of the meter `Cade`, both with OTLP over gRPC and the service name `cade-worker`.
+It sends no instance id, so every process is the same source `cade-worker` in the dashboard, also after a restart. The
+count of a metric starts again from zero with each process. Two workers that export to one dashboard cannot be told
+apart.
 The adapter implements no port, because `System.Diagnostics` already separates the core from the exporter.
 
 OpenTelemetry puts its hosted service before the loops of the worker, so it listens before the first attempt after a

@@ -30,7 +30,7 @@ public static class OpenTelemetryServiceCollectionExtensions
                 (OtlpExportProtocol.Grpc, endpoint, ExportTimeoutMilliseconds);
 
         services.AddOpenTelemetry()
-            .ConfigureResource(resource => resource.AddService("cade-worker"))
+            .ConfigureResource(resource => resource.AddService("cade-worker", autoGenerateServiceInstanceId: false))
             .WithTracing(tracing => tracing
                 .AddSource(Spans.SourceName)
                 .AddOtlpExporter(configureExporter))
