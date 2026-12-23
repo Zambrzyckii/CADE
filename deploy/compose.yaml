@@ -34,6 +34,7 @@ services:
     container_name: cade-dashboard
     profiles: [view]
     restart: unless-stopped
+    mem_limit: 512m
     environment:
       ASPIRE_DASHBOARD_APPLICATION_NAME: cade
       ASPIRE_DASHBOARD_DATA_DIRECTORY: /home/app/dashboard-data

@@ -138,6 +138,7 @@ nothing from it, and works the same without it. [Setup](../operations/setup.md#t
 | Network | `cade-telemetry`, which no sandbox joins |
 | Labels | `cade.role` is `telemetry`, `telemetry-network` and `telemetry-data` for the container, the network and the volume |
 | Restart policy | `unless-stopped` |
+| Memory limit | 512 MiB |
 
 Both ports are published on the loopback address only. Any program on the PC can send telemetry to the OTLP port.
 `scripts/check-egress.sh` checks that a sandbox has no route to the dashboard, see [Egress proxy](egress-proxy.md#tests).
