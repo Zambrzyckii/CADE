@@ -8,6 +8,19 @@ services:
       - ./squid.conf:/etc/squid/squid.conf:ro
       - cade-squid-logs:/var/log/squid
     networks: [cade-egress]
+    healthcheck:
+      test:
+        - CMD
+        - perl
+        - -MIO::Socket::INET
+        - -e
+        - >-
+          $$squid = IO::Socket::INET->new("127.0.0.1:3128") or exit 1;
+          print $$squid "GET http://localhost/ HTTP/1.0\r\n\r\n";
+          exit(<$$squid> !~ /^HTTP/)
+      interval: 2s
+      timeout: 2s
+      retries: 15
     labels:
       cade.role: proxy
   cade-postgres:
