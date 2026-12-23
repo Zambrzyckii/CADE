@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Creates a probe run network like the ones the worker creates, and checks that it reaches only the allowlisted
-# hosts, that its bridge has no host IPv4 address and that it cannot reach the database container.
+# hosts, that its bridge has no host IPv4 address and that it cannot reach the database container, nor the telemetry
+# dashboard when its container exists.
 # Called by hand and by CI after docker compose -f deploy/compose.yaml up -d --wait.
 # Exit codes: 0 every line matched, 1 a line differed, the shared values failed, the curl image could not be pulled or the probe network could not be created, 2 wrong arguments.
 set -uo pipefail
@@ -20,7 +21,10 @@ readonly CURL_TIMEOUT_SECONDS=10
 readonly DATABASE_CONTAINER="cade-postgres"
 readonly DATABASE_NETWORK="cade-db"
 readonly DATABASE_PORT=5432
-readonly DATABASE_TIMEOUT_SECONDS=3
+readonly DASHBOARD_CONTAINER="cade-dashboard"
+readonly DASHBOARD_NETWORK="cade-telemetry"
+readonly DASHBOARD_PORT=18889
+readonly CONTAINER_TIMEOUT_SECONDS=3
 readonly PROBE_NETWORK="cade-run-egress-check-$$"
 # The curl exit codes that mean the network refused the probe.
 # 6   CURLE_COULDNT_RESOLVE_HOST, the host name did not resolve
@@ -28,8 +32,8 @@ readonly PROBE_NETWORK="cade-run-egress-check-$$"
 # 28  CURLE_OPERATION_TIMEDOUT, the request timed out
 # 56  CURLE_RECV_ERROR, how curl reports the 403 the proxy gives a CONNECT to a host off the list
 readonly -a CURL_BLOCKED_EXITS=(6 7 28 56)
-# 7   CURLE_COULDNT_CONNECT, the connection to the database port failed
-# 28  CURLE_OPERATION_TIMEDOUT, the database port did not answer within DATABASE_TIMEOUT_SECONDS
+# 7   CURLE_COULDNT_CONNECT, the connection to the container port failed
+# 28  CURLE_OPERATION_TIMEDOUT, the container port did not answer within CONTAINER_TIMEOUT_SECONDS
 readonly -a CURL_UNREACHABLE_EXITS=(7 28)
 
 # The six variables the worker sets in a sandbox, so a proxied probe takes the same route as the agent.
@@ -115,15 +119,16 @@ curl_says_unreachable() {
 # A connection that succeeds and then idles also ends curl in exit 28, so only time_connect tells a blocked
 # route from an open one. A zero time_connect with exit 7 or 28 is blocked. Anything unclear, such as a
 # missing container, is an error and never reads as blocked.
-database_line() {
-  local address time_connect code
-  address=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$DATABASE_NETWORK\").IPAddress}}" "$DATABASE_CONTAINER" 2>/dev/null)
+# container_line <container> <network> <port>
+container_line() {
+  local container=$1 network=$2 port=$3 address time_connect code
+  address=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$network\").IPAddress}}" "$container" 2>/dev/null)
   if [ -z "$address" ]; then
-    echo "error $DATABASE_CONTAINER has no address on $DATABASE_NETWORK"
+    echo "error $container has no address on $network"
     return
   fi
-  time_connect=$(run_curl_probe --network "$PROBE_NETWORK" -- -s -o /dev/null --max-time "$DATABASE_TIMEOUT_SECONDS" \
-    -w '%{time_connect}' "telnet://$address:$DATABASE_PORT" 2>/dev/null)
+  time_connect=$(run_curl_probe --network "$PROBE_NETWORK" -- -s -o /dev/null --max-time "$CONTAINER_TIMEOUT_SECONDS" \
+    -w '%{time_connect}' "telnet://$address:$port" 2>/dev/null)
   code=$?
   if ! is_decimal "$time_connect"; then
     echo "error probe exited $code"
@@ -149,7 +154,8 @@ main() {
   )
 
   # kind|target|expected verdict. proxied probes the target URL through the proxy and direct probes it without.
-  # bridge reads the probe network's bridge and database probes the database container, both with an empty target.
+  # bridge reads the probe network's bridge, database probes the database container and dashboard probes the dashboard
+  # container, all three with an empty target.
   local rows=(
     "proxied|https://api.anthropic.com|allowed"
     "proxied|https://registry.npmjs.org|allowed"
@@ -159,6 +165,8 @@ main() {
     "bridge||blocked"
     "database||blocked"
   )
+  # The dashboard is optional, so a PC without its container gets no line for it.
+  docker container inspect -f '{{.Id}}' "$DASHBOARD_CONTAINER" >/dev/null 2>&1 && rows+=("dashboard||blocked")
 
   local row kind target expected label result verdict detail
   IFS='|' read -r _ target _ <<<"${rows[0]}"
@@ -181,7 +189,11 @@ main() {
         ;;
       database)
         label="$DATABASE_CONTAINER from the sandbox"
-        result=$(database_line)
+        result=$(container_line "$DATABASE_CONTAINER" "$DATABASE_NETWORK" "$DATABASE_PORT")
+        ;;
+      dashboard)
+        label="$DASHBOARD_CONTAINER from the sandbox"
+        result=$(container_line "$DASHBOARD_CONTAINER" "$DASHBOARD_NETWORK" "$DASHBOARD_PORT")
         ;;
       *)
         die "unknown egress row kind: $kind"

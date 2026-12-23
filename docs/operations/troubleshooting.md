@@ -101,7 +101,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: the probe behind `ok https://example.com (no proxy) blocked` fails at name resolution, so it says nothing about routes.
 - Fix: `scripts/check-egress.sh` has a second probe, `ok https://1.1.1.1 (no proxy) blocked`, a literal IP address that
-  needs no DNS. The expected output is seven lines, with the database row at the end.
+  needs no DNS. The expected output is seven lines, with the database row at the end, and an eighth line for the telemetry
+  dashboard when its container exists.
 
 ### `squid -k parse` exits with 127
 

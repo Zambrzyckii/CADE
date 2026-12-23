@@ -4,6 +4,7 @@ using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local;
+using Cade.Adapters.OpenTelemetry;
 using Cade.Adapters.Postgres;
 using Cade.Application;
 using Cade.Application.Ports;
@@ -201,7 +202,8 @@ internal sealed class CommandLineFixture : IDisposable
             .AddMirrorLock()
             .AddGitHarness(builder.Configuration)
             .AddGitHubDelivery(builder.Configuration)
-            .AddPostgres(builder.Configuration);
+            .AddPostgres(builder.Configuration)
+            .AddOpenTelemetryExport(builder.Configuration);
 
         builder.Services.AddSingleton<ISandboxRuntime>(new ScriptedSandboxRuntime("success"));
         builder.Services.AddSingleton<IRepositoryHost>(new FakeRepositoryHost(_remote.Path));

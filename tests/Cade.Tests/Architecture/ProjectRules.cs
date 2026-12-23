@@ -40,6 +40,10 @@ internal static class ProjectRules
             ["Cade.Application"],
             ["Npgsql", "Dapper"],
             ["Cade.Domain", "Cade.Application", .. Abstractions, "Npgsql", "Dapper"]),
+        new("Cade.Adapters.OpenTelemetry",
+            ["Cade.Application"],
+            ["OpenTelemetry.Extensions.Hosting", "OpenTelemetry.Exporter.OpenTelemetryProtocol"],
+            ["Cade.Domain", "Cade.Application", .. Abstractions, "OpenTelemetry"]),
         new("Cade.Worker",
             [
                 "Cade.Application",
@@ -48,6 +52,7 @@ internal static class ProjectRules
                 "Cade.Adapters.Local",
                 "Cade.Adapters.GitHub",
                 "Cade.Adapters.Postgres",
+                "Cade.Adapters.OpenTelemetry",
             ],
             ["Microsoft.Extensions.Hosting"],
             [
@@ -58,6 +63,7 @@ internal static class ProjectRules
                 "Cade.Adapters.Local",
                 "Cade.Adapters.GitHub",
                 "Cade.Adapters.Postgres",
+                "Cade.Adapters.OpenTelemetry",
                 "Microsoft.Extensions",
             ]),
     ];

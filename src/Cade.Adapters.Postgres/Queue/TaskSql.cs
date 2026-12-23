@@ -2,6 +2,7 @@ using System.Globalization;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Application.Delivery;
 using Cade.Application.Outbox;
+using Cade.Application.Telemetry;
 using Cade.Domain.Errors;
 using Cade.Domain.Findings;
 using Cade.Domain.Repositories;
@@ -72,8 +73,8 @@ internal static class TaskSql
         {
             await connection.ExecuteAsync(
                 """
-                insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload)
-                select @taskId, @attempt, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb
+                insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload, traceparent)
+                select @taskId, @attempt, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb, @traceParent
                 from outbox_actions where task_id = @taskId
                 on conflict (idempotency_key) do nothing
                 """,
@@ -84,6 +85,7 @@ internal static class TaskSql
                     type = OutboxActionTypeNames.Name(action.Type),
                     key = OutboxKeys.For(task, attempt, action.Type, action.Purpose),
                     payload = OutboxPayloadCodec.Serialize(action.Payload),
+                    traceParent = Spans.CurrentTraceParent,
                 },
                 transaction,
                 ct);
@@ -98,8 +100,8 @@ internal static class TaskSql
     {
         await connection.ExecuteAsync(
             """
-            insert into outbox_actions (finding_id, seq, type, idempotency_key, payload)
-            select @findingId, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb
+            insert into outbox_actions (finding_id, seq, type, idempotency_key, payload, traceparent)
+            select @findingId, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb, @traceParent
             from outbox_actions where finding_id = @findingId
             """,
             new
@@ -108,6 +110,7 @@ internal static class TaskSql
                 type = OutboxActionTypeNames.Name(action.Type),
                 key = OutboxKeys.ForFinding(finding, action.Type, action.Purpose),
                 payload = OutboxPayloadCodec.Serialize(action.Payload),
+                traceParent = Spans.CurrentTraceParent,
             },
             transaction,
             ct);

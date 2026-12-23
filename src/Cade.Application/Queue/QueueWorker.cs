@@ -1,6 +1,7 @@
 using System.Globalization;
 using Cade.Application.Ports;
 using Cade.Application.Tasks;
+using Cade.Application.Telemetry;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -48,6 +49,7 @@ public sealed class QueueWorker(
     private async Task RunAttemptAsync(Claim claim, TimeSpan lease, TimeSpan renew, CancellationToken stopping)
     {
         using var scope = Tasks.Log.AttemptScope(logger, claim.Task.Spec.Id.Value, claim.Lease.Attempt);
+        using var span = Spans.StartAttempt(claim.Task.Spec.Id, claim.Lease.Attempt, claim.Task.Repository);
         await using var keeper = LeaseKeeper.Start(
             queue: queue,
             lease: claim.Lease,
@@ -55,7 +57,8 @@ public sealed class QueueWorker(
             every: renew,
             logger: logger,
             stopping: stopping);
-        var state = await pipeline.RunAsync(claim, keeper.Token);
+        var state = await Spans.InsideAsync(span, () => pipeline.RunAsync(claim, keeper.Token), keeper.Token);
+        Spans.EndAttempt(span, state);
         var result = state?.ToString() ?? "a lost lease";
         Log.AttemptEnded(logger, result);
     }

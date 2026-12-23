@@ -3,6 +3,7 @@ using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local;
+using Cade.Adapters.OpenTelemetry;
 using Cade.Adapters.Postgres;
 using Cade.Application;
 using Cade.Application.Delivery;
@@ -82,7 +83,8 @@ public sealed class CompositionTests
             .AddMirrorLock()
             .AddGitHarness(configuration)
             .AddGitHubDelivery(configuration)
-            .AddPostgres(configuration);
+            .AddPostgres(configuration)
+            .AddOpenTelemetryExport(configuration);
         using var provider = services.BuildServiceProvider(validateScopes: true);
 
         Assert.NotNull(provider.GetRequiredService<IAgentCli>());

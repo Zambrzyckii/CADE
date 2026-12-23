@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.GitHub;
@@ -8,6 +9,7 @@ using Cade.Application.Delivery;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
+using Cade.Application.Telemetry;
 using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
@@ -589,6 +591,33 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         var inUse = await _store.WorkspacesInUseAsync(Ct);
 
         Assert.Equal(["/data/workspaces/a", "/data/workspaces/b"], inUse.Select(w => w.Value).Order());
+    }
+
+    [Theory]
+    [InlineData("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", true)]
+    [InlineData("not-a-trace", false)]
+    public async Task Delivery_continues_a_readable_trace_and_survives_another(string stored, bool continued)
+    {
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == Spans.SourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+        };
+        ActivitySource.AddActivityListener(listener);
+        await DeliveringTaskAsync(PushAction());
+        await Execute("update outbox_actions set traceparent = @stored", new { stored });
+        ActivityTraceId? seen = null;
+        var push = new FakeHandler(OutboxActionType.PushBranch, (_, _) =>
+        {
+            seen = Activity.Current?.TraceId;
+            return Task.FromResult<OutboxResult>(new OutboxResult.Done());
+        });
+
+        await DispatcherWith(push).DispatchOnceAsync(Ct);
+
+        Assert.Equal("done", await ActionStatus(1));
+        Assert.NotNull(seen);
+        Assert.Equal(continued, seen.Value.ToHexString() == "0af7651916cd43dd8448eb211c80319c");
     }
 
     private static EnvironmentException EnvironmentFailure(string category) => category switch

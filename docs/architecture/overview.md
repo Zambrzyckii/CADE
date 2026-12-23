@@ -269,6 +269,7 @@ then archives the leftover workspace like any other. The task goes on as usual.
 | `AddGitHarness` | `Cade.Adapters.Local` |
 | `AddGitHubDelivery` | `Cade.Adapters.GitHub` |
 | `AddPostgres` | `Cade.Adapters.Postgres` |
+| `AddOpenTelemetryExport` | `Cade.Adapters.OpenTelemetry` |
 
 `AddCommand` registers `AddWorkerLoops`, the four hosted services of the worker and two more, for intake and for the night, when a
 repository is configured, only for `cade worker`, so `enqueue` and `retry` start no loop. `RunCommandAsync` then runs the command on the built host. The adapter types are `internal`, so the

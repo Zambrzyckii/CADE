@@ -1,6 +1,7 @@
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Tasks.Stages;
+using Cade.Application.Telemetry;
 using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Runs;
@@ -30,8 +31,13 @@ public sealed class TaskPipeline(
             {
                 var step = _stages.GetValueOrDefault(state)
                     ?? throw new InvalidOperationException($"No task stage is registered for state {state}.");
-                var result = await step.RunAsync(attempt, ct);
-                state = await WriteAsync(attempt, state, result, redact, ct);
+                using var span = Spans.StartStage(state);
+                state = await Spans.InsideAsync(span, async () =>
+                {
+                    var result = await step.RunAsync(attempt, ct);
+                    return await WriteAsync(attempt, state, result, redact, ct);
+                }, ct);
+                Spans.EndStage(span, state);
             }
 
             return state;

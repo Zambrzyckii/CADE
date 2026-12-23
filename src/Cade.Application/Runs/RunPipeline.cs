@@ -1,4 +1,5 @@
 using Cade.Application.Runs.Kinds;
+using Cade.Application.Telemetry;
 using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Runs;
@@ -12,7 +13,9 @@ public sealed class RunPipeline(IEnumerable<RunKindDefinition> kinds, ILogger<Ru
             ct.ThrowIfCancellationRequested();
             var name = step.GetType().Name;
             Log.StepStarted(logger, name);
-            var result = await step.RunAsync(context, ct);
+            using var span = Spans.StartStep(step);
+            var result = await Spans.InsideAsync(span, () => step.RunAsync(context, ct), ct);
+            Spans.EndStep(span, result);
             if (logger.IsEnabled(LogLevel.Information))
             {
                 var finished = result.Outcome?.ToString() ?? "continue";
