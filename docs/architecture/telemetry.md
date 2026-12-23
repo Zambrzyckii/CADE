@@ -4,8 +4,9 @@
 
 CADE describes its work as spans and as two metrics, so that one task attempt or one night can be read as a timeline and
 each run has a duration and a cost. `Cade.Application` creates both through `System.Diagnostics`, which is part of .NET,
-so it needs no package for them. Nothing in CADE listens to them yet. `StartActivity` returns null, no span exists and no
-measurement is kept.
+so it needs no package for them. `Cade.Adapters.OpenTelemetry` exports both over OTLP when
+`Cade:Telemetry:OtlpEndpoint` is set, see [Configuration](#configuration). It is empty by default. Then nothing in CADE
+listens, `StartActivity` returns null, no span exists and no measurement is kept.
 
 ## How it works
 
@@ -74,7 +75,7 @@ span with it as the parent.
 
 A value that is null or cannot be read gives the delivery a trace of its own, and the action runs as it would with any
 other value. The column has no `check` constraint, so no value refuses the insert of an action. The dispatcher uses the
-column for the span only. Nothing listens in a running worker at this commit, so the column stays null there.
+column for the span only. Without an endpoint no span is current, so the column stays null.
 
 `cade.delivery.try` is the number of the try, starting at 1. Each try has a span of its own, so the retries of an action
 with a stored value show in one trace. `cade.task.key` is the number of the task in the database, while `cade.task.id` of
@@ -109,9 +110,45 @@ failed span has the status `Error` and no description. The reason stays where CA
 `tasks.status_reason`, `runs.error`, `jobs.reason`, `outbox_actions.last_error` or the log, and the ids in the trace lead
 there.
 
+With the export on, `HttpClient` adds a `traceparent` header to a request that `GitHubRepositoryHost` sends while a span
+is current. The header holds a trace id and a span id and no secret, and CADE does not suppress it.
+
+### The export
+
+`Cade.Adapters.OpenTelemetry` is the only project under `src/` that declares an OpenTelemetry package. `Program.cs` calls
+its `AddOpenTelemetryExport` for every command. With an endpoint the method registers one exporter for the spans of the
+source `Cade` and one for the metrics of the meter `Cade`, both with OTLP over gRPC and the service name `cade-worker`.
+The adapter implements no port, because `System.Diagnostics` already separates the core from the exporter.
+
+OpenTelemetry puts its hosted service before the loops of the worker, so it listens before the first attempt after a
+start. Spans are sent in batches on a thread of the SDK, so no run waits for the export.
+
+## Configuration
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Cade:Telemetry:OtlpEndpoint` | empty | The address of the OTLP receiver over gRPC, an absolute `http` or `https` URL such as `http://127.0.0.1:4317`. Empty turns the export off |
+
+The environment variable is `Cade__Telemetry__OtlpEndpoint`. All three commands register the export, so `enqueue` and
+`retry` register it too when the variable is set for them.
+
+## Failure modes
+
+| Failure | What happens |
+|---|---|
+| The endpoint cannot be reached | The spans are lost. Nothing else changes, and the worker writes no log line |
+| The value is not empty and not an absolute `http` or `https` URL, such as `127.0.0.1:4317` | The command prints `Cade:Telemetry:OtlpEndpoint must be empty or an absolute http or https URL.` and exits with code 3 |
+
+The variables `OTEL_*` of the SDK also apply. The endpoint, the protocol and the service name that CADE sets win over
+them.
+
 ## Tests
 
 `OutboxDispatcherTests.Delivery_continues_a_readable_trace_and_survives_another` listens to the source `Cade`. It checks
 that a delivery continues a readable stored trace, and that it still runs with a value that cannot be read. No other test reads
 a span, and none reads a measurement. `TaskPipelineTests`, `RunScenarioTests`, `RunPipelineTests` and `AgentRunnerTests`
 run the instrumented code and register no listener.
+
+`OpenTelemetryModuleTests.Export_is_registered_only_with_an_endpoint` checks that the export is registered with an
+endpoint and not without one. `OptionsValidationTests` has a row for an endpoint without a scheme. No test exports
+anything.

@@ -19,6 +19,7 @@
     <ProjectReference Include="../Cade.Adapters.Local/Cade.Adapters.Local.csproj" />
     <ProjectReference Include="../Cade.Adapters.GitHub/Cade.Adapters.GitHub.csproj" />
     <ProjectReference Include="../Cade.Adapters.Postgres/Cade.Adapters.Postgres.csproj" />
+    <ProjectReference Include="../Cade.Adapters.OpenTelemetry/Cade.Adapters.OpenTelemetry.csproj" />
   </ItemGroup>
 
 </Project>

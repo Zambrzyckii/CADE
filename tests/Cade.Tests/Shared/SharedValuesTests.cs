@@ -4,6 +4,7 @@ using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local;
 using Cade.Adapters.Local.Harness;
+using Cade.Adapters.OpenTelemetry;
 using Cade.Adapters.Postgres;
 using Cade.Application;
 using Cade.Application.Agents;
@@ -248,7 +249,8 @@ public sealed class SharedValuesTests
             .AddMirrorLock()
             .AddGitHarness(builder.Configuration)
             .AddGitHubDelivery(builder.Configuration)
-            .AddPostgres(builder.Configuration);
+            .AddPostgres(builder.Configuration)
+            .AddOpenTelemetryExport(builder.Configuration);
         using var host = builder.Build();
 
         var registered = host.Services.GetServices<RequiredSecret>().Select(secret => secret.Key.Value).Order().ToList();
