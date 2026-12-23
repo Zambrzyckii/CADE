@@ -58,6 +58,7 @@ public static class Spans
         ActivityContext.TryParse(traceParent: action.TraceParent, traceState: null, context: out var parent);
         return Source.StartActivity($"delivery {name}", ActivityKind.Internal, parent)
             ?.SetTag("cade.delivery.type", name)
+            .SetTag("cade.delivery.id", action.Id)
             .SetTag("cade.delivery.try", action.Tries + 1)
             .SetTag("cade.task.key", action.TaskKey?.Value)
             .SetTag("cade.task.attempt", action.Attempt);

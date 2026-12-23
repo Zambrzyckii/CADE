@@ -43,7 +43,7 @@ own and its time shows in the stage `verifying`.
 | `run <kind name>` | `RunService.RunAsync` once `RunKindDefinition.For` has found the definition of the run, the preparation included | `cade.run.kind` | `cade.run.id`, `cade.run.outcome`, `cade.run.model`, `cade.run.turns`, `cade.run.tool_calls`, `cade.run.cost_usd` | the outcome is neither a success (`RunOutcomes.IsSuccess`) nor `cancelled`, the prompt was oversized, or an exception leaves `RunService` after the span started |
 | `step <type name>` | `IRunStep.RunAsync`, in `RunPipeline` | `cade.step` | `cade.run.outcome` when the step ended the run | an exception leaves the step |
 | `night` | `NightLoop` from the opened job to its written end | `cade.night`, `cade.repository` | `cade.night.outcome` | the outcome is `failed` or `preflight_failed`, or an exception leaves the night |
-| `delivery <type name>` | `OutboxDispatcher.DispatchOnceAsync` from the claimed action to the end of the call | `cade.delivery.type`, `cade.delivery.try`, and for the action of a task `cade.task.key` and `cade.task.attempt` | `cade.delivery.result`, one of `done`, `retry` and `failed` | the result is `retry` or `failed`, or an exception leaves the delivery after the span started |
+| `delivery <type name>` | `OutboxDispatcher.DispatchOnceAsync` from the claimed action to the end of the call | `cade.delivery.type`, `cade.delivery.id`, `cade.delivery.try`, and for the action of a task `cade.task.key` and `cade.task.attempt` | `cade.delivery.result`, one of `done`, `retry` and `failed` | the result is `retry` or `failed`, or an exception leaves the delivery after the span started |
 
 A span is marked failed when an exception leaves its work, except an `OperationCanceledException` while the token of that
 work is cancelled. While the token is not cancelled, that exception marks the span too, as a timeout of the Docker client
@@ -77,10 +77,11 @@ A value that is null or cannot be read gives the delivery a trace of its own, an
 other value. The column has no `check` constraint, so no value refuses the insert of an action. The dispatcher uses the
 column for the span only. Without an endpoint no span is current, so the column stays null.
 
-`cade.delivery.try` is the number of the try, starting at 1. Each try has a span of its own, so the retries of an action
-with a stored value show in one trace. `cade.task.key` is the number of the task in the database, while `cade.task.id` of
-an `attempt` span is its slug. The action of an issue or of a finding has no task, so its span has neither
-`cade.task.key` nor `cade.task.attempt`.
+`cade.delivery.id` is the `id` of the action's row in `outbox_actions`. Every delivery span has it, so a trace leads to
+the row and its `last_error`. `cade.delivery.try` is the number of the try, starting at 1. Each try has a span of its
+own, so the retries of an action with a stored value show in one trace. `cade.task.key` is the number of the task in the
+database, while `cade.task.id` of an `attempt` span is its slug. The action of an issue or of a finding has no task, so
+its span has neither `cade.task.key` nor `cade.task.attempt`.
 
 The result is set after `IOutboxClaim.CompleteAsync` or `IOutboxClaim.FailAsync` returned. When that call ends with an
 exception instead, such as when the database fails during the write, the span has no `cade.delivery.result` and is marked
