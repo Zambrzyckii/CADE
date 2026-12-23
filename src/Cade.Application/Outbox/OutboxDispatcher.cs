@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Cade.Application.Ports;
 using Cade.Application.Telemetry;
 using Cade.Application.Workspaces;
@@ -22,8 +23,13 @@ public sealed class OutboxDispatcher(
             return false;
         }
 
+        using var span = Spans.StartDelivery(claim.Action);
+        return await Spans.InsideAsync(span, () => DispatchWithinSpanAsync(claim, span, ct), ct);
+    }
+
+    private async Task<bool> DispatchWithinSpanAsync(IOutboxClaim claim, Activity? span, CancellationToken ct)
+    {
         var action = claim.Action;
-        using var span = Spans.StartDelivery(action);
         if (!_handlers.TryGetValue(action.Type, out var handler))
         {
             var error = $"no handler for {action.Type.KeyName}";
