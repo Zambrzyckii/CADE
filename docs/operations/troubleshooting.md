@@ -10,7 +10,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 | Area | Entries |
 |---|---|
 | Sandbox image | 6 |
-| Network and proxy | 9 |
+| Network and proxy | 10 |
 | Git and delivery | 18 |
 | Configuration and tests | 6 |
 | Real runs | 6 |
@@ -109,6 +109,20 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Symptom: `docker exec cade-proxy squid -k parse` prints `squid: executable file not found in $PATH`.
 - Fix: the binary in the `ubuntu/squid` image is `/usr/sbin/squid-gnutls`. Run
   `docker exec cade-proxy /usr/sbin/squid-gnutls -k parse` and expect exit 0 and only `Processing` lines.
+
+### No sandbox has egress after a restart
+
+- Symptom: after a reboot or a restart of `cade-proxy` no sandbox reaches an allowed host, and
+  `scripts/check-egress.sh` prints `FAIL` for `api.anthropic.com` and `registry.npmjs.org`. `docker ps` shows the proxy as
+  `Up`, with `(unhealthy)` when it has the health check. `docker exec cade-proxy pebble logs squid` prints
+  `FATAL: Squid is already running: Found fresh instance PID file (/run/squid.pid) with PID <n>`.
+- Cause: the last stop left `/run/squid.pid` in the container, and its number belongs to another process after the start.
+  Squid then exits with 1 and pebble starts it again about every 30 seconds. An ordinary shutdown of the PC is enough, and
+  without the fix about half of the restarts in a test failed.
+- Fix: `pid_filename none` in `deploy/squid.conf`, so there is no file to leave behind, and a health check in
+  `deploy/compose.yaml` that shows a dead Squid. A container from before the fix is recreated once, see
+  [Setup](setup.md#upgrade-an-existing-installation). Do not trust `docker exec cade-proxy pebble services`, which can print
+  `active` between two failed starts. See [Egress proxy](../architecture/egress-proxy.md#no-pid-file).
 
 ### A missing network leaves a created container behind
 

@@ -189,6 +189,18 @@ An installation made before run networks has a network `cade-sandbox`. The compo
 docker network rm cade-sandbox
 ```
 
+A proxy container made before the health check can lose its egress after a reboot, see
+[Troubleshooting](troubleshooting.md#no-sandbox-has-egress-after-a-restart). Recreate it once while no worker runs. Run
+the command in a checkout that stays on the disk, because the container mounts `deploy/squid.conf` from there.
+
+```bash
+docker compose -f deploy/compose.yaml up -d --wait cade-proxy
+```
+
+When the container was created by hand and not by compose, the command fails with `The container name "/cade-proxy" is
+already in use`. Remove it with `docker rm -f cade-proxy` and run the command again. The access log is in the volume
+`cade-squid-logs` and stays.
+
 ## Task file
 
 A task is one markdown file, and its name without `.md` is the task id. The id is lowercase words joined by `-`. The
