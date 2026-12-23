@@ -1,4 +1,5 @@
 using Cade.Application.Ports;
+using Cade.Application.Telemetry;
 using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Secrets;
@@ -22,11 +23,13 @@ public sealed class OutboxDispatcher(
         }
 
         var action = claim.Action;
+        using var span = Spans.StartDelivery(action);
         if (!_handlers.TryGetValue(action.Type, out var handler))
         {
             var error = $"no handler for {action.Type.KeyName}";
             Log.OutboxActionFailed(logger, action.IdempotencyKey, action.Tries + 1, error);
             await claim.FailAsync(error, null, ct);
+            Spans.FailDelivery(span, null);
             return true;
         }
 
@@ -34,7 +37,9 @@ public sealed class OutboxDispatcher(
         {
             var error = SecretSet.Empty.Redact(failure);
             Log.OutboxActionFailed(logger, action.IdempotencyKey, action.Tries + 1, error);
-            await claim.FailAsync(error, OutboxRetryPolicy.RetryAfter(action.Tries, action.MaxTries), ct);
+            var retryAfter = OutboxRetryPolicy.RetryAfter(action.Tries, action.MaxTries);
+            await claim.FailAsync(error, retryAfter, ct);
+            Spans.FailDelivery(span, retryAfter);
             return true;
         }
 
@@ -55,11 +60,14 @@ public sealed class OutboxDispatcher(
                 case TransientException:
                 case not EnvironmentException:
                     Log.OutboxActionFailed(logger, action.IdempotencyKey, action.Tries + 1, error);
-                    await claim.FailAsync(error, OutboxRetryPolicy.RetryAfter(action.Tries, action.MaxTries), ct);
+                    var retryAfter = OutboxRetryPolicy.RetryAfter(action.Tries, action.MaxTries);
+                    await claim.FailAsync(error, retryAfter, ct);
+                    Spans.FailDelivery(span, retryAfter);
                     break;
                 default:
                     Log.OutboxActionRefused(logger: logger, key: action.IdempotencyKey, error: error);
                     await claim.FailAsync(error, null, ct);
+                    Spans.FailDelivery(span, null);
                     break;
             }
 
@@ -67,6 +75,7 @@ public sealed class OutboxDispatcher(
         }
 
         var pushes = await claim.CompleteAsync(result, ct);
+        Spans.EndDelivery(span);
         Log.OutboxActionDone(logger, action.IdempotencyKey);
         foreach (var push in pushes)
         {

@@ -15,7 +15,9 @@ measurement is kept.
 
 ### Spans
 
-One trace is one attempt of a task, or one night of one repository.
+One trace is one attempt of a task, or one night of one repository, with the deliveries of the actions it wrote. An
+action that was written while no span was current gets a trace of its own, see
+[The delivery belongs to the attempt](#the-delivery-belongs-to-the-attempt).
 
 ```mermaid
 flowchart TD
@@ -24,11 +26,14 @@ flowchart TD
     NI["night"] --> RUN
     RUN --> SP["step, one for each run step"]
     SP --> EV["the events environment-ready and first-output on the agent step"]
+    ST -. "through the outbox row" .-> DE["delivery, one for each try of an action"]
+    NI -. "through the outbox row" .-> DE
 ```
 
-A span lies under the span that is current when it starts. A stage that starts no run has no `run` span under it. A
-verifier run of the verification ladder does not go through `RunService`, so it has no span of its own and its time
-shows in the stage `verifying`.
+A span lies under the span that is current when it starts. A `delivery` span is the exception. It continues the trace
+stored with its action when that value can be read, and else starts a trace of its own. A stage that starts no run has no
+`run` span under it. A verifier run of the verification ladder does not go through `RunService`, so it has no span of its
+own and its time shows in the stage `verifying`.
 
 | Span | Covers | Attributes at the start | Attributes at the end | Marked failed when |
 |---|---|---|---|---|
@@ -37,10 +42,11 @@ shows in the stage `verifying`.
 | `run <kind name>` | `RunService.RunAsync` once `RunKindDefinition.For` has found the definition of the run, the preparation included | `cade.run.kind` | `cade.run.id`, `cade.run.outcome`, `cade.run.model`, `cade.run.turns`, `cade.run.tool_calls`, `cade.run.cost_usd` | the outcome is neither a success (`RunOutcomes.IsSuccess`) nor `cancelled`, the prompt was oversized, or an exception leaves `RunService` after the span started |
 | `step <type name>` | `IRunStep.RunAsync`, in `RunPipeline` | `cade.step` | `cade.run.outcome` when the step ended the run | an exception leaves the step |
 | `night` | `NightLoop` from the opened job to its written end | `cade.night`, `cade.repository` | `cade.night.outcome` | the outcome is `failed` or `preflight_failed`, or an exception leaves the night |
+| `delivery <type name>` | `OutboxDispatcher.DispatchOnceAsync` from the claimed action to the end of the call | `cade.delivery.type`, `cade.delivery.try`, and for the action of a task `cade.task.key` and `cade.task.attempt` | `cade.delivery.result`, one of `done`, `retry` and `failed` | the result is `retry` or `failed` |
 
-A span is marked failed when an exception leaves its work, except an `OperationCanceledException` while the token of that
-work is cancelled. While the token is not cancelled, that exception marks the span too, as a timeout of the Docker client
-does. The exception itself goes on unchanged.
+A span other than `delivery` is marked failed when an exception leaves its work, except an `OperationCanceledException`
+while the token of that work is cancelled. While the token is not cancelled, that exception marks the span too, as a
+timeout of the Docker client does. The exception itself goes on unchanged.
 
 A `run` span gets the attributes at the end from the report of the run. Without a report, such as after an oversized
 prompt or a preparation that threw, it has `cade.run.kind` alone. `cade.run.model` is the model of the agent profile, not
@@ -51,6 +57,34 @@ the night as `yyyy-MM-dd`.
 `AgentRunner` adds two events to the current span, which is the `RunAgentStep` or the `AnswerStep`. `environment-ready`
 comes once the run network and the sidecars are ready, and `first-output` at the first line the sandbox prints on either
 channel.
+
+### The delivery belongs to the attempt
+
+The outbox dispatcher runs in its own loop, so no span of the attempt is current when it runs an action. The link goes
+through the database. Each insert into `outbox_actions`, in `TaskSql` and in `PostgresOutboxStore`, stores
+`Spans.CurrentTraceParent` in the column `traceparent`. That is the id of the current span in the W3C format, or null
+when no span is current. `Spans.StartDelivery` reads the stored value with `ActivityContext.TryParse` and starts the
+span with it as the parent.
+
+| The action is written by | Its delivery lies |
+|---|---|
+| a transition of a stage in `TaskPipeline` | in the trace of the attempt, under that `stage` span |
+| the filing of a finding in a night | in the trace of the night, under `night` |
+| the issue intake, an owner command, a label repair, a failure report, the merge observer or an external review round | in a trace of its own |
+
+A value that is null or cannot be read gives the delivery a trace of its own, and the action runs as it would with any
+other value. The column has no `check` constraint, so no value refuses the insert of an action. The dispatcher uses the
+column for the span only. Nothing listens in a running worker at this commit, so the column stays null there.
+
+`cade.delivery.try` is the number of the try, starting at 1. Each try has a span of its own, so the retries of an action
+with a stored value show in one trace. `cade.task.key` is the number of the task in the database, while `cade.task.id` of
+an `attempt` span is its slug. The action of an issue or of a finding has no task, so its span has neither
+`cade.task.key` nor `cade.task.attempt`.
+
+The result is set after `IOutboxClaim.CompleteAsync` or `IOutboxClaim.FailAsync` returned. When the call ends with an
+exception instead, such as at a stop of the worker or when the database fails during that write, the span has no
+`cade.delivery.result` and is not marked failed. An action whose payload cannot be read is failed inside
+`PostgresOutboxStore`, so it has no span.
 
 ### Metrics
 
@@ -67,13 +101,17 @@ instrument. Both are `Histogram<double>`, because the OpenTelemetry SDK never ex
 
 ### What never enters a span
 
-An attribute holds an id, a name of a state, a kind, an outcome, a step or a model, a repository, a date or a number. It
-never holds a title, a prompt, a comment, a path or the text of an exception. `Spans` takes ids, enums, numbers, the run step, the
-agent profile and the result records, and reads no free text from them. A failed span has the status `Error` and no
-description. The reason stays where CADE already writes it, such as `tasks.status_reason`, `runs.error`, `jobs.reason` or
-the log, and the ids in the trace lead there.
+An attribute holds an id, a name of a state, a kind, an outcome, a result, a step or a model, a repository, a date or a
+number. It never holds a title, a prompt, a comment, a path or the text of an exception. `Spans` takes ids, enums,
+numbers, the run step, the agent profile, the outbox action and the result records, and reads no free text from them. It
+never reads the payload of an action. The stored `traceparent` only sets the parent of a span and is no attribute. A
+failed span has the status `Error` and no description. The reason stays where CADE already writes it, such as
+`tasks.status_reason`, `runs.error`, `jobs.reason`, `outbox_actions.last_error` or the log, and the ids in the trace lead
+there.
 
 ## Tests
 
-No test reads a span or a measurement. `TaskPipelineTests`, `RunScenarioTests`, `RunPipelineTests` and
-`AgentRunnerTests` run the instrumented code with no listener.
+`OutboxDispatcherTests.Delivery_continues_a_readable_trace_and_survives_another` listens to the source `Cade`. It checks
+that a delivery continues a readable stored trace, and that it still runs with a value that cannot be read. No other test reads
+a span, and none reads a measurement. `TaskPipelineTests`, `RunScenarioTests`, `RunPipelineTests` and `AgentRunnerTests`
+run the instrumented code and register no listener.

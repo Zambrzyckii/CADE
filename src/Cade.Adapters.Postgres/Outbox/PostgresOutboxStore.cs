@@ -1,6 +1,7 @@
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
+using Cade.Application.Telemetry;
 using Cade.Domain.Findings;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
@@ -85,8 +86,8 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         {
             inserted += await connection.ExecuteAsync(
                 """
-                insert into outbox_actions (issue_id, seq, type, idempotency_key, payload)
-                select @issueId, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb
+                insert into outbox_actions (issue_id, seq, type, idempotency_key, payload, traceparent)
+                select @issueId, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb, @traceParent
                 from outbox_actions where issue_id = @issueId
                 on conflict (idempotency_key) do nothing
                 """,
@@ -96,6 +97,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
                     type = OutboxActionTypeNames.Name(actions[i].Type),
                     key = keys[i],
                     payload = OutboxPayloadCodec.Serialize(actions[i].Payload),
+                    traceParent = Spans.CurrentTraceParent,
                 },
                 transaction,
                 ct);
@@ -134,8 +136,8 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         {
             inserted += await connection.ExecuteAsync(
                 """
-                insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload)
-                select @taskId, @attempt, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb
+                insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload, traceparent)
+                select @taskId, @attempt, coalesce(max(seq), 0) + 1, @type, @key, @payload::jsonb, @traceParent
                 from outbox_actions where task_id = @taskId
                 on conflict (idempotency_key) do nothing
                 """,
@@ -146,6 +148,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
                     type = OutboxActionTypeNames.Name(actions[i].Type),
                     key = keys[i],
                     payload = OutboxPayloadCodec.Serialize(actions[i].Payload),
+                    traceParent = Spans.CurrentTraceParent,
                 },
                 transaction,
                 ct);
@@ -194,7 +197,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         return await connection.QuerySingleOrDefaultAsync<ActionRow>(
             """
             select id, task_id, attempt, issue_id, finding_id, seq, type, idempotency_key, payload::text as payload,
-                   attempts, max_attempts
+                   attempts, max_attempts, traceparent
             from outbox_actions a
             where a.status = @pending and a.available_at <= now()
               and not exists (select 1 from outbox_actions b
@@ -242,7 +245,8 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
             Tries: row.Attempts,
             MaxTries: row.MaxAttempts,
             IssueKey: row.IssueId is { } issue ? new IssueKey(issue) : null,
-            FindingKey: row.FindingId is { } finding ? new FindingKey(finding) : null);
+            FindingKey: row.FindingId is { } finding ? new FindingKey(finding) : null,
+            TraceParent: row.TraceParent);
     }
 
     // The fields that PostgresOutboxClaim writes, so a result with none of them is an action that returned Done.
@@ -307,6 +311,8 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         public int Attempts { get; set; }
 
         public int MaxAttempts { get; set; }
+
+        public string? TraceParent { get; set; }
     }
 
     private abstract record ClaimAttempt

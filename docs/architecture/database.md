@@ -70,7 +70,7 @@ a wrong password, passes unchanged.
 
 ### Schema
 
-The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by six migrations.
+The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by seven migrations.
 `0002_review_outcome.sql` adds `reviewed` to the `check` constraint `runs_outcome_check` of `runs.outcome`.
 `0003_intake.sql` adds the tables `issues` and `owner_commands`, the columns `tasks.labels` and `tasks.state_since`,
 and the actions of an issue and the type `remove_labels` in `outbox_actions`.
@@ -97,6 +97,8 @@ filed finding, and `accepted` and `rejected` for the owner's answer to it.
 `issues.finding_id` their foreign keys and lets a `file_finding` decision carry a payload. `PostgresFindingStore` writes the
 table `findings`, and with the verdicts of a triage also `outbox_actions.finding_id` and the `file_finding` decisions.
 `PostgresJobLedger` writes the table `jobs`, and `PostgresRunRecordStore` writes `runs.job_id` for the run of a job.
+`0008_outbox_traceparent.sql` adds the nullable column `outbox_actions.traceparent`, see
+[Telemetry](telemetry.md#the-delivery-belongs-to-the-attempt).
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -306,6 +308,7 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `available_at` | The earliest time the action may run again |
 | `last_error` | The message of the last failure, or null |
 | `result` | What the action returned, as JSON |
+| `traceparent` | The id of the span that was current when the action was written, in the W3C format, or null. `OutboxDispatcher` uses it for the `delivery` span only. It has no `check` constraint |
 | `created_at`, `updated_at` | Row times, set by the database |
 
 The `check` constraint `outbox_actions_owner_check` needs exactly one of `task_id`, `issue_id` and `finding_id`, and
@@ -490,6 +493,9 @@ passes the new checks. A `runs` row has a task and an attempt, an `outbox_action
 wider payload check accepts every payload the old one did. The two foreign keys accept only null in an existing row,
 because `findings` starts empty. No code before this migration writes a `finding_id`.
 
+`0008_outbox_traceparent.sql` has no guard. It adds one nullable column without a default, so the existing rows hold
+null and no constraint changes.
+
 Migrations are the one place where SQL is not a raw string literal next to the method that runs it. Every other
 statement is written in the adapter's code, in a raw string literal beside the method. The reason is readability.
 A statement that decides which task runs next and who owns it must be readable whole where it runs, not assembled
@@ -575,7 +581,7 @@ and `its <what> is empty` for a result document.
 | `PostgresConnectionsTests` | a transient `NpgsqlException` and a `PostgresException` for too many connections become a `TransientException` with the message and the Npgsql exception inside, and a wrong password passes unchanged. It fakes each exception and needs no database |
 | `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |
 | `StateSinceTests` | each of the eight statements sets `state_since`, with the requeue driven once with a spent and once with an unspent attempt, and the renewal of a lease keeps it |
-| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql` and `0007_stage_2_night.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
+| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql` and `0008_outbox_traceparent.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
 `IntakeSchemaTests`, `StateSinceTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The

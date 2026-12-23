@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using Cade.Application.Agents;
+using Cade.Application.Outbox;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Steps;
 using Cade.Domain.Jobs;
@@ -11,8 +12,8 @@ using Cade.Domain.Tasks;
 namespace Cade.Application.Telemetry;
 
 // The only code that starts a span or sets an attribute, so a reviewer finds every attribute in this one file. The types of
-// the parameters do not keep free text out, because RunReport and StepResult carry error texts. The methods read only ids,
-// names and numbers from the records they get.
+// the parameters do not keep free text out, because RunReport and StepResult carry error texts and OutboxAction carries a
+// payload. The methods read only ids, names and numbers from the records they get.
 public static class Spans
 {
     public const string SourceName = "Cade";
@@ -49,6 +50,18 @@ public static class Spans
         Source.StartActivity("night")
             ?.SetTag("cade.night", night.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
             .SetTag("cade.repository", repository.Value);
+
+    // A value that is absent or cannot be read starts a trace of its own.
+    public static Activity? StartDelivery(OutboxAction action)
+    {
+        var name = OutboxActionTypeNames.Name(action.Type);
+        ActivityContext.TryParse(traceParent: action.TraceParent, traceState: null, context: out var parent);
+        return Source.StartActivity($"delivery {name}", ActivityKind.Internal, parent)
+            ?.SetTag("cade.delivery.type", name)
+            .SetTag("cade.delivery.try", action.Tries + 1)
+            .SetTag("cade.task.key", action.TaskKey?.Value)
+            .SetTag("cade.task.attempt", action.Attempt);
+    }
 
     // A null state is a lost lease.
     public static void EndAttempt(Activity? span, TaskState? state)
@@ -94,6 +107,14 @@ public static class Spans
         {
             Fail(span);
         }
+    }
+
+    public static void EndDelivery(Activity? span) => span?.SetTag("cade.delivery.result", "done");
+
+    public static void FailDelivery(Activity? span, TimeSpan? retryAfter)
+    {
+        span?.SetTag("cade.delivery.result", retryAfter is null ? "failed" : "retry");
+        Fail(span);
     }
 
     // A description would be the text of an exception, so the status has none.
