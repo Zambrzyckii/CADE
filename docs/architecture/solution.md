@@ -41,7 +41,8 @@ holds what a triage reads within its limits, and `TriageAnswers`, which redacts 
 accepted answer into stored verdicts and proposed issues, see [Intake](intake.md#the-filed-finding). `NightLoop` in the same
 folder drives them with `NightWindow`, `SelfStartCheck`, `SweepRuns`, `TriageRuns` and `NightRuns`, see [Worker](worker.md#night-loop).
 `AddCadeApplication` registers its services by feature through the private `AddRunFlow`, `AddVerification`,
-`AddOutboxHandlers`, `AddTaskStages` and `AddNight`.
+`AddOutboxHandlers`, `AddTaskStages` and `AddNight`. The folder `Telemetry/` holds `Spans` and `RunMetrics`, through which
+the core starts its spans and records its metrics, see [Telemetry](telemetry.md).
 A new step is one class, one `AddSingleton` line in `AddRunFlow`, and a constructor parameter and a list entry in the
 definition that runs it. `AnswerStep` is the exception, because a kind builds it with its own outcome and error, so it
 has no `AddSingleton` line. `AddRunFlow` registers each definition with one `AddRunKind<T>` line. The task pipeline is in

@@ -2,6 +2,7 @@ using System.Globalization;
 using Cade.Application.Intake;
 using Cade.Application.Ports;
 using Cade.Application.Tasks;
+using Cade.Application.Telemetry;
 using Cade.Domain.Errors;
 using Cade.Domain.Jobs;
 using Cade.Domain.Repositories;
@@ -70,17 +71,24 @@ public sealed class NightLoop(
             return;
         }
 
-        var end = await EndOfAsync(job, repository, BranchName.Parse(configured.BaseBranch), window, ct);
-        var reason = end.Reason is null ? null : Redact(end.Reason);
-        await jobs.FinishAsync(job, end.Outcome, reason, CancellationToken.None);
-        if (reason is null)
+        using var span = Spans.StartNight(window.Night, repository);
+        var outcome = await Spans.InsideAsync(span, async () =>
         {
-            Log.NightEnded(logger, window.Night, repository, end.Outcome);
-        }
-        else
-        {
-            Log.NightEndedWithReason(logger, window.Night, repository, end.Outcome, reason);
-        }
+            var end = await EndOfAsync(job, repository, BranchName.Parse(configured.BaseBranch), window, ct);
+            var reason = end.Reason is null ? null : Redact(end.Reason);
+            await jobs.FinishAsync(job, end.Outcome, reason, CancellationToken.None);
+            if (reason is null)
+            {
+                Log.NightEnded(logger, window.Night, repository, end.Outcome);
+            }
+            else
+            {
+                Log.NightEndedWithReason(logger, window.Night, repository, end.Outcome, reason);
+            }
+
+            return end.Outcome;
+        });
+        Spans.EndNight(span, outcome);
     }
 
     // Every failure becomes an end, because a job without one counts as interrupted. Only a stop leaves the job open. A

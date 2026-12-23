@@ -1,6 +1,7 @@
 using Cade.Application.Ports;
 using Cade.Application.Runs;
 using Cade.Application.Sandbox;
+using Cade.Application.Telemetry;
 using Cade.Domain.Agents;
 using Cade.Domain.Harness;
 using Cade.Domain.Runs;
@@ -22,6 +23,7 @@ public sealed class AgentRunner(
     public async Task<AgentTelemetry> RunAsync(AgentRunRequest request, CancellationToken ct)
     {
         await using var environment = await environments.OpenAsync(request.Run, request.Sidecars, ct);
+        Spans.MarkEnvironmentReady();
         var command = cli.BuildCommand(request.Profile.ToInvocation(request.Prompt), request.Secrets);
         var spec = new SandboxSpec(
             Name: SandboxName.For(request.Run),
@@ -36,8 +38,15 @@ public sealed class AgentRunner(
             Handoff: request.Handoff);
         var events = new AgentEventAccumulator();
         await using var output = await outputs.OpenAsync(request.Run, ct);
+        var printed = false;
         var exit = await session.RunAsync(spec, async line =>
         {
+            if (!printed)
+            {
+                printed = true;
+                Spans.MarkFirstOutput();
+            }
+
             await output.WriteAsync(line);
             if (line.Channel == OutputChannel.StdOut)
             {

@@ -25,6 +25,7 @@ turns tasks into pull requests.
 - [Outbox](architecture/outbox.md)
 - [Intake](architecture/intake.md)
 - [Worker](architecture/worker.md)
+- [Telemetry](architecture/telemetry.md)
 - [Testing](architecture/testing.md)
 
 ## Operations
