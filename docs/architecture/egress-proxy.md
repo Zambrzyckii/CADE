@@ -85,6 +85,34 @@ hierarchy and content type. A denied HTTPS request looks like this.
 `TCP_DENIED/403` means the proxy refused the request and `CONNECT example.com:443` names the host. An allowed
 request is logged as `TCP_TUNNEL/200` with the host it was forwarded to.
 
+The `access_log` line ends with `!localhost`, so requests from inside the proxy container are not logged. Only the health
+check sends such requests, one every 2 seconds, and each would add a `TCP_DENIED` line. A sandbox reaches the proxy from
+its address on the run network, so its requests are always logged.
+
+### Health check
+
+Docker runs a short Perl program in the container every 2 seconds, because the image has Perl but no `curl`. It sends
+`GET http://localhost/` to `127.0.0.1:3128` and passes when the first line of the answer starts with `HTTP/`. The answer
+is a 403, because `localhost` is not on the allowlist, and a 403 already proves that Squid reads and answers requests.
+The check does not contact an outside host, so it says nothing about the internet connection of the PC.
+
+A Squid that does not run makes the container `unhealthy` after about 30 seconds. A Squid that accepts the connection and
+does not answer takes about a minute, because each probe then waits for its timeout of 2 seconds. Docker only shows the
+state in `docker ps` and does not restart an unhealthy container. `docker compose up -d --wait` waits for the healthy
+state and exits non-zero when the container becomes unhealthy.
+
+### No pid file
+
+`pid_filename none` keeps Squid from writing `/run/squid.pid`. Squid uses that file to refuse a second start, and it
+refuses when the number in the file belongs to a running process. In a container that check does harm. Squid waits 30
+seconds for open connections when it is stopped, but a stopped container is gone after about 5 seconds, so an ordinary
+stop leaves the file behind just like a power cut. Process ids in a container are low and repeat, so after a restart the
+number often belongs to another process, such as a thread of the init process pebble, and Squid never starts. Pebble
+already keeps exactly one Squid running.
+
+The cost is that `squid-gnutls -k reconfigure` and the other `-k` signals no longer work, because they read the file.
+`-k parse` still works, and a changed `deploy/squid.conf` is loaded with a restart, see below.
+
 ### Adding a host
 
 A host is added to `deploy/squid.conf` only when a run failed without it and the host is one of these.
@@ -109,13 +137,16 @@ restarted with `docker compose -f deploy/compose.yaml restart cade-proxy` after 
 | Run network settings | `internal` and `gateway_mode_ipv4` set to `isolated` | `DockerRunNetworks` in the worker and `create_run_network` in `scripts/lib/docker.sh` |
 | Resource labels | `cade.role` is `proxy`, `egress-network` or `proxy-logs` for the proxy side, `database`, `database-network` or `database-data` for the database side, `telemetry`, `telemetry-network` or `telemetry-data` for the dashboard side, and `run-network` for every run network and the probe network | `deploy/compose.yaml` |
 | Restart policy | `unless-stopped` for the proxy, the database and the dashboard | `deploy/compose.yaml` |
+| Health check | an HTTP request to `127.0.0.1:3128` every 2 seconds with a timeout of 2 seconds, up to 15 tries | `deploy/compose.yaml` |
+| Pid file | `none` | `pid_filename` in `deploy/squid.conf` |
 
 `deploy/squid.conf` is mounted read-only at `/etc/squid/squid.conf`. How to start the proxy is in
 [Setup](../operations/setup.md).
 
 ## Failure modes
 
-- The proxy needs a few seconds after `docker compose up` before it answers. `scripts/check-egress.sh` repeats
+- The proxy needs a few seconds after `docker compose up` before it answers. With `--wait` the command returns only when
+  the health check passed. Without it the first requests can fail, so `scripts/check-egress.sh` repeats
   its first probe every 2 seconds. It checks the 30 second deadline only between probes, and one probe may take up
   to 10 seconds, so the wait can reach about 40 seconds. At the deadline it prints
   `check-egress.sh: the proxy did not answer within 30 seconds` on stderr and still runs every row of the table.
