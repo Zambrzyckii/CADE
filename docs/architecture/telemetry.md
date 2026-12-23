@@ -123,6 +123,28 @@ The adapter implements no port, because `System.Diagnostics` already separates t
 OpenTelemetry puts its hosted service before the loops of the worker, so it listens before the first attempt after a
 start. Spans are sent in batches on a thread of the SDK, so no run waits for the export.
 
+### The dashboard
+
+`deploy/compose.yaml` defines `cade-dashboard`, the Aspire dashboard from the image
+`mcr.microsoft.com/aspire/dashboard:17.0.1`, which receives the export and shows it on a web page. It sits in the compose
+profile `view`, so `docker compose up` starts it only when the profile or the service is named. CADE sends to it and reads
+nothing from it, and works the same without it. [Setup](../operations/setup.md#the-telemetry-dashboard) has the commands.
+
+| Item | Value |
+|---|---|
+| Page | `127.0.0.1:18888`, behind a login token that the log of the container prints |
+| OTLP over gRPC | `127.0.0.1:4317`, which is port 18889 in the container, without authentication |
+| Data | the volume `cade-dashboard-data` at `/home/app`. `ASPIRE_DASHBOARD_DATA_DIRECTORY` is `/home/app/dashboard-data` and `ASPIRE_DASHBOARD_PERSISTENCE_MODE` is `Resume` |
+| Network | `cade-telemetry`, which no sandbox joins |
+| Labels | `cade.role` is `telemetry`, `telemetry-network` and `telemetry-data` for the container, the network and the volume |
+| Restart policy | `unless-stopped` |
+
+Both ports are published on the loopback address only. Any program on the PC can send telemetry to the OTLP port.
+`scripts/check-egress.sh` checks that a sandbox has no route to the dashboard, see [Egress proxy](egress-proxy.md#tests).
+
+By default the dashboard would send data about its own use to Microsoft. `ASPIRE_DASHBOARD_TELEMETRY_OPTOUT` is `true` in
+`deploy/compose.yaml`, which switches that off.
+
 ## Configuration
 
 | Key | Default | Meaning |
@@ -151,4 +173,5 @@ run the instrumented code and register no listener.
 
 `OpenTelemetryModuleTests.Export_is_registered_only_with_an_endpoint` checks that the export is registered with an
 endpoint and not without one. `OptionsValidationTests` has a row for an endpoint without a scheme. No test exports
-anything.
+anything. `scripts/check-egress.sh` probes the dashboard from a probe run network when the container `cade-dashboard`
+exists.
