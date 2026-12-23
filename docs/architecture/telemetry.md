@@ -159,10 +159,11 @@ The environment variable is `Cade__Telemetry__OtlpEndpoint`. All three commands 
 | Failure | What happens |
 |---|---|
 | The endpoint cannot be reached | The spans are lost. Nothing else changes, and the worker writes no log line |
+| The endpoint accepts the connection and does not answer | The spans are lost and no run waits for it. The stop of the worker takes some seconds longer, 6.6 instead of 0.5 seconds in a trial |
 | The value is not empty and not an absolute `http` or `https` URL, such as `127.0.0.1:4317` | The command prints `Cade:Telemetry:OtlpEndpoint must be empty or an absolute http or https URL.` and exits with code 3 |
 
-The variables `OTEL_*` of the SDK also apply. The endpoint, the protocol and the service name that CADE sets win over
-them.
+The variables `OTEL_*` of the SDK also apply. The endpoint, the protocol, the timeout of the exporter and the service name
+that CADE sets win over them.
 
 ## Tests
 

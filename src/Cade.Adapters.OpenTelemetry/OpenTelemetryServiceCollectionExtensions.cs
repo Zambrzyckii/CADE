@@ -11,6 +11,9 @@ namespace Cade.Adapters.OpenTelemetry;
 
 public static class OpenTelemetryServiceCollectionExtensions
 {
+    // Below the SDK default of 10 seconds, because a stop of the worker waits for an endpoint that accepts and never answers.
+    private const int ExportTimeoutMilliseconds = 3000;
+
     // Registers no exporter for an empty value, and none for an invalid one, which the validator reports at the start.
     public static IServiceCollection AddOpenTelemetryExport(this IServiceCollection services, IConfiguration configuration)
     {
@@ -22,14 +25,18 @@ public static class OpenTelemetryServiceCollectionExtensions
             return services;
         }
 
+        Action<OtlpExporterOptions> configureExporter = options =>
+            (options.Protocol, options.Endpoint, options.TimeoutMilliseconds) =
+                (OtlpExportProtocol.Grpc, endpoint, ExportTimeoutMilliseconds);
+
         services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService("cade-worker"))
             .WithTracing(tracing => tracing
                 .AddSource(Spans.SourceName)
-                .AddOtlpExporter(options => (options.Protocol, options.Endpoint) = (OtlpExportProtocol.Grpc, endpoint)))
+                .AddOtlpExporter(configureExporter))
             .WithMetrics(metrics => metrics
                 .AddMeter(RunMetrics.MeterName)
-                .AddOtlpExporter(options => (options.Protocol, options.Endpoint) = (OtlpExportProtocol.Grpc, endpoint)));
+                .AddOtlpExporter(configureExporter));
         return services;
     }
 }
