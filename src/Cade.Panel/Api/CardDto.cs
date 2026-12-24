@@ -4,8 +4,8 @@ namespace Cade.Panel.Api;
 
 internal sealed record CardDto(
     string Kind, DateTimeOffset Since, TaskRefDto? Task, string Repository, string? Link, string Who, string? Reason,
-    string? Text, IReadOnlyList<string> FailedRungs, IReadOnlyList<string> ReviewReasons, IReadOnlyList<SplitChildDto> Children,
-    int? PullRequest)
+    string? Text, string? Path, IReadOnlyList<string> FailedRungs, IReadOnlyList<string> ReviewReasons,
+    IReadOnlyList<SplitChildDto> Children, int? PullRequest)
 {
     public const string QuestionKind = "question";
     public const string FailureKind = "failure";
@@ -47,6 +47,7 @@ internal sealed record CardDto(
             Who: RunLineDto.TriageRole,
             Reason: finding.TriageReason,
             Text: finding.Text,
+            Path: finding.Path,
             FailedRungs: [],
             ReviewReasons: [],
             Children: [],
@@ -64,6 +65,7 @@ internal sealed record CardDto(
         Who: who,
         Reason: task.StateReason,
         Text: null,
+        Path: null,
         FailedRungs: [],
         ReviewReasons: [],
         Children: [],

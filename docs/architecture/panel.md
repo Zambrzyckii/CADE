@@ -238,6 +238,7 @@ task left the line.
 - `who` of a card is the role of the run that asked for a question, `reviewer` for a merge, `planner` for a split,
   `triage` for a finding and `cade` for a failure and a held change. A question card without a stored question has
   `cade` too.
+- `path` of a card is the file that a finding names, and `null` for every other card.
 - A night has no cost while it has no outcome, because the row then holds the reserved budget. It is interrupted when it
   has no outcome and its `IsWindowOver` is true.
 - `hasGaps` of a run is true when a number is missing from its events. It is also true when the run has a row and the
