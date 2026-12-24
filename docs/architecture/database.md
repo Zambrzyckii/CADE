@@ -12,6 +12,8 @@ store writes `runs`, see [Run records](run-records.md#runs-table), and the run e
 `decisions` and the merge observer sets the decision of a `merge` row, see [Trust ladder](trust-ladder.md#shadow-decisions).
 The issue ledger sets the decision of an `approve_split` row when the owner answers a split, see
 [Task queue](task-queue.md#owner-commands).
+The queries of the panel read `tasks`, `issues`, `runs`, `decisions`, `findings` and `jobs` and never write, see
+[Panel](panel.md).
 
 ## How it works
 
@@ -526,8 +528,8 @@ the value.
 | no password | `Cade:Postgres:ConnectionString must not hold a password, it comes from postgres.env.` |
 
 `AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IOutboxStore`,
-`IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger` and the data source. `Program.cs` of the Worker calls it
-after the other modules.
+`IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger`, `IPanelQueries` and the data source. `Program.cs` of
+the Worker calls it after the other modules.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
 `$HOME/.config/cade/postgres.env`, and it does not read `Cade:Storage:PostgresEnvFile`. Keep the default path unless you

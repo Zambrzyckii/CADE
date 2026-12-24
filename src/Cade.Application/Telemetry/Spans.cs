@@ -87,7 +87,7 @@ public static class Spans
             .SetTag("cade.run.turns", telemetry?.Finished?.NumTurns)
             .SetTag("cade.run.tool_calls", telemetry?.ToolCalls)
             .SetTag("cade.run.cost_usd", (double?)telemetry?.Finished?.TotalCostUsd);
-        if (!report.Outcome.IsSuccess && report.Outcome != RunOutcome.Cancelled)
+        if (report.Outcome.WentWrong)
         {
             Fail(span);
         }
