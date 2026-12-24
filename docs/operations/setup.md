@@ -120,7 +120,8 @@ ok cade-postgres from the sandbox blocked
 ```
 
 Each of those two containers that exists adds one line at the end, first `ok cade-dashboard from the sandbox blocked` and
-then `ok cade-kafka from the sandbox blocked`. The line of the database is
+then `ok cade-kafka from the sandbox blocked`. A running [panel](../architecture/panel.md) adds
+`ok cade-panel on the loopback address only blocked` after them. The line of the database is
 `FAIL cade-postgres from the sandbox: error (<reason>), expected blocked` when the database is not running,
 because a missing container must never read as blocked.
 

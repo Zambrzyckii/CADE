@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <!-- The client and its node_modules belong to npm, and no glob of the build may reach them -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Client/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Update="panelsettings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Cade.Application/Cade.Application.csproj" />
+    <ProjectReference Include="../Cade.Adapters.Kafka/Cade.Adapters.Kafka.csproj" />
+    <ProjectReference Include="../Cade.Adapters.Postgres/Cade.Adapters.Postgres.csproj" />
+    <ProjectReference Include="../Cade.Adapters.Local/Cade.Adapters.Local.csproj" />
+  </ItemGroup>
+
+  <!-- npm runs inside dotnet publish only, because a build and the tests have to work without Node -->
+  <Target Name="PublishClient" AfterTargets="ComputeFilesToPublish" Condition="Exists('Client/package.json')">
+    <Exec Command="npm ci" WorkingDirectory="Client" />
+    <Exec Command="npm run build" WorkingDirectory="Client" />
+    <ItemGroup>
+      <ClientFile Include="Client/dist/cade-panel/browser/**" />
+      <ResolvedFileToPublish Include="@(ClientFile)">
+        <RelativePath>wwwroot/%(ClientFile.RecursiveDir)%(ClientFile.Filename)%(ClientFile.Extension)</RelativePath>
+        <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
+</Project>

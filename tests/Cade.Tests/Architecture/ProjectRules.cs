@@ -72,6 +72,23 @@ internal static class ProjectRules
                 "Cade.Adapters.Kafka",
                 "Microsoft.Extensions",
             ]),
+        new("Cade.Panel",
+            [
+                "Cade.Application",
+                "Cade.Adapters.Kafka",
+                "Cade.Adapters.Postgres",
+                "Cade.Adapters.Local",
+            ],
+            [],
+            [
+                "Cade.Domain",
+                "Cade.Application",
+                "Cade.Adapters.Kafka",
+                "Cade.Adapters.Postgres",
+                "Cade.Adapters.Local",
+                "Microsoft.AspNetCore",
+                "Microsoft.Extensions",
+            ]),
     ];
 
     public static bool Allows(string allowed, string assembly) =>

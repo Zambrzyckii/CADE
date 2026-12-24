@@ -2,10 +2,11 @@
 
 ## Purpose
 
-CADE is built from ten projects under `src/` and one test project. `Cade.Domain` holds the language of CADE and
+CADE is built from eleven projects under `src/` and one test project. `Cade.Domain` holds the language of CADE and
 references nothing. `Cade.Application` holds the core and references the domain. Seven adapter projects each wrap one
-technology, and `Cade.Worker` is the host that references the core and the adapters. The split keeps each technology
-in one place and lets a test check the dependency rules instead of review alone.
+technology. `Cade.Worker` and `Cade.Panel` are the applications, each a process of its own that references the core and
+the adapters it needs. The split keeps each technology in one place and lets a test check the dependency rules instead
+of review alone.
 
 `Cade.Domain` holds the value objects for task, repository, branch, commit and run identity, the finding and job keys, the new finding of a run,
 the commit author, the pull request draft, the workspace, its location and the result of archiving it, the task spec parser, the secret types, the agent
@@ -70,18 +71,23 @@ registered service in a decorator, and `AddMirrorLock` uses it to wrap `IWorkspa
 | `Cade.Adapters.OpenTelemetry` | The export of the spans and metrics of the core over OTLP, and its `TelemetryOptions`. It implements no port, see [Telemetry](telemetry.md) |
 | `Cade.Adapters.Kafka` | `KafkaRunEvents` behind `IRunEvents`, which replaces `NoRunEvents` only when servers are named, `KafkaRunEventSource` behind `IRunEventSource`, which replaces `NoRunEventSource` on the same condition, its `KafkaOptions`, and the wire format in `RunEventCodec`, see [Run events](run-events.md) |
 
-`Cade.Worker` is the composition root. `Program.cs` creates the host and calls the module extensions. The order of
-those calls is meaningful, and `AddGitWorkspaces` and `AddPostgres` each throw `InvalidOperationException` when
-`AddFileStorage` has not run before them. The folder
-`CommandLine` holds the argument grammar, the exit codes and the command output. The folder `Commands` holds `TaskFile`
-and the three commands `worker`, `enqueue` and `retry`. The folder `Hosting` holds the host lifecycle, the hosted
-services of the worker loops and `WorkerFailure`, see [Worker](worker.md). The Worker holds no
-adapter logic and reaches the adapters only through their extension methods.
+`Cade.Worker` is the composition root of the worker. `Program.cs` creates the host and calls the module extensions. The
+order of those calls is meaningful, and `AddGitWorkspaces` and `AddPostgres` each throw `InvalidOperationException` when
+`AddFileStorage` has not run before them. The folder `CommandLine` holds the argument grammar, the exit codes and the
+command output. The folder `Commands` holds `TaskFile` and the three commands `worker`, `enqueue` and `retry`. The
+folder `Hosting` holds the host lifecycle, the hosted services of the worker loops and `WorkerFailure`, see
+[Worker](worker.md). The Worker holds no adapter logic and reaches the adapters only through their extension methods.
+
+`Cade.Panel` is a second composition root, the one of the [panel](panel.md). `PanelHost.Build` creates its host and
+`AddPanel` calls the module extensions of the core and of the Local, Postgres and Kafka adapters. The folder `Hosting`
+holds the host, its options and `RunEventReaderService`, and the folder `Security` holds the checks of a request, the
+headers of an answer and the index page. It is an ASP.NET Core application and declares no package, because the
+framework comes with the runtime.
 
 ### Module extensions
 
-Each project that registers services exposes one public static class in its root namespace. The Worker is the exception,
-its class is in `Cade.Worker.Hosting`.
+Each project that registers services exposes one public static class in its root namespace. The two applications are the
+exception, their classes are in their `Hosting` namespace.
 
 | Project | Class | Extension methods |
 |---|---|---|
@@ -94,6 +100,7 @@ its class is in `Cade.Worker.Hosting`.
 | `Cade.Adapters.OpenTelemetry` | `OpenTelemetryServiceCollectionExtensions` | `AddOpenTelemetryExport` |
 | `Cade.Adapters.Kafka` | `KafkaServiceCollectionExtensions` | `AddKafkaRunEvents`, `AddKafkaRunEventSource` |
 | `Cade.Worker` | `WorkerServiceCollectionExtensions` | `AddWorkerLoops` |
+| `Cade.Panel` | `PanelServiceCollectionExtensions` | `AddPanel` |
 
 An extension that needs settings takes the `IConfiguration`, binds its section to an options class and validates it on
 start. `AddGitWorkspaces` needs `AddFileStorage` first, because it uses the `StorageLayout` that `AddFileStorage`
@@ -112,6 +119,10 @@ flowchart LR
     W --> PG[Cade.Adapters.Postgres]
     W --> OT[Cade.Adapters.OpenTelemetry]
     W --> KA[Cade.Adapters.Kafka]
+    P[Cade.Panel] --> A
+    P --> LO
+    P --> PG
+    P --> KA
     CC --> A
     DK --> A
     LO --> A
@@ -121,6 +132,7 @@ flowchart LR
     KA --> A
     A --> D[Cade.Domain]
     T[Cade.Tests] --> W
+    T --> P
 ```
 
 | Project | May reference | Packages it declares |
@@ -135,13 +147,14 @@ flowchart LR
 | `Cade.Adapters.OpenTelemetry` | `Cade.Application` | `OpenTelemetry.Extensions.Hosting`, `OpenTelemetry.Exporter.OpenTelemetryProtocol` |
 | `Cade.Adapters.Kafka` | `Cade.Application` | `Confluent.Kafka` |
 | `Cade.Worker` | `Cade.Application` and the seven adapters | `Microsoft.Extensions.Hosting` |
+| `Cade.Panel` | `Cade.Application` and the Kafka, Postgres and Local adapters | none |
 
 These rules follow from the table.
 
 - The domain depends on nothing.
 - The application layer depends on the domain and on the two abstraction packages only.
 - Each adapter depends on `Cade.Application` and on its one technology. Adapters never reference each other.
-- Only `Cade.Worker` references adapters.
+- Only an application that runs as a process of its own references adapters, which are `Cade.Worker` and `Cade.Panel`.
 - Docker.DotNet, LibGit2Sharp, Octokit, Npgsql, Dapper, OpenTelemetry and Confluent.Kafka each live in exactly one project.
 
 ### Package versions
@@ -165,8 +178,8 @@ project builds with the recommended rule set of the SDK and a warning fails the 
 ### InternalsVisibleTo
 
 `Directory.Build.props` gives every project except `Cade.Tests` one `InternalsVisibleTo` entry, for `Cade.Tests`. It lets
-the tests reach `internal` types. `Cade.Worker` has no entry, so it cannot construct an adapter class and uses the
-module extensions instead.
+the tests reach `internal` types. `Cade.Worker` and `Cade.Panel` have no entry, so they cannot construct an adapter
+class and use the module extensions instead.
 
 ## Tests
 
@@ -183,7 +196,8 @@ the table above, and each rule lists three things.
 `ProjectRules.Allows` accepts an assembly that equals an allowed name or starts with it followed by a dot. That is how
 `Docker.DotNet` covers `Docker.DotNet.Handler.Abstractions` and the Worker's `Microsoft.Extensions` covers every
 hosting assembly. `ProjectRules.Abstractions` lists the seven assemblies that `Cade.Application` may reach through its
-two packages.
+two packages. The row of `Cade.Panel` allows `Microsoft.AspNetCore` and `Microsoft.Extensions`, because the check counts
+only the folder of `Microsoft.NETCore.App` as the framework.
 
 | Test class | Test | What it checks |
 |---|---|---|
@@ -192,7 +206,7 @@ two packages.
 | `DependencyRulesTests` | `Compiled_assembly_references_only_allowed_assemblies` | every assembly the compiled project references is in the shared framework or in its rule |
 | `DependencyRulesTests` | `Technology_package_is_declared_by_exactly_one_project` | `Docker.DotNet.Enhanced`, `LibGit2Sharp`, `Octokit`, `Npgsql`, `Dapper`, `OpenTelemetry.Extensions.Hosting`, `OpenTelemetry.Exporter.OpenTelemetryProtocol` and `Confluent.Kafka` are declared by their one owning adapter and by no other project under `src/` |
 | `SolutionStructureTests` | `No_project_sets_a_package_version` | `Directory.Packages.props` sets `ManagePackageVersionsCentrally` to `true` and `CentralPackageVersionOverrideEnabled` to `false`, and no project under `src/` or `tests/` sets a `Version` or `VersionOverride` on a `PackageReference` |
-| `SolutionStructureTests` | `Shared_build_files_declare_no_references` | no `Directory.Build.props`, `Directory.Build.targets` or `Directory.Packages.props` in the repository, outside `bin`, `obj` and `internal`, declares a `PackageReference`, `GlobalPackageReference` or `ProjectReference` |
+| `SolutionStructureTests` | `Shared_build_files_declare_no_references` | no `Directory.Build.props`, `Directory.Build.targets` or `Directory.Packages.props` in the repository, outside `bin`, `obj`, `internal`, `node_modules`, `.angular` and `dist`, declares a `PackageReference`, `GlobalPackageReference` or `ProjectReference` |
 | `SolutionStructureTests` | `Solution_lists_every_ruled_project_and_the_tests` | `Cade.slnx` lists every project of `ProjectRules.All` and `tests/Cade.Tests/Cade.Tests.csproj` |
 
 The project file level reads only the project files, and `Shared_build_files_declare_no_references` closes the other way a reference could reach a project. The two levels catch different mistakes. The project file shows what a project declares. The compiled assembly shows
@@ -207,4 +221,5 @@ fails. A new technology package needs an owning adapter row and one `InlineData`
 changes, never to make a build pass.
 
 The compiled `Cade.Worker` may not reference `Docker.DotNet`, `LibGit2Sharp`, `Octokit`, `Npgsql`, `Dapper`,
-`OpenTelemetry` or `Confluent.Kafka`, so the Worker cannot reach past the adapters.
+`OpenTelemetry` or `Confluent.Kafka`, so the Worker cannot reach past the adapters. The compiled `Cade.Panel` may
+reference none of them either.

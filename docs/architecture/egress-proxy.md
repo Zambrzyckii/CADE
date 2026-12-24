@@ -177,7 +177,8 @@ restarted with `docker compose -f deploy/compose.yaml restart cade-proxy` after 
 
 `scripts/check-egress.sh` runs one row per line of a table in `main`, and each row holds a target, whether the probe
 uses the proxy, and the expected verdict. The row of the dashboard is added to the table only when
-`docker container inspect` finds `cade-dashboard`, and the row of the broker only when it finds `cade-kafka`. The script
+`docker container inspect` finds `cade-dashboard`, the row of the broker only when it finds `cade-kafka`, and the row of
+the panel only when something listens on `PANEL_PORT` of `deploy/cade.env`. The script
 first creates a probe network named `cade-run-egress-check-<pid>` with `create_run_network` from
 `scripts/lib/docker.sh`, which uses the settings of
 `DockerRunNetworks.CreateParameters`, the label `cade.role=run-network` and the proxy attached. The `SharedValuesTests`
@@ -186,10 +187,10 @@ the labels, and `DockerRunNetworksTests.Run_network_is_internal_isolated_and_lab
 flag, which are literals in both. A probe is a short-lived `curlimages/curl:8.24.0` container on that network with
 `--rm` and the label `cade.role=probe`. Rows 1 to 5 and the rows of the database, the dashboard and the broker are
 probes, one container each, plus one more container for each attempt of the wait loop, which is one when the proxy
-already answers. Row 6 asks the host about the bridge, and each of the last rows tries to reach its container. The
-script prints one line per row and exits 1 when
-any line differs from its expected verdict. It takes no arguments and exits with code 2 and a usage line on stderr when
-given one, before it reads the shared values or runs any Docker command.
+already answers. Row 6 asks the host about the bridge, each row of a container tries to reach it, and the row of the
+panel asks the host about its listeners. The script prints one line per row and exits 1 when any line differs from its
+expected verdict. It takes no arguments and exits with code 2 and a usage line on stderr when given one, before it reads
+the shared values or runs any Docker command.
 
 A proxied probe sets the six variables the worker sets in a sandbox, `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy` and
 `http_proxy` to the proxy URL, and `NO_PROXY` and `no_proxy` to `localhost,127.0.0.1`. A probe without the proxy
@@ -210,10 +211,12 @@ working proxy. Each row reports on stdout through `scripts/lib/checks.sh`. A ver
 `ok <label> <verdict>`, and any other verdict prints one line `FAIL <label>: <verdict>, expected <expected>`. An `error`
 verdict carries its detail in parentheses, as in `FAIL https://1.1.1.1 (no proxy): error (probe exited 125), expected blocked`.
 The label is the URL, the URL followed by ` (no proxy)` for a probe without the proxy, `host bridge`,
-`cade-postgres from the sandbox`, `cade-dashboard from the sandbox` or `cade-kafka from the sandbox`.
+`cade-postgres from the sandbox`, `cade-dashboard from the sandbox`, `cade-kafka from the sandbox` or
+`cade-panel on the loopback address only`.
 
 The check passes when the output is exactly the first seven of these lines, followed by the line of the dashboard when
-its container exists and by the line of the broker when its container exists.
+its container exists, by the line of the broker when its container exists and by the line of the panel when its port has
+a listener.
 
 | Line | What it proves |
 |---|---|
@@ -226,6 +229,7 @@ its container exists and by the line of the broker when its container exists.
 | `ok cade-postgres from the sandbox blocked` | a sandbox container has no route to the database container, which sits on `cade-db` and never on a run network. See below |
 | `ok cade-dashboard from the sandbox blocked` | a sandbox container has no route to the OTLP port of the dashboard container, which sits on `cade-telemetry`. See below |
 | `ok cade-kafka from the sandbox blocked` | a sandbox container has no route to the port of the broker container, which sits on `cade-events`. See below |
+| `ok cade-panel on the loopback address only blocked` | every listener of the port of the panel is bound to `127.0.0.1`. See below |
 
 ### The database, dashboard and broker rows
 
@@ -248,3 +252,16 @@ container. The row of the broker does it for `cade-kafka` on `cade-events` and p
 An `error` verdict is never `blocked`, so a stopped database cannot pass as an isolated one. A missing `cade-postgres`
 gives an empty address and the first reason. With Docker 29.10.1 the address of a stopped container reads `invalid IP`,
 curl exits 3 and the reason is `probe exited 3`.
+
+### The panel row
+
+The [panel](panel.md) is a process of the host and not a container, and the row `host bridge` already shows that a
+sandbox reaches no port of the host. This row therefore runs no probe. It reads `ss -H -ltn` for the port of
+`PANEL_PORT`.
+
+| Listeners of the port | Line |
+|---|---|
+| none | no line |
+| all on `127.0.0.1` | `ok cade-panel on the loopback address only blocked` |
+| any on another address, `[::1]` included | `FAIL cade-panel on the loopback address only: allowed, expected blocked` |
+| `ss` fails | `FAIL cade-panel on the loopback address only: error (<reason>), expected blocked` |

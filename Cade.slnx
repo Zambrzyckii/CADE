@@ -9,6 +9,7 @@
     <Project Path="src/Cade.Adapters.Postgres/Cade.Adapters.Postgres.csproj" />
     <Project Path="src/Cade.Application/Cade.Application.csproj" />
     <Project Path="src/Cade.Domain/Cade.Domain.csproj" />
+    <Project Path="src/Cade.Panel/Cade.Panel.csproj" />
     <Project Path="src/Cade.Worker/Cade.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">

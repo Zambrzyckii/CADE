@@ -38,7 +38,7 @@ public sealed class SolutionStructureTests
     public void Shared_build_files_declare_no_references()
     {
         var names = new[] { "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props" };
-        var excluded = new[] { "bin", "obj", "internal" };
+        var excluded = new[] { "bin", "obj", "internal", "node_modules", ".angular", "dist" };
         var references = new[] { "PackageReference", "GlobalPackageReference", "ProjectReference" };
 
         var found = Directory.GetFiles(RepositoryRoot.Path, "*", SearchOption.AllDirectories)

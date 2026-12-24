@@ -1,11 +1,11 @@
 # Configuration
 
-This page lists every setting of the worker, where the worker reads settings from, how the data and secrets paths are
-resolved, and the format of the secrets file. The settings are in `src/Cade.Worker/appsettings.json` under the section
-`Cade`, one nested section for each module. Each section is bound to one options class that names it in a constant,
-`SectionName`, or `AgentSectionName`, `ReviewSectionName`, `PlanSectionName`, `SweepSectionName` and `TriageSectionName` for the five sections
-of `AgentProfileOptions`. Creating the
-secrets is described in [Setup](setup.md).
+This page lists every setting of the worker and of the panel, where they read settings from, how the data and secrets
+paths are resolved, and the format of the secrets file. The settings are in `src/Cade.Worker/appsettings.json` under the
+section `Cade`, one nested section for each module. Each section is bound to one options class that names it in a
+constant, `SectionName`, or `AgentSectionName`, `ReviewSectionName`, `PlanSectionName`, `SweepSectionName` and
+`TriageSectionName` for the five sections of `AgentProfileOptions`. Creating the secrets is described in
+[Setup](setup.md).
 
 ## Settings
 
@@ -51,9 +51,9 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Harness:Path` | `harness` | The harness folder that is mounted into the sandbox. The run record stores a version stamp of it |
 | `Cade:GitHub:CloneUrlTemplate` | `https://github.com/{0}.git` | A `string.Format` template that `GitHubRepositoryHost` fills in. `{0}` is replaced with `<owner>/<name>` |
 | `Cade:GitHub:ApiBaseUrl` | `https://api.github.com/` | The base address of the GitHub API that `GitHubRepositoryHost` uses to find and open pull requests |
-| `Cade:Postgres:ConnectionString` | `Host=127.0.0.1;Port=55432;Database=cade;Username=cade` | The Npgsql connection string of the queue database. It holds no password, which comes from the database password file, see [Database](../architecture/database.md#configuration) |
+| `Cade:Postgres:ConnectionString` | `Host=127.0.0.1;Port=55432;Database=cade;Username=cade` | The Npgsql connection string of the queue database, which the [panel](#the-panel) reads too. It holds no password, which comes from the database password file, see [Database](../architecture/database.md#configuration) |
 | `Cade:Telemetry:OtlpEndpoint` | empty | The address that spans and metrics are exported to with OTLP over gRPC. Empty turns the export off, see [Telemetry](../architecture/telemetry.md#configuration) |
-| `Cade:Kafka:BootstrapServers` | empty | The Kafka brokers that run events are sent to, a list of `host:port` entries with commas. Empty turns the publishing off, see [Run events](../architecture/run-events.md#configuration) |
+| `Cade:Kafka:BootstrapServers` | empty | The Kafka brokers that run events are sent to and that the [panel](#the-panel) reads them from, a list of `host:port` entries with commas. Empty turns the publishing and the reading off, see [Run events](../architecture/run-events.md#configuration) |
 | `Cade:Queue:Concurrency` | `2` | The number of queue slots, so the number of tasks that run at once |
 | `Cade:Queue:LeaseSeconds` | `60` | How long a claim or a renewal holds a task |
 | `Cade:Queue:RenewSeconds` | `20` | How often a lease is renewed. It must be below `LeaseSeconds` |
@@ -124,6 +124,23 @@ Each module reads its own section, through an extension method on `IServiceColle
 | `AddKafkaRunEvents` | `Cade.Adapters.Kafka` | `Cade:Kafka` |
 
 `AddClaudeCodeAgent`, `AddGitWorkspaces` and `AddMirrorLock` read no section.
+
+## The panel
+
+The panel is a process of its own with its own file, `src/Cade.Panel/panelsettings.json`, which is copied next to its
+executable. It reads that file and then the environment, with the names above, so one variable such as
+`Cade__Kafka__BootstrapServers` sets a value for whichever of the two processes it is set for.
+
+The section `Cade:Panel` belongs to the panel alone.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Cade:Panel:Port` | `18080` | The port on the loopback address, from 1024 to 65535 |
+| `Cade:Panel:NightRunLimitSeconds` | `1800` | The longest time limit of a run of the night, above 0 |
+| `Cade:Panel:ClientRoot` | empty | The folder of the built client. Empty means `wwwroot` next to the executable |
+
+The panel is a second reader of `Cade:Postgres` and `Cade:Kafka`, and it reads `Cade:Storage` and `Logging`. See
+[Panel](../architecture/panel.md#configuration).
 
 ## Validation
 

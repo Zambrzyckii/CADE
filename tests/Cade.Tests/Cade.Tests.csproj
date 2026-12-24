@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Cade.Worker/Cade.Worker.csproj" />
+    <ProjectReference Include="../../src/Cade.Panel/Cade.Panel.csproj" />
   </ItemGroup>
 
   <ItemGroup>

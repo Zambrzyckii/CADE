@@ -2,7 +2,8 @@
 
 ## Purpose
 
-CADE is one worker process in front of a Postgres queue. The operator enqueues task files, or opens issues in a
+CADE is one worker process in front of a Postgres queue, and a [panel](panel.md), a second process that only reads. The
+operator enqueues task files, or opens issues in a
 repository that intake reads, see [Intake](intake.md). The worker claims the tasks, runs each one in a Docker sandbox
 through the task pipeline and delivers the result as a pull request. This page shows
 the process, the three commands, the task file and the exit codes, and then follows one run through `RunService` in
@@ -43,9 +44,13 @@ flowchart LR
     NL -->|write jobs and findings| J[(jobs and findings in Postgres)]
 ```
 
-The worker is the only long running part. `cade enqueue` and `cade retry` talk to the database and exit. The state of the
-queue lives in Postgres, so a worker that stops or dies loses nothing, see [Task queue](task-queue.md) and
-[Worker](worker.md).
+The worker is the only long running part that changes anything. `cade enqueue` and `cade retry` talk to the database and
+exit. The state of the queue lives in Postgres, so a worker that stops or dies loses nothing, see
+[Task queue](task-queue.md) and [Worker](worker.md).
+
+The panel is not part of the diagram. It is the process of `src/Cade.Panel`, started on its own, and a second reader of
+`Cade:Postgres` and of `Cade:Kafka`. It reads the database and the run events that the worker sends to Kafka, see
+[Panel](panel.md).
 
 ### The commands
 
@@ -257,7 +262,7 @@ then archives the leftover workspace like any other. The task goes on as usual.
 
 ### Composition
 
-`src/Cade.Worker/Program.cs` is the composition root and holds no logic. It creates a host with
+`src/Cade.Worker/Program.cs` is the composition root of the worker and holds no logic. It creates a host with
 `Host.CreateEmptyApplicationBuilder`, calls `AddCommand` on the builder and then one extension method on
 `IServiceCollection` for each module, in this order.
 

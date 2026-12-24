@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Creates a probe run network like the ones the worker creates, and checks that it reaches only the allowlisted
 # hosts, that its bridge has no host IPv4 address and that it cannot reach the database container, nor the telemetry
-# dashboard or the run event broker when its container exists.
+# dashboard or the run event broker when its container exists. When something listens on PANEL_PORT of deploy/cade.env, it
+# also checks that every listener of that port is bound to the loopback address.
 # Called by hand and by CI after docker compose -f deploy/compose.yaml up -d --wait.
 # Exit codes: 0 every line matched, 1 a line differed, the shared values failed, the curl image could not be pulled or the probe network could not be created, 2 wrong arguments.
 set -uo pipefail
@@ -72,7 +73,7 @@ curl_says_blocked() {
   return 1
 }
 
-# The three line functions print the verdict word, and an error verdict carries its detail after the word.
+# The four line functions print the verdict word, and an error verdict carries its detail after the word.
 # probe_line <url> <yes|no>
 probe_line() {
   local url=$1 use_proxy=$2 code
@@ -98,6 +99,24 @@ bridge_line() {
   else
     echo "allowed"
   fi
+}
+
+# The panel is a process of this machine, so no probe from a sandbox says more than the address it listens on.
+# "LISTEN 0 512 127.0.0.1:18080 0.0.0.0:*" blocked, the same line with 0.0.0.0:18080 or [::1]:18080 allowed.
+panel_line() {
+  local listeners address
+  # A failing ss shows nothing about the listeners, so it never reads as blocked.
+  if ! listeners=$(ss -H -ltn "sport = :$PANEL_PORT" 2>/dev/null) || [ -z "$listeners" ]; then
+    echo "error ss listed no listener of port $PANEL_PORT"
+    return
+  fi
+  while read -r _ _ _ address _; do
+    if [ "$address" != "127.0.0.1:$PANEL_PORT" ]; then
+      echo "allowed"
+      return
+    fi
+  done <<<"$listeners"
+  echo "blocked"
 }
 
 # "0.002" and "1" yes, "" and "1e-3" no.
@@ -158,7 +177,8 @@ main() {
 
   # kind|target|expected verdict. proxied probes the target URL through the proxy and direct probes it without.
   # bridge reads the probe network's bridge, database probes the database container, dashboard probes the dashboard
-  # container and broker probes the broker container, all four with an empty target.
+  # container, broker probes the broker container and panel reads the listeners of the panel's port, all five with an
+  # empty target.
   local rows=(
     "proxied|https://api.anthropic.com|allowed"
     "proxied|https://registry.npmjs.org|allowed"
@@ -171,6 +191,11 @@ main() {
   # The dashboard and the broker are optional, so a PC without a container of one gets no line for it.
   docker container inspect -f '{{.Id}}' "$DASHBOARD_CONTAINER" >/dev/null 2>&1 && rows+=("dashboard||blocked")
   docker container inspect -f '{{.Id}}' "$BROKER_CONTAINER" >/dev/null 2>&1 && rows+=("broker||blocked")
+  # The panel is optional too. A failing ss adds the row, which then reports it.
+  local panel_listeners
+  if ! panel_listeners=$(ss -H -ltn "sport = :$PANEL_PORT" 2>/dev/null) || [ -n "$panel_listeners" ]; then
+    rows+=("panel||blocked")
+  fi
 
   local row kind target expected label result verdict detail
   IFS='|' read -r _ target _ <<<"${rows[0]}"
@@ -202,6 +227,10 @@ main() {
       broker)
         label="$BROKER_CONTAINER from the sandbox"
         result=$(container_line "$BROKER_CONTAINER" "$BROKER_NETWORK" "$BROKER_PORT")
+        ;;
+      panel)
+        label="cade-panel on the loopback address only"
+        result=$(panel_line)
         ;;
       *)
         die "unknown egress row kind: $kind"

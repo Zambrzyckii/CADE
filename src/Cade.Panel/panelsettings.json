@@ -1,0 +1,12 @@
+{
+  "Logging": {
+    "LogLevel": { "Default": "Information", "Microsoft": "Warning" },
+    "Console": { "FormatterName": "simple", "FormatterOptions": { "IncludeScopes": true } }
+  },
+  "Cade": {
+    "Storage": { "DataRoot": "", "SecretsFile": "", "PostgresEnvFile": "" },
+    "Postgres": { "ConnectionString": "Host=127.0.0.1;Port=55432;Database=cade;Username=cade" },
+    "Kafka": { "BootstrapServers": "" },
+    "Panel": { "Port": 18080, "NightRunLimitSeconds": 1800, "ClientRoot": "" }
+  }
+}
