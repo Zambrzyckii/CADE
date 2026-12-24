@@ -23,6 +23,9 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
     private const string DefaultReviewScenario = "review-approve";
     private const string ReviewPrefix = "review-";
 
+    // Joined here, so no file holds it as one string that a secret scan matches.
+    public static readonly string MadeUpToken = string.Concat("ghp_", "0123456789abcdefghijklmnopqrstuvwxyz");
+
     private readonly object _gate = new();
     private readonly TaskCompletionSource _firstLineSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<string> _events = [];
@@ -405,7 +408,6 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         }
     }
 
-    // The made-up token is joined here, so no file holds it as one string that a secret scan matches.
     private IEnumerable<OutputLine> SlowLines(SandboxName name)
     {
         string claudeToken;
@@ -414,13 +416,12 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             claudeToken = _startedSpecs.Last(spec => spec.Name == name).Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"];
         }
 
-        var madeUpToken = string.Concat("ghp_", "0123456789abcdefghijklmnopqrstuvwxyz");
         return Lines("slow.jsonl").Select(
             line => line with
             {
                 Text = line.Text
                     .Replace("@CLAUDE_TOKEN@", claudeToken, StringComparison.Ordinal)
-                    .Replace("@MADE_UP_TOKEN@", madeUpToken, StringComparison.Ordinal),
+                    .Replace("@MADE_UP_TOKEN@", MadeUpToken, StringComparison.Ordinal),
             });
     }
 

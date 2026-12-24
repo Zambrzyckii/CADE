@@ -830,7 +830,8 @@ The runner starts the image of `AgentRunRequest.Image` and does not read `Sandbo
 becomes `CADE_RUN_KIND`), `Prompt`, `Workspace` (a
 `WorkspaceLocation`, or `null` for a run without a workspace), `Harness` (a `HarnessLocation`), `Secrets` (a
 `SecretSet`), `Image` (an `ImageReference`), `Profile` (an `AgentProfile`), `Project` (a `ProjectName`, whose value becomes
-`CADE_PROJECT`), `Sidecars` (the `SidecarDefinition` list of the project) and `Handoff` (a `HandoffLocation`, or `null`).
+`CADE_PROJECT`), `Sidecars` (the `SidecarDefinition` list of the project), `Handoff` (a `HandoffLocation`, or `null`)
+and `Events` (the `RunEventPublisher` of the run, see [Run events](run-events.md)).
 `AgentRunner.RunAsync(RunContext, HandoffLocation?, CancellationToken)` builds the request from the run context. It takes
 the kind from `Run.Kind`, the project from the `PreparedRun`, from its `VerificationRules`, and the profile from
 `RunContext.Profile`. That profile

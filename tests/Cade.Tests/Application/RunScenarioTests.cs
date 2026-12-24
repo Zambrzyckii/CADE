@@ -87,8 +87,13 @@ public sealed class RunScenarioTests
             port.Published.Select(runEvent => runEvent.Content.GetType()));
         Assert.Equal(Enumerable.Range(1, 9), port.Published.Select(runEvent => runEvent.Sequence));
         Assert.All(
-            port.Published, runEvent => Assert.DoesNotContain(
-                RunScenario.ClaudeToken, runEvent.Content.ToString(), StringComparison.Ordinal));
+            port.Published,
+            runEvent =>
+            {
+                var content = runEvent.Content.ToString();
+                Assert.DoesNotContain(RunScenario.ClaudeToken, content, StringComparison.Ordinal);
+                Assert.DoesNotContain(ScriptedSandboxRuntime.MadeUpToken, content, StringComparison.Ordinal);
+            });
     }
 
     [Fact]

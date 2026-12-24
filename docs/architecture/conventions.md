@@ -161,7 +161,8 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   line up to a number of characters, `Shorten` cuts to a number of UTF-8 bytes with its marker `[cut at <n> bytes]`
   included, and `WholeLines` keeps whole lines within a number of bytes and adds the caller's marker line past that
   number. `Shorten` has no marker parameter, so its marker can only name the budget it cut to. `PullRequestBody`,
-  `FixPolicy`, `FixBriefs`, `ReviewDiff`, `ReviewingStage` and `RunningStage` call it.
+  `FixPolicy`, `FixBriefs`, `ReviewDiff`, `ReviewingStage`, `RunningStage`, `FindingIssues`, `TriageEntries` and
+  `RunEventPublisher` call it.
 - A cut or a flattening with a rule that `Text` does not have stays with its type. `CommentText.Cut` keeps the room of
   its marker inside the budget, `PullRequestBody` keeps the room of its `and <n> more files` line inside the budget of
   the change list, `OutputTail` keeps the end of a check's output and `ItemList` turns `|` and line breaks into `?`.

@@ -4,38 +4,31 @@ using Cade.Application.Ports;
 using Cade.Application.Runs.Events;
 using Cade.Domain.Agents;
 using Cade.Domain.Runs;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Cade.Tests.Application;
 
 public sealed class RunEventPublisherTests
 {
-    // Joined here, so no file holds it as one string that a secret scan matches.
-    private static readonly string Token = string.Concat("ghp_", "0123456789abcdefghijklmnopqrstuvwxyz");
+    private static readonly string Token = ScriptedSandboxRuntime.MadeUpToken;
 
     [Fact]
     public void A_secret_is_gone_before_the_cut()
     {
         var port = new RecordingRunEvents();
-        var publisher = PublisherTo(port, text => text.Replace(Token, "***", StringComparison.Ordinal));
+        var publisher = PublisherTo(
+            port, text => text.Replace(Token, "***", StringComparison.Ordinal), new CapturingLogger<RunEventPublisher>());
 
         // The marker of a cut takes its bytes from the limit, so only a token that ends close behind the limit shows a cut
-        // that ran before the redaction. The second and the fourth event are such tokens.
+        // that ran before the redaction. The second text, the second name and the last call hold such tokens.
         publisher.Publish(new AgentSaid(new string('x', 4090) + Token));
         publisher.Publish(new AgentSaid(new string('x', 4060) + Token));
         publisher.Publish(new ToolCalled(Token, "toolu_1", null));
         publisher.Publish(new ToolCalled(new string('x', 95) + Token, "toolu_2", null));
+        publisher.Publish(new ToolCalled("Bash", new string('x', 95) + Token, new string('x', 4060) + Token));
 
-        var published = port.Published
-            .Select(runEvent => runEvent.Content switch
-            {
-                RunEventContent.Said said => said.Text,
-                RunEventContent.ToolCall call => call.Tool,
-                _ => throw new InvalidOperationException($"Unexpected content {runEvent.Content.GetType().Name}."),
-            })
-            .ToList();
-        Assert.Equal(4, published.Count);
-        foreach (var text in published)
+        Assert.Equal(5, port.Published.Count);
+        foreach (var text in port.Published.SelectMany(runEvent => StringsOf(runEvent.Content)))
         {
             Assert.True(Encoding.UTF8.GetByteCount(text) <= 4096);
             for (var start = 0; start + 8 <= Token.Length; start++)
@@ -50,14 +43,21 @@ public sealed class RunEventPublisherTests
     [InlineData("port")]
     public void A_failure_drops_the_event_and_keeps_its_number(string failing)
     {
+        const string TimeoutMessage = "The pattern gave up.";
         var redactions = 0;
+        var logger = new CapturingLogger<RunEventPublisher>();
         var port = new RecordingRunEvents(
             runEvent => failing == "port" && runEvent.Content is RunEventContent.Said { Text: "second" });
-        var publisher = PublisherTo(port, text =>
-        {
-            redactions++;
-            return failing == "redaction" && text == "second" ? throw new RegexMatchTimeoutException() : text;
-        });
+        var publisher = PublisherTo(
+            port,
+            text =>
+            {
+                redactions++;
+                return failing == "redaction" && text == "second"
+                    ? throw new RegexMatchTimeoutException(TimeoutMessage)
+                    : text;
+            },
+            logger);
 
         publisher.Publish(new AgentSaid("first"));
         publisher.Publish(new AgentSaid("second"));
@@ -67,8 +67,18 @@ public sealed class RunEventPublisherTests
         int[] kept = failing == "port" ? [1, 3, 4] : [1, 4];
         Assert.Equal(kept, port.Published.Select(runEvent => runEvent.Sequence));
         Assert.Equal(failing == "port" ? 3 : 2, redactions);
+        var entry = Assert.Single(logger.Entries);
+        string[] withheld = ["first", "second", "third", RecordingRunEvents.FailureMessage, TimeoutMessage];
+        Assert.All(withheld, text => Assert.DoesNotContain(text, entry.Message, StringComparison.Ordinal));
     }
 
-    private static RunEventPublisher PublisherTo(IRunEvents port, Func<string, string> redact) =>
-        new(port, RunId.Parse("t1-20261210080910"), redact, TimeProvider.System, NullLogger.Instance);
+    private static RunEventPublisher PublisherTo(IRunEvents port, Func<string, string> redact, ILogger logger) =>
+        new(port, RunId.Parse("t1-20261210080910"), redact, TimeProvider.System, logger);
+
+    private static string[] StringsOf(RunEventContent content) => content switch
+    {
+        RunEventContent.Said said => [said.Text],
+        RunEventContent.ToolCall call => [call.CallId, call.Tool, call.Detail],
+        _ => throw new InvalidOperationException($"Unexpected content {content.GetType().Name}."),
+    };
 }

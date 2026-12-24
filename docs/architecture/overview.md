@@ -136,7 +136,9 @@ of the code.
 3. `RunService` creates the `Run` with `Run.Start`, which builds the run id from the task id and the time of its
    `TimeProvider`. The `RunKind` of the run is the one that the definition records, its sequence is the `Sequence` of the
    request, and the `RunContext` carries the `AgentProfile` that `ProfileFrom` of the definition builds and the
-   `RunKindShape` of the definition. It opens a log scope with the run id and the task id.
+   `RunKindShape` of the definition. It opens a log scope with the run id and the task id. The `RunContext` also carries
+   the `RunEventPublisher` of the run, and `RunService` publishes the start and the end of the run through it, see
+   [Run events](run-events.md).
 4. `RunPipeline` picks the `Steps` of the same definition, checks the cancellation token before each step, runs the steps in
    order and stops at the first one that finishes the run. Each step records its facts
    on the `Run` and returns `StepResult.Continue` or `StepResult.Finish(outcome)`. The order is written in one place,
