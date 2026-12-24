@@ -1,5 +1,6 @@
 using System.Net;
 using Cade.Domain.Errors;
+using Cade.Panel.Api;
 using Cade.Panel.Security;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
@@ -71,6 +72,8 @@ public static class PanelHost
         UseClientFiles(app, clientRoot);
         app.UseRouting();
         app.MapGet("/api/health", () => "ok");
+        app.MapPanelApi();
+        app.MapHub<RunEventsHub>("/hub/runs");
 
         // Called here, so that the routes answer before the index page does.
         app.UseEndpoints(_ => { });

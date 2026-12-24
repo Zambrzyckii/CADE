@@ -4,10 +4,9 @@
 
 The panel is where the owner sees what CADE does. It only reads. `Cade.Panel` in `src/Cade.Panel` is its application, a
 second process beside the worker that listens on the loopback address only. It guards itself against foreign pages in
-the browser of the owner, reads the run events into memory and answers `/api/health`. CADE also holds its read side,
-which is the port `IPanelQueries` in `src/Cade.Application/Ports/IPanelQueries.cs`, the rows that the port returns, the
-queries in Postgres behind it and the rule that says which run is live. No route serves them yet, and there is no client
-yet.
+the browser of the owner, reads the run events into memory and serves a read API and a SignalR hub. Behind them is the
+read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/IPanelQueries.cs`, the rows that the
+port returns, the queries in Postgres behind it and the rule that says which run is live. There is no client yet.
 
 ## How it works
 
@@ -28,12 +27,11 @@ address. A `Kestrel` section of the settings is not read.
 `AddPanel` in `src/Cade.Panel/Hosting/PanelServiceCollectionExtensions.cs` calls `AddCadePanel`, `AddFileStorage`,
 `AddPostgres` and `AddKafkaRunEventSource`, in this order, and registers `FailureText` and `RunEventReaderService`.
 The host also adds
-routing and SignalR, which has no hub yet. The panel never resolves the store of `secrets.env`, so it starts without
+routing and SignalR, and maps the routes of the [read API](#the-read-api) and the [hub](#the-hub). The panel never resolves the store of `secrets.env`, so it starts without
 that file. It writes nothing to Postgres and applies no migration.
 
 `RunEventReaderService` in `src/Cade.Panel/Hosting/RunEventReaderService.cs` appends every event of
-`IRunEventSource.ReadAllAsync` to the `RunEventLog`, see [Run events](run-events.md#reading-the-stream). Nothing reads
-the log yet.
+`IRunEventSource.ReadAllAsync` to the `RunEventLog`, see [Run events](run-events.md#reading-the-stream).
 
 ### A request
 
@@ -46,7 +44,7 @@ Each request passes these parts in this order. The first four and `IndexPage` ar
 | `LoopbackHostCheck` | Answers 403 unless the host of the `Host` header is `127.0.0.1`, `localhost` or `[::1]`, in any case of letters, with a port or without one |
 | `SameOriginCheck` | Answers 403 unless the `Origin` header equals `http://` followed by the `Host` header, for a path under `/hub` and for every method but `GET`, `HEAD` and `OPTIONS` |
 | Static files | The files of the client folder, but no file with the name `index.html` |
-| Routes | `GET /api/health` answers 200 with the text `ok` |
+| Routes | the [read API](#the-read-api), the [hub](#the-hub) and `GET /api/health`, which answers 200 with the text `ok` |
 | `IndexPage` | Answers every other `GET` whose path is under neither `/api` nor `/hub` with `index.html` |
 
 The host check takes any port, because the owner can reach the panel through a tunnel on another local port. It stops a
@@ -71,15 +69,20 @@ sends it with `Cache-Control: no-store`. A path of a file that the client folder
 
 Nothing may leave the pipeline as an exception, because Kestrel would log it as it is and answer with a bare 500 without
 the headers above. `FailureAnswer` logs the exception through `FailureText`. When the answer has not started, it drops
-what the later parts set, puts the headers of the policy back with the same nonce and answers 500 with one line of text.
+what the later parts set, puts the headers of the policy back with the same nonce and answers 500.
 When the answer has started, the status is gone already, so it closes the connection and the browser sees an answer that
 is not whole. An `OperationCanceledException` or an `IOException` of a request that the browser has ended is no failure
 and is not logged.
 
+A path below `/api` gets the 500 as JSON with the one member `error`. For a `StoredDataException` it is the message after
+redaction, which names the table and the row that cannot be read. For every other failure it is
+`The panel could not read the database.`. Any other path gets one line of text. A path below `/api` that no route has is
+404.
+
 `FailureText` in `src/Cade.Panel/Security/FailureText.cs` is the one way from an exception of the panel to a logged
 text. It reads the secrets of Postgres with `TryRead` and returns the redacted message. When they cannot be loaded, or
 the redaction throws, such as on a timeout of a pattern, it returns the type name of the exception. It never throws.
-`RunEventReaderService` uses it too.
+`RunEventReaderService` and the hub use it too.
 
 ### The client folder
 
@@ -163,6 +166,99 @@ a `RunLiveness`. The first rule that fits decides.
 A working worker renews the lease of its task, so an expired lease means that nobody works on the task. A worker that
 died leaves the task in a leased state, and only the time of the lease tells.
 
+### The read API
+
+`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these routes. Each one is a `GET` and only reads. The log
+in the table is the `RunEventLog`.
+
+| Route | Answers | Built from |
+|---|---|---|
+| `/api/now` | `liveEvents`, the tasks on the line, the number of things that wait and one line for each repository of the newest night | `ListActiveAsync`, `ListNightsAsync` of one night, `ListWaitingAsync`, the log with `EndedAmongAsync` and `IRunEventSource.IsReachable` |
+| `/api/decisions` | one card for each thing that waits for the owner, the longest wait first | `ListWaitingAsync` |
+| `/api/agents` | the runs of the last seven days with the lines of their checks, the live ones first and then the newest first | `ListRunsAsync`, the log with `EndedAmongAsync`, `ListActiveAsync` and `ListNightsAsync`, and `ListTasksAsync` for the task of a run without a row |
+| `/api/nights` | the last fourteen nights with their runs and findings | `ListNightsAsync` and the log |
+| `/api/tasks` | the 500 tasks that changed last | `ListTasksAsync` |
+| `/api/tasks/{key}` | one task with its text and its attempts, or 404 | `FindTaskAsync` and the log |
+| `/api/runs/{id}` | one run with its task and what the log holds of it, or 404 | `FindRunAsync` and the log, `FindTaskAsync` or `ListTasksAsync` for the task |
+
+An answer is a record in `src/Cade.Panel/Api/` whose name ends in `Dto`, made of strings, numbers, booleans, dates and
+other such records. A name is written in camelCase and a time in ISO 8601 in UTC. A state, a kind and an outcome are the
+words of their name tables. A member without a value is written as `null`. A link to GitHub is built by `GitHubLinks`
+from the repository and the number that Postgres holds.
+
+### Runs without a row
+
+`HeldRuns` in `src/Cade.Panel/Api/HeldRuns.cs` judges the runs of the log against Postgres with
+[the rule for a live run](#which-run-is-live). It reads the log first, then the active tasks and the nights, and
+`EndedAmongAsync` last, so a run that has ended in between is not shown as live. `/api/agents` and `/api/tasks/{key}`
+read the rows of the runs after that, and a run that has a row is shown from its row. `/api/runs/{id}` reads the row
+last.
+
+- A run without a row has the status `live` or `interrupted`, the kind and the model of its start, and `null` where only
+  a row knows the value.
+- A run whose start the log does not hold is interrupted. Its kind and role come from the form of its id, and its start
+  time is the one of the first event that is held. It names no task, job, attempt or model.
+- The task of such a run is looked for among the active tasks and then among the 500 tasks that changed last. When
+  neither holds it, the task is `null`.
+- `/api/agents` leaves out a run of the log that started more than seven days ago.
+- `/api/nights` adds the live runs of a job to the runs of that job.
+
+### The rules of the answers
+
+The role of a run is `writer` for the kinds `implement` and `fix`, `reviewer` for `review`, `planner` for `plan`, and
+`sweep` and `triage` for theirs. `verdict` is the approval of the verdict of a review. `asked` is true for a run that
+holds a question and `proposedSplit` for one that holds a split. `wentWrong` is `RunOutcome.WentWrong` for a run with a
+row, true for an interrupted run and false for a live one.
+
+A run that holds the report of its checks is followed by a line with the role `checks`. Its id is the one of the
+verifier run, or the id of the run with `/checks` when the report has none. It starts at `verifiedAt`, its outcome is
+`passed` or `failed`, and its reason is the first failed rung with its summary. Its kind, model, duration, cost, turns
+and tool calls are `null`.
+
+The `step` of a task is its place on the line of the pages, from 0 for the queue to 5 for the delivery, and 6 once the
+task left the line.
+
+| State | Step |
+|---|---|
+| `queued` | 0 |
+| `running`, `fixing`, `awaiting_answer` | 1 |
+| `verifying` | 2 |
+| `reviewing` | 3 |
+| `gated` | 4 |
+| `delivering`, and `delivered` with an open pull request | 5 |
+| `closed`, and `delivered` otherwise | 6 |
+| `awaiting_decision` | 1 with an open split, otherwise 4 |
+| `needs_human` | By the newest run of the task. 0 without one, 2 when it holds a failed report, 5 when it is a review that approved, 3 when it is another review and 1 otherwise |
+
+- `waitsFor` is the kind of the card that Decisions shows for the task, or `null`.
+- `interrupted` of a task is true in a leased state without a live lease.
+- A task has one entry in `attempts` for each attempt that has a run, and one for its current attempt when that is above
+  0. The newest attempt comes first, and its runs and checks stand in the order of their start. `question` is the one of
+  the newest run of the attempt that holds one.
+- `who` of a card is the role of the run that asked for a question, `reviewer` for a merge, `planner` for a split,
+  `triage` for a finding and `cade` for a failure and a held change. A question card without a stored question has
+  `cade` too.
+- A night has no cost while it has no outcome, because the row then holds the reserved budget. It is interrupted when it
+  has no outcome and its `IsWindowOver` is true.
+- `hasGaps` of a run is true when a number is missing from its events. It is also true when the run has a row and the
+  log holds events of it without `run-finished`, which is what a broker leaves that was away until the run had ended.
+  The worker publishes that event after it saved the row, so both can hold for a moment at the end of a run.
+
+### The hub
+
+`RunEventsHub` in `src/Cade.Panel/Api/RunEventsHub.cs` is mapped to `/hub/runs`. Its one method `Follow` takes a run id
+and streams `RunEventMessageDto`, first the events that the log holds and then each new one, see
+`RunEventLog.FollowAsync` in [Run events](run-events.md#reading-the-stream). A member that an event does not have is left
+out.
+
+The stream of a text that is no run id ends at once. The stream of a follower that the log cut off because it fell behind
+ends without an error, and the follower can call `Follow` again. A browser that cancels the stream or closes the
+connection ends the follow. The end of the run does not end the stream.
+
+SignalR logs what a stream throws as it is, and a hub filter does not see it. `Follow` therefore catches the exception
+itself, logs what `FailureText` returns and ends the stream. The browser gets no detail, and `EnableDetailedErrors` stays
+off.
+
 ## Configuration
 
 The panel reads `panelsettings.json` next to the executable and then the environment, so a `Cade__...` variable wins
@@ -172,7 +268,7 @@ over the file. The command line is read before the file, so it overrides no key 
 | Key | Default | Meaning |
 |---|---|---|
 | `Cade:Panel:Port` | `18080` | The port on the loopback address, from 1024 to 65535 |
-| `Cade:Panel:NightRunLimitSeconds` | `1800` | The longest time limit of a run of the night, above 0. A test compares it with the timeouts of the worker. Nothing uses it yet |
+| `Cade:Panel:NightRunLimitSeconds` | `1800` | The longest time limit of a run of the night, above 0. A test compares it with the timeouts of the worker. A night without an outcome counts as running until the end of its window plus this time |
 | `Cade:Panel:ClientRoot` | empty | The folder of the built client. Empty means `wwwroot` next to the executable, and a relative path starts there too |
 
 The panel also reads `Cade:Postgres:ConnectionString`, `Cade:Kafka:BootstrapServers`, the three keys of `Cade:Storage`
@@ -185,19 +281,23 @@ and the section `Logging`, which mean what they mean for the worker, see
 
 | Situation | What happens |
 |---|---|
-| A value breaks its rule, in `Cade:Panel` or in another section that the panel reads | The panel prints one line for each such section and exits with code 3 |
+| A value of `Cade:Panel` breaks its rule | The panel prints the line of this section alone and exits with code 3, because Kestrel reads these options while the host is built. The other sections show on the next start |
+| A value breaks its rule in another section that the panel reads | The panel prints one line for each such section and exits with code 3 |
 | `panelsettings.json` is no JSON or cannot be read, or `postgres.env` is missing or cannot be used | The panel prints the message alone and exits with code 3 |
 | The port is taken | The panel prints the message of Kestrel, which says that the address is already in use, and exits with code 3 |
-| The database is away | The panel starts, and `/api/health` still answers `ok`, because neither asks the database |
+| The database is away | The panel starts, and `/api/health` still answers `ok`, because neither asks the database. Every other route of the API answers 500 with `The panel could not read the database.` |
 | The reading of the run events ends with an exception | `RunEventReaderService` logs what `FailureText` returns and reads again after five seconds |
 | A request throws, such as one for a file of the client folder that cannot be read | 500 with the headers of the panel, or a closed connection when the answer has started, see [A request that fails](#a-request-that-fails) |
-| No broker is named or none answers | The log stays without new events, see [Run events](run-events.md#failure-modes) |
+| No broker is named or none answers | `liveEvents` of `/api/now` is false and the log stays without new events, see [Run events](run-events.md#failure-modes) |
+| A stream of the hub throws | The panel logs the redacted text and ends the stream |
+| A follower of the hub falls `RunEventLog.FollowerBacklog` events behind | Its stream ends after what was buffered for it |
 | The client folder holds no `index.html` | A page request answers 503 with a line that names `dotnet publish` |
 | The client folder does not exist at the start | Its files are not served until a restart, also when it is built later. A page request then gets the new `index.html`, and a request for one of its files gets that page too, so the browser shows nothing |
 | Kestrel refuses a request itself, such as one without a `Host` header in HTTP/1.1 or with user info in it | It answers 400 without the headers of the panel |
 
 A stored word that the code does not know, a time or a document that cannot be read and a value that its type refuses
-throw `StoredDataException` with the table and the key of the row. The whole list fails, not only that row.
+throw `StoredDataException` with the table and the key of the row. The whole list fails, not only that row, and the
+route answers 500 with the message.
 
 A payload of an open split that cannot be read is reported as the table `runs` with the id of the plan run, not as the
 row of the decision, because the payload is the split that the run recorded.

@@ -15,8 +15,8 @@ type exists today.
 - Types that are the language of a port live with the feature that consumes them, not with the port (`Claim`, `Lease`,
   `NewTask` in `Queue/`, `OpenDelivery` in `Delivery/`).
 - `Cade.Application` has one `static partial class Log` per feature folder, in that folder's namespace. `Cade.Worker`
-  has `Commands/Log.cs` and `Hosting/Log.cs`, and `Cade.Panel` has `Hosting/Log.cs` and `Security/Log.cs`. An adapter
-  project keeps its log methods in one root `Log.cs`. No class logs through its own `[LoggerMessage]` methods.
+  has `Commands/Log.cs` and `Hosting/Log.cs`, and `Cade.Panel` has `Api/Log.cs`, `Hosting/Log.cs` and `Security/Log.cs`.
+  An adapter project keeps its log methods in one root `Log.cs`. No class logs through its own `[LoggerMessage]` methods.
 - `Cade.Adapters.Local` is the reference layout for an adapter.
 - `Cade.Worker` has three folders. `CommandLine/` holds the argument grammar, exit codes and output. `Commands/` holds
   the three commands and `TaskFile`. `Hosting/` holds the host lifecycle, hosted services, `WorkerFailure` and the

@@ -4,9 +4,10 @@ namespace Cade.Panel.Security;
 
 internal sealed class IndexPage(RequestDelegate next, string clientRoot)
 {
+    public const string ApiPath = "/api";
+
     private const string FileName = "index.html";
     private const string NoncePlaceholder = "CADE_NONCE";
-    private const string ApiPath = "/api";
 
     // The file holds the placeholder of the nonce, so no other part may answer with it. The provider resolves the path,
     // because a comparison of the path text would miss "//index.html".
