@@ -19,7 +19,7 @@ const lines = 3;
         }
       </div>
     } @empty {
-      <div class="ln soft">{{ quiet() ?? 'Waits for the first step' }}</div>
+      <div class="ln soft">{{ quiet() ?? empty() }}</div>
     }
   `,
   host: { class: 'term' },
@@ -28,6 +28,7 @@ export class Term {
   readonly run = input.required<string | null>();
   readonly checking = input.required<boolean>();
   readonly liveEvents = input.required<boolean>();
+  readonly interrupted = input.required<boolean>();
 
   private readonly feed = inject(RunFeed).followOf(this.run);
 
@@ -38,6 +39,10 @@ export class Term {
 
     return this.checking() ? 'The checks send no live steps. Their result shows up here.' : null;
   });
+
+  protected readonly empty = computed(() =>
+    this.interrupted() && this.run() === null ? 'The worker stopped while it ran.' : 'Waits for the first step',
+  );
 
   protected readonly calls = computed(() => (this.quiet() ? [] : callsOf(this.feed().events).slice(-lines)));
 

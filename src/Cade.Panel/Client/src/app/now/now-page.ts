@@ -8,6 +8,7 @@ import { fromHere } from '../shared/back-link';
 import { Notice } from '../shared/notice';
 import { Since } from '../shared/since';
 import { nightWord, whereWords } from '../shared/words';
+import { workingAgents } from '../shared/working-agents';
 import { AgentCard } from './agent-card';
 import { Rail } from './rail';
 import { isLeased, workOfNight, workOfTask } from './work';
@@ -35,10 +36,10 @@ export class NowPage {
 
 function pageOf(now: NowResponse) {
   const nightCards = now.lastNights.flatMap(night => (night.run ? [workOfNight(night, night.run)] : []));
-  const live = now.onTheLine.filter(task => task.run).length + nightCards.length;
-  const stopped = live === 0 && now.onTheLine.some(task => task.interrupted);
+  const working = workingAgents(now);
+  const stopped = working === 0 && now.onTheLine.some(task => task.interrupted);
   return {
-    title: stopped ? 'The worker has stopped' : titleOf(live),
+    title: stopped ? 'The worker has stopped' : titleOf(working),
     sub: stopped ? 'Its leases have run out. Start it, and it takes the tasks up again.' : subOf(now),
     stopped,
     liveEvents: now.liveEvents,
@@ -54,12 +55,12 @@ function pageOf(now: NowResponse) {
   };
 }
 
-function titleOf(live: number): string {
-  if (live === 0) {
+function titleOf(working: number): string {
+  if (working === 0) {
     return 'No agent is working';
   }
 
-  return live === 1 ? '1 agent is working' : `${live} agents are working`;
+  return working === 1 ? '1 agent is working' : `${working} agents are working`;
 }
 
 function subOf(now: NowResponse): string {

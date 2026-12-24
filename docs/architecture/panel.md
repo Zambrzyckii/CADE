@@ -125,9 +125,8 @@ the page. The fonts are installed ones, so the client loads nothing from another
 The routes use the view transitions of the router. The first page gets none. For a visitor who asked the system for less
 motion there are none at all, and the class `still` on the root element stops every animation.
 
-The shell in `src/app/app.ts` is the top bar with five tabs and the page below it. The tab Now carries the number of live
-runs in `onTheLine` and `lastNights` of `/api/now`, and the tab Decisions carries the number `waiting`. A number of 0 is
-not drawn.
+The shell in `src/app/app.ts` is the top bar with five tabs and the page below it. The tab Now carries the number of
+[working agents](#the-page-now) and the tab Decisions the number `waiting` of `/api/now`. A number of 0 is not drawn.
 
 A page with a tab stands under its own tab. A task or a run that was opened from such a page stands under that tab, also
 after a reload. One that was opened from another task or run leaves the marked tab as it is, whichever it is, also when
@@ -180,7 +179,7 @@ answer.
 
 | Part | What it shows |
 |---|---|
-| Title | The number of live runs in `onTheLine` and `lastNights`. "The worker has stopped" when a task is interrupted and no run is live |
+| Title | The number of working agents. "The worker has stopped" when a task is interrupted and no agent is working |
 | Line under it | The tasks in `verifying` and in `queued`. With nothing on the line it names the repository of a live night run, or says how a task gets here. For a stopped worker it says to start it |
 | Notice | Shown while `liveEvents` is false |
 | Rail, `cade-rail` | One pin for each task of `onTheLine` at its `step`, in the colour of its role. A queued pin is grey and an interrupted one red |
@@ -188,13 +187,18 @@ answer.
 | Next in line | The tasks in `queued`, the longest wait first |
 | The last night | One row for each line of `lastNights`, with its repository, its word, the number of findings and the cost once it is known |
 
+`workingAgents` in `src/app/shared/working-agents.ts` counts the working agents for the title and for the number on the
+tab Now. It counts the live runs in `onTheLine` and `lastNights`. While `liveEvents` is false it also counts each task in
+`running`, `fixing` or `reviewing` that is not interrupted and has no run, because a run that starts then is not heard of.
+
 The role of a task comes from the kind of its live run. A task without one gets it from its state, which is the writer in
 `running` and `fixing`, the checks in `verifying`, the reviewer in `reviewing` and CADE otherwise. `now/work.ts` holds
 this rule.
 
 A card shows the newest three calls of its run, which `cade-term` follows with `followOf`. In their place it says "No live
 events" while `liveEvents` is false, that the checks send no live steps in `verifying`, and "Waits for the first step"
-while there is no call. `/api/now` names no run for an interrupted task, so its card has no calls and no link to a run.
+while there is no call. `/api/now` names no run for an interrupted task, so its card has no calls and no link to a run, and
+it says "The worker stopped while it ran." in place of "Waits for the first step".
 
 A clock counts from the start of the live run, and without one from the time the task entered its state.
 
@@ -212,6 +216,9 @@ link to the task, or to Night for a finding. A finding has no title.
 | `failure` | `reason`, then `failedRungs`, or `reviewReasons` without them | `/retry` |
 | `held-change` | `reason` | there is none |
 | `finding` | `text`, with `path` under it | close the issue or give it the label `agent` |
+
+The hints of `question`, `split` and `failure` speak of the issue, so they show only on a card with a `link`. A task from a
+task file has none.
 
 The page changes nothing. The `link` of a card opens in a new tab. It leads to the issue, or to the pull request for a merge.
 

@@ -31,7 +31,11 @@ import type { Work } from './work';
     @if (work().task; as task) {
       <cade-bar [step]="task.step" [halted]="work().interrupted" />
     }
-    <cade-term [run]="work().run" [checking]="work().checking" [liveEvents]="liveEvents()" />
+    <cade-term
+      [run]="work().run"
+      [checking]="work().checking"
+      [liveEvents]="liveEvents()"
+      [interrupted]="work().interrupted" />
     <div class="foot">
       @if (work().run; as run) {
         <a class="btn main small" [routerLink]="['/runs', run]" [state]="fromHere()">Watch the agent</a>

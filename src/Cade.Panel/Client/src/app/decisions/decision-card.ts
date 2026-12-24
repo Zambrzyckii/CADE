@@ -49,18 +49,25 @@ import { roleWord, waitWord, whereWords } from '../shared/words';
     }
     @switch (card().kind) {
       @case ('question') {
-        <p class="soft fs16">Your answer goes to the issue as a comment.</p>
+        @if (card().link) {
+          <p class="soft fs16">Your answer goes to the issue as a comment.</p>
+        }
       }
       @case ('merge') {
         <p class="soft fs16">Merge it on GitHub when you agree.</p>
       }
       @case ('split') {
-        <p class="soft fs16">
-          An approval goes to the issue as <span class="chip">/approve</span>, and a refusal as <span class="chip">/reject</span>.
-        </p>
+        @if (card().link) {
+          <p class="soft fs16">
+            An approval goes to the issue as <span class="chip">/approve</span>, and a refusal as
+            <span class="chip">/reject</span>.
+          </p>
+        }
       }
       @case ('failure') {
-        <p class="soft fs16">A retry goes to the issue as <span class="chip">/retry</span>.</p>
+        @if (card().link) {
+          <p class="soft fs16">A retry goes to the issue as <span class="chip">/retry</span>.</p>
+        }
       }
       @case ('finding') {
         <p class="soft fs16">Close the issue, or make it a task with the label <span class="chip">agent</span>.</p>

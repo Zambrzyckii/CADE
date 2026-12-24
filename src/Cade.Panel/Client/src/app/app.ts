@@ -15,6 +15,7 @@ import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router
 import type { NowResponse } from './api/answers';
 import { pollFailed, polled } from './api/polled';
 import { Notice } from './shared/notice';
+import { workingAgents } from './shared/working-agents';
 
 const tabPages = ['now', 'decisions', 'agents', 'night', 'tasks'];
 
@@ -31,15 +32,15 @@ export class App {
   private readonly destroyRef = inject(DestroyRef);
   private readonly nav = viewChild.required<ElementRef<HTMLElement>>('nav');
 
-  private readonly live = computed(() => {
+  private readonly working = computed(() => {
     const now = this.now.value();
-    return now ? [...now.onTheLine, ...now.lastNights].filter(line => line.run !== null).length : 0;
+    return now ? workingAgents(now) : 0;
   });
 
   private readonly waiting = computed(() => this.now.value()?.waiting ?? 0);
 
   protected readonly tabs = computed(() => [
-    { page: 'now', name: 'Now', count: this.live(), tone: 't-good' },
+    { page: 'now', name: 'Now', count: this.working(), tone: 't-good' },
     { page: 'decisions', name: 'Decisions', count: this.waiting(), tone: 't-wait' },
     { page: 'agents', name: 'Agents', count: 0, tone: '' },
     { page: 'night', name: 'Night', count: 0, tone: '' },
