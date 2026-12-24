@@ -48,12 +48,18 @@ public sealed class RunEventCodecTests
                 Event(TaskRun, 5, "2026-12-24T10:15:41.000+00:00", new RunEventContent.Finished(
                     RunOutcome.Committed, TimeSpan.FromSeconds(41), Turns: 7, CostUsd: 0.42m))
             ),
+            (
+                """{"v":1,"type":"run-finished","run":"fix-readme-20261224101500","seq":6,"at":"2026-12-24T10:15:42.000+00:00","outcome":"timed_out","durationMs":42000}""",
+                Event(TaskRun, 6, "2026-12-24T10:15:42.000+00:00", new RunEventContent.Finished(
+                    RunOutcome.TimedOut, TimeSpan.FromSeconds(42), Turns: null, CostUsd: null))
+            ),
         };
 
         foreach (var (line, expected) in lines)
         {
             var written = RunEventCodec.Write(expected);
 
+            Assert.Equal(line, Encoding.UTF8.GetString(written));
             Assert.True(RunEventCodec.TryRead(written, expected.TraceParent, out var readBack));
             Assert.Equal(expected, readBack);
             Assert.True(RunEventCodec.TryRead(Encoding.UTF8.GetBytes(line), TraceParent, out var shown));
@@ -66,6 +72,9 @@ public sealed class RunEventCodecTests
     [InlineData("""{"v":1,"type":"agent-thought","run":"a-20261224101500","seq":1,"at":"2026-12-24T10:15:00+00:00"}""")]
     [InlineData("""{"v":1,"type":"run-finished","run":"a-20261224101500","seq":1,"at":"2026-12-24T10:15:00+00:00","outcome":"vanished","durationMs":1}""")]
     [InlineData("not json")]
+    [InlineData("""{"v":1,"type":"agent-said","run":"a","seq":1,"at":"2026-12-24T10:15:00+00:00","text":"x"}""")]
+    [InlineData("""{"v":1,"type":"run-finished","run":"a-20261224101500","seq":1,"at":"2026-12-24T10:15:00+00:00","outcome":"committed","durationMs":9223372036854775807}""")]
+    [InlineData("""{"v":1,"type":"agent-said","run":"a-20261224101500","seq":1,"at":"2026-12-24T10:15:00+00:00","text":"\ud800"}""")]
     public void A_reader_skips_what_it_does_not_know(string value)
     {
         Assert.False(RunEventCodec.TryRead(Encoding.UTF8.GetBytes(value), traceParent: null, out _));

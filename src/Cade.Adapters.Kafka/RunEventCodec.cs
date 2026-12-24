@@ -32,13 +32,13 @@ internal static class RunEventCodec
 
     public static byte[] Write(RunEvent runEvent)
     {
-        var head = new Line(
+        var head = new RunEventDto(
             V: Version,
             Type: null,
             Run: runEvent.Run.Value,
             Seq: runEvent.Sequence,
             At: runEvent.At.ToString(TimeFormat, CultureInfo.InvariantCulture));
-        var line = runEvent.Content switch
+        var dto = runEvent.Content switch
         {
             RunEventContent.TaskRunStarted started => head with
             {
@@ -80,7 +80,7 @@ internal static class RunEventCodec
             _ => throw new ArgumentOutOfRangeException(
                 nameof(runEvent), runEvent.Content.GetType(), "Unknown run event content."),
         };
-        return JsonSerializer.SerializeToUtf8Bytes(line, Options);
+        return JsonSerializer.SerializeToUtf8Bytes(dto, Options);
     }
 
     // False for a version or a type the codec does not know, for a word of a kind or an outcome it does not know, and for
@@ -90,10 +90,10 @@ internal static class RunEventCodec
         runEvent = null;
         try
         {
-            var line = JsonSerializer.Deserialize<Line>(value, Options);
-            if (line is not { V: Version, Run: { } run, Seq: { } sequence, At: { } at }
+            var dto = JsonSerializer.Deserialize<RunEventDto>(value, Options);
+            if (dto is not { V: Version, Run: { } run, Seq: { } sequence, At: { } at }
                 || !DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time)
-                || ContentOf(line) is not { } content)
+                || ContentOf(dto) is not { } content)
             {
                 return false;
             }
@@ -107,7 +107,7 @@ internal static class RunEventCodec
         }
     }
 
-    private static RunEventContent? ContentOf(Line line) => line switch
+    private static RunEventContent? ContentOf(RunEventDto dto) => dto switch
     {
         { Type: RunStartedType, Kind: { } word, Model: { } model, Task: { } task, Attempt: { } attempt, Job: null }
             when RunKindNames.TryParse(word, out var kind) && TaskId.TryParse(task, out var id, out _) =>
@@ -122,12 +122,12 @@ internal static class RunEventCodec
         { Type: RunFinishedType, Outcome: { } word, DurationMs: >= -LongestDurationMs and <= LongestDurationMs }
             when RunOutcomeNames.TryParse(word, out var outcome) =>
             new RunEventContent.Finished(
-                outcome, TimeSpan.FromMilliseconds(line.DurationMs.Value), line.Turns, line.CostUsd),
+                outcome, TimeSpan.FromMilliseconds(dto.DurationMs.Value), dto.Turns, dto.CostUsd),
         _ => null,
     };
 
     // The order of the members is the order on the wire.
-    private sealed record Line(int V, string? Type, string? Run, int? Seq, string? At)
+    private sealed record RunEventDto(int V, string? Type, string? Run, int? Seq, string? At)
     {
         public string? Kind { get; init; }
         public string? Model { get; init; }

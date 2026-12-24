@@ -130,7 +130,8 @@ The producer drops events too, and `Publish` of `KafkaRunEvents` never throws an
 | Anything else fails in `Publish` | The event is dropped |
 | The first drop of a run | It is logged once as the warning `A run event of run {Run} was not sent to Kafka after {Failure}. Later ones of the run are not logged`, where `Failure` is the error code of the client or the type name of the exception. The content of an event and the message of an exception are never logged |
 | A drop of a run that was logged before | Nothing is logged. The producer remembers the newest 256 runs it logged, so a late delivery report logs nothing twice |
-| The process stops | The producer sends what is queued for at most two seconds and is then disposed. An event still queued after that is lost |
+| The process stops | The producer sends what is queued for at most two seconds and is then disposed. An event still queued after that is lost. A producer that does not close cleanly is logged as the warning `The Kafka producer did not close cleanly after {Failure}`, where `Failure` is the type name of the exception |
+| The library of the client does not load | This can happen only when servers are named. `cade worker` stops at its start, because the producer is built when the port is resolved, and the loops of the worker resolve it through `RunService` as the host starts. `enqueue` and `retry` resolve no `RunService` |
 
 ## Tests
 
@@ -143,6 +144,6 @@ broker.
 | `RunEventPublisherTests.A_failure_drops_the_event_and_keeps_its_number` | a failing redaction and a failing port drop the event without an exception. After a failing port the later events are published, and after a failing redaction only `Finished` is, with `redact` not called again. Each case logs one warning, which holds neither the text of an event nor the message of the exception |
 | `RunScenarioTests.Run_events_change_no_outcome` | a run with a port that always throws still ends `Committed`, and a run with a recording port publishes the nine events of the `slow` scenario in order, none of which holds the Claude token or the made-up GitHub token of the scenario |
 | `KafkaModuleTests.Publishing_is_registered_only_with_servers` | the port is `KafkaRunEvents` with servers and `NoRunEvents` with an empty value |
-| `KafkaModuleTests.A_broker_that_is_away_holds_no_caller` | with no broker at the address, 20000 events are published without an exception in less than two seconds, and the disposal takes less than five |
-| `RunEventCodecTests.Every_content_survives_the_wire` | each content is read back as it was written, and the six lines of the wire format read as the events they show |
-| `RunEventCodecTests.A_reader_skips_what_it_does_not_know` | a later version, an unknown type, an unknown outcome and a value that is no JSON are not read |
+| `KafkaModuleTests.A_broker_that_is_away_holds_no_caller` | with no broker at the address, 20000 events are published without an exception in less than two seconds, and the disposal takes less than five. The full queue is logged in one warning, which does not hold the text of an event |
+| `RunEventCodecTests.Every_content_survives_the_wire` | each content is written as its line of the wire format and read back, and the line reads as the same event. A finish without turns and cost leaves both out |
+| `RunEventCodecTests.A_reader_skips_what_it_does_not_know` | a later version, an unknown type, an unknown outcome, a value that is no JSON, an invalid run id, a duration that does not fit and a lone surrogate are not read |
