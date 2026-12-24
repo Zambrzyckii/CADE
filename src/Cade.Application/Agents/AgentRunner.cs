@@ -50,7 +50,12 @@ public sealed class AgentRunner(
             await output.WriteAsync(line);
             if (line.Channel == OutputChannel.StdOut)
             {
-                events.AddRange(cli.ParseLine(line.Text, request.Profile.Answer));
+                var parsed = cli.ParseLine(line.Text, request.Profile.Answer);
+                events.AddRange(parsed);
+                foreach (var agentEvent in parsed)
+                {
+                    request.Events.Publish(agentEvent);
+                }
             }
         }, request.Profile.Timeout, request.Secrets, ct);
         return events.ToTelemetry(exit.ExitCode, exit.Termination);
@@ -70,7 +75,8 @@ public sealed class AgentRunner(
             Profile: context.Profile,
             Project: ProjectName.Parse(prepared.VerificationRules.Project),
             Sidecars: shape.Sidecars ? prepared.Sidecars : [],
-            Handoff: handoff);
+            Handoff: handoff,
+            Events: context.Events);
     }
 
     private static RunOutcome? OutcomeOf(AgentTelemetry agent) => agent switch

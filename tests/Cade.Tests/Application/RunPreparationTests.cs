@@ -205,9 +205,14 @@ public sealed class RunPreparationTests
 
     private static ContinueRequest ContinueRequest(string? request)
     {
-        var (spec, repository, baseBranch) = Request();
+        var (spec, repository, baseBranch, lease) = Request();
         return new ContinueRequest(
-            spec, repository, baseBranch, new ContinueInput(Commit(), FixBriefs.ForOwnerRequest(request)), Round: 1);
+            Spec: spec,
+            Repository: repository,
+            BaseBranch: baseBranch,
+            Lease: lease,
+            Continue: new ContinueInput(Commit(), FixBriefs.ForOwnerRequest(request)),
+            Round: 1);
     }
 
     [Fact]
@@ -305,24 +310,31 @@ public sealed class RunPreparationTests
     private static ImplementRequest Request() => new(
         TaskSpec.Parse(TaskId.Parse(RunScenario.TaskName), RunScenario.ValidTask, "scenario task"),
         RepositoryId.Parse("test/sample"),
-        BranchName.Parse("main"));
+        BranchName.Parse("main"),
+        SampleRun.Lease());
 
     private static FixRequest FixRequest(string failure, string? handoff)
     {
-        var (spec, repository, baseBranch) = Request();
+        var (spec, repository, baseBranch, lease) = Request();
         return new FixRequest(
-            spec,
-            repository,
-            baseBranch,
-            new FixInput(Source: SampleRun.Workspace(), Commit: Commit(), Failure: failure, Handoff: handoff),
+            Spec: spec,
+            Repository: repository,
+            BaseBranch: baseBranch,
+            Lease: lease,
+            Fix: new FixInput(Source: SampleRun.Workspace(), Commit: Commit(), Failure: failure, Handoff: handoff),
             Round: 1);
     }
 
     private static ReviewRequest ReviewRequest(string diff, string? handoff)
     {
-        var (spec, repository, baseBranch) = Request();
+        var (spec, repository, baseBranch, lease) = Request();
         return new ReviewRequest(
-            spec, repository, baseBranch, new ReviewInput(Commit: Commit(), Diff: diff, Handoff: handoff), Round: 1);
+            Spec: spec,
+            Repository: repository,
+            BaseBranch: baseBranch,
+            Lease: lease,
+            Review: new ReviewInput(Commit: Commit(), Diff: diff, Handoff: handoff),
+            Round: 1);
     }
 
     private static async Task<PreparedRun> Prepare(RunScenario scenario, RunRequest request) =>

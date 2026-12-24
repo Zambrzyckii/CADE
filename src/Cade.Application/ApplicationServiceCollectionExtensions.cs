@@ -7,6 +7,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Runs;
+using Cade.Application.Runs.Events;
 using Cade.Application.Runs.Kinds;
 using Cade.Application.Runs.Kinds.Plan;
 using Cade.Application.Runs.Kinds.Sweep;
@@ -40,6 +41,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddValidatedOptions<SandboxOptions, SandboxOptionsValidator>(configuration, SandboxOptions.SectionName);
 
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IRunEvents, NoRunEvents>();
         services.AddRunFlow();
         services.AddVerification();
         services.AddOutboxHandlers();

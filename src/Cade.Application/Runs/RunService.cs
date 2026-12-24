@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using Cade.Application.Agents;
+using Cade.Application.Ports;
+using Cade.Application.Runs.Events;
 using Cade.Application.Runs.Kinds;
 using Cade.Application.Telemetry;
 using Cade.Domain.Runs;
@@ -10,7 +12,8 @@ namespace Cade.Application.Runs;
 
 public sealed class RunService(
     RunPreparation preparation, RunPipeline pipeline, RunFinalizer finalizer, IEnumerable<RunKindDefinition> kinds,
-    IOptionsMonitor<AgentProfileOptions> profiles, TimeProvider clock, ILogger<RunService> logger)
+    IOptionsMonitor<AgentProfileOptions> profiles, TimeProvider clock, ILogger<RunService> logger, IRunEvents events,
+    ILogger<RunEventPublisher> eventLogger)
 {
     public async Task<RunServiceResult> RunAsync(RunRequest request, CancellationToken ct)
     {
@@ -40,10 +43,18 @@ public sealed class RunService(
             startedAt: clock.GetUtcNow(),
             sequence: request.Sequence,
             job: request.Job);
+        var publisher = new RunEventPublisher(
+            events: events, run: run.Id, redact: prepared.Secrets.Redact, clock: clock, logger: eventLogger);
         var context = new RunContext(
-            run, prepared, request, definition.ProfileFrom(profiles.Get(definition.OptionsName)), definition.Shape);
+            Run: run,
+            Prepared: prepared,
+            Request: request,
+            Profile: definition.ProfileFrom(profiles.Get(definition.OptionsName)),
+            Shape: definition.Shape,
+            Events: publisher);
 
         using var scope = Log.RunScope(logger, run.Id.Value, run.Spec.Id.Value);
+        publisher.Started(definition.Kind, context.Profile.Model, request);
         try
         {
             await pipeline.RunAsync(context, ct);
@@ -60,6 +71,8 @@ public sealed class RunService(
 
         var elapsed = clock.GetElapsedTime(started);
         var report = await finalizer.FinishAsync(context, elapsed);
+        var finished = report.Record.Telemetry?.Finished;
+        publisher.Finished(report.Outcome, elapsed, finished?.NumTurns, finished?.TotalCostUsd);
         Spans.EndRun(span, report, context.Profile);
         RunMetrics.Record(definition.Kind, report.Outcome, elapsed, report.Record.Telemetry?.Finished?.TotalCostUsd);
         return new RunServiceResult.Finished(report);

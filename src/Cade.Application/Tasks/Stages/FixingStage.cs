@@ -24,10 +24,12 @@ public sealed class FixingStage(
 
         var round = ++attempt.FixRounds;
         var request = new FixRequest(
-            task.Spec,
-            task.Repository,
-            task.BaseBranch,
-            new FixInput(Source: workspace, Commit: commit, Failure: brief, Handoff: handoffs.Read(head.Record.Identity.Run)),
+            Spec: task.Spec,
+            Repository: task.Repository,
+            BaseBranch: task.BaseBranch,
+            Lease: attempt.Lease,
+            Fix: new FixInput(
+                Source: workspace, Commit: commit, Failure: brief, Handoff: handoffs.Read(head.Record.Identity.Run)),
             Round: attempt.NextSequence(RunKind.Fix, round));
 
         RunServiceResult ran;

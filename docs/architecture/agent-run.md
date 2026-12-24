@@ -183,15 +183,17 @@ prompt and not as a file in the workspace, because they live in the harness fold
 A `FixPrompt` adds `{{failure}}` and `{{handoff}}` to the five values of its `TaskPrompt`. A `ReviewPrompt` has
 `{{task}}`, `{{review_skill}}`, `{{size_limit}}`, `{{diff}}` and `{{handoff}}`. Both use `EarlierHandoff.None` when there
 is no handoff.
-`RunRequest` is abstract with seven cases. `ImplementRequest` carries the task only, and `FixRequest.Fix`,
-`ContinueRequest.Continue`, `ReviewRequest.Review` and `PlanRequest.Plan` carry the input of their run as a positional
-member. `SweepRequest` carries its `JobKey` and its `Night` the same way, and `TriageRequest` adds its input as
-`TriageRequest.Triage`. So no request misses its input or carries the
-input of another kind. Each case also answers the two questions that `RunService` and
-`CreateWorkspaceStep` ask of every request. `Sequence` is the number that `RunId.For` puts in the run id, 1 by default and
-the `Round` of a `FixRequest`, `ContinueRequest` or `ReviewRequest`. `Origin` is the `WorkspaceOrigin` of the run,
-`FromBase` for an `ImplementRequest`, a `PlanRequest`, a `SweepRequest` and a `TriageRequest`, `FromWorkspace` for a `FixRequest`,
-`FromBranch` for a `ContinueRequest` and `null` for a `ReviewRequest`, whose kind has no workspace.
+`RunRequest` is abstract with seven cases. `ImplementRequest` carries the task and no input of its own, and
+`FixRequest.Fix`, `ContinueRequest.Continue`, `ReviewRequest.Review` and `PlanRequest.Plan` carry the input of their run
+as a positional member. These five requests of a task also carry the `Lease` of the attempt. `SweepRequest` carries its
+`JobKey` and its `Night` the same way, and `TriageRequest` adds its input as `TriageRequest.Triage`. So no request
+misses its input or carries the input of another kind. Each case also answers the questions that `RunService`,
+`RunEventPublisher` and `CreateWorkspaceStep` ask of every request. `Attempt` is the number of the attempt, from the
+lease, and `null` for a `SweepRequest` and a `TriageRequest`, whose run a job owns. `Sequence` is the number that
+`RunId.For` puts in the run id, 1 by default and the `Round` of a `FixRequest`, `ContinueRequest` or `ReviewRequest`.
+`Origin` is the `WorkspaceOrigin` of the run, `FromBase` for an `ImplementRequest`, a `PlanRequest`, a `SweepRequest`
+and a `TriageRequest`, `FromWorkspace` for a `FixRequest`, `FromBranch` for a `ContinueRequest` and `null` for a
+`ReviewRequest`, whose kind has no workspace.
 
 `FixKind` and `ReviewKind` pass the handoff text through `SecretSet.Redact` before it fills `{{handoff}}`, in both prompts. The
 handoff is written by the agent in a sandbox that holds the Claude token, and the prompt reaches the container as an
@@ -220,12 +222,16 @@ decides whether that request has a workspace and sidecars, so the runner never t
 
 | Part | Owns |
 |---|---|
-| `AgentRunner` | Opens the run environment, builds the `SandboxSpec`, opens the run output, and sends every output line to the output and every stdout line to the parser |
+| `AgentRunner` | Opens the run environment, builds the `SandboxSpec`, opens the run output, sends every output line to the output and every stdout line to the parser, and hands every parsed event to the run event publisher |
 | `RunEnvironment` | Creates the run network, `cade-run-<RunId>`, starts the sidecars of the project on it and returns an `ActiveRunEnvironment` that removes the sidecars and then the network on dispose |
 | `SandboxSession` | Starts the container, streams its output, waits for the exit, applies the timeout and always removes the container |
 | `AgentEventAccumulator` | Folds the parsed events into the fields of `AgentTelemetry` |
 | `IAgentCli` | The command line and the parser of one agent CLI |
 | `IRunOutputStore` | Where the lines of a run are kept |
+
+The runner also hands events on. It writes each line to the run output first, parses a stdout line once, feeds the
+result to `AgentEventAccumulator` and then hands each event to `AgentRunRequest.Events`, the `RunEventPublisher` of the
+run, see [Run events](run-events.md).
 
 `SandboxSession` is not tied to the agent. It takes a `SandboxSpec`, a callback for each `OutputLine`, a timeout and a
 `SecretSet`, and any other container run can use it unchanged. The runner passes the `SecretSet` of the request, which
@@ -722,7 +728,7 @@ has `src/Cade.Application/Runs/Kinds/Triage/` with `TriageRequest` and `TriagePr
 | Element | Where |
 |---|---|
 | `RunKind` value, `RunKindNames`, `RunRole` value and `RunId` suffix, `Run.RoleOf` line, `RunKinds.IsOwnedByJob` when a job owns the kind, `RunOutcome` word for a finished run, `RunOutcomeNames`, `RunOutcomes.IsSuccess` | `src/Cade.Domain/Runs/` with the round trips in `tests/Cade.Tests/Domain/EnumNamesTests.cs`, plus one `runs_kind_check` and one `runs_outcome_check` line in a migration in `src/Cade.Adapters.Postgres/Migrations/` |
-| Folder `src/Cade.Application/Runs/Kinds/<Kind>/` with the definition, its request, its input and its prompt values. The definition names its shape and its steps, and the request gives its `Origin`, its `Sequence` when it counts rounds and its `Job` when a job owns the kind | `src/Cade.Application/Runs/Kinds/` |
+| Folder `src/Cade.Application/Runs/Kinds/<Kind>/` with the definition, its request, its input and its prompt values. The definition names its shape and its steps, and the request gives its `Origin`, its `Sequence` when it counts rounds and its `Job` when a job owns the kind. The request of a task takes the `Lease` and overrides `Attempt` | `src/Cade.Application/Runs/Kinds/` |
 | `AddRunKind<TKind>()` line in `AddRunFlow` | `src/Cade.Application/ApplicationServiceCollectionExtensions.cs`, and the count of definitions in `RunPipelineTests.Fix_and_review_lists_are_registered` |
 | `AgentProfileOptions.<Kind>SectionName` and the entry in `SectionNames`, the section in `appsettings.json`, the row in `docs/operations/configuration.md` | `src/Cade.Application/Agents/AgentProfileOptions.cs`, `src/Cade.Worker/appsettings.json`, `docs/operations/configuration.md` |
 | `PromptKind` value and its line in `HarnessLayout.PromptTemplateFile`, the template `harness/prompts/<kind>.md`, a case in `HarnessTemplatesTests` | `src/Cade.Application/Prompts/PromptKind.cs`, `src/Cade.Adapters.Local/Harness/HarnessLayout.cs`, `harness/prompts/`, `tests/Cade.Tests/Shared/HarnessTemplatesTests.cs` |

@@ -15,7 +15,8 @@ the name tables beside their enums (`TaskStateNames`, `TaskKindNames`, `TaskSour
 `FindingVerdictNames`, `JobOutcomeNames` and `JobProgressNames`), and the run outcome
 with its rules. The run record is also there, with its four parts `RunIdentity`, `RunProvenance`, `AgentTelemetry` and
 `RunResult`, and so is the `Run` entity that collects the facts of one run. `Cade.Application` holds the ports
-`IAgentCli`, `IRunOutput`, `IRunOutputStore`, `IRunRecordStore`, `IRunEvidenceStore`, `IFindingStore`, `ISandboxRuntime`, `ISecretStore`, `IWorkspaceStore`,
+`IAgentCli`, `IRunEvents`, `IRunOutput`, `IRunOutputStore`, `IRunRecordStore`, `IRunEvidenceStore`,
+`IFindingStore`, `ISandboxRuntime`, `ISecretStore`, `IWorkspaceStore`,
 `IWorkspaceGit`, `IPackageLockReader`, `IHarness`, `ICommitAuthorSource`, `IRepositoryHost`, `ISchemaMigrator`, `ITaskQueue`,
 `IDeliveryLedger`, `IIssueLedger`, `IRepositoryLock`, `IAutonomyPolicy`, `IHandoffStore`, `IOutboxClaim` and `IOutboxStore`.
 `Cade.Application` keeps every interface that an adapter project implements in its `Ports/` folder,
@@ -27,7 +28,8 @@ also holds the run flow, which is `RunService`, `RunPreparation`, `RunPipeline`,
 the types they pass around (`RunRequest` with its cases `ImplementRequest`, `FixRequest`, `ContinueRequest`,
 `ReviewRequest`, `PlanRequest`, `SweepRequest` and `TriageRequest`, `PreparedRun`, `RunPreparationResult`, `RunServiceResult`, `RunContext`,
 `RunReport` and `StepResult`), and the seven steps
-that implement `IRunStep`. The folder `Runs/Kinds/` holds `RunKindDefinition`, `RunKindShape`, `SkillNeed` and one
+that implement `IRunStep`. The folder `Runs/Events/` holds what turns a run into [run events](run-events.md).
+The folder `Runs/Kinds/` holds `RunKindDefinition`, `RunKindShape`, `SkillNeed` and one
 definition for each kind, `ImplementKind`, `FixKind` and `ReviewKind`, with `PlanKind` in `Plan/`, `SweepKind` in
 `Sweep/` and `TriageKind` in `Triage/` beside their requests and prompts. A definition says which requests it serves, the
 `RunKind` its run records, the name of its `AgentProfileOptions` and the `AgentProfile` that `ProfileFrom` builds from
@@ -47,7 +49,8 @@ A new step is one class, one `AddSingleton` line in `AddRunFlow`, and a construc
 definition that runs it. `AnswerStep` is the exception, because a kind builds it with its own outcome and error, so it
 has no `AddSingleton` line. `AddRunFlow` registers each definition with one `AddRunKind<T>` line. The task pipeline is in
 `Tasks/`. It holds `TaskPipeline`, `ITaskStage` with the running, verifying, reviewing and fixing stages and the pass-through stage of the gate in `Tasks/Stages/`, `Attempt`, `FixPolicy`, `FixBriefs`, `LadderNotes` and
-`DeliveryActions`, see [Task pipeline](task-pipeline.md). `AddCadeApplication` also registers `TimeProvider.System` when nothing else is registered,
+`DeliveryActions`, see [Task pipeline](task-pipeline.md). `AddCadeApplication` also registers `TimeProvider.System`
+and `NoRunEvents` when nothing else is registered,
 and `AddRequiredSecret` registers the secret keys that the secrets file must hold. `SecretStores` holds the service key
 of the second `ISecretStore`, the one that reads the database password file. `DecorationExtensions.Decorate` wraps a
 registered service in a decorator, and `AddMirrorLock` uses it to wrap `IWorkspaceStore`, see

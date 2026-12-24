@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using Cade.Adapters.Local.Runs;
 using Cade.Application.Ports;
+using Cade.Application.Runs.Events;
 using Cade.Application.Sandbox;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
@@ -62,6 +63,32 @@ public sealed class RunScenarioTests
             RunRecordDocument.From(scenario.SavedRecord!),
             RunRecordDocument.Parse(File.ReadAllText(recordFile)));
         Assert.Equal(5, File.ReadAllLines(Path.Combine(runDirectory, RunDirectoryLayout.TranscriptFile)).Length);
+    }
+
+    [Fact]
+    public async Task Run_events_change_no_outcome()
+    {
+        await using var failing = RunScenario.InProcess().AgentWorksSlowly()
+            .WithRunEvents(new RecordingRunEvents(_ => true));
+        var port = new RecordingRunEvents();
+        await using var recording = RunScenario.InProcess().AgentWorksSlowly().WithRunEvents(port);
+
+        var unpublished = await failing.RunTaskAsync(TestContext.Current.CancellationToken);
+        await recording.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(RunOutcome.Committed, unpublished.Outcome);
+        Assert.Equal(2, unpublished.Report.Record.Telemetry?.ToolCalls);
+        Assert.Equal(
+            [
+                typeof(RunEventContent.TaskRunStarted), typeof(RunEventContent.Said), typeof(RunEventContent.ToolCall),
+                typeof(RunEventContent.ToolReturn), typeof(RunEventContent.Said), typeof(RunEventContent.ToolCall),
+                typeof(RunEventContent.ToolReturn), typeof(RunEventContent.Said), typeof(RunEventContent.Finished)
+            ],
+            port.Published.Select(runEvent => runEvent.Content.GetType()));
+        Assert.Equal(Enumerable.Range(1, 9), port.Published.Select(runEvent => runEvent.Sequence));
+        Assert.All(
+            port.Published, runEvent => Assert.DoesNotContain(
+                RunScenario.ClaudeToken, runEvent.Content.ToString(), StringComparison.Ordinal));
     }
 
     [Fact]

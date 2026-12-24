@@ -22,8 +22,12 @@ public sealed class RunPipelineTests
             new RecordingStep("second", calls, StepResult.Finish(RunOutcome.NoChanges)),
             new RecordingStep("third", calls, StepResult.Finish(RunOutcome.Committed)));
         var context = new RunContext(
-            SampleRun.NewRun(), SampleRun.Prepared(), SampleRun.Request(), SampleRun.Profile(),
-            StubRunKind.ShapeOf(RunKind.Implement));
+            Run: SampleRun.NewRun(),
+            Prepared: SampleRun.Prepared(),
+            Request: SampleRun.Request(),
+            Profile: SampleRun.Profile(),
+            Shape: StubRunKind.ShapeOf(RunKind.Implement),
+            Events: SampleRun.Events());
 
         await pipeline.RunAsync(context, CancellationToken.None);
 
@@ -40,8 +44,12 @@ public sealed class RunPipelineTests
             new RecordingStep("first", calls, StepResult.Continue),
             new RecordingStep("second", calls, StepResult.Continue));
         var context = new RunContext(
-            SampleRun.NewRun(), SampleRun.Prepared(), SampleRun.Request(), SampleRun.Profile(),
-            StubRunKind.ShapeOf(RunKind.Implement));
+            Run: SampleRun.NewRun(),
+            Prepared: SampleRun.Prepared(),
+            Request: SampleRun.Request(),
+            Profile: SampleRun.Profile(),
+            Shape: StubRunKind.ShapeOf(RunKind.Implement),
+            Events: SampleRun.Events());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.RunAsync(context, CancellationToken.None));
 
@@ -59,8 +67,12 @@ public sealed class RunPipelineTests
             new CancellingStep("first", calls, cancellation),
             new RecordingStep("second", calls, StepResult.Finish(RunOutcome.Committed)));
         var context = new RunContext(
-            SampleRun.NewRun(), SampleRun.Prepared(), SampleRun.Request(), SampleRun.Profile(),
-            StubRunKind.ShapeOf(RunKind.Implement));
+            Run: SampleRun.NewRun(),
+            Prepared: SampleRun.Prepared(),
+            Request: SampleRun.Request(),
+            Profile: SampleRun.Profile(),
+            Shape: StubRunKind.ShapeOf(RunKind.Implement),
+            Events: SampleRun.Events());
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pipeline.RunAsync(context, cancellation.Token));
 
@@ -85,8 +97,12 @@ public sealed class RunPipelineTests
             ],
             NullLogger<RunPipeline>.Instance);
         var context = new RunContext(
-            NewRun(RunKind.Fix), SampleRun.Prepared(), SampleRun.Request(RunKind.Fix), SampleRun.Profile(),
-            StubRunKind.ShapeOf(RunKind.Fix));
+            Run: NewRun(RunKind.Fix),
+            Prepared: SampleRun.Prepared(),
+            Request: SampleRun.Request(RunKind.Fix),
+            Profile: SampleRun.Profile(),
+            Shape: StubRunKind.ShapeOf(RunKind.Fix),
+            Events: SampleRun.Events());
 
         await pipeline.RunAsync(context, CancellationToken.None);
 
@@ -101,8 +117,12 @@ public sealed class RunPipelineTests
         var pipeline = PipelineOf(
             RunKind.Implement, new RecordingStep("implement", calls, StepResult.Finish(RunOutcome.Committed)));
         var context = new RunContext(
-            NewRun(RunKind.Fix), SampleRun.Prepared(), SampleRun.Request(RunKind.Fix), SampleRun.Profile(),
-            StubRunKind.ShapeOf(RunKind.Fix));
+            Run: NewRun(RunKind.Fix),
+            Prepared: SampleRun.Prepared(),
+            Request: SampleRun.Request(RunKind.Fix),
+            Profile: SampleRun.Profile(),
+            Shape: StubRunKind.ShapeOf(RunKind.Fix),
+            Events: SampleRun.Events());
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.RunAsync(context, CancellationToken.None));
 

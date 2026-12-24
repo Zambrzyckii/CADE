@@ -384,9 +384,9 @@ flowchart TD
 3. From the second attempt on, the stage reads the evidence of the previous attempt with
    `IRunEvidenceStore.ReadAttemptAsync`. Its `SplitProblems`, one `- ` line per problem, become `PlanInput.Feedback`.
    An attempt without refused problems before it sends no feedback.
-4. It runs `RunService` with `PlanRequest(spec, repository, baseBranch, input)` and keeps the report as the implement
-   report of the attempt, which `AgentStarted` and the error handler read. A prompt over the byte limit is requeued as
-   for an implement run.
+4. It runs `RunService` with `PlanRequest(spec, repository, baseBranch, lease, input)` and keeps the report as the
+   implement report of the attempt, which `AgentStarted` and the error handler read. A prompt over the byte limit is
+   requeued as for an implement run.
 5. When the report holds `SaveResult.Saved`, the outcome `Planned` and a `SplitAnswer`, the stage redacts the answer
    with `SecretSet.Redact` over the secrets of `ISecretStore.Read` and calls `IRunEvidenceStore.SaveSplitAsync` with it. The planner runs in a
    sandbox that holds the Claude token, so every field of every child and every problem line is redacted before it is
