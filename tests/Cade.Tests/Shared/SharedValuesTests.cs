@@ -2,6 +2,7 @@ using System.Text.Json;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
+using Cade.Adapters.Kafka;
 using Cade.Adapters.Local;
 using Cade.Adapters.Local.Harness;
 using Cade.Adapters.OpenTelemetry;
@@ -250,7 +251,8 @@ public sealed class SharedValuesTests
             .AddGitHarness(builder.Configuration)
             .AddGitHubDelivery(builder.Configuration)
             .AddPostgres(builder.Configuration)
-            .AddOpenTelemetryExport(builder.Configuration);
+            .AddOpenTelemetryExport(builder.Configuration)
+            .AddKafkaRunEvents(builder.Configuration);
         using var host = builder.Build();
 
         var registered = host.Services.GetServices<RequiredSecret>().Select(secret => secret.Key.Value).Order().ToList();

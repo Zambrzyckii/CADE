@@ -87,7 +87,7 @@ The solution is ports and adapters. Dependencies point inwards.
 |---|---|
 | `Cade.Domain` | Value objects, task states, run records and exceptions. References nothing |
 | `Cade.Application` | The core, one folder per feature. Interfaces that adapters implement are in `Ports/` |
-| `Cade.Adapters.*` | One technology each, which are `ClaudeCode`, `Docker`, `GitHub` (Octokit), `Local` (files and LibGit2Sharp), `OpenTelemetry` and `Postgres` (Npgsql and Dapper). Adapters never reference each other |
+| `Cade.Adapters.*` | One technology each, which are `ClaudeCode`, `Docker`, `GitHub` (Octokit), `Kafka` (Confluent.Kafka), `Local` (files and LibGit2Sharp), `OpenTelemetry` and `Postgres` (Npgsql and Dapper). Adapters never reference each other |
 | `Cade.Worker` | Composition root, command line and hosted services. Reaches adapters only through their `Add*` extension methods, because the implementations are `internal` |
 
 ### From a task to a pull request

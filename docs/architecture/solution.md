@@ -2,8 +2,8 @@
 
 ## Purpose
 
-CADE is built from nine projects under `src/` and one test project. `Cade.Domain` holds the language of CADE and
-references nothing. `Cade.Application` holds the core and references the domain. Six adapter projects each wrap one
+CADE is built from ten projects under `src/` and one test project. `Cade.Domain` holds the language of CADE and
+references nothing. `Cade.Application` holds the core and references the domain. Seven adapter projects each wrap one
 technology, and `Cade.Worker` is the host that references the core and the adapters. The split keeps each technology
 in one place and lets a test check the dependency rules instead of review alone.
 
@@ -64,6 +64,7 @@ registered service in a decorator, and `AddMirrorLock` uses it to wrap `IWorkspa
 | `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost`, its `GitHubOptions`, and the secret key of the GitHub token |
 | `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator`, `PostgresTaskQueue` behind `ITaskQueue` in the folder `Queue`, `PostgresDeliveryLedger` behind `IDeliveryLedger` in the folder `Delivery`, `PostgresIssueLedger` behind `IIssueLedger` in the folder `Intake`, the three sharing the SQL helpers of `TaskSql` in `Queue`, `PostgresOutboxStore` and `PostgresOutboxClaim` behind `IOutboxStore` and `IOutboxClaim`, `PostgresRepositoryLock` behind `IRepositoryLock`, `PostgresRunEvidenceStore` behind `IRunEvidenceStore`, `PostgresFindingStore` behind `IFindingStore` in the folder `Findings`, `PostgresJobLedger` behind `IJobLedger` in the folder `Night`, `PostgresRunRecordStore`, which decorates `IRunRecordStore`, the data source factory, `PostgresOptions`, the secret key of the database password, the migrations, `OutboxPayloadCodec` and `RunEvidenceCodec`, the two sharing the JSON options of `Json`. The name tables it uses live beside their enums in `Cade.Domain` and `Cade.Application`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
 | `Cade.Adapters.OpenTelemetry` | The export of the spans and metrics of the core over OTLP, and its `TelemetryOptions`. It implements no port, see [Telemetry](telemetry.md) |
+| `Cade.Adapters.Kafka` | `KafkaRunEvents` behind `IRunEvents`, which replaces `NoRunEvents` only when servers are named, its `KafkaOptions`, and the wire format in `RunEventCodec`, see [Run events](run-events.md) |
 
 `Cade.Worker` is the composition root. `Program.cs` creates the host and calls the module extensions. The order of
 those calls is meaningful, and `AddGitWorkspaces` and `AddPostgres` each throw `InvalidOperationException` when
@@ -87,6 +88,7 @@ its class is in `Cade.Worker.Hosting`.
 | `Cade.Adapters.GitHub` | `GitHubServiceCollectionExtensions` | `AddGitHubDelivery` |
 | `Cade.Adapters.Postgres` | `PostgresServiceCollectionExtensions` | `AddPostgres` |
 | `Cade.Adapters.OpenTelemetry` | `OpenTelemetryServiceCollectionExtensions` | `AddOpenTelemetryExport` |
+| `Cade.Adapters.Kafka` | `KafkaServiceCollectionExtensions` | `AddKafkaRunEvents` |
 | `Cade.Worker` | `WorkerServiceCollectionExtensions` | `AddWorkerLoops` |
 
 An extension that needs settings takes the `IConfiguration`, binds its section to an options class and validates it on
@@ -105,12 +107,14 @@ flowchart LR
     W --> GH[Cade.Adapters.GitHub]
     W --> PG[Cade.Adapters.Postgres]
     W --> OT[Cade.Adapters.OpenTelemetry]
+    W --> KA[Cade.Adapters.Kafka]
     CC --> A
     DK --> A
     LO --> A
     GH --> A
     PG --> A
     OT --> A
+    KA --> A
     A --> D[Cade.Domain]
     T[Cade.Tests] --> W
 ```
@@ -125,7 +129,8 @@ flowchart LR
 | `Cade.Adapters.GitHub` | `Cade.Application` | `Octokit` |
 | `Cade.Adapters.Postgres` | `Cade.Application` | `Npgsql`, `Dapper` |
 | `Cade.Adapters.OpenTelemetry` | `Cade.Application` | `OpenTelemetry.Extensions.Hosting`, `OpenTelemetry.Exporter.OpenTelemetryProtocol` |
-| `Cade.Worker` | `Cade.Application` and the six adapters | `Microsoft.Extensions.Hosting` |
+| `Cade.Adapters.Kafka` | `Cade.Application` | `Confluent.Kafka` |
+| `Cade.Worker` | `Cade.Application` and the seven adapters | `Microsoft.Extensions.Hosting` |
 
 These rules follow from the table.
 
@@ -133,7 +138,7 @@ These rules follow from the table.
 - The application layer depends on the domain and on the two abstraction packages only.
 - Each adapter depends on `Cade.Application` and on its one technology. Adapters never reference each other.
 - Only `Cade.Worker` references adapters.
-- Docker.DotNet, LibGit2Sharp, Octokit, Npgsql, Dapper and OpenTelemetry each live in exactly one project.
+- Docker.DotNet, LibGit2Sharp, Octokit, Npgsql, Dapper, OpenTelemetry and Confluent.Kafka each live in exactly one project.
 
 ### Package versions
 
@@ -181,7 +186,7 @@ two packages.
 | `DependencyRulesTests` | `Every_source_project_has_a_rule` | the project files under `src/` and the rows of `ProjectRules.All` are the same set, and the message names each extra or missing one |
 | `DependencyRulesTests` | `Project_file_declares_only_allowed_references` | every `ProjectReference` and `PackageReference` of the project file is in its rule |
 | `DependencyRulesTests` | `Compiled_assembly_references_only_allowed_assemblies` | every assembly the compiled project references is in the shared framework or in its rule |
-| `DependencyRulesTests` | `Technology_package_is_declared_by_exactly_one_project` | `Docker.DotNet.Enhanced`, `LibGit2Sharp`, `Octokit`, `Npgsql`, `Dapper`, `OpenTelemetry.Extensions.Hosting` and `OpenTelemetry.Exporter.OpenTelemetryProtocol` are declared by their one owning adapter and by no other project under `src/` |
+| `DependencyRulesTests` | `Technology_package_is_declared_by_exactly_one_project` | `Docker.DotNet.Enhanced`, `LibGit2Sharp`, `Octokit`, `Npgsql`, `Dapper`, `OpenTelemetry.Extensions.Hosting`, `OpenTelemetry.Exporter.OpenTelemetryProtocol` and `Confluent.Kafka` are declared by their one owning adapter and by no other project under `src/` |
 | `SolutionStructureTests` | `No_project_sets_a_package_version` | `Directory.Packages.props` sets `ManagePackageVersionsCentrally` to `true` and `CentralPackageVersionOverrideEnabled` to `false`, and no project under `src/` or `tests/` sets a `Version` or `VersionOverride` on a `PackageReference` |
 | `SolutionStructureTests` | `Shared_build_files_declare_no_references` | no `Directory.Build.props`, `Directory.Build.targets` or `Directory.Packages.props` in the repository, outside `bin`, `obj` and `internal`, declares a `PackageReference`, `GlobalPackageReference` or `ProjectReference` |
 | `SolutionStructureTests` | `Solution_lists_every_ruled_project_and_the_tests` | `Cade.slnx` lists every project of `ProjectRules.All` and `tests/Cade.Tests/Cade.Tests.csproj` |
@@ -197,5 +202,5 @@ fails. A new technology package needs an owning adapter row and one `InlineData`
 `Technology_package_is_declared_by_exactly_one_project`. A row changes only when the design of the dependency rules
 changes, never to make a build pass.
 
-The compiled `Cade.Worker` may not reference `Docker.DotNet`, `LibGit2Sharp`, `Octokit`, `Npgsql`, `Dapper` or
-`OpenTelemetry`, so the Worker cannot reach past the adapters.
+The compiled `Cade.Worker` may not reference `Docker.DotNet`, `LibGit2Sharp`, `Octokit`, `Npgsql`, `Dapper`,
+`OpenTelemetry` or `Confluent.Kafka`, so the Worker cannot reach past the adapters.

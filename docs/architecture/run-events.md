@@ -4,14 +4,16 @@
 
 While an agent works, CADE turns what it does into run events, so that a live view can follow a run line by line. Each
 event is redacted and then handed to the port `IRunEvents` in `src/Cade.Application/Ports/IRunEvents.cs`.
-`NoRunEvents` is the only implementation of the port and does nothing, so no event leaves the worker.
+`KafkaRunEvents` in `src/Cade.Adapters.Kafka` sends the events to Kafka when `Cade:Kafka:BootstrapServers` names servers.
+The setting is empty by default. Then the port is `NoRunEvents`, which does nothing, and no event leaves the worker.
 
 `Publish` of the port takes one event and returns at once. It never throws and never waits for a network, and an event
 it cannot send is dropped.
 
 ## How it works
 
-`RunEventPublisher` in `src/Cade.Application/Runs/Events/RunEventPublisher.cs` is the only code that builds a run event.
+`RunEventPublisher` in `src/Cade.Application/Runs/Events/RunEventPublisher.cs` is the only code that builds a run event
+from what happens in a run. `RunEventCodec.TryRead` of the Kafka adapter only reads a written one back.
 One instance serves one run. `RunService` creates it right after `Run.Start`, with `SecretSet.Redact` of the secrets of
 the run, and puts it on the `RunContext`. `AgentRunner` copies it into the `AgentRunRequest`.
 
@@ -60,6 +62,53 @@ configuration and is not redacted.
 - A text of the agent that did not pass `SecretSet.Redact`. A secret that is neither loaded nor matches a token pattern
   passes it.
 
+### The producer
+
+`AddKafkaRunEvents` replaces the default of the port only for a valid list of servers. `KafkaRunEvents` holds one
+producer of `Confluent.Kafka` for the life of the process, and building it waits for no broker. `Publish` hands the event
+to the queue of the producer and returns. Every message goes to the topic `cade.run-events` of `RunEventTopic`, with the
+run id as its key. It carries the header `traceparent` when the event has one.
+
+| Setting of the producer | Value |
+|---|---|
+| `QueueBufferingMaxKbytes` | 4096, so a broker that is away costs a bounded amount of memory |
+| `QueueBufferingMaxMessages` | 10000 |
+| `MessageTimeoutMs` | 30000, after which a message that was not delivered is given up |
+| `Acks` | `Leader` |
+
+The lines and the errors of the client go to the log at the level `Debug`, so they do not show at the default level.
+
+### The wire format
+
+The value of a message is one JSON object in UTF-8, written by `RunEventCodec`. There are five types, and the start has
+two forms, one for a task and one for a job.
+
+```json
+{"v":1,"type":"run-started","run":"fix-readme-20261224101500","seq":1,"at":"2026-12-24T10:15:00.120+00:00","kind":"implement","model":"claude-sonnet-5-6","task":"fix-readme","attempt":1}
+{"v":1,"type":"run-started","run":"playground-sweep-20261224-20261224010003-sweep-1","seq":1,"at":"2026-12-24T01:00:03.000+00:00","kind":"sweep","model":"claude-sonnet-5-6","job":17}
+{"v":1,"type":"agent-said","run":"fix-readme-20261224101500","seq":2,"at":"2026-12-24T10:15:04.000+00:00","text":"I read the readme first."}
+{"v":1,"type":"tool-called","run":"fix-readme-20261224101500","seq":3,"at":"2026-12-24T10:15:09.000+00:00","call":"toolu_01","tool":"Bash","detail":"dotnet test"}
+{"v":1,"type":"tool-returned","run":"fix-readme-20261224101500","seq":4,"at":"2026-12-24T10:15:14.000+00:00","call":"toolu_01","failed":false}
+{"v":1,"type":"run-finished","run":"fix-readme-20261224101500","seq":5,"at":"2026-12-24T10:15:41.000+00:00","outcome":"committed","durationMs":41000,"turns":7,"costUsd":0.42}
+```
+
+`v` is the version of the format and `seq` the number of the event. `kind` and `outcome` are the words of `RunKindNames`
+and `RunOutcomeNames`. A time has milliseconds and an offset, and `durationMs` is in whole milliseconds. `turns` and
+`costUsd` are left out when unknown.
+
+`RunEventCodec.TryRead` gives false for a version or a type it does not know, for a word of a kind or an outcome it does
+not know, and for a value that is no such JSON. It takes the trace parent from its caller, because the value holds none.
+
+## Configuration
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Cade:Kafka:BootstrapServers` | empty | The brokers that the producer connects to first, a list of `host:port` entries with commas, such as `127.0.0.1:9092`. Empty turns the publishing off |
+
+The environment variable is `Cade__Kafka__BootstrapServers`. A value that is not empty must be such a list. Each entry has
+a host and a port from 1 to 65535, without a scheme or a space. An IPv6 address stands in brackets. The command otherwise
+prints `Cade:Kafka:BootstrapServers must be empty or a list of host:port entries with commas.` and exits with code 3.
+
 ## Failure modes
 
 No failure here changes the outcome of a run, because no method of `RunEventPublisher` lets an exception out.
@@ -71,12 +120,29 @@ No failure here changes the outcome of a run, because no method of `RunEventPubl
 | The first failure of a run | It is logged once as the warning `Run event {Sequence} of run {Run} was dropped after {Failure}`, where `Failure` is the type name of the exception. The exception and its message are not logged, because they can hold the text |
 | The logger throws | The exception is ignored |
 
+The producer drops events too, and `Publish` of `KafkaRunEvents` never throws and never waits.
+
+| Situation | What happens |
+|---|---|
+| No broker answers | The events wait in the queue of the producer, within its limits |
+| The queue is full | `Produce` throws and the event is dropped |
+| A message is not delivered in 30 seconds, or the broker refuses it | The delivery report holds an error and the event is dropped |
+| Anything else fails in `Publish` | The event is dropped |
+| The first drop of a run | It is logged once as the warning `A run event of run {Run} was not sent to Kafka after {Failure}. Later ones of the run are not logged`, where `Failure` is the error code of the client or the type name of the exception. The content of an event and the message of an exception are never logged |
+| A drop of a run that was logged before | Nothing is logged. The producer remembers the newest 256 runs it logged, so a late delivery report logs nothing twice |
+| The process stops | The producer sends what is queued for at most two seconds and is then disposed. An event still queued after that is lost |
+
 ## Tests
 
-`RecordingRunEvents` in `tests/Cade.Tests/Support/` is the port of these tests. They need no Docker.
+`RecordingRunEvents` in `tests/Cade.Tests/Support/` is the port of the tests of the core. No test here needs Docker or a
+broker.
 
 | Test | What it proves |
 |---|---|
 | `RunEventPublisherTests.A_secret_is_gone_before_the_cut` | no eight characters of a token are left in a text, a tool name, a call id or a detail, also when the token lies across the limit of the cut |
 | `RunEventPublisherTests.A_failure_drops_the_event_and_keeps_its_number` | a failing redaction and a failing port drop the event without an exception. After a failing port the later events are published, and after a failing redaction only `Finished` is, with `redact` not called again. Each case logs one warning, which holds neither the text of an event nor the message of the exception |
 | `RunScenarioTests.Run_events_change_no_outcome` | a run with a port that always throws still ends `Committed`, and a run with a recording port publishes the nine events of the `slow` scenario in order, none of which holds the Claude token or the made-up GitHub token of the scenario |
+| `KafkaModuleTests.Publishing_is_registered_only_with_servers` | the port is `KafkaRunEvents` with servers and `NoRunEvents` with an empty value |
+| `KafkaModuleTests.A_broker_that_is_away_holds_no_caller` | with no broker at the address, 20000 events are published without an exception in less than two seconds, and the disposal takes less than five |
+| `RunEventCodecTests.Every_content_survives_the_wire` | each content is read back as it was written, and the six lines of the wire format read as the events they show |
+| `RunEventCodecTests.A_reader_skips_what_it_does_not_know` | a later version, an unknown type, an unknown outcome and a value that is no JSON are not read |

@@ -20,6 +20,7 @@
     <ProjectReference Include="../Cade.Adapters.GitHub/Cade.Adapters.GitHub.csproj" />
     <ProjectReference Include="../Cade.Adapters.Postgres/Cade.Adapters.Postgres.csproj" />
     <ProjectReference Include="../Cade.Adapters.OpenTelemetry/Cade.Adapters.OpenTelemetry.csproj" />
+    <ProjectReference Include="../Cade.Adapters.Kafka/Cade.Adapters.Kafka.csproj" />
   </ItemGroup>
 
 </Project>

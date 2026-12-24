@@ -53,6 +53,7 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:GitHub:ApiBaseUrl` | `https://api.github.com/` | The base address of the GitHub API that `GitHubRepositoryHost` uses to find and open pull requests |
 | `Cade:Postgres:ConnectionString` | `Host=127.0.0.1;Port=55432;Database=cade;Username=cade` | The Npgsql connection string of the queue database. It holds no password, which comes from the database password file, see [Database](../architecture/database.md#configuration) |
 | `Cade:Telemetry:OtlpEndpoint` | empty | The address that spans and metrics are exported to with OTLP over gRPC. Empty turns the export off, see [Telemetry](../architecture/telemetry.md#configuration) |
+| `Cade:Kafka:BootstrapServers` | empty | The Kafka brokers that run events are sent to, a list of `host:port` entries with commas. Empty turns the publishing off, see [Run events](../architecture/run-events.md#configuration) |
 | `Cade:Queue:Concurrency` | `2` | The number of queue slots, so the number of tasks that run at once |
 | `Cade:Queue:LeaseSeconds` | `60` | How long a claim or a renewal holds a task |
 | `Cade:Queue:RenewSeconds` | `20` | How often a lease is renewed. It must be below `LeaseSeconds` |
@@ -120,6 +121,7 @@ Each module reads its own section, through an extension method on `IServiceColle
 | `AddGitHubDelivery` | `Cade.Adapters.GitHub` | `Cade:GitHub` |
 | `AddPostgres` | `Cade.Adapters.Postgres` | `Cade:Postgres` |
 | `AddOpenTelemetryExport` | `Cade.Adapters.OpenTelemetry` | `Cade:Telemetry` |
+| `AddKafkaRunEvents` | `Cade.Adapters.Kafka` | `Cade:Kafka` |
 
 `AddClaudeCodeAgent`, `AddGitWorkspaces` and `AddMirrorLock` read no section.
 
@@ -187,6 +189,7 @@ the line and `Unconvertible_value_names_its_section` the whole line.
 | `Cade:Night:PollSeconds` | at least 60 |
 | `Cade:Postgres:ConnectionString` | not empty, a valid Npgsql connection string, and without a password |
 | `Cade:Telemetry:OtlpEndpoint` | empty, or an absolute `http` or `https` URL |
+| `Cade:Kafka:BootstrapServers` | empty, or a list with commas of `host:port` entries, each with a host, a port from 1 to 65535 and no scheme or space. An IPv6 address stands in brackets |
 
 An empty `Cade:Storage` value selects the default path, see [Paths](#paths), so only a value that is set must be
 absolute. `Cade:Harness:Path` may be relative.
@@ -339,6 +342,6 @@ A missing file makes every `docker compose up` fail with `env file ... not found
 | `StorageOptionsTests` | the rule of `Cade:Storage`, a set path that is not absolute fails, and an empty or absolute one passes |
 | `AgentProfileOptionsTests`, `SandboxOptionsTests`, `PostgresOptionsTests`, `GitHubOptionsTests`, `DockerSandboxOptionsTests` | each validator class alone, with the exact messages of its broken rules. The messages of a profile start with its section, which is also its options name |
 | `SecretsFileStoreTests` | the file format, the failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
-| `OptionsValidationTests` | a table of bad values, which covers every rule of `Cade:Agent`, `Cade:Review`, `Cade:Sandbox`, `Cade:Docker`, `Cade:Harness` and `Cade:GitHub`, two `Cade:Queue` values below 1, an empty `Cade:Postgres:ConnectionString` and a `Cade:Telemetry:OtlpEndpoint` without a scheme, each of which must exit with code 3 and name the key, the case of several bad values, and a value that cannot be converted, whose line names its section |
+| `OptionsValidationTests` | a table of bad values, which covers every rule of `Cade:Agent`, `Cade:Review`, `Cade:Sandbox`, `Cade:Docker`, `Cade:Harness` and `Cade:GitHub`, two `Cade:Queue` values below 1, an empty `Cade:Postgres:ConnectionString`, a `Cade:Telemetry:OtlpEndpoint` without a scheme and a `Cade:Kafka:BootstrapServers` without a port, each of which must exit with code 3 and name the key, the case of several bad values, and a value that cannot be converted, whose line names its section |
 | `IntakeOptionsTests` | the three rules of `Cade:Intake`, a poll interval below 30, a repository that is not `<owner>/<name>` and a repository listed twice, each with exit code 3 |
 | `CommandLineTests` | the retired-key checks, a value that cannot be converted, a malformed or unreadable `appsettings.json`, the console scopes, printed by the real console logger under the shipped `appsettings.json`, and the two configuration sources |
