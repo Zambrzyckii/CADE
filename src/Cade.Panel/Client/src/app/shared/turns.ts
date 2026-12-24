@@ -1,0 +1,59 @@
+import type { RunEventMessage } from '../api/answers';
+import { otherToolVerb, toolVerb } from './words';
+
+export interface Call { id: string; verb: string; detail: string; state: 'running' | 'ok' | 'failed' }
+export interface Turn { at: string; say: string | null; calls: Call[]; lostBefore: boolean }
+
+export function turnsOf(events: RunEventMessage[]): Turn[] {
+  const turns: Turn[] = [];
+  const calls = new Map<string, Call>();
+  let previous = 0;
+  for (const event of events) {
+    const lostBefore = event.seq !== previous + 1;
+    previous = event.seq;
+    switch (event.type) {
+      case 'agent-said':
+        turns.push({ at: event.at, say: event.text ?? '', calls: [], lostBefore });
+        break;
+      case 'tool-called': {
+        let turn = turns.at(-1);
+        if (!turn) {
+          turn = { at: event.at, say: null, calls: [], lostBefore };
+          turns.push(turn);
+        }
+
+        const call = callOf(event);
+        calls.set(call.id, call);
+        turn.calls.push(call);
+        break;
+      }
+      case 'tool-returned': {
+        const call = calls.get(event.call ?? '');
+        if (call) {
+          call.state = event.failed ? 'failed' : 'ok';
+        }
+
+        break;
+      }
+    }
+  }
+
+  return turns;
+}
+
+export function callsOf(events: RunEventMessage[]): Call[] {
+  return turnsOf(events).flatMap(turn => turn.calls);
+}
+
+function callOf(event: RunEventMessage): Call {
+  const tool = event.tool ?? '';
+  const detail = event.detail ?? '';
+  const verb = toolVerb(tool);
+  return {
+    id: event.call ?? '',
+    verb,
+    // A tool without a verb of its own would not be told apart, so its name stands before the detail.
+    detail: verb === otherToolVerb ? `${tool} ${detail}`.trim() : detail,
+    state: 'running',
+  };
+}

@@ -1,0 +1,27 @@
+<div id="panel">
+  <header class="pnav">
+    <a class="logo" routerLink="/now" aria-label="CADE, the page Now"><i></i><span>CADE</span></a>
+    <nav class="ptabs" aria-label="Pages" #nav>
+      @for (tab of tabs(); track tab.page) {
+        <a class="ptab" [routerLink]="'/' + tab.page" [attr.aria-current]="tab.page === active() ? 'page' : null">
+          {{ tab.name }}
+          @if (tab.count) {
+            <span class="pcount" [class]="tab.tone">{{ tab.count }}</span>
+          }
+        </a>
+      }
+      <span
+        class="pslider"
+        aria-hidden="true"
+        [hidden]="!slider()"
+        [style.width.px]="slider()?.width"
+        [style.transform]="'translateX(' + (slider()?.left ?? 0) + 'px)'"></span>
+    </nav>
+  </header>
+  <main class="pmain">
+    @if (silent()) {
+      <cade-notice words="The panel does not answer. The page shows what it last got." />
+    }
+    <router-outlet />
+  </main>
+</div>

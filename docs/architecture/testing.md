@@ -539,6 +539,11 @@ log and the database for as long as you need the evidence, then drop the databas
 docker exec cade-postgres psql -U cade -d cade -c "drop database cade_trial"
 ```
 
+### The client of the panel
+
+The client in `src/Cade.Panel/Client` has no tests and no test runner. CI builds it, and the Angular compiler checks the
+types of its code and of its templates, see [CI](#ci). `dotnet build` and `dotnet test` do not touch it.
+
 ### CI
 
 `.github/workflows/ci.yml` runs on every push to `main` and on every pull request, with the permission
@@ -551,6 +556,9 @@ docker exec cade-postgres psql -U cade -d cade -c "drop database cade_trial"
 | `node --check` on `cade-check` and `read-command.js` | a syntax error in either fails before an image is built |
 | `jq empty` on the eight JSON files | a broken JSON file fails before an image is built |
 | `actions/setup-dotnet` for `10.0.x` | the SDK |
+| `actions/setup-node` for Node `26`, with the npm cache keyed by `src/Cade.Panel/Client/package-lock.json` | Node for the client of the panel |
+| `npm ci` and `npm run build` in `src/Cade.Panel/Client`, with `NG_CLI_ANALYTICS` set to `false` | installs what the lock file pins and builds the client, so a type error in a template fails the job |
+| two `git grep` searches of the client sources | the job fails when they set HTML, or name an `http` or `https` address other than the namespace of SVG |
 | `scripts/build-sandbox-image.sh` | builds `cade/sandbox:2.1.356` |
 | `scripts/verify-sandbox-image.sh` | runs the checks on the image, such as the managed settings and the push hook |
 | `scripts/build-test-images.sh` | pulls `alpine` and `curl`, then builds `cade/fake-claude:test` from the sandbox image |
@@ -559,7 +567,7 @@ docker exec cade-postgres psql -U cade -d cade -c "drop database cade_trial"
 | `scripts/check-egress.sh` | creates a probe run network and checks that it reaches only the allowlisted hosts |
 | `dotnet test` | runs every test, the Docker tests included |
 
-Both actions are pinned by commit SHA, with the tag in a trailing comment. A tag can be moved to other code, a SHA cannot.
+All three actions are pinned by commit SHA, with the tag in a trailing comment. A tag can be moved to other code, a SHA cannot.
 The workflow relies on `shellcheck`, `node` and `jq` being installed on the `ubuntu-latest` runner image.
 
 CI has no secrets. Every test uses the fake Claude image, `FakeRepositoryHost` and local repositories, so no test talks

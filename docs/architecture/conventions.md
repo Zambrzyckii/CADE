@@ -21,9 +21,10 @@ type exists today.
 - `Cade.Worker` has three folders. `CommandLine/` holds the argument grammar, exit codes and output. `Commands/` holds
   the three commands and `TaskFile`. `Hosting/` holds the host lifecycle, hosted services, `WorkerFailure` and the
   configuration hygiene.
-- `Cade.Panel` has three folders. `Hosting/` holds the host, its options and its hosted services. `Security/` holds the
-  checks of a request, the headers of an answer, the index page, the answer to a request that fails and the text that a
-  log gets for an exception. `Api/` is the folder of the read API and the hub.
+- `Cade.Panel` has three folders of C# code. `Hosting/` holds the host, its options and its hosted services. `Security/`
+  holds the checks of a request, the headers of an answer, the index page, the answer to a request that fails and the text
+  that a log gets for an exception. `Api/` is the folder of the read API and the hub. `Client/` holds the Angular
+  application, see [The client of the panel](#the-client-of-the-panel).
 - Extension order in `Program.cs` is meaningful. An extension that needs another one registered first says so with a
   guard that throws with the name of the extension to call. Host reads (environment, current directory) happen inside
   factories, never at registration.
@@ -184,6 +185,25 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   comment. Because both run the same check, the handler refuses a prepared comment only when the secrets changed in
   between, and the task does not wait for a comment that was never posted. `RunningStage` prepares the question and
   `GatedStage` the comment of a held workflow change.
+
+## The client of the panel
+
+- Components are standalone and hold their state in signals, and there is no zone. An input is declared with `input()`,
+  and a template uses the control flow blocks `@if` and `@for`.
+- One component per file. A selector has the prefix `cade`, and only the root is `app-root`. A file is named after what
+  it holds, such as `back-link.ts`, without a suffix for the kind of thing. The indent is two spaces.
+- A folder is one concern, which is `api/`, `shared/` or one page.
+- `api/answers.ts` holds every type of the answers of the panel. A type that only describes what one function or service
+  gives stands in its file, as `Feed` in `run-feed.ts`.
+- A text is bound with `{{ }}` or `[textContent]`. Nothing sets HTML.
+- No template has a `style` attribute, because the content security policy forbids it. A fixed offset is a class in
+  `styles.css`, and a value that changes is a style binding such as `[style.--c]` or `[style.width.%]`.
+- `src/styles.css` is the one stylesheet. A class is used under its name and is not restyled for one page, and a component
+  has no styles of its own.
+- A button that only leads somewhere is a link with the classes of the button.
+- Nothing is loaded from another host.
+- The Angular packages, TypeScript and SignalR have exact versions in `package.json`, and `package-lock.json` pins the
+  rest.
 
 ## Scripts
 

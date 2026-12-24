@@ -2,7 +2,7 @@
 
 This page lists what the PC needs before the CADE worker can run, how the owner creates the two secrets and the
 database password, how to check everything with `scripts/preflight.sh`, and how to run the worker, enqueue a task,
-retry a task and stop the worker.
+retry a task and stop the worker. It also shows how to build and start the panel.
 
 ## What the PC needs
 
@@ -203,6 +203,32 @@ docker compose -f deploy/compose.yaml --profile view rm --stop --force cade-kafk
 
 Remove the container and do not only stop it, because `scripts/check-egress.sh` probes every `cade-kafka` container that
 exists and fails for one that is not running. The command keeps the volume `cade-kafka-data`.
+
+## The panel
+
+The [panel](../architecture/panel.md) is a second process that only reads. It listens on `127.0.0.1:18080` and needs the
+database of [Start the proxy and the database](#start-the-proxy-and-the-database). Its client is built with Node and npm,
+and CI uses Node 26. Build the client from the repository root.
+
+```bash
+(cd src/Cade.Panel/Client && npm ci && npm run build)
+```
+
+Then start the panel with the folder of that build in `Cade:Panel:ClientRoot`. A relative path would start next to the
+executable, so give the full path. Leave out the second line when no [broker](#the-run-event-broker) runs, and the panel
+then shows no live events.
+
+```bash
+export Cade__Panel__ClientRoot="$PWD/src/Cade.Panel/Client/dist/cade-panel/browser"
+export Cade__Kafka__BootstrapServers=127.0.0.1:9092
+dotnet run --project src/Cade.Panel
+```
+
+Open `http://127.0.0.1:18080` in a browser on the same PC. The panel looks for the client folder once at its start, so
+restart it after the first build of the client. A later build shows when you reload the page.
+
+`dotnet publish src/Cade.Panel -c Release -o <folder>` builds the client itself and puts it into `wwwroot`, so the
+published `<folder>/Cade.Panel` needs no `Cade:Panel:ClientRoot`.
 
 ## Upgrade an existing installation
 

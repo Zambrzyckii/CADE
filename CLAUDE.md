@@ -20,6 +20,10 @@ Run everything from the repository root. The worker resolves the `harness` folde
 ```bash
 dotnet build
 
+# The client of the panel, which dotnet build does not touch
+(cd src/Cade.Panel/Client && npm ci)
+(cd src/Cade.Panel/Client && npm run build)
+
 # Fast set, needs no services
 dotnet test --filter-not-trait "Category=Docker" --filter-not-trait "Category=Postgres"
 

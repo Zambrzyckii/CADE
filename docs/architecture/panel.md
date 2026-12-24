@@ -6,7 +6,8 @@ The panel is where the owner sees what CADE does. It only reads. `Cade.Panel` in
 second process beside the worker that listens on the loopback address only. It guards itself against foreign pages in
 the browser of the owner, reads the run events into memory and serves a read API and a SignalR hub. Behind them is the
 read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/IPanelQueries.cs`, the rows that the
-port returns, the queries in Postgres behind it and the rule that says which run is live. There is no client yet.
+port returns, the queries in Postgres behind it and the rule that says which run is live. Its client is an Angular
+application in `src/Cade.Panel/Client`, whose pages hold only their titles so far.
 
 ## How it works
 
@@ -87,10 +88,84 @@ the redaction throws, such as on a timeout of a pattern, it returns the type nam
 ### The client folder
 
 The client folder is the one of `Cade:Panel:ClientRoot`, or `wwwroot` next to the executable. The project excludes
-`Client/` from its default items, so no glob of the build reaches what will be there. A target of
+`Client/` from its default items, so no glob of the build reaches the client or its `node_modules`. A target of
 `src/Cade.Panel/Cade.Panel.csproj` runs inside `dotnet publish` only, and only when `Client/package.json` exists. It
 calls `npm ci` and `npm run build` in `Client/` and publishes the files under `Client/dist/cade-panel/browser` as
 `wwwroot`. `dotnet build` and `dotnet test` never start npm.
+
+### The client
+
+The client uses standalone components and signals, runs without a zone and has no component library and no state
+library. `src/index.html` gives the root element the attribute `ngCspNonce="CADE_NONCE"`, so Angular puts the nonce of
+the response on every style that it inserts at run time. The build writes the name of the attribute in lower case, which
+a browser reads as the same attribute. `src/styles.css` is the one stylesheet, and `public/noise.svg` is the grain over
+the page. The fonts are installed ones, so the client loads nothing from another host.
+
+| Folder under `src/app/` | What it holds |
+|---|---|
+| `api/` | the types of the answers, the request, the poll and the feed |
+| `shared/` | the words, the turns, the link back and the small components |
+| `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/` | one page each, which shows its title |
+
+No page uses the feed, the turns, the words, `cade-back`, `cade-since` or `cade-avatar` yet.
+
+#### Routes
+
+| Path | Page |
+|---|---|
+| `/now` | Now |
+| `/decisions` | Decisions |
+| `/agents` | Agents |
+| `/night` | Night |
+| `/tasks` | Tasks |
+| `/tasks/:key` | a task |
+| `/runs/:id` | a run |
+| `/` and every other path | redirects to `/now` |
+
+The routes use the view transitions of the router. The first page gets none. For a visitor who asked the system for less
+motion there are none at all, and the class `still` on the root element stops every animation.
+
+The shell in `src/app/app.ts` is the top bar with five tabs and the page below it. The tab Now carries the number of live
+runs in `onTheLine` and `lastNights` of `/api/now`, and the tab Decisions carries the number `waiting`. A number of 0 is
+not drawn. A task or a run keeps the tab it was opened from. When its address is opened directly, a task belongs to Tasks
+and a run to Now.
+
+`fromHere` in `src/app/shared/back-link.ts` gives a link to a task or a run the address it was clicked on, as the state
+of the new history entry. `cade-back` goes one step back in the history when that state is there, so the page it returns
+to still has its own. Otherwise it leads to its `fallback`. Its words name the page it leads to.
+
+#### The poll
+
+`polled` in `src/app/api/polled.ts` asks at once and then five seconds after each answer, as long as the page is visible.
+It asks again at once when the page becomes visible. A poll fails when the status is not a success, when the answer is no
+JSON or when none came within ten seconds, and the last good answer then stays. While the last try of any poll has
+failed, the shell shows "The panel does not answer. The page shows what it last got." `polled` is called where Angular
+can inject, such as in a field of a component, and the poll ends with that component.
+
+#### The feed
+
+`RunFeed` in `src/app/api/run-feed.ts` holds one connection to `/hub/runs` for every follower. The connection is one
+WebSocket without the negotiation request of SignalR, because the other transports send requests without an `Origin`,
+which the panel refuses. `follow` calls `Follow` once for a run, however many read it, and disposes the stream when its
+last reader is destroyed. It is also called where Angular can inject.
+
+The `Feed` holds the messages in the order of `seq` and leaves out a number that it already holds. `hasGaps` is true when
+the numbers do not run from 1 to the newest. `ended` is true once a `run-finished` came. A stream that completes or fails
+without one is followed again after a second, which covers a follower that the log cut off and a connection that was
+lost.
+
+`turnsOf` in `src/app/shared/turns.ts` groups the messages into turns. An `agent-said` opens a turn. A `tool-called` adds
+a call to the open turn, or opens a turn without a text. A `tool-returned` ends the call with its id. `lostBefore` is true
+for a turn whose first message does not follow the number before it. `callsOf` gives every call in order.
+
+`src/app/shared/words.ts` turns the stored words of a state, a run, a night and a finding, and the name of a tool, into
+what a page shows.
+
+#### A text of an agent
+
+A text of an agent, a reason and a title reach the page through the text binding of Angular only, which is `{{ }}` or
+`[textContent]`. Nothing in the client sets HTML. CI fails when the sources name `innerHTML`, `outerHTML`,
+`insertAdjacentHTML` or `bypassSecurityTrust`.
 
 ### The read side
 
@@ -292,6 +367,8 @@ and the section `Logging`, which mean what they mean for the worker, see
 | No broker is named or none answers | `liveEvents` of `/api/now` is false and the log stays without new events, see [Run events](run-events.md#failure-modes) |
 | A stream of the hub throws | The panel logs the redacted text and ends the stream |
 | A follower of the hub falls `RunEventLog.FollowerBacklog` events behind | Its stream ends after what was buffered for it |
+| A poll of the client fails or gets no answer within ten seconds | The shell shows its notice, and the page keeps the last answer |
+| The stream of a run ends before its `run-finished` | The client follows the run again after a second |
 | The client folder holds no `index.html` | A page request answers 503 with a line that names `dotnet publish` |
 | The client folder does not exist at the start | Its files are not served until a restart, also when it is built later. A page request then gets the new `index.html`, and a request for one of its files gets that page too, so the browser shows nothing |
 | Kestrel refuses a request itself, such as one without a `Host` header in HTTP/1.1 or with user info in it | It answers 400 without the headers of the panel |
@@ -318,3 +395,5 @@ The tests of the host start a panel through `PanelFixture` in `tests/Cade.Tests/
 database, so they need `cade-postgres` and carry the Postgres trait. The fixture passes `urls` and `preferHostingUrls`
 that would move the listener, so every test depends on `PreferHostingUrls(false)`. No test covers an answer that has
 started or a request that the browser ends, which would need a route made for the test.
+
+The client has no tests. CI builds it, see [Testing](testing.md#the-client-of-the-panel).
