@@ -34,12 +34,18 @@ public sealed class PostgresPanelQueriesTests : IAsyncLifetime
     public async Task Everything_that_waits_is_listed_once()
     {
         // The hours since each thing waits differ from the order in which the things are written.
-        await TaskAsync("held", "awaiting_decision", hours: 1);
+        var held = await TaskAsync("held", "awaiting_decision", hours: 1);
         var split = await TaskAsync("split", "awaiting_decision", hours: 5);
-        await TaskAsync("question", "awaiting_answer", hours: 2);
+        var question = await TaskAsync("question", "awaiting_answer", hours: 2, attempt: 2);
         var merge = await TaskAsync("merge", "delivered", hours: 6, mergeState: "open");
         await TaskAsync("failure", "needs_human", hours: 4);
-        await FindingAsync(hours: 3);
+        var job = await SweepAsync();
+        await FindingAsync(job, hours: 3);
+        await FindingAsync(job, hours: 10, decision: "rejected");
+
+        await RunAsync("question-20261224101500", question, "implement", attempt: 2, question: "What now?");
+        // The run of the older attempt is the newer one, so only its attempt keeps its question out.
+        await RunAsync("question-20261224101600", question, "implement", question: "What before?", hoursAgo: -1);
 
         foreach (var state in new[] { "queued", "running", "verifying", "reviewing", "fixing", "gated", "delivering", "closed" })
         {
@@ -50,18 +56,15 @@ public sealed class PostgresPanelQueriesTests : IAsyncLifetime
         var closed = await TaskAsync("closed-split", "closed", hours: 9);
         await SplitDecisionAsync(split, await RunAsync("split-20261224101500-plan-1", split, "plan"));
         await SplitDecisionAsync(closed, await RunAsync("closed-split-20261224101500-plan-1", closed, "plan"));
-        await Execute(
-            """
-            insert into decisions (task_id, action, category, proposal, proposal_run_id, proposed_at)
-            values (@merge, 'merge', 'code', 'merge_as_is', @run, now())
-            """,
-            new { merge, run = await RunAsync("merge-20261224101500-review-1", merge, "review") });
+        await MergeDecisionAsync(merge, await RunAsync("merge-20261224101500-review-1", merge, "review"));
+        await MergeDecisionAsync(held, await RunAsync("held-20261224101500-review-1", held, "review"));
 
         var waiting = await _queries.ListWaitingAsync(Ct);
 
         Assert.Equal(
             ["merge merge", "split split", "failure failure", "finding", "question question", "held held"],
             waiting.Select(Described));
+        Assert.Equal("What now?", Assert.Single(waiting.OfType<WaitingItem.Question>()).Asked?.Text);
     }
 
     private static string Described(WaitingItem item) => item switch
@@ -75,11 +78,12 @@ public sealed class PostgresPanelQueriesTests : IAsyncLifetime
         _ => throw new ArgumentOutOfRangeException(nameof(item), item, "Unknown waiting item."),
     };
 
-    private async Task<long> TaskAsync(string slug, string state, int hours, string? mergeState = null) => await Scalar<long>(
+    private async Task<long> TaskAsync(
+        string slug, string state, int hours, string? mergeState = null, int attempt = 1) => await Scalar<long>(
         """
         insert into tasks (source, external_id, slug, kind, repo, base_branch, title, spec, status, attempt, state_since,
             pull_request_number, pull_request_url, merge_state)
-        values ('file', @slug, @slug, 'chore', 'test/sample', 'main', @slug, 'spec', @state, 1,
+        values ('file', @slug, @slug, 'chore', 'test/sample', 'main', @slug, 'spec', @state, @attempt,
             now() - make_interval(hours => @hours), @number, @url, @mergeState)
         returning id
         """,
@@ -88,23 +92,35 @@ public sealed class PostgresPanelQueriesTests : IAsyncLifetime
             slug,
             state,
             hours,
+            attempt,
             mergeState,
             number = mergeState is null ? (int?)null : 1,
             url = mergeState is null ? null : "https://example.invalid/pr/1",
         });
 
-    private async Task<string> RunAsync(string id, long task, string kind)
+    private async Task<string> RunAsync(
+        string id, long task, string kind, int attempt = 1, string? question = null, int hoursAgo = 0)
     {
         await Execute(
             """
             insert into runs (id, task_id, attempt, kind, base_branch, repo_commit, repo_dirty, harness_tree, harness_dirty,
-                agent_cli, agent_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path)
-            values (@id, @task, 1, @kind, 'main', 'a', false, 'b', false, 'cli', '1', 'model', 'image', 'runc', 0, now(), 1,
-                'no_changes', '/records/a')
+                agent_cli, agent_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path,
+                result)
+            values (@id, @task, @attempt, @kind, 'main', 'a', false, 'b', false, 'cli', '1', 'model', 'image', 'runc', 0,
+                now() - make_interval(hours => @hoursAgo), 1, 'no_changes', '/records/a',
+                case when @question::text is not null
+                    then jsonb_build_object('question', @question::text, 'askedAt', now()) end)
             """,
-            new { id, task, kind });
+            new { id, task, kind, attempt, question, hoursAgo });
         return id;
     }
+
+    private Task MergeDecisionAsync(long task, string reviewRun) => Execute(
+        """
+        insert into decisions (task_id, action, category, proposal, proposal_run_id, proposed_at)
+        values (@task, 'merge', 'code', 'merge_as_is', @reviewRun, now())
+        """,
+        new { task, reviewRun });
 
     private Task SplitDecisionAsync(long task, string planRun)
     {
@@ -124,7 +140,7 @@ public sealed class PostgresPanelQueriesTests : IAsyncLifetime
             Area: null, OutOfScope: null),
         DependsOn: []);
 
-    private async Task FindingAsync(int hours)
+    private async Task<long> SweepAsync()
     {
         var job = await Scalar<long>(
             """
@@ -140,6 +156,11 @@ public sealed class PostgresPanelQueriesTests : IAsyncLifetime
                 'runc', 0, now(), 1, 'swept', '/records/b')
             """,
             new { job });
+        return job;
+    }
+
+    private async Task FindingAsync(long job, int hours, string? decision = null)
+    {
         var finding = await Scalar<long>(
             """
             insert into findings (source, run_id, job_id, repo, text, verdict, verdict_reason, triaged_at)
@@ -149,10 +170,11 @@ public sealed class PostgresPanelQueriesTests : IAsyncLifetime
             new { job });
         await Execute(
             """
-            insert into decisions (finding_id, action, category, proposal, proposed_at)
-            values (@finding, 'file_finding', 'finding', 'file', now() - make_interval(hours => @hours))
+            insert into decisions (finding_id, action, category, proposal, proposed_at, decision, decided_at)
+            values (@finding, 'file_finding', 'finding', 'file', now() - make_interval(hours => @hours), @decision,
+                case when @decision::text is not null then now() end)
             """,
-            new { finding, hours });
+            new { finding, hours, decision });
     }
 
     private async Task<T> Scalar<T>(string sql, object? parameters = null)

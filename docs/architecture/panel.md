@@ -30,6 +30,7 @@ evidence of a failed task is read after that transaction has ended.
 | `EndedAmongAsync` | those of the given runs that have a row | `runs` |
 
 `ListTasksAsync` and `ListNightsAsync` send the same number of statements however many rows they return.
+`ListWaitingAsync` sends one more for each task in `needs_human`, through `IRunEvidenceStore.ReadAttemptAsync`.
 
 - `ActiveTaskRow.HasLiveLease` is true while `lease_expires_at` is after the `now()` of the database.
 - `TaskRow` counts the runs of its task and adds up the costs that are known. It also tells the kind of the newest run,
@@ -45,8 +46,9 @@ evidence of a failed task is read after that transaction has ended.
 
 ### What waits for the owner
 
-`WaitingItem` in `src/Cade.Application/Panel/WaitingItem.cs` has six cases. The state of a task decides its case, so a
-task stands in the list at most once.
+`WaitingItem` in `src/Cade.Application/Panel/WaitingItem.cs` has six cases, and a task stands in the list at most once.
+The state of a task picks the case. `Merge` also needs an open pull request, and an open `approve_split` decision
+separates `Split` from `HeldChange`.
 
 | Case | Listed when | It carries |
 |---|---|---|
@@ -72,20 +74,23 @@ a `RunLiveness`. The first rule that fits decides.
 2. A run whose start the log does not hold is `Interrupted`.
 3. A run of a task is `Live` when the task is active in a leased state with a live lease, its attempt is the attempt of
    the start, and no other run of the log for the same task and attempt started later. Otherwise it is `Interrupted`.
-4. A run of a job is `Live` when the nights hold the job without an outcome and its window is not over. Otherwise it is
-   `Interrupted`.
+4. A run of a job is `Live` when the nights hold the job without an outcome and its `IsWindowOver` is false, so it stays
+   live until the end of the window plus the time limit of a run. Otherwise it is `Interrupted`.
 
-The lease matters because the worker is what ends it. A worker that died leaves the task in a leased state, and only the
-time of the lease tells.
+A working worker renews the lease of its task, so an expired lease means that nobody works on the task. A worker that
+died leaves the task in a leased state, and only the time of the lease tells.
 
 ## Failure modes
 
 A stored word that the code does not know, a time or a document that cannot be read and a value that its type refuses
 throw `StoredDataException` with the table and the key of the row. The whole list fails, not only that row.
 
+A payload of an open split that cannot be read is reported as the table `runs` with the id of the plan run, not as the
+row of the decision, because the payload is the split that the run recorded.
+
 ## Tests
 
 | Test | What it proves |
 |---|---|
-| `LiveRunsTests.Postgres_decides_what_is_live` | each of the four rules, with rows built by hand and no database |
-| `PostgresPanelQueriesTests.Everything_that_waits_is_listed_once` | one task or finding of each case is listed once and in the order of its wait, and tasks in the other states, a merged task and a closed task with an open split are not |
+| `LiveRunsTests.Postgres_decides_what_is_live` | each of the four rules and each part of a match, with rows built by hand and no database |
+| `PostgresPanelQueriesTests.Everything_that_waits_is_listed_once` | one task or finding of each case is listed once and in the order of its wait, and tasks in the other states, a merged task, a closed task with an open split and a decided filing are not. A held change with an open `merge` decision is not a split, and a question comes from the current attempt |
