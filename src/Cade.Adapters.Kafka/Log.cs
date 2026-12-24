@@ -18,4 +18,13 @@ internal static partial class Log
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The Kafka producer did not close cleanly after {Failure}")]
     public static partial void ProducerNotClosed(ILogger logger, string failure);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Reading the run events failed with {Error}: {Reason}")]
+    public static partial void ReadFailed(ILogger logger, ErrorCode error, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The broker did not answer the reader of run events, {Error}: {Reason}")]
+    public static partial void BrokerNotAnswering(ILogger logger, ErrorCode error, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The Kafka consumer did not close cleanly after {Error}")]
+    public static partial void ConsumerNotClosed(ILogger logger, ErrorCode error);
 }

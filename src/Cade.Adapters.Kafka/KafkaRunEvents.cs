@@ -9,7 +9,7 @@ namespace Cade.Adapters.Kafka;
 
 internal sealed class KafkaRunEvents : IRunEvents, IDisposable
 {
-    private const string TraceParentHeader = "traceparent";
+    internal const string TraceParentHeader = "traceparent";
 
     // The client allows 1 GiB and five minutes by default, and that memory belongs to the sandboxes.
     private const int QueueLimitKilobytes = 4096;

@@ -15,7 +15,7 @@ the name tables beside their enums (`TaskStateNames`, `TaskKindNames`, `TaskSour
 `FindingVerdictNames`, `JobOutcomeNames` and `JobProgressNames`), and the run outcome
 with its rules. The run record is also there, with its four parts `RunIdentity`, `RunProvenance`, `AgentTelemetry` and
 `RunResult`, and so is the `Run` entity that collects the facts of one run. `Cade.Application` holds the ports
-`IAgentCli`, `IRunEvents`, `IRunOutput`, `IRunOutputStore`, `IRunRecordStore`, `IRunEvidenceStore`,
+`IAgentCli`, `IRunEvents`, `IRunEventSource`, `IRunOutput`, `IRunOutputStore`, `IRunRecordStore`, `IRunEvidenceStore`,
 `IFindingStore`, `ISandboxRuntime`, `ISecretStore`, `IWorkspaceStore`,
 `IWorkspaceGit`, `IPackageLockReader`, `IHarness`, `ICommitAuthorSource`, `IRepositoryHost`, `ISchemaMigrator`, `ITaskQueue`,
 `IDeliveryLedger`, `IIssueLedger`, `IRepositoryLock`, `IAutonomyPolicy`, `IHandoffStore`, `IOutboxClaim` and `IOutboxStore`.
@@ -29,6 +29,8 @@ the types they pass around (`RunRequest` with its cases `ImplementRequest`, `Fix
 `ReviewRequest`, `PlanRequest`, `SweepRequest` and `TriageRequest`, `PreparedRun`, `RunPreparationResult`, `RunServiceResult`, `RunContext`,
 `RunReport` and `StepResult`), and the seven steps
 that implement `IRunStep`. The folder `Runs/Events/` holds what turns a run into [run events](run-events.md).
+The folder `Panel/` holds `RunEventLog` with its `RunSummary`, which keeps the run events of the newest runs in memory,
+and `NoRunEventSource`, see [Run events](run-events.md#reading-the-stream).
 The folder `Runs/Kinds/` holds `RunKindDefinition`, `RunKindShape`, `SkillNeed` and one
 definition for each kind, `ImplementKind`, `FixKind` and `ReviewKind`, with `PlanKind` in `Plan/`, `SweepKind` in
 `Sweep/` and `TriageKind` in `Triage/` beside their requests and prompts. A definition says which requests it serves, the
@@ -51,6 +53,7 @@ has no `AddSingleton` line. `AddRunFlow` registers each definition with one `Add
 `Tasks/`. It holds `TaskPipeline`, `ITaskStage` with the running, verifying, reviewing and fixing stages and the pass-through stage of the gate in `Tasks/Stages/`, `Attempt`, `FixPolicy`, `FixBriefs`, `LadderNotes` and
 `DeliveryActions`, see [Task pipeline](task-pipeline.md). `AddCadeApplication` also registers `TimeProvider.System`
 and `NoRunEvents` when nothing else is registered,
+`AddCadePanel` registers `RunEventLog`, and `TimeProvider.System` and `NoRunEventSource` when nothing else is registered,
 and `AddRequiredSecret` registers the secret keys that the secrets file must hold. `SecretStores` holds the service key
 of the second `ISecretStore`, the one that reads the database password file. `DecorationExtensions.Decorate` wraps a
 registered service in a decorator, and `AddMirrorLock` uses it to wrap `IWorkspaceStore`, see
@@ -64,7 +67,7 @@ registered service in a decorator, and `AddMirrorLock` uses it to wrap `IWorkspa
 | `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost`, its `GitHubOptions`, and the secret key of the GitHub token |
 | `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator`, `PostgresTaskQueue` behind `ITaskQueue` in the folder `Queue`, `PostgresDeliveryLedger` behind `IDeliveryLedger` in the folder `Delivery`, `PostgresIssueLedger` behind `IIssueLedger` in the folder `Intake`, the three sharing the SQL helpers of `TaskSql` in `Queue`, `PostgresOutboxStore` and `PostgresOutboxClaim` behind `IOutboxStore` and `IOutboxClaim`, `PostgresRepositoryLock` behind `IRepositoryLock`, `PostgresRunEvidenceStore` behind `IRunEvidenceStore`, `PostgresFindingStore` behind `IFindingStore` in the folder `Findings`, `PostgresJobLedger` behind `IJobLedger` in the folder `Night`, `PostgresRunRecordStore`, which decorates `IRunRecordStore`, the data source factory, `PostgresOptions`, the secret key of the database password, the migrations, `OutboxPayloadCodec` and `RunEvidenceCodec`, the two sharing the JSON options of `Json`. The name tables it uses live beside their enums in `Cade.Domain` and `Cade.Application`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
 | `Cade.Adapters.OpenTelemetry` | The export of the spans and metrics of the core over OTLP, and its `TelemetryOptions`. It implements no port, see [Telemetry](telemetry.md) |
-| `Cade.Adapters.Kafka` | `KafkaRunEvents` behind `IRunEvents`, which replaces `NoRunEvents` only when servers are named, its `KafkaOptions`, and the wire format in `RunEventCodec`, see [Run events](run-events.md) |
+| `Cade.Adapters.Kafka` | `KafkaRunEvents` behind `IRunEvents`, which replaces `NoRunEvents` only when servers are named, `KafkaRunEventSource` behind `IRunEventSource`, which replaces `NoRunEventSource` on the same condition, its `KafkaOptions`, and the wire format in `RunEventCodec`, see [Run events](run-events.md) |
 
 `Cade.Worker` is the composition root. `Program.cs` creates the host and calls the module extensions. The order of
 those calls is meaningful, and `AddGitWorkspaces` and `AddPostgres` each throw `InvalidOperationException` when
@@ -81,14 +84,14 @@ its class is in `Cade.Worker.Hosting`.
 
 | Project | Class | Extension methods |
 |---|---|---|
-| `Cade.Application` | `ApplicationServiceCollectionExtensions` | `AddCadeApplication`, `AddCadeQueue`, `AddCadeIntake`, `AddMirrorLock`, `AddRequiredSecret` |
+| `Cade.Application` | `ApplicationServiceCollectionExtensions` | `AddCadeApplication`, `AddCadeQueue`, `AddCadeIntake`, `AddCadePanel`, `AddMirrorLock`, `AddRequiredSecret` |
 | `Cade.Adapters.ClaudeCode` | `ClaudeCodeServiceCollectionExtensions` | `AddClaudeCodeAgent` |
 | `Cade.Adapters.Docker` | `DockerServiceCollectionExtensions` | `AddDockerSandbox` |
 | `Cade.Adapters.Local` | `LocalServiceCollectionExtensions` | `AddFileStorage`, `AddGitWorkspaces`, `AddGitHarness` |
 | `Cade.Adapters.GitHub` | `GitHubServiceCollectionExtensions` | `AddGitHubDelivery` |
 | `Cade.Adapters.Postgres` | `PostgresServiceCollectionExtensions` | `AddPostgres` |
 | `Cade.Adapters.OpenTelemetry` | `OpenTelemetryServiceCollectionExtensions` | `AddOpenTelemetryExport` |
-| `Cade.Adapters.Kafka` | `KafkaServiceCollectionExtensions` | `AddKafkaRunEvents` |
+| `Cade.Adapters.Kafka` | `KafkaServiceCollectionExtensions` | `AddKafkaRunEvents`, `AddKafkaRunEventSource` |
 | `Cade.Worker` | `WorkerServiceCollectionExtensions` | `AddWorkerLoops` |
 
 An extension that needs settings takes the `IConfiguration`, binds its section to an options class and validates it on

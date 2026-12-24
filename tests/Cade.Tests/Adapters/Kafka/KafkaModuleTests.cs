@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Cade.Adapters.Kafka;
 using Cade.Application;
+using Cade.Application.Panel;
 using Cade.Application.Ports;
 using Cade.Application.Runs.Events;
 using Cade.Domain.Runs;
@@ -22,6 +23,18 @@ public sealed class KafkaModuleTests
         var events = provider.GetRequiredService<IRunEvents>();
 
         Assert.Equal(publishes ? typeof(KafkaRunEvents) : typeof(NoRunEvents), events.GetType());
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("127.0.0.1:9092", true)]
+    public void Reading_is_registered_only_with_servers(string servers, bool reads)
+    {
+        using var provider = Compose(servers);
+
+        var source = provider.GetRequiredService<IRunEventSource>();
+
+        Assert.Equal(reads ? typeof(KafkaRunEventSource) : typeof(NoRunEventSource), source.GetType());
     }
 
     [Fact]
@@ -69,6 +82,8 @@ public sealed class KafkaModuleTests
             })
             .AddCadeApplication(configuration)
             .AddKafkaRunEvents(configuration)
+            .AddCadePanel()
+            .AddKafkaRunEventSource(configuration)
             .BuildServiceProvider();
     }
 }

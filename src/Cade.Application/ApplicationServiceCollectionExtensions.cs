@@ -4,6 +4,7 @@ using Cade.Application.Delivery;
 using Cade.Application.Intake;
 using Cade.Application.Night;
 using Cade.Application.Outbox;
+using Cade.Application.Panel;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Runs;
@@ -76,6 +77,14 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<LabelRepairs>();
         services.AddSingleton<OwnerCommands>();
         services.AddSingleton<IssuePoller>();
+        return services;
+    }
+
+    public static IServiceCollection AddCadePanel(this IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IRunEventSource, NoRunEventSource>();
+        services.AddSingleton<RunEventLog>();
         return services;
     }
 

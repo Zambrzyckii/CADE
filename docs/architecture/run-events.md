@@ -99,6 +99,48 @@ and `RunOutcomeNames`. A time has milliseconds and an offset, and `durationMs` i
 `RunEventCodec.TryRead` gives false for a version or a type it does not know, for a word of a kind or an outcome it does
 not know, and for a value that is no such JSON. It takes the trace parent from its caller, because the value holds none.
 
+### Reading the stream
+
+The port `IRunEventSource` in `src/Cade.Application/Ports/IRunEventSource.cs` reads the events back, and `RunEventLog` in
+`src/Cade.Application/Panel/RunEventLog.cs` keeps them in memory for those who follow a run. `AddCadePanel` registers the
+log, with `NoRunEventSource` as the port, which yields nothing and is never reachable. `AddKafkaRunEventSource` replaces
+it with `KafkaRunEventSource` for a valid list of servers. No process calls either method yet.
+
+`ReadAllAsync` yields every event that the topic holds, from its first message, and then each new one, until it is
+cancelled. `KafkaRunEventSource` commits no offset and stores none, so every call starts at the first message again. Its
+consumer has the group id `cade-panel`, which the client demands. It assigns partition 0 of the topic itself, so it joins
+no group.
+
+- The consumer reads on a thread of its own, waits at most one second for a message and runs at most 256 events ahead of
+  the caller. It is closed when the reading ends.
+- A message that has no value or that `RunEventCodec.TryRead` does not read is skipped.
+- A read that fails with `ConsumeException` is tried again after a second.
+- `AutoOffsetReset` is `Earliest`, so an offset that no longer exists, as can happen when the topic was created anew,
+  sends the consumer to the first message.
+- The lines and the errors of the client go to the log at the level `Debug`.
+
+`IsReachable` is false at the start and after the reading ended. A message makes it true. After five seconds without a
+message the source asks the broker for the end of the partition, with a limit of two seconds, and the value becomes
+whether the broker answered.
+
+`RunEventLog.Append` takes one event and ignores one whose run and number the log already holds, so a second read of the
+topic changes nothing. The log keeps the `RunEventLog.MaxRuns` runs, 100, whose newest event is the youngest, and forgets
+the others whole. The newest event of a run is the one with the highest number, and its time counts. The bound counts
+runs and not events, so a run that is kept holds every event that arrived.
+
+`Runs` gives one `RunSummary` for each run. `Started` is `null` when the log never got number 1, and `HasGaps` is true
+when the numbers do not run from 1 to the number of the newest event.
+
+`FollowAsync` gives the events that the log holds, in the order of their numbers, and then each new one as it arrives,
+until it is cancelled. The copy and the start of the follow happen in one step, so no event is missed or doubled between
+them. A number that arrives after a higher one reaches a follower late, and `EventsOf` holds it in its place.
+
+Each follower has a buffer of its own for `RunEventLog.FollowerBacklog` new events, 256. `Append` never waits for a
+follower. A follower whose buffer is full gets what the buffer holds, and then its sequence ends without an error. It can
+follow again and starts with the events held. A follower that is cancelled or cut off leaves nothing in the log. A
+follower of a run that the log does not hold, or has forgotten, stays and gets the events that arrive later. The log no
+longer knows the numbers of a forgotten run, so a second read of the topic gives its events to that follower again.
+
 ### The broker
 
 `deploy/compose.yaml` defines `cade-kafka`, one Kafka broker in KRaft mode from the image `apache/kafka:4.4.0`. One
@@ -141,7 +183,7 @@ docker exec -e KAFKA_HEAP_OPTS=-Xmx128m cade-kafka /opt/kafka/bin/kafka-topics.s
 
 | Key | Default | Meaning |
 |---|---|---|
-| `Cade:Kafka:BootstrapServers` | empty | The brokers that the producer connects to first, a list of `host:port` entries with commas, such as `127.0.0.1:9092`. Empty turns the publishing off |
+| `Cade:Kafka:BootstrapServers` | empty | The brokers that the producer and the reader connect to first, a list of `host:port` entries with commas, such as `127.0.0.1:9092`. Empty turns the publishing and the reading off |
 
 The environment variable is `Cade__Kafka__BootstrapServers`. A value that is not empty must be such a list. Each entry has
 a host and a port from 1 to 65535, without a scheme or a space. An IPv6 address stands in brackets. The command otherwise
@@ -171,6 +213,14 @@ The producer drops events too, and `Publish` of `KafkaRunEvents` never throws an
 | The process stops | The producer sends what is queued for at most two seconds and is then disposed. An event still queued after that is lost. A producer that does not close cleanly is logged as the warning `The Kafka producer did not close cleanly after {Failure}`, where `Failure` is the type name of the exception |
 | The library of the client does not load | This can happen only when servers are named. `cade worker` stops at its start, because the producer is built when the port is resolved, and the loops of the worker resolve it through `RunService` as the host starts. `enqueue` and `retry` resolve no `RunService` |
 
+The reader never changes a run either.
+
+| Situation | What happens |
+|---|---|
+| No broker answers | `ReadAllAsync` neither ends nor throws, and reads on when the broker is back. `IsReachable` turns false with the first question that the broker does not answer |
+| A message cannot be read | It is skipped |
+| Anything but `ConsumeException` fails in the reading, such as a library of the client that does not load | The reading ends and the caller of `ReadAllAsync` gets the exception |
+
 ## Tests
 
 `RecordingRunEvents` in `tests/Cade.Tests/Support/` is the port of the tests of the core. No test here needs Docker or a
@@ -183,5 +233,8 @@ broker.
 | `RunScenarioTests.Run_events_change_no_outcome` | a run with a port that always throws still ends `Committed`, and a run with a recording port publishes the nine events of the `slow` scenario in order, none of which holds the Claude token or the made-up GitHub token of the scenario |
 | `KafkaModuleTests.Publishing_is_registered_only_with_servers` | the port is `KafkaRunEvents` with servers and `NoRunEvents` with an empty value |
 | `KafkaModuleTests.A_broker_that_is_away_holds_no_caller` | with no broker at the address, 20000 events are published without an exception in less than two seconds, and the disposal takes less than five. The full queue is logged in one warning, which does not hold the text of an event |
+| `KafkaModuleTests.Reading_is_registered_only_with_servers` | the source is `KafkaRunEventSource` with servers and `NoRunEventSource` with an empty value |
+| `RunEventLogTests.A_follower_gets_the_past_and_then_the_new` | a follower that starts after three events reads the numbers 1 to 5 in order, also when the third is appended again |
+| `RunEventLogTests.A_slow_follower_is_cut_off_and_the_log_goes_on` | with a follower that stops reading, every append returns and the log holds every event, and the sequence of the follower ends after what its buffer held |
 | `RunEventCodecTests.Every_content_survives_the_wire` | each content is written as its line of the wire format and read back, and the line reads as the same event. A finish without turns and cost leaves both out |
 | `RunEventCodecTests.A_reader_skips_what_it_does_not_know` | a later version, an unknown type, an unknown outcome, a value that is no JSON, an invalid run id, a duration that does not fit and a lone surrogate are not read |
