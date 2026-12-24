@@ -127,8 +127,12 @@ motion there are none at all, and the class `still` on the root element stops ev
 
 The shell in `src/app/app.ts` is the top bar with five tabs and the page below it. The tab Now carries the number of live
 runs in `onTheLine` and `lastNights` of `/api/now`, and the tab Decisions carries the number `waiting`. A number of 0 is
-not drawn. A task or a run keeps the tab it was opened from. When its address is opened directly, a task belongs to Tasks
-and a run to Now.
+not drawn.
+
+A page with a tab stands under its own tab. A task or a run that was opened from such a page stands under that tab, also
+after a reload. One that was opened from another task or run leaves the marked tab as it is, whichever it is, also when
+the browser goes back to it after a click on a tab. In every other case a task stands under Tasks and a run under Now.
+That covers an address that is opened directly, and a reload of a page that was opened from a task or a run.
 
 `fromHere` in `src/app/shared/back-link.ts` gives a link to a task or a run the address it was clicked on, as the state
 of the new history entry. `cade-back` goes one step back in the history when that state is there, so the page it returns
@@ -137,10 +141,15 @@ to still has its own. Otherwise it leads to its `fallback`. Its words name the p
 #### The poll
 
 `polled` in `src/app/api/polled.ts` asks at once and then five seconds after each answer, as long as the page is visible.
-It asks again at once when the page becomes visible. A poll fails when the status is not a success, when the answer is no
-JSON or when none came within ten seconds, and the last good answer then stays. While the last try of any poll has
-failed, the shell shows "The panel does not answer. The page shows what it last got." `polled` is called where Angular
-can inject, such as in a field of a component, and the poll ends with that component.
+It asks again at once when the page becomes visible. A poll fails when the status is neither a success nor 404, when the
+answer is no JSON or when none came within ten seconds, and the last good answer then stays. While the last try of any
+poll has failed, the shell shows "The panel does not answer. The page shows what it last got."
+
+A 404 is no failed poll, because `/api/tasks/{key}` and `/api/runs/{id}` give it for what the panel does not have.
+`polled` returns `missing`, which is true from a 404 until the next good answer. The last good answer stays also then, so
+a page reads `missing` before it shows the value. The poll goes on.
+
+`polled` is called where Angular can inject, such as in a field of a component, and the poll ends with that component.
 
 #### The feed
 
@@ -368,6 +377,7 @@ and the section `Logging`, which mean what they mean for the worker, see
 | A stream of the hub throws | The panel logs the redacted text and ends the stream |
 | A follower of the hub falls `RunEventLog.FollowerBacklog` events behind | Its stream ends after what was buffered for it |
 | A poll of the client fails or gets no answer within ten seconds | The shell shows its notice, and the page keeps the last answer |
+| A poll of the client is answered 404 | `missing` is true and the shell shows no notice |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |
 | The client folder holds no `index.html` | A page request answers 503 with a line that names `dotnet publish` |
 | The client folder does not exist at the start | Its files are not served until a restart, also when it is built later. A page request then gets the new `index.html`, and a request for one of its files gets that page too, so the browser shows nothing |

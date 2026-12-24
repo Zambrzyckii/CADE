@@ -89,6 +89,7 @@ code, .code { font: 15px/1.5 var(--mono); overflow-wrap: anywhere; }
 .back:hover { color: var(--paper); } .back svg { transition: transform .25s var(--ease); } .back:hover svg { transform: translateX(-4px); }
 .notice { display: flex; align-items: center; gap: 12px; margin-top: 30px; padding: 14px 18px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--bad) 50%, transparent); background: color-mix(in srgb, var(--bad) 9%, transparent); }
 .notice .pip { --c: var(--bad); }
+.shellnotice { margin-bottom: 30px; }
 .dotdot i { display: inline-block; width: 5px; height: 5px; margin-left: 4px; border-radius: 50%; background: currentColor; animation: dotdot 1.2s infinite; }
 .dotdot i:nth-child(2) { animation-delay: .2s; } .dotdot i:nth-child(3) { animation-delay: .4s; }
 @keyframes dotdot { 0%, 60%, 100% { opacity: .2; } 30% { opacity: 1; } }
