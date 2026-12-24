@@ -7,7 +7,8 @@ second process beside the worker that listens on the loopback address only. It g
 the browser of the owner, reads the run events into memory and serves a read API and a SignalR hub. Behind them is the
 read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/IPanelQueries.cs`, the rows that the
 port returns, the queries in Postgres behind it and the rule that says which run is live. Its client is an Angular
-application in `src/Cade.Panel/Client`, whose pages hold only their titles so far.
+application in `src/Cade.Panel/Client`. Its pages [Now](#the-page-now) and [Decisions](#the-page-decisions) show what
+happens and what waits, and the other pages hold only their titles so far.
 
 ## How it works
 
@@ -105,9 +106,8 @@ the page. The fonts are installed ones, so the client loads nothing from another
 |---|---|
 | `api/` | the types of the answers, the request, the poll and the feed |
 | `shared/` | the words, the turns, the link back and the small components |
-| `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/` | one page each, which shows its title |
-
-No page uses the feed, the turns, the words, `cade-back`, `cade-since` or `cade-avatar` yet.
+| `now/`, `decisions/` | the page and its parts |
+| `agents/`, `night/`, `tasks/`, `task/`, `run/` | one page each, which shows its title |
 
 #### Routes
 
@@ -155,8 +155,11 @@ a page reads `missing` before it shows the value. The poll goes on.
 
 `RunFeed` in `src/app/api/run-feed.ts` holds one connection to `/hub/runs` for every follower. The connection is one
 WebSocket without the negotiation request of SignalR, because the other transports send requests without an `Origin`,
-which the panel refuses. `follow` calls `Follow` once for a run, however many read it, and disposes the stream when its
-last reader is destroyed. It is also called where Angular can inject.
+which the panel refuses. `follow` and `followOf` call `Follow` once for a run, however many read it, and the stream is
+disposed when its last reader is destroyed or moves to another run. Both are called where Angular can inject.
+
+`followOf` takes a signal with a run id, for a reader that stays while its run changes. It follows the run of the signal
+and releases the run before when the signal names another one. For null it gives the empty feed.
 
 The `Feed` holds the messages in the order of `seq` and leaves out a number that it already holds. `hasGaps` is true when
 the numbers do not run from 1 to the newest. `ended` is true once a `run-finished` came. A stream that completes or fails
@@ -169,6 +172,48 @@ for a turn whose first message does not follow the number before it. `callsOf` g
 
 `src/app/shared/words.ts` turns the stored words of a state, a run, a night and a finding, and the name of a tool, into
 what a page shows.
+
+#### The page Now
+
+`NowPage` in `src/app/now/` shows `/api/now`, which it polls on its own beside the shell. It draws nothing until the first
+answer.
+
+| Part | What it shows |
+|---|---|
+| Title | The number of live runs in `onTheLine` and `lastNights`. "The worker has stopped" when a task is interrupted and no run is live |
+| Line under it | The tasks in `verifying` and in `queued`. With nothing on the line it names the repository of a live night run, or says how a task gets here. For a stopped worker it says to start it |
+| Notice | Shown while `liveEvents` is false |
+| Rail, `cade-rail` | One pin for each task of `onTheLine` at its `step`, in the colour of its role. A queued pin is grey and an interrupted one red |
+| Cards, `cade-agent-card` | One for each task in a leased state and one for each night whose run is live |
+| Next in line | The tasks in `queued`, the longest wait first |
+| The last night | One row for each line of `lastNights`, with its repository, its word, the number of findings and the cost once it is known |
+
+The role of a task comes from the kind of its live run. A task without one gets it from its state, which is the writer in
+`running` and `fixing`, the checks in `verifying`, the reviewer in `reviewing` and CADE otherwise. `now/work.ts` holds
+this rule.
+
+A card shows the newest three calls of its run, which `cade-term` follows with `followOf`. In their place it says "No live
+events" while `liveEvents` is false, that the checks send no live steps in `verifying`, and "Waits for the first step"
+while there is no call. `/api/now` names no run for an interrupted task, so its card has no calls and no link to a run.
+
+A clock counts from the start of the live run, and without one from the time the task entered its state.
+
+#### The page Decisions
+
+`DecisionsPage` in `src/app/decisions/` shows one `cade-decision-card` for each card of `/api/decisions`, in the order of
+the answer. Without a card it says "Nothing waits for you." A card holds how long it waits, as of the last poll, and a
+link to the task, or to Night for a finding. A finding has no title.
+
+| Kind | What it quotes | What the hint says |
+|---|---|---|
+| `question` | `text`, or `reason` without one | the answer goes to the issue as a comment |
+| `merge` | `reviewReasons` | merge it on GitHub |
+| `split` | nothing, its `children` stand as a numbered list | `/approve` or `/reject` |
+| `failure` | `reason`, then `failedRungs`, or `reviewReasons` without them | `/retry` |
+| `held-change` | `reason` | there is none |
+| `finding` | `text`, with `path` under it | close the issue or give it the label `agent` |
+
+The page changes nothing. The `link` of a card opens in a new tab. It leads to the issue, or to the pull request for a merge.
 
 #### A text of an agent
 

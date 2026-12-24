@@ -1,7 +1,91 @@
-import { Component } from '@angular/core';
+import { Component, computed } from '@angular/core';
+import { RouterLink } from '@angular/router';
+
+import type { NightLine, NowResponse } from '../api/answers';
+import { polled } from '../api/polled';
+import { Avatar } from '../shared/avatar';
+import { fromHere } from '../shared/back-link';
+import { Notice } from '../shared/notice';
+import { Since } from '../shared/since';
+import { nightWord, whereWords } from '../shared/words';
+import { AgentCard } from './agent-card';
+import { Rail } from './rail';
+import { isLeased, workOfNight, workOfTask } from './work';
+
+const noLiveEventsWords =
+  'Live events are missing because Kafka does not answer. The agents go on, and the steps below are current.';
 
 @Component({
   selector: 'cade-now-page',
-  template: '<h1 class="ptitle">Now</h1>',
+  imports: [AgentCard, Avatar, Notice, Rail, RouterLink, Since],
+  templateUrl: './now-page.html',
 })
-export class NowPage {}
+export class NowPage {
+  private readonly answer = polled<NowResponse>('/api/now').value;
+
+  protected readonly fromHere = fromHere;
+  protected readonly noLiveEvents = noLiveEventsWords;
+  protected readonly whereWords = whereWords;
+
+  protected readonly page = computed(() => {
+    const answer = this.answer();
+    return answer ? pageOf(answer) : null;
+  });
+}
+
+function pageOf(now: NowResponse) {
+  const nightCards = now.lastNights.flatMap(night => (night.run ? [workOfNight(night, night.run)] : []));
+  const live = now.onTheLine.filter(task => task.run).length + nightCards.length;
+  const stopped = live === 0 && now.onTheLine.some(task => task.interrupted);
+  return {
+    title: stopped ? 'The worker has stopped' : titleOf(live),
+    sub: stopped ? 'Its leases have run out. Start it, and it takes the tasks up again.' : subOf(now),
+    stopped,
+    liveEvents: now.liveEvents,
+    onTheLine: now.onTheLine,
+    cards: [...now.onTheLine.filter(isLeased).map(workOfTask), ...nightCards],
+    queued: now.onTheLine.filter(task => task.state === 'queued'),
+    nights: now.lastNights.map(night => ({
+      job: night.job,
+      repository: night.repository,
+      words: nightWord(night),
+      result: resultOf(night),
+    })),
+  };
+}
+
+function titleOf(live: number): string {
+  if (live === 0) {
+    return 'No agent is working';
+  }
+
+  return live === 1 ? '1 agent is working' : `${live} agents are working`;
+}
+
+function subOf(now: NowResponse): string {
+  if (!now.onTheLine.length) {
+    const night = now.lastNights.find(line => line.run);
+    return night
+      ? `The night run looks for problems in ${night.repository}. No task is on the line.`
+      : 'Give an issue the label agent, and it shows up here within a minute.';
+  }
+
+  const checking = now.onTheLine.filter(task => task.state === 'verifying').length;
+  const queued = now.onTheLine.filter(task => task.state === 'queued').length;
+  const sentences = [];
+  if (checking) {
+    sentences.push(checking === 1 ? '1 task is in the checks.' : `${checking} tasks are in the checks.`);
+  }
+
+  if (queued) {
+    sentences.push(queued === 1 ? '1 more task waits for a free agent.' : `${queued} more tasks wait for a free agent.`);
+  }
+
+  return sentences.join(' ');
+}
+
+// The cost is not known while the night has no outcome.
+function resultOf(night: NightLine): string {
+  const findings = night.findings === 1 ? '1 finding' : `${night.findings} findings`;
+  return night.costUsd === null ? findings : `${findings}, $${night.costUsd.toFixed(2)}`;
+}

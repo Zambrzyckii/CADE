@@ -1,4 +1,14 @@
-import { DestroyRef, Injectable, Signal, WritableSignal, inject, signal } from '@angular/core';
+import {
+  DestroyRef,
+  Injectable,
+  Signal,
+  WritableSignal,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { HttpTransportType, HubConnectionBuilder, HubConnectionState, ISubscription } from '@microsoft/signalr';
 
 import type { RunEventMessage } from './answers';
@@ -14,6 +24,7 @@ interface Followed {
 }
 
 const retryMs = 1000;
+const emptyFeed: Feed = { events: [], hasGaps: false, ended: false };
 
 @Injectable({ providedIn: 'root' })
 export class RunFeed {
@@ -24,17 +35,43 @@ export class RunFeed {
   private readonly followed = new Map<string, Followed>();
   private starting?: Promise<void>;
 
-  // One connection to /hub/runs serves every follower. The stream of a run is disposed when its last reader is destroyed.
+  // One connection to /hub/runs serves every follower.
+  // The stream of a run is disposed when its last reader is destroyed or moves to another run.
   follow(run: string): Signal<Feed> {
     const destroyRef = inject(DestroyRef);
-    const entry = this.followed.get(run) ?? this.startFollowing(run);
-    entry.readers++;
+    const entry = this.retain(run);
     destroyRef.onDestroy(() => this.release(entry));
     return entry.feed.asReadonly();
   }
 
+  // As follow, for a run that changes while its reader stays. The run before is released, and null gives the empty feed.
+  followOf(run: Signal<string | null>): Signal<Feed> {
+    const current = signal<Followed | undefined>(undefined);
+    effect(onCleanup => {
+      const id = run();
+      if (id === null) {
+        return;
+      }
+
+      const entry = untracked(() => this.retain(id));
+      current.set(entry);
+      onCleanup(() => this.release(entry));
+    });
+    return computed(() => {
+      const entry = current();
+      // Until the effect has run, the entry is the one of the run before.
+      return entry && entry.run === run() ? entry.feed() : emptyFeed;
+    });
+  }
+
+  private retain(run: string): Followed {
+    const entry = this.followed.get(run) ?? this.startFollowing(run);
+    entry.readers++;
+    return entry;
+  }
+
   private startFollowing(run: string): Followed {
-    const entry: Followed = { run, feed: signal<Feed>({ events: [], hasGaps: false, ended: false }), readers: 0 };
+    const entry: Followed = { run, feed: signal<Feed>(emptyFeed), readers: 0 };
     this.followed.set(run, entry);
     void this.open(entry);
     return entry;

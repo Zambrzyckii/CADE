@@ -32,13 +32,14 @@ const verdictWords = new Map([
   ['request_changes', 'Asked for changes'],
 ]);
 
-const roleWords: Record<Role, string> = {
+const roleWords: Record<Role | 'cade', string> = {
   writer: 'Writer',
   reviewer: 'Reviewer',
   planner: 'Planner',
   checks: 'Checks',
   sweep: 'Night sweep',
   triage: 'Triage',
+  cade: 'CADE',
 };
 
 const nightWords = new Map([
@@ -138,8 +139,24 @@ export function resultReason(run: RunLine): string | null {
   return run.status === 'interrupted' ? 'The worker stopped while it ran' : run.reason;
 }
 
-export function roleWord(role: Role): string {
+export function roleWord(role: Role | 'cade'): string {
   return roleWords[role];
+}
+
+// A task from a task file has no issue.
+export function whereWords(repository: string, issue: number | null): string {
+  return issue === null ? repository : `${repository}, issue #${issue}`;
+}
+
+// Coarse, as "41 min", "12 h" or "3 days".
+export function waitWord(since: string): string {
+  const minutes = Math.max(1, Math.floor((Date.now() - Date.parse(since)) / 60_000));
+  if (minutes < 60) {
+    return `${minutes} min`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} days`;
 }
 
 export function nightWord(night: NightLine): string {

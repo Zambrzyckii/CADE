@@ -1,0 +1,13 @@
+@if (cards(); as cards) {
+  @if (cards.length) {
+    <h1 class="ptitle">{{ cards.length === 1 ? '1 decision waits for you' : cards.length + ' decisions wait for you' }}</h1>
+    <p class="psub">The agents go on once you have decided. The oldest one comes first.</p>
+    <div class="needs">
+      @for (card of cards; track card.task?.key ?? card.repository + card.since + card.text) {
+        <cade-decision-card [card]="card" />
+      }
+    </div>
+  } @else {
+    <h1 class="ptitle">Nothing waits for you.</h1>
+  }
+}

@@ -42,6 +42,7 @@ code, .code { font: 15px/1.5 var(--mono); overflow-wrap: anywhere; }
 .ok { color: var(--ok); }
 .strong { font-weight: 500; }
 .label { font-size: 14px; line-height: 20px; color: var(--dust); }
+.fs16 { font-size: 16px; }
 .push { margin-left: auto; }
 .link { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 4px; transition: text-decoration-color .2s; }
 .link:hover { text-decoration-color: var(--paper); }
