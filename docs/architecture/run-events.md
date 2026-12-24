@@ -99,6 +99,44 @@ and `RunOutcomeNames`. A time has milliseconds and an offset, and `durationMs` i
 `RunEventCodec.TryRead` gives false for a version or a type it does not know, for a word of a kind or an outcome it does
 not know, and for a value that is no such JSON. It takes the trace parent from its caller, because the value holds none.
 
+### The broker
+
+`deploy/compose.yaml` defines `cade-kafka`, one Kafka broker in KRaft mode from the image `apache/kafka:4.4.0`. One
+process is both the broker and the controller. It sits in the compose profile `view`, so `docker compose up` starts it
+only when the profile or the service is named, and CADE runs the same without it.
+[Setup](../operations/setup.md#the-run-event-broker) has the commands.
+
+| Item | Value |
+|---|---|
+| Address | `127.0.0.1:9092`, without authentication or encryption |
+| Topic | `cade.run-events` with one partition. The broker creates it on its first use |
+| Retention | 168 hours |
+| Memory | a limit of 1 GiB for the container, with a Java heap of 256 to 512 MiB |
+| Data | the volume `cade-kafka-data` at `/var/lib/kafka/data` |
+| Network | `cade-events`, which no sandbox joins |
+| Labels | `cade.role` is `events`, `events-network` and `events-data` for the container, the network and the volume |
+| Restart policy | `unless-stopped` |
+| Health check | `nc -z 127.0.0.1 9092` in the container every 5 seconds, up to 24 tries |
+
+The health check only opens the port. A check with a tool of Kafka would start a Java process, whose memory counts
+against the limit. Any program on the PC can read and write the topic. `scripts/check-egress.sh` checks that a sandbox
+has no route to the broker, see [Egress proxy](egress-proxy.md#tests).
+
+The broker removes old messages one segment file at a time, and a file goes only when its newest message is older than
+168 hours. A message is therefore kept for at least that long and can stay for longer.
+
+The volume holds the topic, so a removed container loses no event. Removing the volume loses every event that the broker
+held. Tasks and runs in Postgres are not affected, and the next event creates the topic again. The image also declares
+the volumes `/etc/kafka/secrets` and `/mnt/shared/config`, which CADE does not use. Docker creates two anonymous volumes
+for them with each new container, and removing the container leaves them behind.
+
+A tool of Kafka that runs through `docker exec` is a second Java process inside the limit of 1 GiB, and it inherits the
+heap settings of the broker. Give it a small heap, as in this command that lists the topics.
+
+```bash
+docker exec -e KAFKA_HEAP_OPTS=-Xmx128m cade-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+```
+
 ## Configuration
 
 | Key | Default | Meaning |

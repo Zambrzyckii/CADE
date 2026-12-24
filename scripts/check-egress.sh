@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Creates a probe run network like the ones the worker creates, and checks that it reaches only the allowlisted
 # hosts, that its bridge has no host IPv4 address and that it cannot reach the database container, nor the telemetry
-# dashboard when its container exists.
+# dashboard or the run event broker when its container exists.
 # Called by hand and by CI after docker compose -f deploy/compose.yaml up -d --wait.
 # Exit codes: 0 every line matched, 1 a line differed, the shared values failed, the curl image could not be pulled or the probe network could not be created, 2 wrong arguments.
 set -uo pipefail
@@ -24,6 +24,9 @@ readonly DATABASE_PORT=5432
 readonly DASHBOARD_CONTAINER="cade-dashboard"
 readonly DASHBOARD_NETWORK="cade-telemetry"
 readonly DASHBOARD_PORT=18889
+readonly BROKER_CONTAINER="cade-kafka"
+readonly BROKER_NETWORK="cade-events"
+readonly BROKER_PORT=9092
 readonly CONTAINER_TIMEOUT_SECONDS=3
 readonly PROBE_NETWORK="cade-run-egress-check-$$"
 # The curl exit codes that mean the network refused the probe.
@@ -154,8 +157,8 @@ main() {
   )
 
   # kind|target|expected verdict. proxied probes the target URL through the proxy and direct probes it without.
-  # bridge reads the probe network's bridge, database probes the database container and dashboard probes the dashboard
-  # container, all three with an empty target.
+  # bridge reads the probe network's bridge, database probes the database container, dashboard probes the dashboard
+  # container and broker probes the broker container, all four with an empty target.
   local rows=(
     "proxied|https://api.anthropic.com|allowed"
     "proxied|https://registry.npmjs.org|allowed"
@@ -165,8 +168,9 @@ main() {
     "bridge||blocked"
     "database||blocked"
   )
-  # The dashboard is optional, so a PC without its container gets no line for it.
+  # The dashboard and the broker are optional, so a PC without a container of one gets no line for it.
   docker container inspect -f '{{.Id}}' "$DASHBOARD_CONTAINER" >/dev/null 2>&1 && rows+=("dashboard||blocked")
+  docker container inspect -f '{{.Id}}' "$BROKER_CONTAINER" >/dev/null 2>&1 && rows+=("broker||blocked")
 
   local row kind target expected label result verdict detail
   IFS='|' read -r _ target _ <<<"${rows[0]}"
@@ -194,6 +198,10 @@ main() {
       dashboard)
         label="$DASHBOARD_CONTAINER from the sandbox"
         result=$(container_line "$DASHBOARD_CONTAINER" "$DASHBOARD_NETWORK" "$DASHBOARD_PORT")
+        ;;
+      broker)
+        label="$BROKER_CONTAINER from the sandbox"
+        result=$(container_line "$BROKER_CONTAINER" "$BROKER_NETWORK" "$BROKER_PORT")
         ;;
       *)
         die "unknown egress row kind: $kind"

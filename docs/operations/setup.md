@@ -106,7 +106,8 @@ stopped them. The check pulls `curlimages/curl:8.24.0` when it is
 missing locally, and prints `check-egress.sh: cannot pull curlimages/curl:8.24.0` on stderr and exits 1 when that fails. The check
 waits for the proxy to answer, for about 30 seconds and up to about 40 when a probe is still running at the
 deadline. It then prints one line per probe and exits 1 when a line starts with `FAIL`. Without a container of the
-[telemetry dashboard](#the-telemetry-dashboard) a passing run prints this.
+[telemetry dashboard](#the-telemetry-dashboard) and of the [run event broker](#the-run-event-broker) a passing run prints
+this.
 
 ```
 ok https://api.anthropic.com allowed
@@ -118,8 +119,9 @@ ok host bridge blocked
 ok cade-postgres from the sandbox blocked
 ```
 
-With that container there is one more line at the end, `ok cade-dashboard from the sandbox blocked`. The line of the
-database is `FAIL cade-postgres from the sandbox: error (<reason>), expected blocked` when the database is not running,
+Each of those two containers that exists adds one line at the end, first `ok cade-dashboard from the sandbox blocked` and
+then `ok cade-kafka from the sandbox blocked`. The line of the database is
+`FAIL cade-postgres from the sandbox: error (<reason>), expected blocked` when the database is not running,
 because a missing container must never read as blocked.
 
 The check creates its own probe network, `cade-run-egress-check-<pid>`, attaches `cade-proxy` to it and removes it when
@@ -171,6 +173,35 @@ docker compose -f deploy/compose.yaml --profile view rm --stop --force cade-dash
 
 Remove the container and do not only stop it, because `scripts/check-egress.sh` probes every `cade-dashboard` container
 that exists and fails for one that is not running. The command keeps the volume `cade-dashboard-data`.
+
+## The run event broker
+
+A Kafka broker takes the run events of the worker, see [Run events](../architecture/run-events.md#the-broker). It is
+optional, and the `docker compose up` of [Start the proxy and the database](#start-the-proxy-and-the-database) does not
+start it. Start it from the repository root.
+
+```bash
+docker compose -f deploy/compose.yaml --profile view up -d --wait cade-kafka
+```
+
+The first start pulls `apache/kafka:4.4.0`. The broker restarts on its own after a reboot or a crash, unless you stopped
+it. It listens on `127.0.0.1:9092` only and asks for no login. The worker publishes nothing by default, so start it with
+the address of the broker in its environment.
+
+```bash
+export Cade__Kafka__BootstrapServers=127.0.0.1:9092
+dotnet run --project src/Cade.Worker -- worker
+```
+
+To switch the run events off, remove `Cade__Kafka__BootstrapServers` from the environment of the worker, restart the
+worker and remove the container.
+
+```bash
+docker compose -f deploy/compose.yaml --profile view rm --stop --force cade-kafka
+```
+
+Remove the container and do not only stop it, because `scripts/check-egress.sh` probes every `cade-kafka` container that
+exists and fails for one that is not running. The command keeps the volume `cade-kafka-data`.
 
 ## Upgrade an existing installation
 
