@@ -15,14 +15,15 @@ type exists today.
 - Types that are the language of a port live with the feature that consumes them, not with the port (`Claim`, `Lease`,
   `NewTask` in `Queue/`, `OpenDelivery` in `Delivery/`).
 - `Cade.Application` has one `static partial class Log` per feature folder, in that folder's namespace. `Cade.Worker`
-  has `Commands/Log.cs` and `Hosting/Log.cs`, and `Cade.Panel` has `Hosting/Log.cs`. An adapter project keeps its log
-  methods in one root `Log.cs`. No class logs through its own `[LoggerMessage]` methods.
+  has `Commands/Log.cs` and `Hosting/Log.cs`, and `Cade.Panel` has `Hosting/Log.cs` and `Security/Log.cs`. An adapter
+  project keeps its log methods in one root `Log.cs`. No class logs through its own `[LoggerMessage]` methods.
 - `Cade.Adapters.Local` is the reference layout for an adapter.
 - `Cade.Worker` has three folders. `CommandLine/` holds the argument grammar, exit codes and output. `Commands/` holds
   the three commands and `TaskFile`. `Hosting/` holds the host lifecycle, hosted services, `WorkerFailure` and the
   configuration hygiene.
 - `Cade.Panel` has three folders. `Hosting/` holds the host, its options and its hosted services. `Security/` holds the
-  checks of a request, the headers of an answer and the index page. `Api/` is the folder of the read API and the hub.
+  checks of a request, the headers of an answer, the index page, the answer to a request that fails and the text that a
+  log gets for an exception. `Api/` is the folder of the read API and the hub.
 - Extension order in `Program.cs` is meaningful. An extension that needs another one registered first says so with a
   guard that throws with the name of the extension to call. Host reads (environment, current directory) happen inside
   factories, never at registration.

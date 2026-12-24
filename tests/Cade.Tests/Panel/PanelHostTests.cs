@@ -9,6 +9,7 @@ public sealed class PanelHostTests
     [InlineData("127.0.0.1", 200)]
     [InlineData("localhost", 200)]
     [InlineData("evil.example", 403)]
+    [InlineData("127.0.0.1.evil.example", 403)]
     public async Task A_foreign_host_is_refused(string host, int status)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -46,16 +47,39 @@ public sealed class PanelHostTests
 
         using var health = await SendAsync(panel, HttpMethod.Get, "/api/health", "127.0.0.1", origin: null, ct);
         using var page = await SendAsync(panel, HttpMethod.Get, "/", "127.0.0.1", origin: null, ct);
+        using var named = await SendAsync(panel, HttpMethod.Get, "/index.html", "127.0.0.1", origin: null, ct);
+        using var script = await SendAsync(panel, HttpMethod.Get, "/main.js", "127.0.0.1", origin: null, ct);
         using var refused = await SendAsync(panel, HttpMethod.Get, "/api/health", "evil.example", origin: null, ct);
+        using var refusedScript = await SendAsync(panel, HttpMethod.Get, "/main.js", "evil.example", origin: null, ct);
 
-        var policies = new[] { health, page, refused }.Select(PolicyOf).ToList();
-        Assert.All(policies, policy =>
+        // A folder in the place of the page makes its reading throw, so this request fails.
+        var index = Path.Combine(panel.ClientRoot, "index.html");
+        File.Delete(index);
+        Directory.CreateDirectory(index);
+        using var failed = await SendAsync(panel, HttpMethod.Get, "/", "127.0.0.1", origin: null, ct);
+
+        Assert.All(new[] { health, page, named, script, refused, refusedScript, failed }, response =>
         {
-            Assert.Contains("frame-ancestors 'none'", policy, StringComparison.Ordinal);
-            Assert.DoesNotContain("unsafe", policy, StringComparison.Ordinal);
+            Assert.Contains("frame-ancestors 'none'", PolicyOf(response), StringComparison.Ordinal);
+            Assert.DoesNotContain("unsafe", PolicyOf(response), StringComparison.Ordinal);
+            Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+            Assert.Equal("no-referrer", Assert.Single(response.Headers.GetValues("Referrer-Policy")));
+            Assert.Equal("DENY", Assert.Single(response.Headers.GetValues("X-Frame-Options")));
         });
-        Assert.NotEqual(NonceOf(policies[0]), NonceOf(policies[1]));
-        Assert.DoesNotContain("ws://", policies[2], StringComparison.Ordinal);
+        Assert.NotEqual(NonceOf(PolicyOf(health)), NonceOf(PolicyOf(page)));
+        Assert.DoesNotContain("ws://", PolicyOf(refused), StringComparison.Ordinal);
+
+        foreach (var served in new[] { page, named })
+        {
+            var html = await served.Content.ReadAsStringAsync(ct);
+            Assert.Contains($"ngCspNonce=\"{NonceOf(PolicyOf(served))}\"", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("CADE_NONCE", html, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(PanelFixture.Script, await script.Content.ReadAsStringAsync(ct));
+        Assert.Equal(HttpStatusCode.Forbidden, refusedScript.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        Assert.Equal("The panel could not answer the request.", await failed.Content.ReadAsStringAsync(ct));
     }
 
     private static async Task<HttpResponseMessage> SendAsync(

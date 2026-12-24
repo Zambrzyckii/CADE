@@ -1,14 +1,19 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using Cade.Application.Ports;
 using Cade.Panel.Hosting;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cade.Tests.Support;
 
-// The secrets file it names does not exist, so a consumer of the unkeyed secret store fails a test.
+// Starts the panel as Program.cs does. The secrets file it names does not exist, so a start that reads it fails, and its
+// urls and preferHostingUrls would move the listener away from the address that Client calls.
 internal sealed class PanelFixture : IAsyncDisposable
 {
+    public const string Script = "console.log('cade');";
+
     private readonly PostgresTestDatabase _database;
     private readonly TempDir _config;
     private readonly WebApplication _app;
@@ -26,11 +31,18 @@ internal sealed class PanelFixture : IAsyncDisposable
 
     public HttpClient Client { get; }
 
+    public string ClientRoot => _config.Path;
+
     public static async Task<PanelFixture> StartAsync(CancellationToken ct)
     {
         var database = await PostgresTestDatabase.CreateAsync();
         var config = new TempDir();
         var port = FreePort();
+        await File.WriteAllTextAsync(
+            Path.Combine(config.Path, "index.html"),
+            """<app-root ngCspNonce="CADE_NONCE"></app-root><script src="main.js"></script>""",
+            ct);
+        await File.WriteAllTextAsync(Path.Combine(config.Path, "main.js"), Script, ct);
         var app = PanelHost.Build([], new Dictionary<string, string?>
         {
             ["Cade:Postgres:ConnectionString"] = database.ConnectionString,
@@ -38,7 +50,10 @@ internal sealed class PanelFixture : IAsyncDisposable
             ["Cade:Kafka:BootstrapServers"] = "",
             ["Cade:Panel:Port"] = port.ToString(CultureInfo.InvariantCulture),
             ["Cade:Panel:ClientRoot"] = config.Path,
+            ["urls"] = "http://127.0.0.1:0",
+            ["preferHostingUrls"] = "true",
         });
+        app.Services.GetRequiredService<IPanelQueries>();
         await app.StartAsync(ct);
         return new PanelFixture(database, config, app, port);
     }

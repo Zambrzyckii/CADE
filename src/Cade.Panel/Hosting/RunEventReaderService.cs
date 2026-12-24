@@ -1,15 +1,13 @@
-using System.Text.RegularExpressions;
 using Cade.Application.Panel;
 using Cade.Application.Ports;
-using Cade.Application.Secrets;
-using Cade.Domain.Secrets;
+using Cade.Panel.Security;
 
 namespace Cade.Panel.Hosting;
 
 internal sealed class RunEventReaderService(
     IRunEventSource source,
     RunEventLog log,
-    [FromKeyedServices(SecretStores.Postgres)] ISecretStore secretStore,
+    FailureText failureText,
     TimeProvider time,
     ILogger<RunEventReaderService> logger) : BackgroundService
 {
@@ -18,7 +16,6 @@ internal sealed class RunEventReaderService(
     // Every end of the reading but the stop is waited out, so that a source that keeps failing does not make it spin.
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var secrets = secretStore.Read();
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -34,23 +31,10 @@ internal sealed class RunEventReaderService(
             }
             catch (Exception exception)
             {
-                Log.RunEventReadingFailed(logger, Redacted(secrets, exception));
+                Log.RunEventReadingFailed(logger, failureText.Of(exception));
             }
 
             await Task.Delay(RetryWait, time, stoppingToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        }
-    }
-
-    // A pattern of the redaction can time out, and an exception from here would stop the panel.
-    private static string Redacted(SecretSet secrets, Exception exception)
-    {
-        try
-        {
-            return secrets.Redact(exception.Message);
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            return exception.GetType().Name;
         }
     }
 }

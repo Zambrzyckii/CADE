@@ -199,7 +199,8 @@ as a `SecretSet`. `RunPreparation` loads the set, `RunAgentStep` hands it to `Ag
 `ClaudeCodeCli.BuildCommand` takes the Claude token from it with `ClaudeCodeSecretKeys.OAuthToken`.
 `GitHubRepositoryHost` takes the GitHub token with `GitHubSecretKeys.Token`. The Claude token goes into the sandbox
 environment, the GitHub token is used by the orchestrator only. `ISecretStore.TryRead` is the one entry point for a
-caller with a fallback. Those callers are `SecretRedaction.For`, `GatedStage` and `OutboxDispatcher`.
+caller with a fallback. Those callers are `SecretRedaction.For`, `GatedStage`, `OutboxDispatcher` and `FailureText` of
+the [panel](panel.md#a-request-that-fails).
 `SecretsFileStore.TryRead` returns false with the message of a file that is missing, that group or others can access or
 that cannot be read, or of a key that is missing or set twice, and any other exception still throws. See
 [Configuration](../operations/configuration.md) and [Setup](../operations/setup.md).

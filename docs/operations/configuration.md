@@ -1,9 +1,10 @@
 # Configuration
 
 This page lists every setting of the worker and of the panel, where they read settings from, how the data and secrets
-paths are resolved, and the format of the secrets file. The settings are in `src/Cade.Worker/appsettings.json` under the
-section `Cade`, one nested section for each module. Each section is bound to one options class that names it in a
-constant, `SectionName`, or `AgentSectionName`, `ReviewSectionName`, `PlanSectionName`, `SweepSectionName` and
+paths are resolved, and the format of the secrets file. The settings of the worker are in
+`src/Cade.Worker/appsettings.json` and those of the panel in `src/Cade.Panel/panelsettings.json`, both under the section
+`Cade`, one nested section for each module. Each section is bound to one options class that names it in a constant,
+`SectionName`, or `AgentSectionName`, `ReviewSectionName`, `PlanSectionName`, `SweepSectionName` and
 `TriageSectionName` for the five sections of `AgentProfileOptions`. Creating the secrets is described in
 [Setup](setup.md).
 

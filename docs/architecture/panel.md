@@ -15,15 +15,19 @@ yet.
 
 `PanelHost.Build` in `src/Cade.Panel/Hosting/PanelHost.cs` builds the whole application from
 `WebApplication.CreateEmptyBuilder`, with the folder of the executable as the content root. `Program.cs` calls it,
-resolves `IPanelQueries` once, which builds the data source and reads `postgres.env`, and runs. Run it from the root of
-the repository with `dotnet run --project src/Cade.Panel`.
+validates the options of every section, resolves `IPanelQueries` once, which builds the data source and reads
+`postgres.env`, and runs. A start that fails on something the owner can fix prints its message alone and exits with 3,
+the code of the worker for it. The host filters the category `Microsoft.Extensions.Hosting.Internal.Host` below
+`Critical`, because the host would log such a start with its stack first. Run the panel from the root of the repository
+with `dotnet run --project src/Cade.Panel`.
 
 Kestrel listens on `IPAddress.Loopback` with the port of `Cade:Panel:Port` and on nothing else. The host sets
 `PreferHostingUrls(false)`, because the settings `urls` and `preferHostingUrls` together would otherwise replace that
 address. A `Kestrel` section of the settings is not read.
 
 `AddPanel` in `src/Cade.Panel/Hosting/PanelServiceCollectionExtensions.cs` calls `AddCadePanel`, `AddFileStorage`,
-`AddPostgres` and `AddKafkaRunEventSource`, in this order, and registers `RunEventReaderService`. The host also adds
+`AddPostgres` and `AddKafkaRunEventSource`, in this order, and registers `FailureText` and `RunEventReaderService`.
+The host also adds
 routing and SignalR, which has no hub yet. The panel never resolves the store of `secrets.env`, so it starts without
 that file. It writes nothing to Postgres and applies no migration.
 
@@ -33,11 +37,12 @@ the log yet.
 
 ### A request
 
-Each request passes these parts in this order. The first three are in `src/Cade.Panel/Security/`.
+Each request passes these parts in this order. The first four and `IndexPage` are in `src/Cade.Panel/Security/`.
 
 | Part | What it does |
 |---|---|
 | `ContentSecurityPolicy` | Sets the headers below on every answer, also on a refused one |
+| `FailureAnswer` | Catches what the later parts throw, see [A request that fails](#a-request-that-fails) |
 | `LoopbackHostCheck` | Answers 403 unless the host of the `Host` header is `127.0.0.1`, `localhost` or `[::1]`, in any case of letters, with a port or without one |
 | `SameOriginCheck` | Answers 403 unless the `Origin` header equals `http://` followed by the `Host` header, for a path under `/hub` and for every method but `GET`, `HEAD` and `OPTIONS` |
 | Static files | The files of the client folder, but no file with the name `index.html` |
@@ -61,6 +66,20 @@ header that passes the host check, so no foreign text enters the header. Every a
 
 `IndexPage` reads `index.html` for every request, replaces each `CADE_NONCE` in it with the nonce of the response and
 sends it with `Cache-Control: no-store`. A path of a file that the client folder does not hold gets the same page.
+
+### A request that fails
+
+Nothing may leave the pipeline as an exception, because Kestrel would log it as it is and answer with a bare 500 without
+the headers above. `FailureAnswer` logs the exception through `FailureText`. When the answer has not started, it drops
+what the later parts set, puts the headers of the policy back with the same nonce and answers 500 with one line of text.
+When the answer has started, the status is gone already, so it closes the connection and the browser sees an answer that
+is not whole. An `OperationCanceledException` or an `IOException` of a request that the browser has ended is no failure
+and is not logged.
+
+`FailureText` in `src/Cade.Panel/Security/FailureText.cs` is the one way from an exception of the panel to a logged
+text. It reads the secrets of Postgres with `TryRead` and returns the redacted message. When they cannot be loaded, or
+the redaction throws, such as on a timeout of a pattern, it returns the type name of the exception. It never throws.
+`RunEventReaderService` uses it too.
 
 ### The client folder
 
@@ -166,10 +185,12 @@ and the section `Logging`, which mean what they mean for the worker, see
 
 | Situation | What happens |
 |---|---|
-| A value of `Cade:Panel` breaks its rule, or `postgres.env` is missing or cannot be used | The panel prints the message and exits with code 3 |
-| The port is taken | The start ends with the exception of Kestrel, which says that the address is already in use |
+| A value breaks its rule, in `Cade:Panel` or in another section that the panel reads | The panel prints one line for each such section and exits with code 3 |
+| `panelsettings.json` is no JSON or cannot be read, or `postgres.env` is missing or cannot be used | The panel prints the message alone and exits with code 3 |
+| The port is taken | The panel prints the message of Kestrel, which says that the address is already in use, and exits with code 3 |
 | The database is away | The panel starts, and `/api/health` still answers `ok`, because neither asks the database |
-| The reading of the run events ends with an exception | `RunEventReaderService` logs the redacted message, or the type name when the redaction itself times out, and reads again after five seconds |
+| The reading of the run events ends with an exception | `RunEventReaderService` logs what `FailureText` returns and reads again after five seconds |
+| A request throws, such as one for a file of the client folder that cannot be read | 500 with the headers of the panel, or a closed connection when the answer has started, see [A request that fails](#a-request-that-fails) |
 | No broker is named or none answers | The log stays without new events, see [Run events](run-events.md#failure-modes) |
 | The client folder holds no `index.html` | A page request answers 503 with a line that names `dotnet publish` |
 | The client folder does not exist at the start | Its files are not served until a restart, also when it is built later. A page request then gets the new `index.html`, and a request for one of its files gets that page too, so the browser shows nothing |
@@ -186,11 +207,13 @@ row of the decision, because the payload is the split that the run recorded.
 | Test | What it proves |
 |---|---|
 | `LiveRunsTests.Postgres_decides_what_is_live` | each of the four rules and each part of a match, with rows built by hand and no database |
-| `PanelHostTests.A_foreign_host_is_refused` | `127.0.0.1` and `localhost` get 200 and a foreign host gets 403 |
+| `PanelHostTests.A_foreign_host_is_refused` | `127.0.0.1` and `localhost` get 200, and a foreign host and a host that only starts with `127.0.0.1` get 403 |
 | `PanelHostTests.The_hub_and_a_write_need_the_own_origin` | a path under `/hub` in any case and a `POST` get 403 without the own origin, a `GET` outside the hub needs none, and the own origin is not refused |
-| `PanelHostTests.Every_answer_carries_the_policy` | the health answer, the page and a refused request carry the policy, which holds no `unsafe`. Two answers have different nonces and the refused one names no `ws://` |
+| `PanelHostTests.Every_answer_carries_the_policy` | the health answer, the page, a script, two refused requests and a failed one carry the headers, and the policy holds no `unsafe`. The page holds the nonce of its own header and never the placeholder, also under `/index.html`, a foreign host gets no script, and the failed request gets 500 with its one line |
 | `PanelCompositionTests.The_panel_starts_without_the_secrets_file` | the panel starts and answers with `Cade:Storage:SecretsFile` on a path that does not exist |
 | `PostgresPanelQueriesTests.Everything_that_waits_is_listed_once` | one task or finding of each case is listed once and in the order of its wait, and tasks in the other states, a merged task, a closed task with an open split and a decided filing are not. A held change with an open `merge` decision is not a split, and a question comes from the current attempt |
 
 The tests of the host start a panel through `PanelFixture` in `tests/Cade.Tests/Support/` on a free port with a trial
-database, so they need `cade-postgres` and carry the Postgres trait.
+database, so they need `cade-postgres` and carry the Postgres trait. The fixture passes `urls` and `preferHostingUrls`
+that would move the listener, so every test depends on `PreferHostingUrls(false)`. No test covers an answer that has
+started or a request that the browser ends, which would need a route made for the test.
