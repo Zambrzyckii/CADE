@@ -219,8 +219,8 @@ token and make no outbound calls. Each container joins the run network of its ru
 
 The `Dockerfile` starts `FROM ${SANDBOX_IMAGE}`, and the build script passes `SANDBOX_IMAGE` as a build argument, so
 the fake agent runs in the same environment as the real one. It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the
-files `success.jsonl`, `failure.jsonl`, `review-approve.jsonl`, `review-findings.jsonl`, `plan-split.jsonl` and
-`sweep-findings.jsonl` in `/opt/fake-claude/`. The script that builds the image checks first that `cade/sandbox:2.1.356` exists and
+files `success.jsonl`, `failure.jsonl`, `review-approve.jsonl`, `review-findings.jsonl`, `plan-split.jsonl`,
+`sweep-findings.jsonl` and `slow.jsonl` in `/opt/fake-claude/`. The script that builds the image checks first that `cade/sandbox:2.1.356` exists and
 exits with `build-test-images.sh: run scripts/build-sandbox-image.sh first` when it does not. It builds with `--pull=false`, because the
 `cade` namespace on Docker Hub belongs to someone else and a missing local image must never be pulled.
 
@@ -264,6 +264,7 @@ own lines, so a trial writes that line into the text of the issue.
 | `leak` | Writes the value of `$CLAUDE_CODE_OAUTH_TOKEN` to `/workspace/leak.txt`, prints `success.jsonl` and exits 0. It makes the secret scan find a token in the commit |
 | `fail` | Prints `failure.jsonl` and exits 1 |
 | `hang` | Prints the first line of `success.jsonl` and then sleeps for an hour |
+| `slow` | Prints the nine lines of `slow.jsonl` with five seconds between two lines, writes the file of `success` and exits 0 |
 
 The script reads the branch from `/workspace/.git/HEAD`. The content differs where a second run has to change something.
 
@@ -292,6 +293,13 @@ describes it. The first is a finding on the readme with a path. The second has n
 that is not JSON, an assistant line with text and a successful result. `failure.jsonl` has the init line and a
 result with `is_error` `true` and subtype `error_during_execution`. Any other scenario name makes the script exit
 with code 2.
+
+`slow.jsonl` is no recording. It has nine lines, which are the init line of `success.jsonl`, a text, a `Bash` call with a
+`command`, its result, a text, an `Edit` call with a `file_path`, its failed result, a text and the result line of
+`success.jsonl`. The first text holds `@CLAUDE_TOKEN@`, which is replaced by the value of `CLAUDE_CODE_OAUTH_TOKEN`
+when the scenario plays. The command holds `@MADE_UP_TOKEN@`, which is replaced by a made-up value in the form of a
+classic GitHub token. The script and `ScriptedSandboxRuntime` each join that value from two parts, so no file holds it
+as one string that a secret scan matches.
 
 ### Run scenarios
 
@@ -322,7 +330,7 @@ is a copy of the one in `Program.cs`, so a new module needs a line in both.
 | Member | Meaning |
 |---|---|
 | `InProcess()`, `InDocker()` | A `ScriptedSandboxRuntime` with no Docker, or `DockerSandboxRuntime` with `ClaudeCodeCli` on the image `cade/fake-claude:test` |
-| `AgentEditsTheReadme()`, `AgentChangesNothing()`, `AgentFails()`, `AgentNeverFinishes()`, `AgentCommitsTheClaudeToken()` | The agent scenarios `success`, `nochange`, `fail`, `hang` and `leak`. `AgentNeverFinishes` sets a timeout of one second, or the number of seconds it is given. In Docker each method commits `.cade-fake-script` to the seed |
+| `AgentEditsTheReadme()`, `AgentChangesNothing()`, `AgentWorksSlowly()`, `AgentFails()`, `AgentNeverFinishes()`, `AgentCommitsTheClaudeToken()` | The agent scenarios `success`, `nochange`, `slow`, `fail`, `hang` and `leak`. `AgentNeverFinishes` sets a timeout of one second, or the number of seconds it is given. In Docker each method commits `.cade-fake-script` to the seed |
 | `WorkspaceCannotBeCreated`, `WorkspaceCannotBeArchived`, `WorkspaceCannotBeDeleted`, `GitDirectoryCannotBeDeleted` | The real `IWorkspaceStore` is wrapped in a decorator that fails only `CreateAsync`, `Archive`, `DeleteWorkspace` or `DeleteGitDirectory` with the given message. A failed `Archive` returns `ArchiveResult.NotArchived` with that `Failure` and leaves the folder |
 | `CancelledAfterTheWorkspaceIsCreated` | The same decorator cancels the token source of the run right after `CreateAsync` returns, so the run is cancelled between two steps |
 | `ConfigureServices(configure)` | An action that runs last when the service provider is built, after every override of the scenario. `PipelineFixture` uses it to add the Postgres module and the test database |
@@ -348,7 +356,8 @@ file of the same name. No line of the prompt picks `review-findings` here, a tes
 and the text of the property `LeakedSecret`, so a secret crosses character 200 of the reason. Only a review scenario runs without a workspace. An agent scenario whose spec has no workspace throws `InvalidOperationException`. An agent scenario writes
 the same files into the workspace of the spec, `fake-change.txt` for `success`, with a line that names no branch, and
 `leak.txt` with the Claude token from the command environment for `leak`, and it yields the lines of `FakeClaude/success.jsonl` or `failure.jsonl`,
-which it reads through `RepositoryRoot`. It returns exit code 0, or 1 for `fail`. For `hang` it yields the first line,
+which it reads through `RepositoryRoot`. For `slow` it writes what it writes for `success` and yields the lines of `slow.jsonl`
+with both placeholders replaced and without the pauses. It returns exit code 0, or 1 for `fail`. For `hang` it yields the first line,
 completes `FirstLineSent` and then waits until its token is cancelled. `Started` lists the container names it was asked to
 start, `StartedSpecs` the specs, and `Removed` the names it was asked to remove. `NetworkRemovalFailure`, when set, makes
 `RemoveNetworkAsync` throw, and `RemoveNetworkAsync` throws `OperationCanceledException` for a cancelled token. `Events` holds both in order as `start <name>` and `remove <name>`, together with `create-network <name>` and `remove-network <name>` for the run networks. `StartedSidecars` lists the `SidecarSpec` of every sidecar it started, and `StartSidecarAsync` adds the event `start-sidecar <name>`. `FailingSidecar`, when set to an alias, makes that sidecar throw `InvalidOperationException`. `HangingSidecar` makes a sidecar wait until its token is cancelled. `SidecarRemovalFailure`, when set, makes `RemoveAsync` throw for the name of a sidecar. A spec with the role `Verifier` is not a scenario. The runtime adds it to `VerifierSpecs` and to `Events` as `start <name>`, and writes nothing into its workspace. `Check(name, passes)` scripts a check with one `ScriptedCheck(ExitCode, Lines)` for each pass, counted per name and with the last one repeating. Its lines are stdout lines. A check that is not scripted exits 0 with `ok <name> (0 s)`. `FailingCheck`, when set to a check name, makes the start of that check throw `InvalidOperationException`. `RemoveAllAsync` and `RemoveAllNetworksAsync` remove nothing and return 0. The runtime guards its lists and dictionaries with one lock, because two queue slots of `WorkerHostTests` start sandboxes and checks at the same time. The scenario names are a copy of the script, so a new scenario in `fake-claude.sh` needs a case in this

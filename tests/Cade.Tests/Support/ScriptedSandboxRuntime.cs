@@ -107,7 +107,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 
         switch (scenario)
         {
-            case "success":
+            case "success" or "slow":
                 File.WriteAllText(Path.Combine(WorkspaceOf(spec), "fake-change.txt"), "changed by the fake agent\n");
                 WriteHandoff(spec, HandoffText);
                 break;
@@ -205,7 +205,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         }
 
         var scenario = ScenarioOf(name);
-        foreach (var line in Output(scenario))
+        foreach (var line in Output(scenario, name))
         {
             ct.ThrowIfCancellationRequested();
             yield return line;
@@ -325,7 +325,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         scenario switch
         {
             "fail" or "failed-question" => 1L,
-            "success" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test"
+            "success" or "slow" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test"
                 or "binary-pending" => 0L,
             "workflow" or "workflow-with-token" or "workflow-with-marker" or "renamed-into-workflows"
                 or "fix-adds-workflow" => 0L,
@@ -336,7 +336,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             _ => 2L,
         };
 
-    private IEnumerable<OutputLine> Output(string scenario) =>
+    private IEnumerable<OutputLine> Output(string scenario, SandboxName name) =>
         scenario switch
         {
             "success" or "nochange" or "leak" or "fix-success" or "two-files" or "delete-test" or "binary-pending"
@@ -346,6 +346,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             "lock-change" or "lock-broken" or "lock-and-big-migration" => Lines("success.jsonl"),
             "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker" or "question-token"
                 => Lines("success.jsonl"),
+            "slow" => SlowLines(name),
             "failed-question" => Lines("failure.jsonl"),
             "hang" => Lines("success.jsonl").Take(1),
             "fail" => Lines("failure.jsonl"),
@@ -402,6 +403,25 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         {
             File.WriteAllText(Path.Combine(spec.Handoff.Value, "question.md"), text);
         }
+    }
+
+    // The made-up token is joined here, so no file holds it as one string that a secret scan matches.
+    private IEnumerable<OutputLine> SlowLines(SandboxName name)
+    {
+        string claudeToken;
+        lock (_gate)
+        {
+            claudeToken = _startedSpecs.Last(spec => spec.Name == name).Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"];
+        }
+
+        var madeUpToken = string.Concat("ghp_", "0123456789abcdefghijklmnopqrstuvwxyz");
+        return Lines("slow.jsonl").Select(
+            line => line with
+            {
+                Text = line.Text
+                    .Replace("@CLAUDE_TOKEN@", claudeToken, StringComparison.Ordinal)
+                    .Replace("@MADE_UP_TOKEN@", madeUpToken, StringComparison.Ordinal),
+            });
     }
 
     // The recording of review-changes with a first reason of 190 characters and a space, followed by LeakedSecret, so the

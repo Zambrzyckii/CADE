@@ -61,6 +61,19 @@ case "$scenario" in
       echo "changed by the fake agent on $branch in ${CADE_RUN_KIND:-an unnamed} run" > "/workspace/fake-change-$i.txt"
     done
     ;;
+  slow)
+    # Joined here, so no file holds this token as one string that a secret scan matches.
+    made_up_token="ghp_"
+    made_up_token+="0123456789abcdefghijklmnopqrstuvwxyz"
+    pause=0
+    while IFS= read -r line; do
+      sleep "$pause"
+      pause=5
+      line=${line//@CLAUDE_TOKEN@/"$CLAUDE_CODE_OAUTH_TOKEN"}
+      printf '%s\n' "${line//@MADE_UP_TOKEN@/"$made_up_token"}"
+    done < /opt/fake-claude/slow.jsonl
+    echo "changed by the fake agent on $branch" > /workspace/fake-change.txt
+    ;;
   leak)
     printf '%s\n' "$CLAUDE_CODE_OAUTH_TOKEN" > /workspace/leak.txt
     cat /opt/fake-claude/success.jsonl

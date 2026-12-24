@@ -154,6 +154,8 @@ internal sealed class RunScenario : IAsyncDisposable
         return this;
     }
 
+    public RunScenario AgentWorksSlowly() => Script("slow");
+
     public RunScenario AgentFails() => Script("fail");
 
     public RunScenario AgentNeverFinishes(int timeoutSeconds = 1)

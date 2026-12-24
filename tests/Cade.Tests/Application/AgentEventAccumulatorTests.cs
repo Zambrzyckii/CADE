@@ -14,8 +14,10 @@ public sealed class AgentEventAccumulatorTests
         var lastResult = new SessionFinished("s1", "success", false, 5, 0.2m, 200, null);
         var accumulator = new AgentEventAccumulator();
 
-        accumulator.AddRange([firstSession, new ToolCalled("Bash"), firstResult]);
-        accumulator.AddRange([new SessionStarted("s2", "model-b", null), new ToolCalled("Edit"), lastResult]);
+        var bash = new ToolCalled(ToolName: "Bash", CallId: null, Detail: null);
+        var edit = new ToolCalled(ToolName: "Edit", CallId: null, Detail: null);
+        accumulator.AddRange([firstSession, bash, firstResult]);
+        accumulator.AddRange([new SessionStarted("s2", "model-b", null), edit, lastResult]);
         var telemetry = accumulator.ToTelemetry(0, Termination.Exited);
 
         Assert.Same(firstSession, telemetry.Session);
