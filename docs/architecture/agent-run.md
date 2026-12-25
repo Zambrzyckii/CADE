@@ -906,7 +906,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Parses_result_with_unknown_fields_and_optional_fields_of_another_kind` | a result with a field the parser does not map, a string as `total_cost_usd`, a `duration_ms` beyond `long` and a number as `stop_reason` gives a `SessionFinished` with `null` for those three |
 | `Parser_returns_text_tool_details_and_tool_ends` | the lines of `FakeClaude/slow.jsonl` give the texts, the tool calls with their ids and details and the tool ends in order, a `thinking` item gives nothing, and a `tool_use` without a detail member, or with a number as `id` and a string as `input`, gives a `ToolCalled` with `null` for them |
 
-`tests/Cade.Tests/Adapters/ClaudeCode/RecordedRunTests.cs` parses two recordings of real runs,
+`tests/Cade.Tests/Adapters/ClaudeCode/StreamJson/RecordedRunTests.cs` parses two recordings of real runs,
 `tests/Cade.Tests/Adapters/ClaudeCode/Recordings/first-real-run.jsonl` and `review-verdict.jsonl` in the same folder.
 
 | Test | What it proves |
@@ -914,7 +914,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Real_transcript_yields_one_session_and_one_success` | the recording gives one `SessionStarted` for a `claude-sonnet-5-5` model, one `SessionFinished` with subtype `success` and at least one `ToolCalled` |
 | `Recorded_review_run_returns_its_verdict` | `Recordings/review-verdict.jsonl`, parsed with `AnswerKind.Verdict` and folded by an `AgentEventAccumulator`, finishes cleanly and carries the verdict `approve`, the reason `fixture`, `merge_as_is` and no findings |
 
-`tests/Cade.Tests/Application/PromptTemplateTests.cs` needs no Docker either. Each test renders a template through a
+`tests/Cade.Tests/Application/Prompts/PromptTemplateTests.cs` needs no Docker either. Each test renders a template through a
 `TaskPrompt`, a `FixPrompt` or a `ReviewPrompt`.
 
 | Test | What it proves |
@@ -928,14 +928,14 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Review_prompt_fills_its_five_values` | `{{review_skill}}`, `{{size_limit}}`, `{{task}}`, `{{handoff}}` and `{{diff}}` are replaced |
 | `Review_prompt_without_a_handoff_says_so` | the handoff value is `EarlierHandoff.None` |
 
-`tests/Cade.Tests/Domain/AgentTelemetryTests.cs` needs no Docker.
+`tests/Cade.Tests/Domain/Agents/AgentTelemetryTests.cs` needs no Docker.
 
 | Test | What it proves |
 |---|---|
 | `Finished_cleanly_needs_exit_0_and_a_result_without_error` | `FinishedCleanly` is `true` only for `Exited`, exit code 0 and a result that is not an error. Exit code 1, an error result and a timeout give `false` |
 | `Missing_result_is_not_clean` | an exit with code 0 and no result gives `false` |
 
-`tests/Cade.Tests/Application/AgentEventAccumulatorTests.cs` needs no Docker.
+`tests/Cade.Tests/Application/Agents/AgentEventAccumulatorTests.cs` needs no Docker.
 
 | Test | What it proves |
 |---|---|
@@ -943,7 +943,8 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Verdict_reaches_the_telemetry` | an `AnswerReturned` with a verdict gives `AgentTelemetry.Verdict`, and a run without one gives `null` |
 | `Later_verdict_replaces_an_earlier_one` | across two calls of `AddRange` the last verdict is kept |
 
-`tests/Cade.Tests/Domain/RunIdTests.cs` and `tests/Cade.Tests/Application/FollowUpTransitionsTests.cs` need no Docker.
+`tests/Cade.Tests/Domain/Runs/RunIdTests.cs` and
+`tests/Cade.Tests/Application/Tasks/Stages/FollowUpTransitionsTests.cs` need no Docker.
 
 | Test | What it proves |
 |---|---|
@@ -956,7 +957,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Failed_run_without_an_error_or_a_result_names_its_exit_code` | without an error and a result line the reason ends in `exit 137` |
 | `Saved_record_continues` | a committed run whose record was saved gives no failure, although the record holds an error |
 
-`tests/Cade.Tests/Application/RunScenarioTests.cs` runs the whole run service in process, over `ScriptedSandboxRuntime`.
+`tests/Cade.Tests/Application/Runs/RunScenarioTests.cs` runs the whole run service in process, over `ScriptedSandboxRuntime`.
 The runtime takes its scenarios in order, the last one repeating, and answers a command that holds `--json-schema` with
 `review-approve.jsonl` unless a `review-` scenario is queued.
 
@@ -970,11 +971,12 @@ The runtime takes its scenarios in order, the last one repeating, and answers a 
 | `A_review_run_without_a_verdict_is_an_agent_failure` | a session without a verdict ends with `AgentFailed` and the error `the reviewer returned no verdict` |
 | `A_review_run_that_asks_for_changes_returns_that_verdict` | the verdict `request_changes` reaches the telemetry |
 
-`tests/Cade.Tests/Application/RunScenarioDockerTests.cs` carries `[Trait("Category", "Docker")]`. `A_review_run_in_docker_returns_the_verdict`
+`tests/Cade.Tests/Application/Runs/RunScenarioDockerTests.cs` carries `[Trait("Category", "Docker")]`.
+`A_review_run_in_docker_returns_the_verdict`
 runs a review run in the fake Claude image, which prints `review-approve.jsonl` and exits before it touches `/workspace`
 when `--json-schema` is among its arguments. The test proves the outcome `Reviewed`, the verdict `approve`, and that neither the container nor the run network is left.
 
-`tests/Cade.Tests/Application/SandboxSessionTests.cs` needs no Docker. The first three cases use a runtime whose
+`tests/Cade.Tests/Application/Sandbox/Session/SandboxSessionTests.cs` needs no Docker. The first three cases use a runtime whose
 `StartAsync` throws `OperationCanceledException`. The fourth and fifth use a runtime that returns scripted lines. The
 sixth uses a runtime whose output stream and removal both throw.
 
@@ -987,14 +989,14 @@ sixth uses a runtime whose output stream and removal both throw.
 | `Lines_reach_the_callback_in_order` | the callback gets every line in order, stdout and stderr, and the exit code of the runtime is returned with `Exited` |
 | `Swallowed_removal_failure_is_logged` | when reading fails and the removal fails too, the read error reaches the caller and exactly one warning names the sandbox and shows the removal message with the secret replaced by `***` |
 
-`tests/Cade.Tests/Adapters/Local/FileRunOutputStoreTests.cs` needs no Docker. It writes below a temporary directory.
+`tests/Cade.Tests/Adapters/Local/Runs/FileRunOutputStoreTests.cs` needs no Docker. It writes below a temporary directory.
 
 | Test | What it proves |
 |---|---|
 | `Stdout_goes_to_the_transcript_and_stderr_to_the_log` | stdout lines are in `transcript.jsonl` and stderr lines in `stderr.log`, below the run directory |
 | `Each_line_is_on_disk_before_dispose` | a second reader sees each line while the output is still open |
 
-`tests/Cade.Tests/Application/AgentRunnerTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
+`tests/Cade.Tests/Application/Agents/AgentRunnerTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
 `cade/fake-claude:test` ([Fake Claude](testing.md#fake-claude)), so no real token is used. It builds the runner from
 `ClaudeCodeCli`, `FileRunOutputStore` and a `SandboxSession` over `DockerSandboxRuntime`.
 

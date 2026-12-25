@@ -233,7 +233,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   removed.
 - Fix: the guard is now the type. `AgentBranch.Parse` refuses a branch outside `agent/`, so no `Workspace` can hold
   one and the pusher is never asked to push it. Test `Non_agent_branches_are_rejected`
-  (`tests/Cade.Tests/Domain/AgentBranchTests.cs`).
+  (`tests/Cade.Tests/Domain/Repositories/AgentBranchTests.cs`).
 
 ### The run ends with an untrusted workspace or git entry message
 
@@ -512,7 +512,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   (`src/Cade.Adapters.Local/Secrets/SecretsFileStore.cs`). That property carries
   `[UnsupportedOSPlatformGuard("windows")]` (`src/Cade.Adapters.Local/Storage/StorageLayout.cs`), so the analyzer
   accepts the mode calls behind it. The test classes that use Unix modes carry
-  `[SupportedOSPlatform("linux")]` (`tests/Cade.Tests/Adapters/Local/SecretsFileStoreTests.cs`).
+  `[SupportedOSPlatform("linux")]` (`tests/Cade.Tests/Adapters/Local/Secrets/SecretsFileStoreTests.cs`).
 
 ### The parser throws on a valid line with an escaped lone surrogate
 

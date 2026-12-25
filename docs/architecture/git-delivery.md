@@ -834,7 +834,7 @@ fake token `test-github-token` and the repository `test/sample`.
 | `Cancellation_of_the_caller_passes_unchanged` | a `TaskCanceledException` while the token is cancelled is rethrown as it is |
 
 The calls that create and update a pull request have no automated test of their own. The choice among them is tested in
-`tests/Cade.Tests/Application/PullRequestPublisherTests.cs` against `FakeRepositoryHost`, and
+`tests/Cade.Tests/Application/Delivery/PullRequests/PullRequestPublisherTests.cs` against `FakeRepositoryHost`, and
 `One_finder_serves_publisher_and_resolver` runs the finder of `GitHubRepositoryHost` against a `StubGitHubServer`.
 
 | Test | What it proves |

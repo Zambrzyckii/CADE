@@ -371,10 +371,12 @@ no trait.
 | `Given_message_replaces_the_answer_of_the_daemon` | a message passed to the guard is the whole message, for a 404 and for a 500 |
 | `Transport_failure_passes_unchanged` | an `HttpRequestException` is rethrown as it is |
 
-`tests/Cade.Tests/Application/RunNetworkNameTests.cs` has `Network_is_named_after_the_run`, which pins the name
+`tests/Cade.Tests/Application/Sandbox/Environments/RunNetworkNameTests.cs` has `Network_is_named_after_the_run`, which pins
+the name
 `cade-run-<RunId>`.
 
-`tests/Cade.Tests/Application/RunEnvironmentTests.cs` runs `RunEnvironment` against `ScriptedSandboxRuntime` and needs
+`tests/Cade.Tests/Application/Sandbox/Environments/RunEnvironmentTests.cs` runs `RunEnvironment` against
+`ScriptedSandboxRuntime` and needs
 no Docker.
 
 | Test | What it proves |
@@ -391,9 +393,10 @@ no Docker.
 | `Password_never_reaches_the_log` | after two failed removals the log holds two entries and none contains the password |
 | `Failed_sidecar_removal_does_not_keep_the_network` | a failed sidecar removal gives one warning that names the sidecar and the network is removed all the same |
 
-`tests/Cade.Tests/Application/ImageReferenceTests.cs`, `HarnessLocationTests.cs`, `HandoffLocationTests.cs`,
+`tests/Cade.Tests/Application/Sandbox/ImageReferenceTests.cs`, `HarnessLocationTests.cs`, `HandoffLocationTests.cs`,
 `SandboxNameTests.cs` and
-`tests/Cade.Tests/Domain/WorkspaceLocationTests.cs` cover the value objects of the spec. `Sidecar_name_extends_the_run_name`
+`tests/Cade.Tests/Domain/Workspaces/WorkspaceLocationTests.cs` cover the value objects of the spec.
+`Sidecar_name_extends_the_run_name`
 in `SandboxNameTests.cs` pins the name `cade-run-<RunId>-sidecar-<name>` and `Check_name_extends_the_run_name` the name
 `cade-run-<RunId>-check-<name>`.
 

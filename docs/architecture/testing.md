@@ -314,7 +314,7 @@ as one string that a secret scan matches.
 
 ### Run scenarios
 
-`tests/Cade.Tests/Application/RunScenarioTests.cs` is the executable specification of a run. Each test name is a
+`tests/Cade.Tests/Application/Runs/RunScenarioTests.cs` is the executable specification of a run. Each test name is a
 sentence about a run, and each body has three parts. It sets up one `RunScenario`, runs one task and checks the
 `ScenarioResult`. No Gherkin package is used. The scenarios run the real `RunService`, the real steps, the Local
 adapters and the Claude Code adapter on temporary directories, and replace only the sandbox, the repository host and

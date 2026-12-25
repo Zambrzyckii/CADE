@@ -323,7 +323,7 @@ log scopes, so a line shows the task, the attempt and during a run the run id.
 
 ## Tests
 
-The scenarios in `tests/Cade.Tests/Application/RunScenarioTests.cs` are the executable specification of a run. Each
+The scenarios in `tests/Cade.Tests/Application/Runs/RunScenarioTests.cs` are the executable specification of a run. Each
 name is a sentence about a run, and each body sets the world up, runs one task and checks the result. They run
 the real `RunService`, the real Local adapters and a `ScriptedSandboxRuntime`, so they need no Docker. The driver is
 `RunScenario`, see [Testing](testing.md). `RunScenarioDockerTests` runs four of the same cases against the image
