@@ -9,5 +9,5 @@ namespace Cade.Application.Panel;
 public sealed record TaskRow(
     TaskKey Key, TaskId Id, RepositoryId Repository, string Title, IssueNumber? Issue, TaskKind Kind, TaskState State,
     string? StateReason, PullRequestState? MergeState, int Attempt, PullRequestNumber? PullRequest, int Runs, decimal CostUsd,
-    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, bool HasLiveLease, bool HasOpenSplit, RunKind? NewestRunKind,
+    DateTimeOffset CreatedAt, DateTimeOffset StateSince, bool HasLiveLease, bool HasOpenSplit, RunKind? NewestRunKind,
     bool NewestRunFailedChecks, ReviewApproval? NewestRunApproval);

@@ -8,7 +8,7 @@ namespace Cade.Panel.Api;
 
 internal sealed record TaskLineDto(
     TaskRefDto Task, string Kind, string State, string? MergeState, string? Reason, int Step, string? WaitsFor, int Attempt,
-    int? PullRequest, string? PullRequestUrl, int Runs, decimal CostUsd, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
+    int? PullRequest, string? PullRequestUrl, int Runs, decimal CostUsd, DateTimeOffset CreatedAt, DateTimeOffset StateSince,
     bool Interrupted)
 {
     // The steps of the line that the pages draw, and the number for a task that left it.
@@ -34,7 +34,7 @@ internal sealed record TaskLineDto(
         Runs: task.Runs,
         CostUsd: task.CostUsd,
         CreatedAt: task.CreatedAt,
-        UpdatedAt: task.UpdatedAt,
+        StateSince: task.StateSince,
         Interrupted: task.State.IsLeased && !task.HasLiveLease);
 
     // For the states whose step follows from the state alone, which all states of an active task are.

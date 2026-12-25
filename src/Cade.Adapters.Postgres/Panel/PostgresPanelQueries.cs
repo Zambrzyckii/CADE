@@ -28,7 +28,7 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
     private const string TaskSelect =
         """
         select t.id, t.slug, t.repo, t.title, i.number as issue, t.kind, t.status, t.status_reason, t.merge_state,
-            t.attempt, t.pull_request_number, t.state_since, t.created_at, t.updated_at,
+            t.attempt, t.pull_request_number, t.state_since, t.created_at,
             coalesce(t.lease_expires_at > now(), false) as has_live_lease,
             exists (select 1 from decisions d where d.task_id = t.id and d.action = @approveSplit and d.decision is null)
                 as has_open_split,
@@ -155,8 +155,8 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
     {
         await using var connection = await db.OpenAsync(ct);
         var rows = await connection.QueryAsync<TaskSelectRow>(
-            TaskSelect + " where t.id in (select id from tasks order by updated_at desc, id desc limit @take)"
-                + " order by t.updated_at desc, t.id desc",
+            TaskSelect + " where t.id in (select id from tasks order by state_since desc, id desc limit @take)"
+                + " order by t.state_since desc, t.id desc",
             new { take, approveSplit = DecisionNames.ApproveSplitAction },
             transaction: null,
             ct);
@@ -394,7 +394,7 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
             Runs: row.Runs,
             CostUsd: row.CostUsd,
             CreatedAt: TaskSql.ToUtc(row.CreatedAt),
-            UpdatedAt: TaskSql.ToUtc(row.UpdatedAt),
+            StateSince: TaskSql.ToUtc(row.StateSince),
             HasLiveLease: row.HasLiveLease,
             HasOpenSplit: row.HasOpenSplit,
             NewestRunKind: row.NewestRunKind is { } kind
@@ -562,8 +562,6 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
         public DateTime StateSince { get; set; }
 
         public DateTime CreatedAt { get; set; }
-
-        public DateTime UpdatedAt { get; set; }
 
         public bool HasLiveLease { get; set; }
 

@@ -122,7 +122,7 @@ export interface TaskLine {
   runs: number;
   costUsd: number;
   createdAt: string;
-  updatedAt: string;
+  stateSince: string;
   interrupted: boolean;
 }
 

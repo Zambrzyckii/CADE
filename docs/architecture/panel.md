@@ -293,7 +293,7 @@ until the first answer. A row leads to its task, and the title is the link for t
 | Pull request | A link to GitHub, or "none" |
 | Runs | `runs`, the finished ones |
 | Cost | `costUsd`. "open" while an agent works on a task without a finished run |
-| Changed | The time since `updatedAt`, as of the last poll |
+| Changed | The time since `stateSince`, which is the last change of the state, as of the last poll |
 
 #### The page of a task
 
@@ -384,7 +384,7 @@ evidence of a failed task is read after that transaction has ended.
 | `ListWaitingAsync` | everything that waits for the owner, the longest wait first, see [What waits for the owner](#what-waits-for-the-owner) | `tasks`, `issues`, `runs`, `decisions` and `findings` |
 | `ListRunsAsync` | the runs that started at or after a time, the newest first | `runs`, with `tasks`, `issues` and `jobs` |
 | `ListNightsAsync` | the jobs of the newest nights, one for each repository of a night, the newest night first, each with its runs and findings, the oldest first | `jobs`, `runs`, `findings` and `issues` |
-| `ListTasksAsync` | the tasks that changed last, the last change first | `tasks`, `issues`, `runs` and `decisions` |
+| `ListTasksAsync` | the tasks whose state changed last by `tasks.state_since`, the last change first | `tasks`, `issues`, `runs` and `decisions` |
 | `FindTaskAsync` | one task with its text and every run of it, the oldest first, or null | the same |
 | `FindRunAsync` | one run, or null while it works, because its row is written when it ends | `runs`, with `tasks`, `issues` and `jobs` |
 | `EndedAmongAsync` | those of the given runs that have a row | `runs` |
@@ -453,7 +453,7 @@ in the table is the `RunEventLog`.
 | `/api/decisions` | one card for each thing that waits for the owner, the longest wait first | `ListWaitingAsync` |
 | `/api/agents` | the runs of the last seven days with the lines of their checks, the live ones first and then the newest first | `ListRunsAsync`, the log with `EndedAmongAsync`, `ListActiveAsync` and `ListNightsAsync`, and `ListTasksAsync` for the task of a run without a row |
 | `/api/nights` | the last fourteen nights with their runs and findings | `ListNightsAsync` and the log |
-| `/api/tasks` | the 500 tasks that changed last | `ListTasksAsync` |
+| `/api/tasks` | the 500 tasks whose state changed last | `ListTasksAsync` |
 | `/api/tasks/{key}` | one task with its text and its attempts, or 404 | `FindTaskAsync` and the log |
 | `/api/runs/{id}` | one run with its task and what the log holds of it, or 404 | `FindRunAsync` and the log, `FindTaskAsync` or `ListTasksAsync` for the task |
 
@@ -474,7 +474,7 @@ from the repository and the number that Postgres holds.
   a row knows the value.
 - A run whose start the log does not hold is interrupted. Its kind and role come from the form of its id, and its start
   time is the one of the first event that is held. It names no task, job, attempt or model.
-- The task of such a run is looked for among the active tasks and then among the 500 tasks that changed last. When
+- The task of such a run is looked for among the active tasks and then among the 500 tasks whose state changed last. When
   neither holds it, the task is `null`.
 - `/api/agents` leaves out a run of the log that started more than seven days ago.
 - `/api/nights` adds the runs of a job without a row, live or interrupted, to the runs of that job. A run whose start the
@@ -508,6 +508,8 @@ task left the line.
 | `needs_human` | By the newest run of the task. 0 without one, 2 when it holds a failed report, 5 when it is a review that approved, 3 when it is another review and 1 otherwise |
 
 - `waitsFor` is the kind of the card that Decisions shows for the task, or `null`.
+- `stateSince` of a task is the time of the last change of its state, from `tasks.state_since`. A renewal of the lease
+  does not move it, and neither does a change of the merge state alone.
 - `interrupted` of a task is true in a leased state without a live lease.
 - A task has one entry in `attempts` for each attempt that has a run, and one for its current attempt when that is above
   0. The newest attempt comes first, and its runs and checks stand in the order of their start. `question` is the one of

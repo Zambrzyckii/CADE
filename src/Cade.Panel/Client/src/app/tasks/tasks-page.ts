@@ -21,7 +21,7 @@ export class TasksPage {
   protected readonly followRowLink = followRowLink;
   protected readonly fromHere = fromHere;
 
-  // Every poll brings new lines, so the time since the last change moves on with the poll.
+  // Every poll brings new lines, so the time since the last state change moves on with the poll.
   protected readonly rows = computed(() => this.answer()?.tasks.map(rowOf));
 }
 
@@ -33,6 +33,6 @@ function rowOf(line: TaskLine) {
     tone: stateTone(line),
     state: stateWord(line),
     cost: first ? 'open' : moneyWord(line.costUsd),
-    changed: `${waitWord(line.updatedAt)} ago`,
+    changed: `${waitWord(line.stateSince)} ago`,
   };
 }

@@ -20,7 +20,7 @@ public interface IPanelQueries
     // IsWindowOver is true once the end of the window plus runLimit has passed, by the clock of the database.
     Task<IReadOnlyList<NightRow>> ListNightsAsync(int nights, TimeSpan runLimit, CancellationToken ct);
 
-    // The tasks that changed last, at most take.
+    // The tasks whose state changed last, at most take.
     Task<IReadOnlyList<TaskRow>> ListTasksAsync(int take, CancellationToken ct);
 
     Task<TaskDetail?> FindTaskAsync(TaskKey task, CancellationToken ct);
