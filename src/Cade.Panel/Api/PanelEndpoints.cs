@@ -92,8 +92,13 @@ internal static class PanelEndpoints
 
         // A run of a job names no task.
         RunLineDto[] unfinished = [.. held.LinesWithoutRow(_ => null).Where(line => !withRow.Contains(line.Id))];
+
+        // A run that ends between the two reads has its row in the second, so it is no longer the live run of its night.
         return new NightsResponseDto(
-            [.. nights.Select(night => NightDto.For(night, held.LiveRunOf(night.Job), unfinished))]);
+        [
+            .. nights.Select(night => NightDto.For(
+                night, held.LiveRunOf(night.Job) is { } run && !withRow.Contains(run.Id) ? run : null, unfinished)),
+        ]);
     }
 
     private static async Task<TasksResponseDto> TasksAsync(IPanelQueries queries, CancellationToken ct)
