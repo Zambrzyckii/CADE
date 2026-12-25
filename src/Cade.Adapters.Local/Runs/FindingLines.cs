@@ -83,11 +83,11 @@ internal static class FindingLines
     }
 
     /// <summary>The catch covers an escaped lone surrogate too, whose failure the serializer rethrows as JsonException.</summary>
-    private static LineDto? Deserialize(string line)
+    private static FindingLineDocument? Deserialize(string line)
     {
         try
         {
-            return JsonSerializer.Deserialize<LineDto>(line, Options);
+            return JsonSerializer.Deserialize<FindingLineDocument>(line, Options);
         }
         catch (JsonException)
         {
@@ -117,6 +117,4 @@ internal static class FindingLines
             ? $"the category must be lowercase words joined by '-' with at most {Max} characters"
             : null;
     }
-
-    private sealed record LineDto(string Text, string? Path = null, string? Evidence = null, string? Category = null);
 }

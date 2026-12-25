@@ -16,8 +16,6 @@ internal sealed class OwnedGitDirectory : IDisposable
 
     public Repository Repository { get; }
 
-    public sealed record BranchSource(string GitDirectory, AgentBranch Branch);
-
     public static void Create(
         StorageLayout layout, Workspace workspace, string mirrorPath, BranchName baseBranch, BranchSource? agentBranch)
     {

@@ -15,23 +15,3 @@ internal sealed class PolicyDocument
     [JsonConverter(typeof(SelfStartConverter))]
     public SelfStartDocument? SelfStart { get; init; }
 }
-
-internal sealed class NeverAloneDocument
-{
-    public required string Category { get; init; }
-
-    public List<string> Paths { get; init; } = [];
-}
-
-internal sealed class RoutineDocument
-{
-    public required string Name { get; init; }
-
-    public List<string> OnlyPaths { get; init; } = [];
-
-    public List<string> Kinds { get; init; } = [];
-
-    public List<string> Labels { get; init; } = [];
-
-    public int? MaxLines { get; init; }
-}

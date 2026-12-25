@@ -37,7 +37,7 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
                         branch: request.Branch,
                         commit: commit,
                         ct: ct),
-                    new OwnedGitDirectory.BranchSource(layout.GitDirFor(source.Location), source.Branch)),
+                    new BranchSource(layout.GitDirFor(source.Location), source.Branch)),
                 WorkspaceOrigin.FromBranch { LastPushed: var lastPushed } => (
                     WorkspaceCloner.ClonePullRequest(
                         mirrorPath: mirror,
@@ -45,7 +45,7 @@ internal sealed class GitWorkspaceStore(StorageLayout layout) : IWorkspaceStore
                         branch: request.Branch,
                         lastPushed: lastPushed,
                         ct: ct),
-                    new OwnedGitDirectory.BranchSource(mirror, request.Branch)),
+                    new BranchSource(mirror, request.Branch)),
                 _ => throw new InvalidOperationException($"Unknown workspace origin {request.Origin.GetType().Name}."),
             };
             OwnedGitDirectory.Create(layout, workspace, mirror, request.BaseBranch, branchSource);

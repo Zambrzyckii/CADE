@@ -60,15 +60,3 @@ internal sealed class ProjectRouter(string harnessRoot)
         }
     }
 }
-
-internal sealed class RouterDocument
-{
-    public required List<RouterEntry> Projects { get; init; }
-}
-
-internal sealed class RouterEntry
-{
-    public required string Repository { get; init; }
-
-    public required string Project { get; init; }
-}

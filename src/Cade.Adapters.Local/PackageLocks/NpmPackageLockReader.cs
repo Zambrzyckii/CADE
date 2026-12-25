@@ -16,8 +16,8 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
 
     public PackageLockSummary Compare(string? before, string? after)
     {
-        var was = new Dictionary<string, Entry>(StringComparer.Ordinal);
-        var now = new Dictionary<string, Entry>(StringComparer.Ordinal);
+        var was = new Dictionary<string, PackageLockEntry>(StringComparer.Ordinal);
+        var now = new Dictionary<string, PackageLockEntry>(StringComparer.Ordinal);
         if ((Read(before, was) ?? Read(after, now)) is { } problem)
         {
             return new PackageLockSummary.Unreadable(problem);
@@ -65,7 +65,7 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
     }
 
     /// <summary>Returns null after it filled entries, and the problem otherwise.</summary>
-    private static string? Read(string? text, Dictionary<string, Entry> entries)
+    private static string? Read(string? text, Dictionary<string, PackageLockEntry> entries)
     {
         if (text is null)
         {
@@ -88,7 +88,7 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         }
     }
 
-    private static string? ReadPackages(JsonElement root, Dictionary<string, Entry> entries)
+    private static string? ReadPackages(JsonElement root, Dictionary<string, PackageLockEntry> entries)
     {
         if (root.ValueKind != JsonValueKind.Object)
         {
@@ -158,13 +158,14 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
                 return integrityProblem;
             }
 
-            entries[package.Name] = new Entry(packageVersion, resolved, integrity);
+            entries[package.Name] = new PackageLockEntry(packageVersion, resolved, integrity);
         }
 
         return null;
     }
 
-    private static Dictionary<string, string> DisplayNames(Dictionary<string, Entry> was, Dictionary<string, Entry> now)
+    private static Dictionary<string, string> DisplayNames(
+        Dictionary<string, PackageLockEntry> was, Dictionary<string, PackageLockEntry> now)
     {
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         var keys = was.Keys.Union(now.Keys, StringComparer.Ordinal);
@@ -234,6 +235,4 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         || CharUnicodeInfo.GetUnicodeCategory(character) is UnicodeCategory.Format or UnicodeCategory.Surrogate;
 
     private static string NotALock(string rule) => "it is not an npm lock file, " + rule;
-
-    private sealed record Entry(string? Version, string? Resolved, string? Integrity);
 }
