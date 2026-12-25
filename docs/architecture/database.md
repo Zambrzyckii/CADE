@@ -511,8 +511,8 @@ from a query builder.
 
 ### Test databases
 
-`PostgresTestDatabase` in `tests/Cade.Tests/Support` gives each test its own database. `CreateAsync` reads the password
-from the path that `StorageLayout` resolves for `postgres.env`, creates `cade_test_<32 hex digits>` on the server,
+`PostgresTestDatabase` in `tests/Cade.Tests/Support/Database` gives each test its own database. `CreateAsync` reads the
+password from the path that `StorageLayout` resolves for `postgres.env`, creates `cade_test_<32 hex digits>` on the server,
 builds a data source for it through `PostgresDataSourceFactory.Create`, and runs the migrator unless `migrate` is
 false. `DisposeAsync` closes the data source and drops the database with `drop database ... with (force)`. No test
 depends on another, and no state is shared.

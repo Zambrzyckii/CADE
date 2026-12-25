@@ -610,8 +610,8 @@ row of the decision, because the payload is the split that the run recorded.
 | `PanelCompositionTests.The_panel_starts_without_the_secrets_file` | the panel starts and answers with `Cade:Storage:SecretsFile` on a path that does not exist |
 | `PostgresPanelQueriesTests.Everything_that_waits_is_listed_once` | one task or finding of each case is listed once and in the order of its wait, and tasks in the other states, a merged task, a closed task with an open split and a decided filing are not. A held change with an open `merge` decision is not a split, and a question comes from the current attempt |
 
-The tests of the host start a panel through `PanelFixture` in `tests/Cade.Tests/Support/` on a free port with a trial
-database, so they need `cade-postgres` and carry the Postgres trait. The fixture passes `urls` and `preferHostingUrls`
+The tests of the host start a panel through `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free port with a
+trial database, so they need `cade-postgres` and carry the Postgres trait. The fixture passes `urls` and `preferHostingUrls`
 that would move the listener, so every test depends on `PreferHostingUrls(false)`. No test covers an answer that has
 started or a request that the browser ends, which would need a route made for the test.
 

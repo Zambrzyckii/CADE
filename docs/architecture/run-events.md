@@ -229,7 +229,7 @@ The reader never changes a run either.
 
 ## Tests
 
-`RecordingRunEvents` in `tests/Cade.Tests/Support/` is the port of the tests of the core. No test here needs Docker or a
+`RecordingRunEvents` in `tests/Cade.Tests/Support/Runs/` is the port of the tests of the core. No test here needs Docker or a
 broker.
 
 | Test | What it proves |

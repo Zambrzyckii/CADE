@@ -678,8 +678,8 @@ and pushes the branch again in its `PushMode`.
 ## Tests
 
 `tests/Cade.Tests/Adapters/Local/` and `tests/Cade.Tests/Architecture/` need no Docker and no network. Every test builds its
-repositories with `TempRepo` in `tests/Cade.Tests/Support/` under a temporary directory, so these tests belong to
-the "everything else" category of [Testing](testing.md).
+repositories with `TempRepo` in `tests/Cade.Tests/Support/Workspaces/` under a temporary directory, so these tests belong
+to the "everything else" category of [Testing](testing.md).
 
 | Test | What it proves |
 |---|---|
@@ -846,4 +846,5 @@ The calls that create and update a pull request have no automated test of their 
 | `Update_only_with_an_open_pull_request_updates_the_body` | an update-only publish of an open pull request replaces the body |
 | `One_finder_serves_publisher_and_resolver` | the publisher and `IssueTargetResolver` find pull request 9 through the one `FindOpenPullRequestAsync`, the publisher's query holds the head and `base=main`, and the resolver's holds the head and no base |
 
-`PushBranchHandlerTests` in `tests/Cade.Tests/Application/` pushes through the real local adapter, see [Outbox](outbox.md#tests).
+`PushBranchHandlerTests` in `tests/Cade.Tests/Application/Outbox/PullRequests/` pushes through the real local adapter, see
+[Outbox](outbox.md#tests).

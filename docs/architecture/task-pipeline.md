@@ -779,7 +779,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 
 ## Tests
 
-`PipelineFixture` in `tests/Cade.Tests/Support` builds the pipeline on a `RunScenario` and a fresh test database, see
+`PipelineFixture` in `tests/Cade.Tests/Support/Pipeline` builds the pipeline on a `RunScenario` and a fresh test database, see
 [Testing](testing.md). Each test enqueues its own task and claims it as `w1`.
 
 | Test | What it proves |
