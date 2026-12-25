@@ -288,8 +288,8 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
         new TaskKey(_taskId), new PullRequestSnapshot(PullRequestState.Merged, CommitId.Parse(head), MergedAt), [], Ct);
 
     /// <summary>
-    /// The call of <see cref="CommandAsync"/> with retry and the update of pushed_sha stand for what the owner did.
     /// The owner pushed a commit, and a /retry with text continued the pull request on top of it.
+    /// The call of <see cref="CommandAsync"/> with retry and the update of pushed_sha stand for that course.
     /// </summary>
     [Fact]
     public async Task Owner_push_without_fix_is_merged_after_changes()
@@ -325,10 +325,7 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
         Assert.Equal("merged_as_is", await Scalar<string>("select decision from decisions"));
     }
 
-    /// <summary>
-    /// The update to gated stands for a first delivery that failed before the pull request existed.
-    /// A later attempt then reaches the gate again and replaces the proposal.
-    /// </summary>
+    /// <summary>The update to gated stands for a first delivery that failed before the pull request existed.</summary>
     [Fact]
     public async Task Replaced_proposal_carries_the_reviewed_commit()
     {

@@ -83,11 +83,6 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         return this;
     }
 
-    /// <summary>
-    /// Agent sandboxes take the queued scenarios in order, and the last one repeats.
-    /// A sandbox whose command asks for a verdict takes the scenarios that start with review- the same way.
-    /// It answers review-approve when none is queued.
-    /// </summary>
     public ScriptedSandboxRuntime Then(string scenario)
     {
         (scenario.StartsWith(ReviewPrefix, StringComparison.Ordinal) ? _reviewScenarios : _agentScenarios).Add(scenario);
@@ -428,10 +423,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             });
     }
 
-    /// <summary>
-    /// The first reason is 190 characters and a space before <see cref="LeakedSecret"/>.
-    /// The secret therefore crosses character 200 of the reason.
-    /// </summary>
+    /// <summary>The 190 characters and the space put <see cref="LeakedSecret"/> across character 200 of the reason.</summary>
     private IEnumerable<OutputLine> LeakingReview() =>
         Lines("review-changes.jsonl").Select(
             line => line with

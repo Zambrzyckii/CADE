@@ -1654,11 +1654,7 @@ public sealed class TaskPipelineTests
 
     private const string NoSuchCommit = "0123456789abcdef0123456789abcdef01234567";
 
-    /// <summary>
-    /// Leaves the task as the command /fix does.
-    /// It was delivered once with pull request 7, the agent branch is on the remote at the pushed commit, and it is queued again.
-    /// The mirror is fetched when the workspace is created, so a test may still change the remote between this call and the run.
-    /// </summary>
+    /// <summary>The mirror is fetched when the workspace is created, so a test may change the remote after this call.</summary>
     private static async Task<(Claim Claim, string Pushed)> ClaimContinuationAsync(
         PipelineFixture fixture, string slug, string mergeState = "open", string? command = "fix",
         string request = "Use a shorter name.",

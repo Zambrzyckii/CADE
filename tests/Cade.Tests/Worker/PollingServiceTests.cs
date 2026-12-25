@@ -39,10 +39,6 @@ public sealed class PollingServiceTests
         Assert.True(loop.ExecuteTask?.IsCompletedSuccessfully);
     }
 
-    /// <summary>
-    /// A second reap within the deadline shows that a failure does not wait <see cref="QueueOptions.ReaperPollSeconds"/>.
-    /// A third one before the stop would mean that a good reap did not wait that long.
-    /// </summary>
     [Fact]
     public async Task Reaper_waits_less_after_a_failure()
     {
@@ -57,11 +53,6 @@ public sealed class PollingServiceTests
         Assert.Equal("The reaper loop failed and goes on", Assert.Single(logger.Entries).Message);
     }
 
-    /// <summary>
-    /// <see cref="QueueOptions.PollSeconds"/> is an hour.
-    /// The three due actions and the empty claim after them therefore all fall in the first tick.
-    /// A fifth claim before the stop would mean that the tick did not wait once the outbox was empty.
-    /// </summary>
     [Fact]
     public async Task Dispatcher_drains_before_waiting()
     {
@@ -196,7 +187,6 @@ public sealed class PollingServiceTests
             throw new NotSupportedException();
     }
 
-    /// <summary>No handler takes its action, so the dispatcher fails it without reading the secrets or a workspace.</summary>
     private sealed class UnhandledClaim(int id) : IOutboxClaim
     {
         public OutboxAction Action { get; } = new(

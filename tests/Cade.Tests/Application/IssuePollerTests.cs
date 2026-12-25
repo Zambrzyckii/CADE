@@ -892,10 +892,7 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.Contains($"task/{repaired}/attempt/0/add_labels/restore-{SinceEpoch}", keys);
     }
 
-    /// <summary>
-    /// The policy file becomes a dangling link.
-    /// Such a link passes the File.Exists check of the harness, so File.ReadAllText throws an IOException.
-    /// </summary>
+    /// <summary>A dangling link passes the File.Exists check of the harness, so File.ReadAllText throws an IOException.</summary>
     [Fact]
     public async Task Unreadable_harness_file_skips_every_job_of_the_repository()
     {

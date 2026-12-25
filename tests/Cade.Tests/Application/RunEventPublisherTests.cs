@@ -15,7 +15,6 @@ public sealed class RunEventPublisherTests
     /// <summary>
     /// The marker of a cut takes its bytes from the limit.
     /// A cut that ran before the redaction therefore shows only at a token that ends close behind the limit.
-    /// Such tokens end the second <see cref="AgentSaid"/>, the name of the second <see cref="ToolCalled"/> and the last call.
     /// </summary>
     [Fact]
     public void A_secret_is_gone_before_the_cut()
