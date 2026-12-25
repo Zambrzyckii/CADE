@@ -17,6 +17,7 @@ using Cade.Application.Verification;
 using Cade.Domain.Harness;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;

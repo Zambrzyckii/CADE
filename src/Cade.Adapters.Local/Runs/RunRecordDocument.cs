@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Cade.Domain.Harness;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.Record;
 
 namespace Cade.Adapters.Local.Runs;
 

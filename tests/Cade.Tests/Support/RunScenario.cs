@@ -15,6 +15,7 @@ using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.Record;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 using LibGit2Sharp;

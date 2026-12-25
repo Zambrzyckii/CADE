@@ -5,6 +5,7 @@ using Cade.Application.Verification.Changes;
 using Cade.Domain.Agents;
 using Cade.Domain.Harness;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.Record;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Delivery;

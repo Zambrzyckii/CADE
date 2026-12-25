@@ -6,6 +6,7 @@ using Cade.Application.Night;
 using Cade.Application.Ports;
 using Cade.Domain.Errors;
 using Cade.Domain.Findings;
+using Cade.Domain.Findings.Triage;
 using Cade.Domain.Jobs;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;

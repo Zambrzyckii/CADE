@@ -1,7 +1,7 @@
 using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 
-namespace Cade.Domain.Findings;
+namespace Cade.Domain.Findings.Triage;
 
 public abstract record FindingVerdictItem(FindingKey Finding, string Reason)
 {

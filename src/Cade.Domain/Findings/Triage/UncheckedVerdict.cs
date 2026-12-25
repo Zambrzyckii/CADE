@@ -1,6 +1,6 @@
 using Cade.Domain.Repositories;
 
-namespace Cade.Domain.Findings;
+namespace Cade.Domain.Findings.Triage;
 
 public sealed record UncheckedVerdict(
     FindingKey Finding,

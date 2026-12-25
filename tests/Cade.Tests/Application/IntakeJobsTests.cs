@@ -8,6 +8,7 @@ using Cade.Application.Sandbox;
 using Cade.Application.Verification;
 using Cade.Domain.Errors;
 using Cade.Domain.Findings;
+using Cade.Domain.Findings.Triage;
 using Cade.Domain.Harness;
 using Cade.Domain.Issues;
 using Cade.Domain.Planning;
@@ -16,6 +17,7 @@ using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Cade.Domain.Workspaces;
 using Microsoft.Extensions.Logging;
 

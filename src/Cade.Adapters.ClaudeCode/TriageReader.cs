@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Cade.Domain.Findings;
+using Cade.Domain.Findings.Triage;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 

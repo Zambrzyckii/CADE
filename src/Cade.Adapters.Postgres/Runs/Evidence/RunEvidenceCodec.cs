@@ -6,6 +6,7 @@ using Cade.Application.Verification.Ladder;
 using Cade.Application.Verification.Ladder.Rungs;
 using Cade.Domain.Errors;
 using Cade.Domain.Findings;
+using Cade.Domain.Findings.Triage;
 using Cade.Domain.Planning;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;

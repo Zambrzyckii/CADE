@@ -2,6 +2,7 @@ using Cade.Adapters.Postgres.Connection;
 using Cade.Application.Ports;
 using Cade.Domain.Harness;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.Record;
 using Npgsql;
 
 namespace Cade.Adapters.Postgres.Runs;

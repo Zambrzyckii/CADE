@@ -1,6 +1,7 @@
 using Cade.Application.Ports;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Secrets;
 
 namespace Cade.Application.Outbox;

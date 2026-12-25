@@ -2,7 +2,7 @@ using Cade.Application.Runs;
 using Cade.Application.Tasks;
 using Cade.Application.Tasks.Stages;
 using Cade.Domain.Runs;
-using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Tests.Application;
 

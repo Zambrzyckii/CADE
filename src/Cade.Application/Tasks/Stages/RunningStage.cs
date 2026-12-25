@@ -10,6 +10,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Application.Tasks.Stages;
 

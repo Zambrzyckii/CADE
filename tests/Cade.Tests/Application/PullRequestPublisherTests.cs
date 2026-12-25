@@ -4,6 +4,7 @@ using Cade.Application.Delivery;
 using Cade.Application.Outbox;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Tests.Support;

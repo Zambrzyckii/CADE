@@ -1,4 +1,5 @@
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Application.Queue;
 

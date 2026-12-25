@@ -1,4 +1,4 @@
-namespace Cade.Domain.Tasks;
+namespace Cade.Domain.Tasks.Lifecycle;
 
 public static class TaskStateNames
 {

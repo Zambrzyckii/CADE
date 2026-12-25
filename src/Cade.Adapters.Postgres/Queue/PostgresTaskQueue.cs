@@ -7,6 +7,7 @@ using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Domain.Errors;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Npgsql;
 
 namespace Cade.Adapters.Postgres.Queue;

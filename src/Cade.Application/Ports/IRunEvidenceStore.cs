@@ -1,6 +1,6 @@
 using Cade.Application.Intake;
 using Cade.Application.Verification;
-using Cade.Domain.Findings;
+using Cade.Domain.Findings.Triage;
 using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;

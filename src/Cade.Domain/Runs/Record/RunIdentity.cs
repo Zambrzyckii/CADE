@@ -2,7 +2,7 @@ using Cade.Domain.Jobs;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 
-namespace Cade.Domain.Runs;
+namespace Cade.Domain.Runs.Record;
 
 /// <summary>
 /// Job is null for the run of a task.

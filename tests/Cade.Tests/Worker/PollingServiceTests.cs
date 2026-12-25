@@ -9,6 +9,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Cade.Domain.Workspaces;
 using Cade.Worker.Hosting;
 using Microsoft.Extensions.Hosting;

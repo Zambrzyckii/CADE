@@ -1,4 +1,4 @@
-using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Tests.Domain;
 

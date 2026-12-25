@@ -1,8 +1,8 @@
 using Cade.Application.Delivery;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
-using Cade.Domain.Repositories;
-using Cade.Domain.Tasks;
+using Cade.Domain.Repositories.PullRequests;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Application.Tasks.Stages;
 

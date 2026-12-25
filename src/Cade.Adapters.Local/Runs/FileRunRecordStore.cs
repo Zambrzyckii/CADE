@@ -2,6 +2,7 @@ using System.Text.Json;
 using Cade.Adapters.Local.Storage;
 using Cade.Application.Ports;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.Record;
 
 namespace Cade.Adapters.Local.Runs;
 

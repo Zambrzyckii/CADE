@@ -13,6 +13,7 @@ using Cade.Domain.Findings;
 using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Npgsql;
 
 namespace Cade.Adapters.Postgres.Intake;

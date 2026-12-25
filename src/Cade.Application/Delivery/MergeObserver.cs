@@ -3,8 +3,9 @@ using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Tasks;
 using Cade.Domain.Errors;
-using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Delivery;

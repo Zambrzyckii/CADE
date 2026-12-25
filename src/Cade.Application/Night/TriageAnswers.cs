@@ -1,5 +1,5 @@
 using Cade.Application.Outbox;
-using Cade.Domain.Findings;
+using Cade.Domain.Findings.Triage;
 using Cade.Domain.Planning;
 using Cade.Domain.Secrets;
 

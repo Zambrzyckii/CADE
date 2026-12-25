@@ -6,6 +6,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Cade.Domain.Workspaces;
 using Microsoft.Extensions.Logging.Abstractions;
 

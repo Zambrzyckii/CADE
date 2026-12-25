@@ -5,7 +5,7 @@ using Cade.Application.Ports;
 using Cade.Domain.Errors;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
-using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;

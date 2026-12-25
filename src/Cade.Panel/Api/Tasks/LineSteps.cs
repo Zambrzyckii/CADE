@@ -1,8 +1,8 @@
 using Cade.Application.Panel;
-using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
-using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Panel.Api.Tasks;
 

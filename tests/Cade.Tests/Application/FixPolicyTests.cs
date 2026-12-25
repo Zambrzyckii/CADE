@@ -2,7 +2,7 @@ using Cade.Application.Tasks;
 using Cade.Application.Verification;
 using Cade.Application.Verification.Ladder;
 using Cade.Domain.Reviews;
-using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Tests.Application;
 

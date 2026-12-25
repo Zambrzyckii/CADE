@@ -1,4 +1,4 @@
-namespace Cade.Domain.Repositories;
+namespace Cade.Domain.Repositories.PullRequests;
 
 public static class PullRequestStateNames
 {

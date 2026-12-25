@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cade.Adapters.Local.Runs;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.Record;
 
 namespace Cade.Tests.Adapters.Local;
 

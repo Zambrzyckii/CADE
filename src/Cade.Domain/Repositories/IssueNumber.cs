@@ -1,4 +1,5 @@
 using System.Globalization;
+using Cade.Domain.Repositories.PullRequests;
 
 namespace Cade.Domain.Repositories;
 

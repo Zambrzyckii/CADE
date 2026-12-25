@@ -12,6 +12,7 @@ using Cade.Domain.Agents;
 using Cade.Domain.Harness;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.Record;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;

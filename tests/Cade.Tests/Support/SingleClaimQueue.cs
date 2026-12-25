@@ -3,6 +3,7 @@ using Cade.Application.Policy;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Tests.Support;
 

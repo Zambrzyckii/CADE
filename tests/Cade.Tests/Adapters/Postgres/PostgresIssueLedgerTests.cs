@@ -4,6 +4,7 @@ using Cade.Application.Intake;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Dapper;
 
 namespace Cade.Tests.Adapters.Postgres;

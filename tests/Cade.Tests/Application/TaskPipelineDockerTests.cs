@@ -2,7 +2,7 @@ using System.Runtime.Versioning;
 using Cade.Application.Sandbox;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using TaskState = Cade.Domain.Tasks.TaskState;
+using TaskState = Cade.Domain.Tasks.Lifecycle.TaskState;
 
 namespace Cade.Tests.Application;
 

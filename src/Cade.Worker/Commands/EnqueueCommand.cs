@@ -5,6 +5,7 @@ using Cade.Application.Queue;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Cade.Worker.CommandLine;
 
 namespace Cade.Worker.Commands;

@@ -3,6 +3,7 @@ using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Panel;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Npgsql;
 using static Cade.Adapters.Postgres.Panel.StoredValues;
 

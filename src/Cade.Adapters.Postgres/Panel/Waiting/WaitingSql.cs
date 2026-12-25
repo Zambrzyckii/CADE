@@ -1,8 +1,9 @@
 using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Panel.Tasks;
-using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Npgsql;
 
 namespace Cade.Adapters.Postgres.Panel.Waiting;

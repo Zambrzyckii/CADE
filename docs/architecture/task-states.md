@@ -9,7 +9,7 @@ these transitions, see [Task queue](task-queue.md).
 
 ## How it works
 
-`TaskState` in `src/Cade.Domain/Tasks/TaskState.cs` is an enum, and `TaskTransitions` in the same folder is the only
+`TaskState` in `src/Cade.Domain/Tasks/Lifecycle/TaskState.cs` is an enum, and `TaskTransitions` in the same folder is the only
 place that decides which change is allowed. The name is `TaskState` and not `TaskStatus`, because
 `System.Threading.Tasks.TaskStatus` is in the implicit usings.
 

@@ -4,6 +4,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Secrets;
 
 namespace Cade.Tests.Support;

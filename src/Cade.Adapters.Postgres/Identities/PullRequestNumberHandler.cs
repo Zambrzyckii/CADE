@@ -1,5 +1,5 @@
 using System.Data;
-using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Dapper;
 using static Cade.Adapters.Postgres.Identities.IdentityTypeHandlers;
 

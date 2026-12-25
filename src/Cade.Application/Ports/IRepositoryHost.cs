@@ -2,6 +2,7 @@ using Cade.Application.Delivery;
 using Cade.Application.Outbox;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Secrets;
 
 namespace Cade.Application.Ports;

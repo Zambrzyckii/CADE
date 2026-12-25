@@ -7,8 +7,8 @@ using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Verification.Changes;
 using Cade.Domain.Errors;
-using Cade.Domain.Repositories;
-using Cade.Domain.Tasks;
+using Cade.Domain.Repositories.PullRequests;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Application.Tasks.Stages;
 

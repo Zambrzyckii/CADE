@@ -3,6 +3,7 @@ using Cade.Adapters.Postgres.Outbox.Payloads;
 using Cade.Application.Outbox;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 

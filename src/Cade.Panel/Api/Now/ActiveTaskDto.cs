@@ -1,5 +1,6 @@
 using Cade.Application.Panel;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Cade.Panel.Api.Runs;
 using Cade.Panel.Api.Tasks;
 

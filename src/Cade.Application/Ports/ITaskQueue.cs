@@ -2,6 +2,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Policy;
 using Cade.Application.Queue;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Application.Ports;
 

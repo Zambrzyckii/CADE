@@ -7,6 +7,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Telemetry;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Cade.Domain.Workspaces;
 using Npgsql;
 

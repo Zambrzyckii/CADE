@@ -3,7 +3,7 @@ using Cade.Application.Ports;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
-using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Intake;

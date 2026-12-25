@@ -7,7 +7,9 @@ using Cade.Application.Telemetry;
 using Cade.Domain.Errors;
 using Cade.Domain.Findings;
 using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Npgsql;
 
 namespace Cade.Adapters.Postgres.Queue;

@@ -1,6 +1,7 @@
 using Cade.Application.Ports;
 using Cade.Application.Workspaces;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.Record;
 using Cade.Domain.Workspaces;
 using Microsoft.Extensions.Logging;
 

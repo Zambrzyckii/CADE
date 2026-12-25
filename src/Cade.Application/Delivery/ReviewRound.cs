@@ -1,4 +1,4 @@
-using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Tasks;
 
 namespace Cade.Application.Delivery;

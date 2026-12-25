@@ -606,7 +606,7 @@ refuses an epic names the finding.
 
 `TriageAnswers.For(returned, input, redact)` in `src/Cade.Application/Night/TriageAnswers.cs` checks the answer. It passes
 every text of the answer through `redact` first and then calls `TriageAnswer.Create` in
-`src/Cade.Domain/Findings/TriageAnswer.cs` with the ids of `ToJudge` and `Context`. The result is
+`src/Cade.Domain/Findings/Triage/TriageAnswer.cs` with the ids of `ToJudge` and `Context`. The result is
 `TriageAnswer.Accepted` with one `FindingVerdictItem` for each finding, or `TriageAnswer.Refused` with every problem as a
 line `finding <id>: <rule>`. One problem refuses the whole answer. Only `Create` can build an `Accepted`, and an
 `UncheckedTriage` is another type, so code that takes an `Accepted` never gets an answer that nothing checked.

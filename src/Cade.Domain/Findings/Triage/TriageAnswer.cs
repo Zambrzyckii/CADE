@@ -3,7 +3,7 @@ using Cade.Domain.Planning;
 using Cade.Domain.Reviews;
 using Cade.Domain.Tasks;
 
-namespace Cade.Domain.Findings;
+namespace Cade.Domain.Findings.Triage;
 
 public abstract record TriageAnswer
 {

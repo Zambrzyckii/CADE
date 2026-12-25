@@ -92,7 +92,7 @@ marked, and its tree hash does not describe what actually ran.
 
 ### Run record
 
-`RunRecord` in `src/Cade.Domain/Runs/RunRecord.cs` has four parts.
+`RunRecord` in `src/Cade.Domain/Runs/Record/RunRecord.cs` has four parts.
 
 | Part | Type | Holds |
 |---|---|---|
@@ -221,7 +221,7 @@ summary, the details and the fired entries after the same replacement, see
 [Verification ladder](verification-ladder.md#how-the-stages-drive-the-ladder). The notes of the pull request are built from the same
 redacted report on the attempt, and the failure report of an issue reads the stored one, so neither carries a secret value.
 
-`RunResult.Error` in `src/Cade.Domain/Runs/RunResult.cs` joins the list into one string. `RunRecordDocument` writes it as
+`RunResult.Error` in `src/Cade.Domain/Runs/Record/RunResult.cs` joins the list into one string. `RunRecordDocument` writes it as
 the `Error` field and `PostgresRunRecordStore` stores it in the column `error`, so the file and the table never join
 differently. An empty list gives `null`. A list with one message gives that message. For more, it takes each next
 message in turn. It removes one trailing period from the

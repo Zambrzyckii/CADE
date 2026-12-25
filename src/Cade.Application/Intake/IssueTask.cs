@@ -1,6 +1,7 @@
 using Cade.Application.Delivery;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Application.Intake;
 

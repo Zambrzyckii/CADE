@@ -1,6 +1,7 @@
 using Cade.Application.Outbox;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Tasks;
 using static Cade.Adapters.Postgres.Outbox.Payloads.OutboxPayloadCodec;
 

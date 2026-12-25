@@ -1,5 +1,6 @@
 using Cade.Application.Delivery;
 using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 
 namespace Cade.Application.Queue;
 
