@@ -54,6 +54,7 @@ internal sealed class RunScenario : IAsyncDisposable
     private CancellationTokenSource? _runCancellation;
     private bool _seedPublished;
     private Action<IServiceCollection>? _configureServices;
+    private IRunEvents? _runEvents;
     private ServiceProvider? _provider;
 
     private RunScenario(bool inDocker)
@@ -154,6 +155,8 @@ internal sealed class RunScenario : IAsyncDisposable
         return this;
     }
 
+    public RunScenario AgentWorksSlowly() => Script("slow");
+
     public RunScenario AgentFails() => Script("fail");
 
     public RunScenario AgentNeverFinishes(int timeoutSeconds = 1)
@@ -207,6 +210,12 @@ internal sealed class RunScenario : IAsyncDisposable
         return this;
     }
 
+    public RunScenario WithRunEvents(IRunEvents events)
+    {
+        _runEvents = events;
+        return this;
+    }
+
     public RunScenario ConfigureServices(Action<IServiceCollection> configure)
     {
         _configureServices = configure;
@@ -254,12 +263,13 @@ internal sealed class RunScenario : IAsyncDisposable
 
     public RunRequest FixRequest(ScenarioResult head, string failure, string? handoff, int sequence = 1)
     {
-        var (spec, repository, baseBranch) = TaskRequest();
+        var (spec, repository, baseBranch, lease) = TaskRequest();
         return new FixRequest(
-            spec,
-            repository,
-            baseBranch,
-            new FixInput(
+            Spec: spec,
+            Repository: repository,
+            BaseBranch: baseBranch,
+            Lease: lease,
+            Fix: new FixInput(
                 Source: head.Report.Workspace ?? throw new InvalidOperationException("The run left no workspace."),
                 Commit: head.Report.Commit ?? throw new InvalidOperationException("The run made no commit."),
                 Failure: failure,
@@ -269,9 +279,14 @@ internal sealed class RunScenario : IAsyncDisposable
 
     public RunRequest ReviewRequest(CommitId commit, string diff, string? handoff, int sequence = 1)
     {
-        var (spec, repository, baseBranch) = TaskRequest();
+        var (spec, repository, baseBranch, lease) = TaskRequest();
         return new ReviewRequest(
-            spec, repository, baseBranch, new ReviewInput(Commit: commit, Diff: diff, Handoff: handoff), Round: sequence);
+            Spec: spec,
+            Repository: repository,
+            BaseBranch: baseBranch,
+            Lease: lease,
+            Review: new ReviewInput(Commit: commit, Diff: diff, Handoff: handoff),
+            Round: sequence);
     }
 
     public async Task<ScenarioResult> RunAsync(RunRequest request, CancellationToken ct = default)
@@ -308,7 +323,8 @@ internal sealed class RunScenario : IAsyncDisposable
     private ImplementRequest TaskRequest() => new(
         TaskSpec.Parse(TaskId.Parse(TaskName), ValidTask, "scenario task"),
         RepositoryId.Parse(_repository),
-        BranchName.Parse("main"));
+        BranchName.Parse("main"),
+        SampleRun.Lease());
 
     private RunScenario Script(string scenario)
     {
@@ -419,6 +435,11 @@ internal sealed class RunScenario : IAsyncDisposable
         }
 
         services.AddSingleton<IRepositoryHost>(Host);
+        if (_runEvents is not null)
+        {
+            services.AddSingleton(_runEvents);
+        }
+
         _configureServices?.Invoke(services);
         return services.BuildServiceProvider();
     }

@@ -26,12 +26,19 @@ model. The parser keeps no state between lines, so the caller feeds it one line 
 | Event | Built from | Fields |
 |---|---|---|
 | `SessionStarted` | `type` `system` with `subtype` `init` | `session_id`, `model`, `claude_code_version` (optional, kept as `CliVersion`) |
-| `ToolCalled` | each `tool_use` item in `message.content` of a `type` `assistant` line | `name` |
+| `AgentSaid` | each `text` item with a text that is not empty, in `message.content` of a `type` `assistant` line | `text` |
+| `ToolCalled` | each `tool_use` item in `message.content` of a `type` `assistant` line | `name` (kept as `ToolName`), `id` (optional, kept as `CallId`) and one optional `Detail` out of `input` |
+| `ToolReturned` | each `tool_result` item in `message.content` of a `type` `user` line | `tool_use_id` (kept as `CallId`) and `is_error` (kept as `IsError`) |
 | `SessionFinished` | `type` `result` | `session_id`, `subtype`, `is_error`, `num_turns`, and optional `total_cost_usd`, `duration_ms`, `stop_reason` |
 | `AnswerReturned` | `structured_output` of the `type` `result` line, when the run asked for an answer and the output is a valid answer of that kind | the `IStructuredAnswer`, a `ReviewVerdict` for `AnswerKind.Verdict`, a `SplitAnswer` for `AnswerKind.Split` and an `UncheckedTriage` for `AnswerKind.Triage`, see [Structured answers](#structured-answers) |
 
-One assistant line can carry several tool calls, so it yields one `ToolCalled` per `tool_use` item, in the order of
-the items. Items of other types, such as `text`, are skipped.
+One line can carry several content items, so it yields one event for each item the parser reads, in the order of the
+items. An item of another type, such as `thinking`, is skipped, and so is a `user` line whose `content` is a string.
+
+The `Detail` of a `ToolCalled` is the first of these members of `input` that holds a string, in this order. They are
+`command`, `file_path`, `notebook_path`, `path`, `pattern`, `url`, `query` and `description`. A call with none of them,
+or with an `input` that is no object, has a `null` detail. The parser neither cuts nor redacts an `AgentSaid` text or a
+detail, so both can hold a secret. `ToolReturned.IsError` is `false` when `is_error` is missing or is no boolean.
 
 `subtype` of a result is kept as the string Claude Code sends. The documented values are `success`,
 `error_max_turns`, `error_during_execution` and `error_max_budget_usd`. The parser does not map them, so a new value
@@ -42,7 +49,9 @@ A line yields an event only when its required fields are present with the right 
 | Event | Required fields |
 |---|---|
 | `SessionStarted` | `session_id` and `model`, both strings |
+| `AgentSaid` | `text`, a string that is not empty |
 | `ToolCalled` | `name`, a string |
+| `ToolReturned` | `tool_use_id`, a string |
 | `SessionFinished` | `session_id` and `subtype` strings, `is_error` boolean, `num_turns` integer |
 
 An optional field that is missing, has another type or holds a number outside its range becomes `null`.
@@ -50,18 +59,21 @@ An optional field that is missing, has another type or holds a number outside it
 
 #### What is ignored
 
-The worker needs three facts about a run, which are that the session started, which tools were called and how the
-run ended and what it cost. Everything else is ignored, which keeps the parser small and means a new event type or a new field in a
-later Claude Code version does not break it.
+The record of a run needs three facts, which are that the session started, which tools were called and how the run
+ended and what it cost. The parser also returns what the agent wrote, one detail of each tool call and the end of each
+tool. Everything else is ignored, which keeps the parser small and means a new event type or a new field in a later
+Claude Code version does not break it.
 
 - Lines of any other `type`, such as `stream_event`, and `system` lines of any other `subtype`.
-- Text, tool inputs and tool results inside assistant and user lines. Only the tool name is read.
+- Thinking blocks, and every member of a tool input but the eight above.
+- The content of a tool result. Only the call it belongs to and whether it failed are read.
 - Lines that are not JSON, are cut off, or whose root is not an object. Claude Code can write such noise, and
   `Parse` never throws on it.
 - A string value that the parser cannot read, such as the escape `\ud800`, a lone surrogate. The parser reads it as
   missing, so the line still yields every event whose own values it can read.
-- A property name that holds such an escape inside a value the parser skips, such as a tool input. On the event, on
-  `message` or on a content item the same name makes the whole line yield no event. `Parse` throws in neither case.
+- A property name that holds such an escape inside a value the parser skips, such as the content of a tool result or an
+  object nested in a tool input. On the event, on `message`, on a content item or directly in a tool input the same name
+  makes the whole line yield no event. `Parse` throws in neither case.
 
 #### The result is found by type
 
@@ -75,8 +87,8 @@ the parser reads, and the options skip every other field, because Claude Code ad
 another JSON kind than its DTO member expects, a number outside the member's range and a string that holds a lone
 surrogate read as absent. A required field read as absent drops its event, an optional one stays `null`, and no such
 line throws. The serializer decodes every property name of an object it reads into a DTO, so a name with an escaped
-lone surrogate on the event, on `message` or on a content item throws `JsonException` and the line gives no event.
-Names inside a value the parser skips are not decoded.
+lone surrogate on the event, on `message`, on a content item or in a tool input throws `JsonException` and the line
+gives no event. Names inside a value the parser skips are not decoded.
 
 ### Structured answers
 
@@ -171,15 +183,17 @@ prompt and not as a file in the workspace, because they live in the harness fold
 A `FixPrompt` adds `{{failure}}` and `{{handoff}}` to the five values of its `TaskPrompt`. A `ReviewPrompt` has
 `{{task}}`, `{{review_skill}}`, `{{size_limit}}`, `{{diff}}` and `{{handoff}}`. Both use `EarlierHandoff.None` when there
 is no handoff.
-`RunRequest` is abstract with seven cases. `ImplementRequest` carries the task only, and `FixRequest.Fix`,
-`ContinueRequest.Continue`, `ReviewRequest.Review` and `PlanRequest.Plan` carry the input of their run as a positional
-member. `SweepRequest` carries its `JobKey` and its `Night` the same way, and `TriageRequest` adds its input as
-`TriageRequest.Triage`. So no request misses its input or carries the
-input of another kind. Each case also answers the two questions that `RunService` and
-`CreateWorkspaceStep` ask of every request. `Sequence` is the number that `RunId.For` puts in the run id, 1 by default and
-the `Round` of a `FixRequest`, `ContinueRequest` or `ReviewRequest`. `Origin` is the `WorkspaceOrigin` of the run,
-`FromBase` for an `ImplementRequest`, a `PlanRequest`, a `SweepRequest` and a `TriageRequest`, `FromWorkspace` for a `FixRequest`,
-`FromBranch` for a `ContinueRequest` and `null` for a `ReviewRequest`, whose kind has no workspace.
+`RunRequest` is abstract with seven cases. `ImplementRequest` carries the task and no input of its own, and
+`FixRequest.Fix`, `ContinueRequest.Continue`, `ReviewRequest.Review` and `PlanRequest.Plan` carry the input of their run
+as a positional member. These five requests of a task also carry the `Lease` of the attempt. `SweepRequest` carries its
+`JobKey` and its `Night` the same way, and `TriageRequest` adds its input as `TriageRequest.Triage`. So no request
+misses its input or carries the input of another kind. Each case also answers the questions that `RunService`,
+`RunEventPublisher` and `CreateWorkspaceStep` ask of every request. `Attempt` is the number of the attempt, from the
+lease, and `null` for a `SweepRequest` and a `TriageRequest`, whose run a job owns. `Sequence` is the number that
+`RunId.For` puts in the run id, 1 by default and the `Round` of a `FixRequest`, `ContinueRequest` or `ReviewRequest`.
+`Origin` is the `WorkspaceOrigin` of the run, `FromBase` for an `ImplementRequest`, a `PlanRequest`, a `SweepRequest`
+and a `TriageRequest`, `FromWorkspace` for a `FixRequest`, `FromBranch` for a `ContinueRequest` and `null` for a
+`ReviewRequest`, whose kind has no workspace.
 
 `FixKind` and `ReviewKind` pass the handoff text through `SecretSet.Redact` before it fills `{{handoff}}`, in both prompts. The
 handoff is written by the agent in a sandbox that holds the Claude token, and the prompt reaches the container as an
@@ -208,12 +222,16 @@ decides whether that request has a workspace and sidecars, so the runner never t
 
 | Part | Owns |
 |---|---|
-| `AgentRunner` | Opens the run environment, builds the `SandboxSpec`, opens the run output, and sends every output line to the output and every stdout line to the parser |
+| `AgentRunner` | Opens the run environment, builds the `SandboxSpec`, opens the run output, sends every output line to the output and every stdout line to the parser, and hands every parsed event to the run event publisher |
 | `RunEnvironment` | Creates the run network, `cade-run-<RunId>`, starts the sidecars of the project on it and returns an `ActiveRunEnvironment` that removes the sidecars and then the network on dispose |
 | `SandboxSession` | Starts the container, streams its output, waits for the exit, applies the timeout and always removes the container |
 | `AgentEventAccumulator` | Folds the parsed events into the fields of `AgentTelemetry` |
 | `IAgentCli` | The command line and the parser of one agent CLI |
 | `IRunOutputStore` | Where the lines of a run are kept |
+
+The runner also hands events on. It writes each line to the run output first, parses a stdout line once, feeds the
+result to `AgentEventAccumulator` and then hands each event to `AgentRunRequest.Events`, the `RunEventPublisher` of the
+run, see [Run events](run-events.md).
 
 `SandboxSession` is not tied to the agent. It takes a `SandboxSpec`, a callback for each `OutputLine`, a timeout and a
 `SecretSet`, and any other container run can use it unchanged. The runner passes the `SecretSet` of the request, which
@@ -301,7 +319,7 @@ directory `<runs root>/<RunId>` and opens `transcript.jsonl` for the stdout line
 even when the worker stops. An existing file at either path is overwritten.
 
 `AgentEventAccumulator.AddRange` keeps the first `SessionStarted`, the last `SessionFinished`, the last
-`AnswerReturned` and the number of `ToolCalled` events. It finds the result by event type and never assumes that it is the last line of the stream.
+`AnswerReturned` and the number of `ToolCalled` events. It ignores `AgentSaid` and `ToolReturned`. It finds the result by event type and never assumes that it is the last line of the stream.
 `ToTelemetry(exitCode, termination)` returns the `AgentTelemetry`.
 
 | Field of `AgentTelemetry` | Meaning |
@@ -710,7 +728,7 @@ has `src/Cade.Application/Runs/Kinds/Triage/` with `TriageRequest` and `TriagePr
 | Element | Where |
 |---|---|
 | `RunKind` value, `RunKindNames`, `RunRole` value and `RunId` suffix, `Run.RoleOf` line, `RunKinds.IsOwnedByJob` when a job owns the kind, `RunOutcome` word for a finished run, `RunOutcomeNames`, `RunOutcomes.IsSuccess` | `src/Cade.Domain/Runs/` with the round trips in `tests/Cade.Tests/Domain/EnumNamesTests.cs`, plus one `runs_kind_check` and one `runs_outcome_check` line in a migration in `src/Cade.Adapters.Postgres/Migrations/` |
-| Folder `src/Cade.Application/Runs/Kinds/<Kind>/` with the definition, its request, its input and its prompt values. The definition names its shape and its steps, and the request gives its `Origin`, its `Sequence` when it counts rounds and its `Job` when a job owns the kind | `src/Cade.Application/Runs/Kinds/` |
+| Folder `src/Cade.Application/Runs/Kinds/<Kind>/` with the definition, its request, its input and its prompt values. The definition names its shape and its steps, and the request gives its `Origin`, its `Sequence` when it counts rounds and its `Job` when a job owns the kind. The request of a task takes the `Lease` and overrides `Attempt` | `src/Cade.Application/Runs/Kinds/` |
 | `AddRunKind<TKind>()` line in `AddRunFlow` | `src/Cade.Application/ApplicationServiceCollectionExtensions.cs`, and the count of definitions in `RunPipelineTests.Fix_and_review_lists_are_registered` |
 | `AgentProfileOptions.<Kind>SectionName` and the entry in `SectionNames`, the section in `appsettings.json`, the row in `docs/operations/configuration.md` | `src/Cade.Application/Agents/AgentProfileOptions.cs`, `src/Cade.Worker/appsettings.json`, `docs/operations/configuration.md` |
 | `PromptKind` value and its line in `HarnessLayout.PromptTemplateFile`, the template `harness/prompts/<kind>.md`, a case in `HarnessTemplatesTests` | `src/Cade.Application/Prompts/PromptKind.cs`, `src/Cade.Adapters.Local/Harness/HarnessLayout.cs`, `harness/prompts/`, `tests/Cade.Tests/Shared/HarnessTemplatesTests.cs` |
@@ -812,7 +830,8 @@ The runner starts the image of `AgentRunRequest.Image` and does not read `Sandbo
 becomes `CADE_RUN_KIND`), `Prompt`, `Workspace` (a
 `WorkspaceLocation`, or `null` for a run without a workspace), `Harness` (a `HarnessLocation`), `Secrets` (a
 `SecretSet`), `Image` (an `ImageReference`), `Profile` (an `AgentProfile`), `Project` (a `ProjectName`, whose value becomes
-`CADE_PROJECT`), `Sidecars` (the `SidecarDefinition` list of the project) and `Handoff` (a `HandoffLocation`, or `null`).
+`CADE_PROJECT`), `Sidecars` (the `SidecarDefinition` list of the project), `Handoff` (a `HandoffLocation`, or `null`)
+and `Events` (the `RunEventPublisher` of the run, see [Run events](run-events.md)).
 `AgentRunner.RunAsync(RunContext, HandoffLocation?, CancellationToken)` builds the request from the run context. It takes
 the kind from `Run.Kind`, the project from the `PreparedRun`, from its `VerificationRules`, and the profile from
 `RunContext.Profile`. That profile
@@ -860,7 +879,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | Test | What it proves |
 |---|---|
 | `Init_line_becomes_SessionStarted` | an init line gives a `SessionStarted` with session id, model and version |
-| `Assistant_tool_uses_become_ToolCalled_in_order` | text items are skipped and each `tool_use` item gives a `ToolCalled` in order |
+| `Assistant_tool_uses_become_ToolCalled_in_order` | a text item gives an `AgentSaid` and each `tool_use` item after it a `ToolCalled`, in order |
 | `Result_line_becomes_SessionFinished` | a full result line gives a `SessionFinished` with cost, duration and stop reason |
 | `Result_without_optional_fields_has_nulls` | a result without cost, duration and stop reason gives `null` for each |
 | `Noise_and_unknown_lines_yield_nothing` | an empty line, text, a cut-off line, an unknown type, a non-object root, a result without required fields, two lines with an escaped lone surrogate in a value and three lines with one in a property name give an empty list |
@@ -879,6 +898,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Parses_init_with_unknown_fields_and_a_version_of_another_kind` | an init line with fields the parser does not map and a number as `claude_code_version` gives a `SessionStarted` whose version is `null` |
 | `Parses_assistant_tool_uses_around_items_it_cannot_read` | a content item that is no object and a `tool_use` item whose `name` is a number are skipped, and the other `tool_use` items still give `ToolCalled` in order |
 | `Parses_result_with_unknown_fields_and_optional_fields_of_another_kind` | a result with a field the parser does not map, a string as `total_cost_usd`, a `duration_ms` beyond `long` and a number as `stop_reason` gives a `SessionFinished` with `null` for those three |
+| `Parser_returns_text_tool_details_and_tool_ends` | the lines of `FakeClaude/slow.jsonl` give the texts, the tool calls with their ids and details and the tool ends in order, a `thinking` item gives nothing, and a `tool_use` without a detail member, or with a number as `id` and a string as `input`, gives a `ToolCalled` with `null` for them |
 
 `tests/Cade.Tests/Adapters/ClaudeCode/RecordedRunTests.cs` parses two recordings of real runs,
 `tests/Cade.Tests/Adapters/ClaudeCode/Recordings/first-real-run.jsonl` and `review-verdict.jsonl` in the same folder.

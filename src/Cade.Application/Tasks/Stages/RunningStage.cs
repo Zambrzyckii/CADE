@@ -76,7 +76,7 @@ public sealed class RunningStage(
             : null;
         var feedback = problems is { Count: > 0 } ? string.Join('\n', problems.Select(problem => $"- {problem}")) : null;
         var ran = await runs.RunAsync(
-            new PlanRequest(task.Spec, task.Repository, task.BaseBranch, new PlanInput(feedback)), ct);
+            new PlanRequest(task.Spec, task.Repository, task.BaseBranch, attempt.Lease, new PlanInput(feedback)), ct);
         if (ran is not RunServiceResult.Finished { Report: var report })
         {
             return NotFinished(ran);
@@ -162,12 +162,13 @@ public sealed class RunningStage(
         var task = attempt.Task;
         return attempt.Start switch
         {
-            AttemptStart.Fresh => new ImplementRequest(task.Spec, task.Repository, task.BaseBranch),
+            AttemptStart.Fresh => new ImplementRequest(task.Spec, task.Repository, task.BaseBranch, attempt.Lease),
             AttemptStart.ContinuePullRequest continued => new ContinueRequest(
-                task.Spec,
-                task.Repository,
-                task.BaseBranch,
-                new ContinueInput(continued.LastPushed, BriefFor(continued)),
+                Spec: task.Spec,
+                Repository: task.Repository,
+                BaseBranch: task.BaseBranch,
+                Lease: attempt.Lease,
+                Continue: new ContinueInput(continued.LastPushed, BriefFor(continued)),
                 Round: 1),
             _ => throw new InvalidOperationException($"Unknown attempt start {attempt.Start.GetType().Name}."),
         };

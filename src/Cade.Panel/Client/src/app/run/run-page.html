@@ -1,0 +1,79 @@
+@if (missing()) {
+  <cade-back fallback="/agents" />
+  <h1 class="ptitle">No such run.</h1>
+} @else if (page(); as run) {
+  <cade-back [fallback]="run.task ? '/tasks/' + run.task.key : '/agents'" />
+  <h1 class="ptitle" [style.view-transition-name]="'run-' + run.line.id">{{ run.title }}</h1>
+  <p class="psub">{{ run.sub }}</p>
+  @if (silent()) {
+    <cade-notice [words]="noLiveEvents" />
+  }
+  <div class="runpage">
+    @if (gone()) {
+      <p class="soft">The live steps of this run are gone. Its record is at <code>{{ run.recordPath }}</code></p>
+    } @else {
+      <cade-feed
+        [events]="feed().events"
+        [role]="run.line.role"
+        [status]="run.line.status"
+        [gaps]="gaps()"
+        [freshAfter]="heldAtFirst()" />
+    }
+    <aside class="runside" [class]="'r-' + run.line.role" [style.--c]="run.colour">
+      <div class="who">
+        <cade-avatar [who]="run.line.role" [mode]="run.line.status === 'live' ? 'live' : ''" />
+        <div>
+          <p class="strong">{{ roleWord(run.line.role) }}</p>
+          <p class="label">{{ run.timeLabel }}</p>
+        </div>
+      </div>
+      @if (run.line.status === 'live') {
+        <cade-since class="big" [at]="run.line.startedAt" />
+      } @else {
+        <p class="big">{{ time() }}</p>
+      }
+      @if (run.state; as state) {
+        <cade-bar [step]="state.step" [halted]="state.halted" />
+        <p class="strong mt12" [class.bad]="state.halted">{{ state.word }}</p>
+      }
+      <dl class="facts">
+        @if (run.result; as result) {
+          <div>
+            <dt>Result</dt>
+            <dd [class]="result.look">{{ result.words }}</dd>
+          </div>
+        }
+        @if (run.line.attempt !== null) {
+          <div>
+            <dt>Attempt</dt>
+            <dd>{{ run.line.attempt }}</dd>
+          </div>
+        }
+        @if (run.line.model !== null) {
+          <div>
+            <dt>Model</dt>
+            <dd>{{ run.line.model }}</dd>
+          </div>
+        }
+        <div>
+          <dt>Tools used</dt>
+          <dd>{{ toolsUsed() }}</dd>
+        </div>
+        <div>
+          <dt>Cost</dt>
+          <dd [class.soft]="run.cost.soft">{{ run.cost.words }}</dd>
+        </div>
+      </dl>
+      <div class="links">
+        @if (run.ofNight) {
+          <a class="link" routerLink="/night" [state]="fromHere()">See the night</a>
+        } @else if (run.task; as task) {
+          <a class="link" [routerLink]="['/tasks', task.key]" [state]="fromHere()">See the whole task</a>
+        }
+        @if (run.task?.issueUrl; as url) {
+          <a class="link" [href]="url" target="_blank" rel="noreferrer">Open the issue</a>
+        }
+      </div>
+    </aside>
+  </div>
+}

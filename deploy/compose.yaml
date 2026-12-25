@@ -59,6 +59,42 @@ services:
     networks: [cade-telemetry]
     labels:
       cade.role: telemetry
+  cade-kafka:
+    image: apache/kafka:4.4.0
+    container_name: cade-kafka
+    profiles: [view]
+    restart: unless-stopped
+    mem_limit: 1g
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://127.0.0.1:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    ports: ["127.0.0.1:9092:9092"]
+    volumes:
+      - cade-kafka-data:/var/lib/kafka/data
+    networks: [cade-events]
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 9092"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+    labels:
+      cade.role: events
 networks:
   cade-egress:
     name: cade-egress
@@ -72,6 +108,10 @@ networks:
     name: cade-telemetry
     labels:
       cade.role: telemetry-network
+  cade-events:
+    name: cade-events
+    labels:
+      cade.role: events-network
 volumes:
   cade-squid-logs:
     name: cade-squid-logs
@@ -85,3 +125,7 @@ volumes:
     name: cade-dashboard-data
     labels:
       cade.role: telemetry-data
+  cade-kafka-data:
+    name: cade-kafka-data
+    labels:
+      cade.role: events-data

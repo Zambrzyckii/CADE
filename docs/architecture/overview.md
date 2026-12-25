@@ -2,7 +2,8 @@
 
 ## Purpose
 
-CADE is one worker process in front of a Postgres queue. The operator enqueues task files, or opens issues in a
+CADE is one worker process in front of a Postgres queue, and a [panel](panel.md), a second process that only reads. The
+operator enqueues task files, or opens issues in a
 repository that intake reads, see [Intake](intake.md). The worker claims the tasks, runs each one in a Docker sandbox
 through the task pipeline and delivers the result as a pull request. This page shows
 the process, the three commands, the task file and the exit codes, and then follows one run through `RunService` in
@@ -43,9 +44,13 @@ flowchart LR
     NL -->|write jobs and findings| J[(jobs and findings in Postgres)]
 ```
 
-The worker is the only long running part. `cade enqueue` and `cade retry` talk to the database and exit. The state of the
-queue lives in Postgres, so a worker that stops or dies loses nothing, see [Task queue](task-queue.md) and
-[Worker](worker.md).
+The worker is the only long running part that changes anything. `cade enqueue` and `cade retry` talk to the database and
+exit. The state of the queue lives in Postgres, so a worker that stops or dies loses nothing, see
+[Task queue](task-queue.md) and [Worker](worker.md).
+
+The panel is not part of the diagram. It is the process of `src/Cade.Panel`, started on its own, and a second reader of
+`Cade:Postgres` and of `Cade:Kafka`. It reads the database and the run events that the worker sends to Kafka, see
+[Panel](panel.md).
 
 ### The commands
 
@@ -136,7 +141,9 @@ of the code.
 3. `RunService` creates the `Run` with `Run.Start`, which builds the run id from the task id and the time of its
    `TimeProvider`. The `RunKind` of the run is the one that the definition records, its sequence is the `Sequence` of the
    request, and the `RunContext` carries the `AgentProfile` that `ProfileFrom` of the definition builds and the
-   `RunKindShape` of the definition. It opens a log scope with the run id and the task id.
+   `RunKindShape` of the definition. It opens a log scope with the run id and the task id. The `RunContext` also carries
+   the `RunEventPublisher` of the run, and `RunService` publishes the start and the end of the run through it, see
+   [Run events](run-events.md).
 4. `RunPipeline` picks the `Steps` of the same definition, checks the cancellation token before each step, runs the steps in
    order and stops at the first one that finishes the run. Each step records its facts
    on the `Run` and returns `StepResult.Continue` or `StepResult.Finish(outcome)`. The order is written in one place,
@@ -192,7 +199,8 @@ as a `SecretSet`. `RunPreparation` loads the set, `RunAgentStep` hands it to `Ag
 `ClaudeCodeCli.BuildCommand` takes the Claude token from it with `ClaudeCodeSecretKeys.OAuthToken`.
 `GitHubRepositoryHost` takes the GitHub token with `GitHubSecretKeys.Token`. The Claude token goes into the sandbox
 environment, the GitHub token is used by the orchestrator only. `ISecretStore.TryRead` is the one entry point for a
-caller with a fallback. Those callers are `SecretRedaction.For`, `GatedStage` and `OutboxDispatcher`.
+caller with a fallback. Those callers are `SecretRedaction.For`, `GatedStage`, `OutboxDispatcher` and `FailureText` of
+the [panel](panel.md#a-request-that-fails).
 `SecretsFileStore.TryRead` returns false with the message of a file that is missing, that group or others can access or
 that cannot be read, or of a key that is missing or set twice, and any other exception still throws. See
 [Configuration](../operations/configuration.md) and [Setup](../operations/setup.md).
@@ -255,7 +263,7 @@ then archives the leftover workspace like any other. The task goes on as usual.
 
 ### Composition
 
-`src/Cade.Worker/Program.cs` is the composition root and holds no logic. It creates a host with
+`src/Cade.Worker/Program.cs` is the composition root of the worker and holds no logic. It creates a host with
 `Host.CreateEmptyApplicationBuilder`, calls `AddCommand` on the builder and then one extension method on
 `IServiceCollection` for each module, in this order.
 
@@ -270,6 +278,7 @@ then archives the leftover workspace like any other. The task goes on as usual.
 | `AddGitHubDelivery` | `Cade.Adapters.GitHub` |
 | `AddPostgres` | `Cade.Adapters.Postgres` |
 | `AddOpenTelemetryExport` | `Cade.Adapters.OpenTelemetry` |
+| `AddKafkaRunEvents` | `Cade.Adapters.Kafka` |
 
 `AddCommand` registers `AddWorkerLoops`, the four hosted services of the worker and two more, for intake and for the night, when a
 repository is configured, only for `cade worker`, so `enqueue` and `retry` start no loop. `RunCommandAsync` then runs the command on the built host. The adapter types are `internal`, so the

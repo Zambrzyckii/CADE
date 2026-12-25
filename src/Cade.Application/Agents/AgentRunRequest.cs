@@ -1,3 +1,4 @@
+using Cade.Application.Runs.Events;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
 using Cade.Domain.Harness;
@@ -18,4 +19,5 @@ public sealed record AgentRunRequest(
     AgentProfile Profile,
     ProjectName Project,
     IReadOnlyList<SidecarDefinition> Sidecars,
-    HandoffLocation? Handoff);
+    HandoffLocation? Handoff,
+    RunEventPublisher Events);

@@ -3,11 +3,13 @@
     <Project Path="src/Cade.Adapters.ClaudeCode/Cade.Adapters.ClaudeCode.csproj" />
     <Project Path="src/Cade.Adapters.Docker/Cade.Adapters.Docker.csproj" />
     <Project Path="src/Cade.Adapters.GitHub/Cade.Adapters.GitHub.csproj" />
+    <Project Path="src/Cade.Adapters.Kafka/Cade.Adapters.Kafka.csproj" />
     <Project Path="src/Cade.Adapters.Local/Cade.Adapters.Local.csproj" />
     <Project Path="src/Cade.Adapters.OpenTelemetry/Cade.Adapters.OpenTelemetry.csproj" />
     <Project Path="src/Cade.Adapters.Postgres/Cade.Adapters.Postgres.csproj" />
     <Project Path="src/Cade.Application/Cade.Application.csproj" />
     <Project Path="src/Cade.Domain/Cade.Domain.csproj" />
+    <Project Path="src/Cade.Panel/Cade.Panel.csproj" />
     <Project Path="src/Cade.Worker/Cade.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">

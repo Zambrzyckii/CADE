@@ -5,6 +5,7 @@ using Cade.Application.Agents;
 using Cade.Domain.Agents;
 using Cade.Domain.Reviews;
 using Cade.Domain.Secrets;
+using Cade.Tests.Support;
 
 namespace Cade.Tests.Adapters.ClaudeCode;
 
@@ -27,7 +28,13 @@ public sealed class ClaudeCodeCliTests
         const string line =
             """{"type":"assistant","message":{"content":[{"type":"text","text":"x"},{"type":"tool_use","name":"Bash","input":{}},{"type":"tool_use","name":"Read","input":{}}]}}""";
 
-        Assert.Equal<AgentEvent>([new ToolCalled("Bash"), new ToolCalled("Read")], Cli.ParseLine(line, null));
+        Assert.Equal<AgentEvent>(
+            [
+                new AgentSaid("x"),
+                new ToolCalled(ToolName: "Bash", CallId: null, Detail: null),
+                new ToolCalled(ToolName: "Read", CallId: null, Detail: null)
+            ],
+            Cli.ParseLine(line, null));
     }
 
     [Fact]
@@ -229,7 +236,8 @@ public sealed class ClaudeCodeCliTests
         const string line =
             """{"type":"assistant","message":{"content":[{"type":"tool_use","name":"StructuredOutput","input":{"decision":"approve","reasons":[],"recommendation":"merge_as_is","findings":[]}}]}}""";
 
-        Assert.Equal<AgentEvent>([new ToolCalled("StructuredOutput")], Cli.ParseLine(line, AnswerKind.Verdict));
+        Assert.Equal<AgentEvent>(
+            [new ToolCalled(ToolName: "StructuredOutput", CallId: null, Detail: null)], Cli.ParseLine(line, AnswerKind.Verdict));
     }
 
     [Theory]
@@ -271,7 +279,12 @@ public sealed class ClaudeCodeCliTests
             """{"type":"assistant","message":{"id":"m-1","content":["x",{"type":"tool_use","name":"Bash","input":{}},"""
             + """{"type":"tool_use","name":7},{"type":"tool_use","name":"Read","input":{}}]}}""";
 
-        Assert.Equal<AgentEvent>([new ToolCalled("Bash"), new ToolCalled("Read")], Cli.ParseLine(line, null));
+        Assert.Equal<AgentEvent>(
+            [
+                new ToolCalled(ToolName: "Bash", CallId: null, Detail: null),
+                new ToolCalled(ToolName: "Read", CallId: null, Detail: null)
+            ],
+            Cli.ParseLine(line, null));
     }
 
     [Fact]
@@ -288,6 +301,35 @@ public sealed class ClaudeCodeCliTests
                     StopReason: null)
             ],
             Cli.ParseLine(line, null));
+    }
+
+    [Fact]
+    public void Parser_returns_text_tool_details_and_tool_ends()
+    {
+        var slow = File.ReadLines(Path.Combine(RepositoryRoot.Path, "tests", "Cade.Tests", "FakeClaude", "slow.jsonl"));
+        const string thinking =
+            """{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"x"},"""
+            + """{"type":"tool_use","id":"toolu_slow_3","name":"TodoWrite","input":{"todos":[]}}]}}""";
+        const string otherShapes =
+            """{"type":"assistant","message":{"content":[{"type":"tool_use","id":7,"name":"Bash","input":"ls"}]}}""";
+
+        var events = slow.Append(thinking).Append(otherShapes).SelectMany(line => Cli.ParseLine(line, null)).ToList();
+
+        Assert.Equal(
+            [
+                typeof(SessionStarted), typeof(AgentSaid), typeof(ToolCalled), typeof(ToolReturned), typeof(AgentSaid),
+                typeof(ToolCalled), typeof(ToolReturned), typeof(AgentSaid), typeof(SessionFinished), typeof(ToolCalled),
+                typeof(ToolCalled)
+            ],
+            events.Select(e => e.GetType()));
+        Assert.Equal("I read the readme first. My token is @CLAUDE_TOKEN@.", Assert.IsType<AgentSaid>(events[1]).Text);
+        Assert.Equal(
+            new ToolCalled(ToolName: "Bash", CallId: "toolu_slow_1", Detail: "GH_TOKEN=@MADE_UP_TOKEN@ gh api user"),
+            events[2]);
+        Assert.Equal(new ToolReturned("toolu_slow_1", IsError: false), events[3]);
+        Assert.Equal(new ToolReturned("toolu_slow_2", IsError: true), events[6]);
+        Assert.Equal(new ToolCalled(ToolName: "TodoWrite", CallId: "toolu_slow_3", Detail: null), events[9]);
+        Assert.Equal(new ToolCalled(ToolName: "Bash", CallId: null, Detail: null), events[10]);
     }
 
     private static SecretSet Secrets() =>

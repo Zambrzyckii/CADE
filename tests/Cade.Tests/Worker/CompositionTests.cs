@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
+using Cade.Adapters.Kafka;
 using Cade.Adapters.Local;
 using Cade.Adapters.OpenTelemetry;
 using Cade.Adapters.Postgres;
@@ -84,7 +85,8 @@ public sealed class CompositionTests
             .AddGitHarness(configuration)
             .AddGitHubDelivery(configuration)
             .AddPostgres(configuration)
-            .AddOpenTelemetryExport(configuration);
+            .AddOpenTelemetryExport(configuration)
+            .AddKafkaRunEvents(configuration);
         using var provider = services.BuildServiceProvider(validateScopes: true);
 
         Assert.NotNull(provider.GetRequiredService<IAgentCli>());

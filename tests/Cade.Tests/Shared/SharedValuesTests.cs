@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Text.Json;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.Docker;
 using Cade.Adapters.GitHub;
+using Cade.Adapters.Kafka;
 using Cade.Adapters.Local;
 using Cade.Adapters.Local.Harness;
 using Cade.Adapters.OpenTelemetry;
@@ -234,6 +236,35 @@ public sealed class SharedValuesTests
     }
 
     [Fact]
+    public void Panel_reads_the_database_of_the_worker()
+    {
+        var worker = ReadCadeSetting("Postgres", "ConnectionString");
+        var panel = ReadPanelSetting("Postgres", "ConnectionString").GetString();
+
+        Assert.True(panel == worker, $"panelsettings.json has {panel}, appsettings.json has {worker}");
+    }
+
+    [Fact]
+    public void Panel_port_is_the_shared_value()
+    {
+        var shared = ReadSharedValues();
+        var port = ReadPanelSetting("Panel", "Port").GetInt32().ToString(CultureInfo.InvariantCulture);
+
+        Assert.True(port == shared["PANEL_PORT"],
+            $"panelsettings.json has {port}, deploy/cade.env has {shared["PANEL_PORT"]}");
+    }
+
+    [Fact]
+    public void Panel_night_run_limit_is_the_longest_time_limit_of_the_night()
+    {
+        var longest = Math.Max(
+            ReadWorkerSetting("Sweep", "TimeoutSeconds").GetInt32(), ReadWorkerSetting("Triage", "TimeoutSeconds").GetInt32());
+        var limit = ReadPanelSetting("Panel", "NightRunLimitSeconds").GetInt32();
+
+        Assert.True(limit == longest, $"panelsettings.json has {limit}, appsettings.json has {longest}");
+    }
+
+    [Fact]
     public void Composed_host_registers_the_shared_secret_keys()
     {
         var shared = ReadSharedValues();
@@ -250,7 +281,8 @@ public sealed class SharedValuesTests
             .AddGitHarness(builder.Configuration)
             .AddGitHubDelivery(builder.Configuration)
             .AddPostgres(builder.Configuration)
-            .AddOpenTelemetryExport(builder.Configuration);
+            .AddOpenTelemetryExport(builder.Configuration)
+            .AddKafkaRunEvents(builder.Configuration);
         using var host = builder.Build();
 
         var registered = host.Services.GetServices<RequiredSecret>().Select(secret => secret.Key.Value).Order().ToList();
@@ -290,10 +322,19 @@ public sealed class SharedValuesTests
         return values;
     }
 
-    private static string ReadCadeSetting(string section, string name)
+    private static string ReadCadeSetting(string section, string name) =>
+        ReadWorkerSetting(section, name).GetString()!;
+
+    private static JsonElement ReadWorkerSetting(string section, string name) =>
+        ReadSetting("Cade.Worker", "appsettings.json", section, name);
+
+    private static JsonElement ReadPanelSetting(string section, string name) =>
+        ReadSetting("Cade.Panel", "panelsettings.json", section, name);
+
+    private static JsonElement ReadSetting(string project, string file, string section, string name)
     {
-        var path = Path.Combine(RepositoryRoot.Path, "src", "Cade.Worker", "appsettings.json");
+        var path = Path.Combine(RepositoryRoot.Path, "src", project, file);
         using var document = JsonDocument.Parse(File.ReadAllText(path));
-        return document.RootElement.GetProperty("Cade").GetProperty(section).GetProperty(name).GetString()!;
+        return document.RootElement.GetProperty("Cade").GetProperty(section).GetProperty(name).Clone();
     }
 }

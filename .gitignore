@@ -9,3 +9,6 @@ TestResults/
 .env
 secrets.env
 internal/
+node_modules/
+.angular/
+dist/

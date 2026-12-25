@@ -44,6 +44,10 @@ internal static class ProjectRules
             ["Cade.Application"],
             ["OpenTelemetry.Extensions.Hosting", "OpenTelemetry.Exporter.OpenTelemetryProtocol"],
             ["Cade.Domain", "Cade.Application", .. Abstractions, "OpenTelemetry"]),
+        new("Cade.Adapters.Kafka",
+            ["Cade.Application"],
+            ["Confluent.Kafka"],
+            ["Cade.Domain", "Cade.Application", .. Abstractions, "Confluent.Kafka"]),
         new("Cade.Worker",
             [
                 "Cade.Application",
@@ -53,6 +57,7 @@ internal static class ProjectRules
                 "Cade.Adapters.GitHub",
                 "Cade.Adapters.Postgres",
                 "Cade.Adapters.OpenTelemetry",
+                "Cade.Adapters.Kafka",
             ],
             ["Microsoft.Extensions.Hosting"],
             [
@@ -64,6 +69,24 @@ internal static class ProjectRules
                 "Cade.Adapters.GitHub",
                 "Cade.Adapters.Postgres",
                 "Cade.Adapters.OpenTelemetry",
+                "Cade.Adapters.Kafka",
+                "Microsoft.Extensions",
+            ]),
+        new("Cade.Panel",
+            [
+                "Cade.Application",
+                "Cade.Adapters.Kafka",
+                "Cade.Adapters.Postgres",
+                "Cade.Adapters.Local",
+            ],
+            [],
+            [
+                "Cade.Domain",
+                "Cade.Application",
+                "Cade.Adapters.Kafka",
+                "Cade.Adapters.Postgres",
+                "Cade.Adapters.Local",
+                "Microsoft.AspNetCore",
                 "Microsoft.Extensions",
             ]),
     ];

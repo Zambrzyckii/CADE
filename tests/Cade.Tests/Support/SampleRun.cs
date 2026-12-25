@@ -1,5 +1,7 @@
 using Cade.Application.Agents;
+using Cade.Application.Queue;
 using Cade.Application.Runs;
+using Cade.Application.Runs.Events;
 using Cade.Application.Sandbox;
 using Cade.Application.Verification;
 using Cade.Application.Verification.Changes;
@@ -13,6 +15,7 @@ using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cade.Tests.Support;
 
@@ -124,21 +127,32 @@ internal static class SampleRun
         RunKind.Implement, Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"),
         new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero));
 
+    public static Lease Lease() => new(new TaskKey(1), 1, "test");
+
+    public static RunEventPublisher Events() =>
+        new(new NoRunEvents(), NewRun().Id, text => text, TimeProvider.System, NullLogger.Instance);
+
     public static RunRequest Request(RunKind kind = RunKind.Implement)
     {
         var (repository, main) = (RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"));
         var commit = CommitId.Parse(BaseCommit);
         return kind switch
         {
-            RunKind.Implement => new ImplementRequest(Task(), repository, main),
+            RunKind.Implement => new ImplementRequest(Task(), repository, main, Lease()),
             RunKind.Fix => new FixRequest(
-                Task(),
-                repository,
-                main,
-                new FixInput(Source: Workspace(), Commit: commit, Failure: "the build failed", Handoff: null),
+                Spec: Task(),
+                Repository: repository,
+                BaseBranch: main,
+                Lease: Lease(),
+                Fix: new FixInput(Source: Workspace(), Commit: commit, Failure: "the build failed", Handoff: null),
                 Round: 1),
             RunKind.Review => new ReviewRequest(
-                Task(), repository, main, new ReviewInput(Commit: commit, Diff: "the diff", Handoff: null), Round: 1),
+                Spec: Task(),
+                Repository: repository,
+                BaseBranch: main,
+                Lease: Lease(),
+                Review: new ReviewInput(Commit: commit, Diff: "the diff", Handoff: null),
+                Round: 1),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown run kind."),
         };
     }

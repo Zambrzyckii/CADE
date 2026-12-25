@@ -1,0 +1,53 @@
+@if (rows(); as rows) {
+  <h1 class="ptitle">All tasks</h1>
+  <p class="psub">The newest change is on top. The dots show how far a task got on the line.</p>
+  <div class="scroll">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>Task</th>
+          <th>Issue</th>
+          <th>State</th>
+          <th>On the line</th>
+          <th>Pull request</th>
+          <th class="num">Runs</th>
+          <th class="num">Cost</th>
+          <th class="num">Changed</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of rows; track row.line.task.key) {
+          <tr (click)="followRowLink($event)">
+            <td class="strong">
+              <a
+                [routerLink]="['/tasks', row.line.task.key]"
+                [state]="fromHere()"
+                [style.view-transition-name]="'task-' + row.line.task.key">
+                {{ row.line.task.title }}
+              </a>
+            </td>
+            <td>
+              @if (row.line.task.issueUrl; as url) {
+                <a class="link" [href]="url" target="_blank" rel="noreferrer">#{{ row.line.task.issue }}</a>
+              } @else {
+                <span class="soft">none</span>
+              }
+            </td>
+            <td><span class="pill" [class]="'t-' + row.tone">{{ row.state }}</span></td>
+            <td><cade-dots [class]="'t-' + row.tone" [step]="row.line.step" /></td>
+            <td>
+              @if (row.line.pullRequestUrl; as url) {
+                <a class="link" [href]="url" target="_blank" rel="noreferrer">#{{ row.line.pullRequest }}</a>
+              } @else {
+                <span class="soft">none</span>
+              }
+            </td>
+            <td class="num">{{ row.line.runs }}</td>
+            <td class="num" [class.soft]="row.cost === 'open'">{{ row.cost }}</td>
+            <td class="num soft plain">{{ row.changed }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}

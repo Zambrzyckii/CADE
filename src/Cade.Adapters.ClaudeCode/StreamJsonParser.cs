@@ -33,6 +33,7 @@ internal static class StreamJsonParser
             {
                 { Type: "system", Subtype: "init" } => ParseInit(line),
                 { Type: "assistant" } => ParseAssistant(line),
+                { Type: "user" } => ParseUser(line),
                 { Type: "result" } => ParseResult(line, answer),
                 _ => []
             };
@@ -53,16 +54,37 @@ internal static class StreamJsonParser
     private static List<AgentEvent> ParseAssistant(string line)
     {
         var events = new List<AgentEvent>();
-        foreach (var item in Read<AssistantDto>(line)?.Message?.Content ?? [])
+        foreach (var item in ReadContent(line))
         {
-            if (item is { Type: "tool_use", Name: { } name })
+            switch (item)
             {
-                events.Add(new ToolCalled(name));
+                case { Type: "text", Text: { Length: > 0 } text }:
+                    events.Add(new AgentSaid(text));
+                    break;
+                case { Type: "tool_use", Name: { } name }:
+                    events.Add(new ToolCalled(ToolName: name, CallId: item.Id, Detail: item.Input?.Detail));
+                    break;
             }
         }
 
         return events;
     }
+
+    private static List<AgentEvent> ParseUser(string line)
+    {
+        var events = new List<AgentEvent>();
+        foreach (var item in ReadContent(line))
+        {
+            if (item is { Type: "tool_result", ToolUseId: { } callId })
+            {
+                events.Add(new ToolReturned(callId, item.IsError ?? false));
+            }
+        }
+
+        return events;
+    }
+
+    private static IReadOnlyList<ContentItemDto> ReadContent(string line) => Read<TurnDto>(line)?.Message?.Content ?? [];
 
     private static IReadOnlyList<AgentEvent> ParseResult(string line, AnswerKind? answer)
     {
@@ -132,13 +154,33 @@ internal static class StreamJsonParser
 
     private sealed record InitDto(string? SessionId, string? Model, string? ClaudeCodeVersion);
 
-    private sealed record AssistantDto(
+    private sealed record TurnDto(
         [property: JsonConverter(typeof(ObjectOrAbsentConverter<MessageDto>))] MessageDto? Message);
 
     private sealed record MessageDto(
         [property: JsonConverter(typeof(ObjectsOrAbsentConverter<ContentItemDto>))] IReadOnlyList<ContentItemDto>? Content);
 
-    private sealed record ContentItemDto(string? Type, string? Name);
+    private sealed record ContentItemDto(
+        string? Type,
+        string? Name,
+        string? Text,
+        string? Id,
+        [property: JsonConverter(typeof(ObjectOrAbsentConverter<ToolInputDto>))] ToolInputDto? Input,
+        string? ToolUseId,
+        bool? IsError);
+
+    private sealed record ToolInputDto(
+        string? Command,
+        string? FilePath,
+        string? NotebookPath,
+        string? Path,
+        string? Pattern,
+        string? Url,
+        string? Query,
+        string? Description)
+    {
+        public string? Detail => Command ?? FilePath ?? NotebookPath ?? Path ?? Pattern ?? Url ?? Query ?? Description;
+    }
 
     private sealed record ResultDto(
         string? SessionId,

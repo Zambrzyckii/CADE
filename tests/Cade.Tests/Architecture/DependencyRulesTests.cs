@@ -71,6 +71,7 @@ public sealed class DependencyRulesTests
     [InlineData("Dapper", "Cade.Adapters.Postgres")]
     [InlineData("OpenTelemetry.Extensions.Hosting", "Cade.Adapters.OpenTelemetry")]
     [InlineData("OpenTelemetry.Exporter.OpenTelemetryProtocol", "Cade.Adapters.OpenTelemetry")]
+    [InlineData("Confluent.Kafka", "Cade.Adapters.Kafka")]
     public void Technology_package_is_declared_by_exactly_one_project(string package, string owner)
     {
         var declaring = Directory.GetFiles(Path.Combine(RepositoryRoot.Path, "src"), "*.csproj", SearchOption.AllDirectories)

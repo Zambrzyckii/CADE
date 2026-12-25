@@ -42,10 +42,11 @@ public sealed class ReviewingStage(
 
         var review = ++attempt.Reviews;
         var request = new ReviewRequest(
-            task.Spec,
-            task.Repository,
-            task.BaseBranch,
-            new ReviewInput(Commit: commit, Diff: diff.Text, Handoff: handoffs.Read(head.Record.Identity.Run)),
+            Spec: task.Spec,
+            Repository: task.Repository,
+            BaseBranch: task.BaseBranch,
+            Lease: attempt.Lease,
+            Review: new ReviewInput(Commit: commit, Diff: diff.Text, Handoff: handoffs.Read(head.Record.Identity.Run)),
             Round: review);
 
         RunServiceResult ran;

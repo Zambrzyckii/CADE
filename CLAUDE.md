@@ -20,6 +20,10 @@ Run everything from the repository root. The worker resolves the `harness` folde
 ```bash
 dotnet build
 
+# The client of the panel, which dotnet build does not touch
+(cd src/Cade.Panel/Client && npm ci)
+(cd src/Cade.Panel/Client && npm run build)
+
 # Fast set, needs no services
 dotnet test --filter-not-trait "Category=Docker" --filter-not-trait "Category=Postgres"
 
@@ -71,11 +75,15 @@ scripts/preflight.sh
 dotnet run --project src/Cade.Worker -- worker
 dotnet run --project src/Cade.Worker -- enqueue --repo <owner>/<name> --task <task file> --base main
 dotnet run --project src/Cade.Worker -- retry <task id>
+dotnet run --project src/Cade.Panel
 ```
 
 `worker` uses the real tokens of `~/.config/cade/secrets.env`, so it spends Claude budget and writes to GitHub. All
-three commands apply pending migrations to the configured database. Any setting of `src/Cade.Worker/appsettings.json`
-can be overridden with an environment variable such as `Cade__Agent__MaxBudgetUsd`.
+three commands of the worker apply pending migrations to the configured database. Any setting of
+`src/Cade.Worker/appsettings.json` can be overridden with an environment variable such as `Cade__Agent__MaxBudgetUsd`.
+
+The panel listens on `127.0.0.1:18080`, reads `postgres.env` and never `secrets.env`, and changes nothing. Its settings are
+in `src/Cade.Panel/panelsettings.json`.
 
 ## Architecture
 
@@ -87,8 +95,9 @@ The solution is ports and adapters. Dependencies point inwards.
 |---|---|
 | `Cade.Domain` | Value objects, task states, run records and exceptions. References nothing |
 | `Cade.Application` | The core, one folder per feature. Interfaces that adapters implement are in `Ports/` |
-| `Cade.Adapters.*` | One technology each, which are `ClaudeCode`, `Docker`, `GitHub` (Octokit), `Local` (files and LibGit2Sharp), `OpenTelemetry` and `Postgres` (Npgsql and Dapper). Adapters never reference each other |
+| `Cade.Adapters.*` | One technology each, which are `ClaudeCode`, `Docker`, `GitHub` (Octokit), `Kafka` (Confluent.Kafka), `Local` (files and LibGit2Sharp), `OpenTelemetry` and `Postgres` (Npgsql and Dapper). Adapters never reference each other |
 | `Cade.Worker` | Composition root, command line and hosted services. Reaches adapters only through their `Add*` extension methods, because the implementations are `internal` |
+| `Cade.Panel` | The second composition root, an ASP.NET Core process of its own on the loopback address. It only reads, and it references the Kafka, Postgres and Local adapters |
 
 ### From a task to a pull request
 

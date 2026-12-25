@@ -1,0 +1,62 @@
+@if (missing()) {
+  <cade-back fallback="/tasks" />
+  <h1 class="ptitle">No such task.</h1>
+} @else if (page(); as task) {
+  <cade-back fallback="/tasks" />
+  <div class="thead">
+    <div class="names">
+      <h1 class="ptitle" [style.view-transition-name]="'task-' + task.line.task.key">{{ task.line.task.title }}</h1>
+      <span class="pill" [class]="'t-' + task.tone">{{ task.state }}</span>
+      <p class="label">{{ task.where }}</p>
+    </div>
+    <div class="push acts">
+      @if (task.line.task.issueUrl; as url) {
+        <a class="btn dark small" [href]="url" target="_blank" rel="noreferrer">Open the issue</a>
+      }
+      @if (task.line.pullRequestUrl; as url) {
+        <a class="btn dark small" [href]="url" target="_blank" rel="noreferrer">
+          Open pull request #{{ task.line.pullRequest }}
+        </a>
+      }
+    </div>
+  </div>
+  <cade-dots [class]="'r-' + task.role" [track]="true" [step]="task.line.step" [current]="task.current" />
+  @if (task.line.reason) {
+    <p class="psub mt20">{{ task.line.reason }}</p>
+  }
+  @if (task.attempts.length) {
+    <div class="two mt44">
+      @for (attempt of task.attempts; track attempt.number) {
+        <section class="box">
+          <h2>
+            Attempt {{ attempt.number }}
+            @if (attempt.started) {
+              <span class="label">{{ attempt.started }}</span>
+            }
+          </h2>
+          @if (attempt.runs.length) {
+            <div class="runs">
+              @for (run of attempt.runs; track run.role + run.id) {
+                <cade-run-row [run]="run" />
+              }
+            </div>
+          } @else {
+            <p class="label">No run to show yet.</p>
+          }
+        </section>
+      }
+    </div>
+  } @else {
+    <div class="empty">
+      <cade-avatar who="checks" mode="off" />
+      <p>No agent has started on this task yet.</p>
+      @if (task.line.state === 'queued') {
+        <p class="label">It is next in line for a free agent.</p>
+      }
+    </div>
+  }
+  <section class="box mt20">
+    <h2>The task</h2>
+    <p class="pre mt20">{{ task.spec }}</p>
+  </section>
+}

@@ -1,0 +1,47 @@
+@if (page(); as now) {
+  <h1 class="ptitle">{{ now.title }}</h1>
+  @if (now.sub) {
+    <p class="psub">{{ now.sub }}</p>
+  }
+  @if (now.brokerConfigured && !now.liveEvents) {
+    <cade-notice [words]="noLiveEvents" />
+  }
+  <cade-rail [tasks]="now.onTheLine" [stopped]="now.stopped" />
+  @if (now.cards.length) {
+    <div class="agents">
+      @for (work of now.cards; track work.id) {
+        <cade-agent-card [work]="work" [liveEvents]="now.liveEvents" />
+      }
+    </div>
+  }
+  @if (now.queued.length) {
+    <h2 class="ph2">Next in line</h2>
+    <div class="queue">
+      @for (line of now.queued; track line.task.key) {
+        <a class="qrow" [routerLink]="['/tasks', line.task.key]" [state]="fromHere()">
+          <cade-avatar who="checks" mode="small off" />
+          <span class="names">
+            <span class="strong">{{ line.task.title }}</span>
+            <span class="label">{{ whereWords(line.task.repository, line.task.issue) }}</span>
+          </span>
+          <cade-since class="label push" [at]="line.stateSince" before="waits " />
+        </a>
+      }
+    </div>
+  }
+  @if (now.nights.length) {
+    <h2 class="ph2">The last night</h2>
+    <div class="queue">
+      @for (night of now.nights; track night.job) {
+        <a class="qrow" routerLink="/night" [state]="fromHere()">
+          <cade-avatar who="sweep" mode="small off" />
+          <span class="names">
+            <span class="strong">{{ night.repository }}</span>
+            <span class="label">{{ night.words }}</span>
+          </span>
+          <span class="label push">{{ night.result }}</span>
+        </a>
+      }
+    </div>
+  }
+}

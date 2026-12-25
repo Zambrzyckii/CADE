@@ -217,7 +217,8 @@ public sealed class AgentRunnerTests : IDisposable
                 Profile: new AgentProfile("claude-sonnet-5-5", "high", 30, 2m, timeout ?? TimeSpan.FromSeconds(60), null),
                 Project: ProjectName.Parse("sample"),
                 Sidecars: sidecars ?? [],
-                Handoff: null),
+                Handoff: null,
+                Events: SampleRun.Events()),
             ct);
     }
 
@@ -248,7 +249,13 @@ public sealed class AgentRunnerTests : IDisposable
             Sidecars = sidecars,
         };
 
-        var context = new RunContext(run, prepared, SampleRun.Request(run.Kind), profile, StubRunKind.ShapeOf(run.Kind));
+        var context = new RunContext(
+            Run: run,
+            Prepared: prepared,
+            Request: SampleRun.Request(run.Kind),
+            Profile: profile,
+            Shape: StubRunKind.ShapeOf(run.Kind),
+            Events: SampleRun.Events());
         return await runner.RunAsync(context, handoff: null, ct);
     }
 
