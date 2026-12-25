@@ -206,8 +206,9 @@ tab Now. It counts the live runs in `onTheLine` and `lastNights`. While `liveEve
 `running`, `fixing` or `reviewing` that is not interrupted and has no run, because a run that starts then is not heard of.
 
 The role of a task comes from the kind of its live run. A task without one gets it from its state, which is the writer in
-`running` and `fixing`, the checks in `verifying`, the reviewer in `reviewing` and CADE otherwise. `shared/roles.ts`
-holds this rule.
+`running` and `fixing`, the checks in `verifying`, the reviewer in `reviewing` and CADE otherwise. An epic in `running` is
+the exception and gets the planner, because `RunningStage` plans it. `shared/roles.ts` holds this rule, and the track on
+the page of a task takes its colour from the same rule.
 
 A card shows the newest three calls of its run, which `cade-term` follows with `followOf`. In their place it says "No live
 events" while `liveEvents` is false, that the checks send no live steps in `verifying`, and "Waits for the first step"
@@ -508,6 +509,7 @@ task left the line.
 | `needs_human` | By the newest run of the task. 0 without one, 2 when it holds a failed report, 5 when it is a review that approved, 3 when it is another review and 1 otherwise |
 
 - `waitsFor` is the kind of the card that Decisions shows for the task, or `null`.
+- A task in `onTheLine` of `/api/now` names its `kind` with the word of `TaskKindNames`, as a task line does.
 - `stateSince` of a task is the time of the last change of its state, from `tasks.state_since`. A renewal of the lease
   does not move it, and neither does a change of the merge state alone.
 - `interrupted` of a task is true in a leased state without a live lease.

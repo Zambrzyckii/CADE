@@ -23,7 +23,7 @@ export function isLeased(task: ActiveTask): boolean {
 }
 
 export function roleOfTask(task: ActiveTask): Role | 'cade' {
-  return roleAtWork(task.state, task.run?.kind);
+  return roleAtWork(task.state, task.kind, task.run?.kind);
 }
 
 export function sinceOfTask(task: ActiveTask): string {

@@ -4,10 +4,12 @@ using Cade.Domain.Tasks;
 namespace Cade.Panel.Api;
 
 internal sealed record ActiveTaskDto(
-    TaskRefDto Task, string State, int Step, int Attempt, DateTimeOffset StateSince, bool Interrupted, LiveRunDto? Run)
+    TaskRefDto Task, string Kind, string State, int Step, int Attempt, DateTimeOffset StateSince, bool Interrupted,
+    LiveRunDto? Run)
 {
     public static ActiveTaskDto For(ActiveTaskRow task, LiveRunDto? run) => new(
         Task: TaskRefDto.For(task),
+        Kind: TaskKindNames.Name(task.Kind),
         State: task.State.Name,
         Step: TaskLineDto.StepOf(task.State),
         Attempt: task.Attempt,

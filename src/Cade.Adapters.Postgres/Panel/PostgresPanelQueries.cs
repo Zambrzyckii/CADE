@@ -75,7 +75,7 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
         await using var connection = await db.OpenAsync(ct);
         var rows = await connection.QueryAsync<ActiveSelectRow>(
             """
-            select t.id, t.slug, t.repo, t.title, i.number as issue, t.status, t.attempt, t.state_since,
+            select t.id, t.slug, t.repo, t.title, i.number as issue, t.kind, t.status, t.attempt, t.state_since,
                 coalesce(t.lease_expires_at > now(), false) as has_live_lease
             from tasks t left join issues i on i.task_id = t.id
             where t.status = any(@states)
@@ -214,6 +214,8 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
         Repository: TaskSql.Stored(key: row.Slug, column: "repo", parse: () => RepositoryId.Parse(row.Repo)),
         Title: row.Title,
         Issue: row.Issue is { } issue ? new IssueNumber(issue) : null,
+        Kind: Word<TaskKind>(
+            TaskKindNames.TryParse, table: TaskSql.TasksTable, key: row.Slug, column: "kind", value: row.Kind),
         State: TaskSql.StoredState(key: row.Slug, status: row.Status),
         Attempt: row.Attempt,
         StateSince: TaskSql.ToUtc(row.StateSince),
@@ -525,6 +527,8 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
         public string Title { get; set; } = "";
 
         public int? Issue { get; set; }
+
+        public string Kind { get; set; } = "";
 
         public string Status { get; set; } = "";
 

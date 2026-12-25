@@ -122,5 +122,5 @@ public sealed class LiveRunsTests
 
     private static ActiveTaskRow ActiveTask(TaskId id, int attempt) => new(
         Key: new TaskKey(1), Id: id, Repository: RepositoryId.Parse("test/sample"), Title: "A", Issue: null,
-        State: TaskState.Running, Attempt: attempt, StateSince: Start, HasLiveLease: true);
+        Kind: TaskKind.Chore, State: TaskState.Running, Attempt: attempt, StateSince: Start, HasLiveLease: true);
 }

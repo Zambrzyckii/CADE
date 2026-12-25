@@ -19,6 +19,7 @@ export interface NowResponse {
 }
 export interface ActiveTask {
   task: TaskRef;
+  kind: string;
   state: string;
   step: number;
   attempt: number;

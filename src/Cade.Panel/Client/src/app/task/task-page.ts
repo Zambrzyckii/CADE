@@ -37,7 +37,7 @@ function pageOf({ line, spec, attempts }: TaskResponse) {
     tone,
     state: stateWord(line),
     where: whereWords(line.task.repository, line.task.issue),
-    role: roleAtWork(line.state, live?.kind),
+    role: roleAtWork(line.state, line.kind, live?.kind),
     current: currentOf(tone),
     attempts: attempts.map(({ number, runs }) => ({ number, runs, started: startedWords(runs) })),
   };
