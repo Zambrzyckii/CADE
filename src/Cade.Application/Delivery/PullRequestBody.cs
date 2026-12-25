@@ -113,7 +113,6 @@ public static class PullRequestBody
             : $"{letter} {path} {counts}";
     }
 
-    /// <summary>The list budget is measured after the text is placed, so the list gets every byte a short text leaves.</summary>
     private static (string TaskText, string List) Fit(BodyParts parts, int maxBytes)
     {
         var fixedBytes = Bytes(Assemble(parts, taskText: "", list: ""));

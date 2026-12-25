@@ -15,9 +15,6 @@ public sealed class VerifyingStage(
 {
     public TaskState State => TaskState.Verifying;
 
-    /// <summary>
-    /// <see cref="SecretRedaction.WithheldReason"/> is one line without a vertical bar, as a summary and a task reason need.
-    /// </summary>
     public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
         var head = attempt.RequiredLatestRun;

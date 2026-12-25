@@ -94,7 +94,6 @@ public sealed class ReviewingStage(
         }
     }
 
-    /// <summary>A missing commit or workspace is thrown and ends the attempt, because it is not about the lock text.</summary>
     private Dictionary<string, PackageLockSummary> ReadPackageLocks(
         Attempt attempt, RunReport head, CommitId commit, ChangeSet changes, VerificationRules project)
     {

@@ -6,7 +6,6 @@ using Cade.Domain.Secrets;
 
 namespace Cade.Application.Outbox;
 
-/// <summary>The only place where CADE writes the label agent.</summary>
 public sealed class CreateIssueHandler(IRepositoryHost host, IOutboxStore outbox) : IOutboxHandler
 {
     public OutboxActionType Type => OutboxActionType.CreateIssue;

@@ -82,7 +82,6 @@ public sealed class IssueIngest(
         }
     }
 
-    /// <summary>True when the issue has its task, and false when it is not ready or its repository has no project.</summary>
     private async Task<bool> EnqueueIssueAsync(
         RepositoryId repository, BranchName baseBranch, IssueSnapshot issue, CancellationToken ct)
     {
@@ -114,7 +113,6 @@ public sealed class IssueIngest(
         return false;
     }
 
-    /// <summary>Returns the problems of the issue, and none means that it has its task.</summary>
     private async Task<IReadOnlyList<string>> TryEnqueueAsync(
         IssueKey issueKey, RepositoryId repository, BranchName baseBranch, IssueSnapshot issue, TaskId id, string markdown,
         CancellationToken ct)

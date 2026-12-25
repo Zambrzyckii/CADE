@@ -5,7 +5,6 @@ namespace Cade.Application.Queue;
 
 public abstract record AttemptStart
 {
-    /// <summary>retriedAfterFinish is true when an explicit retry came after the pull request was merged or closed.</summary>
     public static AttemptStart For(
         PullRequestLink? link, CommitId? lastPushed, string? request, ContinuationSource source, bool retriedAfterFinish)
     {

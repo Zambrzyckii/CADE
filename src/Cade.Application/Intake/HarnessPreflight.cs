@@ -7,7 +7,6 @@ namespace Cade.Application.Intake;
 
 public sealed class HarnessPreflight(IHarness harness, IEnumerable<RunKindDefinition> kinds)
 {
-    /// <summary>Each read throws on its first problem, so the order of the reads decides which problem is reported.</summary>
     public void Check(RepositoryId repository)
     {
         harness.ReadProjectInstructions(repository);

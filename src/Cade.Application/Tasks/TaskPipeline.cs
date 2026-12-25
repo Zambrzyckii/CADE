@@ -16,7 +16,7 @@ public sealed class TaskPipeline(
 {
     private readonly Dictionary<TaskState, ITaskStage> _stages = stages.ToDictionary(step => step.State);
 
-    /// <summary>Returns the state the task was left in, or null when the lease was lost.</summary>
+    /// <summary>Null when the lease was lost.</summary>
     public async Task<TaskState?> RunAsync(Claim claim, CancellationToken ct)
     {
         var attempt = new Attempt(claim);

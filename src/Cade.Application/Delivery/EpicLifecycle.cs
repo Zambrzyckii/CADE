@@ -14,7 +14,7 @@ public sealed class EpicLifecycle(IDeliveryLedger ledger, IOutboxStore outbox, I
 
     internal static OutboxPurpose ChildClosedPurpose(TaskId child) => OutboxPurpose.For("child-closed", child.Value);
 
-    /// <summary>Unopened children go last, because an action that fails for good skips the pending ones after it.</summary>
+    /// <summary>The unopened comment goes last, because an action that fails for good skips the pending ones after it.</summary>
     public async Task ObserveAsync(CancellationToken ct)
     {
         foreach (var epic in await ledger.EpicsAsync(ct))

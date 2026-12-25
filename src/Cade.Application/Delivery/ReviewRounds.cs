@@ -74,7 +74,10 @@ public sealed class ReviewRounds(
         Log.ReviewWindowRead(logger, window.PullRequestNumber.Value, window.Task.Value, texts.Count, result);
     }
 
-    /// <summary>A round that starts makes a waiting /fix older than the task state, so the poller would never apply it.</summary>
+    /// <summary>
+    /// A round that starts makes a waiting /fix older than the task state, so the poller would never apply it.
+    /// So the window waits for the poller, also for a /fix written after its end.
+    /// </summary>
     private async Task<bool> HasWaitingFixAsync(
         ReviewWindow window, IReadOnlyList<IssueCommentSnapshot> comments, SecretSet loaded, CancellationToken ct)
     {

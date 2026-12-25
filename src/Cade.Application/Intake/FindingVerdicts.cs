@@ -8,9 +8,6 @@ namespace Cade.Application.Intake;
 
 public sealed class FindingVerdicts(IRepositoryHost host, IIssueLedger issueLedger, ILogger<IssuePoller> logger)
 {
-    /// <summary>
-    /// listed is read before the filed issues, so an issue filed in between is missing and still open, which decides nothing.
-    /// </summary>
     public async Task WriteAsync(
         RepositoryId repository, IReadOnlyList<IssueSnapshot> listed, HostUser owner, SecretSet loaded, CancellationToken ct)
     {

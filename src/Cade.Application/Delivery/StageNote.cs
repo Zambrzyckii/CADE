@@ -2,7 +2,7 @@ namespace Cade.Application.Delivery;
 
 /// <summary>
 /// Result is shown inside a code span unless the note came from <see cref="Trusted"/>.
-/// <see cref="IsCadeText"/>, the factory and the setter of Result are internal, so outside code cannot carry the flag to a copy.
+/// <see cref="IsCadeText"/>, the factory and the setter of Result are internal, so outside code cannot put the flag on new text.
 /// </summary>
 public sealed record StageNote
 {
