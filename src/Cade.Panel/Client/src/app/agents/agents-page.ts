@@ -8,14 +8,21 @@ import { fromHere } from '../shared/back-link';
 import { followRowLink } from '../shared/row-link';
 import { Since } from '../shared/since';
 import { runTone } from '../shared/tones';
-import { clockWord, countWord, moneyWord, resultReason, resultWord, roleWord } from '../shared/words';
+import {
+  clockWord,
+  countWord,
+  daysAgo,
+  moneyWord,
+  resultReason,
+  resultWord,
+  roleWord,
+  timeWord,
+} from '../shared/words';
 
 type Crew = 'all' | 'bad' | Role;
 
 // The order of the tiles.
 const roles: Role[] = ['writer', 'reviewer', 'planner', 'checks', 'sweep', 'triage'];
-
-const dayMs = 86_400_000;
 
 @Component({
   selector: 'cade-agents-page',
@@ -102,8 +109,7 @@ function costOf(run: RunLine): string {
 
 // The day and the time of the browser, as "today, 14:02".
 function startedWord(at: string): string {
-  const started = new Date(at);
-  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / dayMs);
+  const days = daysAgo(at);
   const day = days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
-  return `${day}, ${started.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+  return `${day}, ${timeWord(at)}`;
 }

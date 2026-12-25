@@ -2,7 +2,7 @@
   @if (nights.newest) {
     <cade-night-view [night]="nights.newest" />
     @if (nights.others.length) {
-      <h2 class="ph2">Other nights</h2>
+      <h2 class="ph2">Other night runs</h2>
       <div class="joblist">
         @for (row of nights.others; track row.job) {
           <button class="qrow" type="button" [attr.aria-expanded]="opened() === row.job" (click)="toggle(row.job)">

@@ -73,6 +73,8 @@ const pastVerbs = new Map([
   ['Uses', 'Used'],
 ]);
 
+const dayMs = 86_400_000;
+
 export const otherToolVerb = 'Uses';
 
 export const stepWords = ['Queue', 'Agent', 'Checks', 'Review', 'Gate', 'Delivery'];
@@ -163,6 +165,16 @@ export function runName(run: RunLine): string {
 // Minutes and seconds, as "4:51". The minutes go past 59.
 export function clockWord(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+}
+
+// The time of day in the zone of the browser, as "14:02".
+export function timeWord(at: string): string {
+  return new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+}
+
+// The days of the calendar of the browser from the day of a time to today, 0 for today.
+export function daysAgo(at: string): number {
+  return Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / dayMs);
 }
 
 export function moneyWord(usd: number): string {

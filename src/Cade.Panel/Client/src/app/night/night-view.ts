@@ -3,7 +3,7 @@ import { Component, computed, input } from '@angular/core';
 import type { Night } from '../api/answers';
 import { RunRow } from '../shared/run-row';
 import { findingTone } from '../shared/tones';
-import { findingWord, nightWord } from '../shared/words';
+import { daysAgo, findingWord, nightWord, timeWord } from '../shared/words';
 import { Count } from './count';
 import { Sky } from './sky';
 
@@ -91,7 +91,7 @@ const minuteMs = 60_000;
 })
 export class NightView {
   readonly night = input.required<Night>();
-  // A job that was opened from its row. Its title names its night.
+  // A job that was opened from its row. Its title names its night, as does that of a night before yesterday.
   readonly older = input(false);
 
   // Every poll brings a new night, so the bar of the window moves on with the poll.
@@ -129,8 +129,8 @@ function viewOf(night: Night, older: boolean) {
     stars,
     used: usedOf(night, running),
     window: windowWords(night, running, started),
-    from: utcWord(night.windowStart),
-    to: utcWord(night.windowEnd),
+    from: timeWord(night.windowStart),
+    to: timeWord(night.windowEnd),
     numbers: numbersOf(night, running),
     findings,
   };
@@ -138,7 +138,10 @@ function viewOf(night: Night, older: boolean) {
 
 function titleOf(night: Night, older: boolean): string {
   const count = night.findings.length;
-  const which = older ? `The night of ${dayWord(night.line.night)}` : 'Last night';
+  // A date alone is read as UTC, so the time of day makes it a day of the browser.
+  const days = daysAgo(`${night.line.night}T00:00`);
+  const isLast = !older && (days === 0 || days === 1);
+  const which = isLast ? 'Last night' : `The night of ${dayWord(night.line.night)}`;
   // A night that started no run looked for nothing, so it cannot say that it found no problem.
   if (night.line.outcome !== null && night.line.runsStarted === 0 && count === 0) {
     return `${which} did not run`;
@@ -152,7 +155,7 @@ function subOf(night: Night, running: boolean, started: string): string {
   const { repository, outcome, runsStarted, run } = night.line;
   const word = nightWord(night.line);
   if (outcome === null) {
-    const first = `It started at ${utcWord(started)} UTC for ${repository}.`;
+    const first = `It started at ${timeWord(started)} for ${repository}.`;
     if (!running) {
       return `${first} ${word}.`;
     }
@@ -163,7 +166,7 @@ function subOf(night: Night, running: boolean, started: string): string {
 
   // A night that started no run has no end worth a time.
   return runsStarted && night.finishedAt
-    ? `The night for ${repository} ended at ${utcWord(night.finishedAt)} UTC and ${word}.`
+    ? `The night for ${repository} ended at ${timeWord(night.finishedAt)} and ${word}.`
     : `The night for ${repository} ${word}.`;
 }
 
@@ -177,14 +180,14 @@ function usedOf(night: Night, running: boolean): number {
 
 function windowWords(night: Night, running: boolean, started: string): string {
   if (running) {
-    return `runs since ${utcWord(started)}`;
+    return `runs since ${timeWord(started)}`;
   }
 
   if (night.finishedAt === null) {
     return 'interrupted';
   }
 
-  const ended = `ended at ${utcWord(night.finishedAt)}`;
+  const ended = `ended at ${timeWord(night.finishedAt)}`;
   if (!night.runs.length) {
     return ended;
   }
@@ -203,9 +206,4 @@ function numbersOf(night: Night, running: boolean) {
     { value: runsStarted, money: false, label: runsStarted === 1 ? 'agent run' : 'agent runs' },
     { value: costUsd, money: true, label: costUsd === null ? 'spent, known at the end' : 'spent' },
   ];
-}
-
-// The window of a night is set in UTC.
-function utcWord(at: string): string {
-  return new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
 }

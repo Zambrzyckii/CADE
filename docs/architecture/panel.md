@@ -171,7 +171,7 @@ a call to the open turn, or opens a turn without a text. A `tool-returned` ends 
 for a turn whose first message does not follow the number before it. `callsOf` gives every call in order.
 
 `src/app/shared/words.ts` turns the stored words of a state, a run, a night and a finding, and the name of a tool, into
-what a page shows. It also writes a duration, a cost and a count, and it names the six steps of the line.
+what a page shows. It also writes a duration, a time of day, a cost and a count, and it names the six steps of the line.
 `src/app/shared/tones.ts` gives the colour of the pill of a task, of a run and of a finding.
 
 #### The page Now
@@ -252,14 +252,15 @@ row to it.
 `NightPage` in `src/app/night/` shows `/api/nights`. It draws nothing until the first answer, and without a night it says
 "No night has run yet."
 
-The first job of the answer is the newest night, which `cade-night-view` draws in full. The other jobs follow as rows with
-the night, the repository, the word of the night, the runs, the cost and the findings. A press on a row opens that job
-below it in the same form, and a second press closes it. The open row stays over the polls.
+The first job of the answer is the newest night, which `cade-night-view` draws in full. The other jobs follow under "Other
+night runs" as rows with the night, the repository, the word of the night, the runs, the cost and the findings. A press on
+a row opens that job below it in the same form, and a second press closes it. The open row stays over the polls. A time of
+day on the page is in the time zone of the browser. The night itself is the date that the answer names.
 
 | Part | What it shows |
 |---|---|
-| Title | "The night is running" while the job has no outcome and is not interrupted. Otherwise the number of findings, as "Last night found 3 problems", or with the date of the night for a job opened from its row. A job with an outcome that started no run and has no finding says that the night did not run |
-| Line under it | For a job with an outcome, the repository, the time it ended in UTC when it started a run, and the word of the night. Without an outcome, the time it started in UTC and the repository, then what the live agent does or "Interrupted" |
+| Title | "The night is running" while the job has no outcome and is not interrupted. Otherwise the number of findings, as "Last night found 3 problems" when the night is dated today or yesterday in the time zone of the browser. An older newest night and a job opened from its row read "The night of 22 December found 3 problems". A job with an outcome that started no run and has no finding says that the night did not run |
+| Line under it | For a job with an outcome, the repository, the time it ended when it started a run, and the word of the night. Without an outcome, the time it started and the repository, then what the live agent does or "Interrupted" |
 | Sky, `cade-sky` | One star for each of the first twelve findings, at the place of its order, joined by lines. The label is the first line of the text, cut off when it is long, with the word of the finding |
 | Bar under the stars | How much of the window has passed, from `windowStart` to `windowEnd`, and when the night ran or ended |
 | Four numbers, `cade-count` | The findings, those with an issue, `runsStarted` and the cost, which reads "open" while it is null. A number counts up when it appears, unless the visitor asked for less motion |
