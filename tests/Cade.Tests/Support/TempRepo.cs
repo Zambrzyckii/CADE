@@ -39,10 +39,7 @@ public sealed class TempRepo : IDisposable
         return repo.Commit(message, Author, Author).Sha;
     }
 
-    /// <summary>
-    /// Adds a commit on top of the branch tip, or on top of main when the branch does not exist, and leaves the work tree alone.
-    /// With from the branch starts at that commit instead.
-    /// </summary>
+    /// <summary>The parent is from, else the tip of the branch, else the tip of main. The work tree is not touched.</summary>
     public string CommitToBranch(string branch, string file, string content, string message, string? from = null)
     {
         using var repo = new Repository(_dir.Path);

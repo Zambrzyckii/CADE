@@ -32,7 +32,6 @@ internal sealed class PanelFixture : IAsyncDisposable
     public string ClientRoot => _config.Path;
 
     /// <summary>
-    /// Starts the panel as Program.cs does.
     /// The file of the entry Cade:Storage:SecretsFile does not exist, so a start that reads it fails.
     /// If the start followed the entries urls and preferHostingUrls, the listener would leave the port of <see cref="Client"/>.
     /// </summary>

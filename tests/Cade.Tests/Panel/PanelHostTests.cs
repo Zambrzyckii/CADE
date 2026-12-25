@@ -39,9 +39,7 @@ public sealed class PanelHostTests
         Assert.NotEqual(HttpStatusCode.Forbidden, own.StatusCode);
     }
 
-    /// <summary>
-    /// The request named failed fails, because a folder in the place of index.html makes the reading of the page throw.
-    /// </summary>
+    /// <summary>A folder in the place of index.html makes the reading of the page throw, so the last request fails.</summary>
     [Fact]
     public async Task Every_answer_carries_the_policy()
     {

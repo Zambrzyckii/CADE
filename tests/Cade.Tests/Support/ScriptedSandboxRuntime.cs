@@ -428,10 +428,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             });
     }
 
-    /// <summary>
-    /// The first reason is 190 characters and a space before <see cref="LeakedSecret"/>.
-    /// The secret therefore crosses character 200 of the reason.
-    /// </summary>
+    /// <summary>The 190 characters and the space put <see cref="LeakedSecret"/> across character 200 of the reason.</summary>
     private IEnumerable<OutputLine> LeakingReview() =>
         Lines("review-changes.jsonl").Select(
             line => line with

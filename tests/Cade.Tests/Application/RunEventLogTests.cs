@@ -40,7 +40,6 @@ public sealed class RunEventLogTests
         Assert.Equal(Enumerable.Range(2, RunEventLog.FollowerBacklog), rest);
     }
 
-    /// <summary>Cancels after a time, because a follower that is never ended would hang the test.</summary>
     private static CancellationTokenSource Deadline()
     {
         var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
