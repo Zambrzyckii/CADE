@@ -1,5 +1,6 @@
 using System.Net;
 using Cade.Domain.Errors;
+using Cade.Domain.Repositories;
 using Octokit;
 
 namespace Cade.Adapters.GitHub;
@@ -41,6 +42,8 @@ internal static class GitHubCalls
             },
             subject,
             ct);
+
+    public static string Subject(RepositoryId repository, int number) => $"{repository}#{number}";
 
     private static EnvironmentException Failure(ApiException exception, string subject)
     {
