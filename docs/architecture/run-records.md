@@ -5,7 +5,7 @@
 This page describes what the worker stores about one run and how a run is identified. A run record is a JSON file
 with the outcome of the run and the versions of everything that took part, so a result can be traced back to the
 task, the image, the model and the harness. The same facts also go into one row of the `runs` table. The record types
-are in `src/Cade.Domain/Runs/`, the port is `src/Cade.Application/Ports/IRunRecordStore.cs`, the pull request body is
+are in `src/Cade.Domain/Runs/Record/`, the port is `src/Cade.Application/Ports/IRunRecordStore.cs`, the pull request body is
 in `src/Cade.Application/Delivery/`, the file store is in `src/Cade.Adapters.Local/Runs/` and the table store is
 `src/Cade.Adapters.Postgres/Runs/PostgresRunRecordStore.cs`. The `Run` entity in `src/Cade.Domain/Runs/Run.cs` collects the
 facts of a run, `RunFinalizer` in `src/Cade.Application/Runs/` builds the record from them,

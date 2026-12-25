@@ -191,8 +191,9 @@ and the part after it is a number of 1 to 9 digits without a leading zero.
 
 ### Names in the database
 
-`TaskStateNames` and `TaskKindNames` beside the enums in `src/Cade.Domain/Tasks/` turn the enums into the snake_case
-text of the `status` and `kind` columns and back, for example `AwaitingDecision` and `awaiting_decision`.
+`TaskStateNames` in `src/Cade.Domain/Tasks/Lifecycle/` and `TaskKindNames` in `src/Cade.Domain/Tasks/`, each beside its
+enum, turn the enums into the snake_case text of the `status` and `kind` columns and back, for example
+`AwaitingDecision` and `awaiting_decision`.
 `TaskStates.Name` returns the same text. `Parse` throws `ArgumentOutOfRangeException` for an unknown name and
 `TryParse` returns `false`. `PostgresTaskQueue`, `PostgresDeliveryLedger` and `PostgresIssueLedger` read the columns
 through `TryParse` and throw

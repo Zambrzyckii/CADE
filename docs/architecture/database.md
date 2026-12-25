@@ -544,7 +544,7 @@ change both.
 ### Names and payloads
 
 An enum crosses the database boundary only through its own name table, never through Dapper's enum mapping. The
-table is a static class beside the enum over one `EnumNames<T>`, such as `TaskStateNames` in `src/Cade.Domain/Tasks/`
+table is a static class beside the enum over one `EnumNames<T>`, such as `TaskStateNames` in `src/Cade.Domain/Tasks/Lifecycle/`
 or `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`. Its `Name` turns a value into its snake_case text and
 its `TryParse` reads the text back, so the text matches the `check` constraints above. A reader that finds a text no
 table knows throws `StoredDataException` with the table, the key of the row and a reason that names the column and the
