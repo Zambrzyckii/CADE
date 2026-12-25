@@ -16,12 +16,13 @@ it went. From them the owner opens [a task](#the-page-of-a-task) and [a run](#th
 ### The host
 
 `PanelHost.Build` in `src/Cade.Panel/Hosting/PanelHost.cs` builds the whole application from
-`WebApplication.CreateEmptyBuilder`, with the folder of the executable as the content root. `Program.cs` calls it,
-validates the options of every section, resolves `IPanelQueries` once, which builds the data source and reads
-`postgres.env`, and runs. A start that fails on something the owner can fix prints its message alone and exits with 3,
-the code of the worker for it. The host filters the category `Microsoft.Extensions.Hosting.Internal.Host` below
-`Critical`, because the host would log such a start with its stack first. Run the panel from the root of the repository
-with `dotnet run --project src/Cade.Panel`.
+`WebApplication.CreateEmptyBuilder`, with the folder of the executable as the content root. `Program.cs` calls it, then
+`PanelHost.CheckStart`, and runs the host. `CheckStart` validates the options of every section and resolves
+`IPanelQueries` once, which builds the data source and reads `postgres.env`. A start that fails on something the owner
+can fix prints its message alone and exits with 3, which is `PanelHost.StartFailed` and the code of the worker for it.
+The host filters the category `Microsoft.Extensions.Hosting.Internal.Host` below `Critical`, because the host would log
+such a start with its stack first. Run the panel from the root of the repository with
+`dotnet run --project src/Cade.Panel`.
 
 Kestrel listens on `IPAddress.Loopback` with the port of `Cade:Panel:Port` and on nothing else. The host sets
 `PreferHostingUrls(false)`, because the settings `urls` and `preferHostingUrls` together would otherwise replace that
@@ -451,8 +452,9 @@ died leaves the task in a leased state, and only the time of the lease tells.
 
 ### The read API
 
-`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these routes. Each one is a `GET` and only reads. The log
-in the table is the `RunEventLog`.
+`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these routes. The handler of a route is in the folder
+of its page under `src/Cade.Panel/Api/`, for example `NowEndpoints` in `Now/`. Each one is a `GET` and only reads. The
+log in the table is the `RunEventLog`.
 
 | Route | Answers | Built from |
 |---|---|---|
@@ -464,10 +466,10 @@ in the table is the `RunEventLog`.
 | `/api/tasks/{key}` | one task with its text and its attempts, or 404 | `FindTaskAsync` and the log |
 | `/api/runs/{id}` | one run with its task and what the log holds of it, or 404 | `FindRunAsync` and the log, `FindTaskAsync` or `ListTasksAsync` for the task |
 
-An answer is a record in `src/Cade.Panel/Api/` whose name ends in `Dto`, made of strings, numbers, booleans, dates and
-other such records. A name is written in camelCase and a time in ISO 8601 in UTC. A state, a kind and an outcome are the
-words of their name tables. A member without a value is written as `null`. A link to GitHub is built by `GitHubLinks`
-from the repository and the number that Postgres holds.
+An answer is a record in a page folder under `src/Cade.Panel/Api/` whose name ends in `Dto`, made of strings, numbers,
+booleans, dates and other such records. A name is written in camelCase and a time in ISO 8601 in UTC. A state, a kind
+and an outcome are the words of their name tables. A member without a value is written as `null`. A link to GitHub is
+built by `GitHubLinks` from the repository and the number that Postgres holds.
 
 ### Runs without a row
 

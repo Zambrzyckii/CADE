@@ -81,9 +81,9 @@ folder `Hosting` holds the host lifecycle, the hosted services of the worker loo
 `Cade.Panel` is a second composition root, the one of the [panel](panel.md). `PanelHost.Build` creates its host and
 `AddPanel` calls the module extensions of the core and of the Local, Postgres and Kafka adapters. The folder `Hosting`
 holds the host, its options and `RunEventReaderService`, the folder `Security` holds the checks of a request, the
-headers of an answer, the index page and what an exception may become, and the folder `Api` holds the read API, the hub
-and the records of their answers. It is an ASP.NET Core application and declares no package, because the framework comes
-with the runtime.
+headers of an answer, the index page and what an exception may become, and the folder `Api` holds the route table of
+the read API and one folder for each page with its handlers and the records of its answers. The hub is in `Api/Runs`.
+It is an ASP.NET Core application and declares no package, because the framework comes with the runtime.
 
 ### Module extensions
 
