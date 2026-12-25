@@ -24,7 +24,7 @@ internal static class FindingLines
     };
 
     /// <summary>
-    /// A line that breaks a rule is a problem and never an exception, because an agent wrote the file, and the other lines count.
+    /// A line that breaks a rule is a problem and never an exception, because an agent wrote the text, and the other lines count.
     /// A cut text ends inside a line, which is dropped.
     /// <see cref="MaxLines"/> counts the lines that are not blank, bad ones included.
     /// </summary>

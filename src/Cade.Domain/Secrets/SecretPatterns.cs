@@ -37,7 +37,7 @@ public static class SecretPatterns
         MatchTimeout);
 
     /// <summary>
-    /// Matches a whole key, or a prefix that too few characters follow with the rest of its line and the whole next line.
+    /// Matches a whole key, or a prefix that too few characters follow, with the rest of its line and the whole next line.
     /// A next line that holds such a prefix too takes one line more.
     /// </summary>
     private static readonly Regex AnthropicKeys = new(

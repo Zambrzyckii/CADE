@@ -3,13 +3,12 @@ using LibGit2Sharp;
 
 namespace Cade.Adapters.Local.WorkspaceGit;
 
-/// <summary>
-/// The one place where a LibGit2Sharp failure becomes a CADE exception.
-/// A UserCancelledException under a cancelled token is the abort that a progress handler asked for.
-/// It becomes the OperationCanceledException of that token.
-/// </summary>
 internal static class GitCall
 {
+    /// <summary>
+    /// A UserCancelledException while ct is cancelled is the abort that a progress handler asked for.
+    /// It becomes the OperationCanceledException of ct.
+    /// </summary>
     public static T Run<T>(Func<T> call, CancellationToken ct)
     {
         try
