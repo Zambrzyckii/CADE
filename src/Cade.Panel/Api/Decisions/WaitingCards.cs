@@ -19,32 +19,32 @@ internal static class WaitingCards
     {
         WaitingItem.Question question => ForTask(
             QuestionKind, question.Since, question.Task,
-            who: question.Asked is { } asked ? RunLineDto.RoleOf(asked.AskedBy) : RunLineDto.CadeAuthor)
+            who: question.Asked is { } asked ? RoleWords.RoleOf(asked.AskedBy) : RoleWords.CadeAuthor)
             with { Text = question.Asked?.Text },
         WaitingItem.Failure failure => ForTask(
-            FailureKind, failure.Since, failure.Task, who: RunLineDto.CadeAuthor)
+            FailureKind, failure.Since, failure.Task, who: RoleWords.CadeAuthor)
             with
             {
-                FailedRungs = [.. failure.FailedRungs.Select(RunLineDto.TextOf)],
+                FailedRungs = [.. failure.FailedRungs.Select(RunLines.TextOf)],
                 ReviewReasons = failure.ReviewReasons,
             },
-        WaitingItem.Merge merge => ForTask(MergeKind, merge.Since, merge.Task, who: RunLineDto.ReviewerRole)
+        WaitingItem.Merge merge => ForTask(MergeKind, merge.Since, merge.Task, who: RoleWords.ReviewerRole)
             with
             {
                 Link = GitHubLinks.PullRequestOf(merge.Task.Repository, merge.Task.PullRequest),
                 Reason = merge.Decision?.Category,
                 ReviewReasons = merge.Decision?.ReviewReasons ?? [],
             },
-        WaitingItem.Split split => ForTask(SplitKind, split.Since, split.Task, who: RunLineDto.PlannerRole)
+        WaitingItem.Split split => ForTask(SplitKind, split.Since, split.Task, who: RoleWords.PlannerRole)
             with { Children = [.. split.Children.Select(SplitChildDto.For)] },
-        WaitingItem.HeldChange held => ForTask(HeldChangeKind, held.Since, held.Task, who: RunLineDto.CadeAuthor),
+        WaitingItem.HeldChange held => ForTask(HeldChangeKind, held.Since, held.Task, who: RoleWords.CadeAuthor),
         WaitingItem.Finding finding => new CardDto(
             Kind: FindingKind,
             Since: finding.Since,
             Task: null,
             Repository: finding.Repository.Value,
             Link: GitHubLinks.IssueOf(finding.Repository, finding.Issue),
-            Who: RunLineDto.TriageRole,
+            Who: RoleWords.TriageRole,
             Reason: finding.TriageReason,
             Text: finding.Text,
             Path: finding.Path,

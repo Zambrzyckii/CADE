@@ -61,7 +61,7 @@ internal sealed class HeldRuns(
         WithoutRow().Select(run => LineOf(run, TaskOf(run) is { } task ? taskRefs(task) : null));
 
     public RunLineDto LineOf(RunSummary run, TaskRefDto? task) =>
-        RunLineDto.For(run: run, isLive: IsLive(run), task: task, startedAt: StartedAtOf(run));
+        RunLines.For(run: run, isLive: IsLive(run), task: task, startedAt: StartedAtOf(run));
 
     private LiveRunDto? LiveRunWhere(Func<RunEventContent, bool> matches) => LiveRunDto.For(runs
         .Where(run => run.Started is { } start && matches(start.Content) && IsLive(run))

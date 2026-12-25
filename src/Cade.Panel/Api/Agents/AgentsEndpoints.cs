@@ -22,6 +22,6 @@ internal static class AgentsEndpoints
         var unfinished = held.LinesWithoutRow(taskRefs)
             .Where(line => line.StartedAt >= since && !withRow.Contains(line.Id));
         return AgentsResponseDto.For(
-            rows.Select(RunLineDto.LinesOf).Concat(unfinished.Select(line => (IReadOnlyList<RunLineDto>)[line])));
+            rows.Select(RunLines.LinesOf).Concat(unfinished.Select(line => (IReadOnlyList<RunLineDto>)[line])));
     }
 }

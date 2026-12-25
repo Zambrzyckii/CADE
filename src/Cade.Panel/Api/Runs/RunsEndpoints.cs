@@ -60,7 +60,7 @@ internal static class RunsEndpoints
     {
         var detail = row.Task is { } key ? await queries.FindTaskAsync(key, ct) : null;
         return new RunResponseDto(
-            Line: RunLineDto.LinesOf(row)[0],
+            Line: RunLines.LinesOf(row)[0],
             Task: detail is null ? null : TaskLineDto.For(detail.Task),
             Repository: row.Repository?.Value,
             RecordPath: row.RecordPath,

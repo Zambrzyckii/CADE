@@ -17,7 +17,7 @@ internal sealed record NightDto(
         FinishedAt: night.FinishedAt,
         Runs:
         [
-            .. night.Runs.SelectMany(RunLineDto.LinesOf)
+            .. night.Runs.SelectMany(RunLines.LinesOf)
                 .Concat(unfinished.Where(line => line.Job == night.Job.Value))
                 .OrderBy(line => line.StartedAt),
         ],

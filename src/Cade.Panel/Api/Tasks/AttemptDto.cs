@@ -7,7 +7,7 @@ internal sealed record AttemptDto(int Number, IReadOnlyList<RunLineDto> Runs, st
 {
     public static IReadOnlyList<AttemptDto> ListFor(TaskDetail task, IEnumerable<RunLineDto> unfinished)
     {
-        var lines = task.Runs.SelectMany(RunLineDto.LinesOf).Concat(unfinished).ToLookup(line => line.Attempt);
+        var lines = task.Runs.SelectMany(RunLines.LinesOf).Concat(unfinished).ToLookup(line => line.Attempt);
         var numbers = lines.Select(attempt => attempt.Key).OfType<int>();
 
         if (task.Task.Attempt > 0)
