@@ -1,4 +1,5 @@
 using System.Net;
+using Cade.Application.Ports;
 using Cade.Domain.Errors;
 using Cade.Panel.Api;
 using Cade.Panel.Api.Runs;
@@ -10,6 +11,12 @@ namespace Cade.Panel.Hosting;
 
 public static class PanelHost
 {
+    /// <summary>
+    /// The exit code of a start that failed for a reason the owner can fix, which is a value, a file or a port that is taken.
+    /// The worker uses the same code.
+    /// </summary>
+    public const int StartFailed = 3;
+
     private const string LoggingSection = "Logging";
     private const string SettingsFile = "panelsettings.json";
     private const string DefaultClientFolder = "wwwroot";
@@ -42,6 +49,16 @@ public static class PanelHost
         var app = builder.Build();
         UsePipeline(app);
         return app;
+    }
+
+    /// <summary>
+    /// Validates every options section and builds the data source before the first request.
+    /// An invalid value or a missing password file then ends the start with its message alone.
+    /// </summary>
+    public static void CheckStart(WebApplication app)
+    {
+        app.Services.GetService<IStartupValidator>()?.Validate();
+        app.Services.GetRequiredService<IPanelQueries>();
     }
 
     private static void AddSettingsFile(ConfigurationManager configuration)
