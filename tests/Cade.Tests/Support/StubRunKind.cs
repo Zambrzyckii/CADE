@@ -12,10 +12,7 @@ using Cade.Domain.Secrets;
 
 namespace Cade.Tests.Support;
 
-/// <summary>
-/// Its shape is the one of the kind that AddCadeApplication registers for the same RunKind.
-/// It renders no prompt.
-/// </summary>
+/// <summary>Its shape is the one of the kind that the application registers for the same <see cref="RunKind"/>.</summary>
 internal sealed class StubRunKind(
     RunKind kind, IReadOnlyList<IRunStep> steps, string optionsName = AgentProfileOptions.AgentSectionName)
     : RunKindDefinition(kind, optionsName, ShapeOf(kind), steps)

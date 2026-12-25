@@ -287,6 +287,10 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
     private async Task MergeAtAsync(string head) => await _deliveries.RecordPullRequestStateAsync(
         new TaskKey(_taskId), new PullRequestSnapshot(PullRequestState.Merged, CommitId.Parse(head), MergedAt), [], Ct);
 
+    /// <summary>
+    /// The call of <see cref="CommandAsync"/> with retry and the update of pushed_sha stand for what the owner did.
+    /// The owner pushed a commit, and a /retry with text continued the pull request on top of it.
+    /// </summary>
     [Fact]
     public async Task Owner_push_without_fix_is_merged_after_changes()
     {

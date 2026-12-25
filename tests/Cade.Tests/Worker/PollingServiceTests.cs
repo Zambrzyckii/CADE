@@ -40,8 +40,8 @@ public sealed class PollingServiceTests
     }
 
     /// <summary>
-    /// A second reap within the deadline shows that a failure does not wait ReaperPollSeconds.
-    /// A third one before the stop would mean that a good reap did not wait ReaperPollSeconds.
+    /// A second reap within the deadline shows that a failure does not wait <see cref="QueueOptions.ReaperPollSeconds"/>.
+    /// A third one before the stop would mean that a good reap did not wait that long.
     /// </summary>
     [Fact]
     public async Task Reaper_waits_less_after_a_failure()
@@ -58,7 +58,8 @@ public sealed class PollingServiceTests
     }
 
     /// <summary>
-    /// PollSeconds is an hour, so the three due actions and the empty claim after them all fall in the first tick.
+    /// <see cref="QueueOptions.PollSeconds"/> is an hour.
+    /// The three due actions and the empty claim after them therefore all fall in the first tick.
     /// A fifth claim before the stop would mean that the tick did not wait once the outbox was empty.
     /// </summary>
     [Fact]

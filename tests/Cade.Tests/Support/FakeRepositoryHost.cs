@@ -69,7 +69,7 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
 
     /// <summary>
     /// Makes the member of this class with that name throw InvalidOperationException for the repository.
-    /// IdentityAsync has no repository, so it takes null.
+    /// <see cref="IdentityAsync"/> has no repository, so it takes null.
     /// </summary>
     public void Fail(string member, RepositoryId? repository, string message) =>
         _memberFailures[(member, repository?.ToString())] = message;

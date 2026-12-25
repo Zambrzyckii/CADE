@@ -189,7 +189,7 @@ public sealed class IntakeJobsTests
     }
 
     /// <summary>
-    /// Holds the six kinds that AddCadeApplication registers.
+    /// Holds the six kinds that the application registers.
     /// The preflight then reads the review, plan and sweep skills as it does in the worker.
     /// </summary>
     private static HarnessPreflight Preflight(IHarness harness) =>
