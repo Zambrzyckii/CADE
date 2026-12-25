@@ -1,4 +1,4 @@
 namespace Cade.Domain.Agents;
 
-// The one answer a run kind asks its agent for, which the agent CLI reads from the result of the session.
+/// <summary>The one answer that a run kind asks its agent for.</summary>
 public interface IStructuredAnswer;

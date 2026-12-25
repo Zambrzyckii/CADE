@@ -8,8 +8,6 @@ using Cade.Domain.Reviews;
 
 namespace Cade.Adapters.Local.Runs;
 
-// Reads findings.jsonl, one JSON object per line. An agent wrote it, so a line that breaks a rule is a problem and never
-// an exception, and the other lines still count.
 internal static class FindingLines
 {
     public const int MaxLines = 50;
@@ -25,7 +23,11 @@ internal static class FindingLines
         RespectRequiredConstructorParameters = true,
     };
 
-    // A cut text ends inside a line, which is dropped. MaxLines counts the lines that are not blank, bad ones included.
+    /// <summary>
+    /// A line that breaks a rule is a problem and never an exception, because an agent wrote the file, and the other lines count.
+    /// A cut text ends inside a line, which is dropped.
+    /// <see cref="MaxLines"/> counts the lines that are not blank, bad ones included.
+    /// </summary>
     public static FindingsFile Parse(string text, bool cut)
     {
         var all = text.Split('\n');
@@ -85,7 +87,10 @@ internal static class FindingLines
         return true;
     }
 
-    // GetString throws InvalidOperationException for an escaped lone surrogate, and the serializer rethrows it as JsonException.
+    /// <summary>
+    /// The catch of JsonException also covers an escaped lone surrogate.
+    /// GetString throws InvalidOperationException for it, and the serializer rethrows that as JsonException.
+    /// </summary>
     private static LineDto? Deserialize(string line)
     {
         try

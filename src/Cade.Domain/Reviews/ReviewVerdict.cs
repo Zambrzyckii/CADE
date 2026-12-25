@@ -25,8 +25,10 @@ public sealed record ReviewVerdict : IStructuredAnswer
     public MergeRecommendation Recommendation { get; }
     public IReadOnlyList<ReviewFinding> Findings { get; }
 
-    // For a verdict CADE builds from one it already holds, so a value that TryCreate refuses is a bug and throws
-    // ArgumentException with the problem.
+    /// <summary>
+    /// Throws ArgumentException with the problem for a value that <see cref="TryCreate"/> refuses.
+    /// Call it only for a verdict CADE builds from one it already holds, where such a value is a bug.
+    /// </summary>
     public static ReviewVerdict Create(
         ReviewApproval approval,
         IReadOnlyList<string> reasons,
@@ -38,7 +40,6 @@ public sealed record ReviewVerdict : IStructuredAnswer
             ? verdict
             : throw new ArgumentException(problem);
 
-    // The values of a reviewer's verdict are agent written, so a broken rule is a problem and not an exception.
     public static bool TryCreate(
         ReviewApproval approval,
         IReadOnlyList<string> reasons,

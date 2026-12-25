@@ -58,6 +58,11 @@ internal static class WorkspaceArchiver
         }
     }
 
+    /// <summary>
+    /// The catch leaves out an entry that the tar writer refused before its first byte, which is how it refuses a Unix socket.
+    /// A FIFO or a device is stored as a header entry and not refused.
+    /// An error after any byte was written is rethrown, so the archive fails and is never a damaged tar.
+    /// </summary>
     private static void AddChildren(TarWriter writer, Stream stream, DirectoryInfo directory, string prefix)
     {
         foreach (var entry in directory.EnumerateFileSystemInfos())
@@ -71,9 +76,6 @@ internal static class WorkspaceArchiver
             }
             catch (IOException) when (!isFolder && entry.LinkTarget is null && stream.Position == before)
             {
-                // The tar writer refuses a Unix socket before it writes a byte, and an entry refused before its first
-                // byte is left out. A FIFO or a device is stored as a header entry, not refused. An error after any
-                // byte was written is rethrown, so the archive fails and is never a damaged tar.
                 continue;
             }
 

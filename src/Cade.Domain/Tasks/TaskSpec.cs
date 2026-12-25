@@ -147,6 +147,10 @@ public sealed record TaskSpec(
         reading.Kind = kind;
     }
 
+    /// <summary>
+    /// The dependency marker in front of an issue reference is stripped even without an issue project.
+    /// The '#' then breaks the task id rule, so <see cref="ParseReference"/> refuses the stripped text.
+    /// </summary>
     private static void ReadParent(Sections sections, string? issueProject, ReadingDraft reading)
     {
         if (sections.FirstLine(ParentName) is not { } value)
@@ -154,7 +158,6 @@ public sealed record TaskSpec(
             return;
         }
 
-        // Without an issue project the '#' breaks the task id rule, so ParseReference refuses the stripped text.
         var text = value.StartsWith(DependencyMarker + IssueReferenceMarker, StringComparison.Ordinal)
             ? value[DependencyMarker.Length..]
             : value;
@@ -186,6 +189,9 @@ public sealed record TaskSpec(
         return TaskId.TryParse(text, out var id, out _) ? id : null;
     }
 
+    /// <summary>
+    /// Every line is parsed before any is checked, so a malformed line is reported before the other dependency problems.
+    /// </summary>
     private static void ReadDependsOn(TaskId self, Sections sections, string? issueProject, ReadingDraft reading)
     {
         if (sections.FirstOccurrence(DependsOnName) is not { } lines)
@@ -193,7 +199,6 @@ public sealed record TaskSpec(
             return;
         }
 
-        // A malformed line is reported before the other dependency problems, so every line is parsed before any is checked.
         var references = lines.Select(line => ParseDependency(line: line, issueProject: issueProject)).ToList();
         var firstOwn = reading.Problems.Count;
         if (references.Contains(null))
@@ -245,7 +250,7 @@ public sealed record TaskSpec(
             return lines;
         }
 
-        // A GitHub issue form writes NoResponse into a field left empty.
+        /// <summary>A GitHub issue form writes <see cref="NoResponse"/> into a field left empty.</summary>
         public void TreatNoResponseAsEmpty()
         {
             foreach (var lines in _occurrences.Values.SelectMany(found => found))

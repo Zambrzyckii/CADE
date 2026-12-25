@@ -35,7 +35,9 @@ internal static class WorkspaceCloner
         return new Workspace(WorkspaceLocation.Parse(workspacePath), branch, baseCommit);
     }
 
-    // Both refusals are decided on the mirror before anything is cloned, so they leave no folder behind.
+    /// <summary>
+    /// Both refusals of <see cref="TipHoldingLastPushed"/> are decided on the mirror before the clone and leave no folder behind.
+    /// </summary>
     public static Workspace ClonePullRequest(
         string mirrorPath, string workspacePath, AgentBranch branch, CommitId lastPushed, CancellationToken ct)
     {
@@ -49,15 +51,17 @@ internal static class WorkspaceCloner
         return new Workspace(WorkspaceLocation.Parse(workspacePath), branch, baseCommit);
     }
 
+    /// <summary>
+    /// <see cref="CloneInto"/> runs outside the try, so that a folder it refuses, which this call did not make, is never deleted.
+    /// The origin remote is removed, because its URL is a path on the host, which means nothing inside the sandbox.
+    /// </summary>
     private static CommitId CloneVerified(
         string sourcePath, string workspacePath, string sourceBranch, Func<Repository, CommitId> settle, CancellationToken ct)
     {
-        // Outside the try, so that a folder CloneInto refuses, which this call did not make, is never deleted.
         CloneInto(sourcePath: sourcePath, workspacePath: workspacePath, sourceBranch: sourceBranch, ct: ct);
         try
         {
             using var repo = new Repository(workspacePath);
-            // The origin URL is a path on the host, which means nothing inside the sandbox.
             repo.Network.Remotes.Remove(OriginName);
             return settle(repo);
         }
@@ -101,8 +105,9 @@ internal static class WorkspaceCloner
         return commit;
     }
 
-    // A LastPushed that the mirror does not know at all is the same refusal as one outside the branch, never a fallback to
-    // the base.
+    /// <summary>
+    /// A commit that the mirror does not know at all is refused like one outside the branch, and never falls back to the base.
+    /// </summary>
     private static CommitId TipHoldingLastPushed(string mirrorPath, AgentBranch branch, CommitId lastPushed)
     {
         using var mirror = new Repository(mirrorPath);

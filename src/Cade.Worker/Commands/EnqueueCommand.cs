@@ -22,7 +22,6 @@ internal sealed class EnqueueCommand(
             throw new InvalidInputException(reserved);
         }
 
-        // The command refuses a task that the worker could not run.
         preflight.Check(repository);
 
         await migrator.MigrateAsync(ct);
