@@ -27,7 +27,7 @@ internal sealed class RunEventsHub(RunEventLog events, FailureText failureText, 
     {
         try
         {
-            return await followed.MoveNextAsync() ? RunEventMessageDto.For(followed.Current) : null;
+            return await followed.MoveNextAsync() ? RunEventMessages.For(followed.Current) : null;
         }
         catch (Exception) when (ct.IsCancellationRequested)
         {
