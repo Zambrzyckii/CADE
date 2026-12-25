@@ -6,8 +6,6 @@ namespace Cade.Adapters.ClaudeCode;
 
 internal static class VerdictReader
 {
-    // Claude Code is not trusted to hold its output to ReviewVerdictSchema, so a key the schema does not name, or a key
-    // given twice, refuses the whole verdict and no key is smuggled in beside the ones CADE reads.
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -26,7 +24,6 @@ internal static class VerdictReader
     public static ReviewVerdict? Read(JsonElement output) =>
         output.ValueKind == JsonValueKind.Object ? Deserialize(output)?.ToVerdict() : null;
 
-    // GetString throws InvalidOperationException for an escaped lone surrogate, and the serializer rethrows it as JsonException.
     private static VerdictDto? Deserialize(JsonElement output)
     {
         try
@@ -42,9 +39,9 @@ internal static class VerdictReader
     private sealed record VerdictDto(
         ReviewApproval Decision, string[] Reasons, MergeRecommendation Recommendation, FindingDto[] Findings)
     {
+        /// <summary>Null for a null finding, because RespectNullableAnnotations does not reach the items of an array.</summary>
         public ReviewVerdict? ToVerdict()
         {
-            // RespectNullableAnnotations does not reach the items of an array, so a null finding is refused here.
             if (Findings.Any(finding => finding is null))
             {
                 return null;
@@ -65,7 +62,6 @@ internal static class VerdictReader
 
     private delegate bool TryParseName<T>(string name, out T value);
 
-    // An unknown spelling refuses the verdict, as the enums of ReviewVerdictSchema do.
     private sealed class NameConverter<T>(TryParseName<T> tryParse) : JsonConverter<T>
     {
         public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
@@ -77,7 +73,7 @@ internal static class VerdictReader
             throw new NotSupportedException();
     }
 
-    // A null is no string either, so a null reason, a null finding text and a present null path refuse the verdict.
+    /// <summary>A present null refuses the answer, also for an optional member and for an item of an array.</summary>
     private sealed class StringConverter : JsonConverter<string>
     {
         public override bool HandleNull => true;

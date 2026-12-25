@@ -8,8 +8,6 @@ namespace Cade.Adapters.ClaudeCode;
 
 internal static class TriageReader
 {
-    // The options of VerdictReader. A key TriageSchema does not name or a key given twice refuses the whole triage, so no
-    // key is smuggled in beside the ones CADE reads.
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -25,12 +23,9 @@ internal static class TriageReader
         },
     };
 
-    // Null when the output breaks TriageSchema. The adapter does not know which findings the run was given, so every rule
-    // beyond the shape waits for TriageAnswer.Create, the title of an issue included.
     public static UncheckedTriage? Read(JsonElement output) =>
         output.ValueKind == JsonValueKind.Object ? Deserialize(output)?.ToTriage() : null;
 
-    // GetString throws InvalidOperationException for an escaped lone surrogate, and the serializer rethrows it as JsonException.
     private static TriageDto? Deserialize(JsonElement output)
     {
         try
@@ -45,7 +40,7 @@ internal static class TriageReader
 
     private sealed record TriageDto(VerdictDto[] Verdicts)
     {
-        // RespectNullableAnnotations does not reach the items of an array, so a null verdict is refused here.
+        /// <summary>Null for a null verdict, because RespectNullableAnnotations does not reach the items of an array.</summary>
         public UncheckedTriage? ToTriage() =>
             Verdicts.Any(verdict => verdict is null)
                 ? null
@@ -78,8 +73,6 @@ internal static class TriageReader
 
     private delegate bool TryParseName<T>(string name, out T value);
 
-    // An unknown spelling refuses the triage, as the enums of TriageSchema do. The word epic is read, so that the rule of
-    // the answer that refuses an epic can name the finding.
     private sealed class NameConverter<T>(TryParseName<T> tryParse) : JsonConverter<T>
     {
         public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
@@ -91,7 +84,7 @@ internal static class TriageReader
             throw new NotSupportedException();
     }
 
-    // A null is no string either, so a null reason and a present null area or out of scope refuse the triage.
+    /// <summary>A present null refuses the answer, also for an optional member and for an item of an array.</summary>
     private sealed class StringConverter : JsonConverter<string>
     {
         public override bool HandleNull => true;

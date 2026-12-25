@@ -481,7 +481,9 @@ properties and a `null` anywhere.
 
 `SplitReader.Read` returns `null` for output that breaks the schema, and the parser then returns only `SessionFinished`.
 That happens for output that is no object, a property that is missing, extra or given twice, a value of the wrong JSON
-type, `null` included, a `null` child and a kind that `TaskKindNames` does not know. Every other output is an answer. A
+type, `null` included, a `null` child, a kind that `TaskKindNames` does not know and a string that holds an escaped lone
+surrogate. For that string `GetString` throws `InvalidOperationException`, which the serializer rethrows as the
+`JsonException` that the reader catches. Every other output is an answer. A
 title that `TaskTitle` refuses gives `Refused` with one line `child <i>: <rule>` for each such title, and no other rule
 is checked, because no child can be built without its title. Otherwise the children go to `SplitProposal.TryCreate`,
 which gives `Accepted` or `Refused` with every problem it finds.
@@ -596,8 +598,11 @@ entry of its own.
 | `duplicate_of_issue` | an integer, optional |
 
 `TriageReader.Read` returns `null` for output that breaks the schema, and the parser then returns only `SessionFinished`.
-It takes a `null` for one of the last three fields as a missing one, and refuses every other `null`. Otherwise it returns
+It takes a `null` for one of the last three fields as a missing one, and refuses every other `null`. A string that holds
+an escaped lone surrogate breaks the schema too, as in the reader of a split. Otherwise it returns
 an `UncheckedTriage`. The adapter does not know which findings the run was given, so it checks no rule beyond the shape.
+The word `epic` is outside the enum of the schema, but the reader reads it, so the rule of `TriageAnswer.Create` that
+refuses an epic names the finding.
 
 `TriageAnswers.For(returned, input, redact)` in `src/Cade.Application/Night/TriageAnswers.cs` checks the answer. It passes
 every text of the answer through `redact` first and then calls `TriageAnswer.Create` in

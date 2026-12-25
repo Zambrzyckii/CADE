@@ -13,10 +13,8 @@ namespace Cade.Adapters.Kafka;
 internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogger<KafkaRunEventSource> logger)
     : IRunEventSource
 {
-    // The client refuses a consumer without a group. The consumer assigns its partition itself, so it joins none.
     private const string GroupId = "cade-panel";
 
-    // How many events the reading thread may be ahead of the caller.
     private const int ReadAheadLimit = 256;
 
     private static readonly TimeSpan ReadWait = TimeSpan.FromSeconds(1);
@@ -30,12 +28,15 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
 
     public bool IsConfigured => true;
 
+    /// <summary>
+    /// The finally block cancels the reading also for a caller that stops reading without cancelling.
+    /// It awaits the reading task, because the consumer is closed only when that task ends.
+    /// </summary>
     public async IAsyncEnumerable<RunEvent> ReadAllAsync([EnumeratorCancellation] CancellationToken ct)
     {
         var channel = Channel.CreateBounded<RunEvent>(ReadAheadLimit);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
-        // Consume blocks its thread, so the reading gets one of its own.
         var reading = Task.Factory.StartNew(
             () => ReadInto(channel.Writer, stop.Token),
             CancellationToken.None,
@@ -50,13 +51,11 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
         }
         finally
         {
-            // Also for a caller that stops reading without cancelling. The consumer is closed once the task has ended.
             await stop.CancelAsync();
             await reading;
         }
     }
 
-    // Every failure goes into the channel, so that it reaches the caller of ReadAllAsync.
     private void ReadInto(ChannelWriter<RunEvent> writer, CancellationToken ct)
     {
         try
@@ -98,7 +97,6 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
                 }
                 else if (quiet.Elapsed >= QuietLimit)
                 {
-                    // The client reports a lost connection and never that it is back, so the broker is asked.
                     _isReachable = Answers(consumer);
                     quiet.Restart();
                 }
@@ -122,14 +120,12 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
             AutoOffsetReset = AutoOffsetReset.Earliest,
         };
 
-        // Without a log handler the client writes every failed connection to the error output.
         return new ConsumerBuilder<Ignore, byte[]>(config)
             .SetLogHandler((_, line) => Log.ClientLine(logger, line.Facility, line.Message))
             .SetErrorHandler((_, error) => Log.ClientError(logger, error.Code, error.Reason))
             .Build();
     }
 
-    // Null when no message came in time, and after a failed read.
     private Message<Ignore, byte[]>? NextMessage(IConsumer<Ignore, byte[]> consumer, CancellationToken ct)
     {
         try
@@ -144,9 +140,9 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
         }
     }
 
+    /// <summary>The bytes are tested for null, as any program can write to the topic, also a header without a value.</summary>
     private static RunEvent? EventOf(Message<Ignore, byte[]> message)
     {
-        // Any program can write to the topic, also a header without a value.
         var traceParent = message.Headers is { } headers
             && headers.TryGetLastBytes(KafkaRunEvents.TraceParentHeader, out var bytes)
             && bytes is not null
@@ -169,7 +165,7 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
         }
     }
 
-    // A failed close must not take the place of the failure that ended the reading.
+    /// <summary>A failed close is only logged, so that it cannot take the place of the failure that ended the reading.</summary>
     private void Close(IConsumer<Ignore, byte[]> consumer)
     {
         try

@@ -7,9 +7,6 @@ namespace Cade.Adapters.ClaudeCode;
 
 internal static class StreamJsonParser
 {
-    // Claude Code adds fields to its events between versions, so a field no DTO names is skipped. A field of another
-    // JSON kind than its DTO member expects, or a number outside the member's range, reads as absent. An optional
-    // member then stays null, and a missing required member drops its event.
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -24,7 +21,6 @@ internal static class StreamJsonParser
         },
     };
 
-    // Answer is the structured answer the run asked for. The result line yields an answer only for it.
     public static IReadOnlyList<AgentEvent> Parse(string line, AnswerKind? answer)
     {
         try
@@ -108,7 +104,7 @@ internal static class StreamJsonParser
             : [finished];
     }
 
-    // GetString throws InvalidOperationException for a string that holds an escaped lone surrogate.
+    /// <summary>Absent also for an escaped lone surrogate, for which GetString throws InvalidOperationException.</summary>
     private static string? StringOrAbsent(Utf8JsonReader reader)
     {
         if (reader.TokenType != JsonTokenType.String)
@@ -205,8 +201,9 @@ internal static class StreamJsonParser
             throw new NotSupportedException();
     }
 
-    // A converter on the options would be called again for the type it hands back to the serializer, so the object
-    // members name theirs on the DTO.
+    /// <summary>
+    /// On <see cref="Options"/> this converter would be called again for the type it hands back, so the DTO members name it.
+    /// </summary>
     private sealed class ObjectOrAbsentConverter<T> : JsonConverter<T>
         where T : class
     {
@@ -217,7 +214,6 @@ internal static class StreamJsonParser
             throw new NotSupportedException();
     }
 
-    // An item that is no object is skipped, so the other tool calls of the line still count.
     private sealed class ObjectsOrAbsentConverter<T> : JsonConverter<IReadOnlyList<T>>
         where T : class
     {
