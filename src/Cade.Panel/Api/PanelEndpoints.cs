@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 
 namespace Cade.Panel.Api;
 
-// The read API. Every route reads the run events of the log first and Postgres after it.
+// The read API. A route that reads both the run events of the log and Postgres reads the log first.
 internal static class PanelEndpoints
 {
     public const int TasksListed = 500;
