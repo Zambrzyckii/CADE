@@ -461,9 +461,9 @@ from the repository and the number that Postgres holds.
 
 `HeldRuns` in `src/Cade.Panel/Api/HeldRuns.cs` judges the runs of the log against Postgres with
 [the rule for a live run](#which-run-is-live). It reads the log first, then the active tasks and the nights, and
-`EndedAmongAsync` last, so a run that has ended in between is not shown as live. `/api/agents` and `/api/tasks/{key}`
-read the rows of the runs after that, and a run that has a row is shown from its row. `/api/runs/{id}` reads the row
-last.
+`EndedAmongAsync` last, so a run that has ended in between is not shown as live. `/api/agents`, `/api/nights` and
+`/api/tasks/{key}` read the rows of the runs after that, and a run that has a row is shown from its row. For that
+`/api/nights` reads the nights a second time and answers from that read. `/api/runs/{id}` reads the row last.
 
 - A run without a row has the status `live` or `interrupted`, the kind and the model of its start, and `null` where only
   a row knows the value.

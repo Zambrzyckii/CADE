@@ -85,10 +85,14 @@ internal static class PanelEndpoints
     {
         var held = await HeldRuns.ReadAsync(queries, log, RunLimitOf(options), NightsListed, ct);
 
+        // Read after the ended runs, so that a run that ends in between has its row here and is not lost.
+        var nights = await queries.ListNightsAsync(NightsListed, RunLimitOf(options), ct);
+        var withRow = nights.SelectMany(night => night.Runs).Select(row => row.Id.Value).ToHashSet();
+
         // A run of a job names no task.
-        RunLineDto[] unfinished = [.. held.LinesWithoutRow(_ => null)];
+        RunLineDto[] unfinished = [.. held.LinesWithoutRow(_ => null).Where(line => !withRow.Contains(line.Id))];
         return new NightsResponseDto(
-            [.. held.Nights.Select(night => NightDto.For(night, held.LiveRunOf(night.Job), unfinished))]);
+            [.. nights.Select(night => NightDto.For(night, held.LiveRunOf(night.Job), unfinished))]);
     }
 
     private static async Task<TasksResponseDto> TasksAsync(IPanelQueries queries, CancellationToken ct)
