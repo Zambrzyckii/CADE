@@ -33,13 +33,16 @@ public sealed class PollingServiceTests
 
         await RunUntilQuietAsync(loop, loop.Waiting);
 
-        // The wait is an hour, so a second tick before the stop would mean that the loop did not wait.
         Assert.Equal(1, loop.Ticks);
         Assert.Equal((true, TimeSpan.FromHours(1)), Assert.Single(loop.Waits));
         Assert.Equal("The test loop failed and goes on", Assert.Single(logger.Entries).Message);
         Assert.True(loop.ExecuteTask?.IsCompletedSuccessfully);
     }
 
+    /// <summary>
+    /// A second reap within the deadline shows that a failure does not wait <see cref="QueueOptions.ReaperPollSeconds"/>.
+    /// A third one before the stop would mean that a good reap did not wait that long.
+    /// </summary>
     [Fact]
     public async Task Reaper_waits_less_after_a_failure()
     {
@@ -50,12 +53,15 @@ public sealed class PollingServiceTests
 
         await RunUntilQuietAsync(service, queue.ReapedAgain);
 
-        // A second reap within the deadline shows that a failure does not wait ReaperPollSeconds, and a third one before the
-        // stop would mean that a good reap did not wait ReaperPollSeconds.
         Assert.Equal(2, queue.Reaps);
         Assert.Equal("The reaper loop failed and goes on", Assert.Single(logger.Entries).Message);
     }
 
+    /// <summary>
+    /// <see cref="QueueOptions.PollSeconds"/> is an hour.
+    /// The three due actions and the empty claim after them therefore all fall in the first tick.
+    /// A fifth claim before the stop would mean that the tick did not wait once the outbox was empty.
+    /// </summary>
     [Fact]
     public async Task Dispatcher_drains_before_waiting()
     {
@@ -67,12 +73,10 @@ public sealed class PollingServiceTests
 
         await RunUntilQuietAsync(service, store.Drained);
 
-        // PollSeconds is an hour, so the three due actions and the empty claim after them all fall in the first tick, and a
-        // fifth claim before the stop would mean that the tick did not wait once the outbox was empty.
         Assert.Equal(4, store.Claims);
     }
 
-    // The quiet period after the signal gives a loop that does not wait the time to tick again before the stop.
+    /// <summary>The quiet time after the signal lets a loop that does not wait tick again before the stop.</summary>
     private static async Task RunUntilQuietAsync(BackgroundService service, Task signal)
     {
         await service.StartAsync(Ct);
@@ -192,7 +196,7 @@ public sealed class PollingServiceTests
             throw new NotSupportedException();
     }
 
-    // No handler takes the action, so the dispatcher fails it without reading the secrets or a workspace.
+    /// <summary>No handler takes its action, so the dispatcher fails it without reading the secrets or a workspace.</summary>
     private sealed class UnhandledClaim(int id) : IOutboxClaim
     {
         public OutboxAction Action { get; } = new(

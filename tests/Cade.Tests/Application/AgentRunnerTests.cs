@@ -259,7 +259,7 @@ public sealed class AgentRunnerTests : IDisposable
         return await runner.RunAsync(context, handoff: null, ct);
     }
 
-    // Its image is not on the host, so starting it would throw and fail the run.
+    /// <summary>The image of this sidecar is not on the host, so a start of it throws and fails the run.</summary>
     private static SidecarDefinition AbsentSidecar() =>
         Postgres() with { Image = ImageReference.Parse("cade/no-such-sidecar:test") };
 }

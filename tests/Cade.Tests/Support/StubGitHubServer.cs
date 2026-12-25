@@ -4,8 +4,10 @@ using System.Text;
 
 namespace Cade.Tests.Support;
 
-// Octokit sends every request for a base address other than github.com under /api/v3/, so the stub strips that prefix.
-// Routes and StubRequest.Path use the path after it, such as /user. Query is the raw query string without the question mark.
+/// <summary>
+/// Octokit sends every request for a base address other than github.com under /api/v3/, so the stub strips that prefix.
+/// A route is registered with the path after the prefix, such as /user.
+/// </summary>
 public sealed class StubGitHubServer : IAsyncDisposable
 {
     private const string ApiPrefix = "/api/v3";
@@ -127,4 +129,8 @@ public sealed class StubGitHubServer : IAsyncDisposable
     }
 }
 
+/// <summary>
+/// Path is the path after the prefix /api/v3, such as /user.
+/// Query is the raw query string without the question mark.
+/// </summary>
 public sealed record StubRequest(string Method, string Path, string Query, string? Authorization, string Body);

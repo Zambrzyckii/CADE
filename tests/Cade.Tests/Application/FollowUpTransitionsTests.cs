@@ -109,7 +109,6 @@ public sealed class FollowUpTransitionsTests
         return SampleRun.Report(outcome, agent, recordSaved, [.. errors]);
     }
 
-    // A requeue goes to queued, and only a requeue has a delay.
     private static (TaskState Next, string? Reason, TimeSpan Delay) Shape(StageResult result) => result switch
     {
         StageResult.Transition transition => (transition.Next, transition.Reason, TimeSpan.Zero),

@@ -39,6 +39,9 @@ public sealed class PanelHostTests
         Assert.NotEqual(HttpStatusCode.Forbidden, own.StatusCode);
     }
 
+    /// <summary>
+    /// The request named failed fails, because a folder in the place of index.html makes the reading of the page throw.
+    /// </summary>
     [Fact]
     public async Task Every_answer_carries_the_policy()
     {
@@ -52,7 +55,6 @@ public sealed class PanelHostTests
         using var refused = await SendAsync(panel, HttpMethod.Get, "/api/health", "evil.example", origin: null, ct);
         using var refusedScript = await SendAsync(panel, HttpMethod.Get, "/main.js", "evil.example", origin: null, ct);
 
-        // A folder in the place of the page makes its reading throw, so this request fails.
         var index = Path.Combine(panel.ClientRoot, "index.html");
         File.Delete(index);
         Directory.CreateDirectory(index);

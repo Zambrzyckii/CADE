@@ -8,8 +8,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Cade.Tests.Support;
 
-// Starts the panel as Program.cs does. The secrets file it names does not exist, so a start that reads it fails, and its
-// urls and preferHostingUrls would move the listener away from the address that Client calls.
 internal sealed class PanelFixture : IAsyncDisposable
 {
     public const string Script = "console.log('cade');";
@@ -33,6 +31,11 @@ internal sealed class PanelFixture : IAsyncDisposable
 
     public string ClientRoot => _config.Path;
 
+    /// <summary>
+    /// Starts the panel as Program.cs does.
+    /// The file of the entry Cade:Storage:SecretsFile does not exist, so a start that reads it fails.
+    /// If the start followed the entries urls and preferHostingUrls, the listener would leave the port of <see cref="Client"/>.
+    /// </summary>
     public static async Task<PanelFixture> StartAsync(CancellationToken ct)
     {
         var database = await PostgresTestDatabase.CreateAsync();

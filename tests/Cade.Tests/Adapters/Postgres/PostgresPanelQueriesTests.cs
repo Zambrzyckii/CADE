@@ -29,11 +29,14 @@ public sealed class PostgresPanelQueriesTests : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    /// <summary>
+    /// The hours since each thing waits differ from the order in which the things are written.
+    /// The second run of question belongs to the older attempt and is the newer run, so only its attempt keeps its question out.
+    /// </summary>
     [Fact]
     [Trait("Category", "Postgres")]
     public async Task Everything_that_waits_is_listed_once()
     {
-        // The hours since each thing waits differ from the order in which the things are written.
         var held = await TaskAsync("held", "awaiting_decision", hours: 1);
         var split = await TaskAsync("split", "awaiting_decision", hours: 5);
         var question = await TaskAsync("question", "awaiting_answer", hours: 2, attempt: 2);
@@ -44,7 +47,6 @@ public sealed class PostgresPanelQueriesTests : IAsyncLifetime
         await FindingAsync(job, hours: 10, decision: "rejected");
 
         await RunAsync("question-20261224101500", question, "implement", attempt: 2, question: "What now?");
-        // The run of the older attempt is the newer one, so only its attempt keeps its question out.
         await RunAsync("question-20261224101600", question, "implement", question: "What before?", hoursAgo: -1);
 
         foreach (var state in new[] { "queued", "running", "verifying", "reviewing", "fixing", "gated", "delivering", "closed" })

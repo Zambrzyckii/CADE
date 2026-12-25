@@ -22,6 +22,10 @@ public sealed class LiveRunsTests
     private static readonly JobKey OtherJob = new(18);
     private static readonly DateTimeOffset Start = new(2026, 12, 24, 10, 15, 0, TimeSpan.Zero);
 
+    /// <summary>
+    /// The lists held, active and nights hold in every case rows that look like those of the run and are not.
+    /// Each part of a match is needed that way.
+    /// </summary>
     [Theory]
     [InlineData("all holds", RunLiveness.Live)]
     [InlineData("the run has a row", RunLiveness.Ended)]
@@ -79,7 +83,6 @@ public sealed class LiveRunsTests
                 throw new ArgumentOutOfRangeException(nameof(situation), situation, "Unknown situation.");
         }
 
-        // Every case also holds rows that look like those of the run and are not, so that each part of a match is needed.
         List<RunSummary> held =
         [
             run,

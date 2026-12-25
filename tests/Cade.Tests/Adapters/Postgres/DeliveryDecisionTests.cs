@@ -287,11 +287,14 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
     private async Task MergeAtAsync(string head) => await _deliveries.RecordPullRequestStateAsync(
         new TaskKey(_taskId), new PullRequestSnapshot(PullRequestState.Merged, CommitId.Parse(head), MergedAt), [], Ct);
 
+    /// <summary>
+    /// The call of <see cref="CommandAsync"/> with retry and the update of pushed_sha stand for what the owner did.
+    /// The owner pushed a commit, and a /retry with text continued the pull request on top of it.
+    /// </summary>
     [Fact]
     public async Task Owner_push_without_fix_is_merged_after_changes()
     {
         await DeliverReviewedCommitAsync();
-        // The owner pushed a commit, and a /retry with text continued the pull request on top of it.
         await CommandAsync("retry");
         await Execute("update tasks set pushed_sha = @ContinuedSha where id = @_taskId", new { ContinuedSha, _taskId });
 
@@ -322,6 +325,10 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
         Assert.Equal("merged_as_is", await Scalar<string>("select decision from decisions"));
     }
 
+    /// <summary>
+    /// The update to gated stands for a first delivery that failed before the pull request existed.
+    /// A later attempt then reaches the gate again and replaces the proposal.
+    /// </summary>
     [Fact]
     public async Task Replaced_proposal_carries_the_reviewed_commit()
     {
@@ -338,7 +345,6 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
             """,
             new { id = earlierRun.Value, _taskId, EarlierSha });
         await _queue.DeliverAsync(Lease(), Proposal() with { ReviewRun = earlierRun }, [], Ct);
-        // The first delivery failed before the pull request existed, and a later attempt reached the gate again.
         await Execute(
             """
             update tasks set status = 'gated', lease_owner = @Worker, lease_expires_at = now() + interval '1 minute'
