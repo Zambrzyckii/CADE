@@ -24,9 +24,6 @@ public sealed record SecretSet
         All.FirstOrDefault(secret => secret.Key == key)
         ?? throw new InvalidOperationException($"Secret {key.Value} was never registered.");
 
-    /// <summary>
-    /// Longest first, because a secret that contains another must be replaced before the shorter one breaks it apart.
-    /// </summary>
     public string Redact(string text)
     {
         var longestFirst = All.OrderByDescending(secret => secret.Value.Length);

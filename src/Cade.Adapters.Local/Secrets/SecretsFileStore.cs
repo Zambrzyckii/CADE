@@ -67,11 +67,6 @@ internal sealed class SecretsFileStore(string path, IEnumerable<RequiredSecret> 
         }
     }
 
-    /// <summary>
-    /// The message names the key only when it is a registered key.
-    /// The file may hold a line that is no key name, and the message must never print it.
-    /// scripts/lib/secrets.sh applies the same rule.
-    /// </summary>
     private void RejectRepeatedKey(IReadOnlyList<SecretsFileEntry> entries)
     {
         var firstLines = new Dictionary<string, int>(StringComparer.Ordinal);

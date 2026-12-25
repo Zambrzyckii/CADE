@@ -189,7 +189,7 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         return key.Contains(NestedPrefix, StringComparison.Ordinal) ? key : null;
     }
 
-    /// <summary>Returns null without a problem. text is then null when the member is missing or null.</summary>
+    /// <summary>Returns null when there is no problem. text is then null for a member that is missing or null.</summary>
     private static string? TextOf(JsonElement package, string member, out string? text)
     {
         text = null;

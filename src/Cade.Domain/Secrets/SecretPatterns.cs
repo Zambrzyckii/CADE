@@ -52,10 +52,7 @@ public static class SecretPatterns
 
     public static string Redact(string text) => Tokens.Replace(text, SecretSet.RedactionMarker);
 
-    /// <summary>
-    /// For a text that gets published.
-    /// A line break, a quote or an ellipsis can split a key, and <see cref="Redact"/> keeps the prefix of such a key.
-    /// </summary>
+    /// <summary>A prefix that too few characters follow is masked with the rest of its line and the whole next line.</summary>
     public static string RedactAnthropicKeys(string text) => AnthropicKeys.Replace(text, SecretSet.RedactionMarker);
 
     public static string RedactAnthropicKeysInTitle(string title) =>

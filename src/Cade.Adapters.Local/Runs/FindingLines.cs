@@ -82,7 +82,7 @@ internal static class FindingLines
         return true;
     }
 
-    /// <summary>The catch covers an escaped lone surrogate too, which the serializer rethrows as JsonException.</summary>
+    /// <summary>The catch covers an escaped lone surrogate too, whose failure the serializer rethrows as JsonException.</summary>
     private static LineDto? Deserialize(string line)
     {
         try
