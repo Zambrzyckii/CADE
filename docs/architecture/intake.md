@@ -4,7 +4,8 @@
 
 Intake turns the owner's GitHub issues into tasks. The owner writes an issue from the form in `harness/templates/` and adds
 the label `agent`. `IssuePoller` in `src/Cade.Application/Intake/` reads those issues and the tasks of their repository,
-and six jobs in the same folder do the rest of the pass. `IssueIngest` checks that each issue is a ready task and queues
+and six jobs in that folder and its sub-folders do the rest of the pass. `IssueIngest` checks that each issue is a ready task and
+queues
 it, so the second way in needs no task file. An issue that is not ready gets one comment that lists what is missing, and
 the label `agent:needs-spec`. `IssueClosures` closes a task whose issue was closed. `FindingVerdicts`
 records what the owner decided on a [filed issue](#filed-issues-and-the-owners-verdict). `FailureReports` gives a task that

@@ -39,7 +39,8 @@ review round with the move of the task, see [Task queue](task-queue.md#review-ro
 
 ### Payloads
 
-Each type has a payload record in the same folder, and `open_pull_request` has two. A stage creates a `NewOutboxAction` with the type, the payload and an
+Each type has a payload record in the sub-folder of what it writes to, and `open_pull_request` has two. A stage creates a
+`NewOutboxAction` with the type, the payload and an
 optional `OutboxPurpose`. The payload is an `object` there, and the type says how to read it.
 
 | Record | Fields |

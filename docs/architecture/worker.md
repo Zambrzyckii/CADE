@@ -9,8 +9,8 @@ requests were merged or closed and starts the fix round of an external review. A
 `Cade:Intake:Repositories`. It turns the owner's issues into tasks, see [Intake](intake.md). A sixth service, the night
 loop, runs under the same condition. Inside a window of the night it sweeps each of those repositories for problems and
 judges what it found, see [Night loop](#night-loop). Before the first claim, a
-startup sweep clears what a dead worker left on the host. The loops are in `src/Cade.Application/Queue/`,
-`src/Cade.Application/Outbox/`, `src/Cade.Application/Intake/`, `src/Cade.Application/Night/` and
+startup sweep clears what a dead worker left on the host. The loops are in `src/Cade.Application/Queue/` and its
+sub-folder `Recovery/`, `src/Cade.Application/Outbox/Dispatch/`, `src/Cade.Application/Intake/`, `src/Cade.Application/Night/` and
 `src/Cade.Application/Delivery/`, and the hosted services that call them are in
 `src/Cade.Worker/Hosting/`. `cade worker` runs them, see [Overview](overview.md#the-commands). The queue is
 described in [Task queue](task-queue.md), the pipeline in [Task pipeline](task-pipeline.md) and the outbox in

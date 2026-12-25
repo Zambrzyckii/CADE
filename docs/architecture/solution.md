@@ -22,8 +22,8 @@ with its rules. The run record is also there, with its four parts `RunIdentity`,
 `IDeliveryLedger`, `IIssueLedger`, `IRepositoryLock`, `IAutonomyPolicy`, `IHandoffStore`, `IOutboxClaim` and `IOutboxStore`.
 `Cade.Application` keeps every interface that an adapter project implements in its `Ports/` folder,
 and it keeps an internal seam such as `IOutboxHandler`, `IRunStep`, `ITaskStage` or `ILadderRung` in the folder of its
-feature. It also holds the queue records and `LeaseLostException` in `Queue/`, `OutboxActionTypeNames` in `Outbox/` and
-`OwnerCommandKindNames` in `Intake/`, the agent runner, the sandbox
+feature. It also holds the queue records in `Queue/` with `LeaseLostException` in `Queue/Leases/`,
+`OutboxActionTypeNames` in `Outbox/` and `OwnerCommandKindNames` in `Intake/Commands/`, the agent runner, the sandbox
 session and spec, the delivery types with the secret scan policy and the pull request body, and the prompt template. It
 also holds the run flow, which is `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`,
 the types they pass around (`RunRequest` with its cases `ImplementRequest`, `FixRequest`, `ContinueRequest`,

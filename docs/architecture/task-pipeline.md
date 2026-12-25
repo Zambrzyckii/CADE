@@ -337,7 +337,7 @@ implement run.
 For an issue task the comment is `QuestionComment.For(question)`, which puts the question inside `CommentText.Fenced`, so
 a mention, a link or an image in the text of the agent renders as code. It cuts a question too long for one comment by
 lines, see [Intake](intake.md#comment-budget). The stored question is not cut. `CommentDraft.Prepare` in
-`src/Cade.Application/Outbox/` redacts the comment again and runs `CommentChecks.Check`, the check of
+`src/Cade.Application/Outbox/Comments/` redacts the comment again and runs `CommentChecks.Check`, the check of
 `PostCommentHandler`, so the handler refuses the question comment only when the secrets changed in between. A comment
 that the check refuses, such as one with the CADE marker `<!-- cade` in the question, becomes
 `QuestionComment.Withheld(<reason>)`, for example with `it contains a CADE marker`, and never holds the question. The

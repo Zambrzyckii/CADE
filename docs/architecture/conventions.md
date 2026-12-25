@@ -8,12 +8,12 @@ type exists today.
 
 - Each technology gets an adapter project of its own, and the framework that hosts an application stays in that
   application. A project is added only when a design asks for it. An interface an adapter project implements lives in
-  `Cade.Application/Ports/`. An internal seam lives with its feature (`IOutboxHandler` in `Outbox/`, `ILadderRung` in
-  `Verification/Ladder/`, `IRunStep` in `Runs/Steps/`, the task stage interface in `Tasks/Stages/`).
+  `Cade.Application/Ports/`. An internal seam lives with its feature (`IOutboxHandler` in `Outbox/Dispatch/`,
+  `ILadderRung` in `Verification/Ladder/`, `IRunStep` in `Runs/Steps/`, the task stage interface in `Tasks/Stages/`).
 - Every folder is one concern and the namespace equals the folder, in every project. The exception is `Migrations/`,
   where the migrator expects the SQL files. A folder named for a kind of type (`Names/`) is not allowed.
-- Types that are the language of a port live with the feature that consumes them, not with the port (`Claim`, `Lease`,
-  `NewTask` in `Queue/`, `OpenDelivery` in `Delivery/`).
+- Types that are the language of a port live with the feature that consumes them, not with the port (`Claim` and
+  `Lease` in `Queue/Leases/`, `NewTask` in `Queue/`, `OpenDelivery` in `Delivery/`).
 - `Cade.Application` has one `static partial class Log` per feature folder, in that folder's namespace. `Cade.Worker`
   has `Commands/Log.cs` and `Hosting/Log.cs`, and `Cade.Panel` has `Api/Log.cs`, `Hosting/Log.cs` and `Security/Log.cs`.
   An adapter project keeps its log methods in one root `Log.cs`. No class logs through its own `[LoggerMessage]` methods.
