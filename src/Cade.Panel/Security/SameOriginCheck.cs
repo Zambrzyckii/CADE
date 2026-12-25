@@ -1,6 +1,8 @@
 namespace Cade.Panel.Security;
 
-// A browser also sends the requests of a foreign page, and the rules of CORS do not cover the WebSocket of the hub.
+/// <summary>
+/// A browser also sends the requests of a foreign page, and the rules of CORS do not cover the WebSocket of the hub.
+/// </summary>
 internal sealed class SameOriginCheck(RequestDelegate next)
 {
     public const string HubPath = "/hub";
@@ -18,7 +20,7 @@ internal sealed class SameOriginCheck(RequestDelegate next)
         return context.Response.WriteAsync("The request needs the origin of the panel.", context.RequestAborted);
     }
 
-    // StartsWithSegments ignores case, as the routing does.
+    /// <summary>The path of the hub is matched with StartsWithSegments, which ignores case as the routing does.</summary>
     private static bool NeedsOwnOrigin(HttpRequest request) =>
         request.Path.StartsWithSegments(HubPath)
         || !(HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || HttpMethods.IsOptions(request.Method));

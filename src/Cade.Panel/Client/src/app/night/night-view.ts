@@ -8,8 +8,11 @@ import { daysAgo, findingWord, nightWord, timeWord } from '../shared/words';
 import { Count } from './count';
 import { Sky } from './sky';
 
-// Where the findings of a night stand in the sky, in percent and in their order. The first three are those of the draft.
-// Up to eight keep clear of each other also on a narrow page, and all twelve on a wide one.
+/**
+ * Where the findings of a night stand in the sky, in percent and in their order.
+ * The first three are those of the draft.
+ * Up to eight keep clear of each other also on a narrow page, and all twelve on a wide one.
+ */
 const places = [
   { x: 22, y: 40 },
   { x: 50, y: 20 },
@@ -32,7 +35,6 @@ const liveSentences = new Map([
 
 const minuteMs = 60_000;
 
-// One job of a night, as the page Night of the draft draws it.
 @Component({
   selector: 'cade-night-view',
   imports: [Count, Notice, RunRow, Sky],
@@ -95,10 +97,10 @@ const minuteMs = 60_000;
 })
 export class NightView {
   readonly night = input.required<Night>();
-  // A job that was opened from its row. Its title names its night, as does that of a night before yesterday.
+  /** True for a job that was opened from its row. Its title names its night, as does that of a night before yesterday. */
   readonly older = input(false);
 
-  // Every poll brings a new night, so the bar of the window moves on with the poll.
+  /** Has no timer of its own. Every poll brings a new night, so the bar of the window moves on with the poll. */
   protected readonly view = computed(() => viewOf(this.night(), this.older()));
 }
 
@@ -106,10 +108,10 @@ export function dayWord(night: string): string {
   return new Date(night).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 }
 
+/** The first run tells when the night started, because the worker can take a night up after its window has opened. */
 function viewOf(night: Night, older: boolean) {
   const { line } = night;
   const running = line.outcome === null && !line.interrupted;
-  // The worker can take a night up after its window has opened, so the first run tells when it started.
   const started = night.runs[0]?.startedAt ?? night.windowStart;
   const findings = night.findings.map(finding => ({
     key: finding.key,
@@ -140,13 +142,15 @@ function viewOf(night: Night, older: boolean) {
   };
 }
 
+/**
+ * The night gets the time T00:00, because a date alone is read as UTC and the time of day makes it a day of the browser.
+ * A night that started no run looked for nothing, so it says that it did not run and not that it found no problem.
+ */
 function titleOf(night: Night, older: boolean): string {
   const count = night.findings.length;
-  // A date alone is read as UTC, so the time of day makes it a day of the browser.
   const days = daysAgo(`${night.line.night}T00:00`);
   const isLast = !older && (days === 0 || days === 1);
   const which = isLast ? 'Last night' : `The night of ${dayWord(night.line.night)}`;
-  // A night that started no run looked for nothing, so it cannot say that it found no problem.
   if (night.line.outcome !== null && night.line.runsStarted === 0 && count === 0) {
     return `${which} did not run`;
   }
@@ -155,6 +159,7 @@ function titleOf(night: Night, older: boolean): string {
   return `${which} found ${problems}`;
 }
 
+/** A night that started no run has no end worth a time, so its sentence names none. */
 function subOf(night: Night, running: boolean, started: string): string {
   const { repository, outcome, runsStarted, run } = night.line;
   const word = nightWord(night.line);
@@ -168,13 +173,12 @@ function subOf(night: Night, running: boolean, started: string): string {
     return now ? `${first} ${now}` : first;
   }
 
-  // A night that started no run has no end worth a time.
   return runsStarted && night.finishedAt
     ? `The night for ${repository} ended at ${timeWord(night.finishedAt)} and ${word}.`
     : `The night for ${repository} ${word}.`;
 }
 
-// A night that was interrupted has used its whole window.
+/** A night that was interrupted counts as one that used its whole window. */
 function usedOf(night: Night, running: boolean): number {
   const start = Date.parse(night.windowStart);
   const end = Date.parse(night.windowEnd);
@@ -182,6 +186,11 @@ function usedOf(night: Night, running: boolean): number {
   return Math.min(100, Math.max(0, ((reached - start) / (end - start)) * 100));
 }
 
+/**
+ * A failed job gets no duration.
+ * The end of an interrupted job is the moment the worker came back, so a duration would count the time it was down.
+ * Such a job ends as failed.
+ */
 function windowWords(night: Night, running: boolean, started: string): string {
   if (running) {
     return `runs since ${timeWord(started)}`;
@@ -192,8 +201,6 @@ function windowWords(night: Night, running: boolean, started: string): string {
   }
 
   const ended = `ended at ${timeWord(night.finishedAt)}`;
-  // The end of an interrupted job is the moment the worker came back, so its duration would count the time the worker was
-  // down. Such a job ends as failed.
   if (!night.runs.length || night.line.outcome === 'failed') {
     return ended;
   }

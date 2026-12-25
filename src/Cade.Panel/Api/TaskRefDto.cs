@@ -10,7 +10,7 @@ internal sealed record TaskRefDto(long Key, string Id, string Title, string Repo
 
     public static TaskRefDto For(ActiveTaskRow task) => Of(task.Key, task.Id, task.Title, task.Repository, task.Issue);
 
-    // Null for the run of a job.
+    /// <summary>Null for the run of a job, which has no task.</summary>
     public static TaskRefDto? For(RunRow run) =>
         run is { Task: { } key, TaskId: { } id, TaskTitle: { } title, Repository: { } repository }
             ? Of(key, id, title, repository, run.Issue)

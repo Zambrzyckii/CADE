@@ -9,7 +9,6 @@ using Microsoft.Extensions.Options;
 
 namespace Cade.Panel.Api;
 
-// The read API. A route that reads both the run events of the log and Postgres reads the log first.
 internal static class PanelEndpoints
 {
     public const int TasksListed = 500;
@@ -28,7 +27,7 @@ internal static class PanelEndpoints
         routes.MapGet("/api/runs/{id}", RunAsync);
     }
 
-    // Null for a text that is no run id, which names no run.
+    /// <summary>Null for a text that is no run id.</summary>
     public static RunId? RunIdOf(string? text)
     {
         if (text is null)
@@ -71,7 +70,6 @@ internal static class PanelEndpoints
         var held = await HeldRuns.ReadAsync(queries, log, RunLimitOf(options), nightsListed: 1, ct);
         var since = time.GetUtcNow() - RunsListed;
 
-        // Read after the ended runs, so that a run that ends in between has its row here and is not lost.
         var rows = await queries.ListRunsAsync(since, ct);
         var taskRefs = await held.TaskRefsAsync(queries, ct);
         var withRow = rows.Select(row => row.Id.Value).ToHashSet();
@@ -81,19 +79,21 @@ internal static class PanelEndpoints
             rows.Select(RunLineDto.LinesOf).Concat(unfinished.Select(line => (IReadOnlyList<RunLineDto>)[line])));
     }
 
+    /// <summary>
+    /// The lines without a row get no task, because a night shows only the runs of its job and a run of a job names no task.
+    /// The nights are read a second time after <see cref="HeldRuns.ReadAsync"/>, which states the reason.
+    /// The live run of a night is dropped when that second read holds its row, because it ended between the two reads.
+    /// </summary>
     private static async Task<NightsResponseDto> NightsAsync(
         IPanelQueries queries, RunEventLog log, IOptions<PanelOptions> options, CancellationToken ct)
     {
         var held = await HeldRuns.ReadAsync(queries, log, RunLimitOf(options), NightsListed, ct);
 
-        // Read after the ended runs, so that a run that ends in between has its row here and is not lost.
         var nights = await queries.ListNightsAsync(NightsListed, RunLimitOf(options), ct);
         var withRow = nights.SelectMany(night => night.Runs).Select(row => row.Id.Value).ToHashSet();
 
-        // A run of a job names no task.
         RunLineDto[] unfinished = [.. held.LinesWithoutRow(_ => null).Where(line => !withRow.Contains(line.Id))];
 
-        // A run that ends between the two reads has its row in the second, so it is no longer the live run of its night.
         return new NightsResponseDto(
         [
             .. nights.Select(night => NightDto.For(
@@ -112,7 +112,6 @@ internal static class PanelEndpoints
     {
         var held = await HeldRuns.ReadAsync(queries, log, RunLimitOf(options), nightsListed: 1, ct);
 
-        // Read after the ended runs, so that a run that ends in between has its row here and is not lost.
         if (await queries.FindTaskAsync(new TaskKey(key), ct) is not { } detail)
         {
             return Results.NotFound();
@@ -126,6 +125,11 @@ internal static class PanelEndpoints
             Line: TaskLineDto.For(detail.Task), Spec: detail.Spec, Attempts: AttemptDto.ListFor(detail, unfinished)));
     }
 
+    /// <summary>
+    /// The held runs come with all the nights of the page.
+    /// A run of an older job without a row takes its repository from them.
+    /// The log is read again for a run with a row, because the last event of a run that has just ended can arrive late.
+    /// </summary>
     private static async Task<IResult> RunAsync(
         string id, IPanelQueries queries, RunEventLog log, IOptions<PanelOptions> options, CancellationToken ct)
     {
@@ -134,11 +138,9 @@ internal static class PanelEndpoints
             return Results.NotFound();
         }
 
-        // All the nights of the page, because a run of an older job without a row takes its repository from them.
         var held = await HeldRuns.ReadAsync(queries, log, RunLimitOf(options), NightsListed, ct);
         if (await queries.FindRunAsync(run, ct) is { } row)
         {
-            // Read again, because the last event of a run that has just ended can arrive after the first read.
             var summary = log.Runs().FirstOrDefault(newer => newer.Run == run);
             return Results.Ok(await ResponseOfRowAsync(queries, row, summary, ct));
         }
@@ -148,6 +150,10 @@ internal static class PanelEndpoints
             : Results.NotFound();
     }
 
+    /// <summary>
+    /// <see cref="RunResponseDto.HasGaps"/> is also true when the last event is missing.
+    /// The row says that the run has ended, so the events are not all of them.
+    /// </summary>
     private static async Task<RunResponseDto> ResponseOfRowAsync(
         IPanelQueries queries, RunRow row, RunSummary? summary, CancellationToken ct)
     {
@@ -158,7 +164,6 @@ internal static class PanelEndpoints
             Repository: row.Repository?.Value,
             RecordPath: row.RecordPath,
             EventsHeld: summary?.Held ?? 0,
-            // The row says that the run has ended, so events without the last one are not all of them.
             HasGaps: summary is not null && (summary.HasGaps || !summary.IsFinished));
     }
 
@@ -179,7 +184,10 @@ internal static class PanelEndpoints
             HasGaps: run.HasGaps);
     }
 
-    // An event names a task by its id and the port finds one by its key, which only an active task gives.
+    /// <summary>
+    /// An event names a task by its id, and the port finds one by its key.
+    /// Only an active task gives its key, so any other task is looked up in the list of tasks.
+    /// </summary>
     private static async Task<TaskRow?> FindTaskRowAsync(
         IPanelQueries queries, IReadOnlyList<ActiveTaskRow> active, TaskId task, CancellationToken ct) =>
         active.FirstOrDefault(row => row.Id == task) is { } found

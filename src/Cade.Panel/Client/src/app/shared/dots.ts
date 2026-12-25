@@ -2,7 +2,7 @@ import { Component, computed, input } from '@angular/core';
 
 import { stepWords } from './words';
 
-// The six steps of a task, as dots in a table or as a track with the name under each step. The caller sets the colour.
+/** The caller sets the colour of the marks through its class. */
 @Component({
   selector: 'cade-dots',
   template: `
@@ -17,9 +17,9 @@ import { stepWords } from './words';
   host: { '[class]': "track() ? 'track6' : 'dots6'" },
 })
 export class Dots {
-  // From 0 to 5, and 6 once the task left the line.
+  /** From 0 to 5, and 6 once the task left the line. */
   readonly step = input.required<number>();
-  // The mark of the step itself. A track also shows a step that halted, or one at which nothing works any more.
+  /** The mark of the step itself. A track also marks a step that halted, and one at which nothing works any more. */
   readonly current = input<'at' | 'halt' | 'done'>('at');
   readonly track = input(false);
 

@@ -2,7 +2,7 @@ namespace Cade.Panel.Api;
 
 internal sealed record AgentsResponseDto(IReadOnlyList<RunLineDto> Runs)
 {
-    // The live runs first, then the newest first. Each group is a run with the line of its checks, which stays with it.
+    /// <summary>Each group is one run followed by the line of its checks. The order moves a group as a whole.</summary>
     public static AgentsResponseDto For(IEnumerable<IReadOnlyList<RunLineDto>> groups) => new(
     [
         .. groups
