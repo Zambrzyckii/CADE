@@ -1,4 +1,6 @@
-namespace Cade.Panel.Api;
+using Cade.Panel.Api.Runs;
+
+namespace Cade.Panel.Api.Agents;
 
 internal sealed record AgentsResponseDto(IReadOnlyList<RunLineDto> Runs)
 {

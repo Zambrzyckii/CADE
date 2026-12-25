@@ -3,8 +3,9 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
+using Cade.Panel.Api.Decisions;
 
-namespace Cade.Panel.Api;
+namespace Cade.Panel.Api.Tasks;
 
 internal sealed record TaskLineDto(
     TaskRefDto Task, string Kind, string State, string? MergeState, string? Reason, int Step, string? WaitsFor, int Attempt,

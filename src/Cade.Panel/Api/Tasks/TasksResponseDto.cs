@@ -1,3 +1,3 @@
-namespace Cade.Panel.Api;
+namespace Cade.Panel.Api.Tasks;
 
 internal sealed record TasksResponseDto(IReadOnlyList<TaskLineDto> Tasks);

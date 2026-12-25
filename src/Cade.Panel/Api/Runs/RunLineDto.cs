@@ -6,8 +6,9 @@ using Cade.Application.Verification.Ladder;
 using Cade.Domain.Errors;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
+using Cade.Panel.Api.Tasks;
 
-namespace Cade.Panel.Api;
+namespace Cade.Panel.Api.Runs;
 
 internal sealed record RunLineDto(
     string Id, string Role, string? Kind, TaskRefDto? Task, long? Job, int? Attempt, string? Model, DateTimeOffset StartedAt,

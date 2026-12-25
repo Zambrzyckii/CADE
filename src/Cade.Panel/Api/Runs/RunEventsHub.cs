@@ -4,7 +4,7 @@ using Cade.Application.Runs.Events;
 using Cade.Panel.Security;
 using Microsoft.AspNetCore.SignalR;
 
-namespace Cade.Panel.Api;
+namespace Cade.Panel.Api.Runs;
 
 internal sealed class RunEventsHub(RunEventLog events, FailureText failureText, ILogger<RunEventsHub> logger) : Hub
 {

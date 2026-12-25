@@ -1,6 +1,7 @@
 using Cade.Application.Panel;
+using Cade.Panel.Api.Runs;
 
-namespace Cade.Panel.Api;
+namespace Cade.Panel.Api.Tasks;
 
 internal sealed record AttemptDto(int Number, IReadOnlyList<RunLineDto> Runs, string? Question)
 {

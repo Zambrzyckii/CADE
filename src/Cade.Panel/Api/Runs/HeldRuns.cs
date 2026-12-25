@@ -4,8 +4,9 @@ using Cade.Application.Runs.Events;
 using Cade.Domain.Jobs;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
+using Cade.Panel.Api.Tasks;
 
-namespace Cade.Panel.Api;
+namespace Cade.Panel.Api.Runs;
 
 internal sealed class HeldRuns(
     RunEventLog log, IReadOnlyList<RunSummary> runs, IReadOnlyList<ActiveTaskRow> active, IReadOnlyList<NightRow> nights,

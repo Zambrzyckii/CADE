@@ -471,7 +471,7 @@ from the repository and the number that Postgres holds.
 
 ### Runs without a row
 
-`HeldRuns` in `src/Cade.Panel/Api/HeldRuns.cs` judges the runs of the log against Postgres with
+`HeldRuns` in `src/Cade.Panel/Api/Runs/HeldRuns.cs` judges the runs of the log against Postgres with
 [the rule for a live run](#which-run-is-live). It reads the log first, then the active tasks and the nights, and
 `EndedAmongAsync` last, so a run that has ended in between is not shown as live. `/api/agents`, `/api/nights` and
 `/api/tasks/{key}` read the rows of the runs after that, and a run that has a row is shown from its row. For that
@@ -536,7 +536,7 @@ task left the line.
 
 ### The hub
 
-`RunEventsHub` in `src/Cade.Panel/Api/RunEventsHub.cs` is mapped to `/hub/runs`. Its one method `Follow` takes a run id
+`RunEventsHub` in `src/Cade.Panel/Api/Runs/RunEventsHub.cs` is mapped to `/hub/runs`. Its one method `Follow` takes a run id
 and streams `RunEventMessageDto`, first the events that the log holds and then each new one, see
 `RunEventLog.FollowAsync` in [Run events](run-events.md#reading-the-stream). A member that an event does not have is left
 out.

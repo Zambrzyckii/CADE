@@ -2,7 +2,7 @@ using Cade.Application.Panel;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 
-namespace Cade.Panel.Api;
+namespace Cade.Panel.Api.Tasks;
 
 internal sealed record TaskRefDto(long Key, string Id, string Title, string Repository, int? Issue, string? IssueUrl)
 {

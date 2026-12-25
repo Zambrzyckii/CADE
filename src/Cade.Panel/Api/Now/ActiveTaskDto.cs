@@ -1,7 +1,9 @@
 using Cade.Application.Panel;
 using Cade.Domain.Tasks;
+using Cade.Panel.Api.Runs;
+using Cade.Panel.Api.Tasks;
 
-namespace Cade.Panel.Api;
+namespace Cade.Panel.Api.Now;
 
 internal sealed record ActiveTaskDto(
     TaskRefDto Task, string Kind, string State, int Step, int Attempt, DateTimeOffset StateSince, bool Interrupted,

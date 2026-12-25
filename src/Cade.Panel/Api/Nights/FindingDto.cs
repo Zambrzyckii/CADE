@@ -2,7 +2,7 @@ using Cade.Application.Panel;
 using Cade.Domain.Findings;
 using Cade.Domain.Repositories;
 
-namespace Cade.Panel.Api;
+namespace Cade.Panel.Api.Nights;
 
 internal sealed record FindingDto(
     long Key, string Text, string? Path, string? Category, string? Verdict, string? Reason, int? Issue, string? IssueUrl,

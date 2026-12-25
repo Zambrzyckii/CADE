@@ -1,6 +1,8 @@
 using Cade.Application.Panel;
+using Cade.Panel.Api.Runs;
+using Cade.Panel.Api.Tasks;
 
-namespace Cade.Panel.Api;
+namespace Cade.Panel.Api.Decisions;
 
 internal sealed record CardDto(
     string Kind, DateTimeOffset Since, TaskRefDto? Task, string Repository, string? Link, string Who, string? Reason,

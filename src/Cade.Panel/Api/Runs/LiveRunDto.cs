@@ -2,7 +2,7 @@ using Cade.Application.Panel;
 using Cade.Application.Runs.Events;
 using Cade.Domain.Runs;
 
-namespace Cade.Panel.Api;
+namespace Cade.Panel.Api.Runs;
 
 internal sealed record LiveRunDto(string Id, string Kind, string Model, DateTimeOffset StartedAt)
 {

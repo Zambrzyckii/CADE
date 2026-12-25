@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 using Cade.Application.Runs.Events;
 using Cade.Domain.Runs;
 
-namespace Cade.Panel.Api;
+namespace Cade.Panel.Api.Runs;
 
 internal sealed record RunEventMessageDto(int Seq, DateTimeOffset At, string Type)
 {

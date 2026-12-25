@@ -1,7 +1,8 @@
 using Cade.Application.Panel;
 using Cade.Domain.Jobs;
+using Cade.Panel.Api.Runs;
 
-namespace Cade.Panel.Api;
+namespace Cade.Panel.Api.Nights;
 
 internal sealed record NightLineDto(
     long Job, string Repository, DateOnly Night, string? Outcome, int RunsStarted, decimal? CostUsd, int Findings,

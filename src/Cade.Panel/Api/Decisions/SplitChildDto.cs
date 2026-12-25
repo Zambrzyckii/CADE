@@ -1,7 +1,7 @@
 using Cade.Domain.Planning;
 using Cade.Domain.Tasks;
 
-namespace Cade.Panel.Api;
+namespace Cade.Panel.Api.Decisions;
 
 internal sealed record SplitChildDto(string Title, string Kind, IReadOnlyList<int> DependsOn)
 {

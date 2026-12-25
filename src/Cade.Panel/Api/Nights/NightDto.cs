@@ -1,7 +1,8 @@
 using Cade.Application.Panel;
 using Cade.Domain.Jobs;
+using Cade.Panel.Api.Runs;
 
-namespace Cade.Panel.Api;
+namespace Cade.Panel.Api.Nights;
 
 internal sealed record NightDto(
     NightLineDto Line, DateTimeOffset WindowStart, DateTimeOffset WindowEnd, string Progress, string? Reason,
