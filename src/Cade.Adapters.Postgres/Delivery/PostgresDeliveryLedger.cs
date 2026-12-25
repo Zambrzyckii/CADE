@@ -106,7 +106,6 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
             transaction: null,
             ct)).ToLookup(row => row.ParentId);
 
-        // An action can have failed because its payload does not read, so the child is found by the key.
         var unopenedKeys = (await connection.QueryAsync<string>(
             """
             select idempotency_key from outbox_actions
@@ -224,7 +223,6 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
         return state is null ? null : TaskSql.StoredMergeState(key: TaskSql.KeyOf(task.Value), mergeState: state);
     }
 
-    // tasks.repo keeps the letter case the task was enqueued with, so the comparison lowers it.
     public async Task<MergeDecisionCounts> RecentMergeDecisionsAsync(RepositoryId repository, int take, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
@@ -250,8 +248,9 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
         return new MergeDecisionCounts(Total: row.Total, MergedAsIs: row.MergedAsIs);
     }
 
-    // No check constraint ties pushed_sha to merge_state, so an open row can lack it. The refusal is an
-    // InvalidInputException because TaskSql.Stored turns only that type into the StoredDataException that names the column.
+    /// <summary>
+    /// The refusal is an <see cref="InvalidInputException"/>, because <see cref="TaskSql.Stored{T}"/> wraps no other type.
+    /// </summary>
     private static CommitId RequiredCommit(string? sha) =>
         sha is null ? throw new InvalidInputException("Commit id is missing.") : CommitId.Parse(sha);
 
@@ -275,7 +274,6 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
             Children: [.. children.Select(ToChild)]);
     }
 
-    // The payload is the split the plan run recorded, so a broken one is named by that run.
     private static SplitProposal ApprovedSplit(EpicRow epic) =>
         epic is { ProposalRunId: { } run, Payload: { } payload }
             ? RunEvidenceCodec.ReadSplit(run: run, json: payload)
@@ -290,7 +288,6 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
             ? TaskSql.StoredMergeState(key: row.Slug, mergeState: mergeState)
             : null);
 
-    // The unique pair of task and pull request number keeps one round per pull request, whoever writes it first.
     private static async Task<bool> InsertRoundAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, ReviewRound round, CancellationToken ct)
     {
@@ -316,7 +313,6 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
         return inserted > 0;
     }
 
-    // One statement checks the state and moves the task, so an owner command that holds the row first wins.
     private static async Task<int?> QueueRoundAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, ReviewRound round, string appendix, CancellationToken ct)
     {
@@ -378,8 +374,6 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
             ct);
     }
 
-    // The merge decision is one SQL case because it compares the reviewed_sha of each open decision with the head inside
-    // the database. Deciding in C# would need a read of those decisions first.
     private static async Task DecideAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, PullRequestSnapshot state, CancellationToken ct)
     {

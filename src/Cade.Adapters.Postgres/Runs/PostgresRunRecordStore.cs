@@ -13,7 +13,6 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
         var (identity, provenance, agent, result) = (record.Identity, record.Provenance, record.Telemetry, record.Result);
 
         await using var connection = await db.OpenAsync(ct);
-        // The id of a job's spec can equal the slug of a task, so a run that names a job never reads tasks.
         var inserted = await connection.ExecuteAsync(
             """
             insert into runs (

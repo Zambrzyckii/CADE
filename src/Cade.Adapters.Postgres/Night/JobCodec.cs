@@ -3,7 +3,6 @@ using Cade.Application.Night;
 
 namespace Cade.Adapters.Postgres.Night;
 
-// Writes jobs.gate. Only a human reads the column, so nothing parses it.
 internal static class JobCodec
 {
     public static string Serialize(SelfStartResult gate) => JsonSerializer.Serialize(

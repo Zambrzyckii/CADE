@@ -135,10 +135,10 @@ internal sealed class PostgresOutboxClaim(
         return JsonSerializer.Serialize(fields);
     }
 
-    // Written with the completion, so the record that explains why CADE put a label on the issue cannot be lost to a crash
-    // after the create. The intake may ingest the issue between the create and the completion and write the row as the
-    // owner's. The number came from CADE's own create or its marker search by the token's user, so the issue is CADE's
-    // and the completion takes the row over, leaving its task_id as it is.
+    /// <summary>
+    /// The intake may ingest the issue between the create and the completion and write the row as the owner's.
+    /// The upsert then takes it over, because the number came from CADE's own create or its marker search by the token's user.
+    /// </summary>
     private async Task RecordCreatedIssueAsync(CreateIssuePayload payload, IssueNumber number, CancellationToken ct)
     {
         var repo = TaskSql.LowercaseRepository(payload.Repository);
@@ -230,8 +230,11 @@ internal sealed class PostgresOutboxClaim(
         return delivered == 0 ? [] : await PushPayloadsAsync(task, attempt, ct);
     }
 
-    // An epic already waits for the owner when its proposal is posted, so a lost proposal parks it from there. Its label has
-    // a key of its own and parks nothing, because the owner can still read the proposal.
+    /// <summary>
+    /// An epic already waits for the owner when its proposal is posted.
+    /// So a lost proposal parks it from <see cref="TaskState.AwaitingDecision"/>.
+    /// The label of the proposal has a key of its own and parks nothing, because the owner can still read the proposal.
+    /// </summary>
     private static async Task ParkTaskAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, OutboxFailure failure, TaskKey task, int attempt,
         CancellationToken ct)
@@ -285,7 +288,6 @@ internal sealed class PostgresOutboxClaim(
             transaction,
             ct);
 
-        // The select reads no key. The pipeline writes the push of an attempt without a purpose, so this is the key of its row.
         var key = OutboxKeys.For(task, attempt, OutboxActionType.PushBranch);
         return [.. payloads.Select(json => (PushBranchPayload)OutboxPayloadCodec.Deserialize(
             key, OutboxActionType.PushBranch, json))];

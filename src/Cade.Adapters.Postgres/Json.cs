@@ -8,14 +8,11 @@ internal static class Json
 {
     private const string Replacement = "�";
 
-    // Strictness stays with each codec that copies these options, because a stored evidence row may omit a member or
-    // hold null where the payload rules refuse it.
     internal static readonly JsonSerializerOptions Database = new(JsonSerializerDefaults.Web)
     {
         Converters = { new NulReplacingConverter() },
     };
 
-    // A document that is the JSON null reads as null, so each codec gives that case its own message.
     internal static T? Read<T>(string json, JsonSerializerOptions options, string table, string key, string what)
     {
         try
@@ -30,7 +27,6 @@ internal static class Json
         }
     }
 
-    // jsonb cannot hold the escape \u0000, so a NUL in any string would fail the whole write.
     private sealed class NulReplacingConverter : JsonConverter<string>
     {
         public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>

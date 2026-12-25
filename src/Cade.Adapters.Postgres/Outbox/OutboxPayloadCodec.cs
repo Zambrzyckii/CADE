@@ -32,8 +32,6 @@ internal static class OutboxPayloadCodec
         _ => throw new InvalidOperationException($"Outbox payload type {payload.GetType().FullName} is not supported."),
     };
 
-    // A payload that is no valid JSON of its type, holds a value its value object refuses or breaks a rule of the outbox
-    // throws StoredDataException naming the action by its idempotency key.
     public static object Deserialize(string key, OutboxActionType type, string json)
     {
         try
@@ -92,7 +90,6 @@ internal static class OutboxPayloadCodec
         public static PullRequestDto From(UpdatePullRequestPayload payload) =>
             From(payload.Draft, updateOnly: true, number: payload.Number);
 
-        // The draft is parsed before the flag is checked, so a stored value its value object refuses wins over a missing number.
         public object ToPayload(string key)
         {
             var draft = new PullRequestDraft(
@@ -116,7 +113,6 @@ internal static class OutboxPayloadCodec
             Number: number);
     }
 
-    // The stored JSON of both label payloads is the same, so the action type, not the data, chooses the payload.
     private sealed record LabelsDto(string Repository, TargetDto Target, string[] Labels)
     {
         public static LabelsDto From(AddLabelsPayload payload) =>
@@ -140,8 +136,6 @@ internal static class OutboxPayloadCodec
         public PostCommentPayload ToPayload(string key) => new(RepositoryId.Parse(Repository), Target.ToIssueTarget(key), Body);
     }
 
-    // The label is stored by its name, and the payload's constructor refuses agent without the approving comment, or for a
-    // finding, again on every read. A row written before findings were filed has no finding member.
     private sealed record CreateIssueDto(
         string Repository, string Title, string Goal, string AcceptanceCriteria, string Kind, string? Area, string? OutOfScope,
         int? Parent, string[] DependsOnKeys, string Label, long? ApprovedByCommentId, long? ReplacesTask,

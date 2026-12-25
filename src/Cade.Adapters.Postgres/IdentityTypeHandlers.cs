@@ -5,8 +5,10 @@ using Dapper;
 
 namespace Cade.Adapters.Postgres;
 
-// Lets a Dapper parameter take an identity type, written as its number, while the row classes keep long and int. A handler
-// reaches neither the elements of an array nor a null nullable, which Dapper sends untyped, so such values go as numbers.
+/// <summary>
+/// A handler reaches neither the elements of an array nor a null nullable, which Dapper sends untyped.
+/// Such values go as numbers.
+/// </summary>
 internal static class IdentityTypeHandlers
 {
     private static readonly Lazy<bool> Registration = new(RegisterAll);

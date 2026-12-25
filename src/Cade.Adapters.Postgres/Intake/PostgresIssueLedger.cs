@@ -158,7 +158,6 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
             return null;
         }
 
-        // The payload is the split the plan run recorded, so a broken one is named by that run.
         var run = row.ProposalRunId ?? throw new StoredDataException(
             table: DecisionsTable, key: TaskSql.KeyOf(task.Value), reason: "its open split names no plan run");
         return RunEvidenceCodec.ReadSplit(
@@ -311,7 +310,6 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
             ct);
     }
 
-    // An answer and a bare /retry carry on with what the task was doing, so an external review round stays one.
     private static bool AsksForChange(OwnerCommand command) => command.Kind switch
     {
         OwnerCommandKind.Fix or OwnerCommandKind.Reject => true,
