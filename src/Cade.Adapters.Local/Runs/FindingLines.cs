@@ -23,11 +23,6 @@ internal static class FindingLines
         RespectRequiredConstructorParameters = true,
     };
 
-    /// <summary>
-    /// A line that breaks a rule is a problem and never an exception, because an agent wrote the text, and the other lines count.
-    /// A cut text ends inside a line, which is dropped.
-    /// <see cref="MaxLines"/> counts the lines that are not blank, bad ones included.
-    /// </summary>
     public static FindingsFile Parse(string text, bool cut)
     {
         var all = text.Split('\n');
@@ -87,10 +82,7 @@ internal static class FindingLines
         return true;
     }
 
-    /// <summary>
-    /// The catch of JsonException also covers an escaped lone surrogate.
-    /// GetString throws InvalidOperationException for it, and the serializer rethrows that as JsonException.
-    /// </summary>
+    /// <summary>The catch covers an escaped lone surrogate too, whose failure the serializer rethrows as JsonException.</summary>
     private static LineDto? Deserialize(string line)
     {
         try

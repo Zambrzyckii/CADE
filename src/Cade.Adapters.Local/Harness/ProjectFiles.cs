@@ -331,7 +331,6 @@ internal static class ProjectFiles
 
     /// <summary>
     /// <see cref="RejectNulls"/> checks the environment values, because RespectNullableAnnotations checks no dictionary value.
-    /// <see cref="RefuseNullListElements"/> refuses null list elements only.
     /// </summary>
     private static SidecarDefinition Sidecar(
         string path, SidecarDocument document, HashSet<string> names, HashSet<string> variables)

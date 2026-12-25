@@ -15,10 +15,6 @@ public sealed record SplitProposal
 
     public IReadOnlyList<SplitChild> Children { get; }
 
-    /// <summary>
-    /// Each child must read as a task spec of its own, because it becomes an issue that the intake reads like any other.
-    /// The cycle check runs only when every dependency names another child, because any other position would read as a cycle.
-    /// </summary>
     public static bool TryCreate(
         IReadOnlyList<SplitChild> children,
         [NotNullWhen(true)] out SplitProposal? proposal,
@@ -47,9 +43,7 @@ public sealed record SplitProposal
         return proposal is not null;
     }
 
-    /// <summary>
-    /// Returns the 1-based positions in an order where every child comes after its dependencies, the lower position first.
-    /// </summary>
+    /// <summary>The positions are 1-based.</summary>
     public IReadOnlyList<int> CreationOrder() =>
         TryOrder(Children, out var order)
             ? order
@@ -85,9 +79,6 @@ public sealed record SplitProposal
         return problems;
     }
 
-    /// <summary>
-    /// A repeated position is refused, because the issue would list the dependency twice, which <see cref="TaskSpec"/> refuses.
-    /// </summary>
     private static string? DependencyProblem(
         IReadOnlyList<SplitChild> children, int position, int dependency, HashSet<int> seen) =>
         dependency == position ? "a child cannot depend on itself"
@@ -103,10 +94,6 @@ public sealed record SplitProposal
     private static bool IsPosition(IReadOnlyList<SplitChild> children, int position) =>
         position >= 1 && position <= children.Count;
 
-    /// <summary>
-    /// Kahn's order with the lowest ready position first.
-    /// Returns false when a cycle leaves children that never get ready.
-    /// </summary>
     private static bool TryOrder(IReadOnlyList<SplitChild> children, out IReadOnlyList<int> order)
     {
         var placed = new List<int>();

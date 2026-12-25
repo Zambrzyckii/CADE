@@ -48,10 +48,6 @@ public sealed record RunId
 
     public override string ToString() => Value;
 
-    /// <summary>
-    /// Accepts exactly the ids that this type builds, an implement run id alone or followed by a kind and a sequence.
-    /// The kind is read from the end, because the task id inside may itself hold words such as review or fix.
-    /// </summary>
     private static bool Follows(string value)
     {
         if (IsImplementRun(value))

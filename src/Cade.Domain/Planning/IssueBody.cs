@@ -9,11 +9,6 @@ public sealed record IssueBody(
     private const string BlockSeparator = "\n\n";
     private const string HeadingMarker = "### ";
 
-    /// <summary>
-    /// Renders the markdown as the issue form does, so <see cref="TaskSpec"/> reads it like an issue the owner filled in.
-    /// The marker stands before the first heading, where <see cref="TaskSpec"/> reads no section.
-    /// The title is not part of the result, because the issue carries it.
-    /// </summary>
     public string Render(string? marker, IssueNumber? parent, IReadOnlyList<IssueNumber> dependsOn)
     {
         var blocks = new List<string>();

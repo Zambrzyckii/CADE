@@ -5,14 +5,10 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Domain.Findings;
 
-/// <summary>
-/// Only <see cref="Create"/> builds an <see cref="Accepted"/>, so code that takes one never sees an answer that nothing checked.
-/// </summary>
 public abstract record TriageAnswer
 {
     /// <summary>
-    /// A sample id, because <see cref="TaskSpec"/> reads a reference by issue number only for the id of an issue task.
-    /// The issue has no number yet, and a dependency on the number of the sample is refused like every other.
+    /// A sample id of an issue task, because <see cref="TaskSpec"/> reads a reference by issue number only for such an id.
     /// </summary>
     private static readonly TaskId SampleIssue = IssueTaskIds.For(project: "finding", number: 1);
 
@@ -25,11 +21,6 @@ public abstract record TriageAnswer
 
     public sealed record Refused(IReadOnlyList<string> Problems) : TriageAnswer;
 
-    /// <summary>
-    /// A broken rule is a problem line that names the finding and not an exception, because an agent wrote the verdicts.
-    /// One problem refuses the whole answer, because a partial one would leave findings half judged.
-    /// No duplicate names a finding that this answer calls a duplicate too, because two that name each other would both be lost.
-    /// </summary>
     public static TriageAnswer Create(
         UncheckedTriage returned, IReadOnlyList<FindingKey> toJudge, IReadOnlyList<FindingKey> context)
     {
@@ -66,10 +57,6 @@ public abstract record TriageAnswer
         return problems.Count == 0 ? new Accepted(items) : new Refused(problems);
     }
 
-    /// <summary>
-    /// Refuses a parent or a dependency, which a heading inside the text of a field would give once the owner starts the issue.
-    /// Reads the issue with <see cref="TaskSpec"/> as the intake does, so both find the same problems.
-    /// </summary>
     public static IReadOnlyList<string> SpecProblems(IssueBody issue)
     {
         var markdown = $"# {issue.Title}\n\n{issue.Render(null, null, [])}";

@@ -64,7 +64,7 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         return new PackageLockSummary.Compared(changes);
     }
 
-    /// <summary>Returns null after it filled entries, or the one line problem of a text that is no readable lock file.</summary>
+    /// <summary>Returns null after it filled entries, and the problem otherwise.</summary>
     private static string? Read(string? text, Dictionary<string, Entry> entries)
     {
         if (text is null)
@@ -164,7 +164,6 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         return null;
     }
 
-    /// <summary>Two keys that share a display name do not get it and show in full.</summary>
     private static Dictionary<string, string> DisplayNames(Dictionary<string, Entry> was, Dictionary<string, Entry> now)
     {
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -190,10 +189,7 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         return key.Contains(NestedPrefix, StringComparison.Ordinal) ? key : null;
     }
 
-    /// <summary>
-    /// Returns null with text set to the string of the member, or to null when the member is missing or null.
-    /// Returns the problem of any other value.
-    /// </summary>
+    /// <summary>Returns null when there is no problem. text is then null for a member that is missing or null.</summary>
     private static string? TextOf(JsonElement package, string member, out string? text)
     {
         text = null;

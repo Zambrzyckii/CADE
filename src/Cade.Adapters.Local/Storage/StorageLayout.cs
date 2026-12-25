@@ -42,10 +42,6 @@ internal sealed class StorageLayout
 
     public string Archives { get; }
 
-    /// <summary>
-    /// The one place that decides whether the platform has Unix file modes.
-    /// The guard attribute lets the analyzer accept the file mode calls that sit behind this check.
-    /// </summary>
     [UnsupportedOSPlatformGuard("windows")]
     internal static bool HasUnixFileModes => !OperatingSystem.IsWindows();
 
