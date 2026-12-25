@@ -3,20 +3,20 @@
 </p>
 
 <p align="center">
-<a href="https://cade.team"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg"><img src="docs/assets/readme/hero.svg" alt="CADE, a software factory for your open issues, the night shift, the small fixes and your backlog" width="100%"></picture></a>
+<a href="https://cade.team"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/hero-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg"><img src="docs/assets/readme/hero.svg" alt="CADE, a software factory for your open issues, the night shift, the small fixes and your backlog" width="100%"></picture></a>
 </p>
 
 <p align="center">
-<a href="https://cade.team"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-site-dark.svg"><img src="docs/assets/readme/button-site.svg" alt="Visit cade.team" height="42"></picture></a>
-<a href="#from-an-issue-to-a-pull-request"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-how-dark.svg"><img src="docs/assets/readme/button-how.svg" alt="How it works" height="42"></picture></a>
-<a href="docs/operations/setup.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-setup-dark.svg"><img src="docs/assets/readme/button-setup.svg" alt="Setup guide" height="42"></picture></a>
-<a href="docs/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-docs-dark.svg"><img src="docs/assets/readme/button-docs.svg" alt="Documentation" height="42"></picture></a>
+<a href="https://cade.team"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-site-dark.svg"><img src="docs/assets/readme/button-site.svg" alt="Visit cade.team" height="52"></picture></a>
+<a href="#from-an-issue-to-a-pull-request"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-how-dark.svg"><img src="docs/assets/readme/button-how.svg" alt="How it works" height="52"></picture></a>
+<a href="docs/operations/setup.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-setup-dark.svg"><img src="docs/assets/readme/button-setup.svg" alt="Setup guide" height="52"></picture></a>
+<a href="docs/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-docs-dark.svg"><img src="docs/assets/readme/button-docs.svg" alt="Documentation" height="52"></picture></a>
 </p>
 
 <p align="center">
 <b>CADE is a software factory that runs in your own cloud.</b><br>
-You label a GitHub issue. An agent writes the change, your checks run,<br>
-a second agent reads the diff, and a pull request arrives.
+You label a GitHub issue. An agent writes the change, your checks run, a second agent reads the diff,
+and a pull request arrives.
 </p>
 
 <br>
@@ -24,7 +24,7 @@ a second agent reads the diff, and a pull request arrives.
 <h2 align="center">From an issue to a pull request</h2>
 
 <p align="center">
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/how-it-works-dark.svg"><img src="docs/assets/readme/how-it-works.svg" alt="An issue gets the label agent, a writer changes the code in a sandbox, checks and a reviewer read the commit, and the pull request is merged" width="100%"></picture>
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/how-it-works-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/how-it-works-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/how-it-works-dark.svg"><img src="docs/assets/readme/how-it-works.svg" alt="An issue gets the label agent, a writer changes the code in a sandbox, checks and a reviewer read the commit, and the pull request is merged" width="100%"></picture>
 </p>
 
 1. **Label an issue.** Put the label `agent` on it. CADE reads your repositories every minute and queues what is ready.
@@ -38,7 +38,7 @@ a second agent reads the diff, and a pull request arrives.
 <h2 align="center">An agent for every job</h2>
 
 <p align="center">
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/agents-dark.svg"><img src="docs/assets/readme/agents.svg" alt="Planner, writer, reviewer, night sweep and triage pass work to each other between your issues and your pull requests" width="100%"></picture>
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/agents-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/agents-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/agents-dark.svg"><img src="docs/assets/readme/agents.svg" alt="Planner, writer, reviewer, night sweep and triage pass work to each other between your issues and your pull requests" width="100%"></picture>
 </p>
 
 No agent does everything. Each one gets a narrow job and its own limits, and hands its result to the next.
@@ -58,11 +58,11 @@ The model of each role is one line of [configuration](docs/operations/configurat
 <h2 align="center">Many runs, one conversation</h2>
 
 <p align="center">
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/network-dark.svg"><img src="docs/assets/readme/network.svg" alt="A turning sphere of agent runs and checks, with you in the middle" width="100%"></picture>
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/network-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/network-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/network-dark.svg"><img src="docs/assets/readme/network.svg" alt="A turning sphere of agent runs and checks, with you in the middle" width="100%"></picture>
 </p>
 
 <p align="center">
-Every dot is one piece of work, a run of an agent or a round of checks. The threads are what they hand to each other,<br>
+Every dot is one piece of work, a run of an agent or a round of checks. The threads are what they hand to each other,
 and all of it starts with you.
 </p>
 
@@ -71,7 +71,7 @@ and all of it starts with you.
 <h2 align="center">It looks for problems while you sleep</h2>
 
 <p align="center">
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/night-dark.svg"><img src="docs/assets/readme/night.svg" alt="A night run reads the files of a repository and turns three of five findings into issues" width="100%"></picture>
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/night-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/night-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/night-dark.svg"><img src="docs/assets/readme/night.svg" alt="A night run reads the files of a repository and turns three of five findings into issues" width="100%"></picture>
 </p>
 
 <p align="center">
@@ -83,44 +83,12 @@ A sweep reads the repository, a triage judges what it found, and in the morning 
 
 <h2 align="center">An agent you can leave alone</h2>
 
-<table>
-<tr>
-<td width="50%" valign="top">
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-sandbox-dark.svg"><img src="docs/assets/readme/safety-sandbox.svg" alt="Containers appear, work and go away" width="100%"></picture>
-
-**A sandbox per run**<br>
-Every run gets a Docker container of its own with 4 GiB and 2 CPUs. It is thrown away after the run.
-
-</td>
-<td width="50%" valign="top">
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-door-dark.svg"><img src="docs/assets/readme/safety-door.svg" alt="A run reaches the outside only through a proxy" width="100%"></picture>
-
-**One door out**<br>
-The network of a run has no route to the outside. A proxy with an allowlist is the only way out.
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-secrets-dark.svg"><img src="docs/assets/readme/safety-secrets.svg" alt="A scan finds a token and stops the run" width="100%"></picture>
-
-**Secrets are caught**<br>
-Every change goes through a secret scan. A run that leaked one is stopped and nothing of it is pushed.
-
-</td>
-<td width="50%" valign="top">
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-merge-dark.svg"><img src="docs/assets/readme/safety-merge.svg" alt="A pull request waits before it is merged" width="100%"></picture>
-
-**It waits for you**<br>
-A project starts with every pull request waiting for you, and a change to your CI workflows is always held.
-
-</td>
-</tr>
-</table>
+<p align="center">
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-sandbox-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/safety-sandbox-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-sandbox-dark.svg"><img src="docs/assets/readme/safety-sandbox.svg" alt="A sandbox per run. Every run gets a Docker container of its own with 4 GiB and 2 CPUs. It is thrown away after the run." width="410"></picture>
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-door-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/safety-door-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-door-dark.svg"><img src="docs/assets/readme/safety-door.svg" alt="One door out. The network of a run has no route to the outside. A proxy with an allowlist is the only way out." width="410"></picture>
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-secrets-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/safety-secrets-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-secrets-dark.svg"><img src="docs/assets/readme/safety-secrets.svg" alt="Secrets are caught. Every change goes through a secret scan. A run that leaked one is stopped and nothing of it is pushed." width="410"></picture>
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-merge-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/safety-merge-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-merge-dark.svg"><img src="docs/assets/readme/safety-merge.svg" alt="It waits for you. A project starts with every pull request waiting for you. A change to your CI workflows is always held." width="410"></picture>
+</p>
 
 <br>
 

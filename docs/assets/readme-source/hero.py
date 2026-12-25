@@ -37,7 +37,7 @@ def lit(u, v, tip):
     return value
 
 
-def light(name, wide, high, radius, cx, cy, tip, across, scale=0.6):
+def light(name, wide, high, radius, cx, cy, tip, across, scale=0.6, edge=210):
     """The light as a small see-through picture. It is soft, so it can be stretched without showing."""
     dice = seeded(11)
     cols, rows = round(wide * scale), round(high * scale)
@@ -48,7 +48,7 @@ def light(name, wide, high, radius, cx, cy, tip, across, scale=0.6):
             x = (px + 0.5) / cols * wide
             u, v = (x - cx) / radius, (y - cy) / radius
             bright = lit(u, v, tip)
-            bright *= min(1, x / 210, (wide - x) / 210) ** 0.8 * smooth(0, 46, y) * smooth(0, 46, high - y)
+            bright *= min(1, x / edge, (wide - x) / edge) ** 0.8 * smooth(0, 46, y) * smooth(0, 46, high - y)
             level = max(0, min(255, bright * 255 + (dice.random() - 0.5) * 5 * min(1, bright * 6)))
             red, green, blue = tone(0.5 + u * across, max(level, 51) / 255)
             data += bytes((int(red), int(green), int(blue), int(min(1, level / 51) * 255)))
@@ -76,7 +76,7 @@ def streams(dice, radius, cx, cy, count, tip):
         path = "M" + " ".join(f"{n(x)} {n(y)}" for x, y in points)
         long, pace, start = 0.07 + dice.random() * 0.16, 7 + dice.random() * 9, dice.random()
         out.append(
-            f'<path d="{path}" pathLength="1" stroke-dasharray="{n(long, 3)} 2" opacity="{n(0.16 + 0.36 * dice.random(), 2)}" '
+            f'<path d="{path}" pathLength="1" stroke-dasharray="{n(long, 3)} 2" stroke-dashoffset="{n(0.25 - start * 1.25, 2)}" opacity="{n(0.16 + 0.36 * dice.random(), 2)}" '
             f'style="animation-duration:{n(pace)}s;animation-delay:-{n(start * pace)}s"/>'
         )
     return "".join(out)
@@ -106,13 +106,13 @@ def scatter(words, size, count, dice):
     return sorted(found[i % len(found)] for i in range(count))
 
 
-def hero():
-    dice, type_, high = seeded(11), Type(), 600
-    radius, cx, cy, tip = 226, W / 2, 304, 419 / 226 * 1.02
-    glow = light("light", W, high, radius, cx, cy, tip, 0.29)
-    body = stars(dice, 210, W, high, lambda x, y: (1 - lit((x - cx) / radius, (y - cy) / radius, tip)) ** 8 * (math.hypot(x - cx, y - cy) > radius))
-    body += f'<g class="breath"><use href="#light"/><rect width="{W}" height="{high}" fill="url(#grain)" mask="url(#lit)"/></g>'
-    body += f'<g class="run" fill="none" stroke="url(#hue)" stroke-width=".8" stroke-linecap="round" mask="url(#fade)">{streams(dice, radius, cx, cy, 46, tip)}</g>'
+def hero(name="hero", wide=W, high=600, radius=226, cy=304, word=60, line=36, rows=(268, 322, 364), corners=True, count=380, sky=210, hairs=46, across=0.29, scale=0.6, edge=210):
+    dice, type_ = seeded(11), Type()
+    cx, tip = wide / 2, wide / 2 / radius * 1.02
+    glow = light(name, wide, high, radius, cx, cy, tip, across, scale, edge)
+    body = stars(dice, sky, wide, high, lambda x, y: (1 - lit((x - cx) / radius, (y - cy) / radius, tip)) ** 8 * (math.hypot(x - cx, y - cy) > radius))
+    body += f'<g class="breath"><use href="#light"/><rect width="{n(wide)}" height="{high}" fill="url(#grain)" mask="url(#lit)"/></g>'
+    body += f'<g class="run" fill="none" stroke="url(#hue)" stroke-width=".8" stroke-linecap="round" mask="url(#fade)">{streams(dice, radius, cx, cy, hairs, tip)}</g>'
     small = dict(size=10, fill="#fff", weight=500)
     corner = [
         ("start", 24, 34, ["Agent run", "Sandbox / per run", "Queue", "Poll"]),
@@ -121,23 +121,24 @@ def hero():
         ("start", 24, 556, ["Speed 0.288 c", "86,340 km/s", "Lease 60 s"]),
         ("end", 814, 556, ["Egress: allowlist only", "Night 01:00 to 05:00 UTC", "Fig. II"]),
     ]
-    body += '<g opacity=".52">' + "".join(
-        type_.mono(line.upper(), x, y + i * 12.5, anchor=anchor, **small) for anchor, x, y, lines in corner for i, line in enumerate(lines)
-    ) + "</g>"
-    body += type_.text("CADE", cx, 268, 60, 600, anchor="middle", spacing=0.01)
-    body += type_.text("Software factory for", cx, 322, 36, 400, anchor="middle", spacing=-0.03)
+    if corners:
+        body += '<g opacity=".52">' + "".join(
+            type_.mono(text.upper(), x, y + i * 12.5, anchor=anchor, **small) for anchor, x, y, lines in corner for i, text in enumerate(lines)
+        ) + "</g>"
+    body += type_.text("CADE", cx, rows[0], word, 600, anchor="middle", spacing=0.01)
+    body += type_.text("Software factory for", cx, rows[1], line, 400, anchor="middle", spacing=-0.03)
     phrases = ["your open issues", "the night shift", "the small fixes", "your backlog"]
-    count, long, share = 380, 19.2, 100 / len(phrases)
-    clouds = [scatter(p, 36, count, dice) for p in phrases]
+    long, share = 19.2, 100 / len(phrases)
+    clouds = [scatter(p, line, count, dice) for p in phrases]
     for i, phrase in enumerate(phrases):
         words = phrase.split(" ")
         colours = [RED, BLUE] if len(words) == 2 else [RED, VIOLET, BLUE]
         # Letters are placed as one line, so the gaps match the headline above.
-        wide, parts = type_.width(phrase, 36, spacing=-0.03), []
-        at = cx - wide / 2
-        for word, colour in zip(words, colours):
-            parts.append(type_.text(word, at, 364, 36, 400, colour, spacing=-0.03))
-            at += type_.width(word + " ", 36, spacing=-0.03)
+        parts = []
+        at = cx - type_.width(phrase, line, spacing=-0.03) / 2
+        for part, colour in zip(words, colours):
+            parts.append(type_.text(part, at, rows[2], line, 400, colour, spacing=-0.03))
+            at += type_.width(part + " ", line, spacing=-0.03)
         body += f'<g class="say" style="animation-delay:{n(i * long / 4 - long)}s"{"" if i == 0 else " opacity=\"0\""}>{"".join(parts)}</g>'
     inks = [tuple(int(c[i : i + 2], 16) for i in (1, 3, 5)) for c in (RED, VIOLET, BLUE)]
     dust = []
@@ -149,10 +150,10 @@ def hero():
         style = ""
         for p in range(4):
             (ax, ay), (bx, by) = spots[p], spots[(p + 1) % 4]
-            mx, my = (ax + bx) / 2 + (dice.random() - 0.5) * 60, (dice.random() + dice.random() - 1) * 34 - 12
+            mx, my = (ax + bx) / 2 + (dice.random() - 0.5) * line * 1.7, ((dice.random() + dice.random() - 1) - 0.35) * line * 0.95
             style += f"--{'abcd'[p]}:{n(ax)}px,{n(ay)}px;--{'efgh'[p]}:{n(mx)}px,{n(my)}px;"
         dust.append(f'<circle r=".95" fill="#{shade}" style="{style}animation-delay:{n(-long + dice.random() * 0.25 + i / count * 0.35, 2)}s"/>')
-    body += f'<g class="dust" transform="translate({n(cx)} 364)">{"".join(dust)}</g>'
+    body += f'<g class="dust" transform="translate({n(cx)} {rows[2]})">{"".join(dust)}</g>'
     frames = ""
     for p in range(4):
         end = share * (p + 1)
@@ -168,8 +169,8 @@ def hero():
         + f".say{{animation:say {long}s linear infinite}}"
         + f"@keyframes fly{{{frames}}}.dust circle{{animation:fly {long}s linear infinite}}@keyframes shown{{0%{{opacity:0}}{shows}to{{opacity:0}}}}.dust{{opacity:0;animation:shown {long}s linear infinite}}"
     )
-    fade = f'<linearGradient id="fx"><stop stop-color="#000"/><stop offset=".12" stop-color="#fff"/><stop offset=".88" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient><mask id="fade"><rect width="{W}" height="{high}" fill="url(#fx)"/></mask>'
-    write("hero", high, "CADE, a software factory for your open issues", body, css, SPECTRUM + GRAIN + fade + f'<image id="light" href="{glow}" width="{W}" height="{high}" preserveAspectRatio="none"/><mask id="lit"><use href="#light"/><use href="#light"/></mask>', type_)
+    fade = f'<linearGradient id="fx"><stop stop-color="#000"/><stop offset=".12" stop-color="#fff"/><stop offset=".88" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient><mask id="fade"><rect width="{n(wide)}" height="{high}" fill="url(#fx)"/></mask>'
+    write(name, high, "CADE, a software factory for your open issues", body, css, SPECTRUM.replace('"150"', f'"{n(wide * .18)}"').replace('"688"', f'"{n(wide * .82)}"') + GRAIN + fade + f'<image id="light" href="{glow}" width="{n(wide)}" height="{high}" preserveAspectRatio="none"/><mask id="lit"><use href="#light"/><use href="#light"/></mask>', type_, wide=wide)
 
 
 def logo():
@@ -210,14 +211,15 @@ def buttons():
             long = type_.width(words, 15, 500)
             wide = round(long + 40 + (26 if main else 0))
             fill, line, colour = (solid, solid, on_solid) if main else (back, edge, ink)
-            body = f'<rect x=".5" y=".5" width="{wide - 1}" height="41" fill="{fill}" stroke="{line}"/>' + type_.text(words, 20, 26.4, 15, 500, colour)
+            body = f'<rect x="4.5" y="4.5" width="{wide - 1}" height="43" fill="{fill}" stroke="{line}"/>' + type_.text(words, 24, 31.4, 15, 500, colour)
             if main:
-                body += f'<g transform="translate({n(long + 32)} 15)"><path class="go" d="{arrow}" fill="none" stroke="{colour}" stroke-width="1.6"/></g>'
+                body += f'<g transform="translate({n(long + 36)} 20)"><path class="go" d="{arrow}" fill="none" stroke="{colour}" stroke-width="1.6"/></g>'
             css = "@keyframes go{0%,70%,to{transform:none}82%{transform:translateX(4px)}}.go{animation:go 4s ease-in-out infinite}" if main else ""
-            write(f"button-{name}{suffix}", 42, words, body, css, "", type_, wide=wide, plate=False)
+            write(f"button-{name}{suffix}", 52, words, body, css, "", type_, wide=wide + 8, plate=False)
 
 
 if __name__ == "__main__":
     hero()
+    hero("hero-phone", 360, 372, 122, 188, 36, 21, (170, 202, 227), False, 240, 70, 26, 0.34, 1.0, 74)
     logo()
     buttons()

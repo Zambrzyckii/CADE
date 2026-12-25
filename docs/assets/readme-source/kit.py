@@ -15,7 +15,7 @@ OUT = HERE.parent / "readme"
 W = 838
 
 INK, COAL, ASH, RULE = "#070604", "#0e0d0a", "#181713", "#2c2a24"
-PAPER, DUST, FAINT = "#f7f5ee", "#aaa699", "#77746a"
+PAPER, DUST, FAINT = "#f7f5ee", "#aaa699", "#8b887c"
 RED, VIOLET, BLUE = "#ff5c78", "#a67dff", "#5c95ff"
 GREEN, AMBER, BAD = "#3fb950", "#f2c14e", "#ff5d52"
 WRITER, CHECKS, REVIEWER = "#6aa9ff", "#d8d3c4", "#b594ff"

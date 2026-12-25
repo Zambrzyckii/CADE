@@ -29,9 +29,10 @@ def shell(cuts):
     return list(spots), sorted(edges)
 
 
-def network():
-    dice, t, high = seeded(7), Type(), 540
-    cx, cy, radius, tilt = 566, 270, 208, 0.36
+def network(phone=False):
+    dice, t = seeded(7), Type()
+    wide, high = (360, 566) if phone else (W, 540)
+    cx, cy, radius, tilt, halo = (180, 172, 124, 0.36, 44) if phone else (566, 270, 208, 0.36, 56)
     dots, edges = shell(3)
 
     def place(point, turned, reach=1.0):
@@ -53,8 +54,8 @@ def network():
         flat = [place(p, turned) for p in dots]
         film.append("".join(f"M{n(flat[a][0], 0)} {n(flat[a][1], 0)}L{n(flat[b][0], 0)} {n(flat[b][1], 0)}" for a, b in edges).replace(" -", "-"))
     # After a fifth of a turn the lines have changed places among each other, so the film jumps from its last picture to the same first one.
-    body = stars(seeded(3), 120, W, high, lambda x, y: (math.hypot(x - cx, y - cy) > radius + 34) * smooth(0, 60, min(x, W - x, y, high - y)) * (not (x < 250 and 90 < y < 460)))
-    body += f'<g transform="translate({cx} {cy}) rotate(-10)"><circle r="{radius + 56}" fill="url(#rim)"/><g class="haze"><circle cx="-60" cy="40" r="150" fill="url(#h1)"/><circle cx="70" cy="-20" r="160" fill="url(#h2)"/><circle cx="0" cy="-70" r="140" fill="url(#h3)"/></g>'
+    body = stars(seeded(3), 40 if phone else 120, wide, 340 if phone else high, lambda x, y: (math.hypot(x - cx, y - cy) > radius + 34) * smooth(0, 60, min(x, wide - x, y, high - y)) * (phone or not (x < 250 and 90 < y < 460)))
+    body += f'<g transform="translate({cx} {cy}) rotate(-10)"><circle r="{radius + halo}" fill="url(#rim)"/><g class="haze"><g transform="scale({n(radius / 208, 2)})"><circle cx="-60" cy="40" r="150" fill="url(#h1)"/><circle cx="70" cy="-20" r="160" fill="url(#h2)"/><circle cx="0" cy="-70" r="140" fill="url(#h3)"/></g></g>'
     body += f'<path class="still" d="{film[0]}" fill="none" stroke="#cfd6ff" stroke-opacity=".13" stroke-width=".8"/><path class="film" d="{film[0]}" fill="none" stroke="#cfd6ff" stroke-opacity=".13" stroke-width=".8"><animate attributeName="d" dur="{TURN / 5}s" repeatCount="indefinite" values="{";".join(film)}"/></path>'
 
     # Threads from the core to the shell, bent in space, one film for each colour.
@@ -62,7 +63,7 @@ def network():
     dice.shuffle(picked)
     frames = 40
     for colour in (WRITER, REVIEWER, RED):
-        mine = [picked.pop() for _ in range(17)]
+        mine = [picked.pop() for _ in range(11 if phone else 17)]
         bends = []
         for i in mine:
             side = [dice.gauss(0, 0.34) for _ in range(3)]
@@ -77,7 +78,7 @@ def network():
             film.append(path.replace(" -", "-"))
         body += f'<path class="still" d="{film[0]}" fill="none" stroke="{colour}" stroke-opacity=".3" stroke-width=".9"/><path class="film" d="{film[0]}" fill="none" stroke="{colour}" stroke-opacity=".3" stroke-width=".9"><animate attributeName="d" dur="{TURN}s" repeatCount="indefinite" values="{";".join(film)}"/></path>'
         # Impulses: a streak that shoots along a thread and a flash where it lands.
-        for end, bend in bends[:5]:
+        for end, bend in bends[:3 if phone else 5]:
             begin, size = dice.random() * 6, 7
             xs, ys, rounds = [], [], 10
             for shot in range(rounds):
@@ -114,7 +115,7 @@ def network():
         css += f"@keyframes r{row}{{{frames_css}}}.r{row}{{animation:r{row} {n(TURN)}s linear infinite}}"
         for i in members:
             start = math.atan2(dots[i][1], dots[i][0]) / (2 * math.pi) % 1
-            big = 3.1 + 2.9 * dice.random() ** 2
+            big = (3.1 + 2.9 * dice.random() ** 2) * (0.76 if phone else 1)
             x, y, _ = place(dots[i], 0)
             body += f'<g class="r{row}" style="animation-delay:{n(-start * TURN, 2)}s;transform:translate({n(x)}px,{n(y)}px)"><circle r="{n(big * 2.5)}" fill="{pool[i % len(pool)]}" fill-opacity=".16"/><circle r="{n(big)}" fill="{pool[i % len(pool)]}"/><circle r="{n(big * .42)}" fill="#fff" fill-opacity=".85"/></g>'
     body += "</g>"
@@ -124,13 +125,13 @@ def network():
         body += f'<g transform="rotate({turned + 14})"><g class="hoop" style="animation-delay:{n(-i * 2.1)}s"><ellipse rx="25" ry="10" fill="none" stroke="{AMBER}" stroke-width="1.3" stroke-opacity=".85"/></g></g>'
     body += f'<circle r="7" fill="#fff3d0"/>{t.text("You", 0, 52, 15, 600, anchor="middle")}</g>'
 
-    y0 = 150
-    body += t.text("What the dots are", 24, y0 - 34, 14, 400, DUST)
-    for i, (name, colour, _) in enumerate(kinds):
-        y = y0 + i * 31
-        body += f'<circle cx="31" cy="{y - 5}" r="9" fill="{colour}" fill-opacity=".2"/><circle cx="31" cy="{y - 5}" r="4.5" fill="{colour}"/>' + t.text(name, 50, y, 15.5, 500)
-    y = y0 + 6 * 31
-    body += f'<circle cx="31" cy="{y - 5}" r="9" fill="{AMBER}" fill-opacity=".2"/><circle cx="31" cy="{y - 5}" r="4.5" fill="{AMBER}"/>' + t.text("You, the owner", 50, y, 15.5, 500)
+    legend = kinds + [("You, the owner", AMBER, 0)]
+    for i, (name, colour, _) in enumerate(legend):
+        x, y = (24 + 172 * (i % 2), 372 + i // 2 * 30) if phone else (24, 150 + i * 31)
+        body += f'<circle cx="{x + 7}" cy="{y - 5}" r="9" fill="{colour}" fill-opacity=".2"/><circle cx="{x + 7}" cy="{y - 5}" r="4.5" fill="{colour}"/>' + t.text(name, x + 26, y, 15.5, 500)
+    y = 450 if phone else 336
+    if not phone:
+        body += t.text("What the dots are", 24, 116, 14, 400, DUST)
     wire = [
         (PLANNER, "Planner", WRITER, "Writer", "part 2 of the epic"), (WRITER, "Writer", CHECKS, "Checks", "here is my commit"),
         (CHECKS, "Checks", REVIEWER, "Reviewer", "all of them pass"), (REVIEWER, "Reviewer", WRITER, "Writer", "one case is missing"),
@@ -149,12 +150,13 @@ def network():
         ".still{display:none}@media (prefers-reduced-motion:reduce){.still{display:inline}.film{display:none}}"
     )
     glow = lambda name, colour, power: f'<radialGradient id="{name}"><stop stop-color="{colour}" stop-opacity="{power}"/><stop offset=".5" stop-color="{colour}" stop-opacity="{power / 3:.3f}"/><stop offset="1" stop-color="{colour}" stop-opacity="0"/></radialGradient>'
-    edge = radius / (radius + 56)
+    edge = radius / (radius + halo)
     defs = glow("h1", BLUE, 0.17) + glow("h2", RED, 0.17) + glow("h3", VIOLET, 0.19) + glow("sun", AMBER, 0.65)
-    defs += f'<linearGradient id="side"><stop stop-color="{RED}"/><stop offset=".5" stop-color="{VIOLET}"/><stop offset="1" stop-color="{BLUE}"/></linearGradient><radialGradient id="ringed"><stop offset="{edge - .1:.3f}" stop-color="#fff" stop-opacity="0"/><stop offset="{edge + .03:.3f}" stop-color="#fff" stop-opacity=".34"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><mask id="ringmask" maskUnits="userSpaceOnUse" x="-300" y="-300" width="600" height="600"><circle r="{radius + 56}" fill="url(#ringed)"/></mask>'
-    body = body.replace(f'<circle r="{radius + 56}" fill="url(#rim)"/>', f'<circle r="{radius + 56}" fill="url(#side)" mask="url(#ringmask)"/>')
-    write("network", high, "A turning sphere of agent runs that hand work to each other, with you in the middle", body, css, defs, t)
+    defs += f'<linearGradient id="side"><stop stop-color="{RED}"/><stop offset=".5" stop-color="{VIOLET}"/><stop offset="1" stop-color="{BLUE}"/></linearGradient><radialGradient id="ringed"><stop offset="{edge - .1:.3f}" stop-color="#fff" stop-opacity="0"/><stop offset="{edge + .03:.3f}" stop-color="#fff" stop-opacity=".34"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><mask id="ringmask" maskUnits="userSpaceOnUse" x="-300" y="-300" width="600" height="600"><circle r="{radius + halo}" fill="url(#ringed)"/></mask>'
+    body = body.replace(f'<circle r="{radius + halo}" fill="url(#rim)"/>', f'<circle r="{radius + halo}" fill="url(#side)" mask="url(#ringmask)"/>')
+    write("network-phone" if phone else "network", high, "A turning sphere of agent runs that hand work to each other, with you in the middle", body, css, defs, t, wide=wide)
 
 
 if __name__ == "__main__":
     network()
+    network(phone=True)

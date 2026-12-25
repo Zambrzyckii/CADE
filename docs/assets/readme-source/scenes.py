@@ -50,6 +50,31 @@ def chip(type_, words, x, y, colour, dot=True, size=13):
 HAND = '<path d="M4 2l11 8-5 1.2 3 5.4-2 1.1-3-5.4L4 16z" fill="#f7f5ee" stroke="#070604" stroke-width="1"/>'
 
 
+def motion(ways):
+    """The clock of the four scenes. `ways` are the three places of the dot that goes from the issue to the queue."""
+    p = lambda seconds: n(seconds / LOOP * 100, 2) + "%"
+    return (
+        f"g,path,rect{{animation-duration:{LOOP}s;animation-iteration-count:infinite;animation-timing-function:linear}}.alt{{opacity:0}}"
+        f"@keyframes scene{{0%{{opacity:0}}{p(.35)}{{opacity:1}}{p(PART - .35)}{{opacity:1}}{p(PART)},to{{opacity:0}}}}.scene{{animation-name:scene}}"
+        f"@keyframes in{{0%{{opacity:0;transform:translateY(7px)}}{p(.45)},{p(9)}{{opacity:1;transform:none}}{p(9.1)},to{{opacity:0;transform:translateY(7px)}}}}.in{{animation-name:in;animation-timing-function:cubic-bezier(.2,.7,.2,1)}}"
+        f"@keyframes out{{0%{{opacity:1}}{p(.3)},{p(9)}{{opacity:0}}{p(9.1)},to{{opacity:1}}}}.out{{animation-name:out}}"
+        f"@keyframes type{{0%{{opacity:0;transform:translateX(-10px)}}{p(.25)},{p(9)}{{opacity:1;transform:none}}{p(9.1)},to{{opacity:0}}}}.type{{animation-name:type}}"
+        f"@keyframes pop{{0%{{opacity:0;transform:scale(.5)}}{p(.2)}{{opacity:1;transform:scale(1.14)}}{p(.4)},{p(9)}{{opacity:1;transform:none}}{p(9.1)},to{{opacity:0}}}}.pop,.slot{{animation-name:pop}}"
+        f"@keyframes hand{{0%{{opacity:0;transform:translate(110px,54px)}}{p(.25)}{{opacity:1}}{p(.75)}{{transform:none}}{p(.9)}{{transform:scale(.8)}}{p(1.05)}{{opacity:1;transform:none}}{p(1.6)},to{{opacity:0;transform:none}}}}.hand{{animation-name:hand;opacity:0}}"
+        f"@keyframes press{{0%{{transform:none;opacity:1}}{p(.12)}{{transform:scale(.95)}}{p(.4)}{{transform:none;opacity:1}}{p(.8)},{p(9)}{{opacity:.28}}{p(9.1)},to{{opacity:1}}}}.press{{animation-name:press}}"
+        f"@keyframes grow{{0%{{transform:scaleX(0)}}{p(.9)},{p(9)}{{transform:none}}{p(9.1)},to{{transform:scaleX(0)}}}}.grow{{animation-name:grow}}"
+        f"@keyframes tick{{0%{{stroke-dashoffset:1}}{p(.35)},{p(9)}{{stroke-dashoffset:0}}{p(9.1)},to{{stroke-dashoffset:1}}}}.tick{{animation-name:tick}}"
+        f"@keyframes ride{{0%{{stroke-dashoffset:100}}{p(2.9)},{p(9)}{{stroke-dashoffset:0}}{p(9.1)},to{{stroke-dashoffset:100}}}}.ride{{animation-name:ride}}"
+        f"@keyframes draw{{0%{{stroke-dashoffset:100}}{p(1.7)},{p(9)}{{stroke-dashoffset:0}}{p(9.1)},to{{stroke-dashoffset:100}}}}.draw{{animation-name:draw}}"
+        f"@keyframes join{{0%{{stroke-dashoffset:100}}{p(.6)},{p(9)}{{stroke-dashoffset:0}}{p(9.1)},to{{stroke-dashoffset:100}}}}.join{{animation-name:join;stroke-dashoffset:100}}"
+        f"@keyframes token{{0%{{opacity:0;transform:translateX({ways[0]}px)}}{p(.15)}{{opacity:1}}{p(.9)}{{opacity:1;transform:translateX({ways[1]}px)}}{p(1.55)}{{opacity:1;transform:translateX({ways[1]}px)}}{p(2.4)}{{opacity:1;transform:translateX({ways[2]}px)}}{p(2.5)},to{{opacity:0;transform:translateX({ways[2]}px)}}}}.token{{animation-name:token;opacity:0}}"
+        f"@keyframes on{{0%{{opacity:0}}{p(.4)},{p(PART - .3)}{{opacity:1}}{p(PART + .1)},to{{opacity:0}}}}.on{{animation-name:on;opacity:0}}"
+        + "".join(f"@keyframes stop{i}{{{f'0%,{p(i * PART)}{{opacity:0}}' if i else ''}{p(i * PART + .4)},{p(LOOP - .5)}{{opacity:1}}to{{opacity:0}}}}.stop{i}{{animation-name:stop{i}}}" for i in range(4)) +
+        f"@keyframes rail{{0%{{stroke-dashoffset:100}}{p(PART)}{{stroke-dashoffset:67}}{p(2 * PART)}{{stroke-dashoffset:34}}{p(3 * PART + .4)}{{stroke-dashoffset:9}}{p(3 * PART + 5)}{{stroke-dashoffset:0;opacity:1}}{p(LOOP - .4)}{{stroke-dashoffset:0;opacity:1}}to{{stroke-dashoffset:0;opacity:0}}}}.rail{{animation-name:rail}}"
+        "@keyframes spin{to{transform:rotate(1turn)}}.beam{animation:spin 2s linear infinite}@keyframes dots{to{stroke-dashoffset:-16}}.dots{animation:dots 1.4s linear infinite}"
+    )
+
+
 def how():
     t, high = Type(), 496
     scene = [0]
@@ -110,9 +135,9 @@ def how():
     ide += icon("folder", left + 14, ty + 125, 16) + t.mono("tests/Export", left + 38, ty + 137, 12.5)
     files = [("ExportService.cs", "read", 53, 0.6), ("JsonFormat.cs", "read", 81, 1.0), ("CsvFormat.cs", "new", 109, 1.5), ("CsvFormatTests.cs", "new", 165, 3.7)]
     for name, state, dy, at in files:
-        row = brand("csharp", left + 30, ty + dy - 12, 15) + t.mono(name, left + 52, ty + dy, 12.5, PAPER) + t.mono(state, left + 236, ty + dy, 12, WRITER if state == "new" else FAINT, "end")
+        row = brand("csharp", left + 30, ty + dy - 12, 15) + t.mono(name, left + 52, ty + dy, 12.5, PAPER) + t.mono(state, left + 236, ty + dy, 12.5, WRITER if state == "new" else FAINT, "end")
         ide += show(row, at)
-    ide += brand("csharp", left + 260, ty + 9, 15) + t.mono("src/Export/CsvFormat.cs", left + 282, ty + 21, 12.5, PAPER) + t.mono("11 new lines", right - 14, ty + 21, 12, FAINT, "end")
+    ide += brand("csharp", left + 260, ty + 9, 15) + t.mono("src/Export/CsvFormat.cs", left + 282, ty + 21, 12.5, PAPER) + t.mono("11 new lines", right - 14, ty + 21, 12.5, FAINT, "end")
     key, kind, string = WRITER, "#b594ff", "#ff9fb0"
     code = [
         [("public sealed class ", key), ("CsvFormat", kind), (" : ", DUST), ("IExportFormat", kind)],
@@ -185,27 +210,7 @@ def how():
     body = rail + f'<rect x=".5" y="{top + .5}" width="{W - 1}" height="{high - top - 1}" rx="14" fill="$PANEL" stroke="$LINE"/>'
     for i, s in enumerate(scenes):
         body += f'<g class="scene" style="animation-delay:{n(i * PART - LOOP)}s"{"" if i == 0 else " opacity=\"0\""}>{s}</g>'
-    p = lambda seconds: n(seconds / LOOP * 100, 2) + "%"
-    css = (
-        f"g,path,rect{{animation-duration:{LOOP}s;animation-iteration-count:infinite;animation-timing-function:linear}}.alt{{opacity:0}}"
-        f"@keyframes scene{{0%{{opacity:0}}{p(.35)}{{opacity:1}}{p(PART - .35)}{{opacity:1}}{p(PART)},to{{opacity:0}}}}.scene{{animation-name:scene}}"
-        f"@keyframes in{{0%{{opacity:0;transform:translateY(7px)}}{p(.45)},{p(9)}{{opacity:1;transform:none}}{p(9.1)},to{{opacity:0;transform:translateY(7px)}}}}.in{{animation-name:in;animation-timing-function:cubic-bezier(.2,.7,.2,1)}}"
-        f"@keyframes out{{0%{{opacity:1}}{p(.3)},{p(9)}{{opacity:0}}{p(9.1)},to{{opacity:1}}}}.out{{animation-name:out}}"
-        f"@keyframes type{{0%{{opacity:0;transform:translateX(-10px)}}{p(.25)},{p(9)}{{opacity:1;transform:none}}{p(9.1)},to{{opacity:0}}}}.type{{animation-name:type}}"
-        f"@keyframes pop{{0%{{opacity:0;transform:scale(.5)}}{p(.2)}{{opacity:1;transform:scale(1.14)}}{p(.4)},{p(9)}{{opacity:1;transform:none}}{p(9.1)},to{{opacity:0}}}}.pop,.slot{{animation-name:pop}}"
-        f"@keyframes hand{{0%{{opacity:0;transform:translate(110px,54px)}}{p(.25)}{{opacity:1}}{p(.75)}{{transform:none}}{p(.9)}{{transform:scale(.8)}}{p(1.05)}{{opacity:1;transform:none}}{p(1.6)},to{{opacity:0;transform:none}}}}.hand{{animation-name:hand;opacity:0}}"
-        f"@keyframes press{{0%{{transform:none;opacity:1}}{p(.12)}{{transform:scale(.95)}}{p(.4)}{{transform:none;opacity:1}}{p(.8)},{p(9)}{{opacity:.28}}{p(9.1)},to{{opacity:1}}}}.press{{animation-name:press}}"
-        f"@keyframes grow{{0%{{transform:scaleX(0)}}{p(.9)},{p(9)}{{transform:none}}{p(9.1)},to{{transform:scaleX(0)}}}}.grow{{animation-name:grow}}"
-        f"@keyframes tick{{0%{{stroke-dashoffset:1}}{p(.35)},{p(9)}{{stroke-dashoffset:0}}{p(9.1)},to{{stroke-dashoffset:1}}}}.tick{{animation-name:tick}}"
-        f"@keyframes ride{{0%{{stroke-dashoffset:100}}{p(2.9)},{p(9)}{{stroke-dashoffset:0}}{p(9.1)},to{{stroke-dashoffset:100}}}}.ride{{animation-name:ride}}"
-        f"@keyframes draw{{0%{{stroke-dashoffset:100}}{p(1.7)},{p(9)}{{stroke-dashoffset:0}}{p(9.1)},to{{stroke-dashoffset:100}}}}.draw{{animation-name:draw}}"
-        f"@keyframes join{{0%{{stroke-dashoffset:100}}{p(.6)},{p(9)}{{stroke-dashoffset:0}}{p(9.1)},to{{stroke-dashoffset:100}}}}.join{{animation-name:join;stroke-dashoffset:100}}"
-        f"@keyframes token{{0%{{opacity:0;transform:translateX({px[0] + 34}px)}}{p(.15)}{{opacity:1}}{p(.9)}{{opacity:1;transform:translateX({px[1] - 14}px)}}{p(1.55)}{{opacity:1;transform:translateX({px[1] - 14}px)}}{p(2.4)}{{opacity:1;transform:translateX({px[2] - 60}px)}}{p(2.5)},to{{opacity:0;transform:translateX({px[2] - 60}px)}}}}.token{{animation-name:token;opacity:0}}"
-        f"@keyframes on{{0%{{opacity:0}}{p(.4)},{p(PART - .3)}{{opacity:1}}{p(PART + .1)},to{{opacity:0}}}}.on{{animation-name:on;opacity:0}}"
-        + "".join(f"@keyframes stop{i}{{{f'0%,{p(i * PART)}{{opacity:0}}' if i else ''}{p(i * PART + .4)},{p(LOOP - .5)}{{opacity:1}}to{{opacity:0}}}}.stop{i}{{animation-name:stop{i}}}" for i in range(4)) +
-        f"@keyframes rail{{0%{{stroke-dashoffset:100}}{p(PART)}{{stroke-dashoffset:67}}{p(2 * PART)}{{stroke-dashoffset:34}}{p(3 * PART + .4)}{{stroke-dashoffset:9}}{p(3 * PART + 5)}{{stroke-dashoffset:0;opacity:1}}{p(LOOP - .4)}{{stroke-dashoffset:0;opacity:1}}to{{stroke-dashoffset:0;opacity:0}}}}.rail{{animation-name:rail}}"
-        "@keyframes spin{to{transform:rotate(1turn)}}.beam{animation:spin 2s linear infinite}@keyframes dots{to{stroke-dashoffset:-16}}.dots{animation:dots 1.4s linear infinite}"
-    )
+    css = motion((px[0] + 34, px[1] - 14, px[2] - 60))
     defs = (
         f'<linearGradient id="ends" gradientUnits="userSpaceOnUse" x1="0" x2="{W}" y1="0" y2="0"><stop stop-color="#3a3832" stop-opacity="0"/><stop offset=".08" stop-color="#4a473f"/><stop offset=".92" stop-color="#4a473f"/><stop offset="1" stop-color="#3a3832" stop-opacity="0"/></linearGradient>'
         f'<linearGradient id="twig" gradientUnits="userSpaceOnUse" x1="92" x2="744" y1="0" y2="0"><stop stop-color="{WRITER}"/><stop offset=".65" stop-color="{REVIEWER}"/><stop offset="1" stop-color="{RED}"/></linearGradient>'
@@ -246,10 +251,10 @@ def agents():
     write("agents", high, "Five agent roles hand work to each other, from an issue to a pull request, and the night shift brings new issues", body, css, "", t)
 
 
-def night():
+def night(phone=False):
     sky, t, k = json.loads((HERE / "sky.json").read_text()), Type(), 0.838
-    high, loop = 500, 18.0
-    X, Y = lambda x: x * k, lambda y: y * k - 6
+    wide, high, loop = (360, 590, 18.0) if phone else (W, 500, 18.0)
+    X, Y = (lambda x: (x - 497) * 0.42 + 180, lambda y: (y - 320) * 0.62 + 164) if phone else (lambda x: x * k, lambda y: y * k - 6)
     at = lambda ms: f"animation-delay:{n(ms / 1000 - loop, 2)}s"
     p = lambda ms: n(ms / 1000 / loop * 100, 2) + "%"
     begin, points, own = 900, sky["stars"], []
@@ -264,8 +269,8 @@ def night():
         return f"animation-name:l{len(own) - 1}"
 
     dice = seeded(5)
-    body = stars(dice, 170, W, high, lambda x, y: 1 - smooth(0.42, 0.98, math.hypot((x - W / 2) / (W / 2), (y - high / 2) / (high / 2))))
-    body += f'<ellipse class="dawn" cx="{W / 2}" cy="{high - 60}" rx="330" ry="60" fill="url(#dawn)"/>'
+    body = stars(dice, 60 if phone else 170, wide, 320 if phone else high, lambda x, y: 1 - smooth(0.42, 0.98, math.hypot((x - wide / 2) / (wide / 2), (y - (160 if phone else high / 2)) / (160 if phone else high / 2))))
+    body += f'<ellipse class="dawn" cx="{wide / 2}" cy="{high - 60}" rx="{wide * .4}" ry="60" fill="url(#dawn)"/>'
     lines, read, heads = "", "", ""
     for edge in sky["edges"]:
         a, b = points[edge["from"]], points[edge["to"]]
@@ -277,7 +282,7 @@ def night():
     for star in points:
         x, y, size = X(star["x"]), Y(star["y"]), star["size"]
         body += f'<g transform="translate({n(x)} {n(y)})"><circle class="flash" r="{n(size * 4 + 4)}" fill="{SWEEP}" style="{at(begin + star["at"])}"/><circle r="{n(size * 1.9)}" fill="#baccff" fill-opacity=".22"/><circle r="{n(size * .82, 2)}" fill="#f2f5ff"/></g>'
-    for group in sky["groups"]:
+    for group in [] if phone else sky["groups"]:
         body += t.mono(group["name"], X(group["cx"]), Y(group["cy"] - group["reach"] * 0.8 - 26), 13, "#8b887c", "middle")
     finds, judge = sky["finds"], begin + sky["span"] + 700
     hop, way, frames = 1250, [(-40, 330)], ""
@@ -294,7 +299,11 @@ def night():
         lx = max(lx, 84) if anchor == "middle" else lx
         if i == 0:
             lx, ly = x - 30, ly + 6
-        up = find["dy"] < 0
+        if phone:
+            # A phone has no room for words in the sky, so the findings stand in a list under it.
+            lx, ly, anchor = 44, 350 + i * 42, "start"
+            body += f'<g class="find" style="{life(begin + star["at"])}"><circle cx="25" cy="{ly + 4}" r="6" fill="none" stroke="{GREEN if kept else DUST}" stroke-width="2"/></g>'
+        up = not phone and find["dy"] < 0
         y1, y2 = (ly - 19, ly) if up else (ly, ly + 19)
         body += f'<circle class="ring" cx="{n(x)}" cy="{n(y)}" r="11" fill="none" stroke="{SWEEP}" stroke-width="1.6" style="{life(begin + star["at"], 300, said)}"/>'
         body += f'<g class="find" style="{life(begin + star["at"])}">{t.text(find["name"], lx, y1, 14.5, 500, anchor=anchor)}</g>'
@@ -304,7 +313,7 @@ def night():
             body += f'<circle class="said" cx="{n(x)}" cy="{n(y)}" r="9" fill="none" stroke="{DUST}" stroke-opacity=".6" style="{life(said)}"/>'
         body += f'<g class="said" style="{life(said)}">{t.text(find["words"], lx, y2, 13.5, 400, GREEN if kept else DUST, anchor=anchor)}</g>'
     body += "</g>"
-    way.append((W + 50, 130))
+    way.append((wide + 50, 130))
     for i, (x, y) in enumerate(way):
         arrive = judge + (i - 1) * hop
         frames += f"{p(arrive + 200)}{{transform:translate({n(x)}px,{n(y)}px)}}" + (f"{p(arrive + 750)}{{transform:translate({n(x)}px,{n(y)}px)}}" if 0 < i < len(way) - 1 else "")
@@ -314,22 +323,23 @@ def night():
     captions = ""
     for i, (start, stop, words, colour) in enumerate(said):
         captions += f"@keyframes c{i}{{0%,{p(start)}{{opacity:0}}{p(start + 300)},{p(stop - 200)}{{opacity:1}}{p(stop + 100)},to{{opacity:0}}}}.c{i}{{animation:c{i} {loop}s linear infinite}}"
-        body += f'<g class="c{i}"{"" if i == 3 else " opacity=\"0\""}><circle cx="32" cy="{high - 31}" r="4.5" fill="{colour}"/>{t.text(words, 46, high - 26, 15, 500)}</g>'
+        body += f'<g class="c{i}"{"" if i == 3 else " opacity=\"0\""}><circle cx="{25 if phone else 32}" cy="{high - 25 if phone else high - 31}" r="4.5" fill="{colour}"/>{t.text(words, 44 if phone else 46, high - 20 if phone else high - 26, 14.5 if phone else 15, 500)}</g>'
     css = (
         STAR_CSS + captions + "".join(own)
         + f".read,.head,.flash,.ring,.find,.said{{animation-duration:{loop}s;animation-iteration-count:infinite;animation-timing-function:linear}}"
         f"@keyframes all{{0%,{p(loop * 1000 - 900)}{{opacity:1}}{p(loop * 1000 - 60)},to{{opacity:0}}}}.all{{animation:all {loop}s linear infinite}}"
         f"@keyframes head{{0%{{stroke-dashoffset:.22;opacity:1}}{p(480)}{{stroke-dashoffset:-1;opacity:1}}{p(481)},to{{stroke-dashoffset:-1;opacity:0}}}}.head{{animation-name:head;opacity:0}}"
         f"@keyframes flash{{0%{{opacity:.55}}{p(900)},to{{opacity:0}}}}.flash{{animation-name:flash;opacity:0}}"
-        f"@keyframes walk{{0%,{frames}to{{transform:translate({W + 50}px,130px)}}}}"
+        f"@keyframes walk{{0%,{frames}to{{transform:translate({wide + 50}px,130px)}}}}"
         + f".walk{{transform:translate(-60px,0);animation:walk {loop}s cubic-bezier(.45,0,.4,1) infinite}}"
         + f"@keyframes dawn{{0%,{p(end - 400)}{{opacity:0}}{p(end + 1200)},{p(loop * 1000 - 800)}{{opacity:1}}to{{opacity:0}}}}.dawn{{animation:dawn {loop}s linear infinite}}"
     )
     defs = '<radialGradient id="dawn"><stop stop-color="#ff9f5a" stop-opacity=".2"/><stop offset=".5" stop-color="#de8caa" stop-opacity=".08"/><stop offset="1" stop-color="#a67dff" stop-opacity="0"/></radialGradient>'
-    write("night", high, "A night run reads the repository as a constellation of files and turns three findings into issues", body, css, defs, t)
+    write("night-phone" if phone else "night", high, "A night run reads the repository as a constellation of files and turns three findings into issues", body, css, defs, t, wide=wide)
 
 
 if __name__ == "__main__":
     how()
     agents()
     night()
+    night(phone=True)
