@@ -1,0 +1,67 @@
+@if (page(); as agents) {
+  <h1 class="ptitle">Everyone who worked</h1>
+  <p class="psub">{{ agents.sub }}</p>
+  <div class="crew">
+    @for (tile of agents.tiles; track tile.key) {
+      <button
+        class="tile"
+        [class]="tile.tone"
+        type="button"
+        [attr.aria-pressed]="tile.key === agents.crew"
+        (click)="chosen.set(tile.key)">
+        <b>{{ tile.count }}</b>
+        <span><i></i>{{ tile.words }}</span>
+      </button>
+    }
+  </div>
+  <div class="scroll mt20">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>Started</th>
+          <th>Agent</th>
+          <th>Task</th>
+          <th>Result</th>
+          @if (agents.crew === 'bad') {
+            <th>Why</th>
+          }
+          <th class="num">Time</th>
+          <th class="num">Cost</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of agents.rows; track row.key) {
+          <tr [class.still]="!row.link" (click)="followRowLink($event)">
+            <td class="soft fs16">{{ row.started }}</td>
+            <td>
+              <a class="who" [routerLink]="row.link" [state]="fromHere()">
+                <cade-avatar [who]="row.run.role" [mode]="row.run.status === 'live' ? 'small live' : 'small'" />
+                {{ row.agent }}
+              </a>
+            </td>
+            <td>
+              @if (row.run.task; as task) {
+                <span class="strong">{{ task.title }}</span>
+                <span class="label ml12">{{ row.where }}</span>
+              } @else if (row.run.job !== null) {
+                <span class="soft">The night run</span>
+              }
+            </td>
+            <td><span class="pill" [class]="'t-' + row.tone">{{ row.result }}</span></td>
+            @if (agents.crew === 'bad') {
+              <td class="soft fs16 wrap">{{ row.why }}</td>
+            }
+            <td class="num">
+              @if (row.run.status === 'live') {
+                <cade-since [at]="row.run.startedAt" />
+              } @else {
+                {{ row.time }}
+              }
+            </td>
+            <td class="num" [class.soft]="row.run.costUsd === null">{{ row.cost }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}

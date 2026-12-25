@@ -7,8 +7,9 @@ second process beside the worker that listens on the loopback address only. It g
 the browser of the owner, reads the run events into memory and serves a read API and a SignalR hub. Behind them is the
 read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/IPanelQueries.cs`, the rows that the
 port returns, the queries in Postgres behind it and the rule that says which run is live. Its client is an Angular
-application in `src/Cade.Panel/Client`. Its pages [Now](#the-page-now) and [Decisions](#the-page-decisions) show what
-happens and what waits, and the other pages hold only their titles so far.
+application in `src/Cade.Panel/Client`. Its pages [Now](#the-page-now), [Decisions](#the-page-decisions),
+[Agents](#the-page-agents), [Night](#the-page-night) and [Tasks](#the-page-tasks) show what happens, what waits and how
+it went. The pages of one task and of one run hold only their titles so far.
 
 ## How it works
 
@@ -105,9 +106,9 @@ the page. The fonts are installed ones, so the client loads nothing from another
 | Folder under `src/app/` | What it holds |
 |---|---|
 | `api/` | the types of the answers, the request, the poll and the feed |
-| `shared/` | the words, the turns, the link back and the small components |
-| `now/`, `decisions/` | the page and its parts |
-| `agents/`, `night/`, `tasks/`, `task/`, `run/` | one page each, which shows its title |
+| `shared/` | the words, the colours of the pills, the turns, the link back and the small components |
+| `now/`, `decisions/`, `agents/`, `night/`, `tasks/` | the page and its parts |
+| `task/`, `run/` | one page each, which shows its title |
 
 #### Routes
 
@@ -170,7 +171,8 @@ a call to the open turn, or opens a turn without a text. A `tool-returned` ends 
 for a turn whose first message does not follow the number before it. `callsOf` gives every call in order.
 
 `src/app/shared/words.ts` turns the stored words of a state, a run, a night and a finding, and the name of a tool, into
-what a page shows.
+what a page shows. It also writes a duration, a cost and a count, and it names the six steps of the line.
+`src/app/shared/tones.ts` gives the colour of the pill of a task, of a run and of a finding.
 
 #### The page Now
 
@@ -221,6 +223,75 @@ The hints of `question`, `split` and `failure` speak of the issue, so they show 
 task file has none.
 
 The page changes nothing. The `link` of a card opens in a new tab. It leads to the issue, or to the pull request for a merge.
+
+#### The page Agents
+
+`AgentsPage` in `src/app/agents/` shows `/api/agents`, one row for each run and for each line of the checks, in the order
+of the answer. It draws nothing until the first answer.
+
+Above the table stand tiles with a number each, for all runs, for each role that has a run and for the runs that went
+wrong. A press on a tile filters the rows in the browser, by `role` or by `wentWrong`. The choice stays over the polls.
+While the chosen role has no run, all rows show.
+
+| Column | What it shows |
+|---|---|
+| Started | The day and the time of `startedAt` in the time zone of the browser, as "today, 14:02" |
+| Agent | The role |
+| Task | The title, the issue and the attempt. "The night run" for a run of a job. Empty when the answer names neither |
+| Result | A pill with the word of the run |
+| Why | `reason`, or that the worker stopped for an interrupted run. The column is there only under "Went wrong" |
+| Time | A running clock for a live run, otherwise `durationMs` |
+| Cost | `costUsd`, or "open" for a live run |
+
+An unknown time or cost leaves its cell empty. A row leads to its run, and a row of the checks to its task. The link for
+the keyboard is in the column Agent, and `followRowLink` in `src/app/shared/row-link.ts` sends a click elsewhere in the
+row to it.
+
+#### The page Night
+
+`NightPage` in `src/app/night/` shows `/api/nights`. It draws nothing until the first answer, and without a night it says
+"No night has run yet."
+
+The first job of the answer is the newest night, which `cade-night-view` draws in full. The other jobs follow as rows with
+the night, the repository, the word of the night, the runs, the cost and the findings. A press on a row opens that job
+below it in the same form, and a second press closes it. The open row stays over the polls.
+
+| Part | What it shows |
+|---|---|
+| Title | "The night is running" while the job has no outcome and is not interrupted. Otherwise the number of findings, as "Last night found 3 problems", or with the date of the night for a job opened from its row. A job with an outcome that started no run and has no finding says that the night did not run |
+| Line under it | For a job with an outcome, the repository, the time it ended in UTC when it started a run, and the word of the night. Without an outcome, the time it started in UTC and the repository, then what the live agent does or "Interrupted" |
+| Sky, `cade-sky` | One star for each of the first twelve findings, at the place of its order, joined by lines. The label is the first line of the text, cut off when it is long, with the word of the finding |
+| Bar under the stars | How much of the window has passed, from `windowStart` to `windowEnd`, and when the night ran or ended |
+| Four numbers, `cade-count` | The findings, those with an issue, `runsStarted` and the cost, which reads "open" while it is null. A number counts up when it appears, unless the visitor asked for less motion |
+| "What runs" or "What ran" | One `cade-run-row` for each run of the job |
+| "Found so far" or "What it found" | Every finding with its whole text and its word. A finding that was filed has the link "Open issue #N" |
+
+#### The page Tasks
+
+`TasksPage` in `src/app/tasks/` shows `/api/tasks`, one row for each task in the order of the answer. It draws nothing
+until the first answer. A row leads to its task, and the title is the link for the keyboard.
+
+| Column | What it shows |
+|---|---|
+| Task | The title |
+| Issue | A link to GitHub, or "none" for a task from a task file |
+| State | A pill with the word of the state |
+| On the line | Six dots, `cade-dots`, for `step` |
+| Pull request | A link to GitHub, or "none" |
+| Runs | `runs`, the finished ones |
+| Cost | `costUsd`. "open" while an agent works on a task without a finished run |
+| Changed | The time since `updatedAt`, as of the last poll |
+
+#### Shared by the pages
+
+`cade-run-row` in `src/app/shared/run-row.ts` is the line of one run or of the checks. It takes a `RunLine` and shows the
+role, what the run does, its result, its time and its cost, with `reason` under the result when the run went wrong. In
+place of the cost a live run has "Watch the agent" and an interrupted one "See what it did", which both lead to the run.
+The checks have neither.
+
+`cade-dots` in `src/app/shared/dots.ts` draws the six steps of a task as dots, or with `track` as a track with the name
+under each step. The steps before `step` are done, and `current` is the mark of the step itself. The caller sets the
+colour.
 
 #### A text of an agent
 

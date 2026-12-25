@@ -1,0 +1,25 @@
+@if (page(); as nights) {
+  @if (nights.newest) {
+    <cade-night-view [night]="nights.newest" />
+    @if (nights.others.length) {
+      <h2 class="ph2">Other nights</h2>
+      <div class="joblist">
+        @for (row of nights.others; track row.job) {
+          <button class="qrow" type="button" [attr.aria-expanded]="opened() === row.job" (click)="toggle(row.job)">
+            <cade-avatar who="sweep" mode="small off" />
+            <span class="names">
+              <span class="strong">{{ row.title }}</span>
+              <span class="label">{{ row.words }}</span>
+            </span>
+            <span class="label push">{{ row.result }}</span>
+          </button>
+          @if (opened() === row.job) {
+            <cade-night-view [night]="row.night" [older]="true" />
+          }
+        }
+      </div>
+    }
+  } @else {
+    <h1 class="ptitle">No night has run yet.</h1>
+  }
+}

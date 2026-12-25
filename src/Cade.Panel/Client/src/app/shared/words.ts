@@ -75,6 +75,18 @@ const pastVerbs = new Map([
 
 export const otherToolVerb = 'Uses';
 
+export const stepWords = ['Queue', 'Agent', 'Checks', 'Review', 'Gate', 'Delivery'];
+
+// What a run does, in the line of the run among those of a task or a night.
+const runNames = new Map([
+  ['implement', 'The agent writes'],
+  ['fix', 'The agent fixes'],
+  ['review', 'A second agent reviews'],
+  ['plan', 'The planner plans the epic'],
+  ['sweep', 'Looks for problems'],
+  ['triage', 'Sorts what was found'],
+]);
+
 export function stateWord(line: {
   state: string;
   waitsFor: string | null;
@@ -141,6 +153,24 @@ export function resultReason(run: RunLine): string | null {
 
 export function roleWord(role: Role | 'cade'): string {
   return roleWords[role];
+}
+
+// A line of the checks has no kind.
+export function runName(run: RunLine): string {
+  return run.kind === null ? 'The checks run' : (runNames.get(run.kind) ?? run.kind);
+}
+
+// Minutes and seconds, as "4:51". The minutes go past 59.
+export function clockWord(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+}
+
+export function moneyWord(usd: number): string {
+  return `$${usd.toFixed(2)}`;
+}
+
+export function countWord(count: number, one: string): string {
+  return count === 1 ? `1 ${one}` : `${count} ${one}s`;
 }
 
 // A task from a task file has no issue.

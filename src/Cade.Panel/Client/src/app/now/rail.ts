@@ -4,9 +4,8 @@ import { RouterLink } from '@angular/router';
 import type { ActiveTask } from '../api/answers';
 import { fromHere } from '../shared/back-link';
 import { Since } from '../shared/since';
+import { stepWords } from '../shared/words';
 import { roleOfTask, sinceOfTask } from './work';
-
-const steps = ['Queue', 'Agent', 'Checks', 'Review', 'Gate', 'Delivery'];
 
 @Component({
   selector: 'cade-rail',
@@ -45,7 +44,7 @@ export class Rail {
   protected readonly fromHere = fromHere;
 
   protected readonly stops = computed(() =>
-    steps.map((label, step) => {
+    stepWords.map((label, step) => {
       const pins = this.tasks()
         .filter(task => task.step === step)
         .map(task => ({ key: task.task.key, title: task.task.title, since: sinceOfTask(task), colour: colourOf(task) }));

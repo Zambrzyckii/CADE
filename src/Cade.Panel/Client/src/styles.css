@@ -208,6 +208,9 @@ code, .code { font: 15px/1.5 var(--mono); overflow-wrap: anywhere; }
 .tile span { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--dust); }
 .tile span i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
 .tbl .num { text-align: right; font: 15px var(--mono); }
+.tbl th.num { font: inherit; font-size: 14px; }
+.tbl td.plain { font-family: inherit; font-size: 16px; }
+.tbl td.wrap { min-width: 280px; white-space: normal; }
 .dots6 { display: inline-grid; grid-auto-flow: column; gap: 6px; vertical-align: middle; }
 .dots6 i { width: 8px; height: 8px; border-radius: 50%; background: var(--rule); }
 .dots6 i.done { background: var(--ok); }
@@ -251,6 +254,16 @@ code, .code { font: 15px/1.5 var(--mono); overflow-wrap: anywhere; }
 .facts dt { color: var(--dust); }
 .runside .links { display: grid; gap: 10px; justify-items: start; font-size: 16px; }
 
+
+.mt20 { margin-top: 20px; }
+.ml10 { margin-left: 10px; }
+.mr10 { margin-right: 10px; }
+.ml12 { margin-left: 12px; }
+.block { display: block; }
+.wait { color: var(--wait); }
+.clip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.fstar .clip { white-space: nowrap; }
+.joblist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 
 ::view-transition-old(root) { animation: vt-out .26s cubic-bezier(.2, .7, .2, 1) both; }
 ::view-transition-new(root) { animation: vt-in .55s cubic-bezier(.2, .7, .2, 1) both; }

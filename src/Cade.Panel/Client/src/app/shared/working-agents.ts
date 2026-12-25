@@ -1,7 +1,7 @@
 import type { NowResponse } from '../api/answers';
 
 // The states of a task in which an agent writes or reads.
-const agentStates = new Set(['running', 'fixing', 'reviewing']);
+export const agentStates = new Set(['running', 'fixing', 'reviewing']);
 
 // One count for the title of Now and the number on its tab. Without live events a run that starts is not heard of, so the
 // state of its task stands for it.
