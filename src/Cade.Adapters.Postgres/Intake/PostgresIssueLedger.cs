@@ -142,6 +142,9 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
     public Task<FindingDecisionResult> RejectFindingAsync(FindingKey finding, CancellationToken ct) =>
         DecideFindingAsync(finding, DecisionNames.Rejected, ct);
 
+    /// <summary>
+    /// The read of the payload names a broken one by the plan run, because the payload is the split that run recorded.
+    /// </summary>
     public async Task<SplitProposal?> OpenSplitAsync(TaskKey task, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
@@ -158,7 +161,6 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
             return null;
         }
 
-        // The payload is the split the plan run recorded, so a broken one is named by that run.
         var run = row.ProposalRunId ?? throw new StoredDataException(
             table: DecisionsTable, key: TaskSql.KeyOf(task.Value), reason: "its open split names no plan run");
         return RunEvidenceCodec.ReadSplit(
@@ -311,7 +313,9 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
             ct);
     }
 
-    // An answer and a bare /retry carry on with what the task was doing, so an external review round stays one.
+    /// <summary>
+    /// An answer and a /retry without text carry on with what the task was doing, so an external review round stays one.
+    /// </summary>
     private static bool AsksForChange(OwnerCommand command) => command.Kind switch
     {
         OwnerCommandKind.Fix or OwnerCommandKind.Reject => true,

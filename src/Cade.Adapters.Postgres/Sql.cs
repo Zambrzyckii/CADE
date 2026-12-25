@@ -3,7 +3,10 @@ using Npgsql;
 
 namespace Cade.Adapters.Postgres;
 
-// Dapper takes a cancellation token only inside a CommandDefinition, so every statement of the adapter goes through here.
+/// <summary>
+/// Every statement of the adapter runs through these methods.
+/// Dapper takes a cancellation token only inside a <see cref="CommandDefinition"/>.
+/// </summary>
 internal static class Sql
 {
     public static Task<int> ExecuteAsync(

@@ -13,15 +13,21 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Adapters.Postgres.Runs;
 
+/// <summary>
+/// Every read throws <see cref="StoredDataException"/> naming the run whose row holds the value.
+/// That covers a stored value that is no valid JSON and one that the domain refuses.
+/// </summary>
 internal static class RunEvidenceCodec
 {
     private const string Table = "runs";
     private const string Replacement = "�";
 
-    // Reports stored before 2026-12-16 name the checks rung Verification. They are read as Checks.
+    /// <summary>The name of the checks rung in reports stored before 2026-12-16. It is read as Checks.</summary>
     private const string RetiredChecksRungName = "Verification";
 
-    // No nullability is enforced, so a string member of a stored row may read as null, and each read keeps its default.
+    /// <summary>
+    /// Enforces no nullability, so a string member of a stored row may read as null, and each read gives it a default.
+    /// </summary>
     private static readonly JsonSerializerOptions Options = new(Json.Database)
     {
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) },
@@ -59,11 +65,12 @@ internal static class RunEvidenceCodec
 
     public static string Serialize(IReadOnlyList<string> problems) => JsonSerializer.Serialize(problems, Options);
 
-    // PostgreSQL text cannot hold a NUL byte, and a text parameter that is no JSON document does not pass Json.Database.
+    /// <summary>
+    /// Replaces NUL in a text parameter, which is no JSON document and so does not pass <see cref="Json.Database"/>.
+    /// PostgreSQL text cannot hold that byte.
+    /// </summary>
     internal static string? Clean(string? text) => text?.Replace("\0", Replacement, StringComparison.Ordinal);
 
-    // A stored value that is no valid JSON or that the domain refuses throws StoredDataException naming the run whose row
-    // holds it.
     public static RunId ReadRunId(string id) => Stored(run: id, what: "id", read: () => RunId.Parse(id));
 
     public static VerificationReport ReadVerification(string run, string json)

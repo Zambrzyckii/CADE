@@ -3,7 +3,7 @@ using Cade.Application.Delivery;
 
 namespace Cade.Adapters.Postgres.Delivery;
 
-// No code reads review_rounds.texts back, so there is no read.
+/// <summary>Has no read, because no code reads review_rounds.texts back.</summary>
 internal static class ReviewTextCodec
 {
     public static string Serialize(IReadOnlyList<ReviewText> texts) => JsonSerializer.Serialize(

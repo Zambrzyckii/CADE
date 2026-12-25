@@ -47,6 +47,10 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         return new EnqueueResult(new TaskKey(id), true, TaskState.Queued);
     }
 
+    /// <summary>
+    /// A row without a pull request starts fresh, as the check of the link decides.
+    /// That holds also for a row with the pushed commit of a push whose pull request never opened.
+    /// </summary>
     public async Task<Claim?> ClaimAsync(string holder, TimeSpan duration, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
@@ -102,7 +106,6 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         var spec = TaskSql.Stored(
             key: row.Slug, column: "spec", parse: () => TaskSpec.Parse(id, row.Spec, "the spec"));
         var (source, request) = RequestOf(row);
-        // A row without a pull request starts fresh, also with the pushed commit of a push whose pull request never opened.
         var link = TaskSql.StoredLink(key: row.Slug, number: row.PullRequestNumber, mergeState: row.MergeState);
         var start = link is null
             ? new AttemptStart.Fresh()
@@ -272,8 +275,10 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             : new TransitionResult.Missing();
     }
 
-    // The stored source outlives the pull request it was written for. Without a started round of the current one the
-    // continuation is the owner's.
+    /// <summary>
+    /// Gives the continuation to the owner unless the current pull request has a started review round.
+    /// The stored source alone does not decide, because it outlives the pull request it was written for.
+    /// </summary>
     private static (ContinuationSource Source, string? Request) RequestOf(ClaimRow row)
     {
         if (!ContinuationSourceNames.TryParse(row.ContinuationSource, out var stored))
@@ -433,12 +438,10 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         }
     }
 
-    // The unique index decisions_open keeps one open merge decision per task.
-    // The insert uses it as its conflict target.
-    // An attempt that proposes nothing passes no proposal, so the first proposal stands through a continuation the owner
-    // asked for.
-    // Any other attempt rewrites the open row, because the owner decides on the commit that this attempt delivers.
-    // The proposal time is the time the review run recorded its verdict, read here and not taken from the delivery.
+    /// <summary>
+    /// The conflict target of the insert is the unique index decisions_open, which keeps one open merge decision per task.
+    /// An attempt that proposes nothing writes no row, so the first proposal stands through a continuation the owner asked for.
+    /// </summary>
     private static async Task InsertProposalAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, MergeProposal proposal, CancellationToken ct)
     {
@@ -474,8 +477,7 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         }
     }
 
-    // The proposal time is the time the plan run recorded its split. A run that recorded only refused problems has no split
-    // to approve.
+    /// <summary>Throws for a plan run that recorded only refused problems, because such a run has no split to approve.</summary>
     private static async Task InsertSplitAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, SplitDecision split, CancellationToken ct)
     {

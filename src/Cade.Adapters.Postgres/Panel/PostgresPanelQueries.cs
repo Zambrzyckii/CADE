@@ -17,7 +17,6 @@ using Npgsql;
 
 namespace Cade.Adapters.Postgres.Panel;
 
-// The read side of the panel. It returns flat rows for a page and never writes.
 internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStore evidence) : IPanelQueries
 {
     private const string RunsTable = "runs";
@@ -62,7 +61,9 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
     private static readonly string[] ActiveNames =
         [.. TaskStates.Leased.Append(TaskState.Queued).Append(TaskState.Delivering).Select(TaskStateNames.Name)];
 
-    // A delivered task waits only while its pull request is open, so its state is not among these.
+    /// <summary>
+    /// The state of a delivered task is not among these, because such a task waits only while its pull request is open.
+    /// </summary>
     private static readonly string[] WaitingNames =
     [
         TaskStateNames.Name(TaskState.AwaitingAnswer),
@@ -111,6 +112,9 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
         return [.. rows.Select(ToRun)];
     }
 
+    /// <summary>
+    /// The findings statement gives a duplicate the issue of the finding it repeats, or the issue that finding itself repeats.
+    /// </summary>
     public async Task<IReadOnlyList<NightRow>> ListNightsAsync(int nights, TimeSpan runLimit, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
@@ -132,7 +136,6 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
             new { ids },
             snapshot,
             ct)).ToLookup(run => run.JobId);
-        // A duplicate of a finding repeats the issue of that finding, or the one that finding repeats.
         var findings = (await connection.QueryAsync<NightFindingSelectRow>(
             """
             select f.id, f.job_id, f.text, f.path, f.category, f.verdict, f.verdict_reason, i.number as issue,
@@ -439,7 +442,7 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
             ? RunEvidenceCodec.ReadVerdict(run: run, json: verdict).Reasons
             : []);
 
-    // The payload is the split the plan run recorded, so a broken one is named by that run.
+    /// <summary>A broken payload is named by the plan run, because the payload is the split that run recorded.</summary>
     private static IReadOnlyList<SplitChild> ToChildren(TaskRow task, SplitSelectRow row)
     {
         var run = row.ProposalRunId ?? throw new StoredDataException(
@@ -450,7 +453,10 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
                 table: DecisionsTable, key: task.Id.Value, reason: "its open split has no payload")).Children;
     }
 
-    // The repository of a task keeps the letter case it was enqueued with, and the one of a job is stored in lowercase.
+    /// <summary>
+    /// The repository of a task keeps the letter case it was enqueued with.
+    /// The repository of a job is stored in lowercase.
+    /// </summary>
     private static RepositoryId? RepositoryOf(RunSelectRow row) => row switch
     {
         { Slug: { } slug, Repo: { } repository } =>
@@ -479,7 +485,10 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
             DuplicateOfIssue: row.DuplicateOfIssue is { } original ? new IssueNumber(original) : null);
     }
 
-    // One snapshot for all statements of a read, so that no change between two of them shows. Disposing it ends the read.
+    /// <summary>
+    /// One snapshot serves all statements of a read, so no change between two of them shows.
+    /// Disposing it ends the read.
+    /// </summary>
     private static ValueTask<NpgsqlTransaction> BeginSnapshotAsync(NpgsqlConnection connection, CancellationToken ct) =>
         connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
 
@@ -500,7 +509,9 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
         }
     }
 
-    // The evidence store writes the times of runs.result with the offset of its database session.
+    /// <summary>
+    /// Converts to UTC, because the evidence store writes the times of runs.result with the offset of its database session.
+    /// </summary>
     private static DateTimeOffset? StoredTime(string run, string member, string? text) =>
         text is null ? null
         : DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var time)

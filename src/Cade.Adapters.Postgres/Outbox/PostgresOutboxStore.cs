@@ -158,6 +158,10 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         return new OutboxWriteResult.Written(inserted);
     }
 
+    /// <summary>
+    /// The finally block disposes the connection and the transaction only when no claim was built.
+    /// A claim owns both from its construction.
+    /// </summary>
     private async Task<ClaimAttempt> TryClaimAsync(CancellationToken ct)
     {
         var connection = await db.OpenAsync(ct);
@@ -181,8 +185,6 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         }
         finally
         {
-            // The claim owns the connection and the transaction from its construction, so the store disposes them only
-            // when no claim was built.
             if (claim is null)
             {
                 await transaction.DisposeAsync();
@@ -212,9 +214,11 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
             ct);
     }
 
-    // A payload that does not read is failed for good in the transaction that read it, else its row would roll back on
-    // every poll and block its task with no signal. The type is read outside the catch, because outbox_actions_type_check
-    // keeps every stored type known.
+    /// <summary>
+    /// Fails a payload that does not read for good, in the transaction that read it.
+    /// Otherwise its row would roll back on every poll and block its task with no signal.
+    /// The type is read outside the catch, because outbox_actions_type_check keeps every stored type known.
+    /// </summary>
     private static async Task<OutboxAction?> ReadPayloadOrFailAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, ActionRow row, CancellationToken ct)
     {
@@ -249,7 +253,9 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
             TraceParent: row.TraceParent);
     }
 
-    // The fields that PostgresOutboxClaim writes, so a result with none of them is an action that returned Done.
+    /// <summary>
+    /// A result with none of the fields that <see cref="PostgresOutboxClaim"/> writes is an action that returned Done.
+    /// </summary>
     private static OutboxResult ReadResult(string key, string? json)
     {
         var dto = json is null

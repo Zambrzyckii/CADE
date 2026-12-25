@@ -106,6 +106,10 @@ internal sealed class PostgresFindingStore(NpgsqlDataSource db) : IFindingStore
             Reason: row.VerdictReason))];
     }
 
+    /// <summary>
+    /// The loop takes the findings in the order of their keys, so two triages at the same time lock them in one order.
+    /// The second one then waits and finds the verdicts of the first instead of a deadlock.
+    /// </summary>
     public async Task<int> ApplyTriageAsync(
         JobKey job, RunId triageRun, IReadOnlyList<TriagedFinding> findings, CancellationToken ct)
     {
@@ -113,8 +117,6 @@ internal sealed class PostgresFindingStore(NpgsqlDataSource db) : IFindingStore
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await EnsureTriageRecordedAsync(connection, transaction, job, triageRun, ct);
 
-        // Two triages at the same time lock the findings in one order, so the second one waits and finds the verdicts of the
-        // first instead of a deadlock.
         var filed = 0;
         foreach (var finding in findings.OrderBy(finding => finding.Item.Finding.Value))
         {
@@ -178,7 +180,6 @@ internal sealed class PostgresFindingStore(NpgsqlDataSource db) : IFindingStore
         }
     }
 
-    // The proposal time is the time the triage run recorded its verdicts, as for the proposal of a merge and of a split.
     private static async Task InsertDecisionAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, RunId triageRun, FindingVerdictItem.File file,
         CancellationToken ct)

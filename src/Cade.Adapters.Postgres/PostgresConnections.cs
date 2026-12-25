@@ -3,9 +3,12 @@ using Npgsql;
 
 namespace Cade.Adapters.Postgres;
 
-// Every connection of the adapter is opened here. An NpgsqlException whose IsTransient is true, such as a refused or
-// timed-out connection or a server that accepts no more connections, becomes a TransientException. Every other
-// failure passes unchanged.
+/// <summary>
+/// Opens every connection of the adapter.
+/// An <see cref="NpgsqlException"/> whose IsTransient is true becomes a <see cref="TransientException"/>.
+/// Examples are a refused or timed-out connection and a server that accepts no more connections.
+/// Every other failure passes unchanged.
+/// </summary>
 internal static class PostgresConnections
 {
     public static Task<NpgsqlConnection> OpenAsync(this NpgsqlDataSource db, CancellationToken ct) =>
