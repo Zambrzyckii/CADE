@@ -72,18 +72,15 @@ export class RunPage {
     computation: (answer, previous) => (previous?.source ? previous.value : (answer?.eventsHeld ?? 0)),
   });
 
-  /** The events of a run leave the topic in time, while its row stays. */
   protected readonly gone = computed(() => {
     const answer = this.run.value();
     return !!answer && answer.recordPath !== null && answer.eventsHeld === 0 && this.feed().events.length === 0;
   });
 
-  /** Only the row counts the calls. Until it is there the feed does. */
   protected readonly toolsUsed = computed(
     () => this.run.value()?.line.toolCalls ?? this.feed().events.filter(event => event.type === 'tool-called').length,
   );
 
-  /** An interrupted run has no end, so its time runs to the last event that is held. */
   protected readonly time = computed(() => {
     const line = this.run.value()?.line;
     if (!line) {

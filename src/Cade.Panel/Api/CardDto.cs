@@ -14,9 +14,6 @@ internal sealed record CardDto(
     public const string HeldChangeKind = "held-change";
     private const string FindingKind = "finding";
 
-    /// <summary>
-    /// A question that was not stored has CADE as its author, because the card then quotes only the state reason.
-    /// </summary>
     public static CardDto For(WaitingItem item) => item switch
     {
         WaitingItem.Question question => ForTask(

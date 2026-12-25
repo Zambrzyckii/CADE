@@ -6,7 +6,7 @@ namespace Cade.Panel.Api;
 
 internal sealed record LiveRunDto(string Id, string Kind, string Model, DateTimeOffset StartedAt)
 {
-    /// <summary>Null for no run, and for a run whose start the log does not hold, because such a run is never live.</summary>
+    /// <summary>Null also for a run whose start the log does not hold, because such a run is never live.</summary>
     public static LiveRunDto? For(RunSummary? run) => run?.Started?.Content switch
     {
         RunEventContent.TaskRunStarted start => Of(run, start.Kind, start.Model),

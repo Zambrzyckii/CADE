@@ -8,10 +8,6 @@ namespace Cade.Panel.Api;
 
 internal sealed class RunEventsHub(RunEventLog events, FailureText failureText, ILogger<RunEventsHub> logger) : Hub
 {
-    /// <summary>
-    /// Gives the events that the log holds and then each new one.
-    /// The stream ends when the log cuts the follower off.
-    /// </summary>
     public async IAsyncEnumerable<RunEventMessageDto> Follow(string? run, [EnumeratorCancellation] CancellationToken ct)
     {
         if (PanelEndpoints.RunIdOf(run) is not { } id)

@@ -19,7 +19,6 @@ internal sealed record RunLineDto(
     public const string PlannerRole = "planner";
     public const string TriageRole = "triage";
 
-    /// <summary>Not a role of a run. A card names this author where no agent wrote what it shows.</summary>
     public const string CadeAuthor = "cade";
 
     private const string InterruptedStatus = "interrupted";
@@ -43,7 +42,6 @@ internal sealed record RunLineDto(
 
     public static string TextOf(RungResult rung) => $"{rung.Rung}, {rung.Summary}";
 
-    /// <summary>The first line is the run. The line of its checks follows only for a run that holds their report.</summary>
     public static IReadOnlyList<RunLineDto> LinesOf(RunRow run)
     {
         var line = new RunLineDto(
@@ -69,10 +67,6 @@ internal sealed record RunLineDto(
         return run.Verification is { } report ? [line, ChecksOf(run, line, report)] : [line];
     }
 
-    /// <summary>
-    /// For a run without a row.
-    /// Every member that only the row knows is null, and <see cref="Model"/> is null too when the log never got the start.
-    /// </summary>
     public static RunLineDto For(RunSummary run, bool isLive, TaskRefDto? task, DateTimeOffset startedAt)
     {
         var (kind, model, job, attempt) = run.Started?.Content switch
@@ -103,10 +97,6 @@ internal sealed record RunLineDto(
             ProposedSplit: false);
     }
 
-    /// <summary>
-    /// Throws <see cref="StoredDataException"/> for a report without <see cref="RunRow.VerifiedAt"/>.
-    /// The two are written together, so one without the other is broken data.
-    /// </summary>
     private static RunLineDto ChecksOf(RunRow run, RunLineDto line, VerificationReport report) => line with
     {
         Id = report.VerifierRun?.Value ?? run.Id.Value + ChecksSuffix,
@@ -128,7 +118,6 @@ internal sealed record RunLineDto(
     };
 
     /// <summary>
-    /// Reads the kind from the form of the id, which is all that a lost start leaves.
     /// A task id that ends in a word of a kind does not count, because the stamp of an implement run is too long for an int.
     /// </summary>
     private static RunKind KindOf(RunId run) =>

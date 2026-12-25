@@ -93,7 +93,7 @@ export class DecisionCard {
   protected readonly roleWord = roleWord;
 
   protected readonly pill = computed(() => pillOf(this.card()));
-  /** Has no timer of its own. Every poll brings a new card, so the time moves on with the poll. */
+  /** Moves on only with the poll, which brings a new card each time. */
   protected readonly waited = computed(() => waitWord(this.card().since));
   protected readonly where = computed(() => whereWords(this.card().repository, this.card().task?.issue ?? null));
   protected readonly quote = computed(() => quoteOf(this.card()));
@@ -121,7 +121,6 @@ function pillOf(card: Card): { tone: string; words: string } {
   }
 }
 
-/** A split quotes nothing, because its children stand below. A question that was not stored quotes the state reason. */
 function quoteOf(card: Card): string[] {
   switch (card.kind) {
     case 'question':

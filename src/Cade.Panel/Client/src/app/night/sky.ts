@@ -58,7 +58,6 @@ export class Sky {
   readonly from = input.required<string>();
   readonly to = input.required<string>();
 
-  /** Past the middle the words stand before the end of the bar, so that the sky does not cut them off. */
   protected readonly late = computed(() => this.used() > 50);
 
   protected readonly lines = computed(() => {

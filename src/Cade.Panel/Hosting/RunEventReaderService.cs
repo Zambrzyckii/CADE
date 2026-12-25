@@ -13,10 +13,6 @@ internal sealed class RunEventReaderService(
 {
     private static readonly TimeSpan RetryWait = TimeSpan.FromSeconds(5);
 
-    /// <summary>
-    /// Waits <see cref="RetryWait"/> after every end of the reading but the stop.
-    /// A source that keeps failing would otherwise make the loop spin.
-    /// </summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)

@@ -11,11 +11,7 @@ const backWords = new Map([
 
 let here = { from: '' };
 
-/**
- * Every link to a task or a run passes the address it was clicked on.
- * The link back reads it from history.state, so it survives a reload.
- * Gives the same object while the address stays, so that a template can call it.
- */
+/** Gives the same object while the address stays, so that a template can call it. */
 export function fromHere(): { from: string } {
   if (here.from !== location.pathname) {
     here = { from: location.pathname };
@@ -52,7 +48,6 @@ export class BackLink {
     return page === 'tasks' && id ? 'Back to the task' : backWords.get(page);
   });
 
-  /** A click that asks for a new tab or window is left to the browser. */
   protected goBack(click: MouseEvent): void {
     if (click.button !== 0 || click.ctrlKey || click.metaKey || click.shiftKey || click.altKey) {
       return;

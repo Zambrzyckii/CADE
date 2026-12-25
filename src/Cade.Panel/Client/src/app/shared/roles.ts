@@ -16,11 +16,6 @@ const rolesOfStates = new Map<string, Role>([
   ['reviewing', 'reviewer'],
 ]);
 
-/**
- * The run says who works.
- * Without one the task does, and CADE itself is at work in every other state.
- * An epic in running has the planner, because RunningStage of the worker plans it there and starts no writer for it.
- */
 export function roleAtWork(state: string, taskKind: string, runKind: string | null | undefined): Role | 'cade' {
   const role = rolesOfKinds.get(runKind ?? '');
   if (role) {

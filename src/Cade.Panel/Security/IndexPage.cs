@@ -43,7 +43,6 @@ internal sealed class IndexPage(RequestDelegate next, string clientRoot)
         await response.WriteAsync(page.Replace(NoncePlaceholder, nonce, StringComparison.Ordinal), context.RequestAborted);
     }
 
-    /// <summary>Reads the file for every request, so that a client built anew shows without a restart.</summary>
     private async Task<string?> ReadPageAsync(CancellationToken ct)
     {
         try

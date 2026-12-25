@@ -25,12 +25,7 @@ export class RunFeed {
   private readonly followed = new Map<string, Followed>();
   private starting?: Promise<void>;
 
-  /**
-   * One connection to /hub/runs serves every follower.
-   * The stream of a run is disposed when its last reader is destroyed or moves to another run.
-   * The run is a signal, because it can change while its reader stays, and null gives the empty feed.
-   * The entry is compared with the run, because until the effect has run it is the one of the run before.
-   */
+  /** The entry is compared with the run, because until the effect has run it is the one of the run before. */
   followOf(run: Signal<string | null>): Signal<Feed> {
     const current = signal<Followed | undefined>(undefined);
     effect(onCleanup => {
@@ -113,7 +108,6 @@ export class RunFeed {
   }
 }
 
-/** A number that the feed holds is left out, because a follow that starts again sends every held message from the first. */
 function withMessage(feed: Feed, message: RunEventMessage): Feed {
   let at = feed.events.length;
   while (at > 0 && feed.events[at - 1].seq > message.seq) {

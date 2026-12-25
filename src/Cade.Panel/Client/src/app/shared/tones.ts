@@ -1,7 +1,6 @@
 import type { Finding, RunLine, TaskLine } from '../api/answers';
 import { agentStates } from './working-agents';
 
-/** The colour of a pill, whose class is t- and the tone. */
 export type Tone = 'work' | 'wait' | 'good' | 'bad' | 'idle';
 
 const movingStates = new Set([...agentStates, 'verifying', 'gated', 'delivering']);

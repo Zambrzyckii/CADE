@@ -2,19 +2,14 @@ using Cade.Domain.Errors;
 
 namespace Cade.Panel.Security;
 
-/// <summary>
-/// Without it Kestrel logs an exception that leaves the pipeline as it is, and its bare 500 has none of the policy headers.
-/// </summary>
 internal sealed class FailureAnswer(RequestDelegate next, FailureText failureText, ILogger<FailureAnswer> logger)
 {
     private const string NoCause = "The panel could not answer the request.";
 
     /// <summary>
-    /// The headers are copied before the next part runs, when only those of the policy stand.
-    /// They are written back after Clear, because a later part may leave some, such as a length, that no longer fit.
+    /// The headers are copied first and written back after Clear, because a later part may leave some that no longer fit.
     /// A request that was aborted means that the browser went away, which is no failure and is not logged.
     /// A started answer is aborted, because its status is gone and only a broken connection tells that it is not whole.
-    /// Only a <see cref="StoredDataException"/> answers with its message, because its table and its row are for the owner to see.
     /// </summary>
     public async Task InvokeAsync(HttpContext context)
     {
@@ -48,10 +43,6 @@ internal sealed class FailureAnswer(RequestDelegate next, FailureText failureTex
         }
     }
 
-    /// <summary>
-    /// A path below the API answers in JSON with the error, as its client reads it.
-    /// Any other path answers with a fixed text.
-    /// </summary>
     private static Task WriteAnswerAsync(HttpContext context, string error)
     {
         context.Response.StatusCode = StatusCodes.Status500InternalServerError;

@@ -11,15 +11,11 @@ export type Role = 'writer' | 'reviewer' | 'planner' | 'sweep' | 'triage' | 'che
 export type RunStatus = 'live' | 'interrupted' | 'ended';
 
 export interface NowResponse {
-  /** False while the broker does not answer the panel, and when no servers are named. */
+  /** False also when no servers are named, which is no failure. */
   liveEvents: boolean;
-  /** False when no servers are named. */
   brokerConfigured: boolean;
-  /** The queued, leased and delivering tasks. The one that entered its state first comes first. */
   onTheLine: ActiveTask[];
-  /** The number of cards on Decisions. */
   waiting: number;
-  /** One line for each repository of the newest night. */
   lastNights: NightLine[];
 }
 export interface ActiveTask {
@@ -38,9 +34,8 @@ export interface NightLine {
   night: string;
   outcome: string | null;
   runsStarted: number;
-  /** The sum of its runs. Null while the night has no outcome, because a run that works has no row. */
+  /** Null while the night has no outcome, because a run that works has no row. */
   costUsd: number | null;
-  /** The number of findings that the runs of this night wrote. */
   findings: number;
   interrupted: boolean;
   run: LiveRun | null;
@@ -53,27 +48,18 @@ export interface Card {
   /** Null for a finding. */
   task: TaskRef | null;
   repository: string;
-  /** Leads to the issue, or to the pull request for a merge. */
   link: string | null;
-  /** Who wrote what the card quotes. */
   who: Role | 'cade';
-  /** The state reason, the category of a merge or the reason of the triage. */
   reason: string | null;
-  /** The question, or the text of the finding. */
   text: string | null;
-  /** The file that a finding names. Null for every other card. */
   path: string | null;
-  /** Each as "rung, summary". Empty unless the checks failed. */
   failedRungs: string[];
-  /** The reasons of the reviewer of the attempt, or of the proposal run of a merge. */
   reviewReasons: string[];
-  /** Empty unless kind is split. */
   children: SplitChild[];
   pullRequest: number | null;
 }
 export interface SplitChild { title: string; kind: string; dependsOn: number[] }
 
-/** The live runs come first, then the newest first. */
 export interface AgentsResponse { runs: RunLine[] }
 export interface RunLine {
   id: string;
@@ -90,12 +76,9 @@ export interface RunLine {
   turns: number | null;
   toolCalls: number | null;
   status: RunStatus;
-  /** For the checks it is "passed" or "failed". */
   outcome: string | null;
-  /** "approve" or "request_changes" for a review that stored one. */
   verdict: string | null;
   wentWrong: boolean;
-  /** The error of the run, or the first failed rung. */
   reason: string | null;
   asked: boolean;
   proposedSplit: boolean;
@@ -121,7 +104,6 @@ export interface Finding {
   reason: string | null;
   issue: number | null;
   issueUrl: string | null;
-  /** The issue that the finding repeats. */
   duplicateOf: number | null;
 }
 
@@ -134,7 +116,6 @@ export interface TaskLine {
   reason: string | null;
   /** 0 to 5 for Queue, Agent, Checks, Review, Gate and Delivery, and 6 once the task left the line. */
   step: number;
-  /** The kind of its card on Decisions. */
   waitsFor: 'question' | 'failure' | 'merge' | 'split' | 'held-change' | null;
   attempt: number;
   pullRequest: number | null;
@@ -146,12 +127,9 @@ export interface TaskLine {
   interrupted: boolean;
 }
 
-/** The panel answers 404 when it has no such task. The newest attempt comes first. */
 export interface TaskResponse { line: TaskLine; spec: string; attempts: Attempt[] }
-/** The runs and the checks of an attempt are in the order of their start. */
 export interface Attempt { number: number; runs: RunLine[]; question: string | null }
 
-/** The panel answers 404 when the run has no row and the panel holds no event of it. */
 export interface RunResponse {
   line: RunLine;
   /** Null for a run of a job. */
@@ -159,7 +137,6 @@ export interface RunResponse {
   repository: string | null;
   recordPath: string | null;
   eventsHeld: number;
-  /** A number is missing, or the run has a row and the panel holds events of it without the last one. */
   hasGaps: boolean;
 }
 

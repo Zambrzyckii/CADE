@@ -8,11 +8,7 @@ import { daysAgo, findingWord, nightWord, timeWord } from '../shared/words';
 import { Count } from './count';
 import { Sky } from './sky';
 
-/**
- * Where the findings of a night stand in the sky, in percent and in their order.
- * The first three are those of the draft.
- * Up to eight keep clear of each other also on a narrow page, and all twelve on a wide one.
- */
+/** In percent. Up to eight keep clear of each other also on a narrow page, and all twelve on a wide one. */
 const places = [
   { x: 22, y: 40 },
   { x: 50, y: 20 },
@@ -97,10 +93,9 @@ const minuteMs = 60_000;
 })
 export class NightView {
   readonly night = input.required<Night>();
-  /** True for a job that was opened from its row. Its title names its night, as does that of a night before yesterday. */
   readonly older = input(false);
 
-  /** Has no timer of its own. Every poll brings a new night, so the bar of the window moves on with the poll. */
+  /** Moves on only with the poll, which brings a new night each time. */
   protected readonly view = computed(() => viewOf(this.night(), this.older()));
 }
 
@@ -142,10 +137,7 @@ function viewOf(night: Night, older: boolean) {
   };
 }
 
-/**
- * The night gets the time T00:00, because a date alone is read as UTC and the time of day makes it a day of the browser.
- * A night that started no run looked for nothing, so it says that it did not run and not that it found no problem.
- */
+/** The night gets the time T00:00, because a date alone is read as UTC and the time of day makes it a day of the browser. */
 function titleOf(night: Night, older: boolean): string {
   const count = night.findings.length;
   const days = daysAgo(`${night.line.night}T00:00`);
@@ -159,7 +151,6 @@ function titleOf(night: Night, older: boolean): string {
   return `${which} found ${problems}`;
 }
 
-/** A night that started no run has no end worth a time, so its sentence names none. */
 function subOf(night: Night, running: boolean, started: string): string {
   const { repository, outcome, runsStarted, run } = night.line;
   const word = nightWord(night.line);
@@ -187,9 +178,8 @@ function usedOf(night: Night, running: boolean): number {
 }
 
 /**
- * A failed job gets no duration.
- * The end of an interrupted job is the moment the worker came back, so a duration would count the time it was down.
- * Such a job ends as failed.
+ * A failed job gets no duration, because an interrupted job ends as failed.
+ * Its end is the moment the worker came back, so a duration would count the time it was down.
  */
 function windowWords(night: Night, running: boolean, started: string): string {
   if (running) {

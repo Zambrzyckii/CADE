@@ -156,7 +156,6 @@ export function roleWord(role: Role | 'cade'): string {
   return roleWords[role];
 }
 
-/** A run without a kind is a line of the checks. */
 export function runName(run: RunLine): string {
   return run.kind === null ? 'The checks run' : (runNames.get(run.kind) ?? run.kind);
 }
@@ -166,12 +165,10 @@ export function clockWord(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
 
-/** The time of day in the zone of the browser, as "14:02". */
 export function timeWord(at: string): string {
   return new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 }
 
-/** The time of day in the zone of the browser with its seconds, as "14:02:31". */
 export function momentWord(at: string): string {
   return new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
@@ -189,12 +186,10 @@ export function countWord(count: number, one: string): string {
   return count === 1 ? `1 ${one}` : `${count} ${one}s`;
 }
 
-/** A null issue belongs to a task from a task file. */
 export function whereWords(repository: string, issue: number | null): string {
   return issue === null ? repository : `${repository}, issue #${issue}`;
 }
 
-/** Coarse, as "41 min", "12 h" or "3 days". */
 export function waitWord(since: string): string {
   const minutes = Math.max(1, Math.floor((Date.now() - Date.parse(since)) / 60_000));
   if (minutes < 60) {

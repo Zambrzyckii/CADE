@@ -51,7 +51,6 @@ function currentOf(tone: Tone): 'at' | 'halt' | 'done' {
   return tone === 'work' ? 'at' : 'done';
 }
 
-/** Null for an attempt without a run, which has not started yet. */
 function startedWords(runs: RunLine[]): string | null {
   const first = runs.at(0)?.startedAt;
   if (first === undefined) {

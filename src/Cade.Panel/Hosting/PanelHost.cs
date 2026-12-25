@@ -15,7 +15,6 @@ public static class PanelHost
     private const string HostLogCategory = "Microsoft.Extensions.Hosting.Internal.Host";
 
     /// <summary>
-    /// A test passes settings, and they win over panelsettings.json and the environment.
     /// The log of the host is cut to Critical, because it prints a failed start with its stack before Program.cs prints one line.
     /// PreferHostingUrls is false, because the settings urls and preferHostingUrls together would replace the loopback address.
     /// </summary>
@@ -44,9 +43,6 @@ public static class PanelHost
         return app;
     }
 
-    /// <summary>
-    /// Throws <see cref="InvalidInputException"/> for a file that is no JSON, so that the start ends with the message alone.
-    /// </summary>
     private static void AddSettingsFile(ConfigurationManager configuration)
     {
         try
@@ -86,10 +82,6 @@ public static class PanelHost
         app.UseMiddleware<IndexPage>(clientRoot);
     }
 
-    /// <summary>
-    /// Skips a folder that does not exist, which PhysicalFileProvider refuses.
-    /// A client that is first built later therefore needs a restart.
-    /// </summary>
     private static void UseClientFiles(WebApplication app, string root)
     {
         if (!Directory.Exists(root))
