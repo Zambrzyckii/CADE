@@ -135,7 +135,7 @@ internal static class StreamJsonParser
     private static decimal? DecimalOrAbsent(Utf8JsonReader reader) =>
         reader.TokenType == JsonTokenType.Number && reader.TryGetDecimal(out var value) ? value : null;
 
-    private static T? ObjectOrAbsent<T>(ref Utf8JsonReader reader, JsonSerializerOptions options)
+    internal static T? ObjectOrAbsent<T>(ref Utf8JsonReader reader, JsonSerializerOptions options)
         where T : class
     {
         if (reader.TokenType == JsonTokenType.StartObject)
@@ -145,100 +145,5 @@ internal static class StreamJsonParser
 
         reader.Skip();
         return null;
-    }
-
-    private sealed record EventDto(string? Type, string? Subtype);
-
-    private sealed record InitDto(string? SessionId, string? Model, string? ClaudeCodeVersion);
-
-    private sealed record TurnDto(
-        [property: JsonConverter(typeof(ObjectOrAbsentConverter<MessageDto>))] MessageDto? Message);
-
-    private sealed record MessageDto(
-        [property: JsonConverter(typeof(ObjectsOrAbsentConverter<ContentItemDto>))] IReadOnlyList<ContentItemDto>? Content);
-
-    private sealed record ContentItemDto(
-        string? Type,
-        string? Name,
-        string? Text,
-        string? Id,
-        [property: JsonConverter(typeof(ObjectOrAbsentConverter<ToolInputDto>))] ToolInputDto? Input,
-        string? ToolUseId,
-        bool? IsError);
-
-    private sealed record ToolInputDto(
-        string? Command,
-        string? FilePath,
-        string? NotebookPath,
-        string? Path,
-        string? Pattern,
-        string? Url,
-        string? Query,
-        string? Description)
-    {
-        public string? Detail => Command ?? FilePath ?? NotebookPath ?? Path ?? Pattern ?? Url ?? Query ?? Description;
-    }
-
-    private sealed record ResultDto(
-        string? SessionId,
-        string? Subtype,
-        bool? IsError,
-        int? NumTurns,
-        decimal? TotalCostUsd,
-        long? DurationMs,
-        string? StopReason,
-        JsonElement? StructuredOutput);
-
-    private sealed class ScalarOrAbsentConverter<T>(Func<Utf8JsonReader, T> read) : JsonConverter<T>
-    {
-        public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        {
-            var value = read(reader);
-            reader.Skip();
-            return value;
-        }
-
-        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
-            throw new NotSupportedException();
-    }
-
-    /// <summary>
-    /// On <see cref="Options"/> this converter would be called again for the type it hands back, so the DTO members name it.
-    /// </summary>
-    private sealed class ObjectOrAbsentConverter<T> : JsonConverter<T>
-        where T : class
-    {
-        public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            ObjectOrAbsent<T>(ref reader, options);
-
-        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
-            throw new NotSupportedException();
-    }
-
-    private sealed class ObjectsOrAbsentConverter<T> : JsonConverter<IReadOnlyList<T>>
-        where T : class
-    {
-        public override IReadOnlyList<T>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        {
-            if (reader.TokenType != JsonTokenType.StartArray)
-            {
-                reader.Skip();
-                return null;
-            }
-
-            var items = new List<T>();
-            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
-            {
-                if (ObjectOrAbsent<T>(ref reader, options) is { } item)
-                {
-                    items.Add(item);
-                }
-            }
-
-            return items;
-        }
-
-        public override void Write(Utf8JsonWriter writer, IReadOnlyList<T> value, JsonSerializerOptions options) =>
-            throw new NotSupportedException();
     }
 }
