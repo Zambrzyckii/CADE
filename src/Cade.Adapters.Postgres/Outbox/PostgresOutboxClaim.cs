@@ -136,10 +136,8 @@ internal sealed class PostgresOutboxClaim(
     }
 
     /// <summary>
-    /// Runs in the transaction of the completion, so a crash after the create cannot lose why CADE labelled the issue.
     /// The intake may ingest the issue between the create and the completion and write the row as the owner's.
-    /// The issue is still CADE's, because the number came from CADE's own create or its marker search by the token's user.
-    /// So the upsert takes the row over and leaves its task_id as it is.
+    /// The upsert then takes it over, because the number came from CADE's own create or its marker search by the token's user.
     /// </summary>
     private async Task RecordCreatedIssueAsync(CreateIssuePayload payload, IssueNumber number, CancellationToken ct)
     {
@@ -233,9 +231,9 @@ internal sealed class PostgresOutboxClaim(
     }
 
     /// <summary>
-    /// An epic waits for the owner once its proposal is posted.
+    /// An epic already waits for the owner when its proposal is posted.
     /// So a lost proposal parks it from <see cref="TaskState.AwaitingDecision"/>.
-    /// The label of the proposal has a key of its own and parks nothing, because the owner can still read the proposal.
+    /// Its label has a key of its own and parks nothing, because the owner can still read the proposal.
     /// </summary>
     private static async Task ParkTaskAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, OutboxFailure failure, TaskKey task, int attempt,
@@ -272,10 +270,6 @@ internal sealed class PostgresOutboxClaim(
             ct);
     }
 
-    /// <summary>
-    /// The select reads no key.
-    /// The key built here is that of the row, because the pipeline writes the push of an attempt without a purpose.
-    /// </summary>
     private async Task<IReadOnlyList<PushBranchPayload>> PushPayloadsAsync(TaskKey task, int attempt, CancellationToken ct)
     {
         var payloads = await connection.QueryAsync<string>(

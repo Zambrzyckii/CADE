@@ -13,24 +13,13 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Adapters.Postgres.Runs;
 
-/// <summary>
-/// A read throws <see cref="StoredDataException"/> for a stored value that is no valid JSON or that the domain refuses.
-/// The error names the run whose row holds the value.
-/// </summary>
 internal static class RunEvidenceCodec
 {
     private const string Table = "runs";
     private const string Replacement = "�";
 
-    /// <summary>
-    /// The name of the checks rung in reports stored before 2026-12-16.
-    /// It is read as <see cref="ChecksRung.RungName"/>.
-    /// </summary>
     private const string RetiredChecksRungName = "Verification";
 
-    /// <summary>
-    /// Enforces no nullability, so a string member of a stored row may read as null, and each read gives it a default.
-    /// </summary>
     private static readonly JsonSerializerOptions Options = new(Json.Database)
     {
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) },
@@ -68,10 +57,7 @@ internal static class RunEvidenceCodec
 
     public static string Serialize(IReadOnlyList<string> problems) => JsonSerializer.Serialize(problems, Options);
 
-    /// <summary>
-    /// Replaces NUL in a text parameter, which is no JSON document and so does not pass <see cref="Json.Database"/>.
-    /// PostgreSQL text cannot hold that byte.
-    /// </summary>
+    /// <summary>PostgreSQL text cannot hold a NUL byte, and a text parameter does not pass <see cref="Json.Database"/>.</summary>
     internal static string? Clean(string? text) => text?.Replace("\0", Replacement, StringComparison.Ordinal);
 
     public static RunId ReadRunId(string id) => Stored(run: id, what: "id", read: () => RunId.Parse(id));

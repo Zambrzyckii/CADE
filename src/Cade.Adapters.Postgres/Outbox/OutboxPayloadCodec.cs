@@ -32,10 +32,6 @@ internal static class OutboxPayloadCodec
         _ => throw new InvalidOperationException($"Outbox payload type {payload.GetType().FullName} is not supported."),
     };
 
-    /// <summary>
-    /// Throws <see cref="StoredDataException"/> that names the action by its idempotency key.
-    /// The cases are JSON that is invalid for the type, a value its value object refuses and a broken rule of the outbox.
-    /// </summary>
     public static object Deserialize(string key, OutboxActionType type, string json)
     {
         try
@@ -94,9 +90,6 @@ internal static class OutboxPayloadCodec
         public static PullRequestDto From(UpdatePullRequestPayload payload) =>
             From(payload.Draft, updateOnly: true, number: payload.Number);
 
-        /// <summary>
-        /// The draft is parsed before the flag is checked, so a value its value object refuses wins over a missing number.
-        /// </summary>
         public object ToPayload(string key)
         {
             var draft = new PullRequestDraft(
@@ -120,7 +113,6 @@ internal static class OutboxPayloadCodec
             Number: number);
     }
 
-    /// <summary>Both label payloads have the same stored JSON, so the action type and not the data chooses the payload.</summary>
     private sealed record LabelsDto(string Repository, TargetDto Target, string[] Labels)
     {
         public static LabelsDto From(AddLabelsPayload payload) =>
@@ -144,10 +136,6 @@ internal static class OutboxPayloadCodec
         public PostCommentPayload ToPayload(string key) => new(RepositoryId.Parse(Repository), Target.ToIssueTarget(key), Body);
     }
 
-    /// <summary>
-    /// <see cref="CreateIssuePayload"/> refuses agent without the approving comment, or for a finding, again on every read.
-    /// A row written before findings were filed has no finding member.
-    /// </summary>
     private sealed record CreateIssueDto(
         string Repository, string Title, string Goal, string AcceptanceCriteria, string Kind, string? Area, string? OutOfScope,
         int? Parent, string[] DependsOnKeys, string Label, long? ApprovedByCommentId, long? ReplacesTask,

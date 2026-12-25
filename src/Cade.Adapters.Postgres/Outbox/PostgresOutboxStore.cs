@@ -214,11 +214,6 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
             ct);
     }
 
-    /// <summary>
-    /// Fails a payload that does not read for good, in the transaction that read it.
-    /// Otherwise its row would roll back on every poll and block its task with no signal.
-    /// The type is read outside the catch, because outbox_actions_type_check keeps every stored type known.
-    /// </summary>
     private static async Task<OutboxAction?> ReadPayloadOrFailAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, ActionRow row, CancellationToken ct)
     {
@@ -253,9 +248,6 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
             TraceParent: row.TraceParent);
     }
 
-    /// <summary>
-    /// A result with none of the fields that <see cref="PostgresOutboxClaim"/> writes is an <see cref="OutboxResult.Done"/>.
-    /// </summary>
     private static OutboxResult ReadResult(string key, string? json)
     {
         var dto = json is null

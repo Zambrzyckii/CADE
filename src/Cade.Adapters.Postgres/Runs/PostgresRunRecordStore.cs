@@ -7,9 +7,6 @@ namespace Cade.Adapters.Postgres.Runs;
 
 internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSource db) : IRunRecordStore
 {
-    /// <summary>
-    /// The insert reads tasks only for a run that names no job, because the id of a job's spec can equal the slug of a task.
-    /// </summary>
     public async Task<string> SaveAsync(RunRecord record, CancellationToken ct)
     {
         var location = await inner.SaveAsync(record, ct);

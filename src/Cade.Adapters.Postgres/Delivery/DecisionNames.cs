@@ -1,9 +1,5 @@
 namespace Cade.Adapters.Postgres.Delivery;
 
-/// <summary>
-/// The values that decisions_action_check, decisions_proposal_check and decisions_decision_check allow.
-/// No C# code branches on them.
-/// </summary>
 internal static class DecisionNames
 {
     public const string MergeAction = "merge";

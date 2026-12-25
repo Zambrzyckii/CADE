@@ -4,8 +4,7 @@ using Npgsql;
 namespace Cade.Adapters.Postgres;
 
 /// <summary>
-/// Dapper takes a cancellation token only inside a <see cref="CommandDefinition"/>.
-/// So every statement of the adapter runs through these methods.
+/// Dapper takes a cancellation token only inside a <see cref="CommandDefinition"/>, so every statement runs through here.
 /// </summary>
 internal static class Sql
 {

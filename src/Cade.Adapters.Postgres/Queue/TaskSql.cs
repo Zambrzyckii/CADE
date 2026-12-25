@@ -18,7 +18,6 @@ internal static class TaskSql
 
     public static string LowercaseRepository(RepositoryId repository) => repository.ToString().ToLowerInvariant();
 
-    /// <summary>Names a row in an error when only its id is in hand. Every other row is named by its slug.</summary>
     public static string KeyOf(long taskId) => taskId.ToString(CultureInfo.InvariantCulture);
 
     public static TaskState StoredState(string key, string status) =>
@@ -31,7 +30,6 @@ internal static class TaskSql
             ? state
             : throw Unknown(table: TasksTable, key: key, column: "merge_state", value: mergeState);
 
-    /// <summary>Throws for a row with only one of number and merge state, which the outbox writes in one statement.</summary>
     public static PullRequestLink? StoredLink(string key, int? number, string? mergeState) => (number, mergeState) switch
     {
         (null, null) => null,
@@ -91,10 +89,7 @@ internal static class TaskSql
         }
     }
 
-    /// <summary>
-    /// Call only while holding the lock on the findings row.
-    /// A key that exists already fails the insert, because a finding that was filed before must not be filed again.
-    /// </summary>
+    /// <summary>Call only while holding the lock on the findings row.</summary>
     public static async Task InsertFindingActionAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, FindingKey finding, PurposedOutboxAction action,
         CancellationToken ct)

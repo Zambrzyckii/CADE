@@ -142,9 +142,6 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
     public Task<FindingDecisionResult> RejectFindingAsync(FindingKey finding, CancellationToken ct) =>
         DecideFindingAsync(finding, DecisionNames.Rejected, ct);
 
-    /// <summary>
-    /// The read of the payload names a broken one by the plan run, because the payload is the split that run recorded.
-    /// </summary>
     public async Task<SplitProposal?> OpenSplitAsync(TaskKey task, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
@@ -313,9 +310,6 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
             ct);
     }
 
-    /// <summary>
-    /// An answer and a /retry without text carry on with what the task was doing, so an external review round stays one.
-    /// </summary>
     private static bool AsksForChange(OwnerCommand command) => command.Kind switch
     {
         OwnerCommandKind.Fix or OwnerCommandKind.Reject => true,

@@ -47,10 +47,6 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         return new EnqueueResult(new TaskKey(id), true, TaskState.Queued);
     }
 
-    /// <summary>
-    /// A row without a pull request starts fresh, as the check of the link decides.
-    /// That holds also for a row with the pushed commit of a push whose pull request never opened.
-    /// </summary>
     public async Task<Claim?> ClaimAsync(string holder, TimeSpan duration, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
@@ -275,10 +271,6 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             : new TransitionResult.Missing();
     }
 
-    /// <summary>
-    /// Gives the continuation to the owner unless the current pull request has a started review round.
-    /// The stored source alone does not decide, because it outlives the pull request it was written for.
-    /// </summary>
     private static (ContinuationSource Source, string? Request) RequestOf(ClaimRow row)
     {
         if (!ContinuationSourceNames.TryParse(row.ContinuationSource, out var stored))
@@ -438,9 +430,6 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         }
     }
 
-    /// <summary>
-    /// The conflict target of the insert is the unique index decisions_open, which keeps one open merge decision per task.
-    /// </summary>
     private static async Task InsertProposalAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, MergeProposal proposal, CancellationToken ct)
     {
@@ -476,7 +465,6 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         }
     }
 
-    /// <summary>Throws for a plan run that recorded only refused problems, because such a run has no split to approve.</summary>
     private static async Task InsertSplitAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, SplitDecision split, CancellationToken ct)
     {
