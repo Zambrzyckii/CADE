@@ -168,8 +168,9 @@ The shared build files `Directory.Build.props`, `Directory.Build.targets` and `D
 ### Analyzers
 
 `Directory.Build.props` sets `TreatWarningsAsErrors` to `true` and `AnalysisLevel` to `latest-recommended`, so every
-project builds with the recommended rule set of the SDK and a warning fails the build. Two rules are turned off in
-`.editorconfig`, each with `severity = none`.
+project builds with the recommended rule set of the SDK and a warning fails the build. It also sets
+`GenerateDocumentationFile`, so the build reads every doc comment, and it turns off `CS1591`, which would ask for a doc
+comment on every public member. Two rules are turned off in `.editorconfig`, each with `severity = none`.
 
 | Rule | Scope | Reason |
 |---|---|---|

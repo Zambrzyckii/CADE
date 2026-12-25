@@ -589,6 +589,7 @@ Engine of the runner. On the development PC the check was verified with Docker 2
 | Package versions | One `PackageVersion` per package, and no `Version` or `VersionOverride` on a `PackageReference` | `Directory.Packages.props` |
 | Global usings | `Xunit` and `Cade.Tests.Support` | `tests/Cade.Tests/Cade.Tests.csproj` |
 | Analysis level | `latest-recommended`, with `CA1707` off for the files under `tests/`, see [Solution](solution.md#analyzers) | `Directory.Build.props`, `.editorconfig` |
+| Doc comments | The build reads every doc comment, and `CS1591` is off, see [Solution](solution.md#analyzers) | `Directory.Build.props` |
 
 ## Failure modes
 
