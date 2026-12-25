@@ -11,6 +11,5 @@ public interface IAgentCli
 
     SandboxCommand BuildCommand(AgentInvocation invocation, SecretSet secrets);
 
-    /// <summary>answer is the structured answer the run asked for, or null when it asked for none.</summary>
     IReadOnlyList<AgentEvent> ParseLine(string line, AnswerKind? answer);
 }

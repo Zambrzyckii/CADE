@@ -14,7 +14,6 @@ public abstract record WaitingItem(DateTimeOffset Since)
         DateTimeOffset Since, TaskRow Task, IReadOnlyList<RungResult> FailedRungs, IReadOnlyList<string> ReviewReasons)
         : WaitingItem(Since);
 
-    /// <summary>Decision is null when the task has no open decision of its merge.</summary>
     public sealed record Merge(DateTimeOffset Since, TaskRow Task, OpenMergeDecision? Decision) : WaitingItem(Since);
 
     public sealed record Split(DateTimeOffset Since, TaskRow Task, IReadOnlyList<SplitChild> Children) : WaitingItem(Since);

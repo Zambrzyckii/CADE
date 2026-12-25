@@ -117,7 +117,6 @@ public sealed class NightLoop(
         return new JobEnd(JobOutcome.Failed, string.Join(". ", reasons.Select(reason => reason.TrimEnd('.'))));
     }
 
-    /// <summary>Null when the night may start a run.</summary>
     private async Task<JobEnd?> FindRefusalAsync(JobKey job, RepositoryId repository, CancellationToken ct)
     {
         try

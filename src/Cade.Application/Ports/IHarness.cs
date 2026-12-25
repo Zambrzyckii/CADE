@@ -21,8 +21,8 @@ public interface IHarness
     string ReadSkill(RepositoryId repository, RunKind kind);
 
     /// <summary>
-    /// Null only when the file is missing.
-    /// A file that holds no text throws <see cref="Cade.Domain.Errors.InvalidInputException"/>.
+    /// Null only when the project has no skill for the kind.
+    /// A skill that holds no text throws <see cref="Cade.Domain.Errors.InvalidInputException"/>.
     /// </summary>
     string? FindSkill(RepositoryId repository, RunKind kind);
 

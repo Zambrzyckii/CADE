@@ -12,7 +12,7 @@ public interface IRepositoryHost
 
     RemoteTarget PushTarget(RepositoryId repository, SecretSet secrets);
 
-    /// <summary>Null when no pull request from the head is open, into baseBranch when one is given.</summary>
+    /// <summary>A null baseBranch matches a pull request into any base branch.</summary>
     Task<ExistingPullRequest?> FindOpenPullRequestAsync(
         RepositoryId repository, AgentBranch head, BranchName? baseBranch, SecretSet secrets, CancellationToken ct);
 
@@ -33,7 +33,7 @@ public interface IRepositoryHost
     /// <summary>Pull requests come back too, marked by <see cref="IssueSnapshot.IsPullRequest"/>.</summary>
     Task<IReadOnlyList<IssueSnapshot>> ListOpenIssuesAsync(RepositoryId repository, SecretSet secrets, CancellationToken ct);
 
-    /// <summary>Null when the host answers 404 or 410.</summary>
+    /// <summary>Null also for an issue that was deleted.</summary>
     Task<IssueSnapshot?> FindIssueAsync(RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct);
 
     Task<IssueNumber?> FindIssueByMarkerAsync(
@@ -51,7 +51,10 @@ public interface IRepositoryHost
     Task<IReadOnlyList<ReviewSnapshot>> ListReviewsAsync(
         RepositoryId repository, PullRequestNumber number, SecretSet secrets, CancellationToken ct);
 
-    /// <summary>since is inclusive and compares the creation time, unlike in <see cref="ListCommentsAsync"/>.</summary>
+    /// <summary>
+    /// since is inclusive and compares the creation time.
+    /// <see cref="ListCommentsAsync"/> compares the update time.
+    /// </summary>
     Task<IReadOnlyList<ReviewCommentSnapshot>> ListReviewCommentsAsync(
         RepositoryId repository, PullRequestNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct);
 

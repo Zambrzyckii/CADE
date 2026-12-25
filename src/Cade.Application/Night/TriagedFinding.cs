@@ -3,7 +3,6 @@ using Cade.Domain.Findings;
 
 namespace Cade.Application.Night;
 
-/// <summary>Only a Filed carries an action, and it always does.</summary>
 public abstract record TriagedFinding
 {
     public abstract FindingVerdictItem Item { get; }

@@ -53,10 +53,7 @@ public sealed class SweepRuns(
         }
     }
 
-    /// <summary>
-    /// Returns what was wrong with the findings file.
-    /// The write uses CancellationToken.None, so a stop does not lose findings.
-    /// </summary>
+    /// <summary>The write uses CancellationToken.None, so a stop does not lose findings.</summary>
     private async Task<IReadOnlyList<string>> RecordFindingsAsync(NightJob job, RunId run)
     {
         if (handoffs.ReadFindings(run) is not { } file)

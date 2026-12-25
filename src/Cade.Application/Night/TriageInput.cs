@@ -19,7 +19,7 @@ public sealed record TriageInput
     public const int MaxIssues = 300;
     public const int MaxIssuesBytes = 16_000;
 
-    /// <summary>The number of days that the judged findings of the context go back. The template names the same number.</summary>
+    /// <summary>The template names the same number.</summary>
     public const int ContextDays = 30;
 
     private TriageInput(

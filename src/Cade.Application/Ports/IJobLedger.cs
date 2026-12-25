@@ -4,6 +4,7 @@ using Cade.Domain.Repositories;
 
 namespace Cade.Application.Ports;
 
+/// <summary>Every member that takes a job throws InvalidOperationException when the job already has an outcome.</summary>
 public interface IJobLedger
 {
     /// <summary>Call it only when no run is in progress.</summary>
@@ -19,13 +20,10 @@ public interface IJobLedger
 
     Task RecordRunStartAsync(JobKey job, decimal budgetUsd, CancellationToken ct);
 
-    /// <summary>
-    /// budgetUsd must be the amount that <see cref="RecordRunStartAsync"/> added for the run, which the cost replaces.
-    /// </summary>
+    /// <summary>budgetUsd must be the amount that <see cref="RecordRunStartAsync"/> added for the run.</summary>
     Task RecordRunCostAsync(JobKey job, decimal budgetUsd, decimal costUsd, CancellationToken ct);
 
     Task<NightTotals> NightTotalsAsync(DateOnly night, CancellationToken ct);
 
-    /// <summary>Throws InvalidOperationException when the job already has an outcome.</summary>
     Task FinishAsync(JobKey job, JobOutcome outcome, string? reason, CancellationToken ct);
 }

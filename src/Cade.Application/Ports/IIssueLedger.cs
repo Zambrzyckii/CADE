@@ -22,7 +22,6 @@ public interface IIssueLedger
 
     Task<FindingDecisionResult> RejectFindingAsync(FindingKey finding, CancellationToken ct);
 
-    /// <summary>Null when the task has no open split decision.</summary>
     Task<SplitProposal?> OpenSplitAsync(TaskKey task, CancellationToken ct);
 
     Task<TransitionResult> ApplyCommandAsync(

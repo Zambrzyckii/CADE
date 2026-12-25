@@ -10,7 +10,7 @@ public interface IPanelQueries
 
     Task<IReadOnlyList<WaitingItem>> ListWaitingAsync(CancellationToken ct);
 
-    /// <summary>since is inclusive.</summary>
+    /// <summary>since is inclusive and compares the start of a run.</summary>
     Task<IReadOnlyList<RunRow>> ListRunsAsync(DateTimeOffset since, CancellationToken ct);
 
     Task<IReadOnlyList<NightRow>> ListNightsAsync(int nights, TimeSpan runLimit, CancellationToken ct);
