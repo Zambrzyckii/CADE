@@ -55,7 +55,7 @@ def network():
     # After a fifth of a turn the lines have changed places among each other, so the film jumps from its last picture to the same first one.
     body = stars(seeded(3), 120, W, high, lambda x, y: (math.hypot(x - cx, y - cy) > radius + 34) * smooth(0, 60, min(x, W - x, y, high - y)) * (not (x < 250 and 90 < y < 460)))
     body += f'<g transform="translate({cx} {cy}) rotate(-10)"><circle r="{radius + 56}" fill="url(#rim)"/><g class="haze"><circle cx="-60" cy="40" r="150" fill="url(#h1)"/><circle cx="70" cy="-20" r="160" fill="url(#h2)"/><circle cx="0" cy="-70" r="140" fill="url(#h3)"/></g>'
-    body += f'<path d="{film[0]}" fill="none" stroke="#cfd6ff" stroke-opacity=".13" stroke-width=".8"><animate attributeName="d" dur="{TURN / 5}s" repeatCount="indefinite" values="{";".join(film)}"/></path>'
+    body += f'<path class="still" d="{film[0]}" fill="none" stroke="#cfd6ff" stroke-opacity=".13" stroke-width=".8"/><path class="film" d="{film[0]}" fill="none" stroke="#cfd6ff" stroke-opacity=".13" stroke-width=".8"><animate attributeName="d" dur="{TURN / 5}s" repeatCount="indefinite" values="{";".join(film)}"/></path>'
 
     # Threads from the core to the shell, bent in space, one film for each colour.
     picked = [i for i in range(len(dots))]
@@ -75,7 +75,7 @@ def network():
                 ex, ey, _ = place(end, turned)
                 path += f"M0 0Q{n(bx, 0)} {n(by, 0)} {n(ex, 0)} {n(ey, 0)}"
             film.append(path.replace(" -", "-"))
-        body += f'<path d="{film[0]}" fill="none" stroke="{colour}" stroke-opacity=".3" stroke-width=".9"><animate attributeName="d" dur="{TURN}s" repeatCount="indefinite" values="{";".join(film)}"/></path>'
+        body += f'<path class="still" d="{film[0]}" fill="none" stroke="{colour}" stroke-opacity=".3" stroke-width=".9"/><path class="film" d="{film[0]}" fill="none" stroke="{colour}" stroke-opacity=".3" stroke-width=".9"><animate attributeName="d" dur="{TURN}s" repeatCount="indefinite" values="{";".join(film)}"/></path>'
         # Impulses: a streak that shoots along a thread and a flash where it lands.
         for end, bend in bends[:5]:
             begin, size = dice.random() * 6, 7
@@ -99,7 +99,7 @@ def network():
             keys = ";".join(["0"] + [n(v, 4) for v in times] + ["1"])
             anim = lambda name, values: f'<animate attributeName="{name}" dur="{TURN}s" repeatCount="indefinite" keyTimes="{keys}" values="{";".join([values[0]] + values + [values[-1]])}"/>'
             fade = f'<animate attributeName="opacity" dur="{TURN}s" repeatCount="indefinite" keyTimes="{";".join(marks)}" values="{";".join(shown)}"/>'
-            body += f'<circle r="8" fill="{colour}" fill-opacity=".35" opacity="0">{anim("cx", xs)}{anim("cy", ys)}{fade}</circle><circle r="2.4" fill="#fff" opacity="0">{anim("cx", xs)}{anim("cy", ys)}{fade}</circle>'
+            body += f'<circle class="film" r="8" fill="{colour}" fill-opacity=".35" opacity="0">{anim("cx", xs)}{anim("cy", ys)}{fade}</circle><circle class="film" r="2.4" fill="#fff" opacity="0">{anim("cx", xs)}{anim("cy", ys)}{fade}</circle>'
 
     # Dots on one latitude share one path and start at different moments of it.
     rows, css = {}, ""
@@ -146,6 +146,7 @@ def network():
         f"@keyframes wire{{0%{{opacity:0;transform:translateY(8px)}}{n(share * .12, 2)}%,{n(share * .9, 2)}%{{opacity:1;transform:none}}{n(share, 2)}%,to{{opacity:0;transform:translateY(-6px)}}}}.wire{{animation:wire {n(long)}s linear infinite}}"
         "@keyframes hoop{50%{transform:scaleY(.25)}}.hoop{animation:hoop 6s ease-in-out infinite}@keyframes pulse{50%{opacity:.6}}.pulse{animation:pulse 3s ease-in-out infinite}"
         "@keyframes haze{to{transform:rotate(1turn)}}.haze{animation:haze 70s linear infinite}"
+        ".still{display:none}@media (prefers-reduced-motion:reduce){.still{display:inline}.film{display:none}}"
     )
     glow = lambda name, colour, power: f'<radialGradient id="{name}"><stop stop-color="{colour}" stop-opacity="{power}"/><stop offset=".5" stop-color="{colour}" stop-opacity="{power / 3:.3f}"/><stop offset="1" stop-color="{colour}" stop-opacity="0"/></radialGradient>'
     edge = radius / (radius + 56)

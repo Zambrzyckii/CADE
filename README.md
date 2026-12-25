@@ -1,4 +1,8 @@
 <p align="center">
+<a href="https://cade.team"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/logo-dark.svg"><img src="docs/assets/readme/logo.svg" alt="CADE" height="60"></picture></a>
+</p>
+
+<p align="center">
 <a href="https://cade.team"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg"><img src="docs/assets/readme/hero.svg" alt="CADE, a software factory for your open issues, the night shift, the small fixes and your backlog" width="100%"></picture></a>
 </p>
 
@@ -54,11 +58,12 @@ The model of each role is one line of [configuration](docs/operations/configurat
 <h2 align="center">Many runs, one conversation</h2>
 
 <p align="center">
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/network-dark.svg"><img src="docs/assets/readme/network.svg" alt="A turning sphere where every dot is one run of an agent, with you in the middle" width="100%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/network-dark.svg"><img src="docs/assets/readme/network.svg" alt="A turning sphere of agent runs and checks, with you in the middle" width="100%"></picture>
 </p>
 
 <p align="center">
-Every dot is one run of an agent. The threads are what the runs hand to each other, and all of it starts with you.
+Every dot is one piece of work, a run of an agent or a round of checks. The threads are what they hand to each other,<br>
+and all of it starts with you.
 </p>
 
 <br>
@@ -121,8 +126,8 @@ A project starts with every pull request waiting for you, and a change to your C
 
 <h2 align="center">Read the code, run it yourself</h2>
 
-CADE is a .NET 10 worker in front of a Postgres queue, with Docker sandboxes behind an egress proxy. The technical side
-lives in the docs.
+CADE stands for Controlled Agent Development Engine. It is a .NET 10 worker in front of a Postgres queue that runs Claude
+Code in Docker sandboxes behind an egress proxy. The technical side lives in the docs.
 
 | Page | What it answers |
 |---|---|

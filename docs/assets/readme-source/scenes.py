@@ -292,6 +292,8 @@ def night():
         anchor = "middle" if find["align"] == "center" else "start"
         lx = min(lx, W - 112) if anchor == "middle" else lx
         lx = max(lx, 84) if anchor == "middle" else lx
+        if i == 0:
+            lx, ly = x - 30, ly + 6
         up = find["dy"] < 0
         y1, y2 = (ly - 19, ly) if up else (ly, ly + 19)
         body += f'<circle class="ring" cx="{n(x)}" cy="{n(y)}" r="11" fill="none" stroke="{SWEEP}" stroke-width="1.6" style="{life(begin + star["at"], 300, said)}"/>'
