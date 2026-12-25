@@ -13,7 +13,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 
 import type { NowResponse } from './api/answers';
-import { pollFailed, polled } from './api/polled';
+import { pollError, pollFailed, polled } from './api/polled';
 import { Notice } from './shared/notice';
 import { workingAgents } from './shared/working-agents';
 
@@ -50,6 +50,9 @@ export class App {
   protected readonly active = signal<string | null>(null);
   protected readonly slider = signal<{ width: number; left: number } | null>(null);
   protected readonly silent = pollFailed;
+  protected readonly silentWords = computed(
+    () => `${pollError() || 'The panel does not answer.'} The page shows what it last got.`,
+  );
 
   constructor() {
     inject(Router).events.pipe(takeUntilDestroyed()).subscribe(event => {

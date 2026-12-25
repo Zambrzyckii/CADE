@@ -151,9 +151,13 @@ It asks again at once when the page becomes visible. A poll fails when the statu
 answer is no JSON or when none came within ten seconds, and the last good answer then stays. While the last try of any
 poll has failed, the shell shows "The panel does not answer. The page shows what it last got."
 
+The answer of a failed poll can be JSON with a text in `error`, as the 500 of [a request that fails](#a-request-that-fails)
+is. `readAnswer` in `panel-api.ts` then throws `AnswerFailed` with that text, and `pollError` gives the text of a failing
+poll that has one. The shell shows it in place of "The panel does not answer."
+
 A 404 is no failed poll, because `/api/tasks/{key}` and `/api/runs/{id}` give it for what the panel does not have.
-`polled` returns `missing`, which is true from a 404 until the next good answer. The last good answer stays also then, so
-a page reads `missing` before it shows the value. The poll goes on.
+`polled` returns `value` and `missing`, which is true from a 404 until the next good answer. The last good answer stays
+also then, so a page reads `missing` before it shows the value. The poll goes on.
 
 `polled` is called where Angular can inject, such as in a field of a component, and the poll ends with that component.
 
@@ -564,7 +568,7 @@ and the section `Logging`, which mean what they mean for the worker, see
 | No broker is named or none answers | `liveEvents` of `/api/now` is false and the log stays without new events, see [Run events](run-events.md#failure-modes) |
 | A stream of the hub throws | The panel logs the redacted text and ends the stream |
 | A follower of the hub falls `RunEventLog.FollowerBacklog` events behind | Its stream ends after what was buffered for it |
-| A poll of the client fails or gets no answer within ten seconds | The shell shows its notice, and the page keeps the last answer |
+| A poll of the client fails or gets no answer within ten seconds | The shell shows its notice, with the text of the panel when the answer holds one, and the page keeps the last answer |
 | A poll of the client is answered 404 | `missing` is true and the shell shows no notice. The page of a task or a run says that there is none |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |
 | The events of an ended run have left the topic | Its page shows the side and the path of its record |

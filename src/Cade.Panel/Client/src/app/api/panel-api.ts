@@ -3,6 +3,9 @@ const answerTimeoutMs = 10_000;
 
 export class NotFound extends Error {}
 
+// Its message holds the words of the panel on why it could not answer.
+export class AnswerFailed extends Error {}
+
 export async function readAnswer<T>(path: string, stop: AbortSignal): Promise<T> {
   const response = await fetch(path, { signal: AbortSignal.any([stop, AbortSignal.timeout(answerTimeoutMs)]) });
   if (response.status === 404) {
@@ -10,8 +13,19 @@ export async function readAnswer<T>(path: string, stop: AbortSignal): Promise<T>
   }
 
   if (!response.ok) {
-    throw new Error(`${path} answered ${response.status}`);
+    const words = await errorOf(response);
+    throw words === null ? new Error(`${path} answered ${response.status}`) : new AnswerFailed(words);
   }
 
   return (await response.json()) as T;
+}
+
+// Null for an answer without such words, such as one that a proxy in between gives.
+async function errorOf(response: Response): Promise<string | null> {
+  try {
+    const body = (await response.json()) as { error?: unknown } | null;
+    return typeof body?.error === 'string' ? body.error : null;
+  } catch {
+    return null;
+  }
 }
