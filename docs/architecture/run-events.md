@@ -108,6 +108,10 @@ it with `KafkaRunEventSource` for a valid list of servers. The [panel](panel.md#
 `RunEventReaderService` appends every event to the log. When the reading ends with an exception, the service logs it and
 starts the reading again after five seconds.
 
+The port has three members, `ReadAllAsync`, `IsReachable` and `IsConfigured`. `IsConfigured` is false for
+`NoRunEventSource`, because no servers are named and no event ever comes. `KafkaRunEventSource` answers true. So the
+panel can tell a setup without a broker from a broker that does not answer.
+
 `ReadAllAsync` yields every event that the topic holds, from its first message, and then each new one, until it is
 cancelled. `KafkaRunEventSource` commits no offset and stores none, so every call starts at the first message again. Its
 consumer has the group id `cade-panel`, which the client demands. It assigns partition 0 of the topic itself, so it joins

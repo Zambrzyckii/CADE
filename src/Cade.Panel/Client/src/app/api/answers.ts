@@ -13,6 +13,7 @@ export type RunStatus = 'live' | 'interrupted' | 'ended';
 // GET /api/now
 export interface NowResponse {
   liveEvents: boolean; // false while the broker does not answer the panel, or no servers are named
+  brokerConfigured: boolean; // false when no servers are named
   onTheLine: ActiveTask[]; // queued, leased and delivering tasks, the one that entered its state first comes first
   waiting: number; // the number of cards on Decisions
   lastNights: NightLine[]; // one line for each repository of the newest night

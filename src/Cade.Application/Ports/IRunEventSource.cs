@@ -12,4 +12,7 @@ public interface IRunEventSource
 
     // False from the moment the broker stops answering until it answers again.
     bool IsReachable { get; }
+
+    // False when no servers are named, so no event ever comes.
+    bool IsConfigured { get; }
 }

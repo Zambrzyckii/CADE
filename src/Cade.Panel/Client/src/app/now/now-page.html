@@ -3,7 +3,7 @@
   @if (now.sub) {
     <p class="psub">{{ now.sub }}</p>
   }
-  @if (!now.liveEvents) {
+  @if (now.brokerConfigured && !now.liveEvents) {
     <cade-notice [words]="noLiveEvents" />
   }
   <cade-rail [tasks]="now.onTheLine" [stopped]="now.stopped" />

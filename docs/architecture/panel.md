@@ -195,7 +195,7 @@ answer.
 |---|---|
 | Title | The number of working agents. "The worker has stopped" when no agent is working, at least one task is in a leased state and every such task is interrupted |
 | Line under it | The tasks in `verifying` and in `queued`. With nothing on the line it names the repository of a live night run, or says how a task gets here. For a stopped worker it says to start it |
-| Notice | Shown while `liveEvents` is false |
+| Notice | Shown while `brokerConfigured` is true and `liveEvents` is false |
 | Rail, `cade-rail` | One pin for each task of `onTheLine` at its `step`, in the colour of its role. A queued pin is grey and an interrupted one red |
 | Cards, `cade-agent-card` | One for each task in a leased state and one for each night whose run is live |
 | Next in line | The tasks in `queued`, the longest wait first |
@@ -204,6 +204,10 @@ answer.
 `workingAgents` in `src/app/shared/working-agents.ts` counts the working agents for the title and for the number on the
 tab Now. It counts the live runs in `onTheLine` and `lastNights`. While `liveEvents` is false it also counts each task in
 `running`, `fixing` or `reviewing` that is not interrupted and has no run, because a run that starts then is not heard of.
+
+A panel without the setting of the broker, `Cade:Kafka:BootstrapServers`, has `brokerConfigured` and `liveEvents` false.
+The page Now shows no notice, because nothing is broken. Its cards say "No live events" and the count of working agents
+follows the states. No run is live there, because a live run is known only through its events.
 
 The role of a task comes from the kind of its live run. A task without one gets it from its state, which is the writer in
 `running` and `fixing`, the checks in `verifying`, the reviewer in `reviewing` and CADE otherwise. An epic in `running` is
@@ -450,7 +454,7 @@ in the table is the `RunEventLog`.
 
 | Route | Answers | Built from |
 |---|---|---|
-| `/api/now` | `liveEvents`, the tasks on the line, the number of things that wait and one line for each repository of the newest night | `ListActiveAsync`, `ListNightsAsync` of one night, `ListWaitingAsync`, the log with `EndedAmongAsync` and `IRunEventSource.IsReachable` |
+| `/api/now` | `liveEvents`, `brokerConfigured`, the tasks on the line, the number of things that wait and one line for each repository of the newest night | `ListActiveAsync`, `ListNightsAsync` of one night, `ListWaitingAsync`, the log with `EndedAmongAsync`, and `IRunEventSource.IsReachable` and `IsConfigured` |
 | `/api/decisions` | one card for each thing that waits for the owner, the longest wait first | `ListWaitingAsync` |
 | `/api/agents` | the runs of the last seven days with the lines of their checks, the live ones first and then the newest first | `ListRunsAsync`, the log with `EndedAmongAsync`, `ListActiveAsync` and `ListNightsAsync`, and `ListTasksAsync` for the task of a run without a row |
 | `/api/nights` | the last fourteen nights with their runs and findings | `ListNightsAsync` and the log |
@@ -570,7 +574,8 @@ and the section `Logging`, which mean what they mean for the worker, see
 | The database is away | The panel starts, and `/api/health` still answers `ok`, because neither asks the database. Every other route of the API answers 500 with `The panel could not read the database.` |
 | The reading of the run events ends with an exception | `RunEventReaderService` logs what `FailureText` returns and reads again after five seconds |
 | A request throws, such as one for a file of the client folder that cannot be read | 500 with the headers of the panel, or a closed connection when the answer has started, see [A request that fails](#a-request-that-fails) |
-| No broker is named or none answers | `liveEvents` of `/api/now` is false and the log stays without new events, see [Run events](run-events.md#failure-modes) |
+| No broker is named | `brokerConfigured` and `liveEvents` of `/api/now` are false, no event ever comes and the page Now shows no notice |
+| The named broker does not answer | `liveEvents` of `/api/now` is false and `brokerConfigured` true, the page Now shows its notice and the log stays without new events, see [Run events](run-events.md#failure-modes) |
 | A stream of the hub throws | The panel logs the redacted text and ends the stream |
 | A follower of the hub falls `RunEventLog.FollowerBacklog` events behind | Its stream ends after what was buffered for it |
 | A poll of the client fails or gets no answer within ten seconds | The shell shows its notice, with the text of the panel when the answer holds one, and the page keeps the last answer |

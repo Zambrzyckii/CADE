@@ -9,6 +9,8 @@ public sealed class NoRunEventSource : IRunEventSource
 {
     public bool IsReachable => false;
 
+    public bool IsConfigured => false;
+
     public async IAsyncEnumerable<RunEvent> ReadAllAsync([EnumeratorCancellation] CancellationToken ct)
     {
         await Task.Delay(Timeout.InfiniteTimeSpan, ct);

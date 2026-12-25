@@ -45,6 +45,7 @@ function pageOf(now: NowResponse) {
     sub: stopped ? 'Its leases have run out. Start it, and it takes the tasks up again.' : subOf(now),
     stopped,
     liveEvents: now.liveEvents,
+    brokerConfigured: now.brokerConfigured,
     onTheLine: now.onTheLine,
     cards: [...leased.map(workOfTask), ...nightCards],
     queued: now.onTheLine.filter(task => task.state === 'queued'),

@@ -28,6 +28,8 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
 
     public bool IsReachable => _isReachable;
 
+    public bool IsConfigured => true;
+
     public async IAsyncEnumerable<RunEvent> ReadAllAsync([EnumeratorCancellation] CancellationToken ct)
     {
         var channel = Channel.CreateBounded<RunEvent>(ReadAheadLimit);

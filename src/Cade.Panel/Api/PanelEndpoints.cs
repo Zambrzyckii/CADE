@@ -53,6 +53,7 @@ internal static class PanelEndpoints
         var waiting = await queries.ListWaitingAsync(ct);
         return new NowResponseDto(
             LiveEvents: source.IsReachable,
+            BrokerConfigured: source.IsConfigured,
             OnTheLine: [.. held.Active.Select(task => ActiveTaskDto.For(task, held.LiveRunOf(task.Id)))],
             Waiting: waiting.Count,
             LastNights: [.. held.Nights.Select(night => NightLineDto.For(night, held.LiveRunOf(night.Job)))]);
