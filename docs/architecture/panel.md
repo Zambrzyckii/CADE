@@ -364,7 +364,7 @@ under each step. The steps before `step` are done, and `current` is the mark of 
 colour. `cade-bar` in `bar.ts` draws the same six steps as a bar.
 
 `roleAtWork` in `src/app/shared/roles.ts` tells who works on a task, from the kind of its live run and otherwise from its
-state.
+state and the kind of the task, so an epic in `running` has the planner.
 
 #### A text of an agent
 
