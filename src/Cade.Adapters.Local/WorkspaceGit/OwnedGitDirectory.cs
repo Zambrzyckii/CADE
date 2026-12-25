@@ -16,7 +16,6 @@ internal sealed class OwnedGitDirectory : IDisposable
 
     public Repository Repository { get; }
 
-    /// <summary>The agent branch of a continued workspace is fetched from GitDirectory, where its name is Branch.</summary>
     public sealed record BranchSource(string GitDirectory, AgentBranch Branch);
 
     public static void Create(

@@ -60,7 +60,6 @@ internal static class WorkspaceArchiver
 
     /// <summary>
     /// The catch leaves out an entry that the tar writer refused before its first byte, which is how it refuses a Unix socket.
-    /// A FIFO or a device is stored as a header entry and not refused.
     /// An error after any byte was written is rethrown, so the archive fails and is never a damaged tar.
     /// </summary>
     private static void AddChildren(TarWriter writer, Stream stream, DirectoryInfo directory, string prefix)

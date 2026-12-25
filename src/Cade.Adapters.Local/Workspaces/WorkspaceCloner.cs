@@ -35,9 +35,6 @@ internal static class WorkspaceCloner
         return new Workspace(WorkspaceLocation.Parse(workspacePath), branch, baseCommit);
     }
 
-    /// <summary>
-    /// Both refusals of <see cref="TipHoldingLastPushed"/> are decided on the mirror before the clone and leave no folder behind.
-    /// </summary>
     public static Workspace ClonePullRequest(
         string mirrorPath, string workspacePath, AgentBranch branch, CommitId lastPushed, CancellationToken ct)
     {
@@ -53,7 +50,6 @@ internal static class WorkspaceCloner
 
     /// <summary>
     /// <see cref="CloneInto"/> runs outside the try, so that a folder it refuses, which this call did not make, is never deleted.
-    /// The origin remote is removed, because its URL is a path on the host, which means nothing inside the sandbox.
     /// </summary>
     private static CommitId CloneVerified(
         string sourcePath, string workspacePath, string sourceBranch, Func<Repository, CommitId> settle, CancellationToken ct)
@@ -105,9 +101,6 @@ internal static class WorkspaceCloner
         return commit;
     }
 
-    /// <summary>
-    /// A commit that the mirror does not know at all is refused like one outside the branch, and never falls back to the base.
-    /// </summary>
     private static CommitId TipHoldingLastPushed(string mirrorPath, AgentBranch branch, CommitId lastPushed)
     {
         using var mirror = new Repository(mirrorPath);

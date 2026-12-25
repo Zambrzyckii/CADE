@@ -119,10 +119,6 @@ internal static class CommitComparer
         return (added, removed);
     }
 
-    /// <summary>
-    /// A tree gives null for a path where nothing sits and also where a file, a link or a submodule replaces one of its folders.
-    /// An absent folder ends the walk with false, because nothing below it can exist.
-    /// </summary>
     private static bool BlockedOnTheWay(Tree tree, string path)
     {
         var current = tree;

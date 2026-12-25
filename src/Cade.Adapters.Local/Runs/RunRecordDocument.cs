@@ -23,10 +23,6 @@ internal sealed record RunRecordDocument(
         Converters = { new JsonStringEnumConverter() },
     };
 
-    /// <summary>
-    /// A file written before agentCli and agentVersion existed holds claudeVersion instead.
-    /// That was the version of the only CLI then.
-    /// </summary>
     public static RunRecordDocument Parse(string json)
     {
         var document = JsonNode.Parse(json) as JsonObject ?? throw new JsonException("A run record must be a JSON object.");

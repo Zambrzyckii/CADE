@@ -36,10 +36,6 @@ public static class SecretPatterns
         RegexOptions.CultureInvariant | RegexOptions.Compiled,
         MatchTimeout);
 
-    /// <summary>
-    /// Matches a whole key, or a prefix that too few characters follow, with the rest of its line and the whole next line.
-    /// A next line that holds such a prefix too takes one line more.
-    /// </summary>
     private static readonly Regex AnthropicKeys = new(
         Token(
             prefix: Regex.Escape(AnthropicKeyPrefix),
@@ -59,13 +55,9 @@ public static class SecretPatterns
     /// <summary>
     /// For a text that gets published.
     /// A line break, a quote or an ellipsis can split a key, and <see cref="Redact"/> keeps the prefix of such a key.
-    /// The secret scan finds that prefix, and the result here never holds it.
     /// </summary>
     public static string RedactAnthropicKeys(string text) => AnthropicKeys.Replace(text, SecretSet.RedactionMarker);
 
-    /// <summary>
-    /// Masks from the prefix to the next space, so the number of words, the start and the end of a title stay valid.
-    /// </summary>
     public static string RedactAnthropicKeysInTitle(string title) =>
         AnthropicKeysInTitle.Replace(title, SecretSet.RedactionMarker);
 
