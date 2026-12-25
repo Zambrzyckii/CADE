@@ -1,8 +1,9 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
 
 namespace Cade.Tests.Architecture.Readability;
 
-public sealed class TypeFileRuleTests
+public sealed partial class TypeFileRuleTests
 {
     private static readonly string[] GeneratedMarks =
     [
@@ -43,7 +44,7 @@ public sealed class TypeFileRuleTests
         var expected = WrittenTypesOf(project)
             .Where(type => !type.IsNested)
             .ToLookup(type => ExpectedFileOf(project, type), type => type.FullName, StringComparer.Ordinal);
-        var files = ReadableProjects.FilesOf(project, ".cs").ToHashSet(StringComparer.Ordinal);
+        var files = SourceFiles.FilesOf(project, ".cs").ToHashSet(StringComparer.Ordinal);
 
         var withoutFile = expected
             .Where(file => !files.Contains(file.Key))
@@ -70,7 +71,7 @@ public sealed class TypeFileRuleTests
 
     private static bool IsGenerated(Type type, string root) =>
         type.GetCustomAttributesData().Any(attribute => GeneratedMarks.Contains(attribute.AttributeType.FullName))
-        || type.Name.StartsWith('<')
+        || (type.Name.StartsWith('<') && !FileLocalName().IsMatch(type.Name))
         || !(type.Namespace == root || (type.Namespace ?? string.Empty).StartsWith(root + ".", StringComparison.Ordinal));
 
     private static string ExpectedFileOf(string project, Type type)
@@ -86,4 +87,8 @@ public sealed class TypeFileRuleTests
         var outer = nested.DeclaringType!;
         return outer.IsAbstract && !outer.IsSealed && outer.IsAssignableFrom(nested);
     }
+
+    /// <summary>The name the compiler gives a file-local type, which a person wrote and which is therefore not skipped.</summary>
+    [GeneratedRegex("^<[^>]*>F[0-9A-F]{64}__")]
+    private static partial Regex FileLocalName();
 }

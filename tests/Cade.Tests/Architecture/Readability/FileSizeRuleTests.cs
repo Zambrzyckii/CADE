@@ -9,8 +9,8 @@ public sealed class FileSizeRuleTests
     {
         var offenders = ReadableProjects.Finished
             .Where(project => project.StartsWith("src/", StringComparison.Ordinal))
-            .SelectMany(project => ReadableProjects.FilesOf(project, ".cs"))
-            .Select(file => (File: file, Lines: File.ReadLines(ReadableProjects.FullPathOf(file)).Count()))
+            .SelectMany(project => SourceFiles.FilesOf(project, ".cs"))
+            .Select(file => (File: file, Lines: File.ReadLines(SourceFiles.FullPathOf(file)).Count()))
             .Where(file => file.Lines > MostLines)
             .Select(file => $"{file.File} has {file.Lines}")
             .ToList();

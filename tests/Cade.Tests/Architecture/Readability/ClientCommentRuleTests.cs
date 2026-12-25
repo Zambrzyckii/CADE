@@ -9,10 +9,10 @@ public sealed class ClientCommentRuleTests
     [Fact]
     public void No_file_of_the_client_holds_a_comment()
     {
-        var files = ReadableProjects.Finished.Contains(Panel) ? ReadableProjects.FilesOf(ClientSource, ".ts") : [];
+        var files = ReadableProjects.Finished.Contains(Panel) ? SourceFiles.FilesOf(ClientSource, ".ts") : [];
 
         var offenders = files
-            .SelectMany(file => File.ReadLines(ReadableProjects.FullPathOf(file))
+            .SelectMany(file => File.ReadLines(SourceFiles.FullPathOf(file))
                 .Select((text, index) => (Text: text, Place: $"{file}:{index + 1}")))
             .Where(line => HoldsComment(line.Text))
             .Select(line => line.Place)

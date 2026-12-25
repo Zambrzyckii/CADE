@@ -6,8 +6,8 @@ public sealed class CommentRuleTests
     public void No_file_of_a_finished_project_holds_a_comment()
     {
         var offenders = ReadableProjects.Finished
-            .SelectMany(project => ReadableProjects.FilesOf(project, ".cs"))
-            .SelectMany(file => SourceComments.LinesIn(File.ReadAllText(ReadableProjects.FullPathOf(file)))
+            .SelectMany(project => SourceFiles.FilesOf(project, ".cs"))
+            .SelectMany(file => SourceComments.LinesIn(File.ReadAllText(SourceFiles.FullPathOf(file)))
                 .Select(line => $"{file}:{line}"))
             .ToList();
 

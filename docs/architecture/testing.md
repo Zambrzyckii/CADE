@@ -146,6 +146,9 @@ container in a `finally` block, so a failed assertion leaves nothing behind. In 
 `DependencyRulesTests` reads every project file under `src/` and every compiled assembly and compares them with the
 table `ProjectRules.All`. `SolutionStructureTests` checks that no project sets a package version, that the shared build
 files declare no references and that `Cade.slnx` lists every project. `RepositoryConstructionTests` is described below.
+`DocPathTests` checks that every path which `CLAUDE.md` or a page under `docs/` names exists. The tests under
+`tests/Cade.Tests/Architecture/Readability` keep the readability rules of the
+[Conventions](conventions.md#structure-and-folders) for the projects in `ReadableProjects.Finished`.
 These tests have no Docker trait, so they run in the fast set. A row of `ProjectRules.All` changes only when the
 dependency rules change, never to make a build pass. The rules, the table and the tests are described in
 [Solution](solution.md).

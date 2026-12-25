@@ -43,12 +43,6 @@ public sealed partial class DocPathTests
             $"Paths that the docs name and that are neither a file nor a folder: [{string.Join(", ", missing)}].");
     }
 
-    [GeneratedRegex("`([^`]+)`")]
-    private static partial Regex CodeText();
-
-    [GeneratedRegex(@":\d+(-\d+)?$")]
-    private static partial Regex LineSuffix();
-
     private static IEnumerable<string> PathsIn(string line) =>
         CodeText().Matches(line)
             .Select(match => match.Groups[1].Value)
@@ -60,4 +54,10 @@ public sealed partial class DocPathTests
         new[] { path, $"{Client}/{path}" }
             .Select(candidate => Path.Combine(RepositoryRoot.Path, candidate))
             .Any(candidate => File.Exists(candidate) || Directory.Exists(candidate));
+
+    [GeneratedRegex("`([^`]+)`")]
+    private static partial Regex CodeText();
+
+    [GeneratedRegex(@":\d+(-\d+)?$")]
+    private static partial Regex LineSuffix();
 }

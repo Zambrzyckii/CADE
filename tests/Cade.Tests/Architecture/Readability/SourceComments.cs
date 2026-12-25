@@ -14,7 +14,7 @@ internal static class SourceComments
         var at = 0;
         while (at < code.Length)
         {
-            if (IsCommentStart(code, at))
+            if (IsCommentStart(code, at) && lines.LastOrDefault() != line)
             {
                 lines.Add(line);
             }
@@ -101,11 +101,17 @@ internal static class SourceComments
         return code.Length;
     }
 
+    /// <summary>Ends before a line break, because C# allows none in a character literal or in a text with escapes.</summary>
     private static int EndOfEscapedText(string code, int at, char closing)
     {
         var next = at + 1;
         while (next < code.Length)
         {
+            if (code[next] == '\n')
+            {
+                return next;
+            }
+
             if (code[next] == closing)
             {
                 return next + 1;

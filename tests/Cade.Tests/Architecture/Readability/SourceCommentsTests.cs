@@ -19,6 +19,11 @@ public sealed class SourceCommentsTests
         { "var a = \"text\"; /* after a string */", [1] },
         { "var a = \"\\\"ftp://x\\\"\";", [] },
         { "var a = \"a \\\" b\"; // c", [1] },
+        { "var a = $\"{f(\"it's\")}\";\n// c", [2] },
+        { "var a = $\"{x.Trim('\"')}\";\n// c", [2] },
+        { "var a = $\"{x.Split('\"')[0]}'s\";\n// c", [2] },
+        { "#region it's here\n// c", [2] },
+        { "/* a */ // b", [1] },
     };
 
     [Theory]
