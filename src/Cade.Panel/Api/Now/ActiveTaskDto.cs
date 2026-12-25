@@ -13,7 +13,7 @@ internal sealed record ActiveTaskDto(
         Task: TaskRefDto.For(task),
         Kind: TaskKindNames.Name(task.Kind),
         State: task.State.Name,
-        Step: TaskLineDto.StepOf(task.State),
+        Step: LineSteps.StepOf(task.State),
         Attempt: task.Attempt,
         StateSince: task.StateSince,
         Interrupted: task.State.IsLeased && !task.HasLiveLease,
