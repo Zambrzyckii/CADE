@@ -94,10 +94,7 @@ public sealed class ReviewingStage(
         }
     }
 
-    /// <summary>
-    /// The lock text is agent written, so an unreadable lock file becomes a one line note and never ends the stage.
-    /// A missing commit or workspace is thrown and ends the attempt, because it is not about the text.
-    /// </summary>
+    /// <summary>A missing commit or workspace is thrown and ends the attempt, because it is not about the lock text.</summary>
     private Dictionary<string, PackageLockSummary> ReadPackageLocks(
         Attempt attempt, RunReport head, CommitId commit, ChangeSet changes, VerificationRules project)
     {
@@ -161,10 +158,7 @@ public sealed class ReviewingStage(
         }
     }
 
-    /// <summary>
-    /// The reviewer runs in a sandbox that holds the Claude token, and its text is agent influenced.
-    /// So the verdict is redacted whole before it is stored, before a reason is cut and before a brief is built.
-    /// </summary>
+    /// <summary>The text of the reviewer is agent influenced, so the verdict is redacted whole before any use.</summary>
     private ReviewVerdict Redact(ReviewVerdict verdict)
     {
         var redact = SecretRedaction.For(secrets, SecretRedaction.WithheldReason);

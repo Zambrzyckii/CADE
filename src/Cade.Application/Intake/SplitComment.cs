@@ -15,9 +15,7 @@ public static class SplitComment
 
     public static readonly OutboxPurpose Purpose = OutboxPurpose.For("split");
 
-    /// <summary>
-    /// The commands stand in code spans, because GitHub drops the reason placeholder as an unknown tag outside one.
-    /// </summary>
+    /// <summary>The commands stand in code spans, because GitHub drops the reason placeholder as a tag outside one.</summary>
     private static readonly string Closing =
         $"Reply {CommentText.InlineCode("/approve")} to open these issues with the label agent, or "
         + $"{CommentText.InlineCode("/reject <reason>")} to have CADE plan again. "
@@ -26,17 +24,13 @@ public static class SplitComment
     public static string KeyOf(TaskKey epic, int attempt) =>
         OutboxKeys.For(epic, attempt, OutboxActionType.PostComment, Purpose);
 
-    /// <summary>
-    /// Titles and bodies are planner text, so a title stands in a code span and a body inside a fence.
-    /// A cut drops whole children, so it never leaves a fence open.
-    /// </summary>
     public static string For(SplitProposal proposal)
     {
         var children = proposal.Children.Select((child, index) => Child(child, index + 1)).ToList();
         return CommentBudget.Fit(room => Build(children, room));
     }
 
-    /// <summary>Stands in when the check refuses the comment with the proposal. reason must never hold the proposal.</summary>
+    /// <summary>reason must never hold the proposal.</summary>
     public static string Withheld(string reason) =>
         $"CADE proposes to split this epic.{BlockSeparator}The proposal could not be shown, {reason}.{BlockSeparator}{Closing}";
 

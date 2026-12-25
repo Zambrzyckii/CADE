@@ -41,8 +41,8 @@ public sealed class LabelRepairs(FailureReports failureReports, ILogger<IssuePol
 
     /// <summary>
     /// A task in needs_human waits for the owner only once its failure report is written, and that report adds the label.
-    /// So the switch neither restores nor clears the label before FailureReported.
-    /// The removal of Proposed has a purpose of its own, because a used key of the needs-spec removal would hide it.
+    /// So the switch neither restores nor clears the label before <see cref="IssueTask.FailureReported"/>.
+    /// The removal of the proposed label has a purpose of its own, because a used key of the needs-spec removal would hide it.
     /// </summary>
     private static List<PurposedOutboxAction> RepairsFor(RepositoryId repository, IssueTask task, IReadOnlyList<string> labels)
     {

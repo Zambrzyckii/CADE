@@ -22,7 +22,6 @@ public sealed class IssuePoller(
 {
     private HostUser? _loggedOwner;
 
-    /// <summary>A repository that fails is logged and skipped, so the report sums only the repositories that finished.</summary>
     public async Task<IntakeReport> PollOnceAsync(CancellationToken ct)
     {
         var repositories = options.Value.Repositories;
@@ -53,7 +52,6 @@ public sealed class IssuePoller(
         return total;
     }
 
-    /// <summary>Asks the host on every pass, because the host caches the identity for each token.</summary>
     private async Task<HostUser> OwnerAsync(SecretSet loaded, CancellationToken ct)
     {
         var user = await host.IdentityAsync(loaded, ct);

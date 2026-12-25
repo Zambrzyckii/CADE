@@ -17,17 +17,9 @@ public static class FailureComment
     private const int SmallestLimit = 64;
     private const int FenceSlack = 16;
 
-    /// <summary>The report and its label share one purpose for each waiting period, which begins at stateSince.</summary>
     public static OutboxPurpose PurposeFor(DateTimeOffset stateSince) =>
         OutboxPurpose.For(Purpose, stateSince.ToUnixTimeSeconds());
 
-    /// <summary>
-    /// The comment is at most <see cref="CommentText.MaxBytes"/> long.
-    /// When the parts are too long together, the loop halves the limit of every cut part, down to SmallestLimit.
-    /// When they still do not fit, the last statements leave the evidence out and cut only the reason, once.
-    /// So the opening, the proposed epic and the closing line are never cut.
-    /// <see cref="CommentBudget.Fit"/> is not used, because it cuts one part and here one limit cuts every part.
-    /// </summary>
     public static string For(string? reason, AttemptEvidence evidence, IssueNumber? proposedSplit)
     {
         for (var limit = MaxDetailBytes; limit >= SmallestLimit; limit /= 2)

@@ -16,8 +16,7 @@ public sealed class VerifyingStage(
     public TaskState State => TaskState.Verifying;
 
     /// <summary>
-    /// The check output comes from containers that run the code of the project, so the report is redacted whole first.
-    /// Its fallback is one line without a vertical bar, so a summary stays valid in the pull request body and a task reason.
+    /// <see cref="SecretRedaction.WithheldReason"/> is one line without a vertical bar, as a summary and a task reason need.
     /// </summary>
     public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {

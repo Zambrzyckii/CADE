@@ -124,9 +124,7 @@ public static class ApplicationServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>
-    /// The kind is registered as itself too, so that one kind can take the steps of another, as the fix kind does.
-    /// </summary>
+    /// <summary>Registered as itself too, because one kind takes the steps of another, as the fix kind does.</summary>
     private static IServiceCollection AddRunKind<TKind>(this IServiceCollection services) where TKind : RunKindDefinition
     {
         services.AddSingleton<TKind>();
@@ -171,9 +169,7 @@ public static class ApplicationServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>
-    /// The night loop also needs <see cref="AddCadeIntake"/>, for the list of repositories and the harness preflight.
-    /// </summary>
+    /// <summary>Needs <see cref="AddCadeIntake"/> too, for the list of repositories and the harness preflight.</summary>
     private static IServiceCollection AddNight(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddValidatedOptions<NightOptions, NightOptionsValidator>(configuration, NightOptions.SectionName);

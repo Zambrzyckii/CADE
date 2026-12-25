@@ -11,9 +11,7 @@ public abstract record OwnerComment
     private const string ApproveWord = "/approve";
     private const string RejectWord = "/reject";
 
-    /// <summary>
-    /// The size check comes first, so a body over <see cref="MaxTextBytes"/> in UTF-8 is invalid whatever its command.
-    /// </summary>
+    /// <summary>The size check comes first, so a body over the limit is invalid whatever its command.</summary>
     public static OwnerComment Parse(string body)
     {
         if (Encoding.UTF8.GetByteCount(body) > MaxTextBytes)

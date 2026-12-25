@@ -12,16 +12,12 @@ public static class PolicyGate
     private const string WorkflowsFolder = GitHubFolder + "/workflows";
     private const string GitHubFolder = ".github";
 
-    /// <summary>
-    /// The two folders are listed themselves, because a symlink at either can bring in workflows with no changed path below.
-    /// </summary>
+    /// <summary>The two folders are listed themselves, because a symlink at either can bring in workflows.</summary>
     private static readonly string[] WorkflowPaths = [GitHubFolder, WorkflowsFolder, WorkflowPrefix];
 
     /// <summary>
-    /// Pure.
     /// The category is read from changes, the whole change set, so the workflow commits of the owner count for it.
     /// Only the workflow files of ownChanges, the change of the agent in this attempt, are held, as CADE pushes nothing else.
-    /// sizeIgnored matters only when a routine category counts lines.
     /// </summary>
     public static GateResult Evaluate(
         TaskSpec task, IReadOnlyList<string> labels, ChangeSet changes, ChangeSet ownChanges, VerificationReport report,
@@ -72,7 +68,6 @@ public static class PolicyGate
             ? path.StartsWith(workflowPath, StringComparison.OrdinalIgnoreCase)
             : path.Equals(workflowPath, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Gives the path that made the rule fire, so a file renamed out of the match shows its old path.</summary>
     private static string PathMatching(FileChange change, Func<string, bool> matches) =>
         matches(change.Path) || change.Rename is null ? change.Path : change.Rename.OldPath;
 
@@ -94,9 +89,7 @@ public static class PolicyGate
         }
     }
 
-    /// <summary>
-    /// fired must keep the order of <see cref="NeverAloneCategory.All"/>, so its first rule names the category that ranks first.
-    /// </summary>
+    /// <summary>fired keeps the order of <see cref="NeverAloneCategory.All"/>, so its first rule gives the category.</summary>
     private static string CategoryOf(
         FiredRule[] fired, TaskSpec task, IReadOnlyList<string> labels, IReadOnlyList<FileChange> files,
         ProjectPolicy policy, IReadOnlyList<PathGlob> sizeIgnored)

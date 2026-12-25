@@ -17,11 +17,6 @@ public sealed class IssueIngest(
     internal static readonly OutboxPurpose NoProjectPurpose = OutboxPurpose.For("no-project");
     internal static readonly OutboxPurpose ReadyPurpose = OutboxPurpose.For("ready");
 
-    /// <summary>
-    /// Queues no issue while a harness file of the repository cannot be read, because its task would fail at its first claim.
-    /// That fault is the operator's and not the issue author's, so the skip posts nothing on the issues and counts no issue.
-    /// Only an issue whose step finished counts in Enqueued or NotReady, so one whose step fails counts in Issues alone.
-    /// </summary>
     public async Task<(int Issues, int Enqueued, int NotReady)> IngestAsync(
         RepositoryId repository, BranchName baseBranch, IReadOnlyList<IssueSnapshot> listed, IReadOnlyList<IssueTask> tasks,
         HostUser owner, SecretSet loaded, CancellationToken ct)
@@ -70,10 +65,6 @@ public sealed class IssueIngest(
     internal static PurposedOutboxAction Comment(RepositoryId repository, int number, string body, OutboxPurpose purpose) =>
         new(OutboxActionType.PostComment, new PostCommentPayload(repository, IssueTarget.Issue(number), body), purpose);
 
-    /// <summary>
-    /// Null also for a repository without a project, which is not checked, so that each of its issues gets the NoProject comment.
-    /// Only an <see cref="InvalidInputException"/> is a harness problem, and any other exception is thrown.
-    /// </summary>
     private string? HarnessProblem(RepositoryId repository)
     {
         try
@@ -123,10 +114,7 @@ public sealed class IssueIngest(
         return false;
     }
 
-    /// <summary>
-    /// Returns the problems of the issue, and none means that it has its task.
-    /// The queue can still refuse a spec that parses, for example for a dependency that is no task.
-    /// </summary>
+    /// <summary>Returns the problems of the issue, and none means that it has its task.</summary>
     private async Task<IReadOnlyList<string>> TryEnqueueAsync(
         IssueKey issueKey, RepositoryId repository, BranchName baseBranch, IssueSnapshot issue, TaskId id, string markdown,
         CancellationToken ct)
@@ -150,9 +138,7 @@ public sealed class IssueIngest(
         }
     }
 
-    /// <summary>
-    /// Both labels go in one action, because <see cref="ReadyPurpose"/> gives the issue only one key for a removal.
-    /// </summary>
+    /// <summary>One action for both labels, because <see cref="ReadyPurpose"/> gives only one key for a removal.</summary>
     private Task ClearNeedsSpecAndProposedAsync(
         IssueKey issueKey, RepositoryId repository, IssueSnapshot issue, CancellationToken ct)
     {

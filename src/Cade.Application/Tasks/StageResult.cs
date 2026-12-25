@@ -7,8 +7,7 @@ namespace Cade.Application.Tasks;
 public abstract record StageResult
 {
     /// <summary>
-    /// The actions are written in the same transaction as the move to Next.
-    /// The constructor refuses Queued and Delivering, which have cases of their own.
+    /// Refuses <see cref="TaskState.Queued"/> and <see cref="TaskState.Delivering"/>, which have cases of their own.
     /// </summary>
     public sealed record Transition(TaskState Next, string? Reason, IReadOnlyList<NewOutboxAction> Actions) : StageResult
     {
@@ -31,9 +30,6 @@ public abstract record StageResult
 
     public sealed record Deliver : StageResult;
 
-    /// <summary>
-    /// The open decision for the split, the move to awaiting_decision and the actions are written in one transaction.
-    /// </summary>
     public sealed record Propose(SplitDecision Split, string Reason, IReadOnlyList<NewOutboxAction> Actions) : StageResult;
 
     /// <summary>

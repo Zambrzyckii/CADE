@@ -22,10 +22,6 @@ public static partial class CommentText
         return $"{fence}{info}\n{text}\n{fence}";
     }
 
-    /// <summary>
-    /// The backtick run of the span is longer than any run in the text, so the text cannot close it.
-    /// A text that starts or ends with a backtick gets a space on both sides, as CommonMark asks.
-    /// </summary>
     public static string InlineCode(string text)
     {
         var fence = new string('`', LongestBacktickRun(text) + 1);
@@ -34,11 +30,9 @@ public static partial class CommentText
     }
 
     /// <summary>
-    /// The result has no HTML comment, tag or notifying mention, and no bracket that opens a link, image, definition or footnote.
-    /// A bracket matters because GitHub hides a reference definition and fetches an image.
     /// The opening of an HTML comment is escaped inside code too, because GitHub may see code where the pattern sees none.
     /// The rest is best effort, so a text crafted to make GitHub see code elsewhere can still get a mention or an image through.
-    /// Invisible characters, the words after the language of a fence and surplus table cells stay as they are.
+    /// Invisible characters, the words after the language of a fence and surplus table cells stay hidden.
     /// </summary>
     public static string Inert(string text) =>
         CodeMentionTagOrBracket().Replace(

@@ -9,11 +9,7 @@ public static class PlanTransitions
 {
     public const string RejectedTwice = "split rejected twice, write the issues yourself or /retry with a hint";
 
-    /// <summary>
-    /// A refused split spends the attempt and goes back to the planner with its problems once.
-    /// previousProblems is true when this attempt was that second chance.
-    /// A planned run always holds an answer, because a clean session without one ends as AgentFailed.
-    /// </summary>
+    /// <summary>previousProblems is true when this attempt already was the second chance of a refused split.</summary>
     public static StageResult For(RunReport report, bool previousProblems, Func<SplitProposal, StageResult.Propose> propose)
     {
         if (report is { Save: SaveResult.Saved, Outcome: RunOutcome.AgentFailed })

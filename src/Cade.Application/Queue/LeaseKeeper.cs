@@ -24,9 +24,7 @@ public sealed class LeaseKeeper : IAsyncDisposable
 
     /// <summary>
     /// Renews until disposed, also after stopping is cancelled, because the task is handed back under a live lease.
-    /// <see cref="Token"/> is cancelled with stopping, or when a renewal finds the lease lost.
-    /// A lost lease also sets <see cref="Lost"/> and ends the renewals.
-    /// Any other renewal error is logged and the next tick tries again, because the lease is held until it expires.
+    /// <see cref="Token"/> is cancelled with stopping, or when a renewal finds the lease lost, which sets <see cref="Lost"/> too.
     /// </summary>
     public static LeaseKeeper Start(
         ITaskQueue queue, Lease lease, TimeSpan duration, TimeSpan every, ILogger logger, CancellationToken stopping) =>

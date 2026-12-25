@@ -96,8 +96,7 @@ public sealed class GatedStage(
     /// <summary>
     /// Secrets that cannot be loaded give a comment without the patch and no throw.
     /// A throw would end the hold in needs_human, where a /retry writes the same workflow change again.
-    /// The patches are redacted before <see cref="WorkflowHoldComment.For"/> fits them.
-    /// A cut by lines can keep a part of a secret, and a later redaction can outgrow the fit.
+    /// The patches are redacted before the fit, because a cut by lines can keep a part of a secret.
     /// </summary>
     private string HoldComment(IReadOnlyList<FileChange> held)
     {

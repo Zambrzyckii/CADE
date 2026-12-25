@@ -8,8 +8,8 @@ namespace Cade.Application.Tasks.Stages;
 public static class FollowUpTransitions
 {
     /// <summary>
-    /// The arm for BranchMoved throws, because no follow-up run can end with that outcome.
-    /// A fix run starts FromWorkspace and a review run creates no workspace.
+    /// The arm for <see cref="RunOutcome.BranchMoved"/> throws, because no follow-up run can end with that outcome.
+    /// A fix run starts from the workspace of an earlier run and a review run creates none.
     /// </summary>
     public static bool TryFail(RunReport report, string label, [NotNullWhen(true)] out StageResult? failure)
     {

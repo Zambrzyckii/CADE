@@ -4,9 +4,7 @@ using Cade.Application.Verification.Changes;
 
 namespace Cade.Application.Prompts;
 
-/// <summary>
-/// Must state every counting rule of the size limit rung, because the agent and the reviewer count by this text.
-/// </summary>
+/// <summary>Must state every counting rule of the size limit rung, because agent and reviewer count by this text.</summary>
 public static class SizeLimitText
 {
     public const string Placeholder = "size_limit";

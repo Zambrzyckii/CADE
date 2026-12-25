@@ -74,10 +74,7 @@ public sealed class ReviewRounds(
         Log.ReviewWindowRead(logger, window.PullRequestNumber.Value, window.Task.Value, texts.Count, result);
     }
 
-    /// <summary>
-    /// A round that starts would make the owner's /fix older than the state of the task, and the poller would never apply it.
-    /// So the window waits for the poller, also for a /fix written after its end.
-    /// </summary>
+    /// <summary>A round that starts makes a waiting /fix older than the task state, so the poller would never apply it.</summary>
     private async Task<bool> HasWaitingFixAsync(
         ReviewWindow window, IReadOnlyList<IssueCommentSnapshot> comments, SecretSet loaded, CancellationToken ct)
     {
@@ -99,10 +96,6 @@ public sealed class ReviewRounds(
         return fixes.Any(comment => comment.Author.Id == owner.Id);
     }
 
-    /// <summary>
-    /// A text starts a paid run, so it counts only when a listed account wrote it inside the window.
-    /// A comment that CADE posted never counts, also when the policy lists the account of CADE's own token.
-    /// </summary>
     private async Task<IReadOnlyList<ReviewText>> TextsAsync(
         ReviewWindow window, DateTimeOffset end, IReadOnlyList<long> reviewers, IReadOnlyList<IssueCommentSnapshot> comments,
         SecretSet loaded, CancellationToken ct)

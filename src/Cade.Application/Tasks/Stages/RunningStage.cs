@@ -56,10 +56,6 @@ public sealed class RunningStage(
         return result;
     }
 
-    /// <summary>
-    /// An epic never has a pull request, so it is planned whatever its start says.
-    /// The refused problems of the previous attempt go back to the planner once.
-    /// </summary>
     private async Task<StageResult> PlanAsync(Attempt attempt, CancellationToken ct)
     {
         var task = attempt.Task;
@@ -104,10 +100,7 @@ public sealed class RunningStage(
                 SpendsAttempt: true)
             : throw new InvalidOperationException($"Unknown run service result {ran.GetType().Name}.");
 
-    /// <summary>
-    /// The planner runs in a sandbox that holds the Claude token, so its answer is redacted whole before any use.
-    /// A redaction that breaks a rule of the split refuses it.
-    /// </summary>
+    /// <summary>A redaction that breaks a rule of the split refuses it.</summary>
     private static SplitAnswer Redact(SplitAnswer answer, SecretSet loaded)
     {
         if (answer is not SplitAnswer.Accepted { Proposal: var proposal })
@@ -188,9 +181,7 @@ public sealed class RunningStage(
         _ => throw new InvalidOperationException($"Unknown continuation source {continued.Source}."),
     };
 
-    /// <summary>
-    /// Only a run that finished cleanly with a saved record can ask, so a failed or timed out run keeps its failure.
-    /// </summary>
+    /// <summary>Only a run that finished cleanly with a saved record can ask, so a failed run keeps its failure.</summary>
     private async Task<StageResult> AskedAsync(Attempt attempt, RunReport report, CancellationToken ct)
     {
         if (report.Save is not SaveResult.Saved
@@ -224,9 +215,6 @@ public sealed class RunningStage(
             ]);
     }
 
-    /// <summary>
-    /// After an external review that needed no change the pull request is as the owner got it, so nothing waits for a human.
-    /// </summary>
     private async Task<StageResult> NotAskedAsync(Attempt attempt, RunReport report, CancellationToken ct) =>
         report is { Save: SaveResult.Saved, Outcome: RunOutcome.NoChanges }
         && attempt.Start is AttemptStart.ContinuePullRequest { Source: ContinuationSource.ExternalReview }

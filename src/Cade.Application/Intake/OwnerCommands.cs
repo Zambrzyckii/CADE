@@ -146,10 +146,6 @@ public sealed class OwnerCommands(
         }
     }
 
-    /// <summary>
-    /// The actions carry the attempt that this pass read, and the ledger applies the command only at that attempt.
-    /// So every child names its dependencies by the keys the ledger writes.
-    /// </summary>
     private async Task<bool> ApproveAsync(
         RepositoryId repository, IssueTask task, IssueNumber number, IssueCommentSnapshot comment, CancellationToken ct)
     {

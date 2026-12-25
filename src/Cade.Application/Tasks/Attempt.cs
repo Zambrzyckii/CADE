@@ -30,25 +30,17 @@ public sealed class Attempt(Claim claim)
 
     public AttemptStart Start => Task.Start;
 
-    /// <summary>
-    /// A fix round of a continuation takes the sequence after its round, because the continue run is fix sequence 1.
-    /// </summary>
+    /// <summary>The continue run is fix sequence 1, so a fix round of a continuation takes its round plus one.</summary>
     public int NextSequence(RunKind kind, int round) =>
         kind == RunKind.Fix && Start is AttemptStart.ContinuePullRequest ? round + 1 : round;
 
-    /// <summary>
-    /// False for a continuation the owner asked for, which leaves the open decision as it is.
-    /// An external review round proposes again, because the owner has not decided on the commit it makes.
-    /// </summary>
+    /// <summary>False for a continuation the owner asked for, which leaves the open decision as it is.</summary>
     public bool MakesProposal => Start is not AttemptStart.ContinuePullRequest { Source: ContinuationSource.Owner };
 
     /// <summary>The merge base of the branch and the base branch, and null unless the attempt continues a pull request.</summary>
     public CommitId? PullRequestBase { get; set; }
 
-    /// <summary>
-    /// The commit that the first workspace of the attempt started at.
-    /// On a continuation that is the branch tip, with the owner's commits.
-    /// </summary>
+    /// <summary>On a continuation this is the branch tip, with the owner's commits.</summary>
     public CommitId StartCommit => Implement?.Workspace?.BaseCommit ?? throw Missing("implement workspace");
 
     public CommitId BaseCommit => PullRequestBase ?? StartCommit;
@@ -69,11 +61,7 @@ public sealed class Attempt(Claim claim)
 
     public ChangeSet RequiredChanges => Changes ?? throw Missing("verified change set");
 
-    /// <summary>
-    /// What the agent changed in this attempt.
-    /// On a continuation that is the change since the branch tip at the start of the attempt, without the owner's commits.
-    /// Otherwise it equals <see cref="Changes"/>.
-    /// </summary>
+    /// <summary>On a continuation this is the change since the branch tip at the start, without the owner's commits.</summary>
     public ChangeSet? OwnChanges { get; set; }
 
     public ChangeSet RequiredOwnChanges => OwnChanges ?? throw Missing("own change set");

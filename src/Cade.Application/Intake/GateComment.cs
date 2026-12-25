@@ -8,7 +8,6 @@ public static class GateComment
     private const string Closing =
         "CADE does not merge at level Ask. Merge or close the pull request, or reply /fix and the change you want.";
 
-    /// <summary>The fired rules hold paths and patterns, so they stand only inside the fence and only they are cut.</summary>
     public static string For(GateResult gate, MergeProposal? proposal)
     {
         var rules = string.Join('\n', gate.Fired.Select(rule => $"{rule.Category}, {rule.Detail}"));

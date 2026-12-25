@@ -3,15 +3,10 @@ using Cade.Application.Delivery;
 
 namespace Cade.Application.Intake;
 
-/// <summary>
-/// Every appendix starts with a blank line and a second level heading.
-/// Each line of owner, agent or reviewer text follows as a Markdown quote, so none of it can open a section of the task spec.
-/// </summary>
+/// <summary>Every line of owner, agent or reviewer text is a Markdown quote, so none can open a section of the spec.</summary>
 public static class SpecAppendix
 {
-    /// <summary>
-    /// The spec goes into every later prompt of the task, so a long review may not push it over the limit of a prompt.
-    /// </summary>
+    /// <summary>The spec goes into every later prompt, so a long review may not push it over the limit of a prompt.</summary>
     private const int MaxExternalReviewBytes = 24 * 1024;
 
     public static string ForAnswer(string question, string answer, long commentId) =>

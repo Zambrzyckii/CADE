@@ -11,10 +11,6 @@ public sealed class CreateIssueHandler(IRepositoryHost host, IOutboxStore outbox
 {
     public OutboxActionType Type => OutboxActionType.CreateIssue;
 
-    /// <summary>
-    /// The search by marker finds the issue of an earlier try that crashed before the outbox recorded it.
-    /// It is the result as it is, also when the owner closed it or changed its labels since.
-    /// </summary>
     public async Task<OutboxResult> ExecuteAsync(OutboxAction action, SecretSet secrets, CancellationToken ct)
     {
         var payload = (CreateIssuePayload)action.Payload;
@@ -37,18 +33,11 @@ public sealed class CreateIssueHandler(IRepositoryHost host, IOutboxStore outbox
         return new OutboxResult.IssueCreated(number);
     }
 
-    /// <summary>
-    /// An agent wrote the title and the fields, so they get the check of a comment.
-    /// They are rendered without the marker, because that check refuses a text that holds one.
-    /// </summary>
+    /// <summary>Rendered without the marker, because the check of a comment refuses a text that holds one.</summary>
     internal static CommentRefusal? Check(
         IssueBody body, IssueNumber? parent, IReadOnlyList<IssueNumber> dependsOn, SecretSet secrets) =>
         CommentChecks.Check($"{body.Title.Value}\n\n{body.Render(null, parent, dependsOn)}", secrets);
 
-    /// <summary>
-    /// Throws for a dependency without a created issue, which is a bug in the order of the actions.
-    /// The actions of a task run in the order they were written, and the children are written in creation order.
-    /// </summary>
     private async Task<IReadOnlyList<IssueNumber>> DependencyNumbersAsync(
         string key, IReadOnlyList<string> dependencyKeys, CancellationToken ct)
     {

@@ -16,11 +16,7 @@ public sealed class TaskPipeline(
 {
     private readonly Dictionary<TaskState, ITaskStage> _stages = stages.ToDictionary(step => step.State);
 
-    /// <summary>
-    /// Returns the state the task was left in, or null when the lease was lost.
-    /// Without the secrets the redactor of the first statements turns every text into WithheldReason.
-    /// A stop hands back its constant reason unredacted, so that it stays readable then.
-    /// </summary>
+    /// <summary>Returns the state the task was left in, or null when the lease was lost.</summary>
     public async Task<TaskState?> RunAsync(Claim claim, CancellationToken ct)
     {
         var attempt = new Attempt(claim);
@@ -61,10 +57,7 @@ public sealed class TaskPipeline(
         }
     }
 
-    /// <summary>
-    /// Every write uses CancellationToken.None, because a settled outcome must never be lost to a stop.
-    /// A requeue leaves the task queued or in needs_human, so it ends the attempt.
-    /// </summary>
+    /// <summary>Every write uses CancellationToken.None, because a settled outcome must never be lost to a stop.</summary>
     private async Task<TaskState> WriteAsync(
         Attempt attempt, TaskState state, StageResult result, Func<string, string> redact, CancellationToken ct)
     {
@@ -99,7 +92,7 @@ public sealed class TaskPipeline(
 
     /// <summary>
     /// Every hand-back uses CancellationToken.None, because a cancelled attempt must still be handed back.
-    /// A stop requeues the task with spendsAttempt false, so it costs no attempt.
+    /// The stop arm passes its constant reason unredacted, so that it stays readable when the secrets cannot be loaded.
     /// </summary>
     private async Task<TaskState?> RecoverAsync(
         Attempt attempt, TaskState state, Exception exception, Func<string, string> redact, bool stopped)

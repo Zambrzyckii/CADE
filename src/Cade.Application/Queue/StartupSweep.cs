@@ -8,8 +8,7 @@ public sealed class StartupSweep(
 {
     /// <summary>
     /// Call before any slot claims a task, with one worker process on the host.
-    /// Every sandbox, run network and workspace folder on the host then belongs to a worker that is gone.
-    /// A git directory that a delivering task still needs is kept.
+    /// Every sandbox, run network and workspace folder on the host is taken as left by a worker that is gone.
     /// </summary>
     public async Task<StartupReport> RunAsync(CancellationToken ct)
     {

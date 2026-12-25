@@ -18,10 +18,7 @@ public sealed class PullRequestPublisher(IRepositoryHost host)
         return await RefreshBodyAsync(draft, existing, secrets, ct);
     }
 
-    /// <summary>
-    /// Throws <see cref="StateChangedException"/> when the owner closed the pull request meanwhile.
-    /// It never opens a new one, because a new pull request would have no decision behind it.
-    /// </summary>
+    /// <summary>Throws when the pull request is no longer open. It never opens a new one.</summary>
     public async Task<PullRequestRef> UpdateAsync(PullRequestDraft draft, int number, SecretSet secrets, CancellationToken ct)
     {
         var existing = await host.FindOpenPullRequestAsync(draft.Repository, draft.Head, draft.Base, secrets, ct)

@@ -9,7 +9,6 @@ public static class ProposedEpic
 {
     internal static readonly OutboxPurpose Purpose = OutboxPurpose.For("proposal");
 
-    /// <summary>The epic gets the label agent:proposed, so nothing runs before the owner adds the label agent.</summary>
     public static NewOutboxAction ActionFor(RepositoryId repository, TaskKey task, TaskSpec spec, IssueNumber source) => new(
         OutboxActionType.CreateIssue,
         new CreateIssuePayload(
