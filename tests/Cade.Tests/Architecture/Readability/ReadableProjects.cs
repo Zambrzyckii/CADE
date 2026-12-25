@@ -3,5 +3,5 @@ namespace Cade.Tests.Architecture.Readability;
 internal static class ReadableProjects
 {
     /// <summary>Project folders relative to the root of the repository.</summary>
-    public static IReadOnlyList<string> Finished { get; } = ["src/Cade.Adapters.Postgres"];
+    public static IReadOnlyList<string> Finished { get; } = ["src/Cade.Adapters.Postgres", "src/Cade.Panel"];
 }
