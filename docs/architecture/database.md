@@ -378,6 +378,10 @@ for a run and `NightLoop` the others, see [Worker](worker.md#night-loop).
 The updates change only a row without an outcome, so an outcome is written once. Those of one job throw
 `InvalidOperationException` when there is no such row. `FinishAsync` removes a NUL character from `reason`.
 
+##### IJobLedger
+
+`EndInterruptedAsync` keeps the progress and the cost of every job it ends.
+
 | Column | Meaning |
 |---|---|
 | `id` | The key, `JobKey` in `src/Cade.Domain/Jobs/JobKey.cs` |
