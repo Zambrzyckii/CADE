@@ -8,11 +8,13 @@ using Cade.Domain.Secrets;
 
 namespace Cade.Application.Runs.Kinds.Sweep;
 
-// The sweep reads a checkout of the base branch and writes what it finds to findings.jsonl in the handoff folder, which its
-// caller reads whatever the outcome. It has no step that commits, scans or pushes, so nothing it changes in the workspace
-// leaves the sandbox, and it gets no sidecars because it runs no checks.
-// The skill is optional because HarnessPreflight reads a required one before each intake pass, and a project without
-// sweep-skill.md still takes issues. A sweep cannot run without it, so the caller asks IHarness.FindSkill first.
+/// <summary>
+/// The sweep reads a checkout of the base branch and writes what it finds to findings.jsonl in the handoff folder.
+/// Its caller reads that file whatever the outcome.
+/// The skill is optional because HarnessPreflight reads a required one before each intake pass.
+/// A project without a sweep skill still takes issues.
+/// A sweep cannot run without it, so the caller asks IHarness.FindSkill first.
+/// </summary>
 public sealed class SweepKind(CreateWorkspaceStep workspace, RunAgentStep agent, FinishSweptStep finish, IHarness harness)
     : RunKindDefinition(
         RunKind.Sweep,

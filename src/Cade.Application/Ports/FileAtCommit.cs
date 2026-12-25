@@ -2,16 +2,17 @@ namespace Cade.Application.Ports;
 
 public abstract record FileAtCommit
 {
-    // A regular file that git does not count as binary, read as UTF-8.
+    /// <summary>A regular file that git does not count as binary, read as UTF-8.</summary>
     public sealed record Text(string Content) : FileAtCommit;
 
-    // Nothing sits at the path, and every folder on the way to it is a folder or absent.
+    /// <summary>Nothing sits at the path, and every folder on the way to it is a folder or absent.</summary>
     public sealed record Missing : FileAtCommit;
 
-    // A link, a submodule or a folder sits at the path, or something other than a folder sits where one of its folders
-    // should be.
+    /// <summary>
+    /// A link, a submodule or a folder sits at the path, or something that is no folder sits where the path needs a folder.
+    /// </summary>
     public sealed record NotRegular : FileAtCommit;
 
-    // A regular file whose content git counts as binary.
+    /// <summary>A regular file whose content git counts as binary.</summary>
     public sealed record Binary : FileAtCommit;
 }

@@ -13,11 +13,11 @@ public sealed class TriageRuns(
     NightRuns runs, IFindingStore findings, IRepositoryHost host, IRunEvidenceStore evidence, FindingFiling filing,
     ISecretStore secrets, TimeProvider clock, ILogger<TriageRuns> logger)
 {
-    // Whether a finding of the repository waits for a verdict, whatever run and night reported it.
+    /// <summary>A finding counts whatever run and night reported it.</summary>
     public async Task<bool> HasWaitingAsync(RepositoryId repository, CancellationToken ct) =>
         await findings.UntriagedCountAsync(repository, ct) > 0;
 
-    // At least one finding of the repository must wait.
+    /// <summary>At least one finding of the repository must wait.</summary>
     public async Task<NightRunResult> RunAsync(NightJob job, CancellationToken ct)
     {
         var input = await InputOfAsync(job.Repository, ct);
@@ -55,8 +55,10 @@ public sealed class TriageRuns(
             openIssues: await host.ListOpenIssuesAsync(repository, secrets.Read(), ct));
     }
 
-    // The answer is paid for, so every write uses CancellationToken.None and a stop does not lose it. The store refuses the
-    // verdicts of a run that holds no recorded answer, so the answer is saved first.
+    /// <summary>
+    /// The answer is paid for, so every write uses CancellationToken.None and a stop does not lose it.
+    /// The answer is saved first, because the store refuses the verdicts of a run that holds no recorded answer.
+    /// </summary>
     private async Task<NightRunResult> SettleAsync(NightJob job, TriageInput input, RunId run, TriageAnswer answer)
     {
         await evidence.SaveTriageAsync(run, answer, CancellationToken.None);

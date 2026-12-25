@@ -18,10 +18,13 @@ public interface IHarness
 
     ProjectInstructions ReadProjectInstructions(RepositoryId repository);
 
-    // The project skill of a run kind. ReadSkill throws InvalidInputException when the file is missing or holds no text.
-    // FindSkill returns null when the file is missing and validates it when it exists.
+    /// <summary>Throws InvalidInputException when the project has no skill for the kind or the skill holds no text.</summary>
     string ReadSkill(RepositoryId repository, RunKind kind);
 
+    /// <summary>
+    /// Null when the project has no skill for the kind.
+    /// Throws InvalidInputException when the skill holds no text.
+    /// </summary>
     string? FindSkill(RepositoryId repository, RunKind kind);
 
     VerificationRules ReadVerification(RepositoryId repository);

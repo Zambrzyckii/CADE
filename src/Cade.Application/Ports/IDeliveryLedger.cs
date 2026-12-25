@@ -8,65 +8,65 @@ namespace Cade.Application.Ports;
 
 public interface IDeliveryLedger
 {
-    // The tasks whose pull request is open, so whose merge_state is open.
     Task<IReadOnlyList<OpenDelivery>> OpenDeliveriesAsync(CancellationToken ct);
 
-    // Writes one finished state of a pull request in one transaction.
-    // Open changes nothing.
-    // A task whose merge_state is no longer open changes nothing either, so a state is recorded once.
-    // Merged or Closed sets merge_state, merged_sha (the head when merged) and merge_changed_at.
-    // Every merge decision of the task whose decision is null gets merged_as_is when the head equals its reviewed_sha, the
-    // commit the review of the proposal saw, and the owner applied no fix command on the task.
-    // Such a decision gets merged_after_changes when the head differs, reviewed_sha is null or a fix command was applied.
-    // Such a decision gets closed when the pull request closed.
-    // Every such decision also gets decided_at.
-    // Closed moves no task that depends on this one.
-    // ParkBlockedTasksAsync moves the queued dependents to needs_human.
-    // For Merged and Closed the actions are written in the same transaction with the task's current attempt.
-    // For Open, and for a state that was already recorded, none is written.
+    /// <summary>
+    /// Writes one finished state of a pull request in one transaction.
+    /// Open changes nothing, and neither does a task whose pull request is no longer open, so a state is recorded once.
+    /// An open merge decision of the task becomes merged as is when the head is the commit its review saw and no fix was applied.
+    /// It becomes merged after changes when the head differs, no reviewed commit is known or the owner applied a fix command.
+    /// It becomes closed when the pull request closed.
+    /// Closed moves no task that depends on this one, which <see cref="ParkBlockedTasksAsync"/> does.
+    /// For Merged and Closed the actions are written in the same transaction with the current attempt of the task.
+    /// For Open, and for a state that was already recorded, none is written.
+    /// </summary>
     Task RecordPullRequestStateAsync(
         TaskKey task, PullRequestSnapshot state, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 
-    // Every epic task that is closed with an approved split and has no close_issue action yet, by id.
-    // Its children are the issue tasks whose parent it is, by id.
-    // An issue that the owner added with a Parent line to the epic is one of them.
-    // A child of kind epic is left out, because /approve closes its task without a merge while its own children still run.
-    // The unopened children are those of the approved split whose create_issue action failed or was skipped, by position.
+    /// <summary>
+    /// Every epic that is closed with an approved split and has no action that closes its issue yet, ordered by id.
+    /// Its children are the issue tasks whose parent it is, ordered by id.
+    /// An issue that the owner added with a Parent line to the epic is one of them.
+    /// A child of kind epic is left out, because /approve closes its task without a merge while its own children still run.
+    /// The unopened children are those of the approved split whose issue CADE gave up opening, ordered by position.
+    /// </summary>
     Task<IReadOnlyList<EpicStatus>> EpicsAsync(CancellationToken ct);
 
-    // The tasks in delivered whose pull request is open and whose state_since is before closedBefore, by task id.
-    // A task that has a review_rounds row for its pull request number is left out, so a window is read once.
-    // ReviewWindow.ListensToOwner is true when an issue belongs to the task.
+    /// <summary>
+    /// The Delivered tasks whose pull request is open and that entered the state before closedBefore, ordered by task id.
+    /// A task whose pull request already has a recorded review round is left out, so a window is read once.
+    /// ListensToOwner is true when an issue belongs to the task.
+    /// </summary>
     Task<IReadOnlyList<ReviewWindow>> ClosedReviewWindowsAsync(DateTimeOffset closedBefore, CancellationToken ct);
 
-    // Records a round in one transaction, with the review_rounds row first.
-    // A pull request that already has a row changes nothing and returns Recorded.
-    // A round that is not Started writes the row alone and returns Recorded.
-    // A Started round moves the task from delivered to queued with three more attempts, available now, while its pull
-    // request is still that one and open.
-    // The same update appends the appendix to the spec and sets continuation_source to external_review.
-    // The actions are written with the task's current attempt, and the result is Started.
-    // When the task has moved on, the row stays with started false, no action is written and the result is TaskMovedOn.
+    /// <summary>
+    /// Records a round in one transaction.
+    /// A pull request that already has a round changes nothing and returns Recorded.
+    /// A round that is not Started is recorded alone and returns Recorded.
+    /// A Started round queues the Delivered task with three more attempts, due now, while its pull request is that one and open.
+    /// It also appends the appendix to the spec and makes the external review the continuation source.
+    /// The actions are written with the current attempt of the task, and the result is Started.
+    /// When the task has moved on, the round stays recorded as not started, no action is written and the result is TaskMovedOn.
+    /// </summary>
     Task<ReviewRoundResult> RecordReviewRoundAsync(
         ReviewRound round, string appendix, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 
-    // Moves every queued task that has a dependency closed without a merge to needs_human.
-    // That is a dependency whose pull request was closed, or a closed task that never had a pull request.
-    // An epic whose split was approved is such a closed task.
-    // A closed task whose merge_state is still open is not one, because a merge closes the issue before the observer
-    // records the merge.
-    // The reason names that dependency.
-    // It is the one path that parks dependents.
-    // The merge observer calls it once per observation pass.
-    // It takes the dependents that were queued at the close.
-    // It also catches a task that was retried or enqueued after the close was recorded.
-    // Returns the moved tasks.
+    /// <summary>
+    /// Moves every queued task that has a dependency closed without a merge to NeedsHuman, and returns the moved tasks.
+    /// That is a dependency whose pull request was closed, or a closed task that never had a pull request.
+    /// An epic whose split was approved is such a closed task.
+    /// A closed task whose pull request is still open is not one, because a merge closes the issue before the merge is recorded.
+    /// The reason names that dependency.
+    /// It also catches a task that was retried or enqueued after the close was recorded.
+    /// </summary>
     Task<IReadOnlyList<BlockedTask>> ParkBlockedTasksAsync(CancellationToken ct);
 
-    // The merge state of the task, or null when it has no pull request.
+    /// <summary>Null when the task has no pull request.</summary>
     Task<PullRequestState?> MergeStateOfAsync(TaskKey task, CancellationToken ct);
 
-    // Counts the last take merge decisions of the repository that are decided, newest first by decided_at and then by id.
-    // A pull request that was closed or merged after changes is decided too, and only merged_as_is counts as merged as is.
+    /// <summary>
+    /// Counts the take most recently decided merge decisions of the repository.
+    /// A pull request that was closed or merged after changes is decided too, and counts only in Total.
+    /// </summary>
     Task<MergeDecisionCounts> RecentMergeDecisionsAsync(RepositoryId repository, int take, CancellationToken ct);
 }

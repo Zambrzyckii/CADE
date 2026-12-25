@@ -5,8 +5,11 @@ using Cade.Domain.Repositories;
 
 namespace Cade.Application.Night;
 
-// What one triage reads. Only For builds one, so every part is within its count and its byte budget. The three budgets
-// leave 16000 of PromptTemplate.MaxPromptBytes for the template, the project instructions and the size limit.
+/// <summary>
+/// Only For builds one, so every part is within its count and its byte budget.
+/// The three budgets leave 16000 of PromptTemplate.MaxPromptBytes.
+/// That is room for the template, the project instructions and the size limit.
+/// </summary>
 public sealed record TriageInput
 {
     public const int MaxToJudge = 50;
@@ -16,7 +19,7 @@ public sealed record TriageInput
     public const int MaxIssues = 300;
     public const int MaxIssuesBytes = 16_000;
 
-    // How far back the judged findings of the context go. The template names the same number.
+    /// <summary>The number of days that the judged findings of the context go back. The template names the same number.</summary>
     public const int ContextDays = 30;
 
     private TriageInput(
@@ -34,13 +37,16 @@ public sealed record TriageInput
 
     public IReadOnlyList<OpenIssue> Issues { get; }
 
-    // The untriaged findings of the repository that this triage does not judge.
+    /// <summary>The number of untriaged findings of the repository that this triage does not judge.</summary>
     public int Waiting { get; }
 
-    // Each list comes in the order in which its entries go in, the oldest finding to judge, the newest judged finding and the
-    // oldest issue first. The first entry that does not fit ends its part, so no finding is passed over for a younger one.
-    // The limits of a finding keep one entry far below MaxToJudgeBytes, so at least one finding is always judged.
-    // UntriagedCount is the count of every untriaged finding of the repository, which can be more than the list holds.
+    /// <summary>
+    /// Each list comes in the order in which its entries go in.
+    /// That is the oldest finding to judge, the newest judged finding and the oldest issue first.
+    /// The first entry that does not fit ends its part, so no finding is passed over for a younger one.
+    /// The limits of a finding keep one entry far below MaxToJudgeBytes, so at least one finding is always judged.
+    /// untriagedCount is the count of every untriaged finding of the repository, which can be more than the list holds.
+    /// </summary>
     public static TriageInput For(
         IReadOnlyList<FindingSummary> untriaged, int untriagedCount, IReadOnlyList<JudgedFinding> judged,
         IReadOnlyList<IssueSnapshot> openIssues)

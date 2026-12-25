@@ -7,8 +7,10 @@ namespace Cade.Application.Night;
 
 internal static class NightRunFailures
 {
-    // True for a run that did not start or whose record was not saved, so nothing of it can be stored. Any other run gives
-    // its report, whatever its outcome.
+    /// <summary>
+    /// True for a run that did not start or whose record was not saved, so nothing of it can be stored.
+    /// Any other run gives its report, whatever its outcome.
+    /// </summary>
     public static bool TryFail(
         RunKind kind, RunServiceResult ran, [NotNullWhen(false)] out RunReport? report,
         [NotNullWhen(true)] out NightRunResult.Failed? failure)

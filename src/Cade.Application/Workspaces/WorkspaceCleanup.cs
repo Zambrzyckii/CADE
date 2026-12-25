@@ -3,8 +3,10 @@ using Cade.Domain.Workspaces;
 
 namespace Cade.Application.Workspaces;
 
-// Each caller deletes after its outcome is settled, so a failed delete must not replace that outcome. The caller reports
-// the message its own way, and StartupSweep clears what is left on the next start.
+/// <summary>
+/// Each caller deletes after its outcome is settled, so a failed delete must not replace that outcome.
+/// The caller reports the message its own way, and StartupSweep clears what is left on the next start.
+/// </summary>
 internal static class WorkspaceCleanup
 {
     public static string? TryDeleteWorkspace(IWorkspaceStore workspaces, Workspace workspace)

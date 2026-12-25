@@ -11,27 +11,25 @@ namespace Cade.Application.Ports;
 
 public interface IRunEvidenceStore
 {
-    // Sets result.verification of the run to the report and result.verifiedAt to the database's now().
-    // InvalidOperationException "No run <id> exists." when no row matches.
+    /// <summary>Throws InvalidOperationException when no run has the id.</summary>
     Task SaveVerificationAsync(RunId run, VerificationReport report, CancellationToken ct);
 
-    // Sets result.verdict, result.commit and result.recordedAt (the database's now()) of the review run. Same error.
+    /// <summary>Throws InvalidOperationException when no run has the id.</summary>
     Task SaveVerdictAsync(RunId run, CommitId commit, ReviewVerdict verdict, CancellationToken ct);
 
-    // Sets result.question and result.askedAt (the database's now()) of the run. Same error.
+    /// <summary>Throws InvalidOperationException when no run has the id.</summary>
     Task SaveQuestionAsync(RunId run, string question, CancellationToken ct);
 
-    // Sets result.split (the proposal document) or result.splitProblems, and result.recordedAt (the database's now()) of
-    // the plan run. Same error.
+    /// <summary>Throws InvalidOperationException when no run has the id.</summary>
     Task SaveSplitAsync(RunId run, SplitAnswer answer, CancellationToken ct);
 
-    // Sets result.triage (the items) or result.triageProblems, and result.recordedAt (the database's now()) of the triage
-    // run. Same error.
+    /// <summary>Throws InvalidOperationException when no run has the id.</summary>
     Task SaveTriageAsync(RunId run, TriageAnswer answer, CancellationToken ct);
 
-    // The runs of the task's attempt by start time, and the latest verification report, verdict, question, split and split
-    // problems that any of them holds. A task or an attempt without runs gives empty evidence. A stored run id,
-    // verification report, verdict or split that cannot be read throws StoredDataException with the table runs and the run
-    // id of the row.
+    /// <summary>
+    /// The runs of the attempt by start time, with the latest report, verdict, question, split and split problems among them.
+    /// A task or an attempt without runs gives empty evidence.
+    /// Throws StoredDataException naming the run when a stored run id, report, verdict or split cannot be read.
+    /// </summary>
     Task<AttemptEvidence> ReadAttemptAsync(TaskKey task, int attempt, CancellationToken ct);
 }

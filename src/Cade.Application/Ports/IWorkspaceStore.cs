@@ -8,36 +8,42 @@ namespace Cade.Application.Ports;
 
 public interface IWorkspaceStore
 {
-    // Also creates the orchestrator's git directory for the workspace and fetches the base branch into it.
-    // With WorkspaceOrigin.FromWorkspace, the workspace folder is cloned through file:// from the orchestrator git directory of
-    // Source at its agent branch, origin removed, and must be at Commit. The new git directory fetches the
-    // base from the mirror as before, then the agent branch from the source git directory, and must hold Commit.
-    // The returned Workspace has BaseCommit Commit, so the next commit's parent is Commit.
-    // With WorkspaceOrigin.FromBranch, the workspace folder is cloned from the mirror at refs/heads/<agent branch>, after the
-    // mirror fetch, origin removed. The new git directory fetches the base and the agent branch from the mirror. The branch tip
-    // must contain LastPushed and becomes the BaseCommit of the returned Workspace, so the next commit's parent
-    // is the tip. StateChangedException "The branch <branch> does not exist on the remote." when the mirror has no such
-    // branch, and "The branch <branch> no longer holds the last pushed commit <sha>." when the tip does not contain it.
-    // Neither leaves a folder or a git directory behind. Where git itself reports a missing branch, commit or object,
-    // CreateAsync throws StateChangedException too.
+    /// <summary>
+    /// Also creates the orchestrator's git directory of the workspace and fetches the base branch into it.
+    /// The workspace folder has no remote.
+    /// With WorkspaceOrigin.FromWorkspace the folder holds the agent branch of Source, which must be at Commit.
+    /// The returned Workspace then has BaseCommit Commit, so the parent of the next commit is Commit.
+    /// With WorkspaceOrigin.FromBranch the folder holds the agent branch of the remote, whose tip must contain LastPushed.
+    /// The tip then becomes the BaseCommit of the returned Workspace, so the parent of the next commit is the tip.
+    /// Throws StateChangedException when the remote has no such branch and when its tip does not contain LastPushed.
+    /// Neither leaves a folder or a git directory behind.
+    /// Throws StateChangedException too where git itself reports a missing branch, commit or object.
+    /// </summary>
     Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct);
 
-    // Creates workspaces/<run> with the files of commit, cloned through file:// from the orchestrator git directory of
-    // source at its agent branch, which must be at commit. The checkout gets no orchestrator git directory of its own.
-    // DeleteWorkspace deletes it. It never reads the agent's workspace folder.
+    /// <summary>
+    /// A folder for the run with the files of commit, taken from the orchestrator's git directory of source.
+    /// The agent branch of source must be at commit.
+    /// It never reads the workspace folder of the agent.
+    /// The checkout gets no git directory of its own, so <see cref="DeleteWorkspace"/> removes all of it.
+    /// </summary>
     Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct);
 
-    // Archives the folder into the kept folder and deletes it. Never throws for a failed archive, it reports it.
+    /// <summary>
+    /// Archives the folder into the kept folder and deletes it. Never throws for a failed archive, the result reports it.
+    /// </summary>
     ArchiveResult Archive(Workspace workspace);
 
-    // Deletes the folder only. The git directory stays for delivery.
+    /// <summary>Deletes the folder only. The orchestrator's git directory stays for delivery.</summary>
     void DeleteWorkspace(Workspace workspace);
 
-    // Deletes the orchestrator's git directory of the workspace. Idempotent.
+    /// <summary>Safe to repeat.</summary>
     void DeleteGitDirectory(Workspace workspace);
 
-    // Archives every workspace folder on disk and deletes every git directory whose workspace is not in keep.
-    // Never stops at one failure. Each folder or git directory that could not be archived or deleted is named in
-    // SweepReport.Failures. Runs only before any claim, so nothing on disk belongs to a live attempt.
+    /// <summary>
+    /// Archives every workspace folder on disk and deletes every git directory whose workspace is not in keep.
+    /// Never stops at one failure, and names each folder or git directory it could not handle in SweepReport.Failures.
+    /// Call it only before any claim, so that nothing on disk belongs to a live attempt.
+    /// </summary>
     SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep);
 }

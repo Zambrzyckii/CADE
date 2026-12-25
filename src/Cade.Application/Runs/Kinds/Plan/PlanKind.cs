@@ -8,9 +8,7 @@ using Cade.Domain.Secrets;
 
 namespace Cade.Application.Runs.Kinds.Plan;
 
-// The planner reads a checkout of the base branch and answers once with the split of an epic. It has no step that commits,
-// scans or pushes, so nothing it changes in the workspace leaves the sandbox, and it gets no sidecars because it runs no
-// checks.
+/// <summary>The planner reads a checkout of the base branch and answers once with the split of an epic.</summary>
 public sealed class PlanKind(CreateWorkspaceStep workspace, AgentRunner agents, IHarness harness)
     : RunKindDefinition(
         RunKind.Plan,

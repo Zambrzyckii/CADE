@@ -11,8 +11,10 @@ namespace Cade.Application.Night;
 public sealed class SweepRuns(
     NightRuns runs, IHandoffStore handoffs, IFindingStore findings, ISecretStore secrets, ILogger<SweepRuns> logger)
 {
-    // The findings are recorded whatever the outcome, because a run that its budget, its timeout or a stop cut has already
-    // paid for the lines it wrote.
+    /// <summary>
+    /// The findings are recorded whatever the outcome.
+    /// A run that its budget, its timeout or a stop cut has already paid for the lines it wrote.
+    /// </summary>
     public async Task<NightRunResult> RunAsync(NightJob job, CancellationToken ct)
     {
         var request = new SweepRequest(
@@ -34,7 +36,9 @@ public sealed class SweepRuns(
             : new NightRunResult.Failed(string.Join(", ", [NightRunFailures.ReasonOf(report), .. problems]), waiting);
     }
 
-    // The number is only for the job, so a failure to read it is logged and does not change how the sweep ended.
+    /// <summary>
+    /// The number is only for the job, so a failure to read it is logged and does not change how the sweep ended.
+    /// </summary>
     private async Task<int?> CountWaitingAsync(NightJob job)
     {
         try
@@ -49,7 +53,10 @@ public sealed class SweepRuns(
         }
     }
 
-    // Returns what was wrong with the findings file. The write uses CancellationToken.None, so a stop does not lose findings.
+    /// <summary>
+    /// Returns what was wrong with the findings file.
+    /// The write uses CancellationToken.None, so a stop does not lose findings.
+    /// </summary>
     private async Task<IReadOnlyList<string>> RecordFindingsAsync(NightJob job, RunId run)
     {
         if (handoffs.ReadFindings(run) is not { } file)

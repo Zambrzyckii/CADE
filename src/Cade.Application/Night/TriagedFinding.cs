@@ -3,8 +3,10 @@ using Cade.Domain.Findings;
 
 namespace Cade.Application.Night;
 
-// One verdict of a checked triage as the store writes it. Only a Filed carries an action, and it always does, so no finding
-// is stored as filed without the issue that the outbox opens for it.
+/// <summary>
+/// Only a Filed carries an action, and it always does.
+/// So no finding is stored as filed without the issue that the outbox opens for it.
+/// </summary>
 public abstract record TriagedFinding
 {
     public abstract FindingVerdictItem Item { get; }

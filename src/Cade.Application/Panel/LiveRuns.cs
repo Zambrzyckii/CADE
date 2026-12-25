@@ -4,7 +4,7 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Panel;
 
-// Says which run of the log works now. Postgres decides, and an event alone makes nothing live.
+/// <summary>The stored tasks, nights and ended runs decide which run works now, and an event alone makes nothing live.</summary>
 public static class LiveRuns
 {
     public static RunLiveness Of(

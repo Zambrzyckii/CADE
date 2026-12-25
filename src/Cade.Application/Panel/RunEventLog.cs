@@ -5,7 +5,7 @@ using Cade.Domain.Runs;
 
 namespace Cade.Application.Panel;
 
-// The run events of the newest runs, held in memory. Every member is safe to call from several threads.
+/// <summary>Every member is safe to call from several threads.</summary>
 public sealed class RunEventLog
 {
     public const int MaxRuns = 100;
@@ -14,10 +14,16 @@ public sealed class RunEventLog
     private readonly Lock _lock = new();
     private readonly Dictionary<RunId, SortedList<int, RunEvent>> _runs = [];
 
-    // Apart from the runs, so that a follower of a run the log does not hold still gets the events that come later.
+    /// <summary>
+    /// Apart from the runs, so that a follower of a run the log does not hold still gets the events that come later.
+    /// </summary>
     private readonly Dictionary<RunId, List<Channel<RunEvent>>> _followers = [];
 
-    // Ignores an event whose run and number the log already holds, so a second read of the topic changes nothing.
+    /// <summary>
+    /// Ignores an event whose run and number the log already holds, so a second read of the topic changes nothing.
+    /// The run that leaves above MaxRuns is the oldest by the time of its events and not of their arrival.
+    /// A second read brings old runs again.
+    /// </summary>
     public void Append(RunEvent runEvent)
     {
         lock (_lock)
@@ -35,7 +41,6 @@ public sealed class RunEventLog
 
             Offer(runEvent);
 
-            // By the time of the events and not of their arrival, because a second read brings old runs again.
             if (_runs.Count > MaxRuns)
             {
                 _runs.Remove(_runs.MinBy(run => run.Value.Values[^1].At).Key);
@@ -59,15 +64,17 @@ public sealed class RunEventLog
         }
     }
 
-    // The events that the log holds, in the order of their numbers, and then each new one as it arrives, until ct is
-    // cancelled. A number that arrives after a higher one comes late, so the reader sorts. The sequence ends early when the
-    // follower falls FollowerBacklog events behind.
+    /// <summary>
+    /// The events that the log holds, in the order of their numbers, and then each new one as it arrives, until ct is cancelled.
+    /// A number that arrives after a higher one comes late, so the reader sorts.
+    /// The sequence ends early when the follower falls FollowerBacklog events behind.
+    /// One lock covers the copy and the new follower, so no event is missed or doubled between the copy and the first new one.
+    /// </summary>
     public async IAsyncEnumerable<RunEvent> FollowAsync(RunId run, [EnumeratorCancellation] CancellationToken ct)
     {
         var follower = Channel.CreateBounded<RunEvent>(FollowerBacklog);
         RunEvent[] held;
 
-        // One lock for both, so that no event is missed or doubled between the copy and the first new one.
         lock (_lock)
         {
             held = CopyOf(run);
@@ -102,7 +109,7 @@ public sealed class RunEventLog
         }
     }
 
-    // A follower with a full buffer is ended here, so that Append never waits.
+    /// <summary>A follower with a full buffer is ended here, so that Append never waits.</summary>
     private void Offer(RunEvent runEvent)
     {
         if (!_followers.TryGetValue(runEvent.Run, out var followers))

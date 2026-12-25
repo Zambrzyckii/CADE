@@ -6,27 +6,33 @@ namespace Cade.Application.Ports;
 
 public interface IOutboxStore
 {
-    // Begins a transaction and locks the oldest pending action whose available_at has passed and whose task, issue or
-    // finding has no pending action with a lower seq. Returns null when none, with the transaction rolled back. An action
-    // whose payload cannot be read is failed in the transaction that read it, so the claim returns the next eligible action.
+    /// <summary>
+    /// Claims the oldest pending action that is due and has no earlier pending action of the same task, issue or finding.
+    /// Returns null when there is none, and then holds nothing.
+    /// An action whose payload cannot be read is failed, and the claim goes on to the next one.
+    /// </summary>
     Task<IOutboxClaim?> ClaimNextAsync(CancellationToken ct);
 
-    // The results of the done actions among the keys, by key. A key with no done action is absent.
+    /// <summary>The results of the done actions among the keys, by key. A key with no done action is absent.</summary>
     Task<IReadOnlyDictionary<string, OutboxResult>> ResultsOfAsync(IReadOnlyList<string> keys, CancellationToken ct);
 
-    // Workspace locations named by push_branch actions of tasks in delivering or needs_human, for the startup sweep.
+    /// <summary>The workspaces that a push action of a task in Delivering or NeedsHuman names.</summary>
     Task<IReadOnlyList<WorkspaceLocation>> WorkspacesInUseAsync(CancellationToken ct);
 
-    // Actions of an issue row. One transaction that locks the issues row with select ... for update and gives each new
-    // row the next seq after the issue's highest. Keys OutboxKeys.ForIssue, ON CONFLICT (idempotency_key) DO NOTHING.
-    // Returns how many rows it inserted.
+    /// <summary>
+    /// Writes the actions of an issue in one transaction, each after the earlier actions of that issue.
+    /// The key of an action is <see cref="OutboxKeys.ForIssue"/>, and an action whose key exists is left out.
+    /// Returns how many it wrote.
+    /// </summary>
     Task<int> EnqueueForIssueAsync(IssueKey issue, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct);
 
-    // Actions of a task, written without a lease. One transaction that locks the task row with select ... for update,
-    // inserts nothing unless the task is in expected at attempt, and gives each new row the next seq after the task's
-    // highest. Keys OutboxKeys.For(task, attempt, type, purpose), ON CONFLICT DO NOTHING. Returns Written with how many rows it
-    // inserted, or TaskMovedOn with the current state when the task moved on. Throws InvalidOperationException
-    // when no task has the key.
+    /// <summary>
+    /// Writes actions of a task without a lease, in one transaction, each after the earlier actions of that task.
+    /// It writes nothing unless the task is in expected at attempt, and then returns TaskMovedOn with the current state.
+    /// The key of an action is <see cref="OutboxKeys.For"/>, and an action whose key exists is left out.
+    /// Written carries how many it wrote.
+    /// Throws InvalidOperationException when no task has the key.
+    /// </summary>
     Task<OutboxWriteResult> EnqueueForTaskAsync(
         TaskKey task, int attempt, TaskState expected, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct);
 }

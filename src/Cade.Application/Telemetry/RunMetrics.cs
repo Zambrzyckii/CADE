@@ -10,7 +10,7 @@ public static class RunMetrics
 
     private static readonly Meter Meter = new(MeterName);
 
-    // Both instruments are of double, because the OpenTelemetry SDK never exports a decimal one.
+    /// <summary>Both instruments are of double, because the OpenTelemetry SDK never exports a decimal one.</summary>
     private static readonly Histogram<double> Duration = Meter.CreateHistogram<double>(name: "cade.run.duration", unit: "s");
 
     private static readonly Histogram<double> Cost = Meter.CreateHistogram<double>(

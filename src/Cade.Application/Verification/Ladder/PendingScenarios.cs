@@ -12,12 +12,17 @@ public static class PendingScenarios
     private const char Separator = ' ';
     private const char CommentMarker = '#';
 
-    // Null text is a missing file and has no lines. A broken rule throws InvalidInputException
-    // "<source> line <n> is invalid, <rule>." or "<source> lists scenario '<name>' twice."
+    /// <summary>
+    /// Null text is a missing file and has no lines.
+    /// Throws InvalidInputException for a broken rule, naming the source with the line, or the scenario that is listed twice.
+    /// </summary>
     public static IReadOnlyList<PendingScenario> Parse(string? text, string source) =>
         TryParse(text, source, out var scenarios, out var problem) ? scenarios : throw new InvalidInputException(problem);
 
-    // As Parse, for a file the agent wrote, so a broken rule is the problem with the same text and not an exception.
+    /// <summary>
+    /// For a file the agent wrote, so a broken rule is the problem and not an exception.
+    /// The problem has the text that <see cref="Parse"/> throws, and null text is a missing file with no lines.
+    /// </summary>
     public static bool TryParse(
         string? text,
         string source,

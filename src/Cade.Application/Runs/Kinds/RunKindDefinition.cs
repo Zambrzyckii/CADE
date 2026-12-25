@@ -8,10 +8,12 @@ using Cade.Domain.Secrets;
 
 namespace Cade.Application.Runs.Kinds;
 
-// What a run kind declares about itself. RunPreparation, RunService, RunPipeline and ProvenanceFactory resolve the definition
-// that serves a request instead of switching on the request. Kind is the RunKind the run records, Steps run in order until
-// one finishes the run, and OptionsName names the AgentProfileOptions that ProfileFrom turns into the AgentProfile of the run.
-// RunService reads those options once per run and puts the profile and the Shape on the RunContext.
+/// <summary>
+/// Kind is the RunKind the run records, and Steps run in order until one finishes the run.
+/// OptionsName names the AgentProfileOptions that ProfileFrom turns into the AgentProfile of the run.
+/// A kind that has no step that commits, scans or pushes lets nothing it changes in the workspace leave the sandbox.
+/// Such a kind gets no sidecars, because it runs no checks.
+/// </summary>
 public abstract class RunKindDefinition(RunKind kind, string optionsName, RunKindShape shape, IReadOnlyList<IRunStep> steps)
 {
     public static RunKindDefinition For(IEnumerable<RunKindDefinition> definitions, RunRequest request) =>
@@ -20,7 +22,6 @@ public abstract class RunKindDefinition(RunKind kind, string optionsName, RunKin
 
     public abstract bool Serves(RunRequest request);
 
-    // The template of the request. RunPreparation reads it before PromptValuesFor gives the values it renders.
     public abstract PromptKind PromptKindFor(RunRequest request);
 
     public abstract IPromptValues PromptValuesFor(
@@ -42,7 +43,9 @@ public abstract class RunKindDefinition(RunKind kind, string optionsName, RunKin
     protected static TaskPrompt TaskPromptFor(RunRequest request, ProjectInstructions instructions, VerificationRules rules) =>
         new(request.Repository, AgentBranch.For(request.Spec.Id), instructions, rules, request.Spec);
 
-    // The handoff is written by the agent in a sandbox that holds the Claude token, and the prompt becomes an argv element.
+    /// <summary>
+    /// The agent writes the handoff in a sandbox that holds the Claude token, and the prompt becomes an argv element.
+    /// </summary>
     protected static string? Redacted(SecretSet secrets, string? handoff) => handoff is null ? null : secrets.Redact(handoff);
 
     protected InvalidOperationException Unserved(RunRequest request) =>

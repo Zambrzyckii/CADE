@@ -6,9 +6,10 @@ using Cade.Domain.Workspaces;
 
 namespace Cade.Application.Workspaces;
 
-// The mirror fetch inside CreateAsync must not run twice at once for one repository, so CreateAsync holds the
-// repository's lock. Every other member passes straight through, CheckOutAsync included, because it never touches the
-// mirror.
+/// <summary>
+/// CreateAsync holds the lock of the repository, because its mirror fetch must not run twice at once for one repository.
+/// Every other member passes straight through, CheckOutAsync included, because it never touches the mirror.
+/// </summary>
 public sealed class MirrorLockedWorkspaceStore(IWorkspaceStore inner, IRepositoryLock locks) : IWorkspaceStore
 {
     public async Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct)

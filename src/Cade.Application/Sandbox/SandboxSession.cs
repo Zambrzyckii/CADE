@@ -7,6 +7,10 @@ namespace Cade.Application.Sandbox;
 
 public sealed class SandboxSession(ISandboxRuntime runtime, TimeProvider clock, ILogger<SandboxSession> logger)
 {
+    /// <summary>
+    /// The removal after the try block is not guarded.
+    /// After a timeout the run returns normally and nothing else would report a removal failure.
+    /// </summary>
     public async Task<SandboxExit> RunAsync(
         SandboxSpec spec, Func<OutputLine, ValueTask> onLine, TimeSpan timeout, SecretSet secrets, CancellationToken ct)
     {
@@ -35,12 +39,11 @@ public sealed class SandboxSession(ISandboxRuntime runtime, TimeProvider clock, 
             throw;
         }
 
-        // After a timeout the run returns normally and nothing else would report a removal failure, so it is not swallowed.
         await runtime.RemoveAsync(spec.Name, CancellationToken.None);
         return new SandboxExit(exitCode, timedOut ? Termination.TimedOut : Termination.Exited);
     }
 
-    // The exception that is already leaving must reach the caller, so a removal failure here is only logged.
+    /// <summary>The exception that is already leaving must reach the caller, so a removal failure here is only logged.</summary>
     private async Task RemoveQuietlyAsync(SandboxName name, SecretSet secrets)
     {
         try
