@@ -411,7 +411,9 @@ workspace.
 
 `IRepositoryHost` in `src/Cade.Application/Ports/Repositories/IRepositoryHost.cs` is the port for everything that is specific to
 the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/` implements it. It reads
-`GitHubOptions` through `IOptions<GitHubOptions>`.
+`GitHubOptions` through `IOptions<GitHubOptions>`. It answers `CloneUrl` and `PushTarget` itself and hands every other
+call to the part that owns the resource, which is `GitHubPullRequests`, `GitHubIssues`, `GitHubIssueComments` or
+`GitHubIdentities`. `GitHubClients` builds the Octokit client of each call.
 
 | Member | What it does |
 |---|---|
@@ -573,9 +575,10 @@ neither.
 
 ### Failures of GitHub
 
-`GitHubCalls.Guard` in `src/Cade.Adapters.GitHub/GitHubCalls.cs` runs every Octokit call of `GitHubRepositoryHost`, so no
-Octokit type crosses the port. It turns a failure into one category of the [error model](conventions.md#the-error-model)
-and keeps the Octokit exception as the inner exception. The subject of the message is `<owner>/<name>#<number>` for a call
+`GitHubCalls.Guard` in `src/Cade.Adapters.GitHub/GitHubCalls.cs` runs every Octokit call of the parts of
+`GitHubRepositoryHost`, so no Octokit type crosses the port. It turns a failure into one category of the
+[error model](conventions.md#the-error-model) and keeps the Octokit exception as the inner exception. The subject of
+the message is `<owner>/<name>#<number>` for a call
 about one issue or pull request, `<owner>/<name>` for a list or a create, and `the user of the token` for `IdentityAsync`.
 
 | Failure | Category | Message |

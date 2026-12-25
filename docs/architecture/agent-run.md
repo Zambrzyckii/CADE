@@ -10,7 +10,7 @@ prompt. The run itself is split into three parts in `src/Cade.Application/`. `Sa
 
 The command line and the parser belong to one agent CLI, so they sit behind the port `IAgentCli`
 (`src/Cade.Application/Ports/Runs/IAgentCli.cs`). The Claude Code adapter in `src/Cade.Adapters.ClaudeCode/` implements
-it with `ClaudeCodeCli`, and `StreamJsonParser` in the same project gives each line a meaning. The events are
+it with `ClaudeCodeCli`, and `StreamJsonParser` in its folder `StreamJson/` gives each line a meaning. The events are
 records in `src/Cade.Domain/Agents/`.
 
 ## How it works
@@ -99,8 +99,9 @@ into `AgentProfile.Answer`, `AgentProfile.ToInvocation` copies it into `AgentInv
 with every stdout line. Every answer implements the marker interface `IStructuredAnswer` in
 `src/Cade.Domain/Agents/IStructuredAnswer.cs`, which `ReviewVerdict`, `SplitAnswer` and `UncheckedTriage` do.
 
-`StructuredAnswers` in `src/Cade.Adapters.ClaudeCode/` is the one place that maps an `AnswerKind` to its schema and to
-its reader, with one switch for each direction. `ClaudeCodeCli.BuildCommand` adds `--json-schema` and
+`StructuredAnswers` in `src/Cade.Adapters.ClaudeCode/Answers/` is the one place that maps an `AnswerKind` to its schema
+and to its reader, with one switch for each direction. The schema, the reader and the DTOs of a kind sit in a
+sub-folder of their own, which is `Verdict/`, `Split/` or `Triage/`. `ClaudeCodeCli.BuildCommand` adds `--json-schema` and
 `StructuredAnswers.SchemaFor(answer)` right after `--max-budget-usd` when `AgentInvocation.Answer` is set. Without an
 answer the command line is the one in [Runner](#runner). `StreamJsonParser.ParseResult` returns `AnswerReturned` after
 `SessionFinished` when the run asked for an answer, the result line has `structured_output` and
@@ -738,7 +739,7 @@ has `src/Cade.Application/Runs/Kinds/Triage/` with `TriageRequest` and `TriagePr
 | `AgentProfileOptions.<Kind>SectionName` and the entry in `SectionNames`, the section in `appsettings.json`, the row in `docs/operations/configuration.md` | `src/Cade.Application/Agents/AgentProfileOptions.cs`, `src/Cade.Worker/appsettings.json`, `docs/operations/configuration.md` |
 | `PromptKind` value and its line in `HarnessLayout.PromptTemplateFile`, the template `harness/prompts/<kind>.md`, a case in `HarnessTemplatesTests` | `src/Cade.Application/Prompts/PromptKind.cs`, `src/Cade.Adapters.Local/Harness/HarnessLayout.cs`, `harness/prompts/`, `tests/Cade.Tests/Shared/HarnessTemplatesTests.cs` |
 | `harness/projects/<project>/<kind>-skill.md` for every project when the shape says `Required`, and for each project that wants the kind when it says `Optional` | `harness/projects/`. `HarnessPreflight` reads it before each intake pass, before the night of each repository and in `cade enqueue` |
-| `AnswerKind` value and its lines in `StructuredAnswers`, the schema and the reader, and a Domain type of the answer that implements `IStructuredAnswer` as `ReviewVerdict` does, when the kind answers | `src/Cade.Application/Agents/AnswerKind.cs`, `src/Cade.Adapters.ClaudeCode/`, `IStructuredAnswer` in `src/Cade.Domain/Agents/` |
+| `AnswerKind` value and its lines in `StructuredAnswers`, the schema and the reader, and a Domain type of the answer that implements `IStructuredAnswer` as `ReviewVerdict` does, when the kind answers | `src/Cade.Application/Agents/AnswerKind.cs`, `src/Cade.Adapters.ClaudeCode/Answers/`, `IStructuredAnswer` in `src/Cade.Domain/Agents/` |
 | The stage or loop that starts the kind, and the transitions it needs | `src/Cade.Application/Tasks/Stages/`, `TaskTransitions` in `src/Cade.Domain/Tasks/Lifecycle/` |
 | Decision action, `DecisionNames`, the `decisions` checks and the reader of the owner's verdict, when the kind proposes | `AutonomyAction` in `src/Cade.Application/Policy/`, `DecisionNames` and `PostgresDeliveryLedger` in `src/Cade.Adapters.Postgres/Delivery/`, `MergeObserver` in `src/Cade.Application/Delivery/` or `FindingVerdicts` in `src/Cade.Application/Intake/FiledIssues/`, a migration |
 | Outbox action types and handlers the kind needs | `OutboxActionType` and `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`, an `IOutboxHandler` in one of its sub-folders, `OutboxPayloadCodec` in `src/Cade.Adapters.Postgres/Outbox/Payloads/` |
