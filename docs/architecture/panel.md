@@ -165,8 +165,8 @@ also then, so a page reads `missing` before it shows the value. The poll goes on
 
 `RunFeed` in `src/app/api/run-feed.ts` holds one connection to `/hub/runs` for every follower. The connection is one
 WebSocket without the negotiation request of SignalR, because the other transports send requests without an `Origin`,
-which the panel refuses. `follow` and `followOf` call `Follow` once for a run, however many read it, and the stream is
-disposed when its last reader is destroyed or moves to another run. Both are called where Angular can inject.
+which the panel refuses. `followOf` calls `Follow` once for a run, however many read it, and the stream is disposed when
+its last reader is destroyed or moves to another run. It is called where Angular can inject.
 
 `followOf` takes a signal with a run id, for a reader that stays while its run changes. It follows the run of the signal
 and releases the run before when the signal names another one. For null it gives the empty feed.

@@ -1,14 +1,4 @@
-import {
-  DestroyRef,
-  Injectable,
-  Signal,
-  WritableSignal,
-  computed,
-  effect,
-  inject,
-  signal,
-  untracked,
-} from '@angular/core';
+import { Injectable, Signal, WritableSignal, computed, effect, signal, untracked } from '@angular/core';
 import { HttpTransportType, HubConnectionBuilder, HubConnectionState, ISubscription } from '@microsoft/signalr';
 
 import type { RunEventMessage } from './answers';
@@ -37,14 +27,7 @@ export class RunFeed {
 
   // One connection to /hub/runs serves every follower.
   // The stream of a run is disposed when its last reader is destroyed or moves to another run.
-  follow(run: string): Signal<Feed> {
-    const destroyRef = inject(DestroyRef);
-    const entry = this.retain(run);
-    destroyRef.onDestroy(() => this.release(entry));
-    return entry.feed.asReadonly();
-  }
-
-  // As follow, for a run that changes while its reader stays. The run before is released, and null gives the empty feed.
+  // The run is a signal, because it can change while its reader stays. Null gives the empty feed.
   followOf(run: Signal<string | null>): Signal<Feed> {
     const current = signal<Followed | undefined>(undefined);
     effect(onCleanup => {
