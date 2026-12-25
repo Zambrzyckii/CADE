@@ -20,11 +20,10 @@ def wrap(t, text, size, room):
     return lines
 
 
-def card(name, title, body, css, defs, t, middle, phone=None):
+def card(name, title, body, css, defs, t, middle):
     """A card with its picture on top and its words below. The phone file is narrower, so its words wrap sooner."""
     words, text = WORDS[name]
-    for suffix, wide in (("", 410), ("-phone", 340)):
-        body, middle = phone if phone and suffix else (body, middle)
+    for suffix, wide in (("", 376), ("-phone", 340)):
         own = Type()
         own.defs, own.names = list(t.defs), dict(t.names)
         high, top = 344, 212
@@ -54,7 +53,7 @@ def sandbox():
     css = "@keyframes box{0%{opacity:0;transform:scale(.9)}9%,80%{opacity:1;transform:none}92%,to{opacity:0;transform:scale(1.05)}}.box{animation:box 9s cubic-bezier(.2,.7,.2,1) infinite}"
     for k in range(4):
         css += f"@keyframes b{k}{{0%,{12 + 14 * k}%{{transform:scaleX(0)}}{24 + 14 * k}%,to{{transform:none}}}}.b{k}{{animation:b{k} 9s linear infinite}}"
-    card("sandbox", "Every run gets a container of its own and the container goes away after it", "".join(boxes), css, "", t, 205, ("".join(boxes[:3]), 156))
+    card("sandbox", "Every run gets a container of its own and the container goes away after it", "".join(boxes[:3]), css, "", t, 156)
 
 
 def door():
@@ -96,8 +95,7 @@ def merge():
     t = Type()
     moves = (HERE / "merge.css").read_text().replace("\n", "")
     body = f'<path d="M100 162h440" stroke="url(#ends)" stroke-width="2"/>'
-    label, short = t.mono("main", 130, 186, 13.2), t.mono("main", 170, 186, 13.2, anchor="middle")
-    body += label
+    body += t.mono("main", 170, 186, 13.2, anchor="middle")
     body += f'<g class="run" fill="none" stroke-width="2.2" stroke-linecap="round"><path class="twig" pathLength="1" stroke-dasharray="1" d="M170 162c26 0 26-72 52-72h152" stroke="{WRITER}"/><path class="pending" d="M374 90c28 0 28 72 56 72" stroke="{DUST}" stroke-dasharray="2 7"/><path class="glow" pathLength="1" stroke-dasharray="1" d="M374 90c28 0 28 72 56 72" stroke="{GREEN}" stroke-width="9"/><path class="joined" pathLength="1" stroke-dasharray="1" d="M374 90c28 0 28 72 56 72" stroke="{GREEN}"/>'
     body += f'<g class="name">{t.mono("agent/project-issue-412", 222, 72, 13.2)}</g>'
     for i, (x, colour) in enumerate(((250, WRITER), (312, WRITER), (374, REVIEWER)), 1):
@@ -110,7 +108,7 @@ def merge():
         css += f".{name}{{animation-name:mg-{name}!important}}"
     css += ".joined{animation-name:mg-join!important}"
     defs = '<linearGradient id="ends" gradientUnits="userSpaceOnUse" x1="100" x2="540" y1="0" y2="0"><stop stop-color="#5a564b" stop-opacity="0"/><stop offset=".15" stop-color="#5a564b"/><stop offset=".85" stop-color="#5a564b"/><stop offset="1" stop-color="#5a564b" stop-opacity="0"/></linearGradient>'
-    card("merge", "The pull request waits for you before it is merged", body, css, defs, t, 300, (body.replace(label, short), 317.5))
+    card("merge", "The pull request waits for you before it is merged", body, css, defs, t, 317.5)
 
 
 if __name__ == "__main__":
