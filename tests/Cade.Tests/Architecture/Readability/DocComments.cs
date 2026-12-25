@@ -11,11 +11,11 @@ internal static class DocComments
 
     private static readonly string[] SummaryTags = ["<summary>", "</summary>"];
 
-    /// <summary>Each number is the first line of a doc comment that is too long. Line numbers start at 1.</summary>
+    /// <summary>Line numbers start at 1.</summary>
     public static IReadOnlyList<int> TooLongInCSharp(IReadOnlyList<string> lines) =>
         [.. CSharpComments(lines).Where(comment => comment.Text > MostLinesOfText).Select(comment => comment.Line)];
 
-    /// <summary>Each number is the first line of a JSDoc that is too long. Line numbers start at 1.</summary>
+    /// <summary>Line numbers start at 1.</summary>
     public static IReadOnlyList<int> TooLongInTypeScript(IReadOnlyList<string> lines) =>
         [.. JsDocComments(lines).Where(comment => comment.Text > MostLinesOfText).Select(comment => comment.Line)];
 
