@@ -1,7 +1,7 @@
-using System.Text.Json;
 using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Intake;
 using Cade.Adapters.Postgres.Outbox.Payloads;
+using Cade.Adapters.Postgres.Outbox.Results;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
@@ -42,7 +42,12 @@ internal sealed class PostgresOutboxClaim(
             set status = @done, attempts = attempts + 1, last_error = null, result = @result::jsonb, updated_at = now()
             where id = @id
             """,
-            new { id = action.Id, result = ResultJson(pullRequest, commentId, issue), done = OutboxStatusNames.Done },
+            new
+            {
+                id = action.Id,
+                result = OutboxResultCodec.ResultJson(pullRequest, commentId, issue),
+                done = OutboxStatusNames.Done,
+            },
             transaction,
             ct);
 
@@ -114,27 +119,6 @@ internal sealed class PostgresOutboxClaim(
         {
             await ParkTaskAsync(connection, transaction, failure, task, attempt, ct);
         }
-    }
-
-    private static string ResultJson(PullRequestRef? pullRequest, long? commentId, IssueNumber? issue)
-    {
-        var fields = new Dictionary<string, object>();
-        if (pullRequest is not null)
-        {
-            fields["pullRequest"] = new { number = pullRequest.Number, url = pullRequest.Url.AbsoluteUri };
-        }
-
-        if (commentId is { } id)
-        {
-            fields["commentId"] = id;
-        }
-
-        if (issue is { } number)
-        {
-            fields["issue"] = number.Value;
-        }
-
-        return JsonSerializer.Serialize(fields);
     }
 
     /// <summary>
