@@ -15,7 +15,6 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
 {
     private const int PageSize = 100;
 
-    /// <summary>Every call shares this instance, because the Octokit list calls only read the options they get.</summary>
     private static readonly ApiOptions Paging = new() { PageSize = PageSize };
 
     private readonly ConcurrentDictionary<string, HostUser> _identities = new();
@@ -162,7 +161,6 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
             .ToList();
     }
 
-    /// <summary>Reads every page and filters by since here, because Octokit takes no time on this call.</summary>
     public async Task<IReadOnlyList<ReviewCommentSnapshot>> ListReviewCommentsAsync(
         RepositoryId repository, PullRequestNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct)
     {
@@ -268,11 +266,6 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
             ct);
     }
 
-    /// <summary>
-    /// Only a 404 counts as removed.
-    /// A 410 is a refusal like any other.
-    /// So <see cref="GitHubCalls.Guard{T}(Func{Task{T}}, string, T, CancellationToken)"/> does not fit.
-    /// </summary>
     public async Task RemoveLabelsAsync(
         RepositoryId repository, IssueNumber number, IReadOnlyList<WritableLabel> labels, SecretSet secrets, CancellationToken ct)
     {

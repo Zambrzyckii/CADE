@@ -13,10 +13,6 @@ namespace Cade.Adapters.Kafka;
 internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogger<KafkaRunEventSource> logger)
     : IRunEventSource
 {
-    /// <summary>
-    /// The client refuses a consumer without a group.
-    /// The consumer assigns its partition itself and joins none.
-    /// </summary>
     private const string GroupId = "cade-panel";
 
     private const int ReadAheadLimit = 256;
@@ -33,7 +29,6 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
     public bool IsConfigured => true;
 
     /// <summary>
-    /// StartNew gives the reading a thread of its own, because Consume blocks its thread.
     /// The finally block cancels the reading also for a caller that stops reading without cancelling.
     /// It awaits the reading task, because the consumer is closed only when that task ends.
     /// </summary>
@@ -61,7 +56,6 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
         }
     }
 
-    /// <summary>Every failure completes the channel and so reaches the caller of <see cref="ReadAllAsync"/>.</summary>
     private void ReadInto(ChannelWriter<RunEvent> writer, CancellationToken ct)
     {
         try
@@ -83,9 +77,6 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
         }
     }
 
-    /// <summary>
-    /// The broker is asked after a quiet time, because the client reports a lost connection and never that it is back.
-    /// </summary>
     private void Read(ChannelWriter<RunEvent> writer, CancellationToken ct)
     {
         using var consumer = BuildConsumer();
@@ -117,7 +108,6 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
         }
     }
 
-    /// <summary>Without the log handler the client writes every failed connection to the error output.</summary>
     private IConsumer<Ignore, byte[]> BuildConsumer()
     {
         var config = new ConsumerConfig
@@ -136,7 +126,6 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
             .Build();
     }
 
-    /// <summary>Null when no message came within <see cref="ReadWait"/> and after a failed read.</summary>
     private Message<Ignore, byte[]>? NextMessage(IConsumer<Ignore, byte[]> consumer, CancellationToken ct)
     {
         try

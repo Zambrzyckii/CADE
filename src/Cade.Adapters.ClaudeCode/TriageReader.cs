@@ -8,12 +8,6 @@ namespace Cade.Adapters.ClaudeCode;
 
 internal static class TriageReader
 {
-    /// <summary>
-    /// A key <see cref="TriageSchema"/> does not name or a key given twice refuses the whole triage.
-    /// So no key is smuggled in beside the ones CADE reads.
-    /// The converter of <see cref="TaskKind"/> reads the word epic, which the schema does not offer.
-    /// So the rule of the answer that refuses an epic can name the finding.
-    /// </summary>
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -29,18 +23,9 @@ internal static class TriageReader
         },
     };
 
-    /// <summary>
-    /// Null for output that breaks <see cref="TriageSchema"/>.
-    /// The adapter does not know which findings the run was given.
-    /// So every other rule, the title of an issue included, waits for <see cref="TriageAnswer.Create"/>.
-    /// </summary>
     public static UncheckedTriage? Read(JsonElement output) =>
         output.ValueKind == JsonValueKind.Object ? Deserialize(output)?.ToTriage() : null;
 
-    /// <summary>
-    /// Catching JsonException is enough for an escaped lone surrogate too.
-    /// The serializer rethrows as JsonException the InvalidOperationException that GetString throws for it.
-    /// </summary>
     private static TriageDto? Deserialize(JsonElement output)
     {
         try
@@ -88,7 +73,6 @@ internal static class TriageReader
 
     private delegate bool TryParseName<T>(string name, out T value);
 
-    /// <summary>An unknown spelling refuses the answer.</summary>
     private sealed class NameConverter<T>(TryParseName<T> tryParse) : JsonConverter<T>
     {
         public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
@@ -100,9 +84,6 @@ internal static class TriageReader
             throw new NotSupportedException();
     }
 
-    /// <summary>
-    /// A null is no string, so a present null refuses the answer, also for an optional member and for an item of an array.
-    /// </summary>
     private sealed class StringConverter : JsonConverter<string>
     {
         public override bool HandleNull => true;

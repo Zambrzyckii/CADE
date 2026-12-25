@@ -7,11 +7,6 @@ namespace Cade.Adapters.ClaudeCode;
 
 internal static class StreamJsonParser
 {
-    /// <summary>
-    /// A field no DTO names is skipped, because Claude Code adds fields to its events between versions.
-    /// A field of another JSON kind than its member expects, or a number outside the range of the member, reads as absent.
-    /// An optional member then stays null, and a missing required member drops its event.
-    /// </summary>
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -26,7 +21,6 @@ internal static class StreamJsonParser
         },
     };
 
-    /// <summary>The result line yields an answer only of the kind that answer names, and none when answer is null.</summary>
     public static IReadOnlyList<AgentEvent> Parse(string line, AnswerKind? answer)
     {
         try
@@ -110,7 +104,6 @@ internal static class StreamJsonParser
             : [finished];
     }
 
-    /// <summary>Absent also for an escaped lone surrogate, for which GetString throws InvalidOperationException.</summary>
     private static string? StringOrAbsent(Utf8JsonReader reader)
     {
         if (reader.TokenType != JsonTokenType.String)
@@ -208,7 +201,7 @@ internal static class StreamJsonParser
     }
 
     /// <summary>
-    /// Named on the DTO member, because on <see cref="Options"/> it would be called again for the type it hands back.
+    /// On <see cref="Options"/> this converter would be called again for the type it hands back, so the DTO members name it.
     /// </summary>
     private sealed class ObjectOrAbsentConverter<T> : JsonConverter<T>
         where T : class
@@ -220,7 +213,6 @@ internal static class StreamJsonParser
             throw new NotSupportedException();
     }
 
-    /// <summary>An item that is no object is skipped, so that the other tool calls of the line still count.</summary>
     private sealed class ObjectsOrAbsentConverter<T> : JsonConverter<IReadOnlyList<T>>
         where T : class
     {

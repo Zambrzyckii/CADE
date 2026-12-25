@@ -16,7 +16,6 @@ public static class OpenTelemetryServiceCollectionExtensions
     /// </summary>
     private const int ExportTimeoutMilliseconds = 3000;
 
-    /// <summary>No exporter for an empty or invalid endpoint, and the validator reports the invalid one at the start.</summary>
     public static IServiceCollection AddOpenTelemetryExport(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddValidatedOptions<TelemetryOptions, TelemetryOptionsValidator>(configuration, TelemetryOptions.SectionName);

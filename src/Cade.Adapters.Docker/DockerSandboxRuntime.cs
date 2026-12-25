@@ -42,10 +42,7 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
             use: () => StartContainerAsync(spec.Name, ct),
             cleanup: () => RemoveAsync(spec.Name, CancellationToken.None));
 
-    /// <summary>
-    /// A failed create, start or health wait removes the container here.
-    /// The caller learns of a sidecar only when this method returns.
-    /// </summary>
+    /// <summary>The caller learns of a sidecar only when this method returns, so the create is part of the guarded use.</summary>
     public async Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct) =>
         await CleanUpOnFailureAsync(
             use: async () =>

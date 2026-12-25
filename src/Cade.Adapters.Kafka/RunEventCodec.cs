@@ -83,7 +83,6 @@ internal static class RunEventCodec
         return JsonSerializer.SerializeToUtf8Bytes(dto, Options);
     }
 
-    /// <summary>False for an unknown version, type, kind word or outcome word, and for bytes that are no such JSON.</summary>
     public static bool TryRead(ReadOnlySpan<byte> value, string? traceParent, [NotNullWhen(true)] out RunEvent? runEvent)
     {
         runEvent = null;
@@ -125,7 +124,6 @@ internal static class RunEventCodec
         _ => null,
     };
 
-    /// <summary>The members stand in the order they have on the wire.</summary>
     private sealed record RunEventDto(int V, string? Type, string? Run, int? Seq, string? At)
     {
         public string? Kind { get; init; }

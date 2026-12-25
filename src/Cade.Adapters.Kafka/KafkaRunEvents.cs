@@ -11,10 +11,6 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
 {
     internal const string TraceParentHeader = "traceparent";
 
-    /// <summary>
-    /// This limit, <see cref="QueueLimitMessages"/> and <see cref="MessageTimeoutMilliseconds"/> replace client defaults.
-    /// The client allows 1 GiB and five minutes, and that memory belongs to the sandboxes.
-    /// </summary>
     private const int QueueLimitKilobytes = 4096;
     private const int QueueLimitMessages = 10_000;
     private const int MessageTimeoutMilliseconds = 30_000;
@@ -29,10 +25,6 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
     private readonly HashSet<string> _loggedRuns = new(StringComparer.Ordinal);
     private readonly Queue<string> _loggedRunsInOrder = new();
 
-    /// <summary>
-    /// Build waits for no broker, because the client connects on its own threads, where it also calls the handlers.
-    /// Without the log handler the client writes every failed connection to the error output.
-    /// </summary>
     public KafkaRunEvents(IOptions<KafkaOptions> options, ILogger<KafkaRunEvents> logger)
     {
         _logger = logger;
@@ -51,7 +43,6 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
             .Build();
     }
 
-    /// <summary>Never throws. The catch of Exception also takes a producer that is disposed already.</summary>
     public void Publish(RunEvent runEvent)
     {
         var run = runEvent.Run.Value;
@@ -75,7 +66,6 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
         }
     }
 
-    /// <summary>Never throws. The catch of Exception keeps a stop of the worker from failing because of the live view.</summary>
     public void Dispose()
     {
         try
@@ -108,7 +98,6 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
         }
     }
 
-    /// <summary>A run that ended stays remembered up to a limit, as a delivery report can come long after its run.</summary>
     private bool IsFirstDropOf(string run)
     {
         lock (_loggedRunsLock)

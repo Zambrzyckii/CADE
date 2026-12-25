@@ -14,7 +14,6 @@ internal static class StructuredAnswers
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown answer kind."),
     };
 
-    /// <summary>Null for output that breaks the schema of its kind.</summary>
     public static IStructuredAnswer? Read(AnswerKind kind, JsonElement output) => kind switch
     {
         AnswerKind.Verdict => VerdictReader.Read(output),

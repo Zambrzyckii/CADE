@@ -6,10 +6,6 @@ namespace Cade.Adapters.ClaudeCode;
 
 internal static class VerdictReader
 {
-    /// <summary>
-    /// A key <see cref="ReviewVerdictSchema"/> does not name or a key given twice refuses the whole verdict.
-    /// Claude Code is not trusted to hold to the schema, and no key may be smuggled in beside the ones CADE reads.
-    /// </summary>
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -28,10 +24,6 @@ internal static class VerdictReader
     public static ReviewVerdict? Read(JsonElement output) =>
         output.ValueKind == JsonValueKind.Object ? Deserialize(output)?.ToVerdict() : null;
 
-    /// <summary>
-    /// Catching JsonException is enough for an escaped lone surrogate too.
-    /// The serializer rethrows as JsonException the InvalidOperationException that GetString throws for it.
-    /// </summary>
     private static VerdictDto? Deserialize(JsonElement output)
     {
         try
@@ -70,7 +62,6 @@ internal static class VerdictReader
 
     private delegate bool TryParseName<T>(string name, out T value);
 
-    /// <summary>An unknown spelling refuses the answer.</summary>
     private sealed class NameConverter<T>(TryParseName<T> tryParse) : JsonConverter<T>
     {
         public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
@@ -82,9 +73,6 @@ internal static class VerdictReader
             throw new NotSupportedException();
     }
 
-    /// <summary>
-    /// A null is no string, so a present null refuses the answer, also for an optional member and for an item of an array.
-    /// </summary>
     private sealed class StringConverter : JsonConverter<string>
     {
         public override bool HandleNull => true;
