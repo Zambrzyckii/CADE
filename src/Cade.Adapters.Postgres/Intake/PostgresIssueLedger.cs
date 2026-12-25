@@ -20,7 +20,6 @@ namespace Cade.Adapters.Postgres.Intake;
 internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
 {
     private const string DecisionsTable = "decisions";
-    private const string SplitApprovedReason = "split approved";
 
     public async Task<IReadOnlyList<IssueTask>> IssueTasksAsync(RepositoryId repository, CancellationToken ct)
     {
@@ -174,41 +173,16 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        var recorded = await connection.ExecuteAsync(
-            """
-            insert into owner_commands (comment_id, task_id, attempt, command, argument, commented_at)
-            values (@commentId, @taskId, @attempt, @command, @argument, @commentedAt)
-            on conflict (comment_id) do nothing
-            """,
-            new
-            {
-                commentId = command.CommentId,
-                taskId = command.TaskKey,
-                attempt = command.Attempt,
-                command = OwnerCommandKindNames.Name(command.Kind),
-                argument = command.Text,
-                commentedAt = command.CommentedAt.ToUniversalTime(),
-            },
-            transaction,
-            ct);
+        var recorded = await OwnerCommandSql.RecordAsync(connection, transaction, command, ct);
 
-        var task = await connection.QuerySingleAsync<CommandTargetRow>(
-            """
-            select status, attempt, merge_state,
-                exists (select 1 from decisions d
-                        where d.task_id = tasks.id and d.action = @approveSplit and d.decision is null) as open_split
-            from tasks where id = @taskId for no key update
-            """,
-            new { taskId = command.TaskKey, approveSplit = DecisionNames.ApproveSplitAction },
-            transaction,
-            ct);
+        var task = await OwnerCommandSql.LockTargetAsync(connection, transaction, command, ct);
         var state = TaskSql.StoredState(key: TaskSql.KeyOf(command.TaskKey.Value), status: task.Status);
         if (recorded == 0)
         {
             return new TransitionResult.AlreadyThere(state);
         }
 
-        if (task.Attempt != command.Attempt || !Fits(command.Kind, state, task))
+        if (task.Attempt != command.Attempt || !OwnerCommandSql.Fits(command.Kind, state, task))
         {
             await transaction.RollbackAsync(ct);
             return new TransitionResult.NotApplicable(state);
@@ -218,16 +192,16 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
         TaskTransitions.Ensure(state, next);
         if (command.Kind is OwnerCommandKind.Approve or OwnerCommandKind.Reject)
         {
-            await DecideSplitAsync(connection, transaction, command, ct);
+            await OwnerCommandSql.DecideSplitAsync(connection, transaction, command, ct);
         }
 
         if (next == TaskState.Closed)
         {
-            await CloseApprovedAsync(connection, transaction, command.TaskKey, ct);
+            await OwnerCommandSql.CloseApprovedAsync(connection, transaction, command.TaskKey, ct);
         }
         else
         {
-            await QueueAsync(connection, transaction, command, appendix, ct);
+            await OwnerCommandSql.QueueAsync(connection, transaction, command, appendix, ct);
         }
 
         await TaskSql.InsertActionsAsync(
@@ -252,83 +226,6 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
         return decided == 0 ? FindingDecisionResult.AlreadyDecided : FindingDecisionResult.Decided;
     }
 
-    private static async Task DecideSplitAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, OwnerCommand command, CancellationToken ct)
-    {
-        await connection.ExecuteAsync(
-            """
-            update decisions set decision = @decision, decided_at = now()
-            where task_id = @taskId and action = @approveSplit and decision is null
-            """,
-            new
-            {
-                taskId = command.TaskKey,
-                approveSplit = DecisionNames.ApproveSplitAction,
-                decision = command.Kind == OwnerCommandKind.Approve ? DecisionNames.Approved : DecisionNames.Rejected,
-            },
-            transaction,
-            ct);
-    }
-
-    private static async Task CloseApprovedAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, CancellationToken ct)
-    {
-        await connection.ExecuteAsync(
-            """
-            update tasks
-            set status = @closed, status_reason = @reason, state_since = now(), updated_at = now()
-            where id = @taskId
-            """,
-            new { taskId = task, closed = TaskStateNames.Name(TaskState.Closed), reason = SplitApprovedReason },
-            transaction,
-            ct);
-    }
-
-    private static async Task QueueAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, OwnerCommand command, string appendix,
-        CancellationToken ct)
-    {
-        await connection.ExecuteAsync(
-            """
-            update tasks
-            set spec = spec || @appendix, status = @queued, state_since = now(), status_reason = null,
-                available_at = now(), max_attempt = attempt + @grant, updated_at = now(),
-                continuation_source = case when @asksForChange then @owner else continuation_source end,
-                retried_at = case when @retry then @commentedAt else retried_at end
-            where id = @taskId
-            """,
-            new
-            {
-                taskId = command.TaskKey,
-                appendix,
-                grant = TaskSql.RetryGrant,
-                owner = ContinuationSourceNames.Name(ContinuationSource.Owner),
-                asksForChange = AsksForChange(command),
-                retry = command.Kind == OwnerCommandKind.Retry,
-                commentedAt = command.CommentedAt.ToUniversalTime(),
-                queued = TaskStateNames.Name(TaskState.Queued),
-            },
-            transaction,
-            ct);
-    }
-
-    private static bool AsksForChange(OwnerCommand command) => command.Kind switch
-    {
-        OwnerCommandKind.Fix or OwnerCommandKind.Reject => true,
-        OwnerCommandKind.Retry => command.Text.Length > 0,
-        _ => false,
-    };
-
     private static string FailureReportKey(TaskKey task, int attempt, DateTimeOffset stateSince) =>
         OutboxKeys.For(task, attempt, OutboxActionType.PostComment, FailureComment.PurposeFor(stateSince));
-
-    private static bool Fits(OwnerCommandKind kind, TaskState state, CommandTargetRow task) => kind switch
-    {
-        OwnerCommandKind.Answer => state == TaskState.AwaitingAnswer,
-        OwnerCommandKind.Retry => state == TaskState.NeedsHuman,
-        OwnerCommandKind.Fix =>
-            state == TaskState.Delivered && task.MergeState == PullRequestStateNames.Name(PullRequestState.Open),
-        OwnerCommandKind.Approve or OwnerCommandKind.Reject => state == TaskState.AwaitingDecision && task.OpenSplit,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
-    };
 }
