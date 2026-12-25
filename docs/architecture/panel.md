@@ -79,8 +79,8 @@ and is not logged.
 
 A path below `/api` gets the 500 as JSON with the one member `error`. For a `StoredDataException` it is the message after
 redaction, which names the table and the row that cannot be read. For every other failure it is
-`The panel could not read the database.`. Any other path gets one line of text. A path below `/api` that no route has is
-404.
+`The panel could not answer the request.`. Any other path gets that sentence as one line of text. A path below `/api` that
+no route has is 404.
 
 `FailureText` in `src/Cade.Panel/Security/FailureText.cs` is the one way from an exception of the panel to a text that is
 logged or answered. It reads the secrets of Postgres with `TryRead` and redacts. `Of` gives the whole exception as
@@ -572,7 +572,7 @@ and the section `Logging`, which mean what they mean for the worker, see
 | A value breaks its rule in another section that the panel reads | The panel prints one line for each such section and exits with code 3 |
 | `panelsettings.json` is no JSON or cannot be read, or `postgres.env` is missing or cannot be used | The panel prints the message alone and exits with code 3 |
 | The port is taken | The panel prints the message of Kestrel, which says that the address is already in use, and exits with code 3 |
-| The database is away | The panel starts, and `/api/health` still answers `ok`, because neither asks the database. Every other route of the API answers 500 with `The panel could not read the database.` |
+| The database is away | The panel starts, and `/api/health` still answers `ok`, because neither asks the database. Every other route of the API answers 500 with `The panel could not answer the request.` |
 | The reading of the run events ends with an exception | `RunEventReaderService` logs what `FailureText` returns and reads again after five seconds |
 | A request throws, such as one for a file of the client folder that cannot be read | 500 with the headers of the panel, or a closed connection when the answer has started, see [A request that fails](#a-request-that-fails) |
 | No broker is named | `brokerConfigured` and `liveEvents` of `/api/now` are false, no event ever comes and the page Now shows no notice |

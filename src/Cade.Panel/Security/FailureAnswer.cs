@@ -5,7 +5,7 @@ namespace Cade.Panel.Security;
 // An exception that leaves the pipeline is logged by Kestrel as it is, and its bare 500 has none of the headers.
 internal sealed class FailureAnswer(RequestDelegate next, FailureText failureText, ILogger<FailureAnswer> logger)
 {
-    private const string ReadFailed = "The panel could not read the database.";
+    private const string NoCause = "The panel could not answer the request.";
 
     public async Task InvokeAsync(HttpContext context)
     {
@@ -39,7 +39,7 @@ internal sealed class FailureAnswer(RequestDelegate next, FailureText failureTex
             }
 
             // A stored value that the code cannot read is for the owner to see, with its table and its row.
-            await WriteAnswerAsync(context, exception is StoredDataException ? failureText.MessageOf(exception) : ReadFailed);
+            await WriteAnswerAsync(context, exception is StoredDataException ? failureText.MessageOf(exception) : NoCause);
         }
     }
 
@@ -53,6 +53,6 @@ internal sealed class FailureAnswer(RequestDelegate next, FailureText failureTex
         }
 
         context.Response.ContentType = "text/plain; charset=utf-8";
-        return context.Response.WriteAsync("The panel could not answer the request.", context.RequestAborted);
+        return context.Response.WriteAsync(NoCause, context.RequestAborted);
     }
 }
