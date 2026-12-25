@@ -128,8 +128,9 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   unit or an inclusive end means, and an order, a number or an unused result that looks like an error. A sentence that
   says what the member does or returns in the normal case goes, even when it is true.
 - A doc comment never holds a sentence that restates a name or a signature, a narration of the lines below, the
-  mechanics of another layer (a port names no column and no statement of its adapter), who calls the member, a rule
-  that a test pins by its name, or what a page under `docs/` states.
+  mechanics of another layer (a port names no column and no statement of its adapter), who calls the member, or a
+  rule that a test pins by its name, because the red test warns by itself. What a page under `docs/` states is not
+  repeated either, with one exception. A sentence that the second point lets stay stands at the member as well.
 - A doc comment is one `<summary>` and nothing else, with at most three lines of text. It sits on one line when it
   fits in 130 characters, and a longer one has one sentence per line. Another member is named with
   `<see cref="..."/>`, which the build checks. A fact about one parameter of a positional record is a sentence of the
