@@ -1,4 +1,4 @@
-namespace Cade.Adapters.ClaudeCode;
+namespace Cade.Adapters.ClaudeCode.Answers.Verdict;
 
 internal static class ReviewVerdictSchema
 {

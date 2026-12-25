@@ -519,7 +519,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Symptom: found in review. `StreamJsonParser.Parse` threw `InvalidOperationException` for valid JSON with an escaped
   lone surrogate in a string, instead of returning no events.
 - Fix: `Parse` catches `JsonException` only, and its DTOs read a string value that holds a lone surrogate as absent
-  (`src/Cade.Adapters.ClaudeCode/StreamJsonParser.cs`). The tests have lone surrogate cases in values and in property
+  (`src/Cade.Adapters.ClaudeCode/StreamJson/StreamJsonParser.cs`). The tests have lone surrogate cases in values and in property
   names.
 
 ## Real runs

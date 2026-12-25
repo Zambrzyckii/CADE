@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 using Cade.Domain.Planning;
 using Cade.Domain.Tasks;
 
-namespace Cade.Adapters.ClaudeCode;
+namespace Cade.Adapters.ClaudeCode.Answers.Split;
 
 internal static class SplitReader
 {

@@ -1,8 +1,11 @@
 using System.Text.Json;
+using Cade.Adapters.ClaudeCode.Answers.Split;
+using Cade.Adapters.ClaudeCode.Answers.Triage;
+using Cade.Adapters.ClaudeCode.Answers.Verdict;
 using Cade.Application.Agents;
 using Cade.Domain.Agents;
 
-namespace Cade.Adapters.ClaudeCode;
+namespace Cade.Adapters.ClaudeCode.Answers;
 
 internal static class StructuredAnswers
 {

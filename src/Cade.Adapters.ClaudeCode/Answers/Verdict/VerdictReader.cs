@@ -1,13 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Cade.Domain.Findings;
-using Cade.Domain.Findings.Triage;
-using Cade.Domain.Repositories;
-using Cade.Domain.Tasks;
+using Cade.Domain.Reviews;
 
-namespace Cade.Adapters.ClaudeCode;
+namespace Cade.Adapters.ClaudeCode.Answers.Verdict;
 
-internal static class TriageReader
+internal static class VerdictReader
 {
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -18,20 +15,20 @@ internal static class TriageReader
         RespectRequiredConstructorParameters = true,
         Converters =
         {
-            new NameConverter<FindingVerdict>(FindingVerdictNames.TryParse),
-            new NameConverter<TaskKind>(TaskKindNames.TryParse),
+            new NameConverter<ReviewApproval>(ReviewApprovalNames.TryParse),
+            new NameConverter<MergeRecommendation>(MergeRecommendationNames.TryParse),
             new StringConverter(),
         },
     };
 
-    public static UncheckedTriage? Read(JsonElement output) =>
-        output.ValueKind == JsonValueKind.Object ? Deserialize(output)?.ToTriage() : null;
+    public static ReviewVerdict? Read(JsonElement output) =>
+        output.ValueKind == JsonValueKind.Object ? Deserialize(output)?.ToVerdict() : null;
 
-    private static TriageDto? Deserialize(JsonElement output)
+    private static VerdictDto? Deserialize(JsonElement output)
     {
         try
         {
-            return output.Deserialize<TriageDto>(Options);
+            return output.Deserialize<VerdictDto>(Options);
         }
         catch (JsonException)
         {
@@ -39,37 +36,28 @@ internal static class TriageReader
         }
     }
 
-    private sealed record TriageDto(VerdictDto[] Verdicts)
-    {
-        /// <summary>Null for a null verdict, because RespectNullableAnnotations does not reach the items of an array.</summary>
-        public UncheckedTriage? ToTriage() =>
-            Verdicts.Any(verdict => verdict is null)
-                ? null
-                : new UncheckedTriage([.. Verdicts.Select(verdict => verdict.ToVerdict())]);
-    }
-
     private sealed record VerdictDto(
-        long FindingId,
-        FindingVerdict Verdict,
-        string Reason,
-        IssueDto? Issue = null,
-        long? DuplicateOfFindingId = null,
-        int? DuplicateOfIssue = null)
+        ReviewApproval Decision, string[] Reasons, MergeRecommendation Recommendation, FindingDto[] Findings)
     {
-        public UncheckedVerdict ToVerdict() => new(
-            Finding: new FindingKey(FindingId),
-            Verdict: Verdict,
-            Reason: Reason,
-            Issue: Issue?.ToIssue(),
-            DuplicateOfFinding: DuplicateOfFindingId is { } finding ? new FindingKey(finding) : null,
-            DuplicateOfIssue: DuplicateOfIssue is { } issue ? new IssueNumber(issue) : null);
+        /// <summary>Null for a null finding, because RespectNullableAnnotations does not reach the items of an array.</summary>
+        public ReviewVerdict? ToVerdict()
+        {
+            if (Findings.Any(finding => finding is null))
+            {
+                return null;
+            }
+
+            return ReviewVerdict.TryCreate(
+                approval: Decision, reasons: Reasons, recommendation: Recommendation,
+                findings: [.. Findings.Select(finding => finding.ToFinding())], verdict: out var verdict, problem: out _)
+                ? verdict
+                : null;
+        }
     }
 
-    private sealed record IssueDto(
-        string Title, string Goal, string AcceptanceCriteria, TaskKind Kind, string? Area = null, string? OutOfScope = null)
+    private sealed record FindingDto(string Text, string? Path = null)
     {
-        public UncheckedIssue ToIssue() => new(
-            Title: Title, Goal: Goal, AcceptanceCriteria: AcceptanceCriteria, Kind: Kind, Area: Area, OutOfScope: OutOfScope);
+        public ReviewFinding ToFinding() => new(Text: Text, Path: Path);
     }
 
     private delegate bool TryParseName<T>(string name, out T value);

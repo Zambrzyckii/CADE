@@ -1,4 +1,4 @@
-namespace Cade.Adapters.ClaudeCode;
+namespace Cade.Adapters.ClaudeCode.Answers.Triage;
 
 internal static class TriageSchema
 {

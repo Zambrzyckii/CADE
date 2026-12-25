@@ -1,4 +1,4 @@
-using Cade.Adapters.ClaudeCode;
+using Cade.Adapters.ClaudeCode.StreamJson;
 using Cade.Application.Agents;
 using Cade.Domain.Agents;
 using Cade.Domain.Reviews;

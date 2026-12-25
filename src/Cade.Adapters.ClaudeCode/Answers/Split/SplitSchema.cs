@@ -1,4 +1,4 @@
-namespace Cade.Adapters.ClaudeCode;
+namespace Cade.Adapters.ClaudeCode.Answers.Split;
 
 internal static class SplitSchema
 {

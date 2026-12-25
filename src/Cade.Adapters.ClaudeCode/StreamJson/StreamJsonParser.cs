@@ -1,9 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Cade.Adapters.ClaudeCode.Answers;
 using Cade.Application.Agents;
 using Cade.Domain.Agents;
 
-namespace Cade.Adapters.ClaudeCode;
+namespace Cade.Adapters.ClaudeCode.StreamJson;
 
 internal static class StreamJsonParser
 {
