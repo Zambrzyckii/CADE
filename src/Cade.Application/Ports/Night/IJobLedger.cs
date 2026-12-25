@@ -2,7 +2,7 @@ using Cade.Application.Night;
 using Cade.Domain.Jobs;
 using Cade.Domain.Repositories;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Night;
 
 /// <summary>Every member that takes a job throws InvalidOperationException when the job already has an outcome.</summary>
 public interface IJobLedger

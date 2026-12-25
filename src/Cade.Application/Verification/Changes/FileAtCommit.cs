@@ -1,4 +1,4 @@
-namespace Cade.Application.Ports;
+namespace Cade.Application.Verification.Changes;
 
 public abstract record FileAtCommit
 {

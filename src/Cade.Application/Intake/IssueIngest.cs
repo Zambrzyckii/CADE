@@ -4,6 +4,7 @@ using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.Labels;
 using Cade.Application.Ports;
+using Cade.Application.Ports.Tasks;
 using Cade.Application.Queue;
 using Cade.Domain.Errors;
 using Cade.Domain.Issues;

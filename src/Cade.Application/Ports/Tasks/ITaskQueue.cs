@@ -6,7 +6,7 @@ using Cade.Application.Queue.Recovery;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Tasks;
 
 /// <summary>
 /// Every member that takes a lease throws <see cref="LeaseLostException"/> and writes nothing when the lease is no longer held.

@@ -1,5 +1,5 @@
 using System.Net;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Panel;
 using Cade.Domain.Errors;
 using Cade.Panel.Api;
 using Cade.Panel.Api.Runs;

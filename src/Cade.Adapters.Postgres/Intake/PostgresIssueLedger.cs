@@ -9,7 +9,7 @@ using Cade.Application.Intake.Commands;
 using Cade.Application.Intake.FiledIssues;
 using Cade.Application.Intake.PostedComments;
 using Cade.Application.Outbox;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Tasks;
 using Cade.Application.Queue;
 using Cade.Domain.Errors;
 using Cade.Domain.Findings;

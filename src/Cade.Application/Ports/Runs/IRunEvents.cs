@@ -1,6 +1,6 @@
 using Cade.Application.Runs.Events;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Runs;
 
 public interface IRunEvents
 {

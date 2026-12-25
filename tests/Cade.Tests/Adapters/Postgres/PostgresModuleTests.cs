@@ -7,6 +7,7 @@ using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Runs;
 using Cade.Application;
 using Cade.Application.Ports;
+using Cade.Application.Ports.Runs;
 using Cade.Application.Secrets;
 using Cade.Domain.Errors;
 using Microsoft.Extensions.Configuration;

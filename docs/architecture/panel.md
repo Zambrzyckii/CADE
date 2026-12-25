@@ -5,7 +5,7 @@
 The panel is where the owner sees what CADE does. It only reads. `Cade.Panel` in `src/Cade.Panel` is its application, a
 second process beside the worker that listens on the loopback address only. It guards itself against foreign pages in
 the browser of the owner, reads the run events into memory and serves a read API and a SignalR hub. Behind them is the
-read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/IPanelQueries.cs`, the rows that the
+read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs`, the rows that the
 port returns, the queries in Postgres behind it and the rule that says which run is live. Its client is an Angular
 application in `src/Cade.Panel/Client`. Its pages [Now](#the-page-now), [Decisions](#the-page-decisions),
 [Agents](#the-page-agents), [Night](#the-page-night) and [Tasks](#the-page-tasks) show what happens, what waits and how

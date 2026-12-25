@@ -1,4 +1,5 @@
-using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
+using Cade.Application.Ports.Tasks;
 using Cade.Application.Queue;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;

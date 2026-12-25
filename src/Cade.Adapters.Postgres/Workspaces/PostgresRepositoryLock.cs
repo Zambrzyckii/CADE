@@ -1,5 +1,5 @@
 using Cade.Adapters.Postgres.Connection;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
 using Cade.Domain.Repositories;
 using Npgsql;
 

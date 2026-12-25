@@ -3,6 +3,8 @@ using Cade.Application.Intake.Failures;
 using Cade.Application.Intake.FiledIssues;
 using Cade.Application.Intake.Labels;
 using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
+using Cade.Application.Ports.Tasks;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;

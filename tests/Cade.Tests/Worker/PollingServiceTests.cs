@@ -5,6 +5,8 @@ using Cade.Application.Outbox.Dispatch;
 using Cade.Application.Outbox.PullRequests;
 using Cade.Application.Policy;
 using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
+using Cade.Application.Ports.Tasks;
 using Cade.Application.Queue;
 using Cade.Application.Queue.Leases;
 using Cade.Application.Queue.Recovery;

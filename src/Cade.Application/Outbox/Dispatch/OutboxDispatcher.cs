@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
+using Cade.Application.Ports.Tasks;
 using Cade.Application.Telemetry;
 using Cade.Application.Workspaces;
 using Cade.Domain.Errors;

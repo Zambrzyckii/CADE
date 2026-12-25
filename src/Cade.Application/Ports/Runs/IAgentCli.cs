@@ -3,7 +3,7 @@ using Cade.Application.Sandbox;
 using Cade.Domain.Agents;
 using Cade.Domain.Secrets;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Runs;
 
 public interface IAgentCli
 {

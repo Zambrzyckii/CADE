@@ -5,7 +5,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Repositories;
 
 /// <summary>Every commit that a member takes must be in the orchestrator's git directory of the workspace.</summary>
 public interface IWorkspaceGit

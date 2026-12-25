@@ -1,6 +1,6 @@
 using Cade.Domain.Repositories;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Repositories;
 
 public interface IRepositoryLock
 {

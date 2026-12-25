@@ -5,7 +5,7 @@ using Cade.Adapters.Postgres.Outbox.Results;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
 using Cade.Application.Outbox.Dispatch;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Tasks;
 using Cade.Application.Telemetry;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;

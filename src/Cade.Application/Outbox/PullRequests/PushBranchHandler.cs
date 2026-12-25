@@ -1,5 +1,5 @@
 using Cade.Application.Outbox.Dispatch;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
 using Cade.Domain.Secrets;
 using Cade.Domain.Workspaces;
 

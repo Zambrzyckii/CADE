@@ -344,7 +344,7 @@ two trees with `SimilarityOptions.Renames` passed explicitly, so rename detectio
 4. `ChangeSet.Files` is in ordinal path order.
 
 `CommitComparer.ReadFile` looks up the commit, reads the entry at `path` and returns one case of `FileAtCommit` in
-`src/Cade.Application/Ports/FileAtCommit.cs`. A regular file is an entry whose mode is `NonExecutableFile` or
+`src/Cade.Application/Verification/Changes/FileAtCommit.cs`. A regular file is an entry whose mode is `NonExecutableFile` or
 `ExecutableFile`.
 
 | Case | When |
@@ -409,7 +409,7 @@ workspace.
 
 ### Repository host
 
-`IRepositoryHost` in `src/Cade.Application/Ports/IRepositoryHost.cs` is the port for everything that is specific to
+`IRepositoryHost` in `src/Cade.Application/Ports/Repositories/IRepositoryHost.cs` is the port for everything that is specific to
 the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/` implements it. It reads
 `GitHubOptions` through `IOptions<GitHubOptions>`.
 

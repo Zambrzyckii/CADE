@@ -1,5 +1,5 @@
 using Cade.Application.Panel;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Panel;
 using Cade.Panel.Security;
 
 namespace Cade.Panel.Hosting;

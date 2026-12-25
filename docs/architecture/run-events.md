@@ -3,7 +3,7 @@
 ## Purpose
 
 While an agent works, CADE turns what it does into run events, so that a live view can follow a run line by line. Each
-event is redacted and then handed to the port `IRunEvents` in `src/Cade.Application/Ports/IRunEvents.cs`.
+event is redacted and then handed to the port `IRunEvents` in `src/Cade.Application/Ports/Runs/IRunEvents.cs`.
 `KafkaRunEvents` in `src/Cade.Adapters.Kafka` sends the events to Kafka when `Cade:Kafka:BootstrapServers` names servers.
 The setting is empty by default. Then the port is `NoRunEvents`, which does nothing, and no event leaves the worker.
 
@@ -101,7 +101,7 @@ not know, and for a value that is no such JSON. It takes the trace parent from i
 
 ### Reading the stream
 
-The port `IRunEventSource` in `src/Cade.Application/Ports/IRunEventSource.cs` reads the events back, and `RunEventLog` in
+The port `IRunEventSource` in `src/Cade.Application/Ports/Panel/IRunEventSource.cs` reads the events back, and `RunEventLog` in
 `src/Cade.Application/Panel/RunEventLog.cs` keeps them in memory for those who follow a run. `AddCadePanel` registers the
 log, with `NoRunEventSource` as the port, which yields nothing and is never reachable. `AddKafkaRunEventSource` replaces
 it with `KafkaRunEventSource` for a valid list of servers. The [panel](panel.md#the-host) calls both, and its

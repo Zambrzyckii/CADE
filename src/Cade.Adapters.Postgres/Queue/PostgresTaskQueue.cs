@@ -3,7 +3,7 @@ using Cade.Adapters.Postgres.Queue.Claiming;
 using Cade.Adapters.Postgres.Queue.Enqueueing;
 using Cade.Application.Outbox;
 using Cade.Application.Policy;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Tasks;
 using Cade.Application.Queue;
 using Cade.Application.Queue.Leases;
 using Cade.Application.Queue.Recovery;

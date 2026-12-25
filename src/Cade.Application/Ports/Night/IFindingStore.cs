@@ -4,7 +4,7 @@ using Cade.Domain.Jobs;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Night;
 
 public interface IFindingStore
 {

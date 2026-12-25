@@ -7,7 +7,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Tasks;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Tasks;
 
 public interface IDeliveryLedger
 {

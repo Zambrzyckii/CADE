@@ -243,7 +243,7 @@ is. The partial index `runs_job` finds the runs of a job.
 
 ##### Result document
 
-`IRunEvidenceStore` in `src/Cade.Application/Ports/IRunEvidenceStore.cs` has six methods, and `PostgresRunEvidenceStore`
+`IRunEvidenceStore` in `src/Cade.Application/Ports/Runs/IRunEvidenceStore.cs` has six methods, and `PostgresRunEvidenceStore`
 implements all of them. The five writers each run a single `update runs ... where id = @run`. The statement merges new keys
 into `result` with `coalesce(result, '{}'::jsonb) || jsonb_build_object(...)`, so a second write keeps the keys of the
 first. When no row has the id, the method throws `InvalidOperationException` with `No run <id> exists.`. The
@@ -362,7 +362,7 @@ pull request, so each pull request gets one round at most. The claim reads `requ
 
 #### `jobs`
 
-One row per repository and night, for work that no task owns. `IJobLedger` in `src/Cade.Application/Ports/IJobLedger.cs`
+One row per repository and night, for work that no task owns. `IJobLedger` in `src/Cade.Application/Ports/Night/IJobLedger.cs`
 has eight methods, and `PostgresJobLedger` in `src/Cade.Adapters.Postgres/Night/` implements them. `NightRuns` calls the two
 for a run and `NightLoop` the others, see [Worker](worker.md#night-loop).
 
@@ -402,7 +402,7 @@ The updates change only a row without an outcome, so an outcome is written once.
 #### `findings`
 
 One row per finding, a problem in a repository that a run reported. `IFindingStore` in
-`src/Cade.Application/Ports/IFindingStore.cs` has five methods, and `PostgresFindingStore` in
+`src/Cade.Application/Ports/Night/IFindingStore.cs` has five methods, and `PostgresFindingStore` in
 `src/Cade.Adapters.Postgres/Findings/` implements them. `RecordAsync` inserts a list of `NewFinding` values in one transaction, in the
 order of the list, and returns their keys. Every row starts untriaged, and an empty list writes nothing. `ReviewingStage`
 records the findings of each redacted verdict, see [Task pipeline](task-pipeline.md#verifying-reviewing-and-fixing).

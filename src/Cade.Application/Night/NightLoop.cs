@@ -1,6 +1,7 @@
 using System.Globalization;
 using Cade.Application.Intake;
 using Cade.Application.Ports;
+using Cade.Application.Ports.Night;
 using Cade.Application.Tasks;
 using Cade.Application.Telemetry;
 using Cade.Domain.Errors;

@@ -2,7 +2,7 @@ using Cade.Application.Panel;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Panel;
 
 public interface IPanelQueries
 {

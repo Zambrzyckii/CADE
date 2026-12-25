@@ -5,7 +5,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Secrets;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Repositories;
 
 public interface IRepositoryHost
 {

@@ -4,7 +4,7 @@ using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 using Cade.Domain.Workspaces;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Tasks;
 
 public interface IOutboxStore
 {

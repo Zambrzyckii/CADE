@@ -4,7 +4,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Workspaces;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Repositories;
 
 public interface IWorkspaceStore
 {

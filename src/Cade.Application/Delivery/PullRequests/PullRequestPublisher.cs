@@ -1,4 +1,4 @@
-using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Secrets;

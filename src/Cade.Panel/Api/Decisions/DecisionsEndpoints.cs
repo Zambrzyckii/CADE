@@ -1,4 +1,4 @@
-using Cade.Application.Ports;
+using Cade.Application.Ports.Panel;
 
 namespace Cade.Panel.Api.Decisions;
 

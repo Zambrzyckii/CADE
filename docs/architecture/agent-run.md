@@ -9,7 +9,7 @@ prompt. The run itself is split into three parts in `src/Cade.Application/`. `Sa
 `AgentRunner` composes them with the agent CLI and the run output.
 
 The command line and the parser belong to one agent CLI, so they sit behind the port `IAgentCli`
-(`src/Cade.Application/Ports/IAgentCli.cs`). The Claude Code adapter in `src/Cade.Adapters.ClaudeCode/` implements
+(`src/Cade.Application/Ports/Runs/IAgentCli.cs`). The Claude Code adapter in `src/Cade.Adapters.ClaudeCode/` implements
 it with `ClaudeCodeCli`, and `StreamJsonParser` in the same project gives each line a meaning. The events are
 records in `src/Cade.Domain/Agents/`.
 

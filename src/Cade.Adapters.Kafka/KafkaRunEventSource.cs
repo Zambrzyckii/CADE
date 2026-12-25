@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Channels;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Panel;
 using Cade.Application.Runs.Events;
 using Confluent.Kafka;
 using Microsoft.Extensions.Logging;

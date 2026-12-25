@@ -1,7 +1,7 @@
 using Cade.Application.Outbox.Dispatch;
 using Cade.Application.Outbox.PullRequests;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Tasks;
 
 /// <summary>
 /// Dispose without <see cref="CompleteAsync"/> or <see cref="FailAsync"/> leaves the action pending with its attempts unchanged.

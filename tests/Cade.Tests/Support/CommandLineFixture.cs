@@ -9,6 +9,8 @@ using Cade.Adapters.OpenTelemetry;
 using Cade.Adapters.Postgres;
 using Cade.Application;
 using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
+using Cade.Application.Ports.Runs;
 using Cade.Domain.Repositories;
 using Cade.Worker.CommandLine;
 using Cade.Worker.Hosting;

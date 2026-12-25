@@ -9,7 +9,7 @@ using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Dispatch;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.Labels;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Tasks;
 using Cade.Domain.Errors;
 using Cade.Domain.Findings;
 using Cade.Domain.Issues;
@@ -178,7 +178,7 @@ public sealed class IssueActionHandlerTests
             Labels(OutboxActionType.RemoveLabels, IssueTarget.Issue(4), WritableLabel.AwaitingOwner), Secrets, Ct);
 
         Assert.Equal([AgentLabels.Routine], _host.LabelsOf(4));
-        Assert.Equal(1, _host.Calls(nameof(Cade.Application.Ports.IRepositoryHost.RemoveLabelsAsync)));
+        Assert.Equal(1, _host.Calls(nameof(Cade.Application.Ports.Repositories.IRepositoryHost.RemoveLabelsAsync)));
     }
 
     [Fact]

@@ -5,6 +5,8 @@ using Cade.Application.Outbox;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.Labels;
 using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
+using Cade.Application.Ports.Tasks;
 using Cade.Application.Tasks;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories.PullRequests;

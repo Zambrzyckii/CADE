@@ -1,4 +1,4 @@
-using Cade.Application.Ports;
+using Cade.Application.Ports.Night;
 using Cade.Domain.Findings;
 using Cade.Domain.Findings.Triage;
 using Cade.Domain.Jobs;

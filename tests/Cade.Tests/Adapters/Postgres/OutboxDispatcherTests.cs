@@ -12,6 +12,7 @@ using Cade.Application.Outbox.Dispatch;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.PullRequests;
 using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
 using Cade.Application.Queue;
 using Cade.Application.Queue.Recovery;
 using Cade.Application.Telemetry;

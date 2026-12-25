@@ -1,6 +1,6 @@
 using Cade.Application.Outbox.Dispatch;
 using Cade.Application.Outbox.Issues;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
 using Cade.Domain.Secrets;
 
 namespace Cade.Application.Outbox.Labels;

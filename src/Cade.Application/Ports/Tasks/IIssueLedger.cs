@@ -8,7 +8,7 @@ using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Tasks;
 
 public interface IIssueLedger
 {

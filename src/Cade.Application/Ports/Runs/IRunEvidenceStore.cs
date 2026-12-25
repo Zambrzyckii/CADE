@@ -7,7 +7,7 @@ using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Runs;
 
 public interface IRunEvidenceStore
 {

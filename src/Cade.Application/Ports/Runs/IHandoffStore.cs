@@ -2,7 +2,7 @@ using Cade.Application.Night;
 using Cade.Application.Sandbox;
 using Cade.Domain.Runs;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Runs;
 
 /// <summary>
 /// Call a read only after the sandbox of the run is removed, because no process may write to the folder while it is read.

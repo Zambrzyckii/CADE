@@ -7,7 +7,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Outbox.Dispatch;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.PullRequests;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Tasks;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Tasks;

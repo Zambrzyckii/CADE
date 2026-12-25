@@ -1,6 +1,6 @@
 using Cade.Application.Verification.Changes;
 
-namespace Cade.Application.Ports;
+namespace Cade.Application.Ports.Repositories;
 
 public interface IPackageLockReader
 {

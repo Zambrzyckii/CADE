@@ -1,4 +1,6 @@
 using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
+using Cade.Application.Ports.Tasks;
 using Cade.Application.Queue.Leases;
 using Cade.Application.Tasks.Stages;
 using Cade.Application.Telemetry;

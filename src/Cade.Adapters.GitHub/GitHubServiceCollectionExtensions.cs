@@ -1,6 +1,6 @@
 using Cade.Application;
 using Cade.Application.Composition;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 

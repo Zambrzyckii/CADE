@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Panel;
 using Cade.Application.Runs.Events;
 
 namespace Cade.Application.Panel;

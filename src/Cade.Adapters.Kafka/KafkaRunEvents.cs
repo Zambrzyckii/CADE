@@ -1,5 +1,5 @@
 using System.Text;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Runs;
 using Cade.Application.Runs.Events;
 using Confluent.Kafka;
 using Microsoft.Extensions.Logging;

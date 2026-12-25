@@ -5,7 +5,7 @@
 This page describes what the worker stores about one run and how a run is identified. A run record is a JSON file
 with the outcome of the run and the versions of everything that took part, so a result can be traced back to the
 task, the image, the model and the harness. The same facts also go into one row of the `runs` table. The record types
-are in `src/Cade.Domain/Runs/Record/`, the port is `src/Cade.Application/Ports/IRunRecordStore.cs`, the pull request body is
+are in `src/Cade.Domain/Runs/Record/`, the port is `src/Cade.Application/Ports/Runs/IRunRecordStore.cs`, the pull request body is
 in `src/Cade.Application/Delivery/PullRequests/`, the file store is in `src/Cade.Adapters.Local/Runs/` and the table store is
 `src/Cade.Adapters.Postgres/Runs/PostgresRunRecordStore.cs`. The `Run` entity in `src/Cade.Domain/Runs/Run.cs` collects the
 facts of a run, `RunFinalizer` in `src/Cade.Application/Runs/` builds the record from them,
@@ -120,7 +120,7 @@ names, `Cade:Agent` for an implement or fix run, `Cade:Review` for a review run,
 the one that `RunPreparation` resolved. `RunFinalizer` builds the record when the outcome is known, from the telemetry
 the run has by then.
 
-`IRunRecordStore.SaveAsync(record, ct)` in `src/Cade.Application/Ports/IRunRecordStore.cs` stores a record and returns
+`IRunRecordStore.SaveAsync(record, ct)` in `src/Cade.Application/Ports/Runs/IRunRecordStore.cs` stores a record and returns
 where an operator finds it. `FileRunRecordStore` in `src/Cade.Adapters.Local/Runs/` creates the run directory when
 needed, writes `record.json` in it and returns the path. The directory comes from `RunDirectoryLayout.DirectoryFor`
 and the file name is `RunDirectoryLayout.RecordFile`. `RunFinalizer` saves with `CancellationToken.None`, so a cancelled

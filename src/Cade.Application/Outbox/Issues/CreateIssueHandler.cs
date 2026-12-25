@@ -1,6 +1,7 @@
 using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Dispatch;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
+using Cade.Application.Ports.Tasks;
 using Cade.Domain.Issues;
 using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
